@@ -21,7 +21,9 @@ describe("ground cells inside building footprints", () => {
   it("filterGrid keeps cells, areas and drawing triangles consistent", () => {
     const f = filterGrid(grid, inside.map((x) => !x));
     expect(f.count).toBe(inside.filter((x) => !x).length);
-    expect(f.triangleCell.length).toBe(2 * f.count);
+    expect(f.triangleCell.length).toBe(4 * f.count);
+    expect(f.faces.length).toBe(3 * f.triangleCell.length);
+    expect(f.cellNodes.length).toBe(4 * f.count);
     expect(Math.max(...f.triangleCell)).toBe(f.count - 1);
   });
 });

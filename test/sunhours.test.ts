@@ -4,7 +4,7 @@ import { MeshBVH } from "three-mesh-bvh";
 import { sunTimes } from "../src/solar/noaa";
 import { DEFAULT_SITE } from "../src/site";
 import { sampleHours, periodDays, sunVectors } from "../src/analysis/sunvectors";
-import { groundGrid, gridArea, surfaceGrid } from "../src/analysis/grid";
+import { groundGrid, gridArea, gridTriangles, surfaceGrid } from "../src/analysis/grid";
 import { buildContext } from "../src/analysis/context";
 import { computeSunHours, makeAnyHit, packOccluder } from "../src/analysis/sunhours";
 
@@ -263,20 +263,30 @@ describe("grids", () => {
     const g = box(0, 0, 10, 10, 20);
     const grid = surfaceGrid([g], 0.7);
     expect(gridArea(grid)).toBeCloseTo(2 * 100 + 4 * 200, 2);
-    // Any triangle: area preserved, every cell edge <= size.
+    expect(grid.regions).toBe(6); // 12 triangles merge into the 6 faces
+    // Any triangle: area preserved, every cell fits in a size x size square.
     const tri = new THREE.BufferGeometry();
     tri.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 7.3, 1.1, 0.4, 2.2, 5.9, 3.3], 3));
     const tg = surfaceGrid([tri], 0.5);
     const a = new THREE.Vector3(0, 0, 0), b = new THREE.Vector3(7.3, 1.1, 0.4), c = new THREE.Vector3(2.2, 5.9, 3.3);
     const area = new THREE.Triangle(a, b, c).getArea();
     expect(gridArea(tg)).toBeCloseTo(area, 3);
-    for (let k = 0; k < tg.count; k++) {
-      const t = tg.triangles.subarray(9 * k, 9 * k + 9);
-      const e = [[0, 3], [3, 6], [6, 0]].map(([i, j]) => Math.hypot(t[i] - t[j], t[i + 1] - t[j + 1], t[i + 2] - t[j + 2]));
-      expect(Math.max(...e)).toBeLessThanOrEqual(0.5 + 1e-5);
+    const t = gridTriangles(tg);
+    const span: number[] = new Array(tg.count).fill(0);
+    const ref = new Map<number, number[]>();
+    for (let k = 0; k < tg.triangleCell.length; k++) {
+      const cell = tg.triangleCell[k];
+      for (let v = 0; v < 3; v++) {
+        const p = Array.from(t.subarray(9 * k + 3 * v, 9 * k + 3 * v + 3));
+        const r = ref.get(cell) ?? (ref.set(cell, p), p);
+        span[cell] = Math.max(span[cell], Math.hypot(p[0] - r[0], p[1] - r[1], p[2] - r[2]));
+      }
     }
-    // Centroids are the mean of each cell's corners.
-    expect(tg.centroids[0]).toBeCloseTo((tg.triangles[0] + tg.triangles[3] + tg.triangles[6]) / 3, 5);
+    expect(Math.max(...span)).toBeLessThanOrEqual(0.5 * Math.SQRT2 + 1e-5);
+    for (let k = 0; k < tg.count; k++) expect(tg.areas[k]).toBeLessThanOrEqual(0.25 + 1e-6);
+    // Test points lie in the triangle's plane.
+    const n = new THREE.Triangle(a, b, c).getNormal(new THREE.Vector3());
+    for (let k = 0; k < tg.count; k++) expect(Math.abs(n.dot(new THREE.Vector3().fromArray(tg.centroids, 3 * k)))).toBeLessThan(1e-4);
   });
 
   it("drops degenerate triangles", () => {
@@ -303,11 +313,14 @@ describe("grids", () => {
     const gg = groundGrid([box(0, 0, 10, 6, 4)], 1, { margin: 5, z: 0 });
     expect(gg.count).toBe(20 * 16);
     expect(gridArea(gg)).toBeCloseTo(20 * 16, 6);
-    expect(gg.triangleCell.length).toBe(2 * gg.count);
+    expect(gg.triangleCell.length).toBe(4 * gg.count); // 4 triangles around each square's centre
     expect(gg.normals[2]).toBe(1);
     // Drawing triangles are wound counter-clockwise (normal +Z).
-    const t = gg.triangles;
-    const nz = (t[3] - t[0]) * (t[7] - t[1]) - (t[4] - t[1]) * (t[6] - t[0]);
-    expect(nz).toBeGreaterThan(0);
+    const t = gridTriangles(gg);
+    for (let k = 0; k < gg.triangleCell.length; k++) {
+      const o = 9 * k;
+      const nz = (t[o + 3] - t[o]) * (t[o + 7] - t[o + 1]) - (t[o + 4] - t[o + 1]) * (t[o + 6] - t[o]);
+      expect(nz).toBeGreaterThan(0);
+    }
   });
 });

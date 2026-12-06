@@ -60,9 +60,24 @@ Dev mode: `npm run tauri dev`, or `npm run dev` for the browser only.
 - PDF sheet: dark Noor icon in the title bar; Arabic sheet units ("ساعة", "م") and period follow the UI language at export time (Sun Hours keeps the period spec, not a label).
 - Small hooks outside src/export: `Viewport.setExportSize`, composer pixel ratio follows the renderer (display.ts), `SunHoursTool.exportData`.
 
+## Bug: sun-hours gradient shows edges where there are none (reported 2026-12-06, fixed 2026-12-06)
+Report (Irfan): in the Direct Sun Hours map with Smooth colours on, the colour field shows lines and creases that are not geometry edges.
+Root causes (measured on a synthetic wall/roof model and examples 01-03):
+1. The surface grid cut every input triangle on its own into n x n scaled copies, n from that triangle's longest edge. Neighbouring triangles got different n, so their sub-triangle vertices did not meet on the shared (hidden) edge: T-junctions along every quad diagonal, n-gon fan line and mesh seam, where the welded smoothing could not join the two sides and the values jumped.
+2. Long thin input triangles (n-gon fans from Rhino/OBJ, quads split along the diagonal) gave long thin sub-triangles parallel to the hidden edges; linear interpolation over them drew streaks along those directions, and vertex averages came from lopsided sets of cells.
+3. The ground's 2-triangle squares interpolated along one diagonal (mild).
+Fix (`src/analysis/grid.ts`, `src/analysis/smooth.ts`):
+- Surface grid: triangles are merged into flat regions (welded shared corners; same plane as the region's first triangle within 1 degree and 1 mm; same facing; across input geometries too). Each region gets a 2D frame lined up with its dominant outline direction (horizontal on walls and sloped roofs) and a lattice of nu x nv near-square cells that fits its bounding rectangle exactly (<= cell size each way). Each triangle is clipped against the lattice squares it crosses; pieces in the same square form one cell (true area, test point = area-weighted centroid, moved to the largest piece if it falls outside, e.g. in a notch; source = geometry covering most of the cell). Holes and notches come out of the clipping. Piece edges are split at every vertex lying on them, so the drawing mesh is conforming (no T-junctions).
+- Drawing: each piece is a fan around its centroid; indexed geometry with shared vertices when smooth, non-indexed when flat. The ground grid uses the same fan (4 triangles per square).
+- Smooth colours: lattice nodes get the area-weighted mean of the cells around them; each vertex gets the bilinear value of its square's nodes, so the field depends only on position and is continuous across hidden edges. Coincident outline vertices of regions within 50 degrees (facets of curved surfaces) are averaged; wall corners and thin-wall faces never blend.
+- Auto cell size is now scene radius / 80 (was / 40) in 0.25 m steps, 0.25-2.5 m, since cells are squares of the size rather than triangles with that longest edge (about 4x the area).
+- Cell cap: bisection on an upper-bound estimate (row spans per triangle, capped by each region's lattice), so the real count never exceeds DEFAULT_MAX_CELLS.
+Effects: on the Ladybug validation box the ground means are now identical to Ladybug (7.626 / 8.135 / 12.211 / 13.025 at the 0.1 m offset; was 0.02 h off), with the same cell counts. Examples at the same cell size give 5-10x fewer surface cells; surface means move by <= 0.06 h at 1.25 m and <= 0.01 h at 0.25 m (single-point sampling on thin strips crossed by slat shadows). Grid build at 200k cells: ~0.6 s (was ~0.03 s), smoothing ~0.07 s; rays dominate.
+Tests: `test/grid.test.ts` (regions across T-junctions, no T-junctions in the drawing, areas incl. holes and sources, alignment to a rotated face, creases kept, no creep on a faceted cylinder, cap; display identical for three triangulations of one rectangle, continuity at shared positions, crease vs curved facets, flat/smooth geometry alignment after filtering).
+Open: single test point per cell (as Ladybug) can miss shadows narrower than a cell on thin strips; smooth-region blending across shallow-angle facets only joins vertices that coincide (lattice lines of neighbouring facets usually line up, not always).
+
 ## Known gaps / next steps
 - Tauri CSP: `script-src` has `'unsafe-eval'` because rhino3dm's embind glue builds functions with `new Function` (review B1); `'wasm-unsafe-eval'` is for all wasm (rhino3dm, web-ifc, Draco, meshopt). web-ifc runs single-threaded (no SharedArrayBuffer, no workers, no blob:); the Draco decoder starts its own blob: workers, already covered by `worker-src 'self' blob:`.
-- Sun-hours triangular grid gives many cells on long thin triangles (planned: coplanar quad pairing).
 - Windows build paused until Irfan says go; development and testing run in the cloud with a headless browser. Sun-hours validation against Ladybug is still to do on Windows.
 - 3DM: objects without a stored display mesh are reported ("switch a viewport to Shaded or run RefreshShade, then save").
 - Per-app Windows GPU preference in the installer is stage 5.
@@ -78,7 +93,7 @@ Dev mode: `npm run tauri dev`, or `npm run dev` for the browser only.
 - Single-instance lock (a second launch opens a second window).
 - gpu.ts comment claims the installer sets "High performance"; no NSIS hook exists (laptop test: not needed on the RTX 4070 machine).
 - Ladybug check in Grasshopper itself on research/validation/lb_box_validation.obj (Python reproduction already matches).
-- Later: native GPU list (Rust/DXGI), coplanar quad pairing for grids, click-to-assign roles for single-layer files.
+- Later: native GPU list (Rust/DXGI), click-to-assign roles for single-layer files. (Coplanar quad pairing for grids: superseded by the planar-region grid, 2026-12-06.)
 
 ## Open after the climate/export review (2026-12-06, bb0a367)
 - ASHRAE 55 SET / elevated air speed (PMV above 0.1-0.2 m/s) not implemented; the calculator flags inputs outside ISO 7730 only.

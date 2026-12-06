@@ -156,7 +156,7 @@ export function valueToRgb(value: number, legend: Legend): RGB {
 }
 
 /**
- * Per-vertex colours for a grid's drawing triangles (AnalysisGrid.triangles),
+ * Per-vertex colours for a grid's flat drawing (gridGeometry(grid, false)),
  * 9 floats per triangle. Linear by default, as three.js vertex colours expect.
  */
 export function gridVertexColors(triangleCell: Uint32Array, values: ArrayLike<number>, legend: Legend, linear = true): Float32Array {

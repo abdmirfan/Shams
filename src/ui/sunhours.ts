@@ -115,10 +115,16 @@ export class SunHoursTool {
     this.vp.requestRender();
   }
 
+  /**
+   * Automatic cell size: about 1/80 of the scene radius, 0.25-2.5 m, in
+   * quarter metres. Cells are squares of this size (before 2026-12-06 they
+   * were triangles with this longest edge, about 4x smaller in area, and the
+   * divisor was 40), so the default resolution and cell count stay similar.
+   */
   private autoCell(): number {
     const r = this.vp.sceneRadius;
-    const raw = Math.min(Math.max(r / 40, 0.5), 5);
-    return Math.round(raw * 4) / 4;
+    const raw = Math.min(Math.max(r / 80, 0.25), 2.5);
+    return Math.max(0.25, Math.round(raw * 4) / 4);
   }
 
   private period(): SunPeriod {
@@ -335,7 +341,7 @@ export class SunHoursTool {
     });
     this.resultsRoot.clear();
     r.grids.forEach((g, i) => {
-      const geo = gridGeometry(g);
+      const geo = gridGeometry(g, this.smooth);
       geo.setAttribute("value", new THREE.BufferAttribute(gridVertexValues(g, r.values[i], this.smooth), 1));
       const mat = resultMaterial(r.legend);
       const mesh = new THREE.Mesh(geo, mat);

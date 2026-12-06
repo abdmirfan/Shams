@@ -10,7 +10,9 @@
  *   const hours = await pool.run({ points: grid.centroids, normals: grid.normals, sun,
  *                                  twoSided: grid.kind !== "ground" }, { onProgress, signal });
  *   const legend = sunHoursLegend(hours);                            // colors.ts
- *   geometry.setAttribute("color", new THREE.BufferAttribute(gridVertexColors(grid.triangleCell, hours, legend), 3));
+ *   const geometry = gridGeometry(grid, true);                       // grid.ts
+ *   geometry.setAttribute("value", new THREE.BufferAttribute(gridVertexValues(grid, hours, true), 1)); // smooth.ts
+ *   // (flat: gridGeometry(grid) + gridVertexColors(grid.triangleCell, hours, legend) as "color")
  */
 export * from "./grid";
 export * from "./sunvectors";

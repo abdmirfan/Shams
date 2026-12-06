@@ -97,21 +97,21 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         id: "sunHours",
         title: "Sun hours",
         method:
-          "For the chosen period, sun positions are sampled 1, 2, 4 or 6 times an hour (4 by default). Each sample at which the sun's apparent altitude is above 0° is worth 1/n hour. The model surfaces are cut into small triangular cells. A cell is given the hour if it faces the sun and a ray from its centre, moved 0.01 m along its normal, reaches the sun without hitting any geometry, context buildings included. The ray tests run on a bounding volume hierarchy (BVH) on parallel workers, and the cell values are shown as a false-colour map.",
+          "For the chosen period, sun positions are sampled 1, 2, 4 or 6 times an hour (4 by default). Each sample at which the sun's apparent altitude is above 0° is worth 1/n hour. Each flat face of the model (all the triangles that lie in one plane, so hidden triangulation lines do not matter) is cut into near-square cells lined up with its edges, like Ladybug's grid; cells along the outline are cut to the face. A cell is given the hour if it faces the sun and a ray from its centre, moved 0.01 m along its normal, reaches the sun without hitting any geometry, context buildings included. The ray tests run on a bounding volume hierarchy (BVH) on parallel workers, and the cell values are shown as a false-colour map.",
         sources: ["noaa", "moller", "lbdsh"],
         limits: [
           "This is geometry only: no weather, clouds, dust or atmosphere. It counts the hours the sun could reach a cell, not the energy it delivers.",
           "The sun is a point. Time sampling is the main error: at a shadow edge a cell can be wrong by up to half a sampling step (30 minutes at 1 sample an hour, about 7 minutes at 4).",
           "All geometry is opaque, glass too. Trees are only as good as the model of them. No reflections.",
           "Building surfaces are tested on both sides, so a flipped normal does no harm; the ground is tested on its upper side only.",
-          "Cells are triangles of the chosen size. Above 200,000 cells Noor coarsens the grid and tells you.",
+          "Cells are squares of the chosen size, or a little smaller so that a whole number fits each face; cells at a face's outline are cut to it and keep their true area. One test point per cell, so a shadow narrower than a cell can be missed or over-counted. Above 200,000 cells Noor coarsens the grid and tells you. Smooth colours blend neighbouring cells for display only; the numbers stay per cell.",
         ],
         validation: {
           head: ["What was compared", "Against", "Cases", "Largest difference"],
           rows: [
             ["Number of sun-up samples, Baghdad, 21 Dec and 21 Jun, 4 per hour", "Ladybug sun vectors (ladybug-core)", "[[2]] days ([[39]] and [[57]] samples)", "[[0]] samples"],
             ["Average hours on roof and four walls of a 10 m box, 21 Dec and 21 Jun", "Ladybug's Direct Sun Hours method, reproduced step by step in Python", "[[10]] surface averages", "[[0.00 h]] (identical)"],
-            ["Average hours on the ground, and on the ground outside the box, same days", "Same", "[[4]] averages (1 m grid in Ladybug, triangles in Noor)", "[[0.02 h]] (1.2 min)"],
+            ["Average hours on the ground, and on the ground outside the box, same days", "Same", "[[4]] averages ([[1 m]] square grid in both)", "[[0.00 h]] at Ladybug's [[0.1 m]] offset (identical); [[0.001 h]] at Noor's [[0.01 m]]"],
             ["Open ground on 21 June, south wall at the equinox, north wall in December", "Hand calculation (day length, 12 h, 0 h)", "[[3]] cases", "Test limits [[0.25 h]], [[0.5 h]], [[0 h]]; the actual values are not recorded"],
           ],
           note: "Not yet compared with the Ladybug Grasshopper component itself, nor on a real building or courtyard model. That check (planned tolerance 2 % of the period's hours) is still to be done on Windows. The Ladybug side of the box test was reproduced with ladybug-core in Python following the component's steps.",
@@ -269,21 +269,21 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         id: "sunHours",
         title: "ساعات الشمس",
         method:
-          "تؤخذ مواضع الشمس في الفترة المختارة [[1]] أو [[2]] أو [[4]] أو [[6]] مرات في الساعة (الافتراضي [[4]])، وتُحتسب كل عيّنة يكون فيها ارتفاع الشمس الظاهري فوق [[0°]] بقيمة [[1/n]] من الساعة. تُقسَّم أسطح النموذج إلى خلايا مثلثة صغيرة، وتنال الخلية الساعة إذا كانت متجهة نحو الشمس ووصل شعاع من مركزها (مُزاحاً [[0.01 m]] على عمودها) إلى الشمس دون أن يصطدم بأي هندسة، بما فيها المباني المحيطة. تُجرى اختبارات الأشعة على بنية هرمية للأحجام المحيطة (BVH) بعمليات متوازية، وتُعرض قيم الخلايا خريطةً بألوان زائفة.",
+          "تؤخذ مواضع الشمس في الفترة المختارة [[1]] أو [[2]] أو [[4]] أو [[6]] مرات في الساعة (الافتراضي [[4]])، وتُحتسب كل عيّنة يكون فيها ارتفاع الشمس الظاهري فوق [[0°]] بقيمة [[1/n]] من الساعة. يُقسَّم كل وجه مستوٍ في النموذج (كل المثلثات الواقعة في مستوى واحد، فلا تؤثر خطوط التثليث المخفية) إلى خلايا شبه مربعة موازية لحوافه، كشبكة Ladybug، وتُقصّ الخلايا عند حدود الوجه. وتنال الخلية الساعة إذا كانت متجهة نحو الشمس ووصل شعاع من مركزها (مُزاحاً [[0.01 m]] على عمودها) إلى الشمس دون أن يصطدم بأي هندسة، بما فيها المباني المحيطة. تُجرى اختبارات الأشعة على بنية هرمية للأحجام المحيطة (BVH) بعمليات متوازية، وتُعرض قيم الخلايا خريطةً بألوان زائفة.",
         sources: ["noaa", "moller", "lbdsh"],
         limits: [
           "التحليل هندسي فقط: بلا طقس أو غيوم أو غبار أو غلاف جوي. فهو يحصي الساعات التي قد تصل فيها الشمس إلى الخلية، لا الطاقة التي تصلها.",
           "الشمس نقطة. وأكبر مصدر للخطأ هو أخذ العيّنات في الزمن: عند حافة الظل قد تخطئ الخلية بما يصل إلى نصف خطوة العيّنة (نحو [[30]] دقيقة عند عيّنة واحدة في الساعة، ونحو [[7]] دقائق عند [[4]]).",
           "كل الهندسة معتمة، والزجاج كذلك. ودقة الأشجار بقدر دقة نمذجتها. ولا انعكاسات.",
           "تُفحص أسطح المبنى من الجهتين فلا يضرّ عمودٌ مقلوب، أما الأرض فتُفحص من وجهها العلوي فقط.",
-          "الخلايا مثلثات بالحجم المختار. وفوق [[200,000]] خلية يُخشِّن نور الشبكة تلقائياً ويخبرك بذلك.",
+          "الخلايا مربعات بالحجم المختار، أو أصغر قليلاً ليتسع الوجه لعدد صحيح منها؛ وتُقصّ الخلايا عند حدود الوجه وتحتفظ بمساحتها الحقيقية. لكل خلية نقطة اختبار واحدة، فقد يُفوَّت ظل أضيق من الخلية أو يُبالغ فيه. وفوق [[200,000]] خلية يُخشِّن نور الشبكة تلقائياً ويخبرك بذلك. خيار الألوان الناعمة يمزج الخلايا المتجاورة للعرض فقط، وتبقى الأرقام لكل خلية.",
         ],
         validation: {
           head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],
           rows: [
             ["عدد عيّنات وجود الشمس، بغداد، 21 كانون الأول و21 حزيران، 4 في الساعة", "متجهات الشمس في Ladybug (ladybug-core)", "يومان ([[39]] و[[57]] عيّنة)", "[[0]] عيّنة"],
             ["متوسط الساعات على السطح العلوي والجدران الأربعة لصندوق [[10 m]]، في اليومين نفسيهما", "طريقة Direct Sun Hours في Ladybug، معاد إنتاجها خطوة بخطوة ببايثون", "[[10]] متوسطات للأسطح", "[[0.00 h]] (مطابق)"],
-            ["متوسط الساعات على الأرض، وعلى الأرض خارج الصندوق، في اليومين نفسيهما", "المقارنة نفسها", "[[4]] متوسطات (شبكة [[1 m]] في Ladybug، ومثلثات في نور)", "[[0.02 h]] (دقيقة و[[12]] ثانية تقريباً)"],
+            ["متوسط الساعات على الأرض، وعلى الأرض خارج الصندوق، في اليومين نفسيهما", "المقارنة نفسها", "[[4]] متوسطات (شبكة مربعات [[1 m]] في الاثنين)", "[[0.00 h]] بإزاحة Ladybug البالغة [[0.1 m]] (مطابق)؛ و[[0.001 h]] بإزاحة نور البالغة [[0.01 m]]"],
             ["أرض مكشوفة في 21 حزيران، والجدار الجنوبي عند الاعتدال، والجدار الشمالي في كانون الأول", "حساب يدوي (طول النهار، 12 ساعة، صفر)", "[[3]] حالات", "حدود الاختبار [[0.25 h]] و[[0.5 h]] و[[0 h]]؛ والقيم الفعلية غير مسجّلة"],
           ],
           note: "لم تُجرَ بعد مقارنة مع مكوّن Ladybug نفسه في Grasshopper، ولا على نموذج مبنى حقيقي أو بيت بفناء. وهذا الفحص (التفاوت المخطط له [[2 %]] من ساعات الفترة) ما زال مطلوباً على Windows. أُعيد إنتاج جانب Ladybug في اختبار الصندوق ببايثون وفق خطوات المكوّن.",
