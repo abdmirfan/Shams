@@ -1,0 +1,4 @@
+case,timestep,hoys_in_period,sun_up_vectors,sun_up_hours,first_sun_up,last_sun_up
+dec21_ts4,4,96,39,9.75,07:15,16:45
+jun21_ts1,1,24,15,15.0,05:00,19:00
+year_ts1,1,8760,4433,4433.0,08:00,17:00

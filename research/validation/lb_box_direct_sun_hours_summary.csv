@@ -1,0 +1,15 @@
+case,surface,cells,mean_h,min_h,max_h,sun_up_vectors,timestep
+dec21_ts4,ground,1600,7.626,0.0,9.75,39,4
+dec21_ts4,ground_excl_under_box,1500,8.135,0.0,9.75,39,4
+dec21_ts4,south_wall,100,9.75,9.75,9.75,39,4
+dec21_ts4,north_wall,100,0.0,0.0,0.0,39,4
+dec21_ts4,roof,100,9.75,9.75,9.75,39,4
+dec21_ts4,east_wall,100,5.0,5.0,5.0,39,4
+dec21_ts4,west_wall,100,4.75,4.75,4.75,39,4
+jun21_ts4,ground,1600,12.211,0.0,14.25,57,4
+jun21_ts4,ground_excl_under_box,1500,13.025,7.25,14.25,57,4
+jun21_ts4,south_wall,100,6.5,6.5,6.5,57,4
+jun21_ts4,north_wall,100,7.75,7.75,7.75,57,4
+jun21_ts4,roof,100,14.25,14.25,14.25,57,4
+jun21_ts4,east_wall,100,7.25,7.25,7.25,57,4
+jun21_ts4,west_wall,100,7.0,7.0,7.0,57,4

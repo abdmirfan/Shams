@@ -1,0 +1,39 @@
+# Ladybug validation box: 10x10x10 m box on a 40x40 m ground, Baghdad.
+# Units: metres. Y-up (OBJ convention): x = east, y = up, -z = north.
+o Ground
+v -20 0 20
+v 20 0 20
+v 20 0 -20
+v -20 0 -20
+f 1 2 3 4
+o Box
+v -5 10 5
+v 5 10 5
+v 5 10 -5
+v -5 10 -5
+f 5 6 7 8
+v -5 0 5
+v -5 0 -5
+v 5 0 -5
+v 5 0 5
+f 9 10 11 12
+v -5 0 5
+v 5 0 5
+v 5 10 5
+v -5 10 5
+f 13 14 15 16
+v 5 0 -5
+v -5 0 -5
+v -5 10 -5
+v 5 10 -5
+f 17 18 19 20
+v 5 0 5
+v 5 0 -5
+v 5 10 -5
+v 5 10 5
+f 21 22 23 24
+v -5 0 -5
+v -5 0 5
+v -5 10 5
+v -5 10 -5
+f 25 26 27 28
