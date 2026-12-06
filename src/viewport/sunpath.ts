@@ -178,7 +178,8 @@ function label(text: string, color: string, px: number, bold: boolean) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  // depthTest off: no ground, grid or building can ever cut a label.
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false }));
   s.scale.set(canvas.width / canvas.height, 1, 1);
   s.renderOrder = 10; // after the ground and grid, which do not write depth
   return s;

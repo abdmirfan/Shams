@@ -204,23 +204,29 @@ export class Viewport {
       return;
     }
     this.sun.visible = true;
-    // Low sun gives weaker direct light, as in reality (keeps facades readable).
-    const alt = Math.asin(THREE.MathUtils.clamp(this.sunDir.z, -1, 1));
-    this.sun.intensity = 1.2 + 1.4 * Math.sin(Math.max(alt, 0.05));
-    this.hemi.intensity = 1.0;
+    // Strong sun, modest sky fill: shadows stay readable even at low winter sun
+    // (Lambert already weakens light on surfaces the sun grazes).
+    this.sun.intensity = 2.6;
+    this.hemi.intensity = 0.75;
     this.sun.target.position.copy(this.centre);
-    this.sun.position.copy(this.centre).addScaledVector(this.sunDir, r * 4);
+    this.sun.position.copy(this.centre).addScaledVector(this.sunDir, r * 2);
     const cam = this.sun.shadow.camera;
     // Long shadows at low sun need a bigger box.
-    const span = r * Math.min(1 / Math.max(Math.tan(alt), 0.12), 8) * 1.2;
+    // In light space every shadow lies inside the casters' footprint, so the
+    // shadow box only needs to cover the scene's bounding sphere (any sun height).
+    const span = r * 1.05;
     cam.left = -span;
     cam.right = span;
     cam.top = span;
     cam.bottom = -span;
     cam.near = 0.1;
-    cam.far = r * 12;
+    cam.far = r * 40; // long low-sun shadows on the ground stay inside the depth range
     cam.updateProjectionMatrix();
-    this.sun.shadow.normalBias = r * 4e-4;
+    // Bias scaled to the shadow-map texel size: removes striping ("acne") on
+    // ground and roofs at low sun without detaching shadows from walls.
+    const texel = (2 * span) / this.sun.shadow.mapSize.x;
+    this.sun.shadow.normalBias = texel * 1.5;
+    this.sun.shadow.bias = -0.0004;
   }
 
   setScheme(s: NavScheme) {

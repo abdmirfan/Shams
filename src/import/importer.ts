@@ -271,6 +271,8 @@ export function finish(raw: THREE.Group, report: ImportReport): ImportedModel {
     if (!m.isMesh) return;
     removed += removeDegenerate(m.geometry);
     const g = m.geometry;
+    // Files without normals (common in OBJ): shadows need them for their bias.
+    if (!g.getAttribute("normal")) g.computeVertexNormals();
     tris += g.index ? g.index.count / 3 : g.getAttribute("position").count / 3;
     m.castShadow = true;
     m.receiveShadow = true;

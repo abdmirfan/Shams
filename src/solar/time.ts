@@ -58,3 +58,24 @@ export function toModelAxes(v: [number, number, number], northDeg: number): [num
   const c = Math.cos(a), s = Math.sin(a);
   return [v[0] * c - v[1] * s, v[0] * s + v[1] * c, v[2]];
 }
+
+/**
+ * Offset (minutes) to add to local standard clock time to get apparent solar
+ * time on a date: 4 min per degree east of the zone meridian, plus the
+ * equation of time.
+ */
+export function solarOffsetMinutes(m: Pick<Moment, "month" | "day">, lon: number, tz: number) {
+  const eot = sunPosition(utcMs({ ...m, minutes: 12 * 60 }, tz), 0, lon).equationOfTime;
+  return 4 * lon - 60 * tz + eot;
+}
+
+/** 12-hour display, e.g. "2:30 PM"; Arabic uses ص / م. */
+export function hhmm12(hours: number, ar = false) {
+  if (!Number.isFinite(hours)) return "—";
+  const total = ((Math.round(hours * 60) % 1440) + 1440) % 1440;
+  const h24 = Math.floor(total / 60);
+  const m = total % 60;
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  const pm = h24 >= 12;
+  return `${h12}:${String(m).padStart(2, "0")} ${ar ? (pm ? "م" : "ص") : pm ? "PM" : "AM"}`;
+}

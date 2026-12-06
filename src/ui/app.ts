@@ -7,7 +7,7 @@ import { fmt, lang, onLang, setLang, t } from "../i18n";
 import { applyPlacement, importFile, type ImportedModel, type Units } from "../import/importer";
 import { DEFAULT_SITE, SITES, type Site } from "../site";
 import { sunTimes } from "../solar/noaa";
-import { dayOfYear, fromDayOfYear, hhmm, REF_YEAR, sunAt, toModelAxes, type Moment, type SunState } from "../solar/time";
+import { dayOfYear, fromDayOfYear, hhmm, hhmm12, REF_YEAR, solarOffsetMinutes, sunAt, toModelAxes, type Moment, type SunState } from "../solar/time";
 import type { NavScheme } from "../viewport/navigation";
 import { SunPath } from "../viewport/sunpath";
 import { Viewport, type ViewName } from "../viewport/viewport";
@@ -38,6 +38,24 @@ interface State {
   model: ImportedModel | null;
   busy: string | null;
   error: string | null;
+  /** Time-bar options, remembered between sessions. */
+  timeOpts: TimeOptions;
+  timeOptsOpen: boolean;
+}
+
+interface TimeOptions {
+  clock: "24" | "12";
+  base: "local" | "solar";
+  step: number; // slider step, minutes
+  speed: number; // simulated minutes per real second while playing
+}
+const DEFAULT_TIME_OPTS: TimeOptions = { clock: "24", base: "local", step: 5, speed: 60 };
+function loadTimeOpts(): TimeOptions {
+  try {
+    return { ...DEFAULT_TIME_OPTS, ...JSON.parse(localStorage.getItem("shams.timeOpts") || "{}") };
+  } catch {
+    return { ...DEFAULT_TIME_OPTS };
+  }
 }
 
 export class App {
@@ -52,6 +70,8 @@ export class App {
     model: null,
     busy: null,
     error: null,
+    timeOpts: loadTimeOpts(),
+    timeOptsOpen: false,
   };
   private vp: Viewport;
   private sunPath: SunPath;
@@ -223,7 +243,7 @@ export class App {
     clear(this.els.header);
     this.els.header.append(
       h("b", {}, T.rail[this.s.rail]),
-      ` · ${name} · ${m.day} ${T.months[m.month - 1]} · ${hhmm(m.minutes / 60)}`,
+      ` · ${name} · ${m.day} ${T.months[m.month - 1]} · ${this.fmtTime(m.minutes / 60)}${this.s.timeOpts.base === "solar" ? ` (${T.time.solar})` : ""}`,
     );
   }
 
@@ -336,12 +356,31 @@ export class App {
       table([
         [T.time.alt, `${this.sun.altitude.toFixed(1)}°`],
         [T.time.az, `${this.sun.azimuth.toFixed(1)}°`],
-        [T.time.sunrise, hhmm(st.sunrise)],
-        [T.time.noon, hhmm(st.solarNoon)],
-        [T.time.sunset, hhmm(st.sunset)],
+        [T.time.sunrise, this.fmtTime(st.sunrise)],
+        [T.time.noon, this.fmtTime(st.solarNoon)],
+        [T.time.sunset, this.fmtTime(st.sunset)],
       ]),
       h("button", { class: "btn wide", disabled: !this.sun.up, onclick: () => this.viewFromSun() }, T.views.fromSun),
     );
+  }
+
+  // ---------------------------------------------------------------- time bar
+
+  /** Clock minutes <-> minutes shown on the bar (solar time if chosen). */
+  private shownOffset() {
+    return this.s.timeOpts.base === "solar" ? solarOffsetMinutes(this.s.moment, this.s.site.lon, this.s.site.tz) : 0;
+  }
+  /** Formats a local clock time (hours) in the chosen clock and time base. */
+  private fmtTime(clockHours: number) {
+    const hrs = clockHours + this.shownOffset() / 60;
+    return this.s.timeOpts.clock === "12" ? hhmm12(hrs, lang() === "ar") : hhmm(((hrs % 24) + 24) % 24);
+  }
+  private setShownMinutes(shown: number) {
+    const clock = Math.round(shown - this.shownOffset());
+    this.setMoment({ minutes: Math.min(1439, Math.max(0, clock)) });
+  }
+  private saveTimeOpts() {
+    localStorage.setItem("shams.timeOpts", JSON.stringify(this.s.timeOpts));
   }
 
   private renderTimebar() {
@@ -349,54 +388,164 @@ export class App {
     const el = this.els.time;
     clear(el);
     const m = this.s.moment;
+    const o = this.s.timeOpts;
+
+    // Date: slider + exact day/month fields + key dates.
     const date = h("input", {
-      type: "range", min: "0", max: "364", step: "1", value: String(dayOfYear(m)), class: "slider",
+      type: "range", min: "0", max: "364", step: "1", value: String(dayOfYear(m)), class: "slider", "aria-label": T.time.date,
       oninput: (e: Event) => this.setMoment(fromDayOfYear(Number((e.target as HTMLInputElement).value))),
     });
-    const time = h("input", {
-      type: "range", min: "0", max: "1435", step: "5", value: String(m.minutes), class: "slider",
-      oninput: (e: Event) => this.setMoment({ minutes: Number((e.target as HTMLInputElement).value) }),
-    });
     const months = h("div", { class: "month-ticks" }, ...T.monthsShort.map((x) => h("span", {}, x)));
-    this.els.dateLabel = h("output", { class: "readout" });
-    this.els.timeLabel = h("output", { class: "readout" });
+    const dayIn = h("input", {
+      type: "number", min: "1", max: "31", value: String(m.day), class: "num day", "aria-label": T.time.date,
+      onchange: (e: Event) => {
+        const d = Math.round(Number((e.target as HTMLInputElement).value));
+        const max = new Date(Date.UTC(REF_YEAR, m.month, 0)).getUTCDate();
+        if (Number.isFinite(d)) this.setMoment({ day: Math.min(Math.max(d, 1), max) });
+      },
+    });
+    const monthSel = h("select", {
+      class: "month", "aria-label": T.time.date,
+      onchange: (e: Event) => {
+        const mo = Number((e.target as HTMLSelectElement).value);
+        const max = new Date(Date.UTC(REF_YEAR, mo, 0)).getUTCDate();
+        this.setMoment({ month: mo, day: Math.min(m.day, max) });
+      },
+    }, ...T.months.map((name, i) => h("option", { value: String(i + 1), selected: m.month === i + 1 }, name)));
+    const keyDates = h("select", {
+      class: "preset", title: T.time.keyDates,
+      onchange: (e: Event) => {
+        const v = (e.target as HTMLSelectElement).value;
+        (e.target as HTMLSelectElement).value = "";
+        if (v === "today") {
+          const now = new Date(Date.now() + this.s.site.tz * 3600000);
+          this.setMoment({ month: now.getUTCMonth() + 1, day: Math.min(now.getUTCDate(), m.month === 2 ? 28 : 31) });
+        } else if (v) {
+          const [mo, d] = v.split("-").map(Number);
+          this.setMoment({ month: mo, day: d });
+        }
+      },
+    },
+      h("option", { value: "" }, T.time.keyDates),
+      h("option", { value: "3-21" }, T.time.eqMar),
+      h("option", { value: "6-21" }, T.time.solJun),
+      h("option", { value: "9-23" }, T.time.eqSep),
+      h("option", { value: "12-21" }, T.time.solDec),
+      h("option", { value: "today" }, T.time.today),
+    );
+
+    // Time: slider (in the shown time base) + exact time field + quick times.
+    const shownMin = Math.round(m.minutes + this.shownOffset());
+    const time = h("input", {
+      type: "range", min: "0", max: String(1440 - o.step), step: String(o.step), value: String(shownMin), class: "slider", "aria-label": T.time.time,
+      oninput: (e: Event) => this.setShownMinutes(Number((e.target as HTMLInputElement).value)),
+    });
+    const timeIn = h("input", {
+      type: "time", step: "60", class: "time-in", "aria-label": T.time.time,
+      onchange: (e: Event) => {
+        const [hh, mm] = (e.target as HTMLInputElement).value.split(":").map(Number);
+        if (Number.isFinite(hh) && Number.isFinite(mm)) this.setShownMinutes(hh * 60 + mm);
+      },
+    });
+    const st = () => sunTimes(REF_YEAR, this.s.moment.month, this.s.moment.day, this.s.site.lat, this.s.site.lon, this.s.site.tz);
+    const quick = h("select", {
+      class: "preset", title: T.time.quickTimes,
+      onchange: (e: Event) => {
+        const v = (e.target as HTMLSelectElement).value;
+        (e.target as HTMLSelectElement).value = "";
+        const s = st();
+        const clock = v === "sunrise" ? s.sunrise * 60 + 10 : v === "noon" ? s.solarNoon * 60 : v === "sunset" ? s.sunset * 60 - 10 : null;
+        if (clock != null && Number.isFinite(clock)) this.setMoment({ minutes: Math.round(clock) });
+        else if (v) this.setShownMinutes(Number(v) * 60);
+      },
+    },
+      h("option", { value: "" }, T.time.quickTimes),
+      h("option", { value: "sunrise" }, `${T.time.sunrise} +10 min`),
+      h("option", { value: "9" }, this.s.timeOpts.clock === "12" ? "9:00 AM" : "09:00"),
+      h("option", { value: "noon" }, T.time.noon),
+      h("option", { value: "15" }, this.s.timeOpts.clock === "12" ? "3:00 PM" : "15:00"),
+      h("option", { value: "sunset" }, `${T.time.sunset} −10 min`),
+    );
+
     this.els.sunTimes = h("div", { class: "sun-times" });
     this.els.dateSlider = date;
     this.els.timeSlider = time;
+    this.els.dayIn = dayIn;
+    this.els.monthSel = monthSel;
+    this.els.timeIn = timeIn;
+    this.els.timeLabel = h("output", { class: "readout" });
     const play = h("button", { class: "btn play", onclick: () => this.togglePlay() }, this.s.playing ? T.time.pause : T.time.play);
     this.els.play = play;
+    const optsBtn = h("button", {
+      class: `btn icon${this.s.timeOptsOpen ? " on" : ""}`, title: T.time.options, "aria-expanded": String(this.s.timeOptsOpen),
+      onclick: () => { this.s.timeOptsOpen = !this.s.timeOptsOpen; this.renderTimebar(); },
+    }, "⚙");
+
     // Sliders stay left-to-right in Arabic too (time runs left to right on the dome
     // labels and in Ladybug); to be confirmed in student tests (spec open item 7).
     el.append(
-      h("div", { class: "tb-group date", dir: "ltr" }, h("span", { class: "tb-label" }, T.time.date), this.els.dateLabel, h("div", { class: "slider-wrap" }, date, months)),
-      h("div", { class: "tb-group time", dir: "ltr" }, play, h("span", { class: "tb-label" }, T.time.time), this.els.timeLabel, time),
+      h("div", { class: "tb-group date", dir: "ltr" }, dayIn, monthSel, h("div", { class: "slider-wrap" }, date, months), keyDates),
+      h("div", { class: "tb-group time", dir: "ltr" }, play, timeIn, this.els.timeLabel, time, quick, optsBtn),
       this.els.sunTimes,
     );
+    if (this.s.timeOptsOpen) el.append(this.timeOptionsPanel());
     this.renderTimeReadout();
   }
 
+  private timeOptionsPanel() {
+    const T = t();
+    const o = this.s.timeOpts;
+    const set = (patch: Partial<TimeOptions>) => {
+      Object.assign(o, patch);
+      this.saveTimeOpts();
+      this.renderTimebar();
+      this.renderPanel();
+      this.renderHeader();
+    };
+    const seg = <V extends string | number>(value: V, choices: [V, string][], f: (v: V) => void) =>
+      h("div", { class: "seg" }, ...choices.map(([v, label]) => h("button", { class: v === value ? "on" : "", onclick: () => f(v) }, label)));
+    return h("div", { class: "time-options" },
+      h("div", { class: "opt" }, h("span", {}, T.time.clock), seg(o.clock, [["24", T.time.h24], ["12", T.time.h12]], (v) => set({ clock: v }))),
+      h("div", { class: "opt" }, h("span", {}, T.time.base), seg(o.base, [["local", T.time.local], ["solar", T.time.solar]], (v) => set({ base: v }))),
+      h("div", { class: "opt" }, h("span", {}, T.time.step), seg(o.step, [[1, fmt(T.time.min, { n: 1 })], [5, fmt(T.time.min, { n: 5 })], [15, fmt(T.time.min, { n: 15 })], [60, fmt(T.time.hour, { n: 1 })]], (v) => set({ step: v }))),
+      h("div", { class: "opt" }, h("span", {}, T.time.speed), seg(o.speed, [[15, fmt(T.time.perSec, { n: fmt(T.time.min, { n: 15 }) })], [60, fmt(T.time.perSec, { n: fmt(T.time.hour, { n: 1 }) })], [180, fmt(T.time.perSec, { n: fmt(T.time.hour, { n: 3 }) })]], (v) => set({ speed: v }))),
+      o.base === "solar" ? h("div", { class: "muted small" }, T.time.solarNote) : null,
+    );
+  }
+
   private renderTimeReadout() {
-    if (!this.els.dateLabel) return;
+    if (!this.els.timeSlider) return;
     const T = t();
     const m = this.s.moment;
-    this.els.dateLabel.textContent = `${m.day} ${T.months[m.month - 1]}`;
-    this.els.timeLabel.textContent = hhmm(m.minutes / 60);
+    const shown = Math.round(m.minutes + this.shownOffset());
+    const wrapped = ((shown % 1440) + 1440) % 1440;
     (this.els.dateSlider as HTMLInputElement).value = String(dayOfYear(m));
-    (this.els.timeSlider as HTMLInputElement).value = String(m.minutes);
+    (this.els.timeSlider as HTMLInputElement).value = String(wrapped);
+    (this.els.dayIn as HTMLInputElement).value = String(m.day);
+    (this.els.monthSel as HTMLSelectElement).value = String(m.month);
+    const ti = this.els.timeIn as HTMLInputElement;
+    if (document.activeElement !== ti) ti.value = `${String(Math.floor(wrapped / 60)).padStart(2, "0")}:${String(wrapped % 60).padStart(2, "0")}`;
+    // The time field is always 24-hour; the readout follows the chosen clock (and says "solar").
+    this.els.timeLabel.textContent = this.s.timeOpts.clock === "12" || this.s.timeOpts.base === "solar"
+      ? `${this.fmtTime(m.minutes / 60)}${this.s.timeOpts.base === "solar" ? ` (${T.time.solar})` : ""}` : "";
     const st = sunTimes(REF_YEAR, m.month, m.day, this.s.site.lat, this.s.site.lon, this.s.site.tz);
-    this.els.sunTimes.textContent = `${T.time.sunrise} ${hhmm(st.sunrise)} · ${T.time.noon} ${hhmm(st.solarNoon)} · ${T.time.sunset} ${hhmm(st.sunset)} · ${T.time.alt} ${this.sun.altitude.toFixed(1)}° · ${T.time.az} ${this.sun.azimuth.toFixed(1)}°`;
+    this.els.sunTimes.textContent = `${T.time.sunrise} ${this.fmtTime(st.sunrise)} · ${T.time.noon} ${this.fmtTime(st.solarNoon)} · ${T.time.sunset} ${this.fmtTime(st.sunset)} · ${T.time.alt} ${this.sun.altitude.toFixed(1)}° · ${T.time.az} ${this.sun.azimuth.toFixed(1)}°`;
   }
 
   private togglePlay() {
     this.s.playing = !this.s.playing;
     this.els.play.textContent = this.s.playing ? t().time.pause : t().time.play;
     let last = performance.now();
+    let carry = 0;
     const step = (now: number) => {
       if (!this.s.playing) return;
-      // About one simulated hour per real second.
-      if (now - last > 40) {
-        last = now;
-        this.setMoment({ minutes: (this.s.moment.minutes + 5) % 1440 });
+      // Advance by the chosen speed (simulated minutes per real second), snapped to 1 min.
+      carry += ((now - last) / 1000) * this.s.timeOpts.speed;
+      last = now;
+      const whole = Math.floor(carry);
+      if (whole >= 1) {
+        carry -= whole;
+        this.setMoment({ minutes: (this.s.moment.minutes + whole) % 1440 });
       }
       requestAnimationFrame(step);
     };
@@ -506,8 +655,8 @@ export class App {
       else if (e.code === "Space") {
         e.preventDefault();
         this.togglePlay();
-      } else if (e.code === "BracketRight") this.setMoment({ minutes: Math.min(this.s.moment.minutes + 15, 1435) });
-      else if (e.code === "BracketLeft") this.setMoment({ minutes: Math.max(this.s.moment.minutes - 15, 0) });
+      } else if (e.code === "BracketRight") this.setMoment({ minutes: Math.min(this.s.moment.minutes + Math.max(this.s.timeOpts.step, 5), 1439) });
+      else if (e.code === "BracketLeft") this.setMoment({ minutes: Math.max(this.s.moment.minutes - Math.max(this.s.timeOpts.step, 5), 0) });
       else return;
       e.preventDefault();
     });
