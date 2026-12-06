@@ -59,3 +59,13 @@ Dev mode: `npm run tauri dev`, or `npm run dev` for the browser only.
 - Sun-hours UI not built yet; radiation rail item shows "coming in a later stage".
 - Arabic: time sliders stay left-to-right; to confirm with students (spec open item 7).
 - Test models: `test/models/` (courtyard OBJ in mm Y-up; block 3DM in mm; import fixtures from `make-fixtures.mjs`: OBJ+MTL, STL, PLY, glTF, DAE, 3DM with block instances, IFC) and `examples/` (three Baghdad houses, 3DM + OBJ).
+
+## Open after the stage-2 review (2026-12-06, 04cfad1)
+- Arabic: units (h, m, s) and importer warnings from rhino.ts / ifc.ts / formats.ts / scene.ts still English.
+- Time-options popover anchors bottom-left in RTL, over the Model panel.
+- Two untitled projects using the same model share one autosave file name.
+- listRecent drops entries whose path is outside the Tauri fs scope (persisted-scope should cover dialog-picked paths; verify on Windows).
+- Single-instance lock (a second launch opens a second window).
+- gpu.ts comment claims the installer sets "High performance"; no NSIS hook exists (laptop test: not needed on the RTX 4070 machine).
+- Ladybug check in Grasshopper itself on research/validation/lb_box_validation.obj (Python reproduction already matches).
+- Later: native GPU list (Rust/DXGI), coplanar quad pairing for grids, click-to-assign roles for single-layer files.
