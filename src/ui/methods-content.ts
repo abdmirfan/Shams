@@ -1,0 +1,410 @@
+/**
+ * Text of the in-app "Methods and validation" page, English and Arabic.
+ *
+ * Every number here comes from a file in this repository: the test files under
+ * test/, research/ladybug-methods-and-validation.md, research/validation/ and
+ * the climate release report. Nothing is rounded in our favour. Where an
+ * analysis has not been compared with Ladybug yet, the text says so.
+ *
+ * Markup: [[text]] is shown left-to-right inside its own bidi isolate (numbers,
+ * file names, author names, units), so Arabic sentences do not scramble it.
+ */
+import { ERA5_CITATION, ERA5_CREDIT } from "../export/credits";
+
+export type SectionId = "sun" | "sunHours" | "windrose" | "psychro" | "monthly" | "comfort" | "weather";
+export const SECTION_IDS: SectionId[] = ["sun", "sunHours", "windrose", "psychro", "monthly", "comfort", "weather"];
+
+export interface Validation {
+  /** Four column titles: what, against what, cases, largest difference. */
+  head: [string, string, string, string];
+  rows: [string, string, string, string][];
+  note?: string;
+}
+export interface Section {
+  id: SectionId;
+  title: string;
+  method: string;
+  /** Keys into SOURCES. */
+  sources: string[];
+  limits: string[];
+  validation?: Validation;
+  /** Extra paragraphs after the lists (weather section). */
+  extra?: string[];
+}
+export interface MethodsContent {
+  intro: string;
+  contents: string;
+  labels: { method: string; sources: string; limits: string; validation: string; planned: string; print: string };
+  sections: Section[];
+  planned: { title: string; items: string[] };
+  weather: { credit: string; creditTitle: string };
+}
+
+/** Citations stay in their original language and Latin script in both languages. */
+export const SOURCES: Record<string, string> = {
+  noaa: "NOAA Global Monitoring Laboratory (n.d.). Solar Calculation Details. gml.noaa.gov/grad/solcalc/calcdetails.html",
+  meeus: "Meeus, J. (1998). Astronomical Algorithms, 2nd ed. Willmann-Bell.",
+  spa: "Reda, I., Andreas, A. (2004). Solar position algorithm for solar radiation applications. Solar Energy 76(5).",
+  moller: "Möller, T., Trumbore, B. (1997). Fast, minimum storage ray-triangle intersection. Journal of Graphics Tools 2(1).",
+  lbdsh: "Ladybug Tools (documentation read 2026-12-06). Direct Sun Hours component, Ladybug Primer (read for the method only; no Ladybug code is used).",
+  epw: "U.S. Department of Energy (n.d.). EnergyPlus Auxiliary Programs: Weather file (EPW) data dictionary.",
+  ashrae1: "ASHRAE (2017). Handbook of Fundamentals, ch. 1 Psychrometrics.",
+  hyland: "Hyland, R.W., Wexler, A. (1983). Formulations for the thermodynamic properties of the saturated phases of H2O. ASHRAE Transactions 89(2A).",
+  psychrolib: "Meyer, D., Thevenard, D. (2019). PsychroLib. Journal of Open Source Software 4(33).",
+  givoni92: "Givoni, B. (1992). Comfort, climate analysis and building design guidelines. Energy and Buildings 18(1).",
+  lamberts: "Lamberts, R., Dutra, L., Pereira, F. (2014). Eficiência Energética na Arquitetura, 3rd ed.",
+  era5: ERA5_CITATION,
+  iso15927: "ISO 15927-4 (2005). Hygrothermal performance of buildings: calculation and presentation of climatic data, Part 4: hourly data for assessing the annual energy use for heating and cooling.",
+  fanger: "Fanger, P.O. (1970). Thermal Comfort. Danish Technical Press.",
+  iso7730: "ISO 7730 (2005). Ergonomics of the thermal environment: analytical determination of thermal comfort using PMV and PPD.",
+  ashrae55: "ASHRAE (2020). Standard 55-2020, Thermal Environmental Conditions for Human Occupancy.",
+  dedear: "de Dear, R., Brager, G. (1998). Developing an adaptive model of thermal comfort and preference. ASHRAE Transactions 104(1).",
+};
+
+const era5Credit = { credit: ERA5_CREDIT + " " + ERA5_CITATION };
+
+export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
+  // =====================================================================================
+  en: {
+    intro:
+      "This page explains, for every analysis in Noor, which method it uses, where the method comes from, what it assumes, and how it was checked with real numbers. Noor's calculations are written from published methods; Ladybug Tools was run only to produce reference numbers, and none of its code is used. Where something has not been checked yet, it says so.",
+    contents: "Contents",
+    labels: { method: "Method", sources: "Sources", limits: "Assumptions and limits", validation: "Validation", planned: "Planned", print: "Print" },
+    sections: [
+      {
+        id: "sun",
+        title: "Sun & shadows",
+        method:
+          "The sun's altitude and azimuth are calculated from the date, clock time, latitude, longitude and time zone with the NOAA Solar Calculator equations (a simplified form of Meeus). The result includes NOAA's correction for atmospheric refraction. Sunrise and sunset are found with the sun's centre 0.833° below the horizon. The time zone comes from the chosen site, never from the computer's clock, and the model's north angle turns the sun path counter-clockwise from the +Y axis, as in Rhino and Ladybug.",
+        sources: ["noaa", "meeus", "spa"],
+        limits: [
+          "The sun is a point, not a disc: shadow edges are sharp and there is no penumbra.",
+          "Shadows on screen are drawn by the graphics card (shadow mapping). They are an illustration; the numbers in Noor come from the ray-casting analyses (Sun Hours).",
+          "NOAA states an accuracy of about 0.0167° for latitudes within 72° and years 1800 to 2100.",
+          "Iraq is UTC+3 without daylight saving; the time bar can show solar time instead of clock time.",
+        ],
+        validation: {
+          head: ["What was compared", "Against", "Cases", "Largest difference"],
+          rows: [
+            ["Altitude and azimuth, hourly, 10 Iraqi cities, 2026", "NREL SPA (via pvlib)", "[[40,830]]", "[[0.013°]] altitude, [[0.048°]] azimuth"],
+            ["Altitude and azimuth, five Iraqi cities", "Ladybug (ladybug-core 0.44.36)", "[[2,880]]", "[[0.0017°]] altitude, [[0.0023°]] azimuth"],
+            ["Sunrise, solar noon and sunset (0.833°)", "Ladybug", "[[60]] city-days", "[[0.77 min]] (Ladybug rounds to the minute)"],
+          ],
+          note: "The test limits are 0.05° against SPA, 0.02° against Ladybug and 1.5 minutes for sunrise and sunset.",
+        },
+      },
+      {
+        id: "sunHours",
+        title: "Sun hours",
+        method:
+          "For the chosen period, sun positions are sampled 1, 2, 4 or 6 times an hour (4 by default). Each sample at which the sun's apparent altitude is above 0° is worth 1/n hour. The model surfaces are cut into small triangular cells. A cell is given the hour if it faces the sun and a ray from its centre, moved 0.01 m along its normal, reaches the sun without hitting any geometry, context buildings included. The ray tests run on a bounding volume hierarchy (BVH) on parallel workers, and the cell values are shown as a false-colour map.",
+        sources: ["noaa", "moller", "lbdsh"],
+        limits: [
+          "This is geometry only: no weather, clouds, dust or atmosphere. It counts the hours the sun could reach a cell, not the energy it delivers.",
+          "The sun is a point. Time sampling is the main error: at a shadow edge a cell can be wrong by up to half a sampling step (30 minutes at 1 sample an hour, about 7 minutes at 4).",
+          "All geometry is opaque, glass too. Trees are only as good as the model of them. No reflections.",
+          "Building surfaces are tested on both sides, so a flipped normal does no harm; the ground is tested on its upper side only.",
+          "Cells are triangles of the chosen size. Above 200,000 cells Noor coarsens the grid and tells you.",
+        ],
+        validation: {
+          head: ["What was compared", "Against", "Cases", "Largest difference"],
+          rows: [
+            ["Number of sun-up samples, Baghdad, 21 Dec and 21 Jun, 4 per hour", "Ladybug sun vectors (ladybug-core)", "[[2]] days ([[39]] and [[57]] samples)", "[[0]] samples"],
+            ["Average hours on roof and four walls of a 10 m box, 21 Dec and 21 Jun", "Ladybug's Direct Sun Hours method, reproduced step by step in Python", "[[10]] surface averages", "[[0.00 h]] (identical)"],
+            ["Average hours on the ground, and on the ground outside the box, same days", "Same", "[[4]] averages (1 m grid in Ladybug, triangles in Noor)", "[[0.02 h]] (1.2 min)"],
+            ["Open ground on 21 June, south wall at the equinox, north wall in December", "Hand calculation (day length, 12 h, 0 h)", "[[3]] cases", "Test limits [[0.25 h]], [[0.5 h]], [[0 h]]; the actual values are not recorded"],
+          ],
+          note: "Not yet compared with the Ladybug Grasshopper component itself, nor on a real building or courtyard model. That check (planned tolerance 2 % of the period's hours) is still to be done on Windows. The Ladybug side of the box test was reproduced with ladybug-core in Python following the component's steps.",
+        },
+      },
+      {
+        id: "windrose",
+        title: "Climate charts: wind rose",
+        method:
+          "The hourly wind direction and speed in the climate file are sorted into equal sectors centred on north (8, 16 or 36; 16 by default) and into speed bands. Direction is where the wind comes from, in degrees clockwise from north. Hours with zero speed are calm and are counted separately. The chart can be filtered by month, season and hours of the day, and the prevailing direction is the sector with the most hours.",
+        sources: ["epw"],
+        limits: [
+          "ERA5 wind is an average over a grid of about 30 km, at 10 m height in open terrain. It misses local effects such as the Tigris valley, the street layout and the roughness of the city.",
+          "The typical year joins twelve real months from different years, so it shows what is typical for each month, not a real sequence of days.",
+          "Noor does not correct the wind to other heights.",
+        ],
+        validation: {
+          head: ["What was compared", "Against", "Cases", "Largest difference"],
+          rows: [
+            ["Every hour counted exactly once (binned hours plus calm hours)", "Hours in the file", "[[8,760]] hours", "[[0]] hours"],
+            ["Mean wind speed", "Mean in the climate release report", "[[8,760]] hours", "below [[0.01 m/s]] (test limit)"],
+            ["Sector edges (centred on north: 11.25° starts sector 1)", "Hand-worked angles", "[[8]] angles", "exact"],
+          ],
+          note: "Not yet compared with Ladybug's wind rose counts.",
+        },
+      },
+      {
+        id: "psychro",
+        title: "Climate charts: psychrometric chart and Givoni zones",
+        method:
+          "For every hour of the climate file Noor finds the moist-air state from dry-bulb temperature, relative humidity and the file's station pressure: saturation pressure (Hyland and Wexler), humidity ratio, enthalpy, dew point and wet bulb, using the ASHRAE Handbook 2017 equations in the form published as PsychroLib. Each hour is a point on the chart. The Givoni zones are polygons in dry-bulb temperature and humidity ratio (Givoni 1992, the set for hot developing countries). The table counts the hours that fall inside each strategy zone and those outside.",
+        sources: ["ashrae1", "hyland", "psychrolib", "givoni92", "lamberts"],
+        limits: [
+          "Givoni's 1992 paper states some zone boundaries in words and draws others only in figures. Where the paper gives no number, Noor follows Lamberts et al. (2014), who tabulate the same chart. Other versions of the chart (Givoni 1969, Milne and Givoni 1979) differ.",
+          "The zones are drawn at standard pressure (101,325 Pa). The hourly points use the station pressure of the file.",
+          "Zones overlap: one hour can be covered by several strategies, so the hours in the table do not add up.",
+          "The zones show which strategies can bring indoor conditions into comfort; they do not predict the temperature of a particular building.",
+        ],
+        validation: {
+          head: ["What was compared", "Against", "Cases", "Largest difference"],
+          rows: [
+            ["Saturation pressure, −20 to 50 °C", "ASHRAE Handbook 2017, Table 3", "[[9]] temperatures", "below [[0.05 %]] (test limit)"],
+            ["Saturation pressure, humidity ratio, enthalpy, dew point, wet bulb: −10 to 55 °C, 5 to 100 % RH, at 101,325 and 91,500 Pa", "Ladybug (PsychroLib formulas)", "[[308]]", "[[0.00001 %]] pressure, [[0.005 %]] humidity ratio, [[0.00001 kJ/kg]] enthalpy, [[0.0001 K]] dew point, [[0.048 K]] wet bulb"],
+            ["25 °C, 50 % RH, 101,325 Pa: wet bulb", "Ladybug (17.909 °C)", "[[1]]", "within [[0.03 K]] (Ladybug's own iteration stops early)"],
+            ["Givoni zones at hand-picked points; zone hours for Baghdad add up to the hours of the year", "Reasoning from Givoni (1992)", "[[11]] points, [[8,760]] hours", "no numeric comparison"],
+          ],
+          note: "The Givoni zones have not yet been compared with Ladybug or with Climate Consultant. The zone-hours comparison with Ladybug is still open.",
+        },
+      },
+      {
+        id: "monthly",
+        title: "Climate charts: monthly summary",
+        method:
+          "For each month of the climate file, Noor shows the mean, highest and lowest dry-bulb temperature, the mean relative humidity, the monthly total of global, direct normal and diffuse horizontal radiation in kWh/m², and the mean wind speed. These are plain sums and averages of the hourly values.",
+        sources: ["epw", "era5"],
+        limits: [
+          "The values describe a typical year built from twelve real months, not any single year.",
+          "Radiation in the file is derived from ERA5; see the Weather data section for its limits.",
+        ],
+        validation: {
+          head: ["What was compared", "Against", "Cases", "Largest difference"],
+          rows: [
+            ["Monthly temperature, humidity, radiation and wind", "Monthly table written when the climate file was built", "[[12]] months", "below [[0.01 °C]], [[0.1 %]], [[0.1 kWh/m²]], [[0.01 m/s]] (test limits)"],
+            ["Annual means and radiation totals", "Climate release report", "[[1]] year", "below [[0.01]] (°C and m/s), [[0.15 kWh/m²]] (test limits)"],
+          ],
+          note: "This is a consistency check of Noor's reading of the file against the program that built it. It is not an independent comparison.",
+        },
+      },
+      {
+        id: "comfort",
+        title: "Climate charts: thermal comfort (PMV and adaptive)",
+        method:
+          "PMV (predicted mean vote) and PPD (predicted percentage dissatisfied) come from Fanger's heat-balance model as written in ISO 7730, with the clothing surface temperature found by iteration. You set air temperature, radiant temperature, air speed, humidity, activity (met) and clothing (clo). The adaptive model follows ASHRAE 55-2020: the neutral temperature is 0.31 × the prevailing mean outdoor temperature + 17.8 °C, with a band of ±3.5 °C for 80 % acceptability or ±2.5 °C for 90 %. The prevailing mean is the average of the daily mean temperatures of the previous 7 days.",
+        sources: ["fanger", "iso7730", "ashrae55", "dedear"],
+        limits: [
+          "Air speed is handled as in ISO 7730 (up to 1 m/s). Noor does not apply the ASHRAE 55 elevated-air-speed correction (SET), which Ladybug does above 0.1 m/s.",
+          "PMV is flagged when an input is outside the range of the standard: activity 0.8 to 4 met, clothing 0 to 2 clo, air 10 to 30 °C, radiant 10 to 40 °C, air speed 0 to 1 m/s.",
+          "The adaptive model is valid only for a prevailing mean outdoor temperature from 10 to 33.5 °C, and for naturally ventilated spaces whose occupants can open windows and adjust clothing. In Baghdad, July and August are above the limit; Noor shows the values but marks them out of range.",
+          "The EN 16798-1 adaptive model and outdoor comfort (UTCI) are not offered.",
+        ],
+        validation: {
+          head: ["What was compared", "Against", "Cases", "Largest difference"],
+          rows: [
+            ["PMV and PPD", "ISO 7730:2005 Annex D, Table D.1", "[[9]] cases", "[[0.006]] PMV, [[0.47]] points PPD"],
+            ["PMV and PPD, still air (0.1 m/s or less)", "Ladybug (ladybug-comfort 0.18.104)", "[[594]] cases", "[[0.004]] PMV, [[0.09]] points PPD"],
+            ["Adaptive neutral temperature, prevailing mean 10 to 33.5 °C", "Ladybug", "[[36]] values", "[[0.00 °C]] (exact)"],
+          ],
+          note: "Not yet compared with Ladybug above 0.1 m/s air speed (1,782 reference cases exist), because Ladybug uses the SET method there and Noor does not. The test limits are 0.015 PMV and 0.6 PPD points against the ISO table, 0.01 PMV against Ladybug.",
+        },
+      },
+      {
+        id: "weather",
+        title: "Weather data",
+        method:
+          "The built-in Baghdad file is ERA5 2026.2: hourly data from ERA5, the European reanalysis (Copernicus Climate Change Service), for 2011-07 to 2026-06, interpolated to the site. A typical year is selected month by month with the method of ISO 15927-4, and direct normal irradiance is derived from the ERA5 radiation. The result is a standard EPW file. The typical months are Jan 2015, Feb 2015, Mar 2016, Apr 2017, May 2015, Jun 2017, Jul 2011, Aug 2012, Sep 2019, Oct 2017, Nov 2022 and Dec 2012.",
+        sources: ["era5", "iso15927"],
+        limits: [
+          "ERA5 radiation for Iraq can differ from ground measurements by 5 to 15 %, mainly because of dust. This is the weakest link in any radiation or climate result, and no calculation method removes it. (An estimate from our research notes; Noor has no ground measurements.)",
+          "ERA5 is a model on a grid of about 30 km. It does not see the city's heat island, the river or the street.",
+          "Releases are refreshed every 6 months and carry a name such as \"Baghdad ERA5 2026.2\" that appears on every result and export. The latest 6 months of ERA5 are never used, because they are preliminary. A saved project keeps the climate file it was made with.",
+          "Baghdad is the only built-in city in this version.",
+        ],
+        validation: {
+          head: ["What was compared", "Against", "Cases", "Largest difference"],
+          rows: [
+            ["Mean temperature", "OneBuilding TMYx 2011–2025, Baghdad", "[[1]] file", "[[+0.82 °C]] (September [[+1.59 °C]])"],
+            ["Global, direct and diffuse radiation", "OneBuilding TMYx 2011–2025, Baghdad", "[[1]] file", "[[−0.6 %]], [[+4.5 %]], [[+1.7 %]]"],
+          ],
+          note: "The TMYx file is not bundled; it was used only for this comparison. It is another model-based file, not a ground measurement.",
+        },
+        extra: [],
+      },
+    ],
+    planned: {
+      title: "Planned analyses",
+      items: [
+        "Solar radiation: coming in a later version.",
+        "Daylight: coming in a later version.",
+        "Ventilation: coming in a later version.",
+      ],
+    },
+    weather: { creditTitle: "Data credit (CC-BY-4.0)", ...era5Credit },
+  },
+
+  // =====================================================================================
+  ar: {
+    intro:
+      "توضّح هذه الصفحة، لكل تحليل في نور، الطريقة المستخدمة ومصدرها العلمي وافتراضاتها وحدودها، وكيف جرى التحقق منها بأرقام حقيقية. حسابات نور مكتوبة اعتماداً على طرائق منشورة؛ وقد استُخدم Ladybug Tools لإنتاج أرقام مرجعية فقط، ولا يُستعمل أي جزء من شيفرته. وحيثما لم يكتمل التحقق من تحليل ما، نذكر ذلك صراحةً.",
+    contents: "المحتويات",
+    labels: { method: "الطريقة", sources: "المصادر", limits: "الافتراضات والحدود", validation: "التحقق", planned: "مخطط له", print: "طباعة" },
+    sections: [
+      {
+        id: "sun",
+        title: "الشمس والظلال",
+        method:
+          "يُحسب ارتفاع الشمس وسمتها من التاريخ والوقت وخط العرض وخط الطول والمنطقة الزمنية بمعادلات حاسبة NOAA الشمسية (صيغة مبسّطة من طريقة Meeus)، مع تصحيح الانكسار الجوي الذي يعتمده NOAA. ويُحدَّد الشروق والغروب حين يكون مركز الشمس تحت الأفق بمقدار [[0.833°]]. تؤخذ المنطقة الزمنية من الموقع المختار لا من ساعة الحاسوب، ويدير اتجاه الشمال في النموذج مسار الشمس بعكس اتجاه عقارب الساعة بدءاً من المحور [[+Y]] كما في Rhino وLadybug.",
+        sources: ["noaa", "meeus", "spa"],
+        limits: [
+          "الشمس نقطة لا قرص: حواف الظلال حادة ولا يوجد ظل جزئي (شبه ظل).",
+          "الظلال على الشاشة ترسمها بطاقة الرسوميات (خرائط الظل)، وهي للتوضيح فقط؛ أما الأرقام في نور فتأتي من تحليلات تتبّع الأشعة (ساعات الشمس).",
+          "يذكر NOAA دقة تقارب [[0.0167°]] لخطوط العرض ضمن [[72°]] وللسنوات من [[1800]] إلى [[2100]].",
+          "العراق على التوقيت [[UTC+3]] بلا توقيت صيفي، ويمكن لشريط الوقت عرض الوقت الشمسي بدل وقت الساعة.",
+        ],
+        validation: {
+          head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],
+          rows: [
+            ["الارتفاع والسمت لكل ساعة، عشر مدن عراقية، 2026", "NREL SPA (عبر pvlib)", "[[40,830]]", "[[0.013°]] للارتفاع، [[0.048°]] للسمت"],
+            ["الارتفاع والسمت، خمس مدن عراقية", "Ladybug (ladybug-core 0.44.36)", "[[2,880]]", "[[0.0017°]] للارتفاع، [[0.0023°]] للسمت"],
+            ["الشروق والزوال والغروب ([[0.833°]])", "Ladybug", "[[60]] يوماً لمدينة", "[[0.77]] دقيقة (يقرّب Ladybug إلى الدقيقة)"],
+          ],
+          note: "حدود الاختبار: [[0.05°]] مقابل SPA، و[[0.02°]] مقابل Ladybug، و[[1.5]] دقيقة للشروق والغروب.",
+        },
+      },
+      {
+        id: "sunHours",
+        title: "ساعات الشمس",
+        method:
+          "تؤخذ مواضع الشمس في الفترة المختارة [[1]] أو [[2]] أو [[4]] أو [[6]] مرات في الساعة (الافتراضي [[4]])، وتُحتسب كل عيّنة يكون فيها ارتفاع الشمس الظاهري فوق [[0°]] بقيمة [[1/n]] من الساعة. تُقسَّم أسطح النموذج إلى خلايا مثلثة صغيرة، وتنال الخلية الساعة إذا كانت متجهة نحو الشمس ووصل شعاع من مركزها (مُزاحاً [[0.01 m]] على عمودها) إلى الشمس دون أن يصطدم بأي هندسة، بما فيها المباني المحيطة. تُجرى اختبارات الأشعة على بنية هرمية للأحجام المحيطة (BVH) بعمليات متوازية، وتُعرض قيم الخلايا خريطةً بألوان زائفة.",
+        sources: ["noaa", "moller", "lbdsh"],
+        limits: [
+          "التحليل هندسي فقط: بلا طقس أو غيوم أو غبار أو غلاف جوي. فهو يحصي الساعات التي قد تصل فيها الشمس إلى الخلية، لا الطاقة التي تصلها.",
+          "الشمس نقطة. وأكبر مصدر للخطأ هو أخذ العيّنات في الزمن: عند حافة الظل قد تخطئ الخلية بما يصل إلى نصف خطوة العيّنة (نحو [[30]] دقيقة عند عيّنة واحدة في الساعة، ونحو [[7]] دقائق عند [[4]]).",
+          "كل الهندسة معتمة، والزجاج كذلك. ودقة الأشجار بقدر دقة نمذجتها. ولا انعكاسات.",
+          "تُفحص أسطح المبنى من الجهتين فلا يضرّ عمودٌ مقلوب، أما الأرض فتُفحص من وجهها العلوي فقط.",
+          "الخلايا مثلثات بالحجم المختار. وفوق [[200,000]] خلية يُخشِّن نور الشبكة تلقائياً ويخبرك بذلك.",
+        ],
+        validation: {
+          head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],
+          rows: [
+            ["عدد عيّنات وجود الشمس، بغداد، 21 كانون الأول و21 حزيران، 4 في الساعة", "متجهات الشمس في Ladybug (ladybug-core)", "يومان ([[39]] و[[57]] عيّنة)", "[[0]] عيّنة"],
+            ["متوسط الساعات على السطح العلوي والجدران الأربعة لصندوق [[10 m]]، في اليومين نفسيهما", "طريقة Direct Sun Hours في Ladybug، معاد إنتاجها خطوة بخطوة ببايثون", "[[10]] متوسطات للأسطح", "[[0.00 h]] (مطابق)"],
+            ["متوسط الساعات على الأرض، وعلى الأرض خارج الصندوق، في اليومين نفسيهما", "المقارنة نفسها", "[[4]] متوسطات (شبكة [[1 m]] في Ladybug، ومثلثات في نور)", "[[0.02 h]] (دقيقة و[[12]] ثانية تقريباً)"],
+            ["أرض مكشوفة في 21 حزيران، والجدار الجنوبي عند الاعتدال، والجدار الشمالي في كانون الأول", "حساب يدوي (طول النهار، 12 ساعة، صفر)", "[[3]] حالات", "حدود الاختبار [[0.25 h]] و[[0.5 h]] و[[0 h]]؛ والقيم الفعلية غير مسجّلة"],
+          ],
+          note: "لم تُجرَ بعد مقارنة مع مكوّن Ladybug نفسه في Grasshopper، ولا على نموذج مبنى حقيقي أو بيت بفناء. وهذا الفحص (التفاوت المخطط له [[2 %]] من ساعات الفترة) ما زال مطلوباً على Windows. أُعيد إنتاج جانب Ladybug في اختبار الصندوق ببايثون وفق خطوات المكوّن.",
+        },
+      },
+      {
+        id: "windrose",
+        title: "المخططات المناخية: وردة الرياح",
+        method:
+          "تُرتَّب قراءات اتجاه الرياح وسرعتها في ملف المناخ في قطاعات متساوية متمركزة على الشمال ([[8]] أو [[16]] أو [[36]]؛ الافتراضي [[16]]) وفي فئات للسرعة. الاتجاه هو الجهة التي تأتي منها الريح بالدرجات مع عقارب الساعة من الشمال. الساعات ذات السرعة صفر ساعات سكون وتُحصى منفصلة. يمكن ترشيح المخطط بالشهر أو الفصل أو ساعات اليوم، والاتجاه السائد هو القطاع الذي يضم أكبر عدد من الساعات.",
+        sources: ["epw"],
+        limits: [
+          "رياح ERA5 متوسط على شبكة بطول نحو [[30 km]] وعلى ارتفاع [[10 m]] في أرض مكشوفة. فلا تلتقط المؤثرات المحلية كوادي دجلة وتخطيط الشوارع وخشونة المدينة.",
+          "تجمع السنة النموذجية اثني عشر شهراً حقيقياً من سنوات مختلفة، فهي تمثل المعتاد لكل شهر لا تسلسلاً حقيقياً للأيام.",
+          "لا يصحّح نور سرعة الرياح إلى ارتفاعات أخرى.",
+        ],
+        validation: {
+          head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],
+          rows: [
+            ["كل ساعة تُحصى مرة واحدة بالضبط (ساعات القطاعات وساعات السكون)", "ساعات الملف", "[[8,760]] ساعة", "[[0]] ساعة"],
+            ["متوسط سرعة الرياح", "المتوسط في تقرير إصدار المناخ", "[[8,760]] ساعة", "أقل من [[0.01 m/s]] (حد الاختبار)"],
+            ["حواف القطاعات (المتمركزة على الشمال: الزاوية [[11.25°]] تبدأ القطاع [[1]])", "زوايا محسوبة يدوياً", "[[8]] زوايا", "مطابق"],
+          ],
+          note: "لم تُقارَن بعد مع أعداد وردة الرياح في Ladybug.",
+        },
+      },
+      {
+        id: "psychro",
+        title: "المخططات المناخية: المخطط السايكرومتري ونطاقات جيفوني",
+        method:
+          "لكل ساعة في ملف المناخ يجد نور حالة الهواء الرطب من درجة حرارة المصباح الجاف والرطوبة النسبية وضغط المحطة في الملف: ضغط التشبّع (Hyland وWexler) ونسبة الرطوبة والإنثالبي ونقطة الندى والمصباح الرطب، بمعادلات كتاب ASHRAE Handbook لعام [[2017]] بالصيغة المنشورة في PsychroLib. وتمثل كل ساعة نقطة على المخطط. أما نطاقات جيفوني فمضلّعات في درجة حرارة المصباح الجاف ونسبة الرطوبة (جيفوني [[1992]]، مجموعة البلدان النامية الحارة). ويحصي الجدول الساعات الواقعة داخل كل نطاق استراتيجية وخارجها.",
+        sources: ["ashrae1", "hyland", "psychrolib", "givoni92", "lamberts"],
+        limits: [
+          "يذكر بحث جيفوني [[1992]] بعض حدود النطاقات بالكلمات ويرسم غيرها في الأشكال فقط. وحيث لا يعطي البحث رقماً يتبع نور Lamberts وآخرين ([[2014]])، الذين وضعوا المخطط نفسه في جداول. وتختلف نسخ أخرى من المخطط (جيفوني [[1969]]، وMilne وGivoni [[1979]]).",
+          "تُرسم النطاقات عند الضغط القياسي ([[101,325 Pa]])، أما نقاط الساعات فتستخدم ضغط المحطة في الملف.",
+          "النطاقات متداخلة: قد تغطي عدة استراتيجيات الساعة الواحدة، فلا يكون مجموع ساعات الجدول مساوياً لعدد الساعات.",
+          "تبيّن النطاقات الاستراتيجيات القادرة على إيصال الظروف الداخلية إلى الراحة، ولا تتنبأ بحرارة مبنى بعينه.",
+        ],
+        validation: {
+          head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],
+          rows: [
+            ["ضغط التشبّع من [[−20]] إلى [[50 °C]]", "ASHRAE Handbook 2017، الجدول 3", "[[9]] درجات حرارة", "أقل من [[0.05 %]] (حد الاختبار)"],
+            ["ضغط التشبّع ونسبة الرطوبة والإنثالبي ونقطة الندى والمصباح الرطب: من [[−10]] إلى [[55 °C]]، ورطوبة نسبية [[5]] إلى [[100 %]]، عند [[101,325]] و[[91,500 Pa]]", "Ladybug (معادلات PsychroLib)", "[[308]]", "[[0.00001 %]] لضغط التشبّع، [[0.005 %]] لنسبة الرطوبة، [[0.00001 kJ/kg]] للإنثالبي، [[0.0001 K]] لنقطة الندى، [[0.048 K]] للمصباح الرطب"],
+            ["[[25 °C]] ورطوبة [[50 %]] وضغط [[101,325 Pa]]: المصباح الرطب", "Ladybug ([[17.909 °C]])", "[[1]]", "ضمن [[0.03 K]] (يتوقف تكرار الحساب في Ladybug مبكراً)"],
+            ["نطاقات جيفوني عند نقاط مختارة يدوياً؛ وساعات النطاقات في بغداد يطابق مجموعها ساعات السنة", "استدلال من جيفوني (1992)", "[[11]] نقطة، [[8,760]] ساعة", "لا مقارنة عددية"],
+          ],
+          note: "لم تُقارَن نطاقات جيفوني بعد مع Ladybug ولا مع Climate Consultant. ومقارنة ساعات النطاقات مع Ladybug ما زالت مفتوحة.",
+        },
+      },
+      {
+        id: "monthly",
+        title: "المخططات المناخية: الملخص الشهري",
+        method:
+          "لكل شهر في ملف المناخ يعرض نور متوسط درجة حرارة المصباح الجاف وأعلاها وأدناها، ومتوسط الرطوبة النسبية، والمجموع الشهري للإشعاع الكلي والمباشر العمودي والمنتشر الأفقي بوحدة [[kWh/m²]]، ومتوسط سرعة الرياح. وهي مجاميع ومتوسطات بسيطة للقيم الساعية.",
+        sources: ["epw", "era5"],
+        limits: [
+          "تصف القيم سنةً نموذجية مبنية من اثني عشر شهراً حقيقياً، لا سنة بعينها.",
+          "الإشعاع في الملف مشتق من ERA5؛ انظر قسم بيانات الطقس لحدوده.",
+        ],
+        validation: {
+          head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],
+          rows: [
+            ["الحرارة والرطوبة والإشعاع والرياح الشهرية", "الجدول الشهري الذي كُتب عند بناء ملف المناخ", "[[12]] شهراً", "أقل من [[0.01 °C]] و[[0.1 %]] و[[0.1 kWh/m²]] و[[0.01 m/s]] (حدود الاختبار)"],
+            ["المتوسطات السنوية ومجاميع الإشعاع", "تقرير إصدار المناخ", "سنة واحدة", "أقل من [[0.01]] (°C وm/s) و[[0.15 kWh/m²]] (حدود الاختبار)"],
+          ],
+          note: "هذا فحص اتساق لقراءة نور للملف مقابل البرنامج الذي بناه، وليس مقارنة مستقلة.",
+        },
+      },
+      {
+        id: "comfort",
+        title: "المخططات المناخية: الراحة الحرارية (PMV والتكيّفي)",
+        method:
+          "يأتي PMV (متوسط التصويت المتوقع) وPPD (النسبة المئوية المتوقعة للمستائين) من نموذج فانغر للاتزان الحراري كما كُتب في ISO 7730، مع إيجاد درجة حرارة سطح الملابس بالتكرار. تحدّد أنت درجة حرارة الهواء ودرجة الحرارة الإشعاعية وسرعة الهواء والرطوبة والنشاط (met) والملابس (clo). أما النموذج التكيّفي فيتبع ASHRAE 55-2020: درجة الحرارة المحايدة تساوي [[0.31]] × متوسط درجة الحرارة الخارجية السائد + [[17.8 °C]]، بنطاق [[±3.5 °C]] لقبول [[80 %]] أو [[±2.5 °C]] لقبول [[90 %]]. والمتوسط السائد هو متوسط المعدلات اليومية للأيام [[7]] السابقة.",
+        sources: ["fanger", "iso7730", "ashrae55", "dedear"],
+        limits: [
+          "تُعالَج سرعة الهواء كما في ISO 7730 (حتى [[1 m/s]]). ولا يطبّق نور تصحيح ASHRAE 55 لسرعة الهواء المرتفعة (SET) الذي يطبّقه Ladybug فوق [[0.1 m/s]].",
+          "يُنبَّه إلى PMV حين يخرج مُدخل عن مدى المعيار: النشاط [[0.8]] إلى [[4 met]]، والملابس [[0]] إلى [[2 clo]]، والهواء [[10]] إلى [[30 °C]]، والإشعاعية [[10]] إلى [[40 °C]]، وسرعة الهواء [[0]] إلى [[1 m/s]].",
+          "النموذج التكيّفي صالح فقط حين يقع متوسط الحرارة الخارجية السائد بين [[10]] و[[33.5 °C]]، وللفراغات المهوّاة طبيعياً التي يستطيع شاغلوها فتح النوافذ وتعديل ملابسهم. في بغداد يتجاوز تموز وآب هذا الحد؛ فيعرض نور القيم لكنه يعلّمها خارج المدى.",
+          "النموذج التكيّفي في EN 16798-1 والراحة الخارجية (UTCI) غير متاحين.",
+        ],
+        validation: {
+          head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],
+          rows: [
+            ["PMV وPPD", "ISO 7730:2005 الملحق D، الجدول D.1", "[[9]] حالات", "[[0.006]] لـ PMV، [[0.47]] نقطة لـ PPD"],
+            ["PMV وPPD في هواء ساكن ([[0.1 m/s]] أو أقل)", "Ladybug (ladybug-comfort 0.18.104)", "[[594]] حالة", "[[0.004]] لـ PMV، [[0.09]] نقطة لـ PPD"],
+            ["درجة الحرارة المحايدة التكيّفية، المتوسط السائد من [[10]] إلى [[33.5 °C]]", "Ladybug", "[[36]] قيمة", "[[0.00 °C]] (مطابق)"],
+          ],
+          note: "لم تُقارَن بعد مع Ladybug عند سرعة هواء أعلى من [[0.1 m/s]] (توجد [[1,782]] حالة مرجعية)، لأن Ladybug يستخدم هناك طريقة SET ولا يستخدمها نور. حدود الاختبار: [[0.015]] لـ PMV و[[0.6]] نقطة لـ PPD مقابل جدول ISO، و[[0.01]] لـ PMV مقابل Ladybug.",
+        },
+      },
+      {
+        id: "weather",
+        title: "بيانات الطقس",
+        method:
+          "ملف بغداد المدمج هو ERA5 2026.2: بيانات ساعية من ERA5، إعادة التحليل الأوروبية (خدمة كوبرنيكوس لتغيّر المناخ)، للفترة [[2011-07]] إلى [[2026-06]]، مُستكملة إلى موقع المدينة. تُختار سنة نموذجية شهراً بشهر بطريقة ISO 15927-4، ويُشتق الإشعاع المباشر العمودي من إشعاع ERA5. والناتج ملف EPW قياسي. الأشهر النموذجية هي: كانون الثاني [[2015]]، شباط [[2015]]، آذار [[2016]]، نيسان [[2017]]، أيار [[2015]]، حزيران [[2017]]، تموز [[2011]]، آب [[2012]]، أيلول [[2019]]، تشرين الأول [[2017]]، تشرين الثاني [[2022]]، كانون الأول [[2012]].",
+        sources: ["era5", "iso15927"],
+        limits: [
+          "قد يختلف إشعاع ERA5 في العراق عن القياسات الأرضية بنسبة [[5]] إلى [[15 %]]، وسببه الأساسي الغبار. وهذه أضعف حلقة في أي نتيجة إشعاع أو مناخ، ولا تزيلها أي طريقة حساب. (تقدير من ملاحظاتنا البحثية؛ وليست لدى نور قياسات أرضية.)",
+          "ERA5 نموذج على شبكة بطول نحو [[30 km]]، فلا يرى الجزيرة الحرارية للمدينة ولا النهر ولا الشارع.",
+          "تُحدَّث الإصدارات كل [[6]] أشهر ولكل إصدار اسم مثل «Baghdad ERA5 2026.2» يظهر على كل نتيجة وتصدير. ولا تُستخدم آخر [[6]] أشهر من ERA5 أبداً لأنها أولية. ويحتفظ المشروع المحفوظ بملف المناخ الذي أُنشئ به.",
+          "بغداد هي المدينة المدمجة الوحيدة في هذا الإصدار.",
+        ],
+        validation: {
+          head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],
+          rows: [
+            ["متوسط درجة الحرارة", "OneBuilding TMYx 2011–2025، بغداد", "ملف واحد", "[[+0.82 °C]] (أيلول [[+1.59 °C]])"],
+            ["الإشعاع الكلي والمباشر والمنتشر", "OneBuilding TMYx 2011–2025، بغداد", "ملف واحد", "[[−0.6 %]] و[[+4.5 %]] و[[+1.7 %]]"],
+          ],
+          note: "ملف TMYx غير مدمج في البرنامج، واستُخدم لهذه المقارنة فقط. وهو ملف قائم على نماذج أيضاً وليس قياساً أرضياً.",
+        },
+        extra: [],
+      },
+    ],
+    planned: {
+      title: "تحليلات مخطط لها",
+      items: [
+        "الإشعاع الشمسي: في إصدار لاحق.",
+        "الإضاءة الطبيعية: في إصدار لاحق.",
+        "التهوية: في إصدار لاحق.",
+      ],
+    },
+    weather: { creditTitle: "إسناد البيانات (CC-BY-4.0)", ...era5Credit },
+  },
+};
