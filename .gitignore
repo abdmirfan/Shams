@@ -6,3 +6,6 @@ src-tauri/target/
 .DS_Store
 .env
 .env.*
+data/era5/
+research/reference-epw/
+__pycache__/
