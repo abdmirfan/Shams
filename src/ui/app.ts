@@ -7,7 +7,7 @@ import { fmt, lang, onLang, setLang, t } from "../i18n";
 import iconDark from "../assets/brand/icon-dark.svg";
 import { onTheme, setCaptureLight, setThemePref, themePref, type ThemePref } from "../theme";
 import { displayUnit, lenNum, setDisplayUnit } from "./lengths";
-import { ACCEPT, applyPlacement, applyProjectRoles, clearObjectRoles, disposeSources, ImportError, importFile, overrideCounts, setLayerRole, type ImportedModel, type Role, type Units } from "../import/importer";
+import { ACCEPT, applyPlacement, applyProjectRoles, disposeSources, ImportError, importFile, objectCount, overrideCounts, type ImportedModel, type Role, type Units } from "../import/importer";
 import { AssignTool } from "../viewport/assign";
 import { DEFAULT_SITE, SITES, type Site } from "../site";
 import { sunTimes } from "../solar/noaa";
@@ -122,6 +122,7 @@ export class App implements ProjectHost {
       changed: () => {
         if (this.s.rail === "model") this.renderPanel();
       },
+      undoKeyActive: () => this.s.rail === "model",
     });
     this.sunHours = new SunHoursTool(
       this.vp,
@@ -446,7 +447,7 @@ export class App implements ProjectHost {
         const role: Role = r.layerRoles?.[layer] === "context" ? "context" : "analysis";
         const set = (v: Role) => {
           if (v === role) return;
-          setLayerRole(m.root, layer, v);
+          this.assign.setLayerRole(layer, v); // undoable; also drops the layer's clicked objects
           this.renderPanel();
         };
         const tris = r.layerTriangles?.[layer];
@@ -466,7 +467,7 @@ export class App implements ProjectHost {
           ),
           ...(clickedText.length
             ? [h("p", { class: "muted small assign-count" }, clickedText.join(" · "), " · ",
-                h("button", { class: "linklike", onclick: () => { clearObjectRoles(m.root, layer); this.renderPanel(); } }, T.assign.reset))]
+                h("button", { class: "linklike", onclick: () => { this.assign.clearLayer(layer); this.renderPanel(); } }, T.assign.reset))]
             : []),
         );
       }
@@ -486,8 +487,9 @@ export class App implements ProjectHost {
           ),
           h("p", { class: "muted small" }, T.assign.help),
         );
-        if (this.assign.canUndo) el.append(h("button", { class: "btn", onclick: () => this.assign.undo() }, T.assign.undo));
       }
+      // Undo also covers layer role changes and Reset, so it shows with the tool off too.
+      if (this.assign.canUndo) el.append(h("button", { class: "btn", onclick: () => this.assign.undo() }, T.assign.undo));
     }
   }
 
@@ -890,6 +892,9 @@ export class App implements ProjectHost {
       objectRoles: rep?.objectRoles && Object.keys(rep.objectRoles).length
         ? Object.fromEntries(Object.entries(rep.objectRoles as Record<string, Record<string, "analysis" | "context">>).map(([l, m]) => [l, { ...m }]))
         : undefined,
+      objectCounts: rep?.objectRoles && Object.keys(rep.objectRoles).length && s.model
+        ? Object.fromEntries(Object.keys(rep.objectRoles).map((l) => [l, objectCount(s.model!.root, l)]))
+        : undefined,
       importReport: rep
         ? { fileName: rep.fileName, format: rep.format, units: rep.units, upAxis: rep.upAxis, triangles: rep.triangles, objects: rep.objects, layers: rep.layers, size: rep.size }
         : undefined,
@@ -920,7 +925,8 @@ export class App implements ProjectHost {
     }
     // Context / analysis split.
     // (layer roles, then the objects set by clicking; applyProjectRoles fires "rolechange")
-    if (rep && s.model) applyProjectRoles(s.model.root, p.layerRoles, p.objectRoles);
+    const dropped = rep && s.model ? applyProjectRoles(s.model.root, p.layerRoles, p.objectRoles, p.objectCounts) : [];
+    if (dropped.length) this.s.error = fmt(t().assign.dropped, { layers: dropped.join(", ") });
     this.climate?.reset(); // a project may use another city: its own climate file
     this.rebuildSunPath();
     this.updateSun();

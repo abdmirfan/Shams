@@ -13,9 +13,10 @@
 import * as THREE from "three";
 import type { Viewport } from "./viewport";
 import {
-  layerWorldMatrix, objectCentres, objectGeometry, objectInfo, pickObject, prepareAssignable, setObjectRoles,
+  clearObjectRoles, disposeBorrowed, layerWorldMatrix, objectCentres, objectGeometry, objectInfo, pickObject, prepareAssignable, setObjectRoles,
   type ObjectInfo, type RoleChange,
 } from "../import/objectroles";
+import { setLayerRole } from "../import/importer";
 import type { ImportReport, Role } from "../import/types";
 
 const CLICK_SLOP = 4; // px of movement that still counts as a click
@@ -23,7 +24,10 @@ const TINT: Record<Role, number> = { context: 0xff8a3d, analysis: 0x1f9d8f };
 
 interface UndoStep {
   layer: string;
+  /** Per-object roles to put back (what setObjectRoles / clearObjectRoles returned). */
   changes: RoleChange[];
+  /** The layer's own role before the step, when the step changed it. */
+  layerRole?: Role;
 }
 
 export interface AssignHost {
@@ -32,6 +36,8 @@ export interface AssignHost {
   tip(info: ObjectInfo): string;
   /** Something changed that the panel shows (mode, counts, undo). */
   changed(): void;
+  /** Ctrl+Z undoes role changes only while this is true (the Model panel is open). */
+  undoKeyActive(): boolean;
 }
 
 export class AssignTool {
@@ -98,6 +104,8 @@ export class AssignTool {
   reset() {
     this.undoStack = [];
     this.setHover(null);
+    const m = this.host.model();
+    if (this.on && m) prepareAssignable(m.root); // the tool stayed on: get the new model ready before the first hover
     this.host.changed();
   }
 
@@ -105,7 +113,37 @@ export class AssignTool {
     const m = this.host.model();
     const step = this.undoStack.pop();
     if (!m || !step) return;
-    for (const s of step) setObjectRoles(m.root, s.layer, s.changes);
+    for (const s of [...step].reverse()) {
+      if (s.layerRole) setLayerRole(m.root, s.layer, s.layerRole);
+      if (s.changes.length) setObjectRoles(m.root, s.layer, s.changes);
+    }
+    this.setHover(null);
+    this.host.changed();
+  }
+
+  /**
+   * Sets a layer's role from the layer list. That also drops the objects of
+   * the layer that were set by clicking, so it is one undo step: Ctrl+Z puts
+   * back the old layer role and those objects.
+   */
+  setLayerRole(layer: string, role: Role) {
+    const m = this.host.model();
+    if (!m) return;
+    const before = m.report.layerRoles[layer] === "context" ? "context" : "analysis";
+    if (before === role) return;
+    const cleared = Object.entries(m.report.objectRoles?.[layer] ?? {}).map(([i, r]) => [Number(i), r] as RoleChange);
+    setLayerRole(m.root, layer, role);
+    this.undoStack.push([{ layer, changes: cleared, layerRole: before }]);
+    this.trim();
+    this.setHover(null);
+    this.host.changed();
+  }
+
+  /** "Reset" of one layer (or all): its objects go back to the layer's role, undoable. */
+  clearLayer(layer?: string) {
+    const m = this.host.model();
+    if (!m) return;
+    this.record(clearObjectRoles(m.root, layer));
     this.setHover(null);
     this.host.changed();
   }
@@ -115,6 +153,10 @@ export class AssignTool {
     const real = steps.filter((s) => s.changes.length);
     if (!real.length) return;
     this.undoStack.push(real);
+    this.trim();
+  }
+
+  private trim() {
     if (this.undoStack.length > 100) this.undoStack.shift();
   }
 
@@ -125,7 +167,10 @@ export class AssignTool {
     if (this.on && this.hovered && !e.ctrlKey && !e.metaKey && !/Shift|Control|Alt|Meta/.test(e.code)) this.setHover(null); // view shortcuts move the camera
     if (e.code === "Escape" && this.on) {
       this.setActive(false);
-    } else if (e.code === "KeyZ" && (e.ctrlKey || e.metaKey) && !e.shiftKey && this.undoStack.length && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+    } else if (
+      e.code === "KeyZ" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && this.undoStack.length && this.host.undoKeyActive()
+      && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT" && !(e.target as HTMLElement)?.closest?.("[aria-modal='true']")
+    ) {
       e.preventDefault();
       this.undo();
     }
@@ -191,7 +236,7 @@ export class AssignTool {
     if (!same || !h) {
       if (this.overlay) {
         this.vp.overlayRoot.remove(this.overlay);
-        this.overlay.geometry.dispose();
+        disposeBorrowed(this.overlay.geometry); // its positions are the layer's
         (this.overlay.material as THREE.Material).dispose();
         this.overlay = null;
       }

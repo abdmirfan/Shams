@@ -66,7 +66,20 @@ export function disposeSources(root: THREE.Object3D) {
   for (const s of sourcesOf(root).values()) {
     s.mesh.geometry.dispose();
     s.edges?.geometry.dispose();
+    s.bvh = undefined;
   }
+  sourcesOf(root).clear();
+}
+
+/**
+ * Frees a geometry that borrows its vertex attributes from a layer mesh (a
+ * part, the hover tint): only its own index buffer. A plain dispose() would
+ * also delete the GPU copies of the shared positions and normals, which the
+ * layer then uploads again (tens of MB on a large model, on every click).
+ */
+export function disposeBorrowed(g: THREE.BufferGeometry) {
+  for (const name of Object.keys(g.attributes)) g.deleteAttribute(name);
+  g.dispose();
 }
 
 // ------------------------------------------------------------------ structure
@@ -103,7 +116,10 @@ function structure(src: LayerSource): LogicalObject[] {
           }
         }
       }
-      geo.setIndex(new THREE.BufferAttribute(out, 1));
+      // In place: a new index attribute would leave the old one's GPU buffer behind.
+      const attr = geo.getIndex()!;
+      (attr.array as Uint32Array).set(out);
+      attr.needsUpdate = true;
       ranges = Array.from({ length: comp.count }, (_, i) => ({ id: `part${i}`, name: "", start: starts[i], count: counts[i] }));
       src.mesh.userData.objects = ranges;
       src.fromComponents = true;
@@ -154,6 +170,7 @@ export function prepareAssignable(root: THREE.Object3D): { ms: number; split: nu
   let split = 0;
   for (const s of sourcesOf(root).values()) {
     structure(s);
+    pickTree(s); // built now, not on the first hover (about a second for a million triangles)
     if (s.fromComponents) split++;
   }
   return { ms: performance.now() - t0, split };
@@ -246,11 +263,16 @@ export function layerRoleChanged(root: THREE.Object3D, layer: string) {
 
 /**
  * Applies roles read from a project file: layer roles, then per-object roles
- * (entries that do not fit this model are dropped). Fires one "rolechange".
+ * (entries that do not fit this model are dropped, and so is a whole layer
+ * whose object count differs from `objectCounts`, the count at saving).
+ * Fires one "rolechange". Returns the layers that were dropped.
  */
-export function applyProjectRoles(root: THREE.Object3D, layerRoles: Record<string, Role> | undefined, objectRoles: unknown) {
+export function applyProjectRoles(
+  root: THREE.Object3D, layerRoles: Record<string, Role> | undefined, objectRoles: unknown, objectCounts?: Record<string, number>,
+): string[] {
+  const dropped: string[] = [];
   const report = reportOf(root);
-  if (!report) return;
+  if (!report) return dropped;
   if (layerRoles) report.layerRoles = { ...report.layerRoles, ...layerRoles };
   const wanted = cleanObjectRoles(objectRoles);
   const next: Record<string, Record<string, Role>> = {};
@@ -259,6 +281,10 @@ export function applyProjectRoles(root: THREE.Object3D, layerRoles: Record<strin
     const s = srcs.get(layer);
     if (!s) continue;
     const count = structure(s).length;
+    if (objectCounts?.[layer] != null && objectCounts[layer] !== count) {
+      dropped.push(layer);
+      continue;
+    }
     const clean = cleanObjectRoles({ [layer]: map }, { [layer]: count })[layer];
     if (clean) next[layer] = clean;
   }
@@ -274,6 +300,8 @@ export function applyProjectRoles(root: THREE.Object3D, layerRoles: Record<strin
     rebuildLayer(root, s.layer);
   }
   root.dispatchEvent({ type: "rolechange" } as never);
+  if (dropped.length) console.warn(`[Noor] object roles not applied (the layer's objects differ from when it was saved): ${dropped.join(", ")}`);
+  return dropped;
 }
 
 // ------------------------------------------------------------------ rebuilding the scene objects
@@ -294,7 +322,9 @@ function rebuildLayer(root: THREE.Object3D, layer: string) {
   }
   for (const p of s.parts) {
     raw.remove(p);
-    (p as THREE.Mesh).geometry?.dispose();
+    const g = (p as THREE.Mesh).geometry;
+    if (p.userData.isEdges) g.dispose(); // edge parts own their arrays
+    else disposeBorrowed(g);
   }
   s.parts = [];
   raw.remove(s.mesh);
@@ -396,23 +426,35 @@ function edgeOwners(s: LayerSource, edgePos: Float32Array): Int32Array {
   const pos = geo.getAttribute("position").array as Float32Array;
   const index = geo.getIndex()!.array as Uint32Array;
   const welder = new Welder(Math.max(index.length, 1), weldScale(pos));
-  const vertexOwner: number[] = [];
+  // First object at each welded vertex, and whether other objects share the vertex.
+  const vertexOwner = new Int32Array(Math.max(index.length, 1)).fill(-1);
+  const shared = new Uint8Array(vertexOwner.length);
   const nTri = index.length / 3;
   for (let t = 0; t < nTri; t++) {
     const o = ownerOfTriangle(s, t);
     for (let c = 0; c < 3; c++) {
       const v = index[3 * t + c] * 3;
       const id = welder.weld(pos[v], pos[v + 1], pos[v + 2]);
-      if (vertexOwner[id] === undefined) vertexOwner[id] = o;
+      if (vertexOwner[id] < 0) vertexOwner[id] = o;
+      else if (vertexOwner[id] !== o) shared[id] = 1;
     }
   }
+  // An end point that only one object uses decides; where both ends are shared
+  // (an edge along a party wall) the first object at the first end is taken.
   const out = new Int32Array(edgePos.length / 6).fill(-1);
   for (let k = 0; k < out.length; k++) {
-    for (let e = 0; e < 2 && out[k] < 0; e++) {
+    let fallback = -1;
+    for (let e = 0; e < 2; e++) {
       const p = k * 6 + e * 3;
       const id = welder.find(edgePos[p], edgePos[p + 1], edgePos[p + 2]);
-      if (id >= 0 && vertexOwner[id] !== undefined) out[k] = vertexOwner[id];
+      if (id < 0 || vertexOwner[id] < 0) continue;
+      if (!shared[id]) {
+        out[k] = vertexOwner[id];
+        break;
+      }
+      if (fallback < 0) fallback = vertexOwner[id];
     }
+    if (out[k] < 0) out[k] = fallback;
   }
   return (s.edgeOwner = out);
 }
@@ -425,6 +467,12 @@ export interface ObjectHit {
   distance: number;
 }
 
+/** BVH over the layer's triangles, after they were put in object order (structure() first). */
+function pickTree(s: LayerSource): MeshBVH {
+  structure(s);
+  return (s.bvh ??= new MeshBVH(s.mesh.geometry, { indirect: true }));
+}
+
 /** First object hit by a world-space ray (both faces count), over all layers of the model. */
 export function pickObject(root: THREE.Object3D, ray: THREE.Ray): ObjectHit | null {
   const raw = root.userData.raw as THREE.Object3D | undefined;
@@ -435,9 +483,7 @@ export function pickObject(root: THREE.Object3D, ray: THREE.Ray): ObjectHit | nu
   let best: ObjectHit | null = null;
   const p = new THREE.Vector3();
   for (const s of sourcesOf(root).values()) {
-    structure(s);
-    s.bvh ??= new MeshBVH(s.mesh.geometry, { indirect: true });
-    const hit = s.bvh.raycastFirst(local, THREE.DoubleSide);
+    const hit = pickTree(s).raycastFirst(local, THREE.DoubleSide);
     if (!hit || hit.faceIndex == null) continue;
     const d = p.copy(hit.point).applyMatrix4(raw.matrixWorld).distanceTo(ray.origin);
     if (best && d >= best.distance) continue;

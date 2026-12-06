@@ -114,6 +114,10 @@ describe("schema 2: per-object roles", () => {
     const s = migrate({ ...base, schemaVersion: 2, objectRoles: { A: { 0: "context", 3: "analysis", x: "context", 1: "bad" }, B: {}, C: 5 } });
     expect(s.objectRoles).toEqual({ A: { 0: "context", 3: "analysis" } });
   });
+  it("keeps the object counts saved with the roles", () => {
+    const s = migrate({ ...base, schemaVersion: 2, objectRoles: { A: { 0: "context" } }, objectCounts: { A: 14, B: -1, C: 2.5, D: "x" } });
+    expect(s.objectCounts).toEqual({ A: 14 });
+  });
   it("round-trips through the file", () => {
     const st = { ...state(), objectRoles: { Building: { 2: "context" as const, 5: "context" as const } } };
     const back = readShams(writeShams(st, new Uint8Array([1]), null));

@@ -20,6 +20,7 @@ export const en = {
     contextMany: "{n} objects set to context on this layer",
     analysisOne: "1 object set to analysis on this layer",
     analysisMany: "{n} objects set to analysis on this layer",
+    dropped: "The objects set by clicking on {layers} could not be matched to this model and were reset. Set them again.",
   },
   importErr: { unsupported: "Noor cannot open .{ext} files. Use OBJ, 3DM, glTF/GLB, FBX, STL, DAE, 3DS, PLY or IFC.", skp: "SketchUp files cannot be opened directly. Export from SketchUp as DAE or OBJ.", dwg: "DWG/DXF drawings are not supported. Export the 3D model as OBJ, 3DM, IFC or DAE.", tooBig: "This file is larger than {gb} GB. Simplify the model or export only the parts you need.", empty: "This file is empty.", noGeometry: "No surfaces were found in this file (only curves, points or nothing at all). Export meshes or solids and try again.", noMesh: "Nothing could be shown: {n} Rhino objects had no display mesh. In Rhino, switch a viewport to Shaded (or run RefreshShade), then save, and open the file again.", badFile: "This file could not be read. It may be damaged or from a newer program version. Export it again and retry.", gltfExternal: "This .gltf keeps its data in separate files. Export as a single .glb file instead.", aborted: "Import cancelled." },
   site: { city: "City", north: "North angle (°)", lat: "Latitude", lon: "Longitude", tz: "Time zone", climate: "Climate data" },

@@ -6,7 +6,7 @@ import { cleanObjectRoles, connectedComponents, countOverrides, orderByComponent
 import { collectWorldGeometries } from "../src/analysis/context";
 import { parseObjText } from "../src/import/pipeline";
 import {
-  analysisMeshes, applyProjectRoles, buildModel, clearObjectRoles, contextMeshes, importObj, layerMeshes, objectInfo, overrideCounts, pickObject,
+  analysisMeshes, applyProjectRoles, buildModel, clearObjectRoles, contextMeshes, disposeSources, importObj, layerMeshes, objectInfo, overrideCounts, pickObject,
   prepareAssignable, setLayerRole, setObjectRoles,
 } from "../src/import/importer";
 
@@ -55,11 +55,59 @@ describe("connected components", () => {
     const a = box(0, 0, 0, 1, 1, 1, 0), b = box(5, 0, 0, 6, 1, 1, 8), c = box(1, 0, 0, 2, 1, 1, 16);
     const pos = toPos([...a.v, ...b.v, ...c.v]);
     const idx = Uint32Array.from([...a.f, ...b.f, ...c.f].flat());
+    // c shares no vertex index with a, but its corners sit at the same positions: welded.
+    // By vertices only, a and c are one piece.
+    const v = connectedComponents(pos, idx, false);
+    expect(v.count).toBe(2);
+    expect(v.ofTriangle[0]).toBe(v.ofTriangle[24]);
+    expect(v.ofTriangle[0]).not.toBe(v.ofTriangle[12]);
+    // As closed shells, the two boxes that share a face (a party wall) are two pieces.
     const r = connectedComponents(pos, idx);
-    // c shares no vertex index with a, but its corners sit at the same positions: welded -> one piece with a.
-    expect(r.count).toBe(2);
-    expect(r.ofTriangle[0]).toBe(r.ofTriangle[24]);
-    expect(r.ofTriangle[0]).not.toBe(r.ofTriangle[12]);
+    expect(r.count).toBe(3);
+    expect(new Set([r.ofTriangle[0], r.ofTriangle[12], r.ofTriangle[24]]).size).toBe(3);
+  });
+
+  const soup = (specs: number[][], flip: number[] = []) => {
+    const pos: number[] = [], idx: number[] = [];
+    specs.forEach((s, i) => {
+      const b = box(s[0], s[1], s[2], s[3], s[4], s[5], pos.length / 3);
+      pos.push(...b.v.flat());
+      for (const t of b.f) idx.push(...(flip.includes(i) ? [t[0], t[2], t[1]] : t));
+    });
+    return [new Float32Array(pos), Uint32Array.from(idx)] as const;
+  };
+  const pieceOf = (r: { ofTriangle: Uint32Array }, boxIndex: number) => r.ofTriangle[boxIndex * 12];
+
+  it("a row of touching houses of different heights: one piece per house", () => {
+    const [pos, idx] = soup([[0, 0, 0, 6, 10, 7], [6, 0, 0, 12, 10, 9], [12, 0, 0, 18, 10, 7], [18, 0, 0, 24, 10, 8], [24, 0, 0, 30, 10, 7.5]]);
+    expect(connectedComponents(pos, idx, false).count).toBe(1);
+    const r = connectedComponents(pos, idx);
+    expect(r.count).toBe(5);
+    // Every triangle of a box is in that box's piece.
+    for (let b = 0; b < 5; b++) for (let k = 0; k < 12; k++) expect(r.ofTriangle[b * 12 + k]).toBe(pieceOf(r, b));
+  });
+
+  it("a block of houses touching along edges and corners comes apart too", () => {
+    const specs: number[][] = [];
+    for (let i = 0; i < 9; i++) specs.push([i % 3, Math.floor(i / 3), 0, (i % 3) + 1, Math.floor(i / 3) + 1, 1 + (i % 3)]);
+    specs.push([3, 3, 0, 4, 4, 1]); // touches the last one at a corner only
+    const [pos, idx] = soup(specs);
+    expect(connectedComponents(pos, idx).count).toBe(10);
+  });
+
+  it("open surfaces and inconsistent normals fall back to vertex pieces (never more pieces than safe)", () => {
+    // A ground quad (open) touching two houses at corners glues them, as before.
+    const [bp, bi] = soup([[0, 0, 0, 1, 1, 1], [1, 0, 0, 2, 1, 1]]);
+    const pos = new Float32Array([...bp, 0, 0, 0, 2, 0, 0, 2, -3, 0, 0, -3, 0]);
+    const q = bp.length / 3;
+    const idx = Uint32Array.from([...bi, q, q + 2, q + 1, q, q + 3, q + 2]);
+    expect(connectedComponents(pos, idx).count).toBe(1);
+    // One box turned inside out next to a normal one: the party wall cannot be paired, so they stay one piece.
+    const [fp, fi] = soup([[0, 0, 0, 1, 1, 1], [1, 0, 0, 2, 1, 1]], [0]);
+    expect(connectedComponents(fp, fi).count).toBe(1);
+    // Both inside out: consistent again, two pieces.
+    const [gp, gi] = soup([[0, 0, 0, 1, 1, 1], [1, 0, 0, 2, 1, 1]], [0, 1]);
+    expect(connectedComponents(gp, gi).count).toBe(2);
   });
   it("welds duplicated (unindexed) vertices by position", () => {
     const a = box(0, 0, 0, 1, 1, 1), b = box(3, 0, 0, 4, 1, 1);
@@ -74,7 +122,7 @@ describe("connected components", () => {
     expect([...o.starts]).toEqual([0, 9]);
     expect([...o.counts]).toEqual([9, 6]);
   });
-  it("handles 50 000 triangles in well under a second", () => {
+  it("handles 50 000 touching-free triangles in well under a second", () => {
     // 4 200 boxes (12 triangles each) = 50 400 triangles, on a grid.
     const pos: number[] = [];
     const idx: number[] = [];
@@ -229,4 +277,168 @@ describe("example models", () => {
       expect(ms).toBeLessThan(1000);
     });
   }
+});
+
+describe("review fixes", () => {
+  const row = () => importObj(objText([[0, 0, 0, 10, 10, 6], [20, 0, 0, 30, 10, 9], [40, 0, 0, 50, 10, 12]], null), "single.obj");
+
+  it("example 02: the neighbour row is one object per house", () => {
+    const dir = join(__dirname, "..", "examples");
+    const f = "02_baghdad_courtyard_row_house.obj";
+    const m = importObj(readFileSync(join(dir, f), "utf8"), f);
+    prepareAssignable(m.root);
+    const n = layerMeshes(m.root).find((x) => x.userData.layer === "Context_Neighbours")!;
+    expect((n.userData.objects as unknown[]).length).toBe(14); // 14 closed boxes; by shared vertices only it was 9
+  });
+
+  it("roles saved in a project land on the same houses after re-opening", async () => {
+    const { readShams, writeShams } = await import("../src/project/format");
+    const dir = join(__dirname, "..", "examples");
+    const f = "02_baghdad_courtyard_row_house.obj";
+    const text = readFileSync(join(dir, f), "utf8");
+    const a = importObj(text, f);
+    setObjectRoles(a.root, "Context_Neighbours", [[3, "analysis"], [7, "analysis"]]);
+    const boxOf = (root: THREE.Object3D) => {
+      const parts = analysisMeshes(root).filter((x) => x.userData.layer === "Context_Neighbours");
+      const b = new THREE.Box3();
+      for (const p of parts) b.union(new THREE.Box3().setFromObject(p));
+      return [parts.reduce((n, p) => n + (p.userData.triangles as number), 0), b.min.toArray().map((v) => +v.toFixed(3)), b.max.toArray().map((v) => +v.toFixed(3))];
+    };
+    const before = boxOf(a.root);
+    const state = {
+      name: "t", created: "", modified: "", site: { id: "baghdad", lat: 33, lon: 44, tz: 3, elevation: 34 }, north: 0,
+      moment: { month: 6, day: 21, minutes: 720 }, timeOptions: { clock: "24", base: "local", step: 5, speed: 60 }, display: "shaded",
+      showSunPath: true, showShadows: true, camera: { position: [1, 2, 3], target: [0, 0, 0] },
+      layerRoles: { ...a.report.layerRoles }, objectRoles: a.report.objectRoles,
+    } as never;
+    const back = readShams(writeShams(state, new Uint8Array([1]), null)).state;
+    const b = importObj(text, f);
+    applyProjectRoles(b.root, back.layerRoles, back.objectRoles);
+    expect(b.report.objectRoles).toEqual({ Context_Neighbours: { 3: "analysis", 7: "analysis" } });
+    expect(boxOf(b.root)).toEqual(before);
+    expect(before[0]).toBe(24);
+  });
+
+  it("a layer whose object count changed since saving keeps its layer role (indices would hit other houses)", () => {
+    const m = row();
+    const layer = layerMeshes(m.root)[0].userData.layer as string;
+    const dropped = applyProjectRoles(m.root, undefined, { [layer]: { 0: "context" } }, { [layer]: 2 }); // saved with 2 pieces, now 3
+    expect(dropped).toEqual([layer]);
+    expect(m.report.objectRoles).toEqual({});
+    expect(applyProjectRoles(m.root, undefined, { [layer]: { 0: "context" } }, { [layer]: 3 })).toEqual([]);
+    expect(m.report.objectRoles).toEqual({ [layer]: { 0: "context" } });
+  });
+
+  it("splitting into pieces reorders the index in place (no orphaned GPU buffer)", () => {
+    const m = row();
+    const mesh = layerMeshes(m.root)[0];
+    const attr = mesh.geometry.getIndex()!;
+    const v = attr.version;
+    prepareAssignable(m.root);
+    expect(mesh.geometry.getIndex()).toBe(attr);
+    expect(attr.version).toBeGreaterThan(v);
+  });
+
+  it("parts free only their own index: the layer's shared vertex buffers stay", () => {
+    const m = row();
+    const layer = layerMeshes(m.root)[0].userData.layer as string;
+    const source = layerMeshes(m.root)[0];
+    prepareAssignable(m.root);
+    setObjectRoles(m.root, layer, [[1, "context"]]);
+    const parts = layerMeshes(m.root);
+    expect(parts.every((p) => p.geometry.getAttribute("position") === source.geometry.getAttribute("position"))).toBe(true);
+    const disposedWith: string[][] = [];
+    for (const p of parts) p.geometry.addEventListener("dispose", () => disposedWith.push(Object.keys(p.geometry.attributes)));
+    setObjectRoles(m.root, layer, [[1, null]]); // back to one mesh: the parts are freed
+    expect(disposedWith).toEqual([[], []]);
+    expect(source.geometry.getAttribute("position")).toBeTruthy();
+    expect(layerMeshes(m.root)).toEqual([source]);
+  });
+
+  it("edge lines follow their objects, also where objects share corners", () => {
+    // Two houses sharing a party wall: edges at the shared corners must not all go to the first house.
+    const parsed = parseObjText(objText([[0, 0, 0, 10, 10, 6], [10, 0, 0, 20, 10, 9]], null), "pair.obj");
+    parsed.layers[0].objects = [{ id: "a", name: "A", start: 0, count: 36 }, { id: "b", name: "B", start: 36, count: 36 }];
+    const m = buildModel(parsed);
+    const layer = parsed.layers[0].name;
+    const edgesOf = (role: string) => {
+      const out: THREE.LineSegments[] = [];
+      m.root.traverse((o) => { if (o.userData.isEdges && o.userData.role === role) out.push(o as THREE.LineSegments); });
+      return out;
+    };
+    if (!edgesOf("analysis").length) return; // this import draws no edges
+    const bb = layerMeshes(m.root)[0].geometry.boundingBox!;
+    const wall = (bb.min.x + bb.max.x) / 2; // the files' x = 10, in the layer's (recentred) coordinates
+    setObjectRoles(m.root, layer, [[1, "context"]]);
+    const ctx = edgesOf("context")[0].geometry.getAttribute("position");
+    const ana = edgesOf("analysis")[0].geometry.getAttribute("position");
+    // Context edges are house B's (x >= wall), analysis edges house A's (x <= wall).
+    for (let i = 0; i < ctx.count; i += 2) expect(Math.min(ctx.getX(i), ctx.getX(i + 1))).toBeGreaterThanOrEqual(wall - 1e-4);
+    for (let i = 0; i < ana.count; i += 2) expect(Math.max(ana.getX(i), ana.getX(i + 1))).toBeLessThanOrEqual(wall + 1e-4);
+    // House B's edges on the party wall above house A's roof are B's.
+    expect(ctx.count / 2).toBe(11); // 12 box edges; only the bottom edge of the party wall (both ends shared) goes to A
+  });
+
+  it("closing a model frees its sources", () => {
+    const m = row();
+    prepareAssignable(m.root);
+    disposeSources(m.root);
+    expect((m.root.userData.layerSources as Map<string, unknown>).size).toBe(0);
+  });
+});
+
+describe("assign tool: undo", () => {
+  // Just enough DOM for the tool (tests run in Node).
+  const fakeEl = (): any => Object.assign(new EventTarget(), {
+    style: {}, hidden: false, className: "", textContent: "", classList: { toggle() {} }, append() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 }),
+  });
+  const g = globalThis as any;
+  g.window ??= new EventTarget();
+  g.document ??= { createElement: fakeEl };
+  g.requestAnimationFrame ??= () => 0;
+
+  const setup = async (keyActive = true) => {
+    const { AssignTool } = await import("../src/viewport/assign");
+    const parsed = parseObjText(objText([[0, 0, 0, 10, 10, 6], [20, 0, 0, 30, 10, 9], [40, 0, 0, 50, 10, 12]], null), "objects.obj");
+    parsed.layers[0].objects = ["a", "b", "c"].map((id, i) => ({ id, name: id, start: i * 36, count: 36 }));
+    const m = buildModel(parsed);
+    const vp: any = { renderer: { domElement: fakeEl() }, container: fakeEl(), overlayRoot: new THREE.Group(), requestRender() {} };
+    let active = keyActive;
+    const tool = new AssignTool(vp, { model: () => m, tip: () => "", changed() {}, undoKeyActive: () => active });
+    const key = (code: string, ctrl = true) => (tool as any).onKey({ preventDefault() {}, code, ctrlKey: ctrl, metaKey: false, shiftKey: false, altKey: false, target: { tagName: "BODY", closest: () => null } });
+    return { tool, m, layer: parsed.layers[0].name, key, setActive: (v: boolean) => (active = v) };
+  };
+
+  it("a layer role change drops the clicked objects and one undo brings both back", async () => {
+    const { tool, m, layer } = await setup();
+    setObjectRoles(m.root, layer, [[1, "context"]]);
+    tool.setLayerRole(layer, "context");
+    expect(m.report.layerRoles[layer]).toBe("context");
+    expect(m.report.objectRoles?.[layer]).toBeUndefined();
+    tool.undo();
+    expect(m.report.layerRoles[layer]).toBe("analysis");
+    expect(m.report.objectRoles?.[layer]).toEqual({ 1: "context" });
+    expect(contextMeshes(m.root).map((x) => x.userData.triangles)).toEqual([12]);
+  });
+
+  it("Reset is undoable", async () => {
+    const { tool, m, layer } = await setup();
+    setObjectRoles(m.root, layer, [[0, "context"], [2, "context"]]);
+    tool.clearLayer(layer);
+    expect(m.report.objectRoles?.[layer]).toBeUndefined();
+    tool.undo();
+    expect(m.report.objectRoles?.[layer]).toEqual({ 0: "context", 2: "context" });
+  });
+
+  it("Ctrl+Z only undoes roles while the Model panel is open", async () => {
+    const { tool, m, layer, key, setActive } = await setup(false);
+    tool.setLayerRole(layer, "context");
+    key("KeyZ");
+    expect(m.report.layerRoles[layer]).toBe("context"); // e.g. on the Sun Hours panel: nothing happens
+    setActive(true);
+    key("KeyZ");
+    expect(m.report.layerRoles[layer]).toBe("analysis");
+    expect(tool.canUndo).toBe(false);
+  });
 });

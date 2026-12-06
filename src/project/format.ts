@@ -44,6 +44,13 @@ export interface ProjectState {
   layerRoles?: Record<string, "analysis" | "context">;
   /** Objects set to analysis/context by clicking, where that differs from their layer: layer -> object index -> role. */
   objectRoles?: Record<string, Record<string, "analysis" | "context">>;
+  /**
+   * Number of objects on each layer of `objectRoles` when it was saved. Where a
+   * layer was split into pieces by Noor (no objects in the file), a later
+   * version may split differently; a different count means the indices no
+   * longer match and that layer's roles are not applied.
+   */
+  objectCounts?: Record<string, number>;
   /** File name of the embedded model (also the entry name under model/). */
   modelName?: string;
   importReport?: {
@@ -209,6 +216,13 @@ function validate(o: Record<string, any>): ProjectState {
       if (Object.keys(roles).length) clean[layer] = roles;
     }
     if (Object.keys(clean).length) state.objectRoles = clean;
+  }
+  if (o.objectCounts && typeof o.objectCounts === "object") {
+    const counts: Record<string, number> = {};
+    for (const [layer, n] of Object.entries(o.objectCounts as Record<string, unknown>)) {
+      if (typeof n === "number" && Number.isInteger(n) && n >= 0) counts[layer] = n;
+    }
+    if (Object.keys(counts).length) state.objectCounts = counts;
   }
   if (typeof o.modelName === "string") state.modelName = o.modelName;
   if (o.importReport && typeof o.importReport === "object") state.importReport = o.importReport;
