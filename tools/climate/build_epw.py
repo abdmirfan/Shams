@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from config import CREDIT, SITES, download_months, release
+from config import CREDIT, SITES, download_months, release, timeseries_name
 from solar import SOLAR_CONSTANT, hourly_mean_cosz, sun_position
 
 G = 9.80665
@@ -56,13 +56,13 @@ def load_era5(site_key, era5_dir, lat, lon):
     """Load either the time-series file (era5_timeseries.py) or monthly files (era5_download.py)."""
     import xarray as xr
     d = Path(era5_dir) / site_key
-    ts = sorted(d.glob(f"{site_key}_timeseries_*.nc"))
-    if ts:
-        with xr.open_dataset(ts[-1]) as ds:
+    _, months = release()
+    ts = d / timeseries_name(site_key, download_months(months))
+    if ts.exists():
+        with xr.open_dataset(ts) as ds:
             df = _to_frame(ds, lat, lon)
-        source = f"ERA5 time-series (nearest grid point): {ts[-1].name}"
+        source = f"ERA5 time-series (nearest grid point): {ts.name}"
     else:
-        _, months = release()
         files = [d / f"{site_key}_{y}_{m:02d}.nc" for y, m in download_months(months)]
         missing = [f.name for f in files if not f.exists()]
         if missing:

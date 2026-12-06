@@ -12,9 +12,36 @@ from pathlib import Path
 
 import cdsapi
 
-from config import SITES, VARIABLES, download_months, release
+from config import SITES, VARIABLES, download_months, release, timeseries_name
 
 DATASET = "reanalysis-era5-single-levels-timeseries"
+
+
+def _finish(tmp, target):
+    """CDS may send a ZIP (one NetCDF per variable group) instead of a NetCDF.
+    Unzip it and merge the parts into one file."""
+    with open(tmp, "rb") as f:
+        is_zip = f.read(2) == b"PK"
+    if not is_zip:
+        tmp.replace(target)
+        return
+    import tempfile
+    import zipfile
+    import xarray as xr
+    with tempfile.TemporaryDirectory() as d, zipfile.ZipFile(tmp) as z:
+        names = [n for n in z.namelist() if n.endswith(".nc")]
+        if not names:
+            raise SystemExit("CDS ZIP holds no NetCDF file")
+        for n in names:
+            z.extract(n, d)
+        parts = [xr.open_dataset(Path(d) / n) for n in names]
+        try:
+            xr.merge(parts, compat="override", join="outer").to_netcdf(target)
+        finally:
+            for p in parts:
+                p.close()
+    tmp.unlink()
+    print(f"unzipped {len(names)} part(s)")
 
 
 def main():
@@ -30,7 +57,7 @@ def main():
     last_day = calendar.monthrange(y1, m1)[1]
     out = Path(a.out) / a.site
     out.mkdir(parents=True, exist_ok=True)
-    target = out / f"{a.site}_timeseries_{y0}{m0:02d}-{y1}{m1:02d}.nc"
+    target = out / timeseries_name(a.site, months)
     if target.exists() and target.stat().st_size > 1000:
         print("already have", target.name)
         return
@@ -43,7 +70,7 @@ def main():
     }
     tmp = target.with_suffix(".part")
     cdsapi.Client(quiet=False, progress=False).retrieve(DATASET, req, str(tmp))
-    tmp.replace(target)
+    _finish(tmp, target)
     print("ok", target.name, f"{target.stat().st_size/1e6:.1f} MB")
 
 

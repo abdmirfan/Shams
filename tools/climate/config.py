@@ -19,7 +19,7 @@ SITES = {
 }
 
 WINDOW_YEARS = 15   # length of the rolling record used for the typical year
-ERA5_LAG_MONTHS = 3  # skip the newest months (preliminary ERA5T data)
+ERA5_LAG_MONTHS = 6  # skip the newest months: ERA5T (preliminary) data can still be revised
 
 
 def release(today=None):
@@ -67,3 +67,9 @@ def download_months(months):
     y, m = months[0]
     prev = (y - 1, 12) if m == 1 else (y, m - 1)
     return [prev] + list(months)
+
+
+def timeseries_name(site_key, months):
+    """File name era5_timeseries.py saves for a release's download months."""
+    (y0, m0), (y1, m1) = months[0], months[-1]
+    return f"{site_key}_timeseries_{y0}{m0:02d}-{y1}{m1:02d}.nc"
