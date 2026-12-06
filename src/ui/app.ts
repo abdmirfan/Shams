@@ -13,6 +13,7 @@ import { Display, DISPLAY_MODES, type DisplayMode } from "../viewport/display";
 import { SunPath } from "../viewport/sunpath";
 import { Viewport, type ViewName } from "../viewport/viewport";
 import { clear, h } from "./dom";
+import { SunHoursTool } from "./sunhours";
 import { classifyGpu, shortGpuName } from "./gpu";
 
 type RailId = "model" | "site" | "sun" | "sunHours" | "radiation" | "daylight" | "climate" | "ventilation" | "export";
@@ -20,7 +21,7 @@ const RAIL: { id: RailId; icon: string; ready: boolean }[] = [
   { id: "model", icon: "▦", ready: true },
   { id: "site", icon: "⌖", ready: true },
   { id: "sun", icon: "☀", ready: true },
-  { id: "sunHours", icon: "◷", ready: false },
+  { id: "sunHours", icon: "◷", ready: true },
   { id: "radiation", icon: "▤", ready: false },
   { id: "daylight", icon: "◐", ready: false },
   { id: "climate", icon: "◎", ready: false },
@@ -76,6 +77,7 @@ export class App {
   };
   private vp: Viewport;
   private display: Display;
+  private sunHours!: SunHoursTool;
   private lastPanelUpdate = 0;
   private playToken = 0;
   private sunPath: SunPath;
@@ -95,6 +97,12 @@ export class App {
 
     this.vp = new Viewport(viewHost);
     this.display = new Display(this.vp);
+    this.sunHours = new SunHoursTool(
+      this.vp,
+      () => this.s.model?.root ?? null,
+      () => ({ site: this.s.site, north: this.s.north }),
+      () => this.s.rail === "sunHours" && this.renderPanel(),
+    );
     this.sunPath = new SunPath({ ...this.siteOpts(), labels: t().compass });
     this.vp.overlayRoot.add(this.sunPath.group);
     this.gpu = this.vp.gpuName();
@@ -116,6 +124,7 @@ export class App {
     onLang(() => {
       this.sunPath.build(this.vp.sceneCentre, this.domeRadius(), { labels: t().compass });
       this.renderChrome();
+      this.sunHours.renderLegend();
       this.vp.requestRender();
     });
 
@@ -271,6 +280,7 @@ export class App {
     if (this.s.rail === "model") this.panelModel(el);
     else if (this.s.rail === "site") this.panelSite(el);
     else if (this.s.rail === "sun") this.panelSun(el);
+    else if (this.s.rail === "sunHours") this.sunHours.renderPanel(el);
     else el.append(h("p", { class: "muted" }, T.comingSoon));
   }
 
@@ -639,6 +649,7 @@ export class App {
   }
 
   private afterModelChange() {
+    this.sunHours?.reset();
     const root = this.s.model?.root;
     if (root && !root.userData.roleHooked) {
       root.userData.roleHooked = true;

@@ -1,0 +1,340 @@
+/**
+ * Sun Hours tool: panel, run/cancel, false-colour result meshes and legend.
+ * Uses the analysis engine in src/analysis (ray casting on a worker pool).
+ *
+ * Analysis surfaces = meshes whose role is not "context". All meshes (context
+ * included) block the sun. Ground cells are optional and evaluated one-sided.
+ */
+import * as THREE from "three";
+import {
+  buildContext,
+  collectWorldGeometries,
+  gridGeometry,
+  gridVertexColors,
+  groundGrid,
+  paletteCss,
+  sunHoursLegend,
+  SunHoursPool,
+  sunVectors,
+  surfaceGrid,
+  type AnalysisGrid,
+  type Legend,
+  type SunPeriod,
+} from "../analysis";
+import { fmt, t } from "../i18n";
+import type { Site } from "../site";
+import type { Viewport } from "../viewport/viewport";
+import { clear, h } from "./dom";
+
+type PresetId = "dec21" | "jun21" | "mar21" | "winter" | "summer" | "year" | "custom";
+const PRESETS: Record<Exclude<PresetId, "custom">, Omit<SunPeriod, "timestep">> = {
+  dec21: { startMonth: 12, startDay: 21, endMonth: 12, endDay: 21 },
+  jun21: { startMonth: 6, startDay: 21, endMonth: 6, endDay: 21 },
+  mar21: { startMonth: 3, startDay: 21, endMonth: 3, endDay: 21 },
+  winter: { startMonth: 12, startDay: 1, endMonth: 2, endDay: 28 },
+  summer: { startMonth: 6, startDay: 1, endMonth: 8, endDay: 31 },
+  year: { startMonth: 1, startDay: 1, endMonth: 12, endDay: 31 },
+};
+
+interface Result {
+  grids: AnalysisGrid[];
+  values: Float32Array[];
+  legend: Legend & { ticks: number[] };
+  stats: { min: number; max: number; mean: number; cells: number; seconds: number; size: number; coarsened: boolean };
+  label: string;
+}
+
+export class SunHoursTool {
+  private preset: PresetId = "dec21";
+  private custom: SunPeriod = { startMonth: 12, startDay: 1, endMonth: 2, endDay: 28, startHour: 0, endHour: 23 };
+  private timestep: 1 | 2 | 4 | 6 = 4;
+  private cellSize = 0; // 0 = automatic
+  private ground = true;
+  private showResults = true;
+  private running: AbortController | null = null;
+  private progress = 0;
+  private error: string | null = null;
+  private result: Result | null = null;
+  private pool: SunHoursPool | null = null;
+  private resultsRoot = new THREE.Group();
+  private legendEl: HTMLElement;
+
+  constructor(
+    private vp: Viewport,
+    private getModel: () => THREE.Object3D | null,
+    private getSite: () => { site: Site; north: number },
+    private rerenderPanel: () => void,
+  ) {
+    this.resultsRoot.name = "results";
+    vp.scene.add(this.resultsRoot);
+    this.legendEl = h("div", { class: "legend", hidden: true });
+    vp.container.parentElement?.append(this.legendEl);
+  }
+
+  /** The model changed: old results no longer match it. */
+  reset() {
+    this.running?.abort();
+    this.clearResults();
+  }
+
+  private clearResults() {
+    this.result = null;
+    this.resultsRoot.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    this.resultsRoot.clear();
+    this.legendEl.hidden = true;
+    this.vp.requestRender();
+  }
+
+  private autoCell(): number {
+    const r = this.vp.sceneRadius;
+    const raw = Math.min(Math.max(r / 40, 0.5), 5);
+    return Math.round(raw * 4) / 4;
+  }
+
+  private period(): SunPeriod {
+    const base = this.preset === "custom" ? this.custom : { ...PRESETS[this.preset], startHour: 0, endHour: 23 };
+    return { ...base, timestep: this.timestep };
+  }
+
+  private periodLabel(): string {
+    const T = t();
+    const p = this.period();
+    const M = T.months;
+    const d = (m: number, day: number) => `${day} ${M[m - 1]}`;
+    const dates = p.startMonth === p.endMonth && p.startDay === p.endDay ? d(p.startMonth, p.startDay) : `${d(p.startMonth, p.startDay)} – ${d(p.endMonth, p.endDay)}`;
+    const hours = (p.startHour ?? 0) === 0 && (p.endHour ?? 23) === 23 ? "" : ` · ${String(p.startHour).padStart(2, "0")}:00–${String(p.endHour).padStart(2, "0")}:59`;
+    return `${dates}${hours}`;
+  }
+
+  renderPanel(el: HTMLElement) {
+    const T = t().sunHours;
+    const model = this.getModel();
+    if (!model) {
+      el.append(h("p", { class: "muted" }, T.needModel));
+      return;
+    }
+    const busy = !!this.running;
+    const presetSel = h("select", {
+      disabled: busy,
+      onchange: (e: Event) => {
+        this.preset = (e.target as HTMLSelectElement).value as PresetId;
+        this.rerenderPanel();
+      },
+    }, ...(["dec21", "jun21", "mar21", "winter", "summer", "year", "custom"] as PresetId[]).map((id) =>
+      h("option", { value: id, selected: this.preset === id }, T.presets[id])));
+    el.append(h("label", { class: "field" }, T.period, presetSel));
+
+    if (this.preset === "custom") el.append(this.customFields(busy));
+
+    const stepSel = h("select", {
+      disabled: busy,
+      onchange: (e: Event) => (this.timestep = Number((e.target as HTMLSelectElement).value) as 1 | 2 | 4 | 6),
+    }, ...[1, 2, 4, 6].map((n) => h("option", { value: String(n), selected: this.timestep === n }, fmt(T.perHour, { n }))));
+    const cellIn = h("input", {
+      type: "number", min: "0", step: "0.25", value: this.cellSize ? String(this.cellSize) : "", placeholder: `${T.auto} (${this.autoCell()} m)`, disabled: busy,
+      onchange: (e: Event) => {
+        const v = Number((e.target as HTMLInputElement).value);
+        this.cellSize = Number.isFinite(v) && v > 0 ? v : 0;
+      },
+    });
+    el.append(
+      h("label", { class: "field" }, T.timestep, stepSel),
+      h("label", { class: "field" }, T.cell, cellIn),
+      toggle(T.ground, this.ground, (v) => (this.ground = v), busy),
+      h("p", { class: "muted small" }, T.contextNote),
+    );
+
+    if (busy) {
+      el.append(
+        h("div", { class: "progress" }, h("div", { class: "bar", style: `width:${Math.round(this.progress * 100)}%` })),
+        h("button", { class: "btn wide", onclick: () => this.running?.abort() }, T.cancel),
+      );
+    } else {
+      el.append(h("button", { class: "btn primary wide", onclick: () => void this.run() }, this.result ? T.rerun : T.run));
+    }
+    if (this.error) el.append(h("p", { class: "error" }, this.error));
+
+    const r = this.result;
+    if (r) {
+      el.append(
+        h("h3", {}, T.results),
+        h("p", { class: "muted small" }, r.label),
+        h("table", { class: "kv" },
+          row(T.mean, `${r.stats.mean.toFixed(1)} h`),
+          row(T.min, `${r.stats.min.toFixed(1)} h`),
+          row(T.max, `${r.stats.max.toFixed(1)} h`),
+          row(T.cells, `${r.stats.cells.toLocaleString()} · ${r.stats.size} m`),
+          row(T.time, `${r.stats.seconds.toFixed(1)} s`),
+        ),
+        ...(r.stats.coarsened ? [h("p", { class: "warn" }, fmt(T.coarsened, { s: r.stats.size }))] : []),
+        toggle(T.show, this.showResults, (v) => {
+          this.showResults = v;
+          this.resultsRoot.visible = v;
+          this.legendEl.hidden = !v;
+          this.vp.requestRender();
+        }, false),
+        h("button", { class: "btn wide", onclick: () => { this.clearResults(); this.rerenderPanel(); } }, T.clear),
+      );
+    }
+  }
+
+  private customFields(disabled: boolean) {
+    const T = t();
+    const c = this.custom;
+    const monthSel = (key: "startMonth" | "endMonth") => h("select", {
+      disabled, onchange: (e: Event) => (c[key] = Number((e.target as HTMLSelectElement).value)),
+    }, ...T.months.map((m, i) => h("option", { value: String(i + 1), selected: c[key] === i + 1 }, m)));
+    const num = (key: "startDay" | "endDay" | "startHour" | "endHour", min: number, max: number) => h("input", {
+      type: "number", min: String(min), max: String(max), value: String(c[key] ?? 0), class: "num", disabled,
+      onchange: (e: Event) => {
+        const v = Math.round(Number((e.target as HTMLInputElement).value));
+        if (Number.isFinite(v)) (c as unknown as Record<string, number>)[key] = Math.min(Math.max(v, min), max);
+      },
+    });
+    const S = T.sunHours;
+    return h("div", { class: "custom-period" },
+      h("div", { class: "field" }, h("span", {}, S.from), h("span", { class: "pair" }, num("startDay", 1, 31), monthSel("startMonth"))),
+      h("div", { class: "field" }, h("span", {}, S.to), h("span", { class: "pair" }, num("endDay", 1, 31), monthSel("endMonth"))),
+      h("div", { class: "field" }, h("span", {}, S.hours), h("span", { class: "pair" }, num("startHour", 0, 23), "–", num("endHour", 0, 23))),
+    );
+  }
+
+  async run() {
+    const model = this.getModel();
+    if (!model || this.running) return;
+    const T = t().sunHours;
+    this.error = null;
+    this.progress = 0;
+    const ctrl = new AbortController();
+    this.running = ctrl;
+    this.rerenderPanel();
+    const t0 = performance.now();
+    try {
+      const { site, north } = this.getSite();
+      const size = this.cellSize || this.autoCell();
+      // Geometry: everything blocks the sun; only non-context meshes get results.
+      const all = collectWorldGeometries(model);
+      if (!all.length) throw new Error(T.noGeometry);
+      const analysis = collectWorldGeometries(model, (m) => m.userData.role !== "context");
+      const bvh = buildContext(all);
+      const grids: AnalysisGrid[] = [];
+      if (analysis.length) grids.push(surfaceGrid(analysis, size));
+      if (this.ground) {
+        const box = new THREE.Box3();
+        all.forEach((g) => {
+          g.computeBoundingBox();
+          box.union(g.boundingBox!);
+        });
+        grids.push(groundGrid(box, size, { z: box.min.z }));
+      }
+      if (!grids.length) throw new Error(T.noAnalysis);
+      const sun = sunVectors({ lat: site.lat, lon: site.lon, tz: site.tz, northDeg: north }, this.period());
+      if (!this.pool) this.pool = new SunHoursPool();
+      this.pool.setContext(bvh);
+      const total = grids.reduce((n, g) => n + g.count, 0);
+      const values: Float32Array[] = [];
+      let done = 0;
+      for (const g of grids) {
+        const v = await this.pool.run(
+          { points: g.centroids, normals: g.normals, sun, twoSided: g.kind !== "ground" },
+          {
+            signal: ctrl.signal,
+            onProgress: (f) => {
+              this.progress = (done + f * g.count) / total;
+              const bar = document.querySelector(".panel .progress .bar") as HTMLElement | null;
+              if (bar) bar.style.width = `${Math.round(this.progress * 100)}%`;
+            },
+          },
+        );
+        done += g.count;
+        values.push(v);
+      }
+      // Area-weighted statistics over all cells.
+      let min = Infinity, max = -Infinity, sum = 0, area = 0;
+      grids.forEach((g, gi) => {
+        const v = values[gi];
+        for (let i = 0; i < g.count; i++) {
+          min = Math.min(min, v[i]);
+          max = Math.max(max, v[i]);
+          sum += v[i] * g.areas[i];
+          area += g.areas[i];
+        }
+      });
+      const merged = new Float32Array(total);
+      let o = 0;
+      values.forEach((v) => (merged.set(v, o), (o += v.length)));
+      const legend = sunHoursLegend(merged);
+      this.result = {
+        grids, values, legend,
+        stats: { min, max, mean: area ? sum / area : 0, cells: total, seconds: (performance.now() - t0) / 1000, size: grids[0].size, coarsened: grids.some((g) => g.coarsened) },
+        label: `${this.periodLabel()} · ${fmt(T.perHour, { n: this.timestep })}`,
+      };
+      this.draw();
+    } catch (e) {
+      if ((e as Error)?.name !== "AbortError") this.error = (e as Error)?.message ?? String(e);
+    } finally {
+      this.running = null;
+      this.rerenderPanel();
+    }
+  }
+
+  private draw() {
+    const r = this.result;
+    if (!r) return;
+    this.resultsRoot.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    this.resultsRoot.clear();
+    r.grids.forEach((g, i) => {
+      const geo = gridGeometry(g);
+      geo.setAttribute("color", new THREE.BufferAttribute(gridVertexColors(g.triangleCell, r.values[i], r.legend), 3));
+      const mat = new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+        // Drawn just in front of the surfaces they sit on.
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.userData.noAO = true;
+      // Lift ground cells a hair so they never fight with a site plane.
+      if (g.kind === "ground") mesh.position.z = this.vp.sceneRadius * 2e-4;
+      this.resultsRoot.add(mesh);
+    });
+    this.resultsRoot.visible = this.showResults;
+    this.renderLegend();
+    this.vp.requestRender();
+  }
+
+  renderLegend() {
+    const r = this.result;
+    const el = this.legendEl;
+    clear(el);
+    if (!r) {
+      el.hidden = true;
+      return;
+    }
+    const T = t().sunHours;
+    const L = r.legend;
+    el.hidden = !this.showResults;
+    el.append(
+      h("div", { class: "legend-title" }, T.legendTitle),
+      h("div", { class: "legend-sub" }, r.label),
+      h("div", { class: "legend-body", dir: "ltr" },
+        h("div", { class: "legend-ramp", style: `background:${paletteCss(L.palette ?? "sun", "to top")}` }),
+        h("div", { class: "legend-ticks" }, ...[...L.ticks].reverse().map((v) => h("span", {}, `${fmtNum(v)}`))),
+      ),
+      h("div", { class: "legend-zero" }, h("span", { class: "swatch" }), T.zero),
+    );
+  }
+}
+
+function fmtNum(v: number) {
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+function row(k: string, v: string) {
+  return h("tr", {}, h("th", {}, k), h("td", {}, v));
+}
+function toggle(label: string, value: boolean, set: (v: boolean) => void, disabled: boolean) {
+  return h("label", { class: "toggle" },
+    h("input", { type: "checkbox", checked: value, disabled, onchange: (e: Event) => set((e.target as HTMLInputElement).checked) }),
+    label);
+}

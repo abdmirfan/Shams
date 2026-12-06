@@ -112,3 +112,17 @@ table.kv td { text-align: end; font-variant-numeric: tabular-nums; padding: 3px 
 .small-btn { margin-inline-start: 10px; padding: 2px 8px; font-size: 12px; }
 .banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .display-select { border: 0; background: transparent; font-size: 12px; padding: 3px 4px; }
+
+/* Sun hours */
+.progress { height: 8px; background: #eceef1; border-radius: 4px; overflow: hidden; margin: 10px 0 4px; }
+.progress .bar { height: 100%; background: var(--accent); transition: width .15s linear; }
+.custom-period .pair { display: inline-flex; gap: 4px; align-items: center; }
+.custom-period .num { width: 52px; }
+.legend { position: absolute; inset-block-end: 60px; inset-inline-end: 12px; background: rgba(255,255,255,.92); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 11.5px; min-width: 120px; }
+.legend-title { font-weight: 600; }
+.legend-sub { color: var(--muted); margin-block-end: 6px; max-width: 180px; }
+.legend-body { display: flex; gap: 6px; height: 160px; }
+.legend-ramp { width: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.15); }
+.legend-ticks { display: flex; flex-direction: column; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.legend-zero { display: flex; align-items: center; gap: 6px; margin-block-start: 6px; color: var(--muted); }
+.legend-zero .swatch { width: 14px; height: 10px; background: #808080; border-radius: 2px; }
