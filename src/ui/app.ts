@@ -7,6 +7,7 @@ import { fmt, lang, onLang, setLang, t } from "../i18n";
 import iconLight from "../assets/brand/icon-light.svg";
 import iconDark from "../assets/brand/icon-dark.svg";
 import { onTheme, theme, setCaptureLight, setThemePref, themePref, type ThemePref } from "../theme";
+import { displayUnit, lenNum, setDisplayUnit } from "./lengths";
 import { ACCEPT, applyPlacement, ImportError, importFile, setLayerRole, type ImportedModel, type Role, type Units } from "../import/importer";
 import { DEFAULT_SITE, SITES, type Site } from "../site";
 import { sunTimes } from "../solar/noaa";
@@ -330,7 +331,7 @@ export class App implements ProjectHost {
     }
     const r = m.report;
     const rows: [string, string][] = [
-      [T.report.size, r.size.map((v) => v.toFixed(v < 10 ? 2 : 1)).join(" × ") + " m"],
+      [T.report.size, r.size.map(lenNum).join(" × ") + ` ${displayUnit()}`],
       [T.report.triangles, r.triangles.toLocaleString()],
       [T.report.layers, String(r.layers.length)],
     ];
@@ -340,6 +341,7 @@ export class App implements ProjectHost {
       onchange: (e: Event) => {
         r.units = (e.target as HTMLSelectElement).value as Units;
         r.unitsGuessed = false;
+        setDisplayUnit(r.units);
         this.replaceModelPlacement();
       },
     });
@@ -733,6 +735,7 @@ export class App implements ProjectHost {
       this.vp.modelRoot.clear();
       this.vp.modelRoot.add(model.root);
       this.s.model = model;
+      setDisplayUnit(model.report.units);
       this.afterModelChange();
       this.vp.setView("persp");
     } catch (err) {
@@ -815,7 +818,7 @@ export class App implements ProjectHost {
     const rep = s.model?.report as Record<string, any> | undefined;
     const saved = p.importReport;
     if (rep && saved && ((saved.units && rep.units !== saved.units) || (saved.upAxis && rep.upAxis !== saved.upAxis))) {
-      if (saved.units) { rep.units = saved.units; rep.unitsGuessed = false; }
+      if (saved.units) { rep.units = saved.units; rep.unitsGuessed = false; setDisplayUnit(rep.units); }
       if (saved.upAxis) { rep.upAxis = saved.upAxis; rep.upAxisGuessed = false; }
       applyPlacement(s.model!.root, s.model!.report);
       this.afterModelChange();
@@ -843,6 +846,7 @@ export class App implements ProjectHost {
     if (s.model) disposeModel(s.model.root);
     this.vp.modelRoot.clear();
     s.model = null;
+    setDisplayUnit("m");
     s.error = null;
     this.lastModel = null;
     s.site = DEFAULT_SITE;

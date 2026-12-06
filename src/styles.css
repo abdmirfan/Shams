@@ -219,7 +219,7 @@ table.kv td { text-align: end; font-variant-numeric: tabular-nums; padding: 3px 
 .home-card-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 12px 12px; }
 .small-act { padding: 3px 9px; font-size: 12px; }
 .home-empty { text-align: center; padding: 56px 16px; max-width: 460px; margin-inline: auto; }
-.home-empty-icon { font-size: 44px; color: var(--accent); }
+.home-empty-icon { display: block; width: 72px; height: 72px; margin: 0 auto 8px; }
 .home-empty h3 { margin: 8px 0 4px; font-size: 16px; }
 
 /* Restore-after-crash prompt */

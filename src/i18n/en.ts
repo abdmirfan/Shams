@@ -17,10 +17,10 @@ export const en = {
   display: { title: "Display mode", shaded: "Shaded", rendered: "Rendered", arctic: "Arctic", ghosted: "Ghosted", wireframe: "Wireframe" },
   monthsShort: ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"],
   sunHours: {
-    meanSurface: "Average, building surfaces", meanGround: "Average, ground outside buildings", smooth: "Smooth colours", smoothHint: "Blends colours between cells for display. The numbers are still per cell.", needModel: "Open a model first.", period: "Period", timestep: "Time step", perHour: "{n} per hour", cell: "Cell size (m)", auto: "auto",
+    meanSurface: "Average, building surfaces", meanGround: "Average, ground outside buildings", smooth: "Smooth colours", smoothHint: "Blends colours between cells for display. The numbers are still per cell.", needModel: "Open a model first.", period: "Period", timestep: "Time step", perHour: "{n} per hour", cell: "Cell size ({u})", auto: "auto",
     ground: "Include ground around the building", contextNote: "Context layers cast shadows but get no results.",
     run: "Run sun hours", rerun: "Run again", cancel: "Cancel", results: "Results", mean: "Average (area-weighted)", min: "Minimum", max: "Maximum",
-    cells: "Cells · size", time: "Time taken", show: "Show results", clear: "Clear results", coarsened: "Cell size raised to {s} m to stay within the cell limit.",
+    cells: "Cells · size", time: "Time taken", show: "Show results", clear: "Clear results", coarsened: "Cell size raised to {s} to stay within the cell limit.",
     noGeometry: "The model has no surfaces to analyse.", noAnalysis: "Every layer is set to Context. Set the building to Analysis or include the ground.",
     legendTitle: "Direct sun hours (h)", zero: "0 h (no sun)", from: "From", to: "To", hours: "Hours",
     presets: { dec21: "21 Dec · shortest day", jun21: "21 Jun · longest day", mar21: "21 Mar · equinox", winter: "Winter (Dec–Feb)", summer: "Summer (Jun–Aug)", year: "Whole year", custom: "Custom…" },

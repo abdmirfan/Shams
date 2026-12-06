@@ -27,6 +27,7 @@ import { fmt, t } from "../i18n";
 import type { Site } from "../site";
 import type { Viewport } from "../viewport/viewport";
 import { resultMaterial } from "../viewport/resultmaterial";
+import { displayUnit, fromMetres, len, lenNum, toMetres } from "./lengths";
 import { clear, h } from "./dom";
 
 type PresetId = "dec21" | "jun21" | "mar21" | "winter" | "summer" | "year" | "custom";
@@ -146,15 +147,16 @@ export class SunHoursTool {
       onchange: (e: Event) => (this.timestep = Number((e.target as HTMLSelectElement).value) as 1 | 2 | 4 | 6),
     }, ...[1, 2, 4, 6].map((n) => h("option", { value: String(n), selected: this.timestep === n }, fmt(T.perHour, { n }))));
     const cellIn = h("input", {
-      type: "number", min: "0", step: "0.25", value: this.cellSize ? String(this.cellSize) : "", placeholder: `${T.auto} (${this.autoCell()} m)`, disabled: busy,
+      type: "number", min: "0", step: String(fromMetres(0.25)), value: this.cellSize ? lenNum(this.cellSize).replace(/,/g, "") : "", placeholder: `${T.auto} (${len(this.autoCell())})`, disabled: busy,
       onchange: (e: Event) => {
-        const v = Number((e.target as HTMLInputElement).value);
+        // Typed in the model's unit, kept in metres.
+        const v = toMetres(Number((e.target as HTMLInputElement).value));
         this.cellSize = Number.isFinite(v) && v > 0 ? v : 0;
       },
     });
     el.append(
       h("label", { class: "field" }, T.timestep, stepSel),
-      h("label", { class: "field" }, T.cell, cellIn),
+      h("label", { class: "field" }, fmt(T.cell, { u: displayUnit() }), cellIn),
       toggle(T.ground, this.ground, (v) => (this.ground = v), busy),
       h("p", { class: "muted small" }, T.contextNote),
     );
@@ -179,10 +181,10 @@ export class SunHoursTool {
           ...(r.stats.surfaceMean != null && r.stats.groundMean != null ? [row(T.meanSurface, `${r.stats.surfaceMean.toFixed(1)} h`), row(T.meanGround, `${r.stats.groundMean.toFixed(1)} h`)] : []),
           row(T.min, `${r.stats.min.toFixed(1)} h`),
           row(T.max, `${r.stats.max.toFixed(1)} h`),
-          row(T.cells, `${r.stats.cells.toLocaleString()} · ${r.stats.size} m`),
+          row(T.cells, `${r.stats.cells.toLocaleString()} · ${len(r.stats.size)}`),
           row(T.time, `${r.stats.seconds.toFixed(1)} s`),
         ),
-        ...(r.stats.coarsened ? [h("p", { class: "warn" }, fmt(T.coarsened, { s: r.stats.size }))] : []),
+        ...(r.stats.coarsened ? [h("p", { class: "warn" }, fmt(T.coarsened, { s: len(r.stats.size) }))] : []),
         toggle(T.show, this.showResults, (v) => {
           this.showResults = v;
           this.resultsRoot.visible = v;
