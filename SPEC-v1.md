@@ -1,6 +1,6 @@
 # Shams / شمس — v1 spec (for sign-off)
 
-Owner: Abd M. Irfan, University of Technology, College of Architectural Engineering · Draft 2026-12-06 (rev. 8: orthographic plan/elevation/isometric views; climate charts, ventilation, Radiance radiation and daylight added to v1; 3D navigation; export formats/resolutions; OBJ/3DM import is the main input; shading designer removed; graphics standard added) · Status: **awaiting sign-off, build paused**
+Owner: Abd M. Irfan, University of Technology, College of Architectural Engineering · Draft 2026-12-06 (rev. 9: workspace/UX changes, .shams file, min spec, updates; orthographic plan/elevation/isometric views; climate charts, ventilation, Radiance radiation and daylight added to v1; 3D navigation; export formats/resolutions; OBJ/3DM import is the main input; shading designer removed; graphics standard added) · Status: **build paused until Irfan says go**
 
 ## What v1 is
 A Windows desktop app (v1 is a large release: estimate 6–8 weeks of build and validation) that lets an architecture student pick an Iraqi city, **load their own model (OBJ or Rhino 3DM)**, and get accurate sun path, shadow and sun-hours results drawn to the same visual standard as Ladybug in Rhino, then export a studio sheet. v1 is pure calculation and graphics. It opens ready to use: **Baghdad, today, 12:00**.
@@ -19,8 +19,8 @@ A Windows desktop app (v1 is a large release: estimate 6–8 weeks of build and 
 - OneBuilding files are **not** bundled ("All Rights Reserved"). Station data is used for bias correction only if its terms allow commercial use; otherwise plain ERA5 with the differences shown in the app.
 
 ## v1 features
-1. **Model import (main input):** open an **OBJ** or **Rhino .3dm** file (drag-and-drop or File → Open). 3DM read with rhino3dm.js (MIT): meshes, Breps, extrusions and SubDs are meshed on import; layers kept so the user can tick which are "context" and which are "analysis" geometry. OBJ via Three.js loader (MIT), with a unit picker (mm/cm/m) since OBJ stores no units; 3DM units read from the file. Z-up/Y-up handled automatically. Clear error messages for empty, broken or oversized files.
-2. **3D navigation (like a real 3D app):** orbit, pan and zoom-to-cursor with mouse or touchpad; **mouse scheme selectable: Rhino (default), SketchUp or Revit**, so students use the habits they already have. View cube plus one-click views: **Plan (top, orthographic)**, **each facade elevation (N, E, S, W, orthographic, tied to the model's true north)**, **isometric (SW, SE, NE, NW)** and Perspective; elevations and plan are true parallel projections with a scale bar, so they read like drawings; zoom extents (double-click middle button or Z) and zoom to selection; perspective/parallel toggle and lens (mm) setting; **walk mode** at eye height (W/A/S/D + mouse) to stand in a courtyard or street and look around; **"view from sun"** to see exactly what the sun sees; saved named views that reappear in exports.
+1. **Model import (main input):** open an **OBJ** or **Rhino .3dm** file (drag-and-drop or File → Open). 3DM read with rhino3dm.js (MIT): meshes, Breps, extrusions and SubDs are meshed on import; layers kept so the user can tick which are "context" and which are "analysis" geometry. OBJ via Three.js loader (MIT), with a unit picker (mm/cm/m) since OBJ stores no units; 3DM units read from the file. Z-up/Y-up handled automatically. Clear error messages for empty, broken or oversized files. **Import report** after every load: model size readout with a unit-sanity warning (e.g. "this building is 4,200 m tall: wrong units?"), up-axis shown, normals auto-fixed, degenerate faces removed, triangle count, origin recentred.
+2. **3D navigation (like a real 3D app):** orbit, pan and zoom-to-cursor with mouse or touchpad; **mouse scheme selectable: Rhino (default), SketchUp or Revit**, so students use the habits they already have. View cube plus one-click views (number-key shortcuts, all usable as export/sheet views): **Plan (top, orthographic)**, **pick-a-facade view** (click a wall to look at it square-on), **each facade elevation (N, E, S, W, orthographic, tied to the model's true north)**, **isometric (SW, SE, NE, NW)** and Perspective; elevations and plan are true parallel projections with a scale bar, so they read like drawings; zoom extents (double-click middle button or Z) and zoom to selection; perspective/parallel toggle and lens (mm) setting; **walk mode** at eye height (W/A/S/D + mouse) to stand in a courtyard or street and look around; **"view from sun"** to see exactly what the sun sees; saved named views that reappear in exports.
 3. **Site:** city picker (or lat/long), north direction (rotate the model or set north angle), date and time.
 4. **Sun path:** 3D dome with monthly day arcs and hour lines, live sun position, sunrise/sunset/solar noon readout.
 5. **Shadows:** live shadows with day and hour sliders and play/animate; **direct-sun hours per facade** as a coloured map with legend, for a chosen day or season.
@@ -31,7 +31,7 @@ A Windows desktop app (v1 is a large release: estimate 6–8 weeks of build and 
    - **PDF:** paper size and orientation (A4–A1, portrait/landscape); the A3 studio sheet layout (3D view, sun path, sun-hours map with legend, method note, data credits) is the default template.
 8. **Climate charts (from the city's EPW):** wind rose (16 sectors, by season/month/hour, speed bands), psychrometric chart with hourly points, **Givoni bioclimatic chart** (Givoni 1992 hot-dry zones: comfort, thermal mass, night ventilation, evaporative cooling) showing which passive strategies cover how many hours, and thermal comfort (PMV and adaptive) readouts.
 9. **Cross-ventilation (simplified, labelled as such):** user tags openings on the imported model; wind-driven airflow and air changes per hour from the standard orifice equation (CIBSE AM10 / BS 5925 method) with published wind pressure coefficients and EPW wind. Shown as an estimate, not CFD.
-10. **Solar radiation (Radiance, bundled):** cumulative annual/seasonal/monthly radiation (kWh/m²) on ground, roofs and facades as false-colour meshes, using a Perez sky matrix from the EPW (Radiance gendaymtx + rcontrib).
+10. **Solar radiation (Radiance, bundled; pre-flight check before every run for open, flipped or broken geometry):** cumulative annual/seasonal/monthly radiation (kWh/m²) on ground, roofs and facades as false-colour meshes, using a Perez sky matrix from the EPW (Radiance gendaymtx + rcontrib).
 11. **Daylight (Radiance, bundled):** daylight factor (CIE overcast), point-in-time illuminance for any date/hour, and annual daylight autonomy on interior grids, with simple glass/wall materials.
 12. **Methods page:** in-app explanation of every calculation, its source, and validation results, in English and Arabic.
 
@@ -41,8 +41,19 @@ A Windows desktop app (v1 is a large release: estimate 6–8 weeks of build and 
 - Rhino-like viewport: neutral grey gradient background, ground grid, clean shaded masses with crisp edges, soft accurate shadows, full 3D navigation (see feature 2).
 - Every view exports at print resolution for the A3 sheet.
 
-## UI rules (student-first)
-One task per screen: Open model → Site → Sun & Shadows → Sun Hours → Radiation → Daylight → Climate charts → Ventilation → Export. Plain-language labels, no jargon without a tooltip. Advanced settings hidden behind one toggle. Every result shows its units and a one-line "what this means".
+## Workspace and UI (student-first; details in `research/ui-ux-recommendation.md`)
+- **Viewport-centric workspace:** the 3D view fills the window. A grouped **left analysis rail** (Model · Site · Sun & Shadows · Sun Hours · Radiation · Daylight · Climate charts · Ventilation · Export) with one analysis active at a time, listed in the usual order. **Right context panel** for that analysis's settings. One **shared date/time bar** drives every analysis.
+- **North arrow** always visible in the viewport and in every export; one north control for the whole project.
+- **Result header** on every result and export: city · period · data source · units. Simplified methods carry an **"Estimate"** badge.
+- **Legends:** colour-blind-safe palette option; legend range can be locked so views compare like for like.
+- **Never blocks:** long runs show a time estimate, run a fast draft first, can be cancelled, and are cached. Radiance runs in a separate process. **Autosave and crash recovery.**
+- Keyboard shortcuts bound to physical keys, so they work with an Arabic keyboard layout. Number keys switch standard views.
+- Plain-language labels, tooltips for any jargon, Advanced settings behind one toggle, every result with units and a one-line "what this means".
+
+## Project file, system requirements, updates
+- **`.shams` project file:** one file holding the imported model, site, north, saved views, analysis settings and cached results. Versioned format (older files open in newer versions) and supports locked settings for a later teaching mode.
+- **Minimum laptop:** Windows 10 (22H2) or 11, 64-bit; 8 GB RAM; integrated GPU with WebGL 2 (Intel UHD 620 / AMD Vega 8 class or better); 1366×768 screen; ~500 MB disk. Microsoft WebView2 (included with Windows 11; installer adds it on Windows 10). Every release is tested on one low-end integrated-GPU laptop.
+- **Updates:** in-app "Check for updates" (automatic check when online, never required; signed update packages via Tauri's updater) plus a manual installer download for offline labs. Updates are hosted on a public download location since the repo is private.
 
 ## Acceptance criteria (must pass before anyone sees it)
 | Check | Reference | Tolerance |
@@ -63,7 +74,10 @@ One task per screen: Open model → Site → Sun & Shadows → Sun Hours → Rad
 | Daylight factor and illuminance | Honeybee with same Radiance parameters | ≤ 5 % |
 | Import | Test set: Rhino 7/8 3DM (Breps, extrusions, meshes, blocks) and OBJ from SketchUp/Revit/Rhino | Correct scale and orientation; 200k-triangle model loads < 10 s |
 | Navigation | 200k-triangle model, mid-range laptop | Orbit/pan/zoom/walk stay ≥ 30 fps; all three mouse schemes work as in their source apps |
-| Usability | 3 students, no help | Open their own 3DM/OBJ in Baghdad, show 21 June shadows and the year's sun-hours map, export the PDF in ≤ 5 min |
+| Arabic export | PDF/PNG with Arabic UI | Arabic text correctly shaped and right-to-left in every export (PDF printed through WebView2) |
+| Low-end laptop | Minimum-spec integrated-GPU laptop | All features run; 200k-triangle navigation ≥ 20 fps; no crash on a 600 DPI A3 export |
+| Crash recovery | Kill the app mid-analysis | Reopens with the project and settings intact |
+| Usability | 6 students (3 English UI, 3 Arabic UI), no help, including on the low-end laptop | Open their own 3DM/OBJ in Baghdad, show 21 June shadows and the year's sun-hours map, export the PDF in ≤ 5 min |
 | Performance | Mid-range student laptop | Opens < 3 s; shadow animation ≥ 30 fps with 20 masses |
 
 Tests are targeted at these checks; full validation results are published on the methods page.
@@ -76,3 +90,6 @@ Shading designer (overhangs, fins, mashrabiya/shanasheel) — moved to a later v
 2. Confirm the Copernicus ERA5 licence text allows commercial redistribution with attribution.
 3. Confirm the exact Radiance licence text before bundling.
 4. Irfan creates a free Copernicus CDS account and API key; the ERA5 download runs on his laptop.
+5. **Code-signing certificate** for the installer (avoids Windows "unknown publisher" warnings): Irfan to decide on the cost.
+6. Public host for installer and update downloads (e.g. Cloudflare R2/Pages).
+7. To test with students: time-bar direction in Arabic UI; Western vs Eastern Arabic digits (default Western); A3 sheet fixed in v1, editable later.
