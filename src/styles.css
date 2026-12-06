@@ -109,3 +109,6 @@ table.kv td { text-align: end; font-variant-numeric: tabular-nums; padding: 3px 
 .tb-group.time { min-width: 420px; }
 .tb-group.time .slider { min-width: 120px; }
 .readout { white-space: nowrap; }
+.small-btn { margin-inline-start: 10px; padding: 2px 8px; font-size: 12px; }
+.banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.display-select { border: 0; background: transparent; font-size: 12px; padding: 3px 4px; }

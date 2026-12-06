@@ -33,8 +33,9 @@ export class SunPath {
   private content = new THREE.Group();
 
   constructor(private opts: SunPathOptions) {
-    this.sunMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: C.sun }));
+    this.sunMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: C.sun, toneMapped: false }));
     this.sunHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTexture(), depthWrite: false, transparent: true }));
+    this.sunMesh.userData.noAO = true;
     this.group.add(this.content, this.sunMesh, this.sunHalo);
     this.group.name = "sunpath";
   }
@@ -139,7 +140,7 @@ function onDome(alt: number, az: number, R: number) {
 }
 
 function lineMat(color: number, opacity: number) {
-  return new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity >= 1 });
+  return new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity >= 1, toneMapped: false });
 }
 
 function polyline(pts: THREE.Vector3[], color: number, opacity: number) {
@@ -179,7 +180,7 @@ function label(text: string, color: string, px: number, bold: boolean) {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   // depthTest off: no ground, grid or building can ever cut a label.
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false }));
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, toneMapped: false }));
   s.scale.set(canvas.width / canvas.height, 1, 1);
   s.renderOrder = 10; // after the ground and grid, which do not write depth
   return s;

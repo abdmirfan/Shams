@@ -9,6 +9,7 @@ import { DEFAULT_SITE, SITES, type Site } from "../site";
 import { sunTimes } from "../solar/noaa";
 import { dayOfYear, fromDayOfYear, hhmm, hhmm12, REF_YEAR, solarOffsetMinutes, sunAt, toModelAxes, type Moment, type SunState } from "../solar/time";
 import type { NavScheme } from "../viewport/navigation";
+import { Display, DISPLAY_MODES, type DisplayMode } from "../viewport/display";
 import { SunPath } from "../viewport/sunpath";
 import { Viewport, type ViewName } from "../viewport/viewport";
 import { clear, h } from "./dom";
@@ -62,7 +63,7 @@ export class App {
   private s: State = {
     site: DEFAULT_SITE,
     north: Number(localStorage.getItem("shams.north") ?? 0) || 0,
-    moment: { month: 6, day: 21, minutes: 10 * 60 },
+    moment: todayNoon(DEFAULT_SITE.tz), // spec: opens on Baghdad, today, 12:00
     rail: "sun",
     showSunPath: true,
     showShadows: true,
@@ -74,6 +75,9 @@ export class App {
     timeOptsOpen: false,
   };
   private vp: Viewport;
+  private display: Display;
+  private lastPanelUpdate = 0;
+  private playToken = 0;
   private sunPath: SunPath;
   private sun!: SunState;
   private els: Record<string, HTMLElement> = {};
@@ -90,6 +94,7 @@ export class App {
     root.append(this.els.top, this.els.rail, this.els.view, this.els.panel, this.els.time);
 
     this.vp = new Viewport(viewHost);
+    this.display = new Display(this.vp);
     this.sunPath = new SunPath({ ...this.siteOpts(), labels: t().compass });
     this.vp.overlayRoot.add(this.sunPath.group);
     this.gpu = this.vp.gpuName();
@@ -145,9 +150,15 @@ export class App {
     this.sunPath.setSun(this.sun.altitude, this.sun.azimuth);
     const v = toModelAxes(this.sun.vector, this.s.north);
     this.vp.setSunDirection(this.sun.up ? new THREE.Vector3(...v) : null);
+    this.display.setSunAltitude(this.sun.altitude);
     this.renderTimeReadout();
     this.renderHeader();
-    if (this.s.rail === "sun") this.renderPanel();
+    // While playing, refresh the side panel at most 4 times a second.
+    const now = performance.now();
+    if (this.s.rail === "sun" && (!this.s.playing || now - this.lastPanelUpdate > 250)) {
+      this.lastPanelUpdate = now;
+      this.renderPanel();
+    }
   }
 
   private setMoment(m: Partial<Moment>) {
@@ -214,7 +225,7 @@ export class App {
     const el = this.els.viewbar;
     clear(el);
     const b = (label: string, f: () => void, key?: string) => h("button", { class: "vbtn", onclick: f, title: key ? `${label} (${key})` : label }, label);
-    const view = (name: ViewName) => () => this.vp.setView(name);
+    const view = (name: ViewName) => () => this.vp.setView(name, this.s.north);
     el.append(
       b(T.views.top, view("top"), "1"),
       b(T.views.north, view("north"), "2"),
@@ -227,6 +238,11 @@ export class App {
       b(T.views.ortho, () => this.vp.setProjection(!this.vp.isOrtho), "P"),
       b(T.views.fit, () => this.vp.fit(), "F"),
       b(T.views.fromSun, () => this.viewFromSun(), "S"),
+      h("span", { class: "sep" }),
+      h("select", {
+        class: "display-select", title: T.display.title,
+        onchange: (e: Event) => this.display.set((e.target as HTMLSelectElement).value as DisplayMode),
+      }, ...DISPLAY_MODES.map((m) => h("option", { value: m, selected: this.display.mode === m }, T.display[m]))),
     );
   }
 
@@ -535,10 +551,11 @@ export class App {
   private togglePlay() {
     this.s.playing = !this.s.playing;
     this.els.play.textContent = this.s.playing ? t().time.pause : t().time.play;
+    const token = ++this.playToken; // a quick Pause/Play must not start a second loop
     let last = performance.now();
     let carry = 0;
     const step = (now: number) => {
-      if (!this.s.playing) return;
+      if (!this.s.playing || token !== this.playToken) return;
       // Advance by the chosen speed (simulated minutes per real second), snapped to 1 min.
       carry += ((now - last) / 1000) * this.s.timeOpts.speed;
       last = now;
@@ -570,8 +587,13 @@ export class App {
   private checkGpu() {
     const cls = classifyGpu(this.gpu);
     const T = t();
-    this.els.banner.hidden = cls === "discrete" || cls === "unknown";
-    this.els.banner.textContent = `${T.gpu.integratedWarn} (${shortGpuName(this.gpu)})`;
+    // Only a hint: integrated-only laptops are supported. Dismissable for good.
+    this.els.banner.hidden = cls === "discrete" || cls === "unknown" || localStorage.getItem("shams.gpuHintOff") === "1";
+    clear(this.els.banner);
+    this.els.banner.append(
+      h("span", {}, `${cls === "software" ? T.gpu.softwareWarn : T.gpu.integratedWarn} (${shortGpuName(this.gpu)})`),
+      h("button", { class: "btn small-btn", onclick: () => { localStorage.setItem("shams.gpuHintOff", "1"); this.els.banner.hidden = true; } }, T.gpu.dismiss),
+    );
     this.els.top.title = `${T.gpu.using}: ${shortGpuName(this.gpu)}`;
   }
 
@@ -617,6 +639,15 @@ export class App {
   }
 
   private afterModelChange() {
+    const root = this.s.model?.root;
+    if (root && !root.userData.roleHooked) {
+      root.userData.roleHooked = true;
+      root.addEventListener("rolechange" as never, () => {
+        this.display.refresh();
+        this.vp.invalidateShadows();
+      });
+    }
+    this.display.refresh();
     const box = new THREE.Box3().setFromObject(this.vp.modelRoot);
     this.vp.setBounds(box.isEmpty() ? new THREE.Box3(new THREE.Vector3(-10, -10, 0), new THREE.Vector3(10, 10, 6)) : box);
     this.rebuildSunPath();
@@ -648,8 +679,8 @@ export class App {
     window.addEventListener("keydown", (e) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (views[e.code]) this.vp.setView(views[e.code]);
-      else if (e.code === "KeyF") this.vp.fit();
+      if (views[e.code]) this.vp.setView(views[e.code], this.s.north);
+      else if (e.code === "KeyF" || e.code === "KeyZ") this.vp.fit();
       else if (e.code === "KeyP") this.vp.setProjection(!this.vp.isOrtho);
       else if (e.code === "KeyS") this.viewFromSun();
       else if (e.code === "Space") {
@@ -661,6 +692,13 @@ export class App {
       e.preventDefault();
     });
   }
+}
+
+function todayNoon(tz: number): Moment {
+  const now = new Date(Date.now() + tz * 3600000);
+  const month = now.getUTCMonth() + 1;
+  const day = month === 2 ? Math.min(now.getUTCDate(), 28) : now.getUTCDate();
+  return { month, day, minutes: 12 * 60 };
 }
 
 function table(rows: [string, string][]) {

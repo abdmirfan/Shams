@@ -9,6 +9,7 @@ export function classifyGpu(renderer: string): GpuClass {
   const r = renderer.toLowerCase();
   if (/swiftshader|llvmpipe|basic render|software/.test(r)) return "software";
   if (/nvidia|geforce|rtx|gtx|quadro/.test(r)) return "discrete";
+  if (/intel.*\barc\b/.test(r)) return "discrete"; // Intel Arc A-series cards
   // AMD discrete cards are named "Radeon RX ..."; "Radeon(TM) Graphics" / "Vega" are APUs.
   if (/radeon.*rx\s?\d|radeon pro/.test(r)) return "discrete";
   if (/intel|uhd|iris|radeon\(tm\) graphics|radeon graphics|vega|780m|680m/.test(r)) return "integrated";

@@ -6,6 +6,7 @@
  * Rendering is on demand: nothing is drawn until something changes.
  */
 import * as THREE from "three";
+import { toModelAxes } from "../solar/time";
 import { Navigation, type NavScheme } from "./navigation";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
@@ -37,13 +38,18 @@ export class Viewport {
   readonly modelRoot = new THREE.Group();
   /** Overlays such as the sun path go here (not part of zoom extents). */
   readonly overlayRoot = new THREE.Group();
-  readonly sun = new THREE.DirectionalLight(0xffffff, 2.2);
-  readonly hemi = new THREE.HemisphereLight(0xf4f6ff, 0x8a8577, 1.1);
+  readonly sun = new THREE.DirectionalLight(0xffffff, 2.6);
+  readonly hemi = new THREE.HemisphereLight(0xf4f6ff, 0x8a8577, 0.75);
   private ground: THREE.Mesh;
   private grid = new THREE.Group();
   private dirty = true;
   private sunDir: THREE.Vector3 | null = new THREE.Vector3(0, -0.5, 1).normalize();
   private onRenderHooks: (() => void)[] = [];
+  private onResizeHooks: ((w: number, h: number) => void)[] = [];
+  /** Display modes can take over drawing (e.g. ambient occlusion passes). */
+  renderOverride: ((r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera) => void) | null = null;
+  /** Set by display modes that manage light intensities themselves. */
+  lightingLocked = false;
   private radius = 20;
   /** Overlays (sun path) that zoom extents should include. */
   fitExtra = 0;
@@ -60,6 +66,9 @@ export class Viewport {
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // Shadows only change with the sun or the model, not while orbiting:
+    // re-render the shadow map only when told to (halves the cost of navigation).
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(this.renderer.domElement);
     this.renderer.domElement.classList.add("viewport-canvas");
@@ -85,6 +94,10 @@ export class Viewport {
     this.scene.add(this.ground, this.grid, this.modelRoot, this.overlayRoot);
 
     this.nav = new Navigation(this.camera, this.renderer.domElement, () => this.requestRender());
+    // Double-click the middle button (wheel) = zoom extents, as in Rhino and Revit.
+    this.renderer.domElement.addEventListener("auxclick", (e) => {
+      if (e.button === 1 && e.detail === 2) this.fit();
+    });
     new ResizeObserver(() => this.resize()).observe(container);
     this.resize();
     this.setBounds(new THREE.Box3(new THREE.Vector3(-10, -10, 0), new THREE.Vector3(10, 10, 6)));
@@ -95,6 +108,14 @@ export class Viewport {
   requestRender() {
     this.dirty = true;
   }
+  /** Sun, model or materials changed: redraw the shadow map on the next frame. */
+  invalidateShadows() {
+    this.renderer.shadowMap.needsUpdate = true;
+    this.dirty = true;
+  }
+  onResize(f: (w: number, h: number) => void) {
+    this.onResizeHooks.push(f);
+  }
   onRender(f: () => void) {
     this.onRenderHooks.push(f);
   }
@@ -103,7 +124,8 @@ export class Viewport {
     requestAnimationFrame(this.loop);
     if (!this.dirty) return;
     this.dirty = false;
-    this.renderer.render(this.scene, this.camera);
+    if (this.renderOverride) this.renderOverride(this.renderer, this.scene, this.camera);
+    else this.renderer.render(this.scene, this.camera);
     this.onRenderHooks.forEach((f) => f());
   };
 
@@ -114,6 +136,7 @@ export class Viewport {
     this.persp.aspect = w / h;
     this.persp.updateProjectionMatrix();
     this.updateOrthoFrustum();
+    this.onResizeHooks.forEach((f) => f(w, h));
     this.requestRender();
   }
 
@@ -146,7 +169,7 @@ export class Viewport {
     this.ground.position.set(this.centre.x, this.centre.y, box.isEmpty() ? 0 : Math.min(box.min.z, 0) - r * 1e-4);
     this.buildGrid(extent, box.isEmpty() ? 0 : Math.min(box.min.z, 0));
     this.updateSunLight();
-    this.requestRender();
+    this.invalidateShadows();
   }
 
   get sceneRadius() {
@@ -174,7 +197,7 @@ export class Viewport {
     const mk = (pts: number[], color: number, opacity: number) => {
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
-      const m = new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
+      const m = new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false, toneMapped: false });
       const l = new THREE.LineSegments(g, m);
       l.renderOrder = -2;
       return l;
@@ -187,27 +210,22 @@ export class Viewport {
   setSunDirection(dir: THREE.Vector3 | null) {
     this.sunDir = dir ? dir.clone().normalize() : null;
     this.updateSunLight();
-    this.requestRender();
+    this.invalidateShadows();
   }
 
   setShadows(on: boolean) {
     this.sun.castShadow = on;
     this.ground.visible = on;
-    this.requestRender();
+    this.invalidateShadows();
   }
 
   private updateSunLight() {
     const r = this.radius;
     if (!this.sunDir) {
       this.sun.visible = false;
-      this.hemi.intensity = 0.9;
       return;
     }
     this.sun.visible = true;
-    // Strong sun, modest sky fill: shadows stay readable even at low winter sun
-    // (Lambert already weakens light on surfaces the sun grazes).
-    this.sun.intensity = 2.6;
-    this.hemi.intensity = 0.75;
     this.sun.target.position.copy(this.centre);
     this.sun.position.copy(this.centre).addScaledVector(this.sunDir, r * 2);
     const cam = this.sun.shadow.camera;
@@ -262,10 +280,21 @@ export class Viewport {
     this.requestRender();
   }
 
-  /** Standard view: plan, elevations, isometrics or the default perspective. */
-  setView(name: ViewName) {
+  /**
+   * Standard view: plan, elevations, isometrics or the default perspective.
+   * Directions are compass directions, turned by the site's north angle, so
+   * "North elevation" always faces the true-north facade.
+   */
+  setView(name: ViewName, northDeg = 0) {
     const v = VIEWS[name];
-    this.lookFrom(new THREE.Vector3(...v.dir), v.ortho);
+    const dir = name === "top" ? v.dir : toModelAxes(v.dir, northDeg);
+    if (name === "top") {
+      // Plan: keep true north up on screen.
+      const n = toModelAxes([0, -1e-4, 1], northDeg);
+      this.lookFrom(new THREE.Vector3(...n), true);
+      return;
+    }
+    this.lookFrom(new THREE.Vector3(...dir), v.ortho);
   }
 
   /** Look at the scene from a direction (target to camera), e.g. from the sun. */

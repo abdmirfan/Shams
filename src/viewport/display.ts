@@ -1,0 +1,218 @@
+/**
+ * Display modes, Rhino-style: Shaded (default), Rendered, Arctic, Ghosted, Wireframe.
+ *
+ * This module owns which material every model mesh uses. It respects each
+ * mesh's role (userData.role: "analysis" | "context"): context geometry is
+ * drawn lighter so the building being studied stands out. Rendered uses the
+ * file's own colours (userData.sourceMaterial), physically based shading,
+ * soft shadows, a sky that follows the sun, and ambient occlusion. All of it
+ * is real-time GPU drawing; analysis results never depend on the display mode.
+ */
+import * as THREE from "three";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import type { Viewport } from "./viewport";
+
+/** GTAO that also leaves sprites, shadow-only planes and marked overlays out of the AO buffers. */
+class ShamsGTAOPass extends GTAOPass {
+  _overrideVisibility() {
+    // @ts-expect-error: private helper of GTAOPass, extended on purpose
+    super._overrideVisibility();
+    // @ts-expect-error: same private cache GTAOPass restores afterwards
+    const cache: THREE.Object3D[] = this._visibilityCache;
+    this.scene.traverse((o) => {
+      const shadowOnly = (o as THREE.Mesh).isMesh && ((o as THREE.Mesh).material as THREE.Material)?.type === "ShadowMaterial";
+      if (o.visible && ((o as THREE.Sprite).isSprite || o.userData.noAO || shadowOnly)) {
+        o.visible = false;
+        cache.push(o);
+      }
+    });
+  }
+}
+
+export type DisplayMode = "shaded" | "rendered" | "arctic" | "ghosted" | "wireframe";
+export const DISPLAY_MODES: DisplayMode[] = ["shaded", "rendered", "arctic", "ghosted", "wireframe"];
+
+interface SourceMaterial {
+  color?: number | string;
+  opacity?: number;
+  roughness?: number;
+  metalness?: number;
+}
+
+const flat = { side: THREE.DoubleSide, flatShading: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 } as const;
+
+const SHADED = {
+  analysis: new THREE.MeshLambertMaterial({ ...flat, color: 0xdcdcd8 }),
+  context: new THREE.MeshLambertMaterial({ ...flat, color: 0xb4bac3, transparent: true, opacity: 0.82 }),
+};
+const ARCTIC = {
+  analysis: new THREE.MeshLambertMaterial({ ...flat, color: 0xf6f6f4 }),
+  context: new THREE.MeshLambertMaterial({ ...flat, color: 0xe2e5ea }),
+};
+const GHOSTED = {
+  analysis: new THREE.MeshLambertMaterial({ ...flat, color: 0xd8dade, transparent: true, opacity: 0.32, depthWrite: false }),
+  context: new THREE.MeshLambertMaterial({ ...flat, color: 0xc4c9d0, transparent: true, opacity: 0.18, depthWrite: false }),
+};
+/** Wireframe: surfaces draw nothing but still cast shadows (depth pass ignores colorWrite). */
+const INVISIBLE = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+const RENDERED_CONTEXT = new THREE.MeshStandardMaterial({ ...flat, color: 0xd5d8dd, roughness: 0.95, metalness: 0 });
+const RENDERED_DEFAULT = new THREE.MeshStandardMaterial({ ...flat, color: 0xe9e4da, roughness: 0.85, metalness: 0 });
+
+const EDGES = {
+  dark: new THREE.LineBasicMaterial({ color: 0x2b2f36, transparent: true, opacity: 0.75 }),
+  light: new THREE.LineBasicMaterial({ color: 0x8a919c, transparent: true, opacity: 0.5 }),
+  wire: new THREE.LineBasicMaterial({ color: 0x1d2430 }),
+  wireContext: new THREE.LineBasicMaterial({ color: 0x8a919c }),
+};
+
+export class Display {
+  mode: DisplayMode = (localStorage.getItem("shams.display") as DisplayMode) || "shaded";
+  private composer: EffectComposer | null = null;
+  private renderPass: RenderPass | null = null;
+  private aoPass: GTAOPass | null = null;
+  private envTex: THREE.Texture | null = null;
+  private renderedCache = new Map<string, THREE.MeshStandardMaterial>();
+  private sunAltitude = 45;
+
+  constructor(private vp: Viewport) {
+    vp.renderOverride = (renderer, scene, camera) => this.render(renderer, scene, camera);
+    vp.onResize((w, h) => {
+      this.composer?.setSize(w, h);
+      this.aoPass?.setSize(w, h);
+    });
+    vp.modelRoot.addEventListener("childadded", () => this.refresh());
+  }
+
+  set(mode: DisplayMode) {
+    this.mode = mode;
+    localStorage.setItem("shams.display", mode);
+    this.refresh();
+  }
+
+  /** Re-assign materials (after a mode change, an import or a role change). */
+  refresh() {
+    const m = this.mode;
+    const vp = this.vp;
+    const pbr = m === "rendered";
+    const ao = m === "rendered" || m === "arctic";
+
+    vp.modelRoot.traverse((o) => {
+      const role = (o.userData.role as string) === "context" ? "context" : "analysis";
+      if ((o as THREE.LineSegments).isLineSegments && (o.userData.isEdges || o.parent?.type === "Group")) {
+        const l = o as THREE.LineSegments;
+        l.visible = m !== "rendered";
+        l.material = m === "wireframe" ? (role === "context" ? EDGES.wireContext : EDGES.wire) : role === "context" || m === "arctic" ? EDGES.light : EDGES.dark;
+        return;
+      }
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.material =
+        m === "shaded" ? SHADED[role]
+        : m === "arctic" ? ARCTIC[role]
+        : m === "ghosted" ? GHOSTED[role]
+        : m === "wireframe" ? INVISIBLE
+        : role === "context" ? RENDERED_CONTEXT
+        : this.renderedMaterial(mesh.userData.sourceMaterial as SourceMaterial | undefined);
+      mesh.castShadow = true;
+      mesh.receiveShadow = m !== "wireframe" && m !== "ghosted";
+    });
+
+    // Renderer look.
+    const r = vp.renderer;
+    r.toneMapping = pbr ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    r.toneMappingExposure = pbr ? 0.95 : 1;
+    if (pbr && !this.envTex) {
+      const pm = new THREE.PMREMGenerator(r);
+      this.envTex = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+      pm.dispose();
+    }
+    vp.scene.environment = pbr ? this.envTex : null;
+    vp.scene.environmentIntensity = 0.22;
+    vp.sun.shadow.radius = pbr || m === "arctic" ? 3 : 1; // softer shadow edge
+    vp.hemi.intensity = m === "arctic" ? 1.25 : pbr ? 0.3 : 0.75;
+    vp.sun.intensity = m === "arctic" ? 1.6 : pbr ? 2.4 : 2.6;
+    vp.lightingLocked = m === "arctic" || pbr;
+
+    if (ao && !this.composer) this.buildComposer();
+    if (this.aoPass) this.aoPass.blendIntensity = m === "arctic" ? 1.0 : 0.8;
+    this.updateBackground();
+    vp.requestRender();
+  }
+
+  /** Called by the app when the sun moves: the rendered sky follows it. */
+  setSunAltitude(alt: number) {
+    this.sunAltitude = alt;
+    if (this.mode === "rendered") this.updateBackground();
+  }
+
+  private updateBackground() {
+    const el = this.vp.container;
+    if (this.mode !== "rendered") {
+      el.style.background = this.mode === "arctic" ? "linear-gradient(#e9ecf0, #ffffff)" : "";
+      return;
+    }
+    const a = this.sunAltitude;
+    // Day: clear blue; low sun: warm horizon; night: deep blue.
+    el.style.background =
+      a > 12 ? "linear-gradient(#6f9fd8 0%, #a9c8ec 50%, #e6eef6 100%)"
+      : a > 0 ? "linear-gradient(#5b7fb4 0%, #e5a577 70%, #f4d6b0 100%)"
+      : "linear-gradient(#0f1a2e 0%, #24365a 100%)";
+  }
+
+  private renderedMaterial(src?: SourceMaterial) {
+    if (!src || src.color == null) return RENDERED_DEFAULT;
+    const color = new THREE.Color(src.color as THREE.ColorRepresentation);
+    // Pure black/white CAD defaults read badly in a render: soften them.
+    const hsl = color.getHSL({ h: 0, s: 0, l: 0 });
+    if (hsl.l < 0.04 || hsl.l > 0.97) return RENDERED_DEFAULT;
+    const opacity = src.opacity ?? 1;
+    const key = `${color.getHexString()}|${opacity}|${src.roughness ?? ""}|${src.metalness ?? ""}`;
+    let mat = this.renderedCache.get(key);
+    if (!mat) {
+      mat = new THREE.MeshStandardMaterial({
+        ...flat,
+        color,
+        roughness: src.roughness ?? 0.8,
+        metalness: src.metalness ?? 0,
+        transparent: opacity < 1,
+        opacity,
+        depthWrite: opacity >= 0.99,
+      });
+      this.renderedCache.set(key, mat);
+    }
+    return mat;
+  }
+
+  private buildComposer() {
+    const vp = this.vp;
+    const size = vp.renderer.getSize(new THREE.Vector2());
+    // Float target keeps the transparent background (alpha) through the passes.
+    const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+    this.composer = new EffectComposer(vp.renderer, target);
+    this.composer.setPixelRatio(vp.renderer.getPixelRatio());
+    this.composer.setSize(size.x, size.y);
+    this.renderPass = new RenderPass(vp.scene, vp.camera);
+    this.renderPass.clearAlpha = 0;
+    this.aoPass = new ShamsGTAOPass(vp.scene, vp.camera, size.x, size.y);
+    this.aoPass.output = GTAOPass.OUTPUT.Default;
+    this.aoPass.updateGtaoMaterial({ radius: Math.max(vp.sceneRadius * 0.04, 0.4), distanceExponent: 1.5, thickness: 2, scale: 1 });
+    this.composer.addPass(this.renderPass);
+    this.composer.addPass(this.aoPass);
+    this.composer.addPass(new OutputPass());
+  }
+
+  private render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
+    const useComposer = (this.mode === "rendered" || this.mode === "arctic") && this.composer;
+    if (!useComposer) {
+      renderer.render(scene, camera);
+      return;
+    }
+    this.renderPass!.camera = camera;
+    this.aoPass!.camera = camera;
+    this.composer!.render();
+  }
+}
