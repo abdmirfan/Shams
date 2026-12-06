@@ -1,16 +1,16 @@
 # Shams / شمس — v1 spec (for sign-off)
 
-Owner: Abd M. Irfan, University of Technology, College of Architectural Engineering · Draft 2026-12-06 (rev. 6: 3D navigation; export formats/resolutions; OBJ/3DM import is the main input; shading designer removed; graphics standard added) · Status: **awaiting sign-off, build paused**
+Owner: Abd M. Irfan, University of Technology, College of Architectural Engineering · Draft 2026-12-06 (rev. 7: climate charts, ventilation, Radiance radiation and daylight added to v1; 3D navigation; export formats/resolutions; OBJ/3DM import is the main input; shading designer removed; graphics standard added) · Status: **awaiting sign-off, build paused**
 
 ## What v1 is
-A Windows desktop app that lets an architecture student pick an Iraqi city, **load their own model (OBJ or Rhino 3DM)**, and get accurate sun path, shadow and sun-hours results drawn to the same visual standard as Ladybug in Rhino, then export a studio sheet. v1 is pure calculation and graphics. It opens ready to use: **Baghdad, today, 12:00**.
+A Windows desktop app (v1 is a large release: estimate 6–8 weeks of build and validation) that lets an architecture student pick an Iraqi city, **load their own model (OBJ or Rhino 3DM)**, and get accurate sun path, shadow and sun-hours results drawn to the same visual standard as Ladybug in Rhino, then export a studio sheet. v1 is pure calculation and graphics. It opens ready to use: **Baghdad, today, 12:00**.
 
 ## Platform and project decisions
-- **Desktop app:** Tauri shell around TypeScript + Three.js. Windows first; installer around 10–20 MB. The same code also builds as a web version (phones), as a byproduct.
+- **Desktop app:** Tauri shell around TypeScript + Three.js. Windows first; installer roughly 50–80 MB with Radiance. The same code also builds as a web version (phones) as a byproduct, without radiation, daylight or file-heavy features.
 - **Works fully offline.** No AI at runtime: every calculation and drawing is deterministic code on the user's machine.
-- **Code ownership:** all our own code, closed source. **Private** repo `abdmirfan/shams` (Irfan to create, no licence) plus local copy in `D:\Shams`. Keep only the latest 2 builds in `D:\Shams\builds`; older ones are deleted. Builds run on the laptop; no GitHub Actions.
+- **Code ownership:** all our own code, closed source. **Private** repo `abdmirfan/shams` (no licence) plus local copy in `D:\Shams`. Keep only the latest 2 builds in `D:\Shams\builds`; older ones are deleted. Builds run on the laptop; no GitHub Actions.
 - **Calculations:** written by us from primary published methods (NOAA solar position, ASHRAE, Perez, Givoni), plus permissively licensed libraries only (MIT/BSD, e.g. PsychroLib, Three.js). **No Ladybug code** (AGPL). Irfan's installed Ladybug is used only to produce reference numbers for validation. Method notes: `research/ladybug-methods-and-validation.md`; reference outputs: `D:\Shams\research\ladybug-reference`.
-- **Radiance:** not in v1. The engine layer is designed so Radiance plugs in as a bundled sidecar in v2 (radiation, daylight).
+- **Radiance:** bundled in the installer as a native sidecar (BSD-style LBNL licence, credited) for radiation and daylight. Users install nothing else.
 - **Languages:** English and Arabic (full right-to-left layout). Kurdish later; text lives in translation files so adding it is data, not code.
 
 ## Climate data
@@ -29,7 +29,11 @@ A Windows desktop app that lets an architecture student pick an Iraqi city, **lo
    - **Resolution options:** presets (Screen, 2×, 4×), print presets by paper size and DPI (A4/A3/A2/A1 at 150/300/600 DPI), or custom width × height in pixels. Very large images are rendered in tiles, so size isn't capped by the graphics card.
    - **PNG with transparent background** (no viewport gradient or sky; optional toggle to hide the ground grid; legends and labels keep a light backing so they stay readable on any colour), ready to drop onto boards in Photoshop/Illustrator/InDesign. JPEG uses a white or viewport background since JPEG can't be transparent.
    - **PDF:** paper size and orientation (A4–A1, portrait/landscape); the A3 studio sheet layout (3D view, sun path, sun-hours map with legend, method note, data credits) is the default template.
-8. **Methods page:** in-app explanation of every calculation, its source, and validation results, in English and Arabic.
+8. **Climate charts (from the city's EPW):** wind rose (16 sectors, by season/month/hour, speed bands), psychrometric chart with hourly points, **Givoni bioclimatic chart** (Givoni 1992 hot-dry zones: comfort, thermal mass, night ventilation, evaporative cooling) showing which passive strategies cover how many hours, and thermal comfort (PMV and adaptive) readouts.
+9. **Cross-ventilation (simplified, labelled as such):** user tags openings on the imported model; wind-driven airflow and air changes per hour from the standard orifice equation (CIBSE AM10 / BS 5925 method) with published wind pressure coefficients and EPW wind. Shown as an estimate, not CFD.
+10. **Solar radiation (Radiance, bundled):** cumulative annual/seasonal/monthly radiation (kWh/m²) on ground, roofs and facades as false-colour meshes, using a Perez sky matrix from the EPW (Radiance gendaymtx + rcontrib).
+11. **Daylight (Radiance, bundled):** daylight factor (CIE overcast), point-in-time illuminance for any date/hour, and annual daylight autonomy on interior grids, with simple glass/wall materials.
+12. **Methods page:** in-app explanation of every calculation, its source, and validation results, in English and Arabic.
 
 ## Graphics style (Ladybug/Rhino standard, our own code)
 - Sun-path dome: compass ring with N/E/S/W and degree ticks, monthly day arcs, hour lines (analemmas), sun spheres coloured by the selected value, labels in the chosen language.
@@ -38,7 +42,7 @@ A Windows desktop app that lets an architecture student pick an Iraqi city, **lo
 - Every view exports at print resolution for the A3 sheet.
 
 ## UI rules (student-first)
-One task per screen: Open model → Site → Sun & Shadows → Sun Hours → Export. Plain-language labels, no jargon without a tooltip. Advanced settings hidden behind one toggle. Every result shows its units and a one-line "what this means".
+One task per screen: Open model → Site → Sun & Shadows → Sun Hours → Radiation → Daylight → Climate charts → Ventilation → Export. Plain-language labels, no jargon without a tooltip. Advanced settings hidden behind one toggle. Every result shows its units and a one-line "what this means".
 
 ## Acceptance criteria (must pass before anyone sees it)
 | Check | Reference | Tolerance |
@@ -51,6 +55,12 @@ One task per screen: Open model → Site → Sun & Shadows → Sun Hours → Exp
 | ERA5 Baghdad file vs OneBuilding TMYx Baghdad | Monthly mean temp, annual GHI | Reported in app; flagged if > 1.5 °C or > 5 % |
 | Graphics | Side-by-side with Ladybug in Rhino, same city/model | Irfan judges sun path and sun-hours views equal in clarity and style |
 | Export | Every format and preset | Output pixel size exactly as chosen; PNG alpha is transparent outside the drawing; 600 DPI A3 completes without crashing |
+| Psychrometric values | PsychroLib / ASHRAE 2017 | ≤ 0.5 % |
+| PMV / adaptive comfort | pythermalcomfort, Ladybug reference tables | PMV ≤ 0.01; adaptive exact |
+| Wind rose frequencies | Ladybug wind rose, same EPW | Exact bin counts |
+| Cross-ventilation flow | Hand calculation, CIBSE AM10 worked examples | ≤ 1 % |
+| Annual radiation on test surfaces | Ladybug/Honeybee, same EPW and sky density | ≤ 5 % |
+| Daylight factor and illuminance | Honeybee with same Radiance parameters | ≤ 5 % |
 | Import | Test set: Rhino 7/8 3DM (Breps, extrusions, meshes, blocks) and OBJ from SketchUp/Revit/Rhino | Correct scale and orientation; 200k-triangle model loads < 10 s |
 | Navigation | 200k-triangle model, mid-range laptop | Orbit/pan/zoom/walk stay ≥ 30 fps; all three mouse schemes work as in their source apps |
 | Usability | 3 students, no help | Open their own 3DM/OBJ in Baghdad, show 21 June shadows and the year's sun-hours map, export the PDF in ≤ 5 min |
@@ -59,9 +69,10 @@ One task per screen: Open model → Site → Sun & Shadows → Sun Hours → Exp
 Tests are targeted at these checks; full validation results are published on the methods page.
 
 ## Out of scope for v1
-Shading designer (overhangs, fins, mashrabiya/shanasheel) — moved to a later version · Courtyard H/W analysis, wind rose, wind catcher and cross-ventilation (v2) · comfort/psychrometric/Givoni chart (v2) · solar radiation and daylight with Radiance (v2) · traditional-vs-modern comparison (v3) · in-app modelling beyond moving/rotating the imported model · DXF, glTF/GLB, SKP, IFC import · OpenStreetMap context buildings and GeoJSON · Kurdish · macOS/Linux installers · phone-optimised UI (web build exists but isn't tuned) · user accounts, cloud sync, online features.
+Shading designer (overhangs, fins, mashrabiya/shanasheel) — moved to a later version · Courtyard H/W analysis and wind catcher (v2) · CFD airflow · glare (DGP) and annual sDA/ASE compliance metrics · traditional-vs-modern comparison (v3) · in-app modelling beyond moving/rotating the imported model · DXF, glTF/GLB, SKP, IFC import · OpenStreetMap context buildings and GeoJSON · Kurdish · macOS/Linux installers · phone-optimised UI (web build exists but isn't tuned) · user accounts, cloud sync, online features.
 
 ## Open items
 1. ~~Private repo `abdmirfan/shams`~~ done 2026-12-06.
 2. Confirm the Copernicus ERA5 licence text allows commercial redistribution with attribution.
-3. Irfan creates a free Copernicus CDS account and API key; the ERA5 download runs on his laptop.
+3. Confirm the exact Radiance licence text before bundling.
+4. Irfan creates a free Copernicus CDS account and API key; the ERA5 download runs on his laptop.
