@@ -17,6 +17,8 @@ import { SunPath } from "../viewport/sunpath";
 import { Viewport, type ViewName } from "../viewport/viewport";
 import { clear, h } from "./dom";
 import { SunHoursTool } from "./sunhours";
+import { ClimateTool } from "./climate";
+import { ExportTool } from "./export";
 import { classifyGpu, shortGpuName } from "./gpu";
 import type { CompanionFile, ProjectState } from "../project/format";
 import { ProjectController, type ProjectHost } from "./project";
@@ -29,9 +31,9 @@ const RAIL: { id: RailId; icon: string; ready: boolean }[] = [
   { id: "sunHours", icon: "◷", ready: true },
   { id: "radiation", icon: "▤", ready: false },
   { id: "daylight", icon: "◐", ready: false },
-  { id: "climate", icon: "◎", ready: false },
+  { id: "climate", icon: "◎", ready: true },
   { id: "ventilation", icon: "≋", ready: false },
-  { id: "export", icon: "⇩", ready: false },
+  { id: "export", icon: "⇩", ready: true },
 ];
 
 interface State {
@@ -83,6 +85,8 @@ export class App implements ProjectHost {
   private vp: Viewport;
   private display: Display;
   private sunHours!: SunHoursTool;
+  private climate!: ClimateTool;
+  private exporter!: ExportTool;
   private lastPanelUpdate = 0;
   private playToken = 0;
   private sunPath: SunPath;
@@ -118,6 +122,17 @@ export class App implements ProjectHost {
     );
     this.sunPath = new SunPath({ ...this.siteOpts(), labels: t().compass });
     this.vp.overlayRoot.add(this.sunPath.group);
+    this.exporter = new ExportTool({
+      vp: this.vp, display: this.display, sunPath: this.sunPath.group, sunHours: this.sunHours,
+      projectName: () => this.project.displayName,
+      model: () => this.s.model,
+      site: () => this.s.site,
+      north: () => this.s.north,
+      moment: () => this.s.moment,
+      momentLabel: () => `${this.s.moment.day} ${t().months[this.s.moment.month - 1]} · ${this.fmtTime(this.s.moment.minutes / 60)}${this.s.timeOpts.base === "solar" ? ` (${t().time.solar})` : ""}`,
+      climateUsed: () => false, // sun hours and shadows are geometric; climate charts will set this
+      rerenderPanel: () => { if (this.s.rail === "export") this.renderPanel(); },
+    });
     this.gpu = this.vp.gpuName();
 
     // Overlays inside the viewport.
@@ -133,6 +148,8 @@ export class App implements ProjectHost {
     new ResizeObserver(() => this.placeHeader()).observe(this.els.view);
     new ResizeObserver(() => this.placeHeader()).observe(this.els.viewbar);
     new ResizeObserver(() => this.placeHeader()).observe(this.els.header);
+    // Climate charts: overlay over the view while the "climate" rail item is active.
+    this.climate = new ClimateTool(this.els.view, () => this.s.site.id, () => { if (this.s.rail === "climate") this.renderPanel(); });
     this.els.fileInput = h("input", { type: "file", accept: ACCEPT, multiple: true, hidden: true, onchange: (e: Event) => this.onFile(e) });
     root.append(this.els.fileInput);
 
@@ -336,10 +353,13 @@ export class App implements ProjectHost {
     clear(el);
     const T = t();
     el.append(h("h2", {}, T.rail[this.s.rail]));
+    this.climate?.setActive(this.s.rail === "climate");
     if (this.s.rail === "model") this.panelModel(el);
     else if (this.s.rail === "site") this.panelSite(el);
     else if (this.s.rail === "sun") this.panelSun(el);
     else if (this.s.rail === "sunHours") this.sunHours.renderPanel(el);
+    else if (this.s.rail === "climate") this.climate.renderPanel(el);
+    else if (this.s.rail === "export") this.exporter.renderPanel(el);
     else el.append(h("p", { class: "muted" }, T.comingSoon));
   }
 

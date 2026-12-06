@@ -1,0 +1,252 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { epwLabel, HOURS, meanOf, parseEpw, EpwError } from "../src/climate/epw";
+import { dewPoint, enthalpy, satPressure, satW, stateFromRh, wetBulb, wFromRh, rhFromW, pressureAtElevation } from "../src/climate/psychro";
+import { adaptiveAshrae55, monthlyAdaptive, pmv, prevailingMeans, givoniHours, givoniZonesAt, GIVONI_ZONES } from "../src/climate/comfort";
+import { hourlyHumidityRatio, hourMask, monthlyStats, sectorOf, windRose } from "../src/climate/stats";
+
+const DIR = "data/epw/2026.2/";
+const text = readFileSync(DIR + "IRQ_Baghdad_ERA5-Shams_2026.2.epw", "utf8");
+const epw = parseEpw(text);
+const report = JSON.parse(readFileSync(DIR + "IRQ_Baghdad_ERA5-Shams_2026.2_report.json", "utf8"));
+const monthlyCsv = readFileSync(DIR + "IRQ_Baghdad_ERA5-Shams_2026.2_monthly.csv", "utf8").trim().split("\n").slice(1).map((l) => l.split(",").map(Number));
+
+function csv(name: string): number[][] {
+  return readFileSync(`research/ladybug-reference/${name}`, "utf8").trim().split("\n").slice(2).map((l) => l.split(",").map(Number));
+}
+
+describe("EPW parser, bundled Baghdad ERA5 2026.2", () => {
+  it("reads the header and 8760 hourly rows", () => {
+    expect(epw.header).toHaveLength(8);
+    expect(epw.location.city).toBe("Baghdad");
+    expect(epw.location.lat).toBeCloseTo(33.3152, 4);
+    expect(epw.location.lon).toBeCloseTo(44.3661, 4);
+    expect(epw.location.tz).toBe(3);
+    expect(epw.location.elevation).toBe(34);
+    expect(epw.dryBulb).toHaveLength(HOURS);
+    expect(epwLabel(epw)).toBe("Baghdad ERA5 2026.2");
+    expect(epw.comments[0]).toMatch(/Copernicus/);
+  });
+  it("first row: 1 Jan 2015 hour 1", () => {
+    expect([epw.year[0], epw.month[0], epw.day[0], epw.hour[0]]).toEqual([2015, 1, 1, 0]);
+    expect(epw.dryBulb[0]).toBeCloseTo(8.0, 5);
+    expect(epw.dewPoint[0]).toBeCloseTo(6.5, 5);
+    expect(epw.rh[0]).toBe(90);
+    expect(epw.pressure[0]).toBe(101702);
+    expect(epw.horIR[0]).toBe(266);
+    expect(epw.ghi[0]).toBe(0);
+    expect(epw.windDir[0]).toBe(316);
+    expect(epw.windSpeed[0]).toBeCloseTo(1.6, 5);
+    expect(epw.totalSky[0]).toBe(0);
+  });
+  it("last row: 31 Dec hour 24", () => {
+    expect([epw.month[HOURS - 1], epw.day[HOURS - 1], epw.hour[HOURS - 1]]).toEqual([12, 31, 23]);
+    expect(epw.dryBulb[HOURS - 1]).toBeCloseTo(8.9, 5);
+  });
+  it("missing-value codes become NaN", () => {
+    // Illuminance (999999), visibility (9999), AOD (.999), albedo (999) are missing in this file.
+    expect(epw.ghIllum[0]).toBeNaN();
+    expect(epw.visibility[0]).toBeNaN();
+    expect(epw.aod[0]).toBeNaN();
+    expect(epw.albedo[0]).toBeNaN();
+    expect(epw.ceiling[0]).toBeNaN();
+    expect(epw.rainDepth[0]).toBe(0);
+  });
+  it("a user file with 99.9 / 999 codes, CRLF and a leap day", () => {
+    const lines = text.split("\n").filter(Boolean);
+    const rows = lines.slice(8);
+    // Leap year: insert 24 rows for 29 Feb after 28 Feb, then mark one hour missing.
+    const feb28 = rows.findIndex((r) => r.split(",")[1] === "3") ;
+    const leap = rows.slice(feb28 - 24, feb28).map((r) => r.replace(/^(\d+),2,28,/, "$1,2,29,"));
+    const all = [...rows.slice(0, feb28), ...leap, ...rows.slice(feb28)];
+    const c = all[5].split(",");
+    c[6] = "99.9"; c[8] = "999"; c[21] = "999";
+    all[5] = c.join(",");
+    const d = parseEpw([...lines.slice(0, 8), ...all].join("\r\n"));
+    expect(d.dryBulb[5]).toBeNaN();
+    expect(d.rh[5]).toBeNaN();
+    expect(d.windSpeed[5]).toBeNaN();
+    expect(d.dryBulb[59 * 24]).toBe(epw.dryBulb[59 * 24]); // 1 March unchanged
+  });
+  it("rejects files that are not EPW or not a full year", () => {
+    expect(() => parseEpw("hello")).toThrow(EpwError);
+    expect(() => parseEpw(text.split("\n").slice(0, 100).join("\n"))).toThrow(/missing/);
+  });
+});
+
+describe("cross-check against the release's _report.json and _monthly.csv", () => {
+  const ms = monthlyStats(epw);
+  it("annual means", () => {
+    // The report is computed before the EPW's 0.1-unit rounding: allow 0.01.
+    expect(Math.abs(meanOf(epw.dryBulb) - report.annual.dry_bulb_mean_C)).toBeLessThan(0.01);
+    expect(Math.abs(meanOf(epw.windSpeed) - report.annual.wind_mean_ms)).toBeLessThan(0.01);
+    const ghi = ms.reduce((s, m) => s + m.ghi, 0), dni = ms.reduce((s, m) => s + m.dni, 0), dhi = ms.reduce((s, m) => s + m.dhi, 0);
+    expect(Math.abs(ghi - report.annual.ghi_kWh_m2)).toBeLessThan(0.15);
+    expect(Math.abs(dni - report.annual.dni_kWh_m2)).toBeLessThan(0.15);
+    expect(Math.abs(dhi - report.annual.dhi_kWh_m2)).toBeLessThan(0.15);
+  });
+  it("monthly temperature, humidity, radiation and wind", () => {
+    for (const [m, tMean, tMax, tMin, rh, ghi, dni, dhi, wind] of monthlyCsv) {
+      const s = ms[m - 1];
+      expect(Math.abs(s.tMean - tMean)).toBeLessThanOrEqual(0.01);
+      expect(s.tMax).toBeCloseTo(tMax, 4);
+      expect(s.tMin).toBeCloseTo(tMin, 4);
+      expect(Math.abs(s.rhMean - rh)).toBeLessThanOrEqual(0.1);
+      expect(Math.abs(s.ghi - ghi)).toBeLessThanOrEqual(0.1);
+      expect(Math.abs(s.dni - dni)).toBeLessThanOrEqual(0.1);
+      expect(Math.abs(s.dhi - dhi)).toBeLessThanOrEqual(0.1);
+      expect(Math.abs(s.windMean - wind)).toBeLessThanOrEqual(0.01);
+    }
+  });
+  it("wind rose: every valid hour counted once, mean speed matches the report", () => {
+    const r = windRose(epw);
+    const binned = r.counts.flat().reduce((a, b) => a + b, 0);
+    expect(r.total).toBe(HOURS);
+    expect(binned + r.calm).toBe(HOURS);
+    expect(Math.abs(r.meanSpeed - report.annual.wind_mean_ms)).toBeLessThan(0.01);
+    // Baghdad's prevailing wind is north-westerly (sector NW = 14 or WNW/NNW).
+    expect([13, 14, 15]).toContain(r.prevailing);
+    // Filters: summer only covers 92 days.
+    const summer = windRose(epw, hourMask(epw, { period: "summer", startHour: 0, endHour: 23 }));
+    expect(summer.total).toBe(92 * 24);
+    const night = windRose(epw, hourMask(epw, { period: "year", startHour: 22, endHour: 3 }));
+    expect(night.total).toBe(365 * 6);
+  });
+  it("sector binning is centred on north", () => {
+    expect(sectorOf(0, 16)).toBe(0);
+    expect(sectorOf(360, 16)).toBe(0);
+    expect(sectorOf(11.24, 16)).toBe(0);
+    expect(sectorOf(11.25, 16)).toBe(1);
+    expect(sectorOf(348.75, 16)).toBe(0);
+    expect(sectorOf(348.7, 16)).toBe(15);
+    expect(sectorOf(90, 16)).toBe(4);
+    expect(sectorOf(180, 36)).toBe(18);
+  });
+});
+
+describe("psychrometrics, ASHRAE Fundamentals 2017 ch. 1", () => {
+  it("saturation pressure vs ASHRAE 2017 Table 3", () => {
+    // t °C, pws kPa (Table 3, thermodynamic properties of water at saturation).
+    const table: [number, number][] = [[-20, 0.10326], [-10, 0.25990], [0, 0.61115], [10, 1.2282], [20, 2.3393], [25, 3.1699], [30, 4.2470], [40, 7.3849], [50, 12.3505]];
+    for (const [t, p] of table) expect(Math.abs(satPressure(t) / 1000 / p - 1)).toBeLessThan(5e-4);
+  });
+  it("saturation humidity ratio, ideal-gas eq. 23 (ASHRAE Table 2 adds a real-gas enhancement factor, ~0.4 % higher)", () => {
+    const table: [number, number][] = [[0, 0.003789], [10, 0.007661], [20, 0.014758], [30, 0.027329], [40, 0.049141]];
+    for (const [t, ws] of table) {
+      const r = satW(t) / ws;
+      expect(r).toBeLessThan(1);
+      expect(r).toBeGreaterThan(0.993);
+    }
+  });
+  it("spot check 25 °C, 50 % (methods note P1)", () => {
+    const s = stateFromRh(25, 0.5);
+    expect(s.pws).toBeCloseTo(3169.216, 2);
+    expect(s.w * 1000).toBeCloseTo(9.881, 3);
+    expect(s.h).toBeCloseTo(50.322, 2);
+    expect(s.dewPoint).toBeCloseTo(13.864, 2);
+    // Ladybug prints 17.909; eq. 33 solved to 1e-6 K gives 17.889. Ladybug's own
+    // iteration stops early (its sweep errors vs eq. 33 scatter ±0.04 K).
+    expect(Math.abs(s.wetBulb - 17.909)).toBeLessThan(0.03);
+  });
+  it("sweep −10..55 °C, 5..100 % RH, two pressures (Ladybug/PsychroLib reference): ≤ 0.1 %, ≤ 0.05 K", () => {
+    const rows = csv("psychrometrics.csv");
+    expect(rows.length).toBeGreaterThan(300);
+    for (const [t, rh, p, pws, w, h, dp, wb] of rows) {
+      expect(Math.abs(satPressure(t) / pws - 1)).toBeLessThan(1e-3);
+      const W = wFromRh(t, rh / 100, p);
+      expect(Math.abs(W / w - 1)).toBeLessThan(1e-3);
+      if (h !== 0) expect(Math.abs(enthalpy(t, W) - h)).toBeLessThan(0.05);
+      expect(Math.abs(dewPoint(t, W, p) - dp)).toBeLessThan(0.05);
+      expect(Math.abs(wetBulb(t, W, p) - wb)).toBeLessThan(0.05);
+      expect(rhFromW(t, W, p)).toBeCloseTo(rh / 100, 6);
+    }
+  });
+  it("pressure at elevation", () => {
+    expect(pressureAtElevation(0)).toBeCloseTo(101325, 0);
+    expect(pressureAtElevation(1500) / 1000).toBeCloseTo(84.556, 1); // ASHRAE 2017 Table 1
+  });
+});
+
+describe("PMV / PPD (ISO 7730)", () => {
+  it("ISO 7730:2005 Annex D Table D.1 examples (±0.1 PMV; we reach ±0.01)", () => {
+    // ta, tr, va, rh, met, clo, PMV, PPD
+    const cases = [
+      [22, 22, 0.1, 60, 1.2, 0.5, -0.75, 17],
+      [27, 27, 0.1, 60, 1.2, 0.5, 0.77, 17],
+      [27, 27, 0.3, 60, 1.2, 0.5, 0.44, 9],
+      [23.5, 25.5, 0.1, 60, 1.2, 0.5, -0.01, 5],
+      [23.5, 25.5, 0.3, 60, 1.2, 0.5, -0.55, 11],
+      [19, 19, 0.1, 40, 1.2, 1.0, -0.6, 13],
+      [22, 22, 0.1, 60, 1.6, 0.5, 0.05, 5],
+      [27, 27, 0.1, 60, 1.6, 0.5, 1.17, 34],
+      [27, 27, 0.3, 60, 1.6, 0.5, 0.95, 24],
+    ];
+    for (const [ta, tr, vel, rh, met, clo, P, D] of cases) {
+      const r = pmv({ ta, tr, vel, rh, met, clo });
+      expect(Math.abs(r.pmv - P)).toBeLessThanOrEqual(0.015);
+      expect(Math.abs(r.ppd - D)).toBeLessThanOrEqual(0.6);
+    }
+  });
+  it("Ladybug reference grid, still air (v ≤ 0.1 m/s): PMV within 0.01", () => {
+    const rows = csv("pmv.csv").filter((r) => r[2] <= 0.1);
+    expect(rows.length).toBeGreaterThan(500);
+    let worst = 0;
+    for (const [ta, tr, vel, rh, met, clo, P, D] of rows) {
+      const r = pmv({ ta, tr, vel, rh, met, clo });
+      worst = Math.max(worst, Math.abs(r.pmv - P));
+      if (Math.abs(P) < 3) expect(Math.abs(r.ppd - D)).toBeLessThan(0.5);
+    }
+    expect(worst).toBeLessThan(0.01);
+  });
+});
+
+describe("adaptive comfort, ASHRAE 55-2020", () => {
+  it("neutral temperature vs Ladybug reference, exact to 0.01", () => {
+    for (const [tp, n] of csv("adaptive.csv")) expect(adaptiveAshrae55(tp).neutral).toBeCloseTo(n, 2);
+  });
+  it("bands and applicability", () => {
+    const a = adaptiveAshrae55(20);
+    expect(a.neutral).toBeCloseTo(24, 10);
+    expect([a.lo80, a.hi80, a.lo90, a.hi90]).toEqual([20.5, 27.5, 21.5, 26.5]);
+    expect(adaptiveAshrae55(9.9).inRange).toBe(false);
+    expect(adaptiveAshrae55(33.5).inRange).toBe(true);
+    expect(adaptiveAshrae55(34).inRange).toBe(false);
+  });
+  it("Baghdad: prevailing mean from the EPW; July and August out of range", () => {
+    const prev = prevailingMeans(epw);
+    expect(prev).toHaveLength(365);
+    const m = monthlyAdaptive(epw);
+    expect(m[6].inRange).toBe(false);
+    expect(m[7].inRange).toBe(false);
+    expect(m[0].inRange).toBe(true);
+    expect(m[6].tPrevailing).toBeGreaterThan(33.5);
+  });
+});
+
+describe("Givoni zones (1992, hot developing countries)", () => {
+  const at = (t: number, rh: number) => givoniZonesAt(t, wFromRh(t, rh / 100));
+  const atW = (t: number, wg: number) => givoniZonesAt(t, wg / 1000);
+  it("hand-picked points", () => {
+    expect(at(24, 50)).toEqual(["comfort", "evapDirect"]);
+    expect(at(28.5, 40)).toContain("comfort");
+    expect(at(35, 20).sort()).toEqual(["evapDirect", "evapIndirect", "massNight"].sort());
+    expect(atW(31, 10).sort()).toEqual(["evapDirect", "evapIndirect", "mass", "massNight", "ventilation"].sort());
+    expect(at(40, 15).sort()).toEqual(["evapDirect", "evapIndirect"]);
+    expect(at(46, 10)).toEqual([]);
+    expect(at(15, 50)).toEqual(["passiveSolar"]);
+    expect(at(5, 60)).toEqual([]);
+    expect(atW(25, 2)).toEqual(["evapDirect"]); // dry: direct evaporation humidifies; roof ponds do not
+    expect(atW(26, 19)).toEqual(["ventilation"]); // humid: only air movement helps
+    expect(atW(30, 20)).toEqual([]);
+  });
+  it("hours for Baghdad add up", () => {
+    const w = hourlyHumidityRatio(epw);
+    const r = givoniHours(epw.dryBulb, w, GIVONI_ZONES);
+    expect(r.total).toBe(HOURS);
+    expect(r.covered + r.outside.heating + r.outside.cooling + r.outside.dry).toBe(HOURS);
+    expect(r.comfort).toBeGreaterThan(1000);
+    expect(r.strategy.evapDirect).toBeGreaterThan(r.strategy.mass);
+    const none = givoniHours(epw.dryBulb, w, ["comfort"]);
+    expect(none.covered).toBe(r.comfort);
+  });
+});

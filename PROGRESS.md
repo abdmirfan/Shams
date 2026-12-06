@@ -21,9 +21,9 @@ Dev mode: `npm run tauri dev`, or `npm run dev` for the browser only.
 | 0 | Climate data: Baghdad ERA5 2026.2 EPW (6-month lag, ISO 15927-4) | done (`data/epw/2026.2/`) |
 | 1 | Sun engine + viewport + navigation + sun path + shadows + import | **code done** (incl. display modes, context/analysis roles, time bar options, GPU hint); Windows build paused |
 | 2 | Import formats, walk mode, saved views, sun-hours maps (BVH ray casting) | **in progress**: sun-hours engine done, UI next; import formats in progress |
-| 3 | Climate charts: wind rose, psychrometric, Givoni, PMV/adaptive; EPW loader | |
+| 3 | Climate charts: wind rose, psychrometric, Givoni, PMV/adaptive; EPW loader | **code done** (`src/climate/`, `src/ui/climate.ts`, tests in `test/climate.test.ts`); SET elevated-air-speed PMV and Ladybug zone-hours comparison open |
 | 4 | Radiance: radiation + daylight (bundled engine, licence check first) | |
-| 5 | Exports PDF/PNG(transparent)/JPEG/CSV, .shams file, autosave, updater, GPU installer hook | |
+| 5 | Exports PDF/PNG(transparent)/JPEG/CSV, .shams file, autosave, updater, GPU installer hook | **exports code done** (see Export below); Windows save-dialog write still to test |
 
 ## Stage 1 contents
 - `src/solar/noaa.ts`: NOAA sun position, sunrise/noon/sunset. Tests: max error 0.013° alt / 0.048° az vs SPA (40,830 cases); 0.0023° vs Ladybug.
@@ -49,6 +49,13 @@ Dev mode: `npm run tauri dev`, or `npm run dev` for the browser only.
   - Licences: `THIRD_PARTY_NOTICES.md` (web-ifc is MPL-2.0, used unmodified).
 - `src/ui/app.ts`: rail, panels, time bar, north arrow, GPU check banner, drag-and-drop, EN/AR (RTL).
 - `src-tauri/`: Tauri 2 shell; WebView2 args include `--force_high_performance_gpu`.
+
+## Export (stage 5, 2026-12-06)
+- Rail "Export": `src/ui/export.ts` (panel), `src/export/` (paper/DPI maths, tile planner, offscreen tiled render, streamed PNG, PDF writer, studio sheet, CSV, save). Tests: `test/export.test.ts`.
+- Images render offscreen at the target size through the same display pipeline; tiles (setViewOffset) beyond 4096 px (2048 px in AO modes) or the GPU limit, overlapping by the projected AO radius and cropped. Exports always use light-theme lines (setCaptureLight).
+- PDF: page composed on canvases at the chosen DPI (browser shapes Arabic, sheet mirrors in RTL) and embedded as images (text bands lossless Flate, views JPEG strips) by our own one-page PDF writer. No vector text in v1.
+- ERA5 credit appears only when `climateUsed()` is true (app.ts wiring; false for sun hours, which is geometric). The spec's credit text still says "adjusted by Shams".
+- Small hooks outside src/export: `Viewport.setExportSize`, composer pixel ratio follows the renderer (display.ts), `SunHoursTool.exportData`.
 
 ## Known gaps / next steps
 - Tauri CSP: `script-src` has `'unsafe-eval'` because rhino3dm's embind glue builds functions with `new Function` (review B1); `'wasm-unsafe-eval'` is for all wasm (rhino3dm, web-ifc, Draco, meshopt). web-ifc runs single-threaded (no SharedArrayBuffer, no workers, no blob:); the Draco decoder starts its own blob: workers, already covered by `worker-src 'self' blob:`.

@@ -248,3 +248,29 @@ dialog.about h4 { margin: 14px 0 4px; }
 dialog.about .about-lockup { display: block; height: 64px; width: auto; border-radius: 8px; }
 dialog.about .about-ver { color: var(--muted); margin-top: 6px; }
 dialog.about form { margin-top: 16px; text-align: end; }
+
+/* Export panel and the progress card shown over the view while an export renders. */
+.export-size { font-variant-numeric: tabular-nums; margin: 10px 0 4px; }
+.export-done { color: var(--ink); background: var(--hover); border-radius: 6px; padding: 6px 8px; overflow-wrap: anywhere; }
+.export-busy { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; background: var(--bg); }
+.export-busy-card { min-width: 260px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; box-shadow: 0 6px 24px var(--pop-shadow); display: flex; flex-direction: column; gap: 6px; }
+.export-busy-card .btn { align-self: flex-end; }
+
+/* Climate charts: overlay over the 3D view while the Climate rail item is active. */
+.climate-view { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; background: var(--bg); }
+.climate-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 8px 10px 0; border-block-end: 1px solid var(--line); background: var(--panel); }
+.climate-tab { border: 1px solid transparent; border-block-end: 0; background: transparent; padding: 6px 14px; border-radius: 8px 8px 0 0; cursor: pointer; color: var(--muted); margin-block-end: -1px; }
+.climate-tab:hover { color: var(--ink); background: var(--hover); }
+.climate-tab.active { color: var(--ink); background: var(--bg); border-color: var(--line); font-weight: 600; }
+.climate-chart { position: relative; flex: 1; min-height: 0; margin: 10px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.climate-canvas { position: absolute; inset: 0; display: block; }
+.climate-msg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
+.zone-toggle { gap: 6px; }
+.zone-toggle .zone-swatch { flex: 0 0 auto; width: 18px; height: 18px; border: 2px solid; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 700; }
+.zone-toggle .zone-name { flex: 1; min-width: 0; }
+.zone-toggle .zone-hours { color: var(--muted); font-variant-numeric: tabular-nums; }
+.field .pair select.num { width: auto; }
+.pmv-out { background: var(--hover); border-radius: 6px; padding: 4px 8px; margin: 8px 0; }
+.climate-panel .field select:not(.num) { min-width: 0; max-width: 64%; text-overflow: ellipsis; }
+.climate-panel .field.stack { flex-direction: column; align-items: stretch; gap: 4px; }
+.climate-panel .field.stack select { max-width: none; }

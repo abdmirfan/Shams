@@ -144,7 +144,27 @@ export class Viewport {
     this.onRenderHooks.forEach((f) => f());
   };
 
+  /** Set while an export draws tiles into the canvas: window resizes wait until it ends. */
+  private exportSize: { w: number; h: number } | null = null;
+
+  /**
+   * Export (src/export/render.ts): size the drawing buffer to w x h pixels at
+   * pixel ratio 1 for offscreen tiles; null goes back to the screen size.
+   */
+  setExportSize(size: { w: number; h: number } | null) {
+    this.exportSize = size;
+    if (size) {
+      this.renderer.setPixelRatio(1);
+      this.renderer.setSize(size.w, size.h, false);
+      this.onResizeHooks.forEach((f) => f(size.w, size.h));
+    } else {
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      this.resize();
+    }
+  }
+
   private resize() {
+    if (this.exportSize) return;
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     this.renderer.setSize(w, h, false);

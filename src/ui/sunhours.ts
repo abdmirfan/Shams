@@ -46,6 +46,9 @@ interface Result {
   legend: Legend & { ticks: number[] };
   stats: { min: number; max: number; mean: number; surfaceMean?: number; groundMean?: number; cells: number; seconds: number; size: number; coarsened: boolean };
   label: string;
+  /** Period and timestep the result was run with (for exports). */
+  period: string;
+  timestep: number;
 }
 
 export class SunHoursTool {
@@ -82,6 +85,12 @@ export class SunHoursTool {
   /** Period and timestep of the results on screen, for the result header (null if none). */
   get resultLabel(): string | null {
     return this.result?.label ?? null;
+  }
+
+  /** Results and their result meshes, for Export (src/ui/export.ts); null if none. */
+  get exportData() {
+    const r = this.result;
+    return r ? { grids: r.grids, values: r.values, legend: r.legend, stats: r.stats, label: r.label, period: r.period, timestep: r.timestep, root: this.resultsRoot, shown: this.showResults } : null;
   }
 
   /** The model changed: old results no longer match it. */
@@ -301,6 +310,8 @@ export class SunHoursTool {
         grids, values, legend,
         stats: { min, max, mean: area ? sum / area : 0, surfaceMean: byKind.surface?.mean, groundMean: byKind.ground?.mean, cells: total, seconds: (performance.now() - t0) / 1000, size: grids[0].size, coarsened: grids.some((g) => g.coarsened) },
         label: `${this.periodLabel()} · ${fmt(T.perHour, { n: this.timestep })}`,
+        period: this.periodLabel(),
+        timestep: this.timestep,
       };
       this.draw();
     } catch (e) {

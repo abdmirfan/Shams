@@ -1,0 +1,202 @@
+/**
+ * Offscreen render of the 3D view at any pixel size.
+ *
+ * Draws with the viewport's own renderer and display pipeline (composer with
+ * GTAO, tone mapping and dither, then the direct-draw overlays: results,
+ * grid, sun path), so an export looks like the screen. Images larger than
+ * the GPU allows (or than is sensible for memory) are drawn in tiles with
+ * camera.setViewOffset; tiles overlap by a margin wider than the ambient
+ * occlusion radius and are cropped, so AO shows no seams (see tiles.ts).
+ *
+ * Tiles are grouped in rows ("strips"); each finished strip is handed to the
+ * caller (PNG stream, JPEG canvas or PDF band), so memory stays bounded.
+ * The function yields to the browser after every tile and can be cancelled.
+ *
+ * Exports always draw lines, labels and shadows for a light backdrop
+ * (setCaptureLight), whatever the UI theme, as the project thumbnail does.
+ */
+import * as THREE from "three";
+import type { Viewport } from "../viewport/viewport";
+import { setCaptureLight } from "../theme";
+import { paintBackground, type GradientStops } from "./draw2d";
+import { planTiles } from "./tiles";
+
+export type ExportCamera = THREE.PerspectiveCamera | THREE.OrthographicCamera;
+
+export interface RenderEnv {
+  vp: Viewport;
+  /** True when the display mode draws through the composer (Rendered, Arctic: AO). */
+  usesComposer: boolean;
+  /** The sun-path group (shown or hidden per export). */
+  sunPath: THREE.Object3D;
+}
+
+export interface ViewJob {
+  width: number;
+  height: number;
+  /** Camera to draw with. Default: the viewport camera, widened to the export's aspect. */
+  camera?: ExportCamera;
+  showGrid: boolean;
+  showSunPath: boolean;
+  /** Result meshes to show or hide while drawing (default: as they are). */
+  results?: { root: THREE.Object3D; visible: boolean } | null;
+  /** "none" keeps the alpha channel (transparent PNG). */
+  background: "none" | "white" | GradientStops;
+  /** 2D overlays in output pixels, drawn on every strip; `project` maps a model point to output pixels. */
+  overlay?: (ctx: CanvasRenderingContext2D, project: (p: THREE.Vector3) => { x: number; y: number }) => void;
+  signal?: AbortSignal;
+  onProgress?: (done: number, total: number) => void;
+  /** Called with each finished strip (rows y..y+h of the image), top to bottom. */
+  onStrip: (canvas: HTMLCanvasElement, y: number, h: number) => Promise<void> | void;
+}
+
+export function abortError() {
+  return new DOMException("Export cancelled", "AbortError");
+}
+
+export const nextTask = () => new Promise<void>((r) => setTimeout(r, 0));
+
+/** Largest buffer the GPU can render into and read back. */
+export function gpuMaxSize(r: THREE.WebGLRenderer): number {
+  const gl = r.getContext();
+  const dims = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array | number[];
+  return Math.min(r.capabilities.maxTextureSize, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number, dims[0], dims[1]);
+}
+
+/**
+ * Tile limits: single renders up to 4096 px (the composer's float targets
+ * with 4x MSAA cost ~32 bytes a pixel, so AO modes stop at 2048 px).
+ */
+export function tileLimit(r: THREE.WebGLRenderer, usesComposer: boolean) {
+  return Math.min(gpuMaxSize(r), usesComposer ? 2048 : 4096);
+}
+
+interface SavedCamera {
+  restore(): void;
+}
+
+/** Widens the camera to a new aspect so it still shows everything the screen shows. */
+function fitAspect(cam: ExportCamera, aspect: number): SavedCamera {
+  if ((cam as THREE.PerspectiveCamera).isPerspectiveCamera) {
+    const c = cam as THREE.PerspectiveCamera;
+    const fov = c.fov, a0 = c.aspect;
+    if (aspect < a0) c.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * (a0 / aspect)));
+    c.aspect = aspect;
+    c.updateProjectionMatrix();
+    return { restore: () => { c.fov = fov; c.aspect = a0; c.clearViewOffset(); c.updateProjectionMatrix(); } };
+  }
+  const c = cam as THREE.OrthographicCamera;
+  const { left, right, top, bottom } = c;
+  const hh = (top - bottom) / 2, hw = (right - left) / 2, a0 = hw / hh;
+  const cy = (top + bottom) / 2, cx = (left + right) / 2;
+  const nh = aspect >= a0 ? hh : hw / aspect;
+  c.top = cy + nh; c.bottom = cy - nh;
+  c.left = cx - nh * aspect; c.right = cx + nh * aspect;
+  c.updateProjectionMatrix();
+  return { restore: () => { Object.assign(c, { left, right, top, bottom }); c.clearViewOffset(); c.updateProjectionMatrix(); } };
+}
+
+/** Ambient-occlusion reach in output pixels: tiles overlap by at least this much. */
+function aoMarginPx(vp: Viewport, cam: ExportCamera, H: number): number {
+  const radius = Math.max(vp.sceneRadius * 0.04, 0.4); // as in display.ts
+  let ppu: number;
+  if ((cam as THREE.PerspectiveCamera).isPerspectiveCamera) {
+    const c = cam as THREE.PerspectiveCamera;
+    // Nearest likely geometry: half-way to the target (closer surfaces get a bigger radius).
+    const d = Math.max(c.position.distanceTo(vp.nav.target) * 0.5, c.near * 10);
+    ppu = H / (2 * d * Math.tan(THREE.MathUtils.degToRad(c.fov / 2)));
+  } else {
+    const c = cam as THREE.OrthographicCamera;
+    ppu = (H * c.zoom) / (c.top - c.bottom);
+  }
+  // + the denoise blur (radius 8 px at 1x, more on large buffers) and a safety band.
+  return Math.ceil(radius * ppu * 1.25 + 32);
+}
+
+export async function renderView(env: RenderEnv, job: ViewJob): Promise<void> {
+  const { vp } = env;
+  const r = vp.renderer;
+  const W = Math.round(job.width), H = Math.round(job.height);
+  const cam = job.camera ?? vp.camera;
+  const saved = job.camera ? null : fitAspect(cam, W / H);
+  cam.clearViewOffset();
+  cam.updateProjectionMatrix();
+  cam.updateMatrixWorld();
+
+  // Model point -> output pixel, for overlays (full frame, no tile offset).
+  const projM = cam.projectionMatrix.clone();
+  const viewM = cam.matrixWorldInverse.clone();
+  const project = (p: THREE.Vector3) => {
+    const v = p.clone().applyMatrix4(viewM).applyMatrix4(projM);
+    return { x: ((v.x + 1) / 2) * W, y: ((1 - v.y) / 2) * H };
+  };
+
+  const limit = tileLimit(r, env.usesComposer);
+  const margin = env.usesComposer ? aoMarginPx(vp, cam, H) : 0;
+  const plan = planTiles(W, H, { singleMax: limit, tileMax: limit, margin });
+
+  // Freeze the on-screen loop: the canvas is ours until the export ends.
+  const draw = vp.renderOverride ?? ((rr: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera) => rr.render(s, c));
+  const override = vp.renderOverride;
+  vp.renderOverride = () => {};
+  const gridVisible = vp.grid.visible;
+  const sunPathVisible = env.sunPath.visible;
+  const resultsVisible = job.results?.root.visible;
+  vp.grid.visible = job.showGrid;
+  env.sunPath.visible = job.showSunPath;
+  if (job.results) job.results.root.visible = job.results.visible;
+  const dither = W * H <= 16e6; // banding is invisible on print-size images; skip the cost there
+  let done = 0;
+  try {
+    setCaptureLight(true);
+    vp.setExportSize({ w: plan.bufferW, h: plan.bufferH });
+    for (const strip of plan.strips) {
+      const canvas = document.createElement("canvas");
+      canvas.width = W;
+      canvas.height = strip.h;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+      if (job.background !== "none") paintBackground(ctx, W, H, strip.y, strip.h, job.background, dither);
+      for (const t of plan.tiles) {
+        if (t.y !== strip.y) continue;
+        if (job.signal?.aborted) throw abortError();
+        setCaptureLight(true); // an autosave thumbnail may have switched it off between tiles
+        if (plan.single) cam.clearViewOffset();
+        else cam.setViewOffset(W, H, t.rx, t.ry, t.rw, t.rh);
+        cam.updateProjectionMatrix();
+        draw(r, vp.scene, cam);
+        // Copy in the same task as the draw (the WebGL canvas does not keep its pixels).
+        ctx.drawImage(r.domElement, t.cropX, t.cropY, t.w, t.h, t.x, t.y - strip.y, t.w, t.h);
+        job.onProgress?.(++done, plan.tiles.length);
+        await nextTask();
+      }
+      if (job.overlay) {
+        ctx.save();
+        ctx.translate(0, -strip.y);
+        job.overlay(ctx, project);
+        ctx.restore();
+      }
+      if (job.signal?.aborted) throw abortError();
+      await job.onStrip(canvas, strip.y, strip.h);
+      canvas.width = canvas.height = 0; // free the strip now, not at the next GC
+    }
+  } finally {
+    vp.grid.visible = gridVisible;
+    env.sunPath.visible = sunPathVisible;
+    if (job.results && resultsVisible != null) job.results.root.visible = resultsVisible;
+    if (saved) saved.restore();
+    else {
+      cam.clearViewOffset();
+      cam.updateProjectionMatrix();
+    }
+    vp.renderOverride = override;
+    vp.setExportSize(null);
+    setCaptureLight(false);
+    vp.invalidateShadows();
+  }
+}
+
+/** Tile count for a job (for progress before the render starts). */
+export function tileCount(env: RenderEnv, W: number, H: number): number {
+  const limit = tileLimit(env.vp.renderer, env.usesComposer);
+  return planTiles(W, H, { singleMax: limit, tileMax: limit, margin: env.usesComposer ? 96 : 0 }).tiles.length;
+}

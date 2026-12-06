@@ -24,6 +24,11 @@ unmodified, under their own licences. Shams' own code is not covered by these li
 - Used for: the 3D viewport and the OBJ, glTF, FBX, STL, Collada, 3DS and PLY loaders.
   Copyright © 2010-2026 three.js authors. The FBX loader uses fflate (MIT, © Arjun Barrett).
 
+## fflate: MIT
+
+- Used for: zlib compression in exports (streamed PNG, PDF page bands; `src/export/png.ts`, `src/export/sheet.ts`)
+  and by the three.js FBX loader. Copyright © 2023 Arjun Barrett. No other export dependency: the PDF writer is our own code.
+
 ## meshoptimizer decoder (bundled with three.js): MIT
 
 - Used for: meshopt-compressed glTF. Copyright © Arseny Kapoulkine.
