@@ -1,0 +1,315 @@
+/**
+ * The 3D viewport: renderer, cameras, lights, ground, grid and the render loop.
+ *
+ * World axes follow Rhino and the solar code: x = east, y = north, z = up
+ * (model axes; true north can be rotated with the site's north angle).
+ * Rendering is on demand: nothing is drawn until something changes.
+ */
+import * as THREE from "three";
+import { Navigation, type NavScheme } from "./navigation";
+
+THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
+
+export type ViewName = "top" | "north" | "east" | "south" | "west" | "isoSW" | "isoSE" | "isoNE" | "isoNW" | "persp";
+
+/** Camera direction (from target towards camera) and projection for each standard view. */
+const VIEWS: Record<ViewName, { dir: [number, number, number]; ortho: boolean }> = {
+  top: { dir: [0, -1e-4, 1], ortho: true }, // tiny south offset keeps north up on screen
+  north: { dir: [0, 1, 0], ortho: true }, // looking at the north facade
+  east: { dir: [1, 0, 0], ortho: true },
+  south: { dir: [0, -1, 0], ortho: true },
+  west: { dir: [-1, 0, 0], ortho: true },
+  isoSW: { dir: [-1, -1, 1], ortho: true },
+  isoSE: { dir: [1, -1, 1], ortho: true },
+  isoNE: { dir: [1, 1, 1], ortho: true },
+  isoNW: { dir: [-1, 1, 1], ortho: true },
+  persp: { dir: [-1, -1.4, 0.8], ortho: false },
+};
+
+export class Viewport {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly persp: THREE.PerspectiveCamera;
+  readonly ortho: THREE.OrthographicCamera;
+  camera: THREE.PerspectiveCamera | THREE.OrthographicCamera;
+  readonly nav: Navigation;
+  /** Imported model goes here. */
+  readonly modelRoot = new THREE.Group();
+  /** Overlays such as the sun path go here (not part of zoom extents). */
+  readonly overlayRoot = new THREE.Group();
+  readonly sun = new THREE.DirectionalLight(0xffffff, 2.2);
+  readonly hemi = new THREE.HemisphereLight(0xf4f6ff, 0x8a8577, 1.1);
+  private ground: THREE.Mesh;
+  private grid = new THREE.Group();
+  private dirty = true;
+  private sunDir: THREE.Vector3 | null = new THREE.Vector3(0, -0.5, 1).normalize();
+  private onRenderHooks: (() => void)[] = [];
+  private radius = 20;
+  /** Overlays (sun path) that zoom extents should include. */
+  fitExtra = 0;
+  private centre = new THREE.Vector3();
+
+  constructor(readonly container: HTMLElement) {
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true, // transparent background: CSS gradient behind, transparent PNG export later
+      powerPreference: "high-performance", // ask for the NVIDIA GPU on hybrid laptops
+      preserveDrawingBuffer: false,
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    container.appendChild(this.renderer.domElement);
+    this.renderer.domElement.classList.add("viewport-canvas");
+
+    this.persp = new THREE.PerspectiveCamera(40, 1, 0.05, 5000);
+    this.ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -5000, 5000);
+    this.camera = this.persp;
+
+    // Lights: sky hemisphere for soft fill, one directional light as the sun.
+    this.scene.add(this.hemi);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(4096, 4096);
+    this.sun.shadow.bias = -0.0002;
+    this.scene.add(this.sun, this.sun.target);
+
+    // Ground that only shows shadows (keeps the gradient background visible).
+    this.ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.ShadowMaterial({ color: 0x1d2430, opacity: 0.28 }),
+    );
+    this.ground.receiveShadow = true;
+    this.ground.renderOrder = -1;
+    this.scene.add(this.ground, this.grid, this.modelRoot, this.overlayRoot);
+
+    this.nav = new Navigation(this.camera, this.renderer.domElement, () => this.requestRender());
+    new ResizeObserver(() => this.resize()).observe(container);
+    this.resize();
+    this.setBounds(new THREE.Box3(new THREE.Vector3(-10, -10, 0), new THREE.Vector3(10, 10, 6)));
+    this.setView("persp");
+    this.loop();
+  }
+
+  requestRender() {
+    this.dirty = true;
+  }
+  onRender(f: () => void) {
+    this.onRenderHooks.push(f);
+  }
+
+  private loop = () => {
+    requestAnimationFrame(this.loop);
+    if (!this.dirty) return;
+    this.dirty = false;
+    this.renderer.render(this.scene, this.camera);
+    this.onRenderHooks.forEach((f) => f());
+  };
+
+  private resize() {
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    this.renderer.setSize(w, h, false);
+    this.persp.aspect = w / h;
+    this.persp.updateProjectionMatrix();
+    this.updateOrthoFrustum();
+    this.requestRender();
+  }
+
+  /** Ortho frustum keeps the same visible height as the perspective camera at the target distance. */
+  private updateOrthoFrustum(halfHeight?: number) {
+    const aspect = this.persp.aspect;
+    const hh = halfHeight ?? (this.ortho.top - this.ortho.bottom) / 2 / 1;
+    this.ortho.top = hh;
+    this.ortho.bottom = -hh;
+    this.ortho.left = -hh * aspect;
+    this.ortho.right = hh * aspect;
+    this.ortho.updateProjectionMatrix();
+  }
+
+  /** Size of the scene: sets grid, ground, shadow box and clipping planes. */
+  setBounds(box: THREE.Box3) {
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    this.radius = Math.max(sphere.radius, 2);
+    this.centre.copy(sphere.center);
+    const r = this.radius;
+    this.persp.near = r / 500;
+    this.persp.far = r * 200;
+    this.persp.updateProjectionMatrix();
+    this.ortho.near = -r * 100;
+    this.ortho.far = r * 100;
+    this.ortho.updateProjectionMatrix();
+
+    const extent = niceCeil(r * 6);
+    this.ground.scale.set(extent * 2, extent * 2, 1);
+    this.ground.position.set(this.centre.x, this.centre.y, box.isEmpty() ? 0 : Math.min(box.min.z, 0) - r * 1e-4);
+    this.buildGrid(extent, box.isEmpty() ? 0 : Math.min(box.min.z, 0));
+    this.updateSunLight();
+    this.requestRender();
+  }
+
+  get sceneRadius() {
+    return this.radius;
+  }
+  get sceneCentre() {
+    return this.centre.clone();
+  }
+
+  private buildGrid(extent: number, z: number) {
+    this.grid.clear();
+    const step = extent > 2000 ? 50 : extent > 400 ? 10 : extent > 80 ? 5 : 1; // metres
+    const major = step * 10;
+    const minorPts: number[] = [];
+    const majorPts: number[] = [];
+    const cx = Math.round(this.centre.x / major) * major;
+    const cy = Math.round(this.centre.y / major) * major;
+    const n = Math.ceil(extent / step);
+    for (let i = -n; i <= n; i++) {
+      const v = i * step;
+      const target = Math.abs(v % major) < 1e-9 ? majorPts : minorPts;
+      target.push(cx + v, cy - extent, z, cx + v, cy + extent, z);
+      target.push(cx - extent, cy + v, z, cx + extent, cy + v, z);
+    }
+    const mk = (pts: number[], color: number, opacity: number) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+      const m = new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
+      const l = new THREE.LineSegments(g, m);
+      l.renderOrder = -2;
+      return l;
+    };
+    this.grid.add(mk(minorPts, 0x7d8694, 0.22), mk(majorPts, 0x5d6573, 0.45));
+    this.grid.userData = { step };
+  }
+
+  /** Direction towards the sun in model axes, or null when the sun is down. */
+  setSunDirection(dir: THREE.Vector3 | null) {
+    this.sunDir = dir ? dir.clone().normalize() : null;
+    this.updateSunLight();
+    this.requestRender();
+  }
+
+  setShadows(on: boolean) {
+    this.sun.castShadow = on;
+    this.ground.visible = on;
+    this.requestRender();
+  }
+
+  private updateSunLight() {
+    const r = this.radius;
+    if (!this.sunDir) {
+      this.sun.visible = false;
+      this.hemi.intensity = 0.9;
+      return;
+    }
+    this.sun.visible = true;
+    // Low sun gives weaker direct light, as in reality (keeps facades readable).
+    const alt = Math.asin(THREE.MathUtils.clamp(this.sunDir.z, -1, 1));
+    this.sun.intensity = 1.2 + 1.4 * Math.sin(Math.max(alt, 0.05));
+    this.hemi.intensity = 1.0;
+    this.sun.target.position.copy(this.centre);
+    this.sun.position.copy(this.centre).addScaledVector(this.sunDir, r * 4);
+    const cam = this.sun.shadow.camera;
+    // Long shadows at low sun need a bigger box.
+    const span = r * Math.min(1 / Math.max(Math.tan(alt), 0.12), 8) * 1.2;
+    cam.left = -span;
+    cam.right = span;
+    cam.top = span;
+    cam.bottom = -span;
+    cam.near = 0.1;
+    cam.far = r * 12;
+    cam.updateProjectionMatrix();
+    this.sun.shadow.normalBias = r * 4e-4;
+  }
+
+  setScheme(s: NavScheme) {
+    this.nav.setScheme(s);
+  }
+
+  get isOrtho() {
+    return this.camera === this.ortho;
+  }
+
+  /** Switch between perspective and parallel projection, keeping the view. */
+  setProjection(ortho: boolean) {
+    if (ortho === this.isOrtho) return;
+    const from = this.camera;
+    const target = this.nav.target.clone();
+    const dist = from.position.distanceTo(target);
+    if (ortho) {
+      const hh = dist * Math.tan(THREE.MathUtils.degToRad(this.persp.fov / 2)) / (this.persp.zoom || 1);
+      this.ortho.position.copy(from.position);
+      this.ortho.quaternion.copy(from.quaternion);
+      this.ortho.zoom = 1;
+      this.updateOrthoFrustum(hh);
+      this.camera = this.ortho;
+    } else {
+      const hh = (this.ortho.top - this.ortho.bottom) / 2 / this.ortho.zoom;
+      const d = hh / Math.tan(THREE.MathUtils.degToRad(this.persp.fov / 2));
+      const dir = from.position.clone().sub(target).normalize();
+      this.persp.position.copy(target).addScaledVector(dir, d);
+      this.persp.quaternion.copy(from.quaternion);
+      this.camera = this.persp;
+    }
+    this.nav.setCamera(this.camera, target);
+    this.requestRender();
+  }
+
+  /** Standard view: plan, elevations, isometrics or the default perspective. */
+  setView(name: ViewName) {
+    const v = VIEWS[name];
+    this.lookFrom(new THREE.Vector3(...v.dir), v.ortho);
+  }
+
+  /** Look at the scene from a direction (target to camera), e.g. from the sun. */
+  lookFrom(dir: THREE.Vector3, ortho: boolean) {
+    const d = dir.clone().normalize();
+    const r = this.radius;
+    const target = this.centre.clone();
+    const halfFov = THREE.MathUtils.degToRad(this.persp.fov / 2);
+    const aspect = this.persp.aspect;
+    const fitR = Math.max(r, this.fitExtra) * 1.05;
+    const dist = fitR / Math.sin(Math.min(halfFov, Math.atan(Math.tan(halfFov) * aspect)));
+    if (ortho) {
+      this.camera = this.ortho;
+      this.ortho.zoom = 1;
+      this.updateOrthoFrustum(aspect < 1 ? fitR / aspect : fitR);
+      this.ortho.position.copy(target).addScaledVector(d, fitR * 3);
+    } else {
+      this.camera = this.persp;
+      this.persp.position.copy(target).addScaledVector(d, dist);
+    }
+    this.camera.up.set(0, 0, 1);
+    this.camera.lookAt(target);
+    this.nav.setCamera(this.camera, target);
+    this.requestRender();
+  }
+
+  /** Zoom extents: keep the viewing direction, fit everything. */
+  fit() {
+    const dir = this.camera.position.clone().sub(this.nav.target);
+    if (dir.lengthSq() < 1e-12) dir.set(-1, -1, 1);
+    this.lookFrom(dir, this.isOrtho);
+  }
+
+  /** Projects a model-space point to CSS pixels in the viewport. */
+  toScreen(p: THREE.Vector3): { x: number; y: number; behind: boolean } {
+    const v = p.clone().project(this.camera);
+    const el = this.renderer.domElement;
+    return { x: ((v.x + 1) / 2) * el.clientWidth, y: ((1 - v.y) / 2) * el.clientHeight, behind: v.z > 1 };
+  }
+
+  /** WebGL renderer string, used to check that the NVIDIA GPU is in use. */
+  gpuName(): string {
+    const gl = this.renderer.getContext();
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    return String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+  }
+}
+
+function niceCeil(x: number) {
+  const p = Math.pow(10, Math.floor(Math.log10(x)));
+  for (const m of [1, 2, 5, 10]) if (m * p >= x) return m * p;
+  return 10 * p;
+}

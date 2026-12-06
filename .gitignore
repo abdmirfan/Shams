@@ -13,3 +13,4 @@ __pycache__/
 # Built climate files ARE committed (our CC-BY output); comparisons with
 # third-party station files are internal only.
 data/epw/**/*onebuilding*
+src-tauri/gen/
