@@ -90,10 +90,13 @@ export function windRose(d: EpwData, mask?: Uint8Array, o: WindRoseOptions = {})
   for (let i = 0; i < HOURS; i++) {
     if (mask && !mask[i]) continue;
     const v = d.windSpeed[i], dir = d.windDir[i];
-    if (Number.isNaN(v) || Number.isNaN(dir)) continue;
+    if (Number.isNaN(v)) continue;
+    const isCalm = calmT > 0 ? v < calmT : v <= 0;
+    // A calm hour needs no direction (many files write 999 = missing for it).
+    if (!isCalm && Number.isNaN(dir)) continue;
     total++;
     sum += v;
-    if (calmT > 0 ? v < calmT : v <= 0) { calm++; continue; }
+    if (isCalm) { calm++; continue; }
     let b = 0;
     while (b < nb - 1 && v >= limits[b + 1]) b++;
     counts[sectorOf(dir, sectors)][b]++;

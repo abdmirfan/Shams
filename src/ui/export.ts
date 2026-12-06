@@ -11,6 +11,12 @@ import { toModelAxes } from "../solar/time";
 import type { Viewport } from "../viewport/viewport";
 import type { Display } from "../viewport/display";
 import type { SunHoursTool } from "./sunhours";
+import type { ClimateTool } from "./climate";
+import { drawChartBand, type ChartOptions } from "../climate";
+import { PngStream } from "../export/png";
+import { buildPdfChunks, type PdfImage } from "../export/pdf";
+import { paperPt } from "../export/paper";
+import { zlibSync } from "fflate";
 import { safeFileName } from "../project/format";
 import { buildCsv, csvBytes, SUN_HOURS_COLUMNS, sunHoursRows, type Cell } from "../export/csv";
 import { APP_VERSION, ERA5_CITATION, ERA5_CREDIT } from "../export/credits";
@@ -22,8 +28,21 @@ import { pickSaveTarget } from "../export/save";
 import { exportSheet, mapCamera } from "../export/sheet";
 import { sheetLayout } from "../export/layout";
 import { paperMm } from "../export/paper";
-import { displayUnit, len } from "./lengths";
+import { displayUnit, lenNum } from "./lengths";
 import { clear, h } from "./dom";
+import iconDark from "../assets/brand/icon-dark.svg";
+
+/** Noor's dark app icon as an image for the PDF title bar (null if it cannot be decoded). */
+async function loadBrandIcon(): Promise<HTMLImageElement | null> {
+  try {
+    const img = new Image();
+    img.src = iconDark;
+    await img.decode();
+    return img;
+  } catch {
+    return null;
+  }
+}
 
 export interface ExportHost {
   vp: Viewport;
@@ -40,10 +59,14 @@ export interface ExportHost {
   momentLabel(): string;
   /** True when the exported results use the climate file (ERA5 credit). Sun hours is geometric: false. */
   climateUsed(): boolean;
+  /** The climate charts tool (chart exports use its current chart and settings). */
+  climate(): ClimateTool;
   rerenderPanel(): void;
 }
 
 type PresetId = "screen1" | "screen2" | "screen4" | "print" | "custom";
+type Source = "view" | "chart";
+type ChartFormat = "png" | "jpeg" | "pdf";
 
 interface Settings {
   format: ExportFormat;
@@ -62,18 +85,25 @@ interface Settings {
   pdfPaper: Paper;
   pdfDpi: number;
   pdfOrientation: Orientation;
+  /** What the Export panel exports: the 3D view (and sheet, CSV) or the current climate chart. */
+  source: Source;
+  chartFormat: ChartFormat;
 }
 
 const DEFAULTS: Settings = {
   format: "png", preset: "screen2", paper: "A3", dpi: 300, orientation: "landscape", customW: 3000, customH: 2000,
   transparent: true, jpegBg: "viewport", grid: true, sunPath: true, legend: true,
   pdfPaper: "A3", pdfDpi: 300, pdfOrientation: "landscape",
+  source: "view", chartFormat: "png",
 };
 const KEY = "shams.export";
 
 function loadSettings(): Settings {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+    const s: Settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+    if (s.source !== "view" && s.source !== "chart") s.source = "view";
+    if (!["png", "jpeg", "pdf"].includes(s.chartFormat)) s.chartFormat = "png";
+    return s;
   } catch {
     return { ...DEFAULTS };
   }
@@ -83,7 +113,7 @@ export class ExportTool {
   private s = loadSettings();
   private running: AbortController | null = null;
   private progress = 0;
-  private message: { kind: "ok" | "error" | "muted"; text: string } | null = null;
+  private message: { kind: "ok" | "error" | "muted"; text: string; src?: Source } | null = null;
   private busyEl: HTMLElement;
   private lastTiming = "";
 
@@ -102,12 +132,27 @@ export class ExportTool {
     this.host.rerenderPanel();
   }
 
+  /** What is exported: the climate chart when asked from the Climate charts panel or chosen here. */
+  private sourceFor(forceChart: boolean): Source {
+    return forceChart ? "chart" : this.s.source;
+  }
+
+  /** Format for a source: charts are PNG, JPEG or a PDF page. */
+  private formatFor(src: Source): ExportFormat {
+    return src === "chart" ? this.s.chartFormat : this.s.format;
+  }
+
   /** Output size in pixels for the current choices. */
-  size(): { w: number; h: number } {
+  size(src: Source = this.s.source): { w: number; h: number } {
     const s = this.s;
-    if (s.format === "pdf") return resolveSize({ kind: "print", paper: s.pdfPaper, dpi: s.pdfDpi, orientation: s.pdfOrientation }, { w: 1, h: 1 });
-    const c = this.host.vp.container;
-    const css = { w: Math.max(1, c.clientWidth), h: Math.max(1, c.clientHeight) };
+    const format = this.formatFor(src);
+    if (format === "pdf") return resolveSize({ kind: "print", paper: s.pdfPaper, dpi: s.pdfDpi, orientation: s.pdfOrientation }, { w: 1, h: 1 });
+    let css: { w: number; h: number };
+    if (src === "chart") css = this.host.climate().viewSize();
+    else {
+      const c = this.host.vp.container;
+      css = { w: Math.max(1, c.clientWidth), h: Math.max(1, c.clientHeight) };
+    }
     const p = s.preset;
     if (p === "print") return resolveSize({ kind: "print", paper: s.paper, dpi: s.dpi, orientation: s.orientation }, css);
     if (p === "custom") return resolveSize({ kind: "custom", w: s.customW, h: s.customH }, css);
@@ -116,10 +161,19 @@ export class ExportTool {
 
   // ---------------------------------------------------------------- panel
 
-  renderPanel(el: HTMLElement) {
+  /** Climate charts rail: an "Export this chart" block under the chart settings. */
+  renderChartPanel(el: HTMLElement) {
+    const box = h("div", { class: "chart-export" }, h("h3", {}, t().export.chartTitle));
+    el.append(box);
+    this.renderPanel(box, true);
+  }
+
+  renderPanel(el: HTMLElement, forceChart = false) {
     const T = t().export;
     const s = this.s;
     const busy = !!this.running;
+    const src = this.sourceFor(forceChart);
+    const format = this.formatFor(src);
     const results = this.host.sunHours.exportData;
     const seg = <V extends string>(value: V, choices: [V, string][], f: (v: V) => void) =>
       h("div", { class: "seg" }, ...choices.map(([v, label]) => h("button", { class: v === value ? "on" : "", disabled: busy, onclick: () => f(v) }, label)));
@@ -130,12 +184,23 @@ export class ExportTool {
     const dpiSel = (v: number, f: (d: number) => void) => select(v, DPIS.map((d) => [d, fmt(T.dpiN, { n: d })] as [number, string]), f);
     const orientSeg = (v: Orientation, f: (o: Orientation) => void) => seg(v, [["portrait", T.portrait], ["landscape", T.landscape]], f);
 
-    el.append(
-      h("div", { class: "field" }, h("span", {}, T.format),
-        seg(s.format, [["png", T.png], ["jpeg", T.jpeg], ["pdf", T.pdf], ["csv", T.csv]], (v) => this.set({ format: v }))),
-    );
+    if (!forceChart) {
+      el.append(h("div", { class: "field" }, h("span", {}, T.source),
+        seg(s.source, [["view", T.srcView], ["chart", T.srcChart]], (v) => this.set({ source: v }))));
+    }
+    if (src === "chart") {
+      el.append(h("div", { class: "field" }, h("span", {}, T.format),
+        seg(s.chartFormat, [["png", T.png], ["jpeg", T.jpeg], ["pdf", T.pdfPage]], (v) => this.set({ chartFormat: v }))));
+      if (!forceChart) {
+        const kind = this.host.climate().kind;
+        el.append(h("p", { class: "muted small" }, fmt(T.chartNote, { c: t().climate.tabs[kind] })));
+      }
+    } else {
+      el.append(h("div", { class: "field" }, h("span", {}, T.format),
+        seg(s.format, [["png", T.png], ["jpeg", T.jpeg], ["pdf", T.pdf], ["csv", T.csv]], (v) => this.set({ format: v }))));
+    }
 
-    if (s.format === "png" || s.format === "jpeg") {
+    if (format === "png" || format === "jpeg") {
       el.append(h("label", { class: "field" }, T.size, select(s.preset, [
         ["screen1", T.screen], ["screen2", T.x2], ["screen4", T.x4], ["print", T.print], ["custom", T.custom],
       ], (v) => this.set({ preset: v }))));
@@ -155,30 +220,30 @@ export class ExportTool {
         }));
         el.append(num("customW", T.width), num("customH", T.height));
       }
-      if (s.format === "png") {
+      if (format === "png") {
         el.append(toggle(T.transparent, s.transparent, (v) => this.set({ transparent: v }), busy));
-        if (s.transparent) el.append(h("p", { class: "muted small" }, T.transparentNote));
+        if (s.transparent) el.append(h("p", { class: "muted small" }, src === "chart" ? T.transparentChartNote : T.transparentNote));
       }
-      if (s.format === "jpeg" || !s.transparent) {
+      if (src === "view" && (format === "jpeg" || !s.transparent)) {
         el.append(h("label", { class: "field" }, T.background, select(s.jpegBg, [["viewport", T.bgViewport], ["white", T.bgWhite]], (v) => this.set({ jpegBg: v }))));
       }
-    } else if (s.format === "pdf") {
+    } else if (format === "pdf") {
       el.append(
         h("label", { class: "field" }, T.paper, paperSel(s.pdfPaper, (v) => this.set({ pdfPaper: v }))),
         h("label", { class: "field" }, T.dpi, dpiSel(s.pdfDpi, (v) => this.set({ pdfDpi: v }))),
         h("div", { class: "field" }, h("span", {}, T.orientation), orientSeg(s.pdfOrientation, (v) => this.set({ pdfOrientation: v }))),
-        h("p", { class: "muted small" }, T.pdfNote),
+        h("p", { class: "muted small" }, src === "chart" ? T.pdfChartNote : T.pdfNote),
       );
     } else {
       el.append(h("p", { class: "muted small" }, results ? T.csvNote : T.needResults));
     }
 
-    if (s.format !== "csv") {
+    if (src === "view" && format !== "csv") {
       el.append(
         toggle(T.grid, s.grid, (v) => this.set({ grid: v }), busy),
         toggle(T.sunPath, s.sunPath, (v) => this.set({ sunPath: v }), busy),
       );
-      if (s.format !== "pdf") {
+      if (format !== "pdf") {
         el.append(toggle(T.legend, s.legend, (v) => this.set({ legend: v }), busy || !results));
         if (!results) el.append(h("p", { class: "muted small" }, T.legendNote));
       }
@@ -186,15 +251,16 @@ export class ExportTool {
 
     // Resulting size and an estimate of the file size.
     let problem: string | null = null;
-    if (s.format === "csv") {
+    if (format === "csv") {
       const cells = results ? results.grids.reduce((n, g) => n + g.count, 0) : 0;
       if (results) el.append(h("p", { class: "export-size" }, h("bdi", {}, `${fmt(T.rows, { n: cells.toLocaleString("en-US") })} · ${fmt(T.approx, { s: formatBytes(estimateBytes("csv", 0, 0, { cells })) })}`)));
       else problem = "";
     } else {
-      const { w, h: hh } = this.size();
-      const p = sizeProblem(s.format, w, hh);
+      const { w, h: hh } = this.size(src);
+      const p = sizeProblem(format, w, hh);
       if (p) problem = p === "tooLarge" ? T.tooLarge : T.tooSmall;
-      const est = estimateBytes(s.format, w, hh, { transparent: s.format === "png" && s.transparent });
+      // Charts are flat colour and text: they compress far better than rendered views.
+      const est = estimateBytes(format, w, hh, { transparent: format === "png" && s.transparent }) * (src === "chart" ? 0.25 : 1);
       el.append(h("p", { class: "export-size" }, h("bdi", { dir: "ltr" }, `${fmt(T.pixels, { w: w.toLocaleString("en-US"), h: hh.toLocaleString("en-US") })}`), " · ", h("bdi", {}, fmt(T.approx, { s: formatBytes(est) }))));
     }
     if (problem) el.append(h("p", { class: "warn" }, problem));
@@ -205,10 +271,10 @@ export class ExportTool {
         h("button", { class: "btn wide", onclick: () => this.running?.abort() }, T.cancel),
       );
     } else {
-      const label = { png: "PNG", jpeg: "JPEG", pdf: "PDF", csv: "CSV" }[s.format];
-      el.append(h("button", { class: "btn primary wide", disabled: problem != null, onclick: () => void this.run() }, fmt(T.exportBtn, { f: label })));
+      const label = { png: "PNG", jpeg: "JPEG", pdf: "PDF", csv: "CSV" }[format];
+      el.append(h("button", { class: "btn primary wide", disabled: problem != null, onclick: () => void this.run(src) }, fmt(T.exportBtn, { f: label })));
     }
-    if (this.message) el.append(h("p", { class: this.message.kind === "error" ? "error" : this.message.kind === "ok" ? "export-done" : "muted" }, h("bdi", {}, this.message.text)));
+    if (this.message && (this.message.src ?? src) === src) el.append(h("p", { class: this.message.kind === "error" ? "error" : this.message.kind === "ok" ? "export-done" : "muted" }, h("bdi", {}, this.message.text)));
   }
 
   // ---------------------------------------------------------------- run
@@ -282,26 +348,27 @@ export class ExportTool {
     ));
   }
 
-  async run() {
+  async run(src: Source = this.s.source) {
     if (this.running) return;
     const T = t().export;
-    const s = this.s;
-    const ext = { png: "png", jpeg: "jpg", pdf: "pdf", csv: "csv" }[s.format];
-    const filterName = { png: "PNG image", jpeg: "JPEG image", pdf: "PDF", csv: "CSV" }[s.format];
-    const target = await pickSaveTarget(this.fileName(ext), { name: filterName, ext }, T.dialogTitle);
+    const format = this.formatFor(src);
+    const ext = { png: "png", jpeg: "jpg", pdf: "pdf", csv: "csv" }[format];
+    const filterName = { png: "PNG image", jpeg: "JPEG image", pdf: "PDF", csv: "CSV" }[format];
+    const target = await pickSaveTarget(src === "chart" ? this.chartFileName(ext) : this.fileName(ext), { name: filterName, ext }, T.dialogTitle);
     if (!target) return;
     const ctrl = new AbortController();
     this.running = ctrl;
     this.message = null;
     this.progress = 0;
     this.host.rerenderPanel();
-    const big = s.format !== "csv";
+    const big = format !== "csv";
     if (big) this.showBusy(true);
     const t0 = performance.now();
     try {
       let blob: Blob;
-      if (s.format === "csv") blob = await this.buildCsv(ctrl.signal);
-      else if (s.format === "pdf") blob = await this.buildPdf(ctrl.signal);
+      if (src === "chart") blob = await this.buildChart(format as ChartFormat, ctrl.signal);
+      else if (format === "csv") blob = await this.buildCsv(ctrl.signal);
+      else if (format === "pdf") blob = await this.buildPdf(ctrl.signal);
       else blob = await this.buildImage(ctrl.signal);
       if (ctrl.signal.aborted) throw new DOMException("cancelled", "AbortError");
       this.setProgress(1);
@@ -309,12 +376,12 @@ export class ExportTool {
       if (bt) bt.textContent = T.saving;
       await target.write(blob);
       this.lastTiming = `${((performance.now() - t0) / 1000).toFixed(1)} s, ${formatBytes(blob.size)}`;
-      this.message = { kind: "ok", text: `${fmt(T.done, { name: target.label })} (${this.lastTiming})` };
+      this.message = { kind: "ok", text: `${fmt(T.done, { name: target.label })} (${this.lastTiming})`, src };
     } catch (e) {
-      if ((e as Error)?.name === "AbortError") this.message = { kind: "muted", text: T.cancelled };
+      if ((e as Error)?.name === "AbortError") this.message = { kind: "muted", text: T.cancelled, src };
       else {
         console.error(e);
-        this.message = { kind: "error", text: fmt(T.failed, { e: (e as Error)?.message ?? String(e) }) };
+        this.message = { kind: "error", text: fmt(T.failed, { e: (e as Error)?.message ?? String(e) }), src };
       }
     } finally {
       this.running = null;
@@ -322,6 +389,76 @@ export class ExportTool {
       this.host.vp.requestRender();
       this.host.rerenderPanel();
     }
+  }
+
+  private chartFileName(ext: string): string {
+    const kind = this.host.climate().kind;
+    return `${safeFileName(`${this.host.projectName()} – ${t().climate.tabs[kind]}`)}.${ext}`;
+  }
+
+  /**
+   * The current climate chart as PNG (transparent if chosen), JPEG or a PDF
+   * page, drawn by renderChart's own code in bands (no canvas ever holds a
+   * whole print-size page). Light colours whatever the UI theme, and the full
+   * ERA5 CC-BY credit in the footer.
+   */
+  private async buildChart(format: ChartFormat, signal: AbortSignal): Promise<Blob> {
+    const s = this.s;
+    const climate = this.host.climate();
+    const kind = climate.kind;
+    const data = await climate.source();
+    const transparent = format === "png" && s.transparent;
+    const opts: ChartOptions = {
+      ...climate.options(), source: data, lang: lang(), transparent,
+      // Every export that uses climate data carries the full credit (spec, "Climate data").
+      credit: data.credit ? `${ERA5_CREDIT} ${ERA5_CITATION}` : "",
+    };
+    const { w: W, h: H } = this.size("chart");
+    const bandH = Math.max(16, Math.min(H, Math.floor(4e6 / W)));
+    const bands = async (each: (c: HTMLCanvasElement, top: number, h: number) => Promise<void> | void) => {
+      for (let top = 0; top < H; top += bandH) {
+        if (signal.aborted) throw abortErr();
+        const bh = Math.min(bandH, H - top);
+        const c = document.createElement("canvas");
+        c.width = W;
+        c.height = bh;
+        drawChartBand(c, top, kind, opts, W, H, "light");
+        await each(c, top, bh);
+        c.width = c.height = 0;
+        this.setProgress(0.95 * Math.min(1, (top + bh) / H));
+        await nextTask();
+      }
+    };
+    if (format === "png") {
+      const png = new PngStream(W, H, transparent);
+      await bands((c, _top, bh) => png.addRows(c.getContext("2d")!.getImageData(0, 0, W, bh).data, bh));
+      return new Blob(png.finish() as BlobPart[], { type: "image/png" });
+    }
+    if (format === "jpeg") {
+      const out = document.createElement("canvas");
+      out.width = W;
+      out.height = H;
+      const octx = out.getContext("2d")!;
+      await bands((c, top) => { octx.drawImage(c, 0, top); });
+      const blob = await new Promise<Blob | null>((res) => out.toBlob(res, "image/jpeg", 0.92));
+      out.width = out.height = 0;
+      if (!blob) throw new Error("JPEG encoding failed (image too large for this graphics memory).");
+      return blob;
+    }
+    // PDF: one page at the paper size, the chart as lossless bands (sharp text and lines).
+    const pt = paperPt(s.pdfPaper, s.pdfOrientation);
+    const images: PdfImage[] = [];
+    await bands((c, top, bh) => {
+      const d = c.getContext("2d")!.getImageData(0, 0, W, bh).data;
+      const rgb = new Uint8Array(W * bh * 3);
+      for (let i = 0, o = 0; i < d.length; i += 4) { rgb[o++] = d[i]; rgb[o++] = d[i + 1]; rgb[o++] = d[i + 2]; }
+      images.push({ x: 0, y: (top / H) * pt.h, w: pt.w, h: (bh / H) * pt.h, width: W, height: bh, kind: "rgb-flate", data: zlibSync(rgb, { level: 6 }) });
+    });
+    const chunks = buildPdfChunks({
+      width: pt.w, height: pt.h, images, lang: lang(), producer: `Noor ${APP_VERSION}`,
+      title: `${this.host.projectName()} – ${t().climate.tabs[kind]}`,
+    });
+    return new Blob(chunks as BlobPart[], { type: "application/pdf" });
   }
 
   private async buildImage(signal: AbortSignal): Promise<Blob> {
@@ -355,15 +492,16 @@ export class ExportTool {
     const now = new Date();
     const date = `${now.getDate()} ${L.months[now.getMonth()]} ${now.getFullYear()}`;
     const climate = host.climateUsed() && site.climateRelease ? ` · ERA5 ${site.climateRelease}` : "";
-    const siteLine = `${site.name[lang()]} · ${iso(`${site.lat.toFixed(4)}°, ${site.lon.toFixed(4)}° · UTC+${site.tz}`)} · ${fmt(T.north, { n: host.north() })}${climate}`;
+    const siteLine = `${site.name[lang()]} · ${iso(`${site.lat.toFixed(4)}°, ${site.lon.toFixed(4)}° · UTC+${site.tz}`)} · ${fmt(T.north, { n: iso(`${host.north()}°`) })}${climate}`;
     const period = iso(r ? r.label : host.momentLabel());
     const SH = L.sunHours;
+    const hrs = (v: number) => `${v.toFixed(1)} ${T.hUnit}`;
     const stats: [string, string][] = r ? [
-      [SH.mean, `${r.stats.mean.toFixed(1)} h`],
-      ...(r.stats.surfaceMean != null && r.stats.groundMean != null ? [[SH.meanSurface, `${r.stats.surfaceMean.toFixed(1)} h`], [SH.meanGround, `${r.stats.groundMean.toFixed(1)} h`]] as [string, string][] : []),
-      [SH.min, `${r.stats.min.toFixed(1)} h`],
-      [SH.max, `${r.stats.max.toFixed(1)} h`],
-      [SH.cells, `${r.stats.cells.toLocaleString("en-US")} · ${len(r.stats.size)}`],
+      [SH.mean, hrs(r.stats.mean)],
+      ...(r.stats.surfaceMean != null && r.stats.groundMean != null ? [[SH.meanSurface, hrs(r.stats.surfaceMean)], [SH.meanGround, hrs(r.stats.groundMean)]] as [string, string][] : []),
+      [SH.min, hrs(r.stats.min)],
+      [SH.max, hrs(r.stats.max)],
+      [SH.cells, `${r.stats.cells.toLocaleString("en-US")} · ${lenL(r.stats.size)}`],
     ] : [];
     const credits: { text: string; rtl: boolean }[] = [{ text: fmt(T.madeWith, { v: APP_VERSION }), rtl: lang() === "ar" }];
     if (host.climateUsed()) {
@@ -391,6 +529,7 @@ export class ExportTool {
     return exportSheet(this.env(), {
       paper: s.pdfPaper, orientation: s.pdfOrientation, dpi: s.pdfDpi, rtl: lang() === "ar", lang: lang(),
       producer: `Noor ${APP_VERSION}`,
+      brandIcon: await loadBrandIcon(),
       text: {
         sheetTitle: T.title, projectName: iso(host.projectName()), topRight: `${site.name[lang()]} · ${date}`,
         viewCaption: T.view, mapCaption: T.map,
@@ -400,11 +539,11 @@ export class ExportTool {
           [T.site, siteLine],
           [T.date, date],
           [T.period, period],
-          [T.units, fmt(T.unitsValue, { u: displayUnit() })],
+          [T.units, fmt(T.unitsValue, { u: unitName() })],
         ],
         statsTitle: T.stats, stats,
         methodTitle: T.method,
-        method: r ? fmt(T.methodSunHours, { n: r.timestep, s: iso(len(r.stats.size)) }) : T.methodView,
+        method: r ? fmt(T.methodSunHours, { n: r.timestep, s: iso(lenL(r.stats.size)) }) : T.methodView,
         creditsTitle: T.credits, credits, north: "N",
       },
       main: {
@@ -468,3 +607,14 @@ function toggle(label: string, value: boolean, set: (v: boolean) => void, disabl
     h("input", { type: "checkbox", checked: value, disabled, onchange: (e: Event) => set((e.target as HTMLInputElement).checked) }),
     label);
 }
+
+/** Unit symbol in the UI language ("m" / "م"); in and ft stay as they are. */
+function unitName(): string {
+  const u = displayUnit();
+  const T = t() as unknown as Record<string, unknown>;
+  return typeof T[u] === "string" ? (T[u] as string) : u;
+}
+/** A length with its unit in the UI language, e.g. "0.50 m" / "0.50 م". */
+const lenL = (m: number) => `${lenNum(m)} ${unitName()}`;
+
+const abortErr = () => new DOMException("Export cancelled", "AbortError");

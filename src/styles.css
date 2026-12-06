@@ -274,3 +274,49 @@ dialog.about form { margin-top: 16px; text-align: end; }
 .climate-panel .field select:not(.num) { min-width: 0; max-width: 64%; text-overflow: ellipsis; }
 .climate-panel .field.stack { flex-direction: column; align-items: stretch; gap: 4px; }
 .climate-panel .field.stack select { max-width: none; }
+
+/* Methods and validation page */
+.linklike { background: none; border: 0; padding: 0; margin: 8px 0 0; color: var(--active-ink); text-decoration: underline; cursor: pointer; font: inherit; font-size: 12px; }
+.linklike:hover { color: var(--accent); }
+dialog.methods { width: min(1040px, 94vw); height: min(90vh, 900px); padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); }
+dialog.methods[open] { display: flex; flex-direction: column; }
+dialog.methods::backdrop { background: rgb(0 0 0 / 0.35); }
+dialog.methods .m-head { display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+dialog.methods .m-head h2 { margin: 0; font-size: 18px; }
+dialog.methods .m-body { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: 200px minmax(0, 1fr); align-items: start; }
+dialog.methods .m-toc { position: sticky; top: 0; display: flex; flex-direction: column; gap: 6px; padding: 16px 16px 16px 20px; font-size: 13px; }
+dialog.methods .m-toc a { color: var(--ink); text-decoration: none; padding: 2px 0; }
+dialog.methods .m-toc a:hover { color: var(--active-ink); text-decoration: underline; }
+dialog.methods .m-content { padding: 8px 24px 32px; max-width: 760px; }
+dialog.methods .m-sec { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--line); scroll-margin-top: 8px; }
+dialog.methods h3 { margin: 0 0 6px; font-size: 16px; }
+dialog.methods h4 { margin: 14px 0 4px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+dialog.methods :lang(ar) h4, dialog.methods[dir="rtl"] h4 { text-transform: none; letter-spacing: 0; }
+dialog.methods p, dialog.methods li { line-height: 1.55; }
+dialog.methods ul { margin: 4px 0; padding-inline-start: 20px; }
+dialog.methods ul.m-src { font-size: 12.5px; color: var(--muted); }
+dialog.methods ul.m-src li { text-align: left; }
+dialog.methods .m-tablewrap { overflow-x: auto; }
+dialog.methods table.m-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+dialog.methods .m-table th, dialog.methods .m-table td { border: 1px solid var(--line); padding: 5px 8px; text-align: start; vertical-align: top; }
+dialog.methods .m-table th { background: var(--hover); font-weight: 600; }
+dialog.methods .m-note { color: var(--muted); }
+dialog.methods .m-credit { background: var(--hover); border-radius: 6px; padding: 6px 8px; text-align: left; }
+@media (max-width: 760px) {
+  dialog.methods .m-body { grid-template-columns: 1fr; }
+  dialog.methods .m-toc { position: static; flex-direction: row; flex-wrap: wrap; }
+}
+@media print {
+  body > :not(dialog.methods) { display: none !important; }
+  dialog.methods { position: static; width: auto; height: auto; border: 0; }
+  dialog.methods .m-head .btn, dialog.methods .m-toc { display: none; }
+  dialog.methods .m-body { display: block; overflow: visible; }
+}
+
+/* Assign by clicking (single objects as analysis / context) */
+.assigning canvas.viewport-canvas { cursor: crosshair; }
+.assign-box { position: absolute; z-index: 5; pointer-events: none; border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.assign-tip { position: absolute; z-index: 6; pointer-events: none; padding: 3px 8px; border-radius: 6px; font-size: 12px; white-space: nowrap; background: var(--panel, #fff); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
+.assign-seg { margin: 6px 0; }
+.assign-count { margin: 2px 0 6px; }
+.assign-count .linklike { margin: 0; }

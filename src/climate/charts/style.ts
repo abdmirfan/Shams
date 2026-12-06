@@ -40,6 +40,8 @@ export interface DrawCtx {
   H: number;
   c: Ink;
   rtl: boolean;
+  /** Transparent export: legends and tables get a light backing card. */
+  transparent?: boolean;
 }
 
 export interface TextOpts {
@@ -139,17 +141,21 @@ export function frame(d: DrawCtx, title: string, subtitle: string, source: strin
   const al: CanvasTextAlign = d.rtl ? "right" : "left";
   text(d, title, tx, pad + 16, { size: 17, weight: 600, align: al });
   if (subtitle) text(d, subtitle, tx, pad + 36, { size: 12, color: c.muted, align: al });
-  // Footer: release name, then the CC-BY credit in small text.
-  text(d, source, tx, H - pad - 13, { size: 11, weight: 600, color: c.muted, align: al, ltr: true });
-  if (credit) {
-    let cr = credit;
-    const maxW = W - 2 * pad;
-    while (cr.length > 20 && measure(d, cr, 9.5) > maxW) cr = cr.slice(0, -2);
-    if (cr !== credit) cr = cr.trimEnd() + "…";
-    text(d, cr, tx, H - pad, { size: 9.5, color: c.muted, align: al, ltr: true });
+  // Footer: release name, then the CC-BY credit in small text (wrapped, at most 4 lines).
+  const maxW = W - 2 * pad;
+  let lines = credit ? wrap(d, credit, maxW, 9.5) : [];
+  if (lines.length > 4) {
+    lines = lines.slice(0, 4);
+    let last = lines[3];
+    while (last.length > 20 && measure(d, last + "…", 9.5) > maxW) last = last.slice(0, -2);
+    lines[3] = last.trimEnd() + "…";
   }
+  const lh = 12;
+  const creditH = lines.length ? (lines.length - 1) * lh : 0;
+  lines.forEach((l, i) => text(d, l, tx, H - pad - (lines.length - 1 - i) * lh, { size: 9.5, color: c.muted, align: al, ltr: true }));
+  text(d, source, tx, H - pad - creditH - (lines.length ? 13 : 0), { size: 11, weight: 600, color: c.muted, align: al, ltr: true });
   const top = pad + (subtitle ? 50 : 30);
-  return { x: pad, y: top, w: W - 2 * pad, h: H - top - pad - 32 };
+  return { x: pad, y: top, w: W - 2 * pad, h: H - top - pad - 32 - creditH };
 }
 
 /** Small coloured square for legends. */
@@ -182,6 +188,18 @@ export function wrap(d: DrawCtx, s: string, maxW: number, size = 11): string[] {
 export function splitArea(d: DrawCtx, a: { x: number; y: number; w: number; h: number }, sideW: number, gap = 20) {
   const side = Math.min(sideW, a.w * 0.42);
   const plotW = a.w - side - gap;
+  if (d.transparent) {
+    // Transparent export: a light card behind the legend so it reads on any board.
+    const sx = d.rtl ? a.x : a.x + plotW + gap;
+    const m = 8;
+    d.g.fillStyle = d.c.dark ? d.c.card : "rgba(255,255,255,0.9)";
+    d.g.beginPath();
+    d.g.roundRect(sx - m, a.y - m, side + 2 * m, a.h + 2 * m, 8);
+    d.g.fill();
+    d.g.strokeStyle = d.c.grid;
+    d.g.lineWidth = 1;
+    d.g.stroke();
+  }
   return d.rtl
     ? { plot: { x: a.x + side + gap, y: a.y, w: plotW, h: a.h }, side: { x: a.x, y: a.y, w: side, h: a.h } }
     : { plot: { x: a.x, y: a.y, w: plotW, h: a.h }, side: { x: a.x + plotW + gap, y: a.y, w: side, h: a.h } };

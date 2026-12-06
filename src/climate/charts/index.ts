@@ -38,13 +38,28 @@ export function drawChart(g: CanvasRenderingContext2D, kind: ChartKind, o: Chart
   g.save();
   g.lineCap = "butt";
   g.lineJoin = "round";
-  DRAW[kind]({ g, W, H, c: inkFor(theme), rtl }, src, o);
+  const credited = o.credit != null ? { ...src, credit: o.credit } : src;
+  DRAW[kind]({ g, W, H, c: inkFor(theme), rtl, transparent: !!o.transparent }, credited, o);
   g.restore();
 }
 
 /** Scale used for an export of w × h pixels. */
 export function exportScale(w: number, h: number): number {
   return Math.max(0.5, Math.min(w / 1100, h / 760));
+}
+
+/**
+ * Draws rows [top, top + canvas.height) of a widthPx × heightPx chart onto
+ * `canvas` (a horizontal band): large exports are made band by band, so no
+ * canvas ever holds the whole page.
+ */
+export function drawChartBand(canvas: HTMLCanvasElement, top: number, kind: ChartKind, options: ChartOptions, widthPx: number, heightPx: number, theme: ChartTheme = "light") {
+  const g = canvas.getContext("2d", { willReadFrequently: true });
+  if (!g) throw new Error("Canvas 2D is not available.");
+  const k = exportScale(widthPx, heightPx);
+  g.setTransform(k, 0, 0, k, 0, -top);
+  drawChart(g, kind, options, widthPx / k, heightPx / k, theme);
+  g.setTransform(1, 0, 0, 1, 0, 0);
 }
 
 export function renderChart(kind: ChartKind, options: ChartOptions, widthPx: number, heightPx: number, theme: ChartTheme = "light"): HTMLCanvasElement {

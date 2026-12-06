@@ -7,7 +7,7 @@
  */
 import { unzipSync, zipSync, strFromU8, strToU8 } from "fflate";
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 /** Semantic version (MAJOR.MINOR.PATCH) from package.json; see vite.config.ts. */
 export const APP_VERSION: string = __APP_VERSION__;
 export const EXTENSION = ".noor";
@@ -42,6 +42,8 @@ export interface ProjectState {
   camera: ProjectCamera;
   /** Layer name -> "analysis" | "context" (the context/analysis split). */
   layerRoles?: Record<string, "analysis" | "context">;
+  /** Objects set to analysis/context by clicking, where that differs from their layer: layer -> object index -> role. */
+  objectRoles?: Record<string, Record<string, "analysis" | "context">>;
   /** File name of the embedded model (also the entry name under model/). */
   modelName?: string;
   importReport?: {
@@ -134,7 +136,11 @@ export function migrate(input: unknown): ProjectState {
   if (v > SCHEMA_VERSION) {
     throw new ShamsFileError("newer", `This project was saved by a newer version of Noor (format ${v}). Update Noor to open it.`);
   }
-  // Future: if (v < 2) { ...upgrade o to v2... }
+  // v1 -> v2: per-object roles (click-to-assign) were added; older files have none.
+  if (v < 2) {
+    o.objectRoles = {};
+    o.schemaVersion = 2;
+  }
   return validate(o);
 }
 
@@ -191,6 +197,18 @@ function validate(o: Record<string, any>): ProjectState {
     const roles: Record<string, "analysis" | "context"> = {};
     for (const [k, r] of Object.entries(o.layerRoles)) roles[k] = r === "context" ? "context" : "analysis";
     state.layerRoles = roles;
+  }
+  if (o.objectRoles && typeof o.objectRoles === "object") {
+    const clean: Record<string, Record<string, "analysis" | "context">> = {};
+    for (const [layer, map] of Object.entries(o.objectRoles as Record<string, unknown>)) {
+      if (!map || typeof map !== "object") continue;
+      const roles: Record<string, "analysis" | "context"> = {};
+      for (const [k, r] of Object.entries(map as Record<string, unknown>)) {
+        if (Number.isInteger(Number(k)) && Number(k) >= 0 && (r === "analysis" || r === "context")) roles[k] = r;
+      }
+      if (Object.keys(roles).length) clean[layer] = roles;
+    }
+    if (Object.keys(clean).length) state.objectRoles = clean;
   }
   if (typeof o.modelName === "string") state.modelName = o.modelName;
   if (o.importReport && typeof o.importReport === "object") state.importReport = o.importReport;

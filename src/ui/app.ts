@@ -7,7 +7,8 @@ import { fmt, lang, onLang, setLang, t } from "../i18n";
 import iconDark from "../assets/brand/icon-dark.svg";
 import { onTheme, setCaptureLight, setThemePref, themePref, type ThemePref } from "../theme";
 import { displayUnit, lenNum, setDisplayUnit } from "./lengths";
-import { ACCEPT, applyPlacement, ImportError, importFile, setLayerRole, type ImportedModel, type Role, type Units } from "../import/importer";
+import { ACCEPT, applyPlacement, applyProjectRoles, clearObjectRoles, disposeSources, ImportError, importFile, overrideCounts, setLayerRole, type ImportedModel, type Role, type Units } from "../import/importer";
+import { AssignTool } from "../viewport/assign";
 import { DEFAULT_SITE, SITES, type Site } from "../site";
 import { sunTimes } from "../solar/noaa";
 import { dayOfYear, fromDayOfYear, hhmm, hhmm12, REF_YEAR, solarOffsetMinutes, sunAt, toModelAxes, type Moment, type SunState } from "../solar/time";
@@ -16,6 +17,7 @@ import { Display, DISPLAY_MODES, type DisplayMode } from "../viewport/display";
 import { SunPath } from "../viewport/sunpath";
 import { Viewport, type ViewName } from "../viewport/viewport";
 import { clear, h } from "./dom";
+import { methodsLink } from "./methods";
 import { SunHoursTool } from "./sunhours";
 import { ClimateTool } from "./climate";
 import { ExportTool } from "./export";
@@ -85,6 +87,7 @@ export class App implements ProjectHost {
   private vp: Viewport;
   private display: Display;
   private sunHours!: SunHoursTool;
+  private assign!: AssignTool;
   private climate!: ClimateTool;
   private exporter!: ExportTool;
   private lastPanelUpdate = 0;
@@ -110,6 +113,16 @@ export class App implements ProjectHost {
 
     this.vp = new Viewport(viewHost);
     this.display = new Display(this.vp);
+    this.assign = new AssignTool(this.vp, {
+      model: () => this.s.model,
+      tip: (info) => {
+        const T = t();
+        return fmt(T.assign.tip, { name: info.name || fmt(T.assign.object, { n: info.index + 1 }), role: info.role === "context" ? T.report.context : T.report.analysis });
+      },
+      changed: () => {
+        if (this.s.rail === "model") this.renderPanel();
+      },
+    });
     this.sunHours = new SunHoursTool(
       this.vp,
       () => this.s.model?.root ?? null,
@@ -130,8 +143,9 @@ export class App implements ProjectHost {
       north: () => this.s.north,
       moment: () => this.s.moment,
       momentLabel: () => `${this.s.moment.day} ${t().months[this.s.moment.month - 1]} · ${this.fmtTime(this.s.moment.minutes / 60)}${this.s.timeOpts.base === "solar" ? ` (${t().time.solar})` : ""}`,
-      climateUsed: () => false, // sun hours and shadows are geometric; climate charts will set this
-      rerenderPanel: () => { if (this.s.rail === "export") this.renderPanel(); },
+      climateUsed: () => false, // sun hours and shadows are geometric; chart exports turn the ERA5 credit on themselves
+      climate: () => this.climate,
+      rerenderPanel: () => { if (this.s.rail === "export" || this.s.rail === "climate") this.renderPanel(); },
     });
     this.gpu = this.vp.gpuName();
 
@@ -354,11 +368,15 @@ export class App implements ProjectHost {
     const T = t();
     el.append(h("h2", {}, T.rail[this.s.rail]));
     this.climate?.setActive(this.s.rail === "climate");
+    if (this.s.rail !== "model") this.assign?.setActive(false); // clicking assigns roles only while the Model panel is open
     if (this.s.rail === "model") this.panelModel(el);
     else if (this.s.rail === "site") this.panelSite(el);
     else if (this.s.rail === "sun") this.panelSun(el);
     else if (this.s.rail === "sunHours") this.sunHours.renderPanel(el);
-    else if (this.s.rail === "climate") this.climate.renderPanel(el);
+    else if (this.s.rail === "climate") {
+      this.climate.renderPanel(el);
+      this.exporter.renderChartPanel(el);
+    }
     else if (this.s.rail === "export") this.exporter.renderPanel(el);
     else el.append(h("p", { class: "muted" }, T.comingSoon));
   }
@@ -432,6 +450,12 @@ export class App implements ProjectHost {
           this.renderPanel();
         };
         const tris = r.layerTriangles?.[layer];
+        const counts = overrideCounts(m.root, layer);
+        const clicked = (n: number, one: string, many: string) => (n ? [fmt(n === 1 ? one : many, { n })] : []);
+        const clickedText = [
+          ...clicked(counts.context, T.assign.contextOne, T.assign.contextMany),
+          ...clicked(counts.analysis, T.assign.analysisOne, T.assign.analysisMany),
+        ];
         list.append(
           h("div", { class: "field" },
             h("span", { title: layer }, layer, tris != null ? h("span", { class: "muted small" }, ` · ${tris.toLocaleString()}`) : null),
@@ -440,9 +464,30 @@ export class App implements ProjectHost {
               h("button", { class: role === "context" ? "on" : "", onclick: () => set("context") }, T.report.context),
             ),
           ),
+          ...(clickedText.length
+            ? [h("p", { class: "muted small assign-count" }, clickedText.join(" · "), " · ",
+                h("button", { class: "linklike", onclick: () => { clearObjectRoles(m.root, layer); this.renderPanel(); } }, T.assign.reset))]
+            : []),
         );
       }
       el.append(list);
+
+      // Assign single objects by clicking them (single-layer files).
+      el.append(
+        h("h3", {}, T.assign.title),
+        h("p", { class: "muted small" }, T.assign.hint),
+        toggle(T.assign.toggle, this.assign.active, (v) => this.assign.setActive(v)),
+      );
+      if (this.assign.active) {
+        el.append(
+          h("div", { class: "seg assign-seg" },
+            h("button", { class: this.assign.target === "context" ? "on" : "", onclick: () => this.assign.setTarget("context") }, T.assign.markContext),
+            h("button", { class: this.assign.target === "analysis" ? "on" : "", onclick: () => this.assign.setTarget("analysis") }, T.assign.markAnalysis),
+          ),
+          h("p", { class: "muted small" }, T.assign.help),
+        );
+        if (this.assign.canUndo) el.append(h("button", { class: "btn", onclick: () => this.assign.undo() }, T.assign.undo));
+      }
     }
   }
 
@@ -452,6 +497,7 @@ export class App implements ProjectHost {
       onchange: (e: Event) => {
         this.s.site = SITES.find((x) => x.id === (e.target as HTMLSelectElement).value) ?? DEFAULT_SITE;
         this.sunHours.reset(); // results were for the old city
+        this.climate.reset(); // charts load the new city's climate file
         this.rebuildSunPath();
         this.updateSun();
         this.renderPanel();
@@ -505,6 +551,7 @@ export class App implements ProjectHost {
         [T.time.sunset, this.fmtTime(st.sunset)],
       ]),
       h("button", { class: "btn wide", disabled: !this.sun.up, onclick: () => this.viewFromSun() }, T.views.fromSun),
+      methodsLink("sun"),
     );
   }
 
@@ -805,6 +852,7 @@ export class App implements ProjectHost {
 
   private afterModelChange() {
     this.sunHours?.reset();
+    this.assign?.reset();
     const root = this.s.model?.root;
     if (root && !root.userData.roleHooked) {
       root.userData.roleHooked = true;
@@ -839,6 +887,9 @@ export class App implements ProjectHost {
       showShadows: s.showShadows,
       camera: this.vp.getCameraState(),
       layerRoles: rep?.layerRoles ? { ...rep.layerRoles } : undefined,
+      objectRoles: rep?.objectRoles && Object.keys(rep.objectRoles).length
+        ? Object.fromEntries(Object.entries(rep.objectRoles as Record<string, Record<string, "analysis" | "context">>).map(([l, m]) => [l, { ...m }]))
+        : undefined,
       importReport: rep
         ? { fileName: rep.fileName, format: rep.format, units: rep.units, upAxis: rep.upAxis, triangles: rep.triangles, objects: rep.objects, layers: rep.layers, size: rep.size }
         : undefined,
@@ -868,14 +919,9 @@ export class App implements ProjectHost {
       this.afterModelChange();
     }
     // Context / analysis split.
-    if (rep && p.layerRoles) {
-      rep.layerRoles = { ...(rep.layerRoles ?? {}), ...p.layerRoles };
-      s.model!.root.traverse((o) => {
-        const layer = o.userData.layer ?? o.userData.layerName;
-        if (layer != null && p.layerRoles![layer]) o.userData.role = p.layerRoles![layer];
-      });
-      s.model!.root.dispatchEvent({ type: "rolechange" } as never);
-    }
+    // (layer roles, then the objects set by clicking; applyProjectRoles fires "rolechange")
+    if (rep && s.model) applyProjectRoles(s.model.root, p.layerRoles, p.objectRoles);
+    this.climate?.reset(); // a project may use another city: its own climate file
     this.rebuildSunPath();
     this.updateSun();
     this.renderChrome();
@@ -894,6 +940,7 @@ export class App implements ProjectHost {
     s.error = null;
     this.lastModel = null;
     s.site = DEFAULT_SITE;
+    this.climate?.reset();
     s.north = 0;
     localStorage.setItem("shams.north", "0");
     s.moment = todayNoon(DEFAULT_SITE.tz);
@@ -1007,6 +1054,7 @@ function toggle(label: string, value: boolean, set: (v: boolean) => void) {
 
 function disposeModel(o: THREE.Object3D) {
   o.traverse((c) => (c as THREE.Mesh).geometry?.dispose());
+  disposeSources(o);
 }
 
 /** +-1 step of noise on a canvas gradient so it shows no 8-bit bands. */

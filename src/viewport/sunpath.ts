@@ -156,28 +156,87 @@ function circle(r: number, z: number, color: number, opacity: number) {
   return polyline(pts, color, opacity);
 }
 
-/** Text label as a camera-facing sprite (works for Arabic too: the browser shapes the text). */
-function label(text: string, color: string, px: number, bold: boolean) {
+interface LabelSpec { text: string; color: string; px: number; bold: boolean }
+
+/** Canvas with the label text; `backing` adds a light rounded card behind it (exports). */
+function labelCanvas(spec: LabelSpec, scale = 1, backing = false) {
+  const px = spec.px * scale;
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d")!;
-  const font = `${bold ? "600 " : ""}${px}px "Segoe UI", "Noto Sans Arabic", system-ui, sans-serif`;
+  const font = `${spec.bold ? "600 " : ""}${px}px "Segoe UI", "Noto Sans Arabic", system-ui, sans-serif`;
   ctx.font = font;
-  const w = Math.ceil(ctx.measureText(text).width) + px * 0.5;
+  const w = Math.ceil(ctx.measureText(spec.text).width) + px * 0.5;
   canvas.width = Math.max(w, px);
   canvas.height = Math.ceil(px * 1.4);
+  if (backing) {
+    const inset = px * 0.06;
+    ctx.fillStyle = "rgba(255,255,255,0.86)";
+    ctx.beginPath();
+    ctx.roundRect(inset, inset, canvas.width - 2 * inset, canvas.height - 2 * inset, px * 0.3);
+    ctx.fill();
+  }
   ctx.font = font;
-  ctx.fillStyle = color;
+  ctx.fillStyle = spec.color;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+  ctx.fillText(spec.text, canvas.width / 2, canvas.height / 2);
+  return canvas;
+}
+
+function labelTexture(canvas: HTMLCanvasElement) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
+  return tex;
+}
+
+/** Text label as a camera-facing sprite (works for Arabic too: the browser shapes the text). */
+function label(text: string, color: string, px: number, bold: boolean) {
+  const spec: LabelSpec = { text, color, px, bold };
+  const canvas = labelCanvas(spec);
   // depthTest off: no ground, grid or building can ever cut a label.
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, toneMapped: false }));
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(canvas), transparent: true, depthWrite: false, depthTest: false, toneMapped: false }));
   s.scale.set(canvas.width / canvas.height, 1, 1);
   s.renderOrder = 10; // after the ground and grid, which do not write depth
+  s.userData.label = spec;
   return s;
+}
+
+/**
+ * Exports: give the sun-path labels a light backing card and a sharper
+ * texture (`scale` = export pixel ratio, capped at 4). apply() swaps the
+ * textures of the labels that exist now (the dome may be rebuilt between
+ * tiles when the theme flips), restore() puts the on-screen ones back,
+ * dispose() frees the export textures.
+ */
+export function exportLabels(root: THREE.Object3D, scale: number) {
+  const made = new Map<THREE.Sprite, THREE.Texture>();
+  let swapped: { m: THREE.SpriteMaterial; map: THREE.Texture | null }[] = [];
+  const k = Math.min(4, Math.max(1, scale));
+  const restore = () => {
+    swapped.forEach(({ m, map }) => (m.map = map));
+    swapped = [];
+  };
+  return {
+    apply() {
+      restore();
+      root.traverse((o) => {
+        const spec = o.userData.label as LabelSpec | undefined;
+        const sprite = o as THREE.Sprite;
+        if (!spec || !sprite.isSprite) return;
+        let tex = made.get(sprite);
+        if (!tex) made.set(sprite, (tex = labelTexture(labelCanvas(spec, k, true))));
+        swapped.push({ m: sprite.material, map: sprite.material.map });
+        sprite.material.map = tex;
+      });
+    },
+    restore,
+    dispose() {
+      restore();
+      made.forEach((t) => t.dispose());
+      made.clear();
+    },
+  };
 }
 
 function haloTexture() {

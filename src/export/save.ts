@@ -18,15 +18,27 @@ export interface SaveTarget {
 export async function pickSaveTarget(fileName: string, filter: { name: string; ext: string }, dialogTitle: string): Promise<SaveTarget | null> {
   if (isTauri()) {
     const dialog = await import("@tauri-apps/plugin-dialog");
-    let path = await dialog.save({ title: dialogTitle, defaultPath: fileName, filters: [{ name: filter.name, extensions: [filter.ext] }] });
+    const path = await dialog.save({ title: dialogTitle, defaultPath: fileName, filters: [{ name: filter.name, extensions: [filter.ext] }] });
     if (!path) return null;
-    if (!path.toLowerCase().endsWith(`.${filter.ext}`)) path += `.${filter.ext}`;
-    const target = path;
+    // The dialog grants the fs scope to exactly the path it returns. If the
+    // user typed a name without the extension we add it, but that new path is
+    // only writable inside the scoped folders (Documents, Desktop, Downloads);
+    // elsewhere (D:\, a USB stick) fall back to the path as picked.
+    const picked = path;
+    const withExt = expectedPath(picked, filter.ext);
+    let label = withExt;
     return {
-      label: target,
+      get label() { return label; },
       write: async (data) => {
         const fs = await import("@tauri-apps/plugin-fs");
-        await fs.writeFile(target, new Uint8Array(await data.arrayBuffer()));
+        const bytes = new Uint8Array(await data.arrayBuffer());
+        if (withExt === picked) return fs.writeFile(picked, bytes);
+        try {
+          await fs.writeFile(withExt, bytes);
+        } catch {
+          await fs.writeFile(picked, bytes);
+          label = picked;
+        }
       },
     };
   }
@@ -43,4 +55,11 @@ export async function pickSaveTarget(fileName: string, filter: { name: string; e
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     },
   };
+}
+
+/** The picked path with the export's extension (added only when missing, any letter case). */
+export function expectedPath(path: string, ext: string): string {
+  const lower = path.toLowerCase();
+  const ok = [ext.toLowerCase(), ...(ext.toLowerCase() === "jpg" ? ["jpeg"] : [])].some((e) => lower.endsWith(`.${e}`));
+  return ok ? path : `${path}.${ext}`;
 }

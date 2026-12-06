@@ -34,6 +34,8 @@ export interface ImportReport {
   layers: string[];
   /** Role of each layer; analysis geometry gets results, context only casts shadows. */
   layerRoles: Record<string, Role>;
+  /** Objects whose role differs from their layer's: layer name -> object index -> role (click-to-assign). */
+  objectRoles?: Record<string, Record<string, Role>>;
   /** Triangles per layer, for the layer list. */
   layerTriangles: Record<string, number>;
   /** Size in metres (x, y, z). */
@@ -61,6 +63,8 @@ export interface ObjectRange {
   /** First index (in index-buffer units, i.e. 3 per triangle) and count. */
   start: number;
   count: number;
+  /** Position of this object in the layer's original object list (set on the split analysis/context parts). */
+  index?: number;
 }
 
 /** One merged layer: one mesh and one edges object on the main thread. */

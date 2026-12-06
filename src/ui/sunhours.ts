@@ -29,6 +29,7 @@ import type { Viewport } from "../viewport/viewport";
 import { resultMaterial } from "../viewport/resultmaterial";
 import { displayUnit, fromMetres, len, lenNum, toMetres } from "./lengths";
 import { clear, h } from "./dom";
+import { methodsLink } from "./methods";
 
 type PresetId = "dec21" | "jun21" | "mar21" | "winter" | "summer" | "year" | "custom";
 const PRESETS: Record<Exclude<PresetId, "custom">, Omit<SunPeriod, "timestep">> = {
@@ -45,9 +46,8 @@ interface Result {
   values: Float32Array[];
   legend: Legend & { ticks: number[] };
   stats: { min: number; max: number; mean: number; surfaceMean?: number; groundMean?: number; cells: number; seconds: number; size: number; coarsened: boolean };
-  label: string;
-  /** Period and timestep the result was run with (for exports). */
-  period: string;
+  /** Period the result was run with; labels are made from it in the current UI language. */
+  spec: SunPeriod;
   timestep: number;
 }
 
@@ -84,13 +84,18 @@ export class SunHoursTool {
 
   /** Period and timestep of the results on screen, for the result header (null if none). */
   get resultLabel(): string | null {
-    return this.result?.label ?? null;
+    return this.result ? this.resultText(this.result) : null;
+  }
+
+  /** "21 Dec · 4 per hour" in the language shown now (not the one the run started in). */
+  private resultText(r: Result): string {
+    return `${this.periodLabel(r.spec)} · ${fmt(t().sunHours.perHour, { n: r.timestep })}`;
   }
 
   /** Results and their result meshes, for Export (src/ui/export.ts); null if none. */
   get exportData() {
     const r = this.result;
-    return r ? { grids: r.grids, values: r.values, legend: r.legend, stats: r.stats, label: r.label, period: r.period, timestep: r.timestep, root: this.resultsRoot, shown: this.showResults } : null;
+    return r ? { grids: r.grids, values: r.values, legend: r.legend, stats: r.stats, label: this.resultText(r), period: this.periodLabel(r.spec), timestep: r.timestep, root: this.resultsRoot, shown: this.showResults } : null;
   }
 
   /** The model changed: old results no longer match it. */
@@ -121,9 +126,8 @@ export class SunHoursTool {
     return { ...base, timestep: this.timestep };
   }
 
-  private periodLabel(): string {
+  private periodLabel(p: SunPeriod = this.period()): string {
     const T = t();
-    const p = this.period();
     const M = T.months;
     const d = (m: number, day: number) => `${day} ${M[m - 1]}`;
     const dates = p.startMonth === p.endMonth && p.startDay === p.endDay ? d(p.startMonth, p.startDay) : `${d(p.startMonth, p.startDay)} – ${d(p.endMonth, p.endDay)}`;
@@ -168,6 +172,7 @@ export class SunHoursTool {
       h("label", { class: "field" }, fmt(T.cell, { u: displayUnit() }), cellIn),
       toggle(T.ground, this.ground, (v) => (this.ground = v), busy),
       h("p", { class: "muted small" }, T.contextNote),
+      methodsLink("sunHours"),
     );
 
     if (busy) {
@@ -184,7 +189,7 @@ export class SunHoursTool {
     if (r) {
       el.append(
         h("h3", {}, T.results),
-        h("p", { class: "muted small" }, r.label),
+        h("p", { class: "muted small" }, this.resultText(r)),
         h("table", { class: "kv" },
           row(T.mean, `${r.stats.mean.toFixed(1)} h`),
           ...(r.stats.surfaceMean != null && r.stats.groundMean != null ? [row(T.meanSurface, `${r.stats.surfaceMean.toFixed(1)} h`), row(T.meanGround, `${r.stats.groundMean.toFixed(1)} h`)] : []),
@@ -309,8 +314,7 @@ export class SunHoursTool {
       this.result = {
         grids, values, legend,
         stats: { min, max, mean: area ? sum / area : 0, surfaceMean: byKind.surface?.mean, groundMean: byKind.ground?.mean, cells: total, seconds: (performance.now() - t0) / 1000, size: grids[0].size, coarsened: grids.some((g) => g.coarsened) },
-        label: `${this.periodLabel()} · ${fmt(T.perHour, { n: this.timestep })}`,
-        period: this.periodLabel(),
+        spec: this.period(),
         timestep: this.timestep,
       };
       this.draw();
@@ -358,7 +362,7 @@ export class SunHoursTool {
     el.hidden = !this.showResults;
     el.append(
       h("div", { class: "legend-title" }, T.legendTitle),
-      h("div", { class: "legend-sub" }, r.label),
+      h("div", { class: "legend-sub" }, this.resultText(r)),
       h("div", { class: "legend-body", dir: "ltr" },
         h("div", { class: "legend-ramp", style: `background:${paletteCss(L.palette ?? "sun", "to top")}` }),
         h("div", { class: "legend-ticks" }, ...[...L.ticks].reverse().map((v) => h("span", {}, `${fmtNum(v)}`))),

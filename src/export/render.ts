@@ -20,6 +20,8 @@ import type { Viewport } from "../viewport/viewport";
 import { setCaptureLight } from "../theme";
 import { paintBackground, type GradientStops } from "./draw2d";
 import { planTiles } from "./tiles";
+import { FatLines, lineScale, MIN_LINE_SCALE } from "./lines";
+import { exportLabels } from "../viewport/sunpath";
 
 export type ExportCamera = THREE.PerspectiveCamera | THREE.OrthographicCamera;
 
@@ -146,10 +148,19 @@ export async function renderView(env: RenderEnv, job: ViewJob): Promise<void> {
   env.sunPath.visible = job.showSunPath;
   if (job.results) job.results.root.visible = job.results.visible;
   const dither = W * H <= 16e6; // banding is invisible on print-size images; skip the cost there
+  // Print line weights: edges, grid and sun path scale with the export's
+  // pixel ratio (WebGL lines are always 1 px), and sun-path labels get a
+  // light backing card so they read over shadows and sky.
+  const k = lineScale(W, H, vp.container.clientWidth, vp.container.clientHeight);
+  const fat = k >= MIN_LINE_SCALE
+    ? new FatLines(vp.scene, [{ root: vp.modelRoot, weight: 1 }, { root: vp.grid, weight: 0.75 }, { root: env.sunPath, weight: 1 }], k)
+    : null;
+  const labels = exportLabels(env.sunPath, k);
   let done = 0;
   try {
     setCaptureLight(true);
     vp.setExportSize({ w: plan.bufferW, h: plan.bufferH });
+    fat?.setResolution(plan.bufferW, plan.bufferH);
     for (const strip of plan.strips) {
       const canvas = document.createElement("canvas");
       canvas.width = W;
@@ -163,9 +174,20 @@ export async function renderView(env: RenderEnv, job: ViewJob): Promise<void> {
         if (plan.single) cam.clearViewOffset();
         else cam.setViewOffset(W, H, t.rx, t.ry, t.rw, t.rh);
         cam.updateProjectionMatrix();
-        draw(r, vp.scene, cam);
-        // Copy in the same task as the draw (the WebGL canvas does not keep its pixels).
-        ctx.drawImage(r.domElement, t.cropX, t.cropY, t.w, t.h, t.x, t.y - strip.y, t.w, t.h);
+        fat?.apply();
+        labels.apply();
+        if (fat) {
+          r.setRenderTarget(null);
+          r.clearStencil();
+        }
+        try {
+          draw(r, vp.scene, cam);
+          // Copy in the same task as the draw (the WebGL canvas does not keep its pixels).
+          ctx.drawImage(r.domElement, t.cropX, t.cropY, t.w, t.h, t.x, t.y - strip.y, t.w, t.h);
+        } finally {
+          fat?.restore();
+          labels.restore();
+        }
         job.onProgress?.(++done, plan.tiles.length);
         await nextTask();
       }
@@ -180,6 +202,8 @@ export async function renderView(env: RenderEnv, job: ViewJob): Promise<void> {
       canvas.width = canvas.height = 0; // free the strip now, not at the next GC
     }
   } finally {
+    fat?.dispose();
+    labels.dispose();
     vp.grid.visible = gridVisible;
     env.sunPath.visible = sunPathVisible;
     if (job.results && resultsVisible != null) job.results.root.visible = resultsVisible;

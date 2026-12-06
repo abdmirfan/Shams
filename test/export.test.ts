@@ -321,3 +321,52 @@ describe("sheet layout", () => {
     expect(L.map!.y).toBeGreaterThan(L.view.y + L.view.h);
   });
 });
+
+import * as THREE from "three";
+import { lineScale, lineSegmentArrays } from "../src/export/lines";
+import { expectedPath } from "../src/export/save";
+import { ERA5_CREDIT } from "../src/export/credits";
+import { ar } from "../src/i18n/ar";
+import { en } from "../src/i18n/en";
+
+describe("print line weights", () => {
+  it("scale follows the export's pixel ratio against the screen view", () => {
+    expect(lineScale(1600, 900, 800, 450)).toBe(2);
+    // A3 landscape at 300 DPI from a 1200 x 800 view: the camera is widened, the smaller ratio counts.
+    expect(lineScale(4961, 3508, 1200, 800)).toBeCloseTo(4961 / 1200, 6);
+    expect(lineScale(400, 300, 800, 600)).toBe(1); // never thinner than on screen
+    expect(lineScale(400, 300, 0, 0)).toBe(1);
+  });
+  it("turns Line, LineLoop and indexed LineSegments into segment pairs", () => {
+    const pts = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 1, 0)];
+    const strip = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial());
+    expect(Array.from(lineSegmentArrays(strip).positions)).toEqual([0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 0]);
+    const loop = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial());
+    expect(lineSegmentArrays(loop).positions.length).toBe(18);
+    const g = new THREE.BufferGeometry().setFromPoints(pts);
+    g.setIndex([0, 2, 2, 1]);
+    const segs = new THREE.LineSegments(g, new THREE.LineBasicMaterial());
+    expect(Array.from(lineSegmentArrays(segs).positions)).toEqual([0, 0, 0, 1, 1, 0, 1, 1, 0, 1, 0, 0]);
+  });
+});
+
+describe("saving", () => {
+  it("adds the extension only when it is missing", () => {
+    expect(expectedPath("D:\\\\boards\\\\house", "png")).toBe("D:\\\\boards\\\\house.png");
+    expect(expectedPath("D:\\\\boards\\\\house.PNG", "png")).toBe("D:\\\\boards\\\\house.PNG");
+    expect(expectedPath("C:\\\\x\\\\view.jpeg", "jpg")).toBe("C:\\\\x\\\\view.jpeg");
+    expect(expectedPath("C:\\\\x\\\\view", "jpg")).toBe("C:\\\\x\\\\view.jpg");
+  });
+});
+
+describe("credits", () => {
+  it("ERA5 credit says the values were adjusted by Noor, in both languages", () => {
+    expect(ERA5_CREDIT).toMatch(/adjusted by Noor/);
+    expect(en.export.sheet.era5Ar).toBe("");
+    expect(ar.export.sheet.era5Ar).toMatch(/نور/);
+  });
+  it("sheet units are localised", () => {
+    expect(ar.export.sheet.hUnit).toBe("ساعة");
+    expect(ar.export.sheet.unitsValue).not.toMatch(/\bh\b/);
+  });
+});

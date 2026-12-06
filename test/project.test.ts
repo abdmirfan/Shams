@@ -102,3 +102,22 @@ describe("companion files", () => {
     expect(r.companions).toEqual([{ name: "a.mtl", bytes: new Uint8Array([7]) }]);
   });
 });
+
+describe("schema 2: per-object roles", () => {
+  const base = { site: { lat: 33, lon: 44, tz: 3 }, moment: { month: 3, day: 21, minutes: 720 }, camera: { position: [1, 2, 3], target: [0, 0, 0] } };
+  it("opens a version 1 file with no object roles", () => {
+    const s = migrate({ ...base, schemaVersion: 1, layerRoles: { A: "context" } });
+    expect(s.objectRoles).toBeUndefined();
+    expect(s.layerRoles).toEqual({ A: "context" });
+  });
+  it("keeps valid object roles and drops invalid entries", () => {
+    const s = migrate({ ...base, schemaVersion: 2, objectRoles: { A: { 0: "context", 3: "analysis", x: "context", 1: "bad" }, B: {}, C: 5 } });
+    expect(s.objectRoles).toEqual({ A: { 0: "context", 3: "analysis" } });
+  });
+  it("round-trips through the file", () => {
+    const st = { ...state(), objectRoles: { Building: { 2: "context" as const, 5: "context" as const } } };
+    const back = readShams(writeShams(st, new Uint8Array([1]), null));
+    expect(back.state.objectRoles).toEqual(st.objectRoles);
+    expect(SCHEMA_VERSION).toBe(2);
+  });
+});

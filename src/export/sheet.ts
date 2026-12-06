@@ -15,7 +15,7 @@
  */
 import * as THREE from "three";
 import { zlibSync } from "fflate";
-import { drawLegend, drawNorthArrow, drawParagraph, font, INK, LINE, legendSize, MUTED, textSetup, type GradientStops, type LegendSpec } from "./draw2d";
+import { drawLegend, drawNorthArrow, drawParagraph, font, INK, LINE, legendSize, MUTED, roundRect, textSetup, type GradientStops, type LegendSpec } from "./draw2d";
 import { sheetLayout, type Rect } from "./layout";
 import { paperMm, paperPt, type Orientation, type Paper } from "./paper";
 import { buildPdfChunks, type PdfImage } from "./pdf";
@@ -46,6 +46,8 @@ export interface SheetJob {
   rtl: boolean;
   lang: string;
   producer: string;
+  /** Noor's app icon (the dark icon) for the title bar; a plain mark if missing. */
+  brandIcon?: CanvasImageSource | null;
   text: SheetText;
   main: {
     showGrid: boolean;
@@ -122,18 +124,22 @@ function drawChrome(ctx: CanvasRenderingContext2D, job: SheetJob, L: ReturnType<
   const base = tb.y + tb.h * 0.62;
   const sx = startX(tb);
   const dir = rtl ? -1 : 1;
-  ctx.fillStyle = "#e0892b";
-  ctx.beginPath();
-  ctx.arc(sx + dir * 3.2 * u, base - 2.2 * u, 3.2 * u, 0, Math.PI * 2);
-  ctx.fill();
+  const icon = 6.8 * u;
+  if (job.brandIcon) {
+    ctx.drawImage(job.brandIcon, rtl ? sx - icon : sx, base - 2.2 * u - icon / 2, icon, icon);
+  } else {
+    ctx.fillStyle = "#131A22";
+    roundRect(ctx, rtl ? sx - icon : sx, base - 2.2 * u - icon / 2, icon, icon, icon * 0.22);
+    ctx.fill();
+  }
   ctx.fillStyle = INK;
   ctx.font = font(7 * u, 700);
   textSetup(ctx, rtl);
   const brand = rtl ? "نور" : "Noor";
-  ctx.fillText(brand, sx + dir * 8.5 * u, base);
+  ctx.fillText(brand, sx + dir * 9.2 * u, base);
   const bw = ctx.measureText(brand).width;
   ctx.font = font(5 * u, 400);
-  ctx.fillText(`${T.sheetTitle} · ${T.projectName}`, sx + dir * (8.5 * u + bw + 4 * u), base);
+  ctx.fillText(`${T.sheetTitle} · ${T.projectName}`, sx + dir * (9.2 * u + bw + 4 * u), base);
   ctx.fillStyle = MUTED;
   ctx.font = font(3.4 * u);
   textSetup(ctx, rtl, "end");
@@ -178,7 +184,8 @@ function drawChrome(ctx: CanvasRenderingContext2D, job: SheetJob, L: ReturnType<
       textSetup(ctx, rtl);
       ctx.fillText(k, startX(r), y);
       ctx.fillStyle = INK;
-      ctx.direction = "ltr"; // numbers with units read left to right in both languages
+      // Value at the end edge; in Arabic the unit word ("ساعة", "م") follows the number right to left.
+      ctx.direction = rtl ? "rtl" : "ltr";
       ctx.textAlign = rtl ? "left" : "right";
       ctx.fillText(v, endX(r), y);
       ctx.strokeStyle = "#e3e6ea";

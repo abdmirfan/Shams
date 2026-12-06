@@ -21,10 +21,16 @@ import { checkSize, formatOf, parseObjText } from "./pipeline";
 import type { FromImportWorker, ToImportWorker } from "./worker";
 import type { ImportReport, LayerData, ObjectRange, ParsedModel, ProgressFn, Role } from "./types";
 import { ImportError, UNIT_SCALE } from "./types";
+import { layerRoleChanged, registerLayer } from "./objectroles";
 
 export type { ImportReport, ObjectRange, ParsedModel, Role, SourceMaterial, Units } from "./types";
 export { ImportError, MAX_FILE_BYTES, UNIT_SCALE, defaultRole } from "./types";
 export { ACCEPT } from "./pipeline";
+export {
+  applyProjectRoles, clearObjectRoles, disposeSources, objectCount, objectInfo, overrideCounts, pickObject, prepareAssignable, setObjectRoles,
+  type ObjectInfo, type RoleChange,
+} from "./objectroles";
+export { resolveRole, type ObjectRoles } from "./roles";
 
 export interface ImportedModel {
   root: THREE.Group;
@@ -152,10 +158,12 @@ export function buildModel(parsed: ParsedModel): ImportedModel {
   const { report } = parsed;
   const raw = new THREE.Group();
   raw.name = "raw";
+  const layers: [THREE.Mesh, THREE.LineSegments | null][] = [];
   for (const l of parsed.layers) {
     const { mesh, edges } = layerObjects(l, report.layerRoles[l.name] ?? "analysis");
     raw.add(mesh);
     if (edges) raw.add(edges);
+    layers.push([mesh, edges]);
   }
   const root = new THREE.Group();
   root.name = "model";
@@ -165,6 +173,7 @@ export function buildModel(parsed: ParsedModel): ImportedModel {
   root.userData.raw = raw;
   root.userData.holder = holder;
   root.userData.report = report; // setLayerRole writes role changes into report.layerRoles
+  for (const [mesh, edges] of layers) registerLayer(root, mesh, edges); // click-to-assign swaps layer meshes for parts (objectroles.ts)
   applyPlacement(root, report);
   return { root, report };
 }
@@ -251,7 +260,8 @@ export function contextMeshes(root: THREE.Object3D): THREE.Mesh[] {
 }
 
 /**
- * Sets a layer's role on its mesh and edges and in the report's layerRoles,
+ * Sets a layer's role on its mesh and edges and in the report's layerRoles
+ * (objects of the layer that were set by clicking go back to the layer's role),
  * then fires "rolechange" on the root. Materials are left to the display modes.
  */
 export function setLayerRole(root: THREE.Object3D, layer: string, role: Role) {
@@ -260,6 +270,7 @@ export function setLayerRole(root: THREE.Object3D, layer: string, role: Role) {
   });
   const report = root.userData.report as ImportReport | undefined;
   if (report) (report.layerRoles ??= {})[layer] = role;
+  layerRoleChanged(root, layer); // a layer's role replaces its objects' clicked roles
   root.dispatchEvent({ type: "rolechange", layer, role } as never);
 }
 

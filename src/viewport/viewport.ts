@@ -62,6 +62,7 @@ export class Viewport {
       alpha: true, // transparent background: CSS gradient behind, transparent PNG export later
       powerPreference: "high-performance", // ask for the NVIDIA GPU on hybrid laptops
       preserveDrawingBuffer: false,
+      stencil: true, // exports: see-through fat lines blend once per line, not twice at every joint (src/export/lines.ts)
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setClearColor(0x000000, 0);

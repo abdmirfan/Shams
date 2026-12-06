@@ -13,6 +13,7 @@ import {
 } from "../climate";
 import { rgbToHex } from "../analysis/colors";
 import { clear, h } from "./dom";
+import { methodsLink } from "./methods";
 
 const KEY = "shams.climate";
 
@@ -26,6 +27,8 @@ export class ClimateTool {
   private pmvIn: PmvInput = { ...DEFAULT_PMV };
   private acc: 80 | 90 = 80;
   private src: ClimateSource | null = null;
+  /** Site the loaded data belongs to. */
+  private srcSite: string | null = null;
   private loading = false;
   private error: string | null = null;
   private overlay: HTMLElement;
@@ -78,24 +81,57 @@ export class ClimateTool {
 
   private async ensureData() {
     if (this.src || this.loading) return;
+    const site = this.getSiteId();
     this.loading = true;
     this.error = null;
     this.schedule();
     try {
-      this.src = await loadBuiltinClimate(this.getSiteId());
+      const src = await loadBuiltinClimate(site);
+      // The site changed while loading: that file is no longer wanted.
+      if (site === this.getSiteId()) {
+        this.src = src;
+        this.srcSite = site;
+      }
     } catch (e) {
-      this.error = (e as Error)?.message ?? String(e);
+      if (site === this.getSiteId()) this.error = (e as Error)?.message ?? String(e);
     } finally {
       this.loading = false;
+      if (!this.src && !this.error && this.active) void this.ensureData();
       this.rerenderPanel();
       this.schedule();
     }
   }
 
-  /** The site changed: drop the data (a new site loads its own file). */
+  /** The site changed: drop the data (a new site loads its own file). Nothing happens if the site is the same. */
   reset() {
+    if (this.src && this.srcSite === this.getSiteId()) return;
     this.src = null;
-    if (this.active) void this.ensureData();
+    this.srcSite = null;
+    this.error = null;
+    if (this.active) {
+      void this.ensureData();
+      this.rerenderPanel();
+      this.schedule();
+    }
+  }
+
+  /** Climate data for an export: loads the file of the current site if needed. */
+  async source(): Promise<ClimateSource> {
+    if (this.src && this.srcSite === this.getSiteId()) return this.src;
+    const site = this.getSiteId();
+    const src = await loadBuiltinClimate(site);
+    if (site === this.getSiteId()) {
+      this.src = src;
+      this.srcSite = site;
+    }
+    return src;
+  }
+
+  /** Size of the chart on screen, CSS pixels (export "Screen" presets). */
+  viewSize(): { w: number; h: number } {
+    const box = this.canvas.parentElement!.getBoundingClientRect();
+    if (box.width >= 16 && box.height >= 16) return { w: Math.floor(box.width), h: Math.floor(box.height) };
+    return { w: 1100, h: 760 };
   }
 
   /** Current chart settings, as passed to renderChart (Export can reuse them). */
@@ -189,7 +225,7 @@ export class ClimateTool {
     }
     if (this.tab === "psychro") this.psychroFields(el);
     if (this.tab === "comfort") this.comfortFields(el);
-    el.append(h("p", { class: "muted small" }, T.exportNote));
+    el.append(h("p", { class: "muted small" }, T.exportNote), methodsLink(this.tab));
   }
 
   private filterFields(el: HTMLElement) {

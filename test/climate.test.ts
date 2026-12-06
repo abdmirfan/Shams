@@ -112,6 +112,16 @@ describe("cross-check against the release's _report.json and _monthly.csv", () =
     const night = windRose(epw, hourMask(epw, { period: "year", startHour: 22, endHour: 3 }));
     expect(night.total).toBe(365 * 6);
   });
+  it("wind rose: a calm hour with a missing direction still counts as calm", () => {
+    const d = { ...epw, windSpeed: new Float32Array(HOURS).fill(3), windDir: new Float32Array(HOURS).fill(90) } as typeof epw;
+    d.windSpeed[0] = 0; d.windDir[0] = NaN; // calm, direction 999 in the file
+    d.windSpeed[1] = 0.2; d.windDir[1] = NaN; // below the 0.5 m/s threshold
+    d.windSpeed[2] = 4; d.windDir[2] = NaN; // windy but no direction: cannot be binned
+    const r = windRose(d);
+    expect(r.calm).toBe(2);
+    expect(r.total).toBe(HOURS - 1);
+    expect(r.counts[4].reduce((a, b) => a + b, 0)).toBe(HOURS - 3);
+  });
   it("sector binning is centred on north", () => {
     expect(sectorOf(0, 16)).toBe(0);
     expect(sectorOf(360, 16)).toBe(0);

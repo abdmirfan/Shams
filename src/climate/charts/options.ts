@@ -23,8 +23,13 @@ export interface ChartOptions {
   acceptability?: 80 | 90;
   /** Interface language for labels (default: current UI language). */
   lang?: "en" | "ar";
-  /** Leave the background transparent (PNG export). */
+  /** Leave the background transparent (PNG export). Legends then get a light backing card. */
   transparent?: boolean;
+  /**
+   * Credit printed in the footer instead of the source's short one (exports
+   * print the full CC-BY text); wrapped onto as many lines as it needs.
+   */
+  credit?: string;
 }
 
 export const DEFAULT_PMV: PmvInput = { ta: 25, tr: 25, vel: 0.1, rh: 50, met: 1.1, clo: 0.61 };

@@ -54,7 +54,10 @@ Dev mode: `npm run tauri dev`, or `npm run dev` for the browser only.
 - Rail "Export": `src/ui/export.ts` (panel), `src/export/` (paper/DPI maths, tile planner, offscreen tiled render, streamed PNG, PDF writer, studio sheet, CSV, save). Tests: `test/export.test.ts`.
 - Images render offscreen at the target size through the same display pipeline; tiles (setViewOffset) beyond 4096 px (2048 px in AO modes) or the GPU limit, overlapping by the projected AO radius and cropped. Exports always use light-theme lines (setCaptureLight).
 - PDF: page composed on canvases at the chosen DPI (browser shapes Arabic, sheet mirrors in RTL) and embedded as images (text bands lossless Flate, views JPEG strips) by our own one-page PDF writer. No vector text in v1.
-- ERA5 credit appears only when `climateUsed()` is true (app.ts wiring; false for sun hours, which is geometric). The spec's credit text still says "adjusted by Shams".
+- ERA5 credit: view exports only when `climateUsed()` is true (false for sun hours, which is geometric); climate chart exports always carry the full credit ("adjusted by Noor", EN; the Arabic sheet adds a translation) and the citation in the chart footer.
+- Climate chart export (review 2026-12-06): "Export this chart" block in the Climate charts panel, and Export rail "Export: 3D view / Climate chart". PNG (transparent: legends on a light card), JPEG, or a PDF page; drawn band by band with `drawChartBand` (same code as `renderChart`), light colours, same size presets.
+- Print line weights (`src/export/lines.ts`): when an export is >= 1.5x the on-screen view, model edges, grid and sun path are drawn as fat lines (LineSegments2, width = pixel ratio; see-through lines use the stencil buffer, so the renderer now has one). Sun-path labels get a light backing card and a sharper texture in exports (`exportLabels` in sunpath.ts).
+- PDF sheet: dark Noor icon in the title bar; Arabic sheet units ("ساعة", "م") and period follow the UI language at export time (Sun Hours keeps the period spec, not a label).
 - Small hooks outside src/export: `Viewport.setExportSize`, composer pixel ratio follows the renderer (display.ts), `SunHoursTool.exportData`.
 
 ## Known gaps / next steps
@@ -76,3 +79,10 @@ Dev mode: `npm run tauri dev`, or `npm run dev` for the browser only.
 - gpu.ts comment claims the installer sets "High performance"; no NSIS hook exists (laptop test: not needed on the RTX 4070 machine).
 - Ladybug check in Grasshopper itself on research/validation/lb_box_validation.obj (Python reproduction already matches).
 - Later: native GPU list (Rust/DXGI), coplanar quad pairing for grids, click-to-assign roles for single-layer files.
+
+## Open after the climate/export review (2026-12-06, bb0a367)
+- ASHRAE 55 SET / elevated air speed (PMV above 0.1-0.2 m/s) not implemented; the calculator flags inputs outside ISO 7730 only.
+- Ladybug zone-hours comparison for the Givoni chart still to do.
+- Tile overlap margin is capped at a quarter of the tile (512 px in AO modes): at A1/600 DPI the AO reach can exceed it, so faint AO seams are possible there (not seen at A3/300).
+- storage.ts (.noor save) still appends ".noor" to a dialog path without the fallback that exports now have (save.ts `expectedPath`); verify on Windows whether the dialog already adds the extension.
+- Sheet notes column leaves white space above the title block when there is little text.
