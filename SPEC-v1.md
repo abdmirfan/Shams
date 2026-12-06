@@ -1,6 +1,6 @@
 # Shams / شمس — v1 spec (for sign-off)
 
-Owner: Abd M. Irfan, University of Technology, College of Architectural Engineering · Draft 2026-12-06 (rev. 5: export formats/resolutions; OBJ/3DM import is the main input; shading designer removed; graphics standard added) · Status: **awaiting sign-off, build paused**
+Owner: Abd M. Irfan, University of Technology, College of Architectural Engineering · Draft 2026-12-06 (rev. 6: 3D navigation; export formats/resolutions; OBJ/3DM import is the main input; shading designer removed; graphics standard added) · Status: **awaiting sign-off, build paused**
 
 ## What v1 is
 A Windows desktop app that lets an architecture student pick an Iraqi city, **load their own model (OBJ or Rhino 3DM)**, and get accurate sun path, shadow and sun-hours results drawn to the same visual standard as Ladybug in Rhino, then export a studio sheet. v1 is pure calculation and graphics. It opens ready to use: **Baghdad, today, 12:00**.
@@ -20,20 +20,21 @@ A Windows desktop app that lets an architecture student pick an Iraqi city, **lo
 
 ## v1 features
 1. **Model import (main input):** open an **OBJ** or **Rhino .3dm** file (drag-and-drop or File → Open). 3DM read with rhino3dm.js (MIT): meshes, Breps, extrusions and SubDs are meshed on import; layers kept so the user can tick which are "context" and which are "analysis" geometry. OBJ via Three.js loader (MIT), with a unit picker (mm/cm/m) since OBJ stores no units; 3DM units read from the file. Z-up/Y-up handled automatically. Clear error messages for empty, broken or oversized files.
-2. **Site:** city picker (or lat/long), north direction (rotate the model or set north angle), date and time.
-3. **Sun path:** 3D dome with monthly day arcs and hour lines, live sun position, sunrise/sunset/solar noon readout.
-4. **Shadows:** live shadows with day and hour sliders and play/animate; **direct-sun hours per facade** as a coloured map with legend, for a chosen day or season.
-5. **Sun-hours maps:** direct-sun hours on ground and building faces for a day, month, season or year, as a false-colour mesh with adjustable grid size.
-6. **Export:** any view or the full studio sheet as **PDF, PNG or JPEG**, plus CSV of results.
+2. **3D navigation (like a real 3D app):** orbit, pan and zoom-to-cursor with mouse or touchpad; **mouse scheme selectable: Rhino (default), SketchUp or Revit**, so students use the habits they already have. View cube plus one-click Top, Front, Back, Left, Right and Perspective views; zoom extents (double-click middle button or Z) and zoom to selection; perspective/parallel toggle and lens (mm) setting; **walk mode** at eye height (W/A/S/D + mouse) to stand in a courtyard or street and look around; **"view from sun"** to see exactly what the sun sees; saved named views that reappear in exports.
+3. **Site:** city picker (or lat/long), north direction (rotate the model or set north angle), date and time.
+4. **Sun path:** 3D dome with monthly day arcs and hour lines, live sun position, sunrise/sunset/solar noon readout.
+5. **Shadows:** live shadows with day and hour sliders and play/animate; **direct-sun hours per facade** as a coloured map with legend, for a chosen day or season.
+6. **Sun-hours maps:** direct-sun hours on ground and building faces for a day, month, season or year, as a false-colour mesh with adjustable grid size.
+7. **Export:** any view or the full studio sheet as **PDF, PNG or JPEG**, plus CSV of results.
    - **Resolution options:** presets (Screen, 2×, 4×), print presets by paper size and DPI (A4/A3/A2/A1 at 150/300/600 DPI), or custom width × height in pixels. Very large images are rendered in tiles, so size isn't capped by the graphics card.
    - **PNG with transparent background** (no viewport gradient or sky; optional toggle to hide the ground grid; legends and labels keep a light backing so they stay readable on any colour), ready to drop onto boards in Photoshop/Illustrator/InDesign. JPEG uses a white or viewport background since JPEG can't be transparent.
    - **PDF:** paper size and orientation (A4–A1, portrait/landscape); the A3 studio sheet layout (3D view, sun path, sun-hours map with legend, method note, data credits) is the default template.
-7. **Methods page:** in-app explanation of every calculation, its source, and validation results, in English and Arabic.
+8. **Methods page:** in-app explanation of every calculation, its source, and validation results, in English and Arabic.
 
 ## Graphics style (Ladybug/Rhino standard, our own code)
 - Sun-path dome: compass ring with N/E/S/W and degree ticks, monthly day arcs, hour lines (analemmas), sun spheres coloured by the selected value, labels in the chosen language.
 - False-colour results on analysis meshes with a vertical legend bar: title, units, min/max and step labels, our own gradient palettes in the same style (Ladybug's default look plus a few alternatives).
-- Rhino-like viewport: neutral grey gradient background, ground grid, clean shaded masses with crisp edges, soft accurate shadows, orbit/pan/zoom, top/perspective/elevation views.
+- Rhino-like viewport: neutral grey gradient background, ground grid, clean shaded masses with crisp edges, soft accurate shadows, full 3D navigation (see feature 2).
 - Every view exports at print resolution for the A3 sheet.
 
 ## UI rules (student-first)
@@ -51,6 +52,7 @@ One task per screen: Open model → Site → Sun & Shadows → Sun Hours → Exp
 | Graphics | Side-by-side with Ladybug in Rhino, same city/model | Irfan judges sun path and sun-hours views equal in clarity and style |
 | Export | Every format and preset | Output pixel size exactly as chosen; PNG alpha is transparent outside the drawing; 600 DPI A3 completes without crashing |
 | Import | Test set: Rhino 7/8 3DM (Breps, extrusions, meshes, blocks) and OBJ from SketchUp/Revit/Rhino | Correct scale and orientation; 200k-triangle model loads < 10 s |
+| Navigation | 200k-triangle model, mid-range laptop | Orbit/pan/zoom/walk stay ≥ 30 fps; all three mouse schemes work as in their source apps |
 | Usability | 3 students, no help | Open their own 3DM/OBJ in Baghdad, show 21 June shadows and the year's sun-hours map, export the PDF in ≤ 5 min |
 | Performance | Mid-range student laptop | Opens < 3 s; shadow animation ≥ 30 fps with 20 masses |
 
@@ -60,6 +62,6 @@ Tests are targeted at these checks; full validation results are published on the
 Shading designer (overhangs, fins, mashrabiya/shanasheel) — moved to a later version · Courtyard H/W analysis, wind rose, wind catcher and cross-ventilation (v2) · comfort/psychrometric/Givoni chart (v2) · solar radiation and daylight with Radiance (v2) · traditional-vs-modern comparison (v3) · in-app modelling beyond moving/rotating the imported model · DXF, glTF/GLB, SKP, IFC import · OpenStreetMap context buildings and GeoJSON · Kurdish · macOS/Linux installers · phone-optimised UI (web build exists but isn't tuned) · user accounts, cloud sync, online features.
 
 ## Open items
-1. Irfan creates the **private** `abdmirfan/shams` repo on github.com (README, no licence).
+1. ~~Private repo `abdmirfan/shams`~~ done 2026-12-06.
 2. Confirm the Copernicus ERA5 licence text allows commercial redistribution with attribution.
 3. Irfan creates a free Copernicus CDS account and API key; the ERA5 download runs on his laptop.
