@@ -1,4 +1,6 @@
-# Shams: build progress
+# Noor (was Shams): build progress
+
+App renamed to Noor / نور on 2026-12-06: window title, installer, UI text, .noor project files (.shams still opens), Tauri identifier com.abdmirfan.noor. Code identifiers (readShams, ShamsFileError...), the repo and localStorage keys keep the old name on purpose.
 
 The resume point if work stops suddenly. Update it at every milestone.
 Spec: `SPEC-v1.md`. Climate tools: `tools/climate/README.md`.

@@ -206,7 +206,7 @@ export class App implements ProjectHost {
       scheme.append(h("option", { value: id, selected: this.vp.nav.currentScheme === id }, T.nav[id]));
     }
     el.append(
-      h("div", { class: "brand" }, h("span", { class: "logo" }, "☀"), h("b", {}, T.appName), h("span", { class: "brand-ar" }, lang() === "ar" ? "Shams" : "شمس")),
+      h("div", { class: "brand" }, h("span", { class: "logo" }, "☀"), h("b", {}, T.appName), h("span", { class: "brand-ar" }, lang() === "ar" ? "Noor" : "نور")),
       h("button", { class: "btn primary", onclick: () => this.els.fileInput.click() }, T.open),
       ...this.project.topBarItems(),
       h("div", { class: "spacer" }),

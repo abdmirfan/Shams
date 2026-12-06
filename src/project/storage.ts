@@ -3,9 +3,9 @@
  *  - Tauri: native dialogs, files, autosave folder and recent.json in the app data dir
  *    (official plugins: fs, dialog, opener).
  *  - Browser (dev and tests): IndexedDB holds projects and the recent list; Save also
- *    downloads a .shams file, and Open uses a file input.
+ *    downloads a .noor file, and Open uses a file input.
  */
-import { EXTENSION } from "./format";
+import { EXTENSION, LEGACY_EXTENSIONS } from "./format";
 
 export interface RecentEntry {
   /** Native: the file path. Browser: a random id. */
@@ -26,7 +26,7 @@ export interface RecentEntry {
 export interface SaveResult {
   id: string;
   path?: string;
-  /** File name without folder, e.g. "House.shams". */
+  /** File name without folder, e.g. "House.noor". */
   fileName: string;
   /** Project name = file name without the extension. */
   name: string;
@@ -51,14 +51,14 @@ export interface ProjectStorage {
    * in the dialog, and the name is stored inside the file). Returns null if the user cancelled.
    */
   save(build: (name: string) => Uint8Array, suggestedName: string, opts: SaveOptions): Promise<SaveResult | null>;
-  /** Asks the user for a .shams file. Null if cancelled. */
+  /** Asks the user for a .noor file. Null if cancelled. */
   pickAndRead(opts: OpenOptions): Promise<{ id: string; path?: string; fileName: string; bytes: Uint8Array } | null>;
   read(id: string): Promise<Uint8Array>;
   listRecent(): Promise<RecentEntry[]>;
   upsertRecent(entry: RecentEntry): Promise<void>;
   /** Removes from the list only; never deletes the project file. */
   removeRecent(id: string): Promise<void>;
-  /** Writes `<name>.autosave.shams` and keeps at most MAX_AUTOSAVES. */
+  /** Writes `<name>.autosave.noor` and keeps at most MAX_AUTOSAVES. */
   writeAutosave(name: string, bytes: Uint8Array, meta: Omit<RecentEntry, "id" | "autosave" | "path">): Promise<void>;
   /** Newest first. */
   listAutosaves(): Promise<RecentEntry[]>;
@@ -124,20 +124,20 @@ class TauriStorage implements ProjectStorage {
     let path = opts.target;
     if (!path) {
       const dialog = await import("@tauri-apps/plugin-dialog");
-      path = await dialog.save({ title: opts.dialogTitle, defaultPath: `${suggestedName}${EXTENSION}`, filters: [{ name: "Shams", extensions: ["shams"] }] });
+      path = await dialog.save({ title: opts.dialogTitle, defaultPath: `${suggestedName}${EXTENSION}`, filters: [{ name: "Noor", extensions: ["noor"] }] });
       if (!path) return null;
       if (!path.toLowerCase().endsWith(EXTENSION)) path += EXTENSION;
     }
     const { basename } = await this.dirs();
     const fileName = await basename(path);
-    const name = opts.target ? suggestedName : fileName.replace(/\.shams$/i, "");
+    const name = opts.target ? suggestedName : fileName.replace(/\.(noor|shams)$/i, "");
     await fs.writeFile(path, build(name));
     return { id: path, path, fileName, name };
   }
 
   async pickAndRead(opts: OpenOptions) {
     const dialog = await import("@tauri-apps/plugin-dialog");
-    const picked = await dialog.open({ title: opts.dialogTitle, multiple: false, directory: false, filters: [{ name: "Shams", extensions: ["shams"] }] });
+    const picked = await dialog.open({ title: opts.dialogTitle, multiple: false, directory: false, filters: [{ name: "Noor", extensions: ["noor", "shams"] }] });
     if (!picked || Array.isArray(picked)) return null;
     const { basename } = await this.dirs();
     return { id: picked, path: picked, fileName: await basename(picked), bytes: await this.read(picked) };
@@ -168,7 +168,7 @@ class TauriStorage implements ProjectStorage {
     return this.lock.run(async () => {
       const fs = await this.fs();
       const list = await this.readRecentFile();
-      // Drop entries whose file is gone (moved or deleted outside Shams).
+      // Drop entries whose file is gone (moved or deleted outside Noor).
       const alive: RecentEntry[] = [];
       for (const e of list) if (await fs.exists(e.id).catch(() => false)) alive.push(e);
       if (alive.length !== list.length) await this.writeRecentFile(alive);
@@ -190,7 +190,7 @@ class TauriStorage implements ProjectStorage {
       const file = await d.join(d.autosave, `${name}.autosave${EXTENSION}`);
       await fs.writeFile(file, bytes);
       // Prune: newest 10 files stay.
-      const entries = (await fs.readDir(d.autosave)).filter((e) => e.isFile && e.name.endsWith(`.autosave${EXTENSION}`));
+      const entries = (await fs.readDir(d.autosave)).filter((e) => e.isFile && /\.autosave\.(noor|shams)$/i.test(e.name));
       const withTime: { path: string; t: number }[] = [];
       for (const e of entries) {
         const p = await d.join(d.autosave, e.name);
@@ -284,7 +284,7 @@ class BrowserStorage implements ProjectStorage {
     return new Promise((resolve) => {
       const input = document.createElement("input");
       input.type = "file";
-      input.accept = EXTENSION;
+      input.accept = [EXTENSION, ...LEGACY_EXTENSIONS].join(",");
       input.onchange = async () => {
         const f = input.files?.[0];
         if (!f) return resolve(null);

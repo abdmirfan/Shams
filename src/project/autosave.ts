@@ -1,7 +1,7 @@
 /**
  * Autosave and crash recovery.
  * Every 2 minutes, and 5 s after any change to the project, the current project is
- * written as `<name>.autosave.shams` (a recovery copy; never over the user's file).
+ * written as `<name>.autosave.noor` (a recovery copy; never over the user's file).
  * Nothing is written when nothing changed. At most 10 autosaves are kept (the storage prunes).
  */
 import type { ProjectStorage, RecentEntry } from "./storage";

@@ -1,5 +1,5 @@
 /**
- * The .shams project file: a ZIP (like .docx) holding
+ * The .noor project file (older files: .shams, same contents): a ZIP (like .docx) holding
  *   project.json      settings (schema version, site, time, camera, layer roles ...)
  *   model/<name>      the original model bytes, so the project re-imports exactly
  *   thumbnail.png     512 x 320 preview for the project browser
@@ -9,7 +9,11 @@ import { unzipSync, zipSync, strFromU8, strToU8 } from "fflate";
 
 export const SCHEMA_VERSION = 1;
 export const APP_VERSION = "0.1.0";
-export const EXTENSION = ".shams";
+export const EXTENSION = ".noor";
+/** Older extension (the app was called Shams); still opened, never written. */
+export const LEGACY_EXTENSIONS = [".shams"];
+/** True for a Noor project file name (.noor, or the older .shams). */
+export const isProjectFile = (name: string) => /\.(noor|shams)$/i.test(name);
 
 export type Vec3 = [number, number, number];
 
@@ -94,10 +98,10 @@ export function readShams(bytes: Uint8Array): ShamsContents {
   try {
     files = unzipSync(bytes);
   } catch (e) {
-    throw new ShamsFileError("notZip", "This file is damaged or is not a Shams project (it could not be unzipped).");
+    throw new ShamsFileError("notZip", "This file is damaged or is not a Noor project (it could not be unzipped).");
   }
   const raw = files["project.json"];
-  if (!raw) throw new ShamsFileError("missingProject", "This file has no project.json, so it is not a Shams project.");
+  if (!raw) throw new ShamsFileError("missingProject", "This file has no project.json, so it is not a Noor project.");
   let parsed: unknown;
   try {
     parsed = JSON.parse(strFromU8(raw));
@@ -127,7 +131,7 @@ export function migrate(input: unknown): ProjectState {
   const v = o.schemaVersion;
   if (!Number.isInteger(v) || v < 1) throw new ShamsFileError("tooOld", "The project settings have no valid schema version.");
   if (v > SCHEMA_VERSION) {
-    throw new ShamsFileError("newer", `This project was saved by a newer version of Shams (format ${v}). Update Shams to open it.`);
+    throw new ShamsFileError("newer", `This project was saved by a newer version of Noor (format ${v}). Update Noor to open it.`);
   }
   // Future: if (v < 2) { ...upgrade o to v2... }
   return validate(o);
