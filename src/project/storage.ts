@@ -1,0 +1,352 @@
+/**
+ * Where projects live. One interface, two implementations:
+ *  - Tauri: native dialogs, files, autosave folder and recent.json in the app data dir
+ *    (official plugins: fs, dialog, opener).
+ *  - Browser (dev and tests): IndexedDB holds projects and the recent list; Save also
+ *    downloads a .shams file, and Open uses a file input.
+ */
+import { EXTENSION } from "./format";
+
+export interface RecentEntry {
+  /** Native: the file path. Browser: a random id. */
+  id: string;
+  name: string;
+  city: string;
+  /** Built-in site id, so the city can be shown in the current language. */
+  siteId?: string;
+  /** ISO time of the last save. */
+  modified: string;
+  /** PNG data URL (512 x 320). */
+  thumbnail?: string;
+  autosave: boolean;
+  /** Native path, when there is one (enables "Show in folder"). */
+  path?: string;
+}
+
+export interface SaveResult {
+  id: string;
+  path?: string;
+  /** File name without folder, e.g. "House.shams". */
+  fileName: string;
+  /** Project name = file name without the extension. */
+  name: string;
+}
+
+export interface SaveOptions {
+  /** Id of the file the project already lives in (Save). Null asks where to save (Save As, first save). */
+  target: string | null;
+  /** Texts for native dialogs and the browser name prompt. */
+  dialogTitle: string;
+  namePrompt: string;
+}
+
+export interface OpenOptions {
+  dialogTitle: string;
+}
+
+export interface ProjectStorage {
+  readonly native: boolean;
+  /**
+   * Saves a project. `build(name)` makes the file once the name is known (the user may rename it
+   * in the dialog, and the name is stored inside the file). Returns null if the user cancelled.
+   */
+  save(build: (name: string) => Uint8Array, suggestedName: string, opts: SaveOptions): Promise<SaveResult | null>;
+  /** Asks the user for a .shams file. Null if cancelled. */
+  pickAndRead(opts: OpenOptions): Promise<{ id: string; path?: string; fileName: string; bytes: Uint8Array } | null>;
+  read(id: string): Promise<Uint8Array>;
+  listRecent(): Promise<RecentEntry[]>;
+  upsertRecent(entry: RecentEntry): Promise<void>;
+  /** Removes from the list only; never deletes the project file. */
+  removeRecent(id: string): Promise<void>;
+  /** Writes `<name>.autosave.shams` and keeps at most MAX_AUTOSAVES. */
+  writeAutosave(name: string, bytes: Uint8Array, meta: Omit<RecentEntry, "id" | "autosave" | "path">): Promise<void>;
+  /** Newest first. */
+  listAutosaves(): Promise<RecentEntry[]>;
+  reveal(id: string): Promise<void>;
+}
+
+export const MAX_AUTOSAVES = 10;
+export const MAX_RECENT = 40;
+
+export const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+export function bytesToDataUrl(bytes: Uint8Array, mime = "image/png"): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:${mime};base64,${btoa(s)}`;
+}
+
+const byNewest = (a: RecentEntry, b: RecentEntry) => b.modified.localeCompare(a.modified);
+
+/** Keeps the list tidy: newest first, one entry per id, saved projects capped. */
+export function tidyRecent(list: RecentEntry[]): RecentEntry[] {
+  const seen = new Set<string>();
+  const out: RecentEntry[] = [];
+  for (const e of [...list].sort(byNewest)) {
+    if (seen.has(e.id)) continue;
+    seen.add(e.id);
+    out.push(e);
+  }
+  return [...out.filter((e) => !e.autosave).slice(0, MAX_RECENT), ...out.filter((e) => e.autosave).slice(0, MAX_AUTOSAVES)].sort(byNewest);
+}
+
+/** Serialises async work so recent.json is never written by two calls at once. */
+class Mutex {
+  private tail: Promise<unknown> = Promise.resolve();
+  run<T>(f: () => Promise<T>): Promise<T> {
+    const p = this.tail.then(f, f);
+    this.tail = p.catch(() => undefined);
+    return p;
+  }
+}
+
+// ------------------------------------------------------------------------ Tauri
+
+class TauriStorage implements ProjectStorage {
+  readonly native = true;
+  private lock = new Mutex();
+  private fs = () => import("@tauri-apps/plugin-fs");
+  private path = () => import("@tauri-apps/api/path");
+
+  private async dirs() {
+    const p = await this.path();
+    const base = await p.appDataDir();
+    return { base, autosave: await p.join(base, "autosave"), recent: await p.join(base, "recent.json"), join: p.join, basename: p.basename };
+  }
+
+  private async ensure(dir: string) {
+    const fs = await this.fs();
+    await fs.mkdir(dir, { recursive: true }).catch(() => undefined);
+  }
+
+  async save(build: (name: string) => Uint8Array, suggestedName: string, opts: SaveOptions): Promise<SaveResult | null> {
+    const fs = await this.fs();
+    let path = opts.target;
+    if (!path) {
+      const dialog = await import("@tauri-apps/plugin-dialog");
+      path = await dialog.save({ title: opts.dialogTitle, defaultPath: `${suggestedName}${EXTENSION}`, filters: [{ name: "Shams", extensions: ["shams"] }] });
+      if (!path) return null;
+      if (!path.toLowerCase().endsWith(EXTENSION)) path += EXTENSION;
+    }
+    const { basename } = await this.dirs();
+    const fileName = await basename(path);
+    const name = opts.target ? suggestedName : fileName.replace(/\.shams$/i, "");
+    await fs.writeFile(path, build(name));
+    return { id: path, path, fileName, name };
+  }
+
+  async pickAndRead(opts: OpenOptions) {
+    const dialog = await import("@tauri-apps/plugin-dialog");
+    const picked = await dialog.open({ title: opts.dialogTitle, multiple: false, directory: false, filters: [{ name: "Shams", extensions: ["shams"] }] });
+    if (!picked || Array.isArray(picked)) return null;
+    const { basename } = await this.dirs();
+    return { id: picked, path: picked, fileName: await basename(picked), bytes: await this.read(picked) };
+  }
+
+  async read(id: string) {
+    return (await this.fs()).readFile(id);
+  }
+
+  private async readRecentFile(): Promise<RecentEntry[]> {
+    const fs = await this.fs();
+    const { recent } = await this.dirs();
+    try {
+      const list = JSON.parse(await fs.readTextFile(recent));
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+  private async writeRecentFile(list: RecentEntry[]) {
+    const fs = await this.fs();
+    const d = await this.dirs();
+    await this.ensure(d.base);
+    await fs.writeTextFile(d.recent, JSON.stringify(tidyRecent(list)));
+  }
+
+  listRecent() {
+    return this.lock.run(async () => {
+      const fs = await this.fs();
+      const list = await this.readRecentFile();
+      // Drop entries whose file is gone (moved or deleted outside Shams).
+      const alive: RecentEntry[] = [];
+      for (const e of list) if (await fs.exists(e.id).catch(() => false)) alive.push(e);
+      if (alive.length !== list.length) await this.writeRecentFile(alive);
+      return alive.sort(byNewest);
+    });
+  }
+  upsertRecent(entry: RecentEntry) {
+    return this.lock.run(async () => this.writeRecentFile([entry, ...(await this.readRecentFile()).filter((e) => e.id !== entry.id)]));
+  }
+  removeRecent(id: string) {
+    return this.lock.run(async () => this.writeRecentFile((await this.readRecentFile()).filter((e) => e.id !== id)));
+  }
+
+  writeAutosave(name: string, bytes: Uint8Array, meta: Omit<RecentEntry, "id" | "autosave" | "path">) {
+    return this.lock.run(async () => {
+      const fs = await this.fs();
+      const d = await this.dirs();
+      await this.ensure(d.autosave);
+      const file = await d.join(d.autosave, `${name}.autosave${EXTENSION}`);
+      await fs.writeFile(file, bytes);
+      // Prune: newest 10 files stay.
+      const entries = (await fs.readDir(d.autosave)).filter((e) => e.isFile && e.name.endsWith(`.autosave${EXTENSION}`));
+      const withTime: { path: string; t: number }[] = [];
+      for (const e of entries) {
+        const p = await d.join(d.autosave, e.name);
+        const st = await fs.stat(p).catch(() => null);
+        withTime.push({ path: p, t: st?.mtime ? new Date(st.mtime).getTime() : 0 });
+      }
+      withTime.sort((a, b) => b.t - a.t);
+      for (const old of withTime.slice(MAX_AUTOSAVES)) await fs.remove(old.path).catch(() => undefined);
+      const kept = new Set(withTime.slice(0, MAX_AUTOSAVES).map((x) => x.path));
+      const list = (await this.readRecentFile()).filter((e) => !e.autosave || kept.has(e.id));
+      await this.writeRecentFile([{ ...meta, id: file, path: file, autosave: true }, ...list.filter((e) => e.id !== file)]);
+    });
+  }
+  async listAutosaves() {
+    return (await this.listRecent()).filter((e) => e.autosave);
+  }
+
+  async reveal(id: string) {
+    const opener = await import("@tauri-apps/plugin-opener");
+    await opener.revealItemInDir(id);
+  }
+}
+
+// ---------------------------------------------------------------------- Browser
+
+const DB = "shams";
+const STORES = ["projects", "recent", "autosaves"] as const;
+type Store = (typeof STORES)[number];
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB, 1);
+    req.onupgradeneeded = () => {
+      for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s);
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+class BrowserStorage implements ProjectStorage {
+  readonly native = false;
+  private dbp: Promise<IDBDatabase> | null = null;
+  private lock = new Mutex();
+
+  private db() {
+    return (this.dbp ??= openDb());
+  }
+  private async tx<T>(store: Store, mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+    const db = await this.db();
+    return new Promise<T>((resolve, reject) => {
+      const t = db.transaction(store, mode);
+      const req = f(t.objectStore(store));
+      t.oncomplete = () => resolve(req.result);
+      t.onerror = () => reject(t.error);
+      t.onabort = () => reject(t.error);
+    });
+  }
+  private getAll<T>(store: Store) {
+    return this.tx<T[]>(store, "readonly", (s) => s.getAll() as IDBRequest<T[]>);
+  }
+
+  private download(bytes: Uint8Array, fileName: string) {
+    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/zip" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
+  async save(build: (name: string) => Uint8Array, suggestedName: string, opts: SaveOptions): Promise<SaveResult | null> {
+    let id = opts.target;
+    let name = suggestedName;
+    if (!id) {
+      const answer = window.prompt(opts.namePrompt, suggestedName);
+      if (answer == null || !answer.trim()) return null;
+      name = answer.trim();
+      id = crypto.randomUUID();
+    }
+    const fileName = `${name}${EXTENSION}`;
+    const bytes = build(name);
+    await this.tx("projects", "readwrite", (s) => s.put({ id, bytes, fileName }, id));
+    this.download(bytes, fileName);
+    return { id, fileName, name };
+  }
+
+  pickAndRead(): Promise<{ id: string; fileName: string; bytes: Uint8Array } | null> {
+    return new Promise((resolve) => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = EXTENSION;
+      input.onchange = async () => {
+        const f = input.files?.[0];
+        if (!f) return resolve(null);
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        const id = crypto.randomUUID();
+        await this.tx("projects", "readwrite", (s) => s.put({ id, bytes, fileName: f.name }, id));
+        resolve({ id, fileName: f.name, bytes });
+      };
+      input.oncancel = () => resolve(null);
+      input.click();
+    });
+  }
+
+  async read(id: string): Promise<Uint8Array> {
+    const rec = (await this.tx("projects", "readonly", (s) => s.get(id))) ?? (await this.tx("autosaves", "readonly", (s) => s.get(id)));
+    if (!rec) throw new Error("Project not found in browser storage.");
+    return rec.bytes as Uint8Array;
+  }
+
+  listRecent() {
+    return this.getAll<RecentEntry>("recent").then((l) => l.sort(byNewest));
+  }
+  upsertRecent(entry: RecentEntry) {
+    return this.lock.run(async () => {
+      await this.tx("recent", "readwrite", (s) => s.put(entry, entry.id));
+      await this.trim();
+    });
+  }
+  removeRecent(id: string) {
+    return this.lock.run(async () => {
+      await this.tx("recent", "readwrite", (s) => s.delete(id));
+    });
+  }
+  /** Keeps the list within its caps. */
+  private async trim() {
+    const all = await this.getAll<RecentEntry>("recent");
+    const keep = new Set(tidyRecent(all).map((e) => e.id));
+    for (const e of all) if (!keep.has(e.id)) await this.tx("recent", "readwrite", (s) => s.delete(e.id));
+  }
+
+  writeAutosave(name: string, bytes: Uint8Array, meta: Omit<RecentEntry, "id" | "autosave" | "path">) {
+    return this.lock.run(async () => {
+      const id = `${name}.autosave${EXTENSION}`;
+      await this.tx("autosaves", "readwrite", (s) => s.put({ id, bytes, fileName: id }, id));
+      await this.tx("recent", "readwrite", (s) => s.put({ ...meta, id, autosave: true }, id));
+      const autos = (await this.getAll<RecentEntry>("recent")).filter((e) => e.autosave).sort(byNewest);
+      for (const old of autos.slice(MAX_AUTOSAVES)) {
+        await this.tx("autosaves", "readwrite", (s) => s.delete(old.id));
+        await this.tx("recent", "readwrite", (s) => s.delete(old.id));
+      }
+    });
+  }
+  async listAutosaves() {
+    return (await this.listRecent()).filter((e) => e.autosave);
+  }
+
+  async reveal() {
+    /* not available in the browser */
+  }
+}
+
+let instance: ProjectStorage | null = null;
+export function getStorage(): ProjectStorage {
+  return (instance ??= isTauri() ? new TauriStorage() : new BrowserStorage());
+}

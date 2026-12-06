@@ -1,0 +1,197 @@
+/**
+ * The .shams project file: a ZIP (like .docx) holding
+ *   project.json      settings (schema version, site, time, camera, layer roles ...)
+ *   model/<name>      the original model bytes, so the project re-imports exactly
+ *   thumbnail.png     512 x 320 preview for the project browser
+ * Pure functions: no DOM, no storage, so they run the same in tests and the app.
+ */
+import { unzipSync, zipSync, strFromU8, strToU8 } from "fflate";
+
+export const SCHEMA_VERSION = 1;
+export const APP_VERSION = "0.1.0";
+export const EXTENSION = ".shams";
+
+export type Vec3 = [number, number, number];
+
+export interface ProjectCamera {
+  position: Vec3;
+  target: Vec3;
+  ortho: boolean;
+  zoom: number;
+  /** Parallel view only: half the visible height (model units, before zoom). */
+  orthoHalfHeight?: number;
+}
+
+export interface ProjectState {
+  name: string;
+  created: string;
+  modified: string;
+  site: { id: string; lat: number; lon: number; tz: number; elevation: number };
+  /** Degrees counter-clockwise from +Y (Rhino / Ladybug convention). */
+  north: number;
+  moment: { month: number; day: number; minutes: number };
+  timeOptions: { clock: "24" | "12"; base: "local" | "solar"; step: number; speed: number };
+  display: string;
+  showSunPath: boolean;
+  showShadows: boolean;
+  camera: ProjectCamera;
+  /** Layer name -> "analysis" | "context" (the context/analysis split). */
+  layerRoles?: Record<string, "analysis" | "context">;
+  /** File name of the embedded model (also the entry name under model/). */
+  modelName?: string;
+  importReport?: {
+    fileName: string;
+    format?: string;
+    units?: string;
+    upAxis?: string;
+    triangles?: number;
+    objects?: number;
+    layers?: string[];
+    size?: Vec3;
+  };
+  climateRelease?: string;
+}
+
+export type ShamsErrorCode = "notZip" | "missingProject" | "badProject" | "newer" | "tooOld" | "missingModel";
+
+/** Error with a code the UI can translate. */
+export class ShamsFileError extends Error {
+  constructor(public code: ShamsErrorCode, message: string) {
+    super(message);
+    this.name = "ShamsFileError";
+  }
+}
+
+interface ProjectJson extends ProjectState {
+  schemaVersion: number;
+  appVersion: string;
+}
+
+export function writeShams(state: ProjectState, modelBytes: Uint8Array | null, thumbnailPng: Uint8Array | null): Uint8Array {
+  const json: ProjectJson = { schemaVersion: SCHEMA_VERSION, appVersion: APP_VERSION, ...state };
+  const files: Record<string, [Uint8Array, { level: 0 | 6 }]> = {
+    "project.json": [strToU8(JSON.stringify(json, null, 2)), { level: 6 }],
+  };
+  if (modelBytes && state.modelName) files[`model/${safeEntry(state.modelName)}`] = [modelBytes, { level: 6 }];
+  if (thumbnailPng) files["thumbnail.png"] = [thumbnailPng, { level: 0 }];
+  return zipSync(files);
+}
+
+export interface ShamsContents {
+  state: ProjectState;
+  modelName: string | null;
+  modelBytes: Uint8Array | null;
+  thumbnail: Uint8Array | null;
+}
+
+export function readShams(bytes: Uint8Array): ShamsContents {
+  let files: Record<string, Uint8Array>;
+  try {
+    files = unzipSync(bytes);
+  } catch (e) {
+    throw new ShamsFileError("notZip", "This file is damaged or is not a Shams project (it could not be unzipped).");
+  }
+  const raw = files["project.json"];
+  if (!raw) throw new ShamsFileError("missingProject", "This file has no project.json, so it is not a Shams project.");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(strFromU8(raw));
+  } catch {
+    throw new ShamsFileError("badProject", "The project settings (project.json) are damaged and cannot be read.");
+  }
+  const state = migrate(parsed);
+  const modelEntry = Object.keys(files).find((k) => k.startsWith("model/") && k.length > 6);
+  const modelName = modelEntry ? modelEntry.slice(6) : null;
+  if (state.modelName && !modelEntry) throw new ShamsFileError("missingModel", "The model stored in this project is missing from the file.");
+  return { state, modelName, modelBytes: modelEntry ? files[modelEntry] : null, thumbnail: files["thumbnail.png"] ?? null };
+}
+
+/** Reads only project.json and the thumbnail (for lists), skipping the model. */
+export function readShamsPreview(bytes: Uint8Array): Pick<ShamsContents, "state" | "thumbnail"> {
+  const r = readShams(bytes);
+  return { state: r.state, thumbnail: r.thumbnail };
+}
+
+/** Upgrades older schema versions to the current one and validates the fields. */
+export function migrate(input: unknown): ProjectState {
+  if (!input || typeof input !== "object") throw new ShamsFileError("badProject", "The project settings are not valid.");
+  const o = input as Record<string, any>;
+  const v = o.schemaVersion;
+  if (!Number.isInteger(v) || v < 1) throw new ShamsFileError("tooOld", "The project settings have no valid schema version.");
+  if (v > SCHEMA_VERSION) {
+    throw new ShamsFileError("newer", `This project was saved by a newer version of Shams (format ${v}). Update Shams to open it.`);
+  }
+  // Future: if (v < 2) { ...upgrade o to v2... }
+  return validate(o);
+}
+
+const num = (x: unknown, name: string): number => {
+  if (typeof x !== "number" || !Number.isFinite(x)) throw new ShamsFileError("badProject", `Project setting "${name}" is missing or not a number.`);
+  return x;
+};
+const vec3 = (x: unknown, name: string): Vec3 => {
+  if (!Array.isArray(x) || x.length !== 3) throw new ShamsFileError("badProject", `Project setting "${name}" must have 3 numbers.`);
+  return [num(x[0], name), num(x[1], name), num(x[2], name)];
+};
+const str = (x: unknown, fallback: string) => (typeof x === "string" && x ? x : fallback);
+const bool = (x: unknown, fallback: boolean) => (typeof x === "boolean" ? x : fallback);
+
+function validate(o: Record<string, any>): ProjectState {
+  const site = o.site ?? {};
+  const m = o.moment ?? {};
+  const month = Math.round(num(m.month, "moment.month"));
+  const day = Math.round(num(m.day, "moment.day"));
+  const minutes = num(m.minutes, "moment.minutes");
+  if (month < 1 || month > 12 || day < 1 || day > 31 || minutes < 0 || minutes > 1440) {
+    throw new ShamsFileError("badProject", "The date or time in the project is out of range.");
+  }
+  const lat = num(site.lat, "site.lat");
+  const lon = num(site.lon, "site.lon");
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new ShamsFileError("badProject", "The site latitude/longitude is out of range.");
+  const to = o.timeOptions ?? {};
+  const cam = o.camera ?? {};
+  const state: ProjectState = {
+    name: str(o.name, "Untitled"),
+    created: str(o.created, new Date().toISOString()),
+    modified: str(o.modified, new Date().toISOString()),
+    site: { id: str(site.id, "custom"), lat, lon, tz: num(site.tz, "site.tz"), elevation: typeof site.elevation === "number" ? site.elevation : 0 },
+    north: typeof o.north === "number" && Number.isFinite(o.north) ? o.north : 0,
+    moment: { month, day, minutes },
+    timeOptions: {
+      clock: to.clock === "12" ? "12" : "24",
+      base: to.base === "solar" ? "solar" : "local",
+      step: typeof to.step === "number" ? to.step : 5,
+      speed: typeof to.speed === "number" ? to.speed : 60,
+    },
+    display: str(o.display, "shaded"),
+    showSunPath: bool(o.showSunPath, true),
+    showShadows: bool(o.showShadows, true),
+    camera: {
+      position: vec3(cam.position, "camera.position"),
+      target: vec3(cam.target, "camera.target"),
+      ortho: bool(cam.ortho, false),
+      zoom: typeof cam.zoom === "number" && cam.zoom > 0 ? cam.zoom : 1,
+      ...(typeof cam.orthoHalfHeight === "number" && cam.orthoHalfHeight > 0 ? { orthoHalfHeight: cam.orthoHalfHeight } : {}),
+    },
+  };
+  if (o.layerRoles && typeof o.layerRoles === "object") {
+    const roles: Record<string, "analysis" | "context"> = {};
+    for (const [k, r] of Object.entries(o.layerRoles)) roles[k] = r === "context" ? "context" : "analysis";
+    state.layerRoles = roles;
+  }
+  if (typeof o.modelName === "string") state.modelName = o.modelName;
+  if (o.importReport && typeof o.importReport === "object") state.importReport = o.importReport;
+  if (typeof o.climateRelease === "string") state.climateRelease = o.climateRelease;
+  return state;
+}
+
+/** A zip entry name must not contain path separators. */
+function safeEntry(name: string) {
+  return name.replace(/[\\/]/g, "_");
+}
+
+/** File-system safe project name (no reserved characters). */
+export function safeFileName(name: string) {
+  const s = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "");
+  return s || "Untitled";
+}

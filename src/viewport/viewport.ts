@@ -328,6 +328,33 @@ export class Viewport {
     this.lookFrom(dir, this.isOrtho);
   }
 
+  /** Camera for saving in a project file. */
+  getCameraState() {
+    const c = this.camera;
+    const tg = this.nav.target;
+    return {
+      position: [c.position.x, c.position.y, c.position.z] as [number, number, number],
+      target: [tg.x, tg.y, tg.z] as [number, number, number],
+      ortho: this.isOrtho,
+      zoom: c.zoom,
+      orthoHalfHeight: this.isOrtho ? (this.ortho.top - this.ortho.bottom) / 2 : undefined,
+    };
+  }
+
+  /** Restores a camera saved by getCameraState. */
+  setCameraState(s: { position: number[]; target: number[]; ortho: boolean; zoom: number; orthoHalfHeight?: number }) {
+    const target = new THREE.Vector3(...(s.target as [number, number, number]));
+    this.setProjection(s.ortho);
+    if (s.ortho && s.orthoHalfHeight && s.orthoHalfHeight > 0) this.updateOrthoFrustum(s.orthoHalfHeight);
+    this.camera.position.set(s.position[0], s.position[1], s.position[2]);
+    this.camera.zoom = s.zoom > 0 ? s.zoom : 1;
+    this.camera.up.set(0, 0, 1);
+    this.camera.lookAt(target);
+    this.camera.updateProjectionMatrix();
+    this.nav.setCamera(this.camera, target);
+    this.requestRender();
+  }
+
   /** Projects a model-space point to CSS pixels in the viewport. */
   toScreen(p: THREE.Vector3): { x: number; y: number; behind: boolean } {
     const v = p.clone().project(this.camera);

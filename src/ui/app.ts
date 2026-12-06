@@ -15,6 +15,8 @@ import { Viewport, type ViewName } from "../viewport/viewport";
 import { clear, h } from "./dom";
 import { SunHoursTool } from "./sunhours";
 import { classifyGpu, shortGpuName } from "./gpu";
+import type { ProjectState } from "../project/format";
+import { ProjectController, type ProjectHost } from "./project";
 
 type RailId = "model" | "site" | "sun" | "sunHours" | "radiation" | "daylight" | "climate" | "ventilation" | "export";
 const RAIL: { id: RailId; icon: string; ready: boolean }[] = [
@@ -60,7 +62,7 @@ function loadTimeOpts(): TimeOptions {
   }
 }
 
-export class App {
+export class App implements ProjectHost {
   private s: State = {
     site: DEFAULT_SITE,
     north: Number(localStorage.getItem("shams.north") ?? 0) || 0,
@@ -84,6 +86,10 @@ export class App {
   private sun!: SunState;
   private els: Record<string, HTMLElement> = {};
   private gpu = "";
+  /** File name and bytes of the last imported model, stored inside saved projects. */
+  lastModel: { name: string; bytes: Uint8Array } | null = null;
+  private project: ProjectController;
+  private thumbWaiters: (() => void)[] = [];
 
   constructor(root: HTMLElement) {
     root.classList.add("app");
@@ -119,6 +125,9 @@ export class App {
     root.append(this.els.fileInput);
 
     this.vp.onRender(() => this.updateNorthArrow());
+    // Thumbnails are copied right after a frame is drawn (the canvas does not keep its pixels).
+    this.vp.onRender(() => this.thumbWaiters.splice(0).forEach((f) => f()));
+    this.project = new ProjectController(this, root);
     this.bindDrop();
     this.bindKeys();
     onLang(() => {
@@ -132,6 +141,7 @@ export class App {
     this.updateSun();
     this.renderChrome();
     this.checkGpu();
+    void this.project.start();
   }
 
   // ---------------------------------------------------------------- state helpers
@@ -198,6 +208,7 @@ export class App {
     el.append(
       h("div", { class: "brand" }, h("span", { class: "logo" }, "☀"), h("b", {}, T.appName), h("span", { class: "brand-ar" }, lang() === "ar" ? "Shams" : "شمس")),
       h("button", { class: "btn primary", onclick: () => this.els.fileInput.click() }, T.open),
+      ...this.project.topBarItems(),
       h("div", { class: "spacer" }),
       h("label", { class: "inline" }, T.nav.scheme, scheme),
       h("button", { class: "btn", onclick: () => setLang(lang() === "ar" ? "en" : "ar") }, T.lang),
@@ -624,6 +635,7 @@ export class App {
     this.renderPanel();
     try {
       const model = await importFile(file);
+      this.lastModel = { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) };
       if (this.s.model) disposeModel(this.s.model.root);
       this.vp.modelRoot.clear();
       this.vp.modelRoot.add(model.root);
@@ -663,6 +675,124 @@ export class App {
     this.vp.setBounds(box.isEmpty() ? new THREE.Box3(new THREE.Vector3(-10, -10, 0), new THREE.Vector3(10, 10, 6)) : box);
     this.rebuildSunPath();
     this.updateSun();
+  }
+
+  // ---------------------------------------------------------------- project file
+
+  getProjectState(): ProjectState {
+    const s = this.s;
+    const rep = s.model?.report as (Record<string, any> & { layerRoles?: Record<string, "analysis" | "context"> }) | undefined;
+    return {
+      name: "", created: "", modified: "",
+      site: { id: s.site.id, lat: s.site.lat, lon: s.site.lon, tz: s.site.tz, elevation: s.site.elevation },
+      north: s.north,
+      moment: { ...s.moment },
+      timeOptions: { ...s.timeOpts },
+      display: this.display.mode,
+      showSunPath: s.showSunPath,
+      showShadows: s.showShadows,
+      camera: this.vp.getCameraState(),
+      layerRoles: rep?.layerRoles ? { ...rep.layerRoles } : undefined,
+      importReport: rep
+        ? { fileName: rep.fileName, format: rep.format, units: rep.units, upAxis: rep.upAxis, triangles: rep.triangles, objects: rep.objects, layers: rep.layers, size: rep.size }
+        : undefined,
+      climateRelease: s.site.climateRelease,
+    };
+  }
+
+  applyProjectState(p: ProjectState) {
+    const s = this.s;
+    s.site = SITES.find((x) => x.id === p.site.id) ?? { id: p.site.id, name: { en: p.site.id, ar: p.site.id }, lat: p.site.lat, lon: p.site.lon, tz: p.site.tz, elevation: p.site.elevation };
+    s.north = p.north;
+    localStorage.setItem("shams.north", String(p.north));
+    Object.assign(s.moment, p.moment);
+    Object.assign(s.timeOpts, p.timeOptions);
+    this.saveTimeOpts();
+    s.showSunPath = p.showSunPath;
+    s.showShadows = p.showShadows;
+    this.vp.setShadows(p.showShadows);
+    if (DISPLAY_MODES.includes(p.display as DisplayMode)) this.display.set(p.display as DisplayMode);
+    // Units / up axis the user may have corrected after import.
+    const rep = s.model?.report as Record<string, any> | undefined;
+    const saved = p.importReport;
+    if (rep && saved && ((saved.units && rep.units !== saved.units) || (saved.upAxis && rep.upAxis !== saved.upAxis))) {
+      if (saved.units) { rep.units = saved.units; rep.unitsGuessed = false; }
+      if (saved.upAxis) rep.upAxis = saved.upAxis;
+      applyPlacement(s.model!.root, s.model!.report);
+      this.afterModelChange();
+    }
+    // Context / analysis split.
+    if (rep && p.layerRoles) {
+      rep.layerRoles = { ...(rep.layerRoles ?? {}), ...p.layerRoles };
+      s.model!.root.traverse((o) => {
+        const layer = o.userData.layer ?? o.userData.layerName;
+        if (layer != null && p.layerRoles![layer]) o.userData.role = p.layerRoles![layer];
+      });
+      s.model!.root.dispatchEvent({ type: "rolechange" } as never);
+    }
+    this.rebuildSunPath();
+    this.updateSun();
+    this.renderChrome();
+    this.vp.setCameraState(p.camera);
+    this.vp.invalidateShadows();
+  }
+
+  /** Back to an empty scene with default settings (New project, and before opening a project). */
+  resetProject() {
+    const s = this.s;
+    s.playing = false;
+    if (s.model) disposeModel(s.model.root);
+    this.vp.modelRoot.clear();
+    s.model = null;
+    s.error = null;
+    this.lastModel = null;
+    s.site = DEFAULT_SITE;
+    s.north = 0;
+    localStorage.setItem("shams.north", "0");
+    s.moment = todayNoon(DEFAULT_SITE.tz);
+    s.showSunPath = true;
+    s.showShadows = true;
+    this.vp.setShadows(true);
+    this.afterModelChange();
+    this.vp.setView("persp");
+    this.renderChrome();
+  }
+
+  pickModelFile() {
+    this.els.fileInput.click();
+  }
+
+  /** Imports model bytes the same way as a dropped file. Returns an error message, or null. */
+  async loadModel(name: string, bytes: Uint8Array): Promise<string | null> {
+    await this.load(new File([bytes as BlobPart], name));
+    return this.s.error;
+  }
+
+  /** 512 x 320 PNG of the viewport: renders one frame and copies it in the same frame. */
+  captureThumbnail(): Promise<Uint8Array | null> {
+    const canvas = this.vp.renderer.domElement;
+    return new Promise((resolve) => {
+      const timeout = setTimeout(() => resolve(null), 2000);
+      this.thumbWaiters.push(() => {
+        clearTimeout(timeout);
+        const W = 512, H = 320;
+        const out = document.createElement("canvas");
+        out.width = W;
+        out.height = H;
+        const ctx = out.getContext("2d")!;
+        const g = ctx.createLinearGradient(0, 0, 0, H);
+        if (this.display.mode === "arctic") { g.addColorStop(0, "#e9ecf0"); g.addColorStop(1, "#ffffff"); }
+        else { g.addColorStop(0, "#c9ced6"); g.addColorStop(0.55, "#e9ebee"); g.addColorStop(1, "#f4f5f6"); }
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+        // Cover-fit the viewport into the thumbnail.
+        const scale = Math.max(W / canvas.width, H / canvas.height);
+        const sw = W / scale, sh = H / scale;
+        ctx.drawImage(canvas, (canvas.width - sw) / 2, (canvas.height - sh) / 2, sw, sh, 0, 0, W, H);
+        out.toBlob(async (b) => resolve(b ? new Uint8Array(await b.arrayBuffer()) : null), "image/png");
+      });
+      this.vp.requestRender();
+    });
   }
 
   private bindDrop() {

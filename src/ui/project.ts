@@ -1,0 +1,291 @@
+/**
+ * Project lifecycle for the app: name and unsaved dot, Save / Save As / Open,
+ * the project browser, autosave and crash recovery. The App provides the host
+ * hooks (read and apply state, import a model, capture a thumbnail).
+ */
+import { fmt, lang, t } from "../i18n";
+import { Autosaver, newestAutosave, startSession } from "../project/autosave";
+import { readShams, safeFileName, ShamsFileError, writeShams, type ProjectState } from "../project/format";
+import { bytesToDataUrl, getStorage, type RecentEntry, type SaveResult } from "../project/storage";
+import { SITES } from "../site";
+import { h } from "./dom";
+import { Home } from "./home";
+
+export interface ProjectHost {
+  /** Current settings. Name and times are filled in by the controller. */
+  getProjectState(): ProjectState;
+  applyProjectState(s: ProjectState): void;
+  /** The model file from the last import. */
+  lastModel: { name: string; bytes: Uint8Array } | null;
+  captureThumbnail(): Promise<Uint8Array | null>;
+  /** Imports model bytes like a dropped file. Resolves to an error message, or null on success. */
+  loadModel(name: string, bytes: Uint8Array): Promise<string | null>;
+  /** Back to an empty scene with default settings. */
+  resetProject(): void;
+  pickModelFile(): void;
+}
+
+const baseName = (file: string) => file.replace(/\.[^.]+$/, "");
+
+export class ProjectController {
+  private storage = getStorage();
+  private name = "";
+  private created = new Date().toISOString();
+  private ref: SaveResult | null = null;
+  private dirty = false;
+  private savedFp = "";
+  private lastSeenFp = "";
+  readonly home: Home;
+  private autosaver: Autosaver;
+  private chip = h("span", { class: "proj-name" });
+  private busy = false;
+
+  constructor(private host: ProjectHost, root: HTMLElement) {
+    this.home = new Home(
+      this.storage,
+      {
+        newProject: () => this.newProject(),
+        openProject: () => void this.openProject(),
+        openModel: () => this.host.pickModelFile(),
+        openRecent: (e) => void this.openEntry(e),
+      },
+      () => true,
+    );
+    root.append(this.home.el);
+    this.autosaver = new Autosaver({
+      storage: this.storage,
+      fingerprint: () => this.fingerprint(),
+      snapshot: () => this.snapshot(),
+    });
+    window.addEventListener("keydown", (e) => this.onKey(e));
+  }
+
+  /** Call once, after the App finished building its UI. */
+  async start() {
+    const crashed = startSession();
+    this.savedFp = this.lastSeenFp = this.fingerprint();
+    this.autosaver.markClean();
+    this.autosaver.start();
+    setInterval(() => this.poll(), 1000);
+    this.refreshChip();
+    await this.home.show();
+    if (crashed) {
+      const latest = await newestAutosave(this.storage).catch(() => null);
+      if (latest) this.offerRestore(latest);
+    }
+  }
+
+  // ------------------------------------------------------------ top bar
+
+  get displayName() {
+    return this.name || (this.host.lastModel ? baseName(this.host.lastModel.name) : "") || t().project.untitled;
+  }
+
+  /** Items for the top bar: the Projects button and the project name chip. */
+  topBarItems(): Node[] {
+    this.refreshChip();
+    return [h("button", { class: "btn", onclick: () => void this.home.show() }, t().home.button), this.chip];
+  }
+
+  private refreshChip() {
+    this.chip.textContent = "";
+    this.chip.title = this.dirty ? t().project.unsaved : this.displayName;
+    this.chip.append(h("span", { class: "nm" }, this.displayName));
+    if (this.dirty) this.chip.append(h("span", { class: "dirty-dot", role: "img", "aria-label": t().project.unsaved }));
+  }
+
+  // ------------------------------------------------------------ state
+
+  private stateNow(): ProjectState {
+    const s = this.host.getProjectState();
+    const m = this.host.lastModel;
+    s.name = this.displayName;
+    s.created = this.created;
+    s.modified = new Date().toISOString();
+    if (m) s.modelName = m.name;
+    else delete s.modelName;
+    return s;
+  }
+
+  /** Changes whenever something worth saving changes. The camera and clock time stamps are left out. */
+  private fingerprint(): string {
+    const { camera: _c, modified: _m, created: _cr, name: _n, ...rest } = this.host.getProjectState();
+    const m = this.host.lastModel;
+    return JSON.stringify([rest, m ? [m.name, m.bytes.length] : null]);
+  }
+
+  private poll() {
+    const fp = this.fingerprint();
+    if (fp !== this.lastSeenFp) {
+      this.lastSeenFp = fp;
+      this.autosaver.notifyChange();
+    }
+    const dirty = fp !== this.savedFp;
+    if (dirty !== this.dirty) {
+      this.dirty = dirty;
+      this.refreshChip();
+    }
+  }
+
+  private city(s: ProjectState) {
+    return SITES.find((x) => x.id === s.site.id)?.name[lang()] ?? `${s.site.lat.toFixed(2)}, ${s.site.lon.toFixed(2)}`;
+  }
+
+  private async snapshot() {
+    const state = this.stateNow();
+    const thumb = await this.host.captureThumbnail();
+    const bytes = writeShams(state, this.host.lastModel?.bytes ?? null, thumb);
+    return {
+      name: safeFileName(state.name),
+      bytes,
+      meta: { name: state.name, city: this.city(state), siteId: state.site.id, modified: state.modified, thumbnail: thumb ? bytesToDataUrl(thumb) : undefined },
+    };
+  }
+
+  // ------------------------------------------------------------ save
+
+  async save(asNew: boolean) {
+    if (this.busy) return;
+    this.busy = true;
+    const T = t();
+    try {
+      const fp = this.fingerprint();
+      const state = this.stateNow();
+      const thumb = await this.host.captureThumbnail();
+      const model = this.host.lastModel?.bytes ?? null;
+      let written: ProjectState = state;
+      const res = await this.storage.save(
+        (name) => {
+          written = { ...state, name };
+          return writeShams(written, model, thumb);
+        },
+        safeFileName(state.name),
+        { target: asNew ? null : this.ref?.id ?? null, dialogTitle: T.project.saveDialog, namePrompt: T.project.namePrompt },
+      );
+      if (!res) return;
+      this.ref = res;
+      this.name = res.name;
+      this.savedFp = fp;
+      this.dirty = this.fingerprint() !== fp;
+      this.autosaver.markClean();
+      this.refreshChip();
+      await this.storage.upsertRecent({
+        id: res.id, path: res.path, name: res.name, city: this.city(state), siteId: state.site.id, modified: written.modified, autosave: false,
+        thumbnail: thumb ? bytesToDataUrl(thumb) : undefined,
+      });
+      this.toast(T.project.saved);
+    } catch (e) {
+      this.toast(fmt(T.project.saveFailed, { e: e instanceof Error ? e.message : String(e) }), true);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  // ------------------------------------------------------------ open
+
+  async openProject() {
+    try {
+      const picked = await this.storage.pickAndRead({ dialogTitle: t().project.openDialog });
+      if (!picked) return;
+      const ok = await this.openBytes(picked.bytes, { id: picked.id, path: picked.path, fileName: picked.fileName, name: baseName(picked.fileName) });
+      if (ok) await this.rememberOpened(picked.id, picked.path, picked.bytes);
+    } catch (e) {
+      this.home.setNote(fmt(t().home.openFailed, { e: e instanceof Error ? e.message : String(e) }));
+    }
+  }
+
+  async openEntry(entry: RecentEntry) {
+    try {
+      const bytes = await this.storage.read(entry.id);
+      // An autosave opens as an unsaved copy; a normal project keeps its file.
+      await this.openBytes(bytes, entry.autosave ? null : { id: entry.id, path: entry.path, fileName: entry.name, name: entry.name }, entry.autosave);
+    } catch (e) {
+      this.home.setNote(fmt(t().home.openFailed, { e: e instanceof Error ? e.message : String(e) }));
+    }
+  }
+
+  private async rememberOpened(id: string, path: string | undefined, bytes: Uint8Array) {
+    try {
+      const r = readShams(bytes);
+      await this.storage.upsertRecent({ id, path, name: this.name, city: this.city(r.state), siteId: r.state.site.id, modified: r.state.modified, autosave: false, thumbnail: r.thumbnail ? bytesToDataUrl(r.thumbnail) : undefined });
+    } catch { /* already reported */ }
+  }
+
+  /** Loads a project file into the app. Returns false if it could not be opened. */
+  private async openBytes(bytes: Uint8Array, ref: SaveResult | null, keepDirty = false): Promise<boolean> {
+    const T = t();
+    let parsed;
+    try {
+      parsed = readShams(bytes);
+    } catch (e) {
+      const code = e instanceof ShamsFileError ? e.code : "notZip";
+      const msg = fmt(T.project.errors[code], { e: e instanceof Error ? e.message : String(e) });
+      this.home.setNote(fmt(T.home.openFailed, { e: msg }));
+      if (!this.home.isOpen) this.toast(msg, true);
+      return false;
+    }
+    this.host.resetProject();
+    let problem: string | null = null;
+    if (parsed.modelBytes && parsed.modelName) problem = await this.host.loadModel(parsed.modelName, parsed.modelBytes);
+    this.host.applyProjectState(parsed.state);
+    this.name = parsed.state.name;
+    this.created = parsed.state.created;
+    this.ref = ref;
+    this.savedFp = this.lastSeenFp = this.fingerprint();
+    this.dirty = keepDirty;
+    if (keepDirty) this.savedFp = "";
+    this.autosaver.markClean();
+    this.refreshChip();
+    this.home.hide();
+    if (problem) this.toast(fmt(T.project.modelFailed, { e: problem }), true);
+    else if (!parsed.modelBytes) this.toast(T.project.modelMissing);
+    else this.toast(keepDirty ? T.project.restored : fmt(T.project.opened, { name: this.name }));
+    return true;
+  }
+
+  newProject() {
+    this.host.resetProject();
+    this.name = "";
+    this.created = new Date().toISOString();
+    this.ref = null;
+    this.savedFp = this.lastSeenFp = this.fingerprint();
+    this.dirty = false;
+    this.autosaver.markClean();
+    this.refreshChip();
+  }
+
+  // ------------------------------------------------------------ recovery and UI bits
+
+  private offerRestore(entry: RecentEntry) {
+    const T = t();
+    const when = new Date(entry.modified).toLocaleString(lang() === "ar" ? "ar-IQ" : undefined, { dateStyle: "medium", timeStyle: "short" });
+    const box = h("div", { class: "restore", role: "alertdialog", "aria-label": T.project.restoreTitle },
+      h("b", {}, T.project.restoreTitle),
+      h("span", {}, fmt(T.project.restoreText, { name: entry.name, d: when })),
+      h("div", { class: "row" },
+        h("button", { class: "btn", onclick: () => box.remove() }, T.project.discard),
+        h("button", { class: "btn primary", onclick: async () => { box.remove(); await this.openEntry(entry); } }, T.project.restore),
+      ),
+    );
+    document.body.append(box);
+    (box.querySelector(".primary") as HTMLElement).focus();
+  }
+
+  toast(text: string, isError = false) {
+    const el = h("div", { class: `toast${isError ? " error-toast" : ""}`, role: "status" }, text);
+    document.body.append(el);
+    setTimeout(() => el.remove(), isError ? 6000 : 2500);
+  }
+
+  /** Shortcuts bind to physical keys (event.code), so they work on an Arabic layout too. */
+  private onKey(e: KeyboardEvent) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (e.code === "KeyS") {
+      e.preventDefault();
+      void this.save(e.shiftKey);
+    } else if (e.code === "KeyO" && !e.shiftKey) {
+      e.preventDefault();
+      void this.openProject();
+    }
+  }
+}

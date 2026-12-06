@@ -24,6 +24,26 @@ export const en = {
     presets: { dec21: "21 Dec · shortest day", jun21: "21 Jun · longest day", mar21: "21 Mar · equinox", winter: "Winter (Dec–Feb)", summer: "Summer (Jun–Aug)", year: "Whole year", custom: "Custom…" },
   },
   months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+  home: {
+    title: "Projects", button: "Projects", recent: "Recent projects", newProject: "New project", openProject: "Open project…", openModel: "Open model…",
+    search: "Search by name or city", sortRecent: "Most recent first", open: "Open", remove: "Remove from list", showInFolder: "Show in folder",
+    autosaved: "Autosaved", savedOn: "Saved {d}", noMatches: "No projects match your search.", close: "Back to the project",
+    emptyTitle: "No projects yet", emptyHint: "Open a model (OBJ or Rhino .3dm) to start. Save it with Ctrl+S and it will appear here.",
+    cardLabel: "{name}, {city}, {d}", removedNote: "Removed from the list. The file itself was not deleted.", openFailed: "Could not open this project: {e}",
+    noThumb: "No preview",
+  },
+  project: {
+    untitled: "Untitled", unsaved: "Unsaved changes", save: "Save", saveAs: "Save as…", saved: "Saved.", saveFailed: "Could not save: {e}",
+    saveDialog: "Save Shams project", openDialog: "Open Shams project", namePrompt: "Project name",
+    restoreTitle: "Shams did not close properly last time.", restoreText: "Restore the latest autosave, \"{name}\" ({d})?", restore: "Restore", discard: "No thanks",
+    restored: "Restored from autosave.", opened: "Opened {name}.", modelMissing: "This project has no model stored. Settings were restored.",
+    modelFailed: "The stored model could not be loaded: {e}",
+    errors: {
+      notZip: "This file is damaged or is not a Shams project.", missingProject: "This file has no project settings, so it is not a Shams project.",
+      badProject: "The project settings in this file are damaged: {e}", newer: "This project was saved by a newer version of Shams. Update Shams to open it.",
+      tooOld: "This project file has no valid format version.", missingModel: "The model stored in this project is missing from the file.",
+    },
+  },
   compass: { N: "N", E: "E", S: "S", W: "W" },
 };
 export type Strings = typeof en;
