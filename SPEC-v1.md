@@ -26,7 +26,7 @@ A Windows desktop app that lets an architecture student pick an Iraqi city, **lo
 5. **Sun-hours maps:** direct-sun hours on ground and building faces for a day, month, season or year, as a false-colour mesh with adjustable grid size.
 6. **Export:** any view or the full studio sheet as **PDF, PNG or JPEG**, plus CSV of results.
    - **Resolution options:** presets (Screen, 2×, 4×), print presets by paper size and DPI (A4/A3/A2/A1 at 150/300/600 DPI), or custom width × height in pixels. Very large images are rendered in tiles, so size isn't capped by the graphics card.
-   - **PNG with transparent background** (no viewport gradient or sky; optional toggle to hide the ground grid), ready to drop onto boards in Photoshop/Illustrator/InDesign. JPEG uses a white or viewport background since JPEG can't be transparent.
+   - **PNG with transparent background** (no viewport gradient or sky; optional toggle to hide the ground grid; legends and labels keep a light backing so they stay readable on any colour), ready to drop onto boards in Photoshop/Illustrator/InDesign. JPEG uses a white or viewport background since JPEG can't be transparent.
    - **PDF:** paper size and orientation (A4–A1, portrait/landscape); the A3 studio sheet layout (3D view, sun path, sun-hours map with legend, method note, data credits) is the default template.
 7. **Methods page:** in-app explanation of every calculation, its source, and validation results, in English and Arabic.
 
