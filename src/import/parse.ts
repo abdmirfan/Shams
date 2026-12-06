@@ -1,0 +1,64 @@
+/**
+ * Format dispatch: bytes in, merged layers and an import report out.
+ * Runs in the import worker; tests run it directly in Node.
+ *
+ * Pipeline for every format: read (file units, file axes, far-away models
+ * moved near the origin in double precision) -> merge per layer, drop
+ * degenerate faces, fill missing normals, build edges -> detect the up axis
+ * and guess units where the file has none -> report.
+ */
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import type { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
+import type { IfcAPI } from "web-ifc";
+import { readDae, readFbx, readGltf, readPly, readStl, readTds } from "./formats";
+import { readIfc } from "./ifc";
+import { readRhino } from "./rhino";
+import { checkSize, findMtl, finishParse, start, type ParseInput } from "./pipeline";
+import { readObj, type ReadResult } from "./scene";
+import type { ParsedModel, ProgressFn } from "./types";
+import { ImportError } from "./types";
+
+export { ACCEPT, FORMATS, formatOf, checkSize, parseObjText, type ParseInput } from "./pipeline";
+
+/** Heavy wasm modules, loaded on demand; supplied by the worker (browser) or the tests (Node). */
+export interface ParseEnv {
+  rhino(): Promise<any>;
+  ifc(): Promise<IfcAPI>;
+  /** Optional Draco decoder for compressed glTF. */
+  draco?(): DRACOLoader | null;
+}
+
+export async function parseModel(input: ParseInput, env: ParseEnv, onProgress?: ProgressFn): Promise<ParsedModel> {
+  checkSize(input.bytes.length);
+  const { format, report, collector } = start(input.name);
+  const text = () => new TextDecoder().decode(input.bytes);
+  onProgress?.("parse");
+  let res: ReadResult;
+  switch (format) {
+    case "obj": {
+      const t = text();
+      if (!t.trim()) throw new ImportError("empty");
+      res = readObj(t, collector, report, findMtl(t, input.companions));
+      break;
+    }
+    case "stl": res = readStl(input.bytes, input.name, collector, report); break;
+    case "gltf":
+    case "glb": {
+      const draco = env.draco?.() ?? null;
+      try {
+        res = await readGltf(input.bytes, input.name, collector, report, draco);
+      } finally {
+        draco?.dispose();
+      }
+      break;
+    }
+    case "fbx": res = readFbx(input.bytes, input.name, collector, report); break;
+    case "dae": res = await readDae(input.bytes, input.name, collector, report); break;
+    case "3ds": res = readTds(input.bytes, input.name, collector, report); break;
+    case "ply": res = readPly(input.bytes, input.name, collector, report); break;
+    case "3dm": res = readRhino(await env.rhino(), input.bytes, collector, report); break;
+    case "ifc": res = readIfc(await env.ifc(), input.bytes, collector, report, onProgress); break;
+  }
+  return finishParse(report, collector, res, onProgress);
+}
+

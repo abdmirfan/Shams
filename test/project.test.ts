@@ -94,3 +94,11 @@ describe("file names", () => {
     expect(safeFileName("   ")).toBe("Untitled");
   });
 });
+
+describe("companion files", () => {
+  it("round-trips an .mtl stored next to the model", () => {
+    const s = { ...state(), modelName: "a.obj" };
+    const r = readShams(writeShams(s, new Uint8Array([1, 2]), null, [{ name: "a.mtl", bytes: new Uint8Array([7]) }]));
+    expect(r.companions).toEqual([{ name: "a.mtl", bytes: new Uint8Array([7]) }]);
+  });
+});

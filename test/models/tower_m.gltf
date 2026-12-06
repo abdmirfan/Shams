@@ -1,0 +1,99 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Shams test fixture"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "Tower",
+   "mesh": 0,
+   "translation": [
+    1000000.5,
+    0,
+    -2000000.25
+   ]
+  }
+ ],
+ "meshes": [
+  {
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0
+     },
+     "indices": 1,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "Red glass",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     1,
+     0,
+     0,
+     0.5
+    ],
+    "roughness": 0.25,
+    "metallicFactor": 0,
+    "roughnessFactor": 0.25
+   },
+   "alphaMode": "BLEND"
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 504,
+   "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAACAAAAAAAAAAAAAAEDAAAAAQAAAAAAAAEDAAAAAAAAAAAAAAACAAAAAQAAAAAAAAEDAAAAAQAAAAAAAAACAAAAAAAAAgEAAAACAAAAAQAAAgEAAAACAAAAAQAAAgEAAAEDAAAAAAAAAgEAAAACAAAAAQAAAgEAAAEDAAAAAAAAAgEAAAEDAAAAAAAAAAAAAAACAAAAAQAAAAAAAAACAAAAAQAAAgEAAAACAAAAAAAAAAAAAAACAAAAAQAAAgEAAAACAAAAAAAAAgEAAAACAAAAAAAAAAAAAAEDAAAAAAAAAgEAAAEDAAAAAQAAAgEAAAEDAAAAAAAAAAAAAAEDAAAAAQAAAgEAAAEDAAAAAQAAAAAAAAEDAAAAAAAAAAAAAAACAAAAAAAAAgEAAAACAAAAAAAAAgEAAAEDAAAAAAAAAAAAAAACAAAAAAAAAgEAAAEDAAAAAAAAAAAAAAEDAAAAAQAAAAAAAAACAAAAAQAAAAAAAAEDAAAAAQAAAgEAAAEDAAAAAQAAAAAAAAACAAAAAQAAAgEAAAEDAAAAAQAAAgEAAAACAAAABAAIAAwAEAAUABgAHAAgACQAKAAsADAANAA4ADwAQABEAEgATABQAFQAWABcAGAAZABoAGwAcAB0AHgAfACAAIQAiACMA"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 432,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 432,
+   "byteLength": 72,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 36,
+   "type": "VEC3",
+   "min": [
+    0,
+    0,
+    -3
+   ],
+   "max": [
+    2,
+    4,
+    0
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5123,
+   "count": 36,
+   "type": "SCALAR"
+  }
+ ]
+}

@@ -67,12 +67,16 @@ interface ProjectJson extends ProjectState {
   appVersion: string;
 }
 
-export function writeShams(state: ProjectState, modelBytes: Uint8Array | null, thumbnailPng: Uint8Array | null): Uint8Array {
+/** A file opened together with the model, e.g. the .mtl of an .obj. Stored under companions/. */
+export interface CompanionFile { name: string; bytes: Uint8Array }
+
+export function writeShams(state: ProjectState, modelBytes: Uint8Array | null, thumbnailPng: Uint8Array | null, companions: CompanionFile[] = []): Uint8Array {
   const json: ProjectJson = { schemaVersion: SCHEMA_VERSION, appVersion: APP_VERSION, ...state };
   const files: Record<string, [Uint8Array, { level: 0 | 6 }]> = {
     "project.json": [strToU8(JSON.stringify(json, null, 2)), { level: 6 }],
   };
   if (modelBytes && state.modelName) files[`model/${safeEntry(state.modelName)}`] = [modelBytes, { level: 6 }];
+  if (modelBytes && state.modelName) for (const c of companions) files[`companions/${safeEntry(c.name)}`] = [c.bytes, { level: 6 }];
   if (thumbnailPng) files["thumbnail.png"] = [thumbnailPng, { level: 0 }];
   return zipSync(files);
 }
@@ -81,6 +85,7 @@ export interface ShamsContents {
   state: ProjectState;
   modelName: string | null;
   modelBytes: Uint8Array | null;
+  companions: CompanionFile[];
   thumbnail: Uint8Array | null;
 }
 
@@ -103,7 +108,10 @@ export function readShams(bytes: Uint8Array): ShamsContents {
   const modelEntry = Object.keys(files).find((k) => k.startsWith("model/") && k.length > 6);
   const modelName = modelEntry ? modelEntry.slice(6) : null;
   if (state.modelName && !modelEntry) throw new ShamsFileError("missingModel", "The model stored in this project is missing from the file.");
-  return { state, modelName, modelBytes: modelEntry ? files[modelEntry] : null, thumbnail: files["thumbnail.png"] ?? null };
+  const companions = Object.keys(files)
+    .filter((k) => k.startsWith("companions/") && k.length > 11)
+    .map((k) => ({ name: k.slice(11), bytes: files[k] }));
+  return { state, modelName, modelBytes: modelEntry ? files[modelEntry] : null, companions, thumbnail: files["thumbnail.png"] ?? null };
 }
 
 /** Reads only project.json and the thumbnail (for lists), skipping the model. */

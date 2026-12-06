@@ -165,3 +165,8 @@ table.kv td { text-align: end; font-variant-numeric: tabular-nums; padding: 3px 
 .restore .row { display: flex; gap: 8px; justify-content: flex-end; }
 .toast { position: fixed; inset-block-end: 70px; inset-inline: 0; margin-inline: auto; width: fit-content; max-width: 90vw; z-index: 50; background: #1d2430; color: #fff; padding: 8px 14px; border-radius: 8px; }
 .toast.error-toast { background: var(--err); }
+
+/* Layer roles: name on its own line when long, toggle never clipped. */
+.layer-roles .field { flex-wrap: wrap; row-gap: 4px; }
+.layer-roles .field > span:first-child { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
+.layer-roles .field .seg { flex: 0 0 auto; margin-inline-start: auto; }

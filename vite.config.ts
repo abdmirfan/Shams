@@ -7,7 +7,9 @@ export default defineConfig({
   clearScreen: false,
   server: { port: 1420, strictPort: true },
   build: { target: "es2022", chunkSizeWarningLimit: 2000 },
-  // rhino3dm loads its .wasm next to the JS file; keep it out of pre-bundling.
-  optimizeDeps: { exclude: ["rhino3dm"] },
+  // rhino3dm and web-ifc load their .wasm from URLs we pass in; keep them out of pre-bundling.
+  optimizeDeps: { exclude: ["rhino3dm", "web-ifc"] },
+  // ES-module workers, so the import worker can lazy-load rhino3dm / web-ifc as separate chunks.
+  worker: { format: "es" },
   test: { include: ["test/**/*.test.ts"], environment: "node" },
 });

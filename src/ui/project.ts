@@ -5,7 +5,7 @@
  */
 import { fmt, lang, t } from "../i18n";
 import { Autosaver, newestAutosave, startSession } from "../project/autosave";
-import { readShams, safeFileName, ShamsFileError, writeShams, type ProjectState } from "../project/format";
+import { readShams, safeFileName, ShamsFileError, writeShams, type CompanionFile, type ProjectState } from "../project/format";
 import { bytesToDataUrl, getStorage, type RecentEntry, type SaveResult } from "../project/storage";
 import { SITES } from "../site";
 import { h } from "./dom";
@@ -16,10 +16,10 @@ export interface ProjectHost {
   getProjectState(): ProjectState;
   applyProjectState(s: ProjectState): void;
   /** The model file from the last import. */
-  lastModel: { name: string; bytes: Uint8Array } | null;
+  lastModel: { name: string; bytes: Uint8Array; companions?: CompanionFile[] } | null;
   captureThumbnail(): Promise<Uint8Array | null>;
   /** Imports model bytes like a dropped file. Resolves to an error message, or null on success. */
-  loadModel(name: string, bytes: Uint8Array): Promise<string | null>;
+  loadModel(name: string, bytes: Uint8Array, companions?: CompanionFile[]): Promise<string | null>;
   /** Back to an empty scene with default settings. */
   resetProject(): void;
   pickModelFile(): void;
@@ -87,7 +87,10 @@ export class ProjectController {
     return [h("button", { class: "btn", onclick: () => void this.home.show() }, t().home.button), this.chip];
   }
 
+  private chipName = "";
+
   private refreshChip() {
+    this.chipName = this.displayName;
     this.chip.textContent = "";
     this.chip.title = this.dirty ? t().project.unsaved : this.displayName;
     this.chip.append(h("span", { class: "nm" }, this.displayName));
@@ -121,7 +124,8 @@ export class ProjectController {
       this.autosaver.notifyChange();
     }
     const dirty = fp !== this.savedFp;
-    if (dirty !== this.dirty) {
+    // Also refresh when the name changes (e.g. a new model in an unsaved project).
+    if (dirty !== this.dirty || this.chipName !== this.displayName) {
       this.dirty = dirty;
       this.refreshChip();
     }
@@ -134,7 +138,7 @@ export class ProjectController {
   private async snapshot() {
     const state = this.stateNow();
     const thumb = await this.host.captureThumbnail();
-    const bytes = writeShams(state, this.host.lastModel?.bytes ?? null, thumb);
+    const bytes = writeShams(state, this.host.lastModel?.bytes ?? null, thumb, this.host.lastModel?.companions);
     return {
       name: safeFileName(state.name),
       bytes,
@@ -153,11 +157,12 @@ export class ProjectController {
       const state = this.stateNow();
       const thumb = await this.host.captureThumbnail();
       const model = this.host.lastModel?.bytes ?? null;
+      const companions = this.host.lastModel?.companions;
       let written: ProjectState = state;
       const res = await this.storage.save(
         (name) => {
           written = { ...state, name };
-          return writeShams(written, model, thumb);
+          return writeShams(written, model, thumb, companions);
         },
         safeFileName(state.name),
         { target: asNew ? null : this.ref?.id ?? null, dialogTitle: T.project.saveDialog, namePrompt: T.project.namePrompt },
@@ -226,7 +231,7 @@ export class ProjectController {
     }
     this.host.resetProject();
     let problem: string | null = null;
-    if (parsed.modelBytes && parsed.modelName) problem = await this.host.loadModel(parsed.modelName, parsed.modelBytes);
+    if (parsed.modelBytes && parsed.modelName) problem = await this.host.loadModel(parsed.modelName, parsed.modelBytes, parsed.companions);
     this.host.applyProjectState(parsed.state);
     this.name = parsed.state.name;
     this.created = parsed.state.created;

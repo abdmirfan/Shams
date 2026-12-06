@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 import { fmt, lang, onLang, setLang, t } from "../i18n";
-import { applyPlacement, importFile, type ImportedModel, type Units } from "../import/importer";
+import { ACCEPT, applyPlacement, ImportError, importFile, setLayerRole, type ImportedModel, type Role, type Units } from "../import/importer";
 import { DEFAULT_SITE, SITES, type Site } from "../site";
 import { sunTimes } from "../solar/noaa";
 import { dayOfYear, fromDayOfYear, hhmm, hhmm12, REF_YEAR, solarOffsetMinutes, sunAt, toModelAxes, type Moment, type SunState } from "../solar/time";
@@ -15,7 +15,7 @@ import { Viewport, type ViewName } from "../viewport/viewport";
 import { clear, h } from "./dom";
 import { SunHoursTool } from "./sunhours";
 import { classifyGpu, shortGpuName } from "./gpu";
-import type { ProjectState } from "../project/format";
+import type { CompanionFile, ProjectState } from "../project/format";
 import { ProjectController, type ProjectHost } from "./project";
 
 type RailId = "model" | "site" | "sun" | "sunHours" | "radiation" | "daylight" | "climate" | "ventilation" | "export";
@@ -87,7 +87,7 @@ export class App implements ProjectHost {
   private els: Record<string, HTMLElement> = {};
   private gpu = "";
   /** File name and bytes of the last imported model, stored inside saved projects. */
-  lastModel: { name: string; bytes: Uint8Array } | null = null;
+  lastModel: { name: string; bytes: Uint8Array; companions?: CompanionFile[] } | null = null;
   private project: ProjectController;
   private thumbWaiters: (() => void)[] = [];
 
@@ -121,7 +121,7 @@ export class App implements ProjectHost {
     this.els.header = h("div", { class: "result-header" });
     this.els.drop = h("div", { class: "dropzone", hidden: true });
     this.els.view.append(this.els.viewbar, this.els.north, this.els.banner, this.els.header, this.els.drop);
-    this.els.fileInput = h("input", { type: "file", accept: ".obj,.3dm", hidden: true, onchange: (e: Event) => this.onFile(e) });
+    this.els.fileInput = h("input", { type: "file", accept: ACCEPT, multiple: true, hidden: true, onchange: (e: Event) => this.onFile(e) });
     root.append(this.els.fileInput);
 
     this.vp.onRender(() => this.updateNorthArrow());
@@ -298,7 +298,7 @@ export class App implements ProjectHost {
   private panelModel(el: HTMLElement) {
     const T = t();
     el.append(h("button", { class: "btn primary wide", onclick: () => this.els.fileInput.click() }, T.open));
-    if (this.s.busy) el.append(h("p", { class: "muted" }, this.s.busy));
+    if (this.s.busy) el.append(h("p", { class: "muted", role: "status" }, this.s.busy));
     if (this.s.error) el.append(h("p", { class: "error" }, this.s.error));
     const m = this.s.model;
     if (!m) {
@@ -324,21 +324,57 @@ export class App implements ProjectHost {
     const up = h("select", {
       onchange: (e: Event) => {
         r.upAxis = (e.target as HTMLSelectElement).value as "y" | "z";
+        r.upAxisGuessed = false;
         this.replaceModelPlacement();
       },
     });
     for (const a of ["y", "z"]) up.append(h("option", { value: a, selected: r.upAxis === a }, a.toUpperCase()));
-    el.append(h("label", { class: "field" }, T.units, units), h("label", { class: "field" }, T.upAxis, up));
+    const guessed = (on: boolean) => (on ? h("span", { class: "muted small" }, ` (${T.report.guessed})`) : null);
+    el.append(
+      h("label", { class: "field" }, T.units, units, guessed(r.unitsGuessed)),
+      h("label", { class: "field" }, T.upAxis, up, guessed(r.upAxisGuessed)),
+    );
 
     const warn: string[] = [];
     if (r.size[2] > 300 || (r.size[2] > 0 && r.size[2] < 1.5)) warn.push(fmt(T.report.unitWarn, { h: r.size[2].toFixed(1) }));
+    if (r.unitsGuessed) warn.push(fmt(T.report.unitsGuessed, { u: r.units }));
+    const axisAmbiguous = r.warnings.includes("axisAmbiguous");
+    if (r.upAxisGuessed) warn.push(fmt(axisAmbiguous ? T.report.axisAmbiguous : T.report.axisGuessed, { a: r.upAxis.toUpperCase() }));
     if (r.skippedNoMesh) warn.push(fmt(T.report.noMesh, { n: r.skippedNoMesh }));
+    if (r.skippedOther) warn.push(fmt(T.report.skippedOther, { n: r.skippedOther }));
+    if (r.degenerateRemoved) warn.push(`${T.report.meshesFixed}: ${r.degenerateRemoved.toLocaleString()}`);
+    if (r.edgesOff) warn.push(T.report.edgesOff);
     for (const w of r.warnings) {
-      if (w.startsWith("degenerate:")) warn.push(`${T.report.meshesFixed}: ${w.split(":")[1]}`);
-      else if (w !== "edgesOff") warn.push(w);
+      if (w === "mtlMissing") warn.push(T.report.mtlMissing);
+      else if (w !== "axisAmbiguous") warn.push(w);
     }
-    if (Math.hypot(...r.shift) > 1) warn.push(T.report.recentred);
+    if (Math.hypot(...r.shift) > 1 || (r.sourceOrigin ?? [0, 0, 0]).some((v) => v !== 0)) warn.push(T.report.recentred);
     for (const w of warn) el.append(h("p", { class: "warn" }, w));
+
+    // Layers: analysis (gets results) or context (only casts shadows).
+    if (r.layers.length) {
+      el.append(h("h3", {}, T.report.roles), h("p", { class: "muted small" }, T.report.contextHint));
+      const list = h("div", { class: "layer-roles" });
+      for (const layer of r.layers) {
+        const role: Role = r.layerRoles?.[layer] === "context" ? "context" : "analysis";
+        const set = (v: Role) => {
+          if (v === role) return;
+          setLayerRole(m.root, layer, v);
+          this.renderPanel();
+        };
+        const tris = r.layerTriangles?.[layer];
+        list.append(
+          h("div", { class: "field" },
+            h("span", { title: layer }, layer, tris != null ? h("span", { class: "muted small" }, ` · ${tris.toLocaleString()}`) : null),
+            h("div", { class: "seg" },
+              h("button", { class: role === "analysis" ? "on" : "", onclick: () => set("analysis") }, T.report.analysis),
+              h("button", { class: role === "context" ? "on" : "", onclick: () => set("context") }, T.report.context),
+            ),
+          ),
+        );
+      }
+      el.append(list);
+    }
   }
 
   private panelSite(el: HTMLElement) {
@@ -622,20 +658,53 @@ export class App implements ProjectHost {
 
   private async onFile(e: Event) {
     const input = e.target as HTMLInputElement;
-    const f = input.files?.[0];
+    const files = [...(input.files ?? [])];
     input.value = "";
-    if (f) await this.load(f);
+    await this.loadFiles(files);
   }
 
-  async load(file: File) {
+  /**
+   * Opens files picked or dropped together: the model plus its companions
+   * (.mtl for .obj colours, .bin/textures for .gltf). The first file that is
+   * not a companion type is the model.
+   */
+  async loadFiles(files: File[]) {
+    if (!files.length) return;
+    const companion = /\.(mtl|bin|png|jpe?g|webp|tga|bmp)$/i;
+    const main = files.find((f) => !companion.test(f.name)) ?? files[0];
+    await this.load(main, files.filter((f) => f !== main));
+  }
+
+  /**
+   * Imports a model. Optional companions are files opened together with it,
+   * e.g. the .mtl of an .obj (its colours).
+   */
+  async load(file: File, companions: File[] = []) {
+    const T = t();
+    const phaseLabel = { read: T.report.reading, parse: T.report.parsing, mesh: T.report.meshing, edges: T.report.edges };
+    let lastRender = 0;
     this.s.busy = `${file.name}…`;
     this.s.error = null;
     this.s.rail = "model";
     this.renderRail();
     this.renderPanel();
     try {
-      const model = await importFile(file);
-      this.lastModel = { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) };
+      const model = await importFile(file, {
+        companions,
+        onProgress: (phase, fraction) => {
+          this.s.busy = `${file.name} · ${phaseLabel[phase]}${fraction != null ? ` ${Math.round(fraction * 100)}%` : ""}…`;
+          const now = performance.now();
+          if (now - lastRender > 120 && this.s.rail === "model") {
+            lastRender = now;
+            this.renderPanel();
+          }
+        },
+      });
+      this.lastModel = {
+        name: file.name,
+        bytes: new Uint8Array(await file.arrayBuffer()),
+        companions: await Promise.all(companions.map(async (c) => ({ name: c.name, bytes: new Uint8Array(await c.arrayBuffer()) }))),
+      };
       if (this.s.model) disposeModel(this.s.model.root);
       this.vp.modelRoot.clear();
       this.vp.modelRoot.add(model.root);
@@ -643,7 +712,10 @@ export class App implements ProjectHost {
       this.afterModelChange();
       this.vp.setView("persp");
     } catch (err) {
-      this.s.error = err instanceof Error ? err.message : String(err);
+      if (err instanceof ImportError && err.code in T.importErr) {
+        this.s.error = fmt(T.importErr[err.code as keyof typeof T.importErr], err.params);
+        if (err.params.detail) console.warn(err.params.detail);
+      } else this.s.error = err instanceof Error ? err.message : String(err);
       console.error(err);
     } finally {
       this.s.busy = null;
@@ -763,8 +835,8 @@ export class App implements ProjectHost {
   }
 
   /** Imports model bytes the same way as a dropped file. Returns an error message, or null. */
-  async loadModel(name: string, bytes: Uint8Array): Promise<string | null> {
-    await this.load(new File([bytes as BlobPart], name));
+  async loadModel(name: string, bytes: Uint8Array, companions: CompanionFile[] = []): Promise<string | null> {
+    await this.load(new File([bytes as BlobPart], name), companions.map((c) => new File([c.bytes as BlobPart], c.name)));
     return this.s.error;
   }
 
@@ -806,8 +878,7 @@ export class App implements ProjectHost {
     v.addEventListener("drop", (e) => {
       e.preventDefault();
       this.els.drop.hidden = true;
-      const f = e.dataTransfer?.files?.[0];
-      if (f) void this.load(f);
+      void this.loadFiles([...(e.dataTransfer?.files ?? [])]);
     });
   }
 

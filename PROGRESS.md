@@ -29,16 +29,31 @@ Dev mode: `npm run tauri dev`, or `npm run dev` for the browser only.
 - `src/viewport/viewport.ts`: Z-up renderer, on-demand rendering, shadow-only ground, grid, standard views (1 Top, 2-5 N/E/S/W elevations, 6-9 isometrics, 0 perspective, P parallel, F zoom extents, S view from sun, Space play, [ ] time).
 - `src/viewport/navigation.ts`: Rhino (default), SketchUp, Revit mouse schemes on OrbitControls; zoom to cursor.
 - `src/viewport/sunpath.ts`: 3D sun-path dome (compass, altitude circles, 21st-of-month arcs, hourly analemmas, sun).
-- `src/import/importer.ts`: OBJ (Y-up default, units guessed by size) and 3DM via rhino3dm (meshes, Brep/Extrusion render meshes, SubD, blocks); import report; recentre.
+- `src/import/`: model import. Formats and defaults:
+  | Format | Units | Up axis |
+  |---|---|---|
+  | OBJ (+ .mtl colours if opened together) | none: guessed (height 2-600 m, then smallest feature ~15 cm) | none: detected from floor/roof vs wall area, Y if unclear |
+  | STL (ASCII/binary), PLY, 3DS | guessed as OBJ | detected, Z if unclear |
+  | Rhino 3DM | from the file | Z |
+  | glTF / GLB (meshopt, Draco) | metres (by definition) | Y |
+  | FBX | GlobalSettings UnitScaleFactor (cm if missing) | GlobalSettings UpAxis (detected if missing) |
+  | Collada DAE | `<unit meter>` | `<up_axis>` |
+  | IFC (web-ifc) | project length unit | Z; layers "storey / IFC class"; IfcSpace, IfcOpeningElement skipped |
+  - Parsing, per-layer merging (one mesh + one edges object per layer), degenerate-face removal, normals and edges run in a module Web Worker (`worker.ts`), arrays transferred back; main-thread fallback if workers fail. Progress shown in the Model panel.
+  - Far-away (georeferenced) models are recentred in double precision before 32-bit conversion (`report.sourceOrigin`).
+  - Layer roles analysis/context (`report.layerRoles`, `setLayerRole`, `analysisMeshes`, `contextMeshes`); context by default for names like context/site/existing/neighbour/terrain/tree.
+  - Source colours in `userData.sourceMaterial` (+ `sourceMaterials` per geometry group); objects per merged layer in `userData.objects` (`objectAtFace`).
+  - Refused with a message: empty, no surfaces, > 1.5 GB, .skp ("export from SketchUp as DAE or OBJ"), .dwg/.dxf, glTF with external .bin.
+  - Licences: `THIRD_PARTY_NOTICES.md` (web-ifc is MPL-2.0, used unmodified).
 - `src/ui/app.ts`: rail, panels, time bar, north arrow, GPU check banner, drag-and-drop, EN/AR (RTL).
 - `src-tauri/`: Tauri 2 shell; WebView2 args include `--force_high_performance_gpu`.
 
 ## Known gaps / next steps
-- Tauri CSP needs `'unsafe-eval'` for rhino3dm embind (being fixed).
+- Tauri CSP: `script-src` has `'unsafe-eval'` because rhino3dm's embind glue builds functions with `new Function` (review B1); `'wasm-unsafe-eval'` is for all wasm (rhino3dm, web-ifc, Draco, meshopt). web-ifc runs single-threaded (no SharedArrayBuffer, no workers, no blob:); the Draco decoder starts its own blob: workers, already covered by `worker-src 'self' blob:`.
 - Sun-hours triangular grid gives many cells on long thin triangles (planned: coplanar quad pairing).
 - Windows build paused until Irfan says go; development and testing run in the cloud with a headless browser. Sun-hours validation against Ladybug is still to do on Windows.
 - 3DM: objects without a stored display mesh are reported ("switch a viewport to Shaded or run RefreshShade, then save").
 - Per-app Windows GPU preference in the installer is stage 5.
 - Sun-hours UI not built yet; radiation rail item shows "coming in a later stage".
 - Arabic: time sliders stay left-to-right; to confirm with students (spec open item 7).
-- Test models: `test/models/` (courtyard OBJ in mm Y-up; block 3DM in mm).
+- Test models: `test/models/` (courtyard OBJ in mm Y-up; block 3DM in mm; import fixtures from `make-fixtures.mjs`: OBJ+MTL, STL, PLY, glTF, DAE, 3DM with block instances, IFC) and `examples/` (three Baghdad houses, 3DM + OBJ).
