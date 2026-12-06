@@ -5,6 +5,9 @@
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_fs::init())
+        // Remembers folders the user picked in a dialog (e.g. D:\Projects), so
+        // the recent-projects list can reopen them in later sessions.
+        .plugin(tauri_plugin_persisted_scope::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .run(tauri::generate_context!())
