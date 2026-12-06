@@ -60,6 +60,7 @@ export class AssignTool {
     window.addEventListener("pointermove", this.onMove);
     window.addEventListener("pointerup", this.onUp);
     dom.addEventListener("pointerleave", () => this.setHover(null));
+    dom.addEventListener("wheel", () => this.setHover(null), { passive: true }); // the view moves: the old pick is stale
     window.addEventListener("keydown", this.onKey);
   }
 
@@ -121,6 +122,7 @@ export class AssignTool {
 
   private onKey = (e: KeyboardEvent) => {
     const tag = (e.target as HTMLElement)?.tagName;
+    if (this.on && this.hovered && !e.ctrlKey && !e.metaKey && !/Shift|Control|Alt|Meta/.test(e.code)) this.setHover(null); // view shortcuts move the camera
     if (e.code === "Escape" && this.on) {
       this.setActive(false);
     } else if (e.code === "KeyZ" && (e.ctrlKey || e.metaKey) && !e.shiftKey && this.undoStack.length && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
@@ -144,7 +146,7 @@ export class AssignTool {
       return;
     }
     if (e.buttons !== 0 || e.target !== this.vp.renderer.domElement) {
-      if (e.buttons === 0) this.setHover(null);
+      this.setHover(null); // orbiting or panning, or the cursor left the view
       return;
     }
     if (!this.raf) {

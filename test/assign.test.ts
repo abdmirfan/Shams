@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { cleanObjectRoles, connectedComponents, countOverrides, orderByComponent, resolveRole } from "../src/import/roles";
+import { collectWorldGeometries } from "../src/analysis/context";
 import { parseObjText } from "../src/import/pipeline";
 import {
   analysisMeshes, applyProjectRoles, buildModel, clearObjectRoles, contextMeshes, importObj, layerMeshes, objectInfo, overrideCounts, pickObject,
@@ -172,6 +173,16 @@ describe("per-object roles on a model", () => {
     setObjectRoles(m.root, layer, [[1, "analysis"]]);
     expect(analysisMeshes(m.root).map((x) => x.userData.triangles)).toEqual([12]);
     expect(contextMeshes(m.root).map((x) => x.userData.triangles)).toEqual([24]);
+  });
+
+  it("context objects still cast shadows: all triangles are collected, analysis ones only get cells", () => {
+    const m = make();
+    const layer = layerMeshes(m.root)[0].userData.layer as string;
+    prepareAssignable(m.root);
+    setObjectRoles(m.root, layer, [[0, "context"], [1, "context"]]);
+    const count = (gs: THREE.BufferGeometry[]) => gs.reduce((n, g) => n + g.getIndex()!.count / 3, 0);
+    expect(count(collectWorldGeometries(m.root))).toBe(36); // the shadow BVH sees everything
+    expect(count(collectWorldGeometries(m.root, (x) => x.userData.role !== "context"))).toBe(12); // the grid only the analysis box
   });
 
   it("picks the object under a ray, in world space", () => {
