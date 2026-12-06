@@ -1,6 +1,6 @@
 # Shams / شمس — v1 spec (for sign-off)
 
-Owner: Abd M. Irfan, University of Technology, College of Architectural Engineering · Draft 2026-12-06 (rev. 4: OBJ/3DM import is the main input; shading designer removed; graphics standard added) · Status: **awaiting sign-off, build paused**
+Owner: Abd M. Irfan, University of Technology, College of Architectural Engineering · Draft 2026-12-06 (rev. 5: export formats/resolutions; OBJ/3DM import is the main input; shading designer removed; graphics standard added) · Status: **awaiting sign-off, build paused**
 
 ## What v1 is
 A Windows desktop app that lets an architecture student pick an Iraqi city, **load their own model (OBJ or Rhino 3DM)**, and get accurate sun path, shadow and sun-hours results drawn to the same visual standard as Ladybug in Rhino, then export a studio sheet. v1 is pure calculation and graphics. It opens ready to use: **Baghdad, today, 12:00**.
@@ -24,7 +24,10 @@ A Windows desktop app that lets an architecture student pick an Iraqi city, **lo
 3. **Sun path:** 3D dome with monthly day arcs and hour lines, live sun position, sunrise/sunset/solar noon readout.
 4. **Shadows:** live shadows with day and hour sliders and play/animate; **direct-sun hours per facade** as a coloured map with legend, for a chosen day or season.
 5. **Sun-hours maps:** direct-sun hours on ground and building faces for a day, month, season or year, as a false-colour mesh with adjustable grid size.
-6. **Export:** one-page A3 PDF studio sheet (3D view, sun path, sun-hours map with legend, method note, data credits), high-resolution PNG of any view, CSV of results.
+6. **Export:** any view or the full studio sheet as **PDF, PNG or JPEG**, plus CSV of results.
+   - **Resolution options:** presets (Screen, 2×, 4×), print presets by paper size and DPI (A4/A3/A2/A1 at 150/300/600 DPI), or custom width × height in pixels. Very large images are rendered in tiles, so size isn't capped by the graphics card.
+   - **PNG with transparent background** (no viewport gradient or sky; optional toggle to hide the ground grid), ready to drop onto boards in Photoshop/Illustrator/InDesign. JPEG uses a white or viewport background since JPEG can't be transparent.
+   - **PDF:** paper size and orientation (A4–A1, portrait/landscape); the A3 studio sheet layout (3D view, sun path, sun-hours map with legend, method note, data credits) is the default template.
 7. **Methods page:** in-app explanation of every calculation, its source, and validation results, in English and Arabic.
 
 ## Graphics style (Ladybug/Rhino standard, our own code)
@@ -46,6 +49,7 @@ One task per screen: Open model → Site → Sun & Shadows → Sun Hours → Exp
 | Facade direct-sun hours, test box | Ladybug direct sun hours | ≤ 2 % of total hours |
 | ERA5 Baghdad file vs OneBuilding TMYx Baghdad | Monthly mean temp, annual GHI | Reported in app; flagged if > 1.5 °C or > 5 % |
 | Graphics | Side-by-side with Ladybug in Rhino, same city/model | Irfan judges sun path and sun-hours views equal in clarity and style |
+| Export | Every format and preset | Output pixel size exactly as chosen; PNG alpha is transparent outside the drawing; 600 DPI A3 completes without crashing |
 | Import | Test set: Rhino 7/8 3DM (Breps, extrusions, meshes, blocks) and OBJ from SketchUp/Revit/Rhino | Correct scale and orientation; 200k-triangle model loads < 10 s |
 | Usability | 3 students, no help | Open their own 3DM/OBJ in Baghdad, show 21 June shadows and the year's sun-hours map, export the PDF in ≤ 5 min |
 | Performance | Mid-range student laptop | Opens < 3 s; shadow animation ≥ 30 fps with 20 masses |
