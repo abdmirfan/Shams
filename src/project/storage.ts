@@ -78,13 +78,19 @@ export function bytesToDataUrl(bytes: Uint8Array, mime = "image/png"): string {
 
 const byNewest = (a: RecentEntry, b: RecentEntry) => b.modified.localeCompare(a.modified);
 
-/** Keeps the list tidy: newest first, one entry per id, saved projects capped. */
+/** Same file, however the path was spelled (Windows paths are case-insensitive; / and \\ both occur). */
+export function recentKey(id: string) {
+  return /^[a-zA-Z]:[\\/]|^\\\\/.test(id) ? id.replace(/\//g, "\\").toLowerCase() : id;
+}
+
+/** Keeps the list tidy: newest first, one entry per file, saved projects capped. */
 export function tidyRecent(list: RecentEntry[]): RecentEntry[] {
   const seen = new Set<string>();
   const out: RecentEntry[] = [];
   for (const e of [...list].sort(byNewest)) {
-    if (seen.has(e.id)) continue;
-    seen.add(e.id);
+    const k = recentKey(e.id);
+    if (seen.has(k)) continue;
+    seen.add(k);
     out.push(e);
   }
   return [...out.filter((e) => !e.autosave).slice(0, MAX_RECENT), ...out.filter((e) => e.autosave).slice(0, MAX_AUTOSAVES)].sort(byNewest);
@@ -192,12 +198,13 @@ class TauriStorage implements ProjectStorage {
       // Drop entries whose file is gone (moved or deleted outside Noor).
       const alive: RecentEntry[] = [];
       for (const e of list) if (await fs.exists(e.id).catch(() => false)) alive.push(e);
-      if (alive.length !== list.length) await this.writeRecentFile(alive);
-      return alive.sort(byNewest);
+      const tidy = tidyRecent(alive);
+      if (tidy.length !== list.length) await this.writeRecentFile(tidy);
+      return tidy;
     });
   }
   upsertRecent(entry: RecentEntry) {
-    return this.lock.run(async () => this.writeRecentFile([entry, ...(await this.readRecentFile()).filter((e) => e.id !== entry.id)]));
+    return this.lock.run(async () => this.writeRecentFile([entry, ...(await this.readRecentFile()).filter((e) => recentKey(e.id) !== recentKey(entry.id))]));
   }
   removeRecent(id: string) {
     return this.lock.run(async () => this.writeRecentFile((await this.readRecentFile()).filter((e) => e.id !== id)));

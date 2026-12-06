@@ -128,6 +128,11 @@ export class App implements ProjectHost {
     this.els.header = h("div", { class: "result-header" });
     this.els.drop = h("div", { class: "dropzone", hidden: true });
     this.els.view.append(this.els.viewbar, this.els.north, this.els.banner, this.els.header, this.els.drop);
+    // The view bar grows (e.g. the context-colour dropdown in Rendered mode) and wraps on small screens:
+    // when it would run into the result header, the header drops below it.
+    new ResizeObserver(() => this.placeHeader()).observe(this.els.view);
+    new ResizeObserver(() => this.placeHeader()).observe(this.els.viewbar);
+    new ResizeObserver(() => this.placeHeader()).observe(this.els.header);
     this.els.fileInput = h("input", { type: "file", accept: ACCEPT, multiple: true, hidden: true, onchange: (e: Event) => this.onFile(e) });
     root.append(this.els.fileInput);
 
@@ -301,6 +306,14 @@ export class App implements ProjectHost {
   }
 
   /** Result header: what the viewport shows, for which place and time. */
+  private placeHeader() {
+    const hd = this.els.header, vb = this.els.viewbar.getBoundingClientRect();
+    hd.style.insetBlockStart = "";
+    const r = hd.getBoundingClientRect();
+    const overlap = r.left < vb.right + 8 && r.right > vb.left - 8 && r.top < vb.bottom;
+    if (overlap) hd.style.insetBlockStart = `${Math.round(vb.bottom - this.els.view.getBoundingClientRect().top + 6)}px`;
+  }
+
   private renderHeader() {
     const T = t();
     const m = this.s.moment;

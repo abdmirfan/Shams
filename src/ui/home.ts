@@ -22,6 +22,13 @@ export interface HomeActions {
   openRecent(entry: RecentEntry): void;
 }
 
+/** Parent folder of a native path, for telling same-named projects apart. */
+function folderOf(path: string) {
+  const parts = path.split(/[\\/]/);
+  parts.pop();
+  return parts.join("\\") || path;
+}
+
 export class Home {
   readonly el: HTMLElement;
   private entries: RecentEntry[] = [];
@@ -134,11 +141,14 @@ export class Home {
       return;
     }
     const list = h("ul", { class: "home-grid" });
-    for (const e of shown) list.append(this.card(e));
+    // Two saved projects with the same name: show their folders so they can be told apart.
+    const names = new Map<string, number>();
+    for (const e of shown) if (!e.autosave) names.set(e.name, (names.get(e.name) ?? 0) + 1);
+    for (const e of shown) list.append(this.card(e, !e.autosave && (names.get(e.name) ?? 0) > 1));
     this.grid.append(list);
   }
 
-  private card(e: RecentEntry) {
+  private card(e: RecentEntry, showFolder = false) {
     const T = t();
     const when = new Date(e.modified).toLocaleString(lang() === "ar" ? "ar-IQ" : undefined, { dateStyle: "medium", timeStyle: "short" });
     const thumb = e.thumbnail
@@ -149,7 +159,7 @@ export class Home {
       onclick: () => this.actions.openRecent(e),
     },
       h("div", { class: "home-thumb-wrap" }, thumb, e.autosave ? h("span", { class: "badge" }, T.home.autosaved) : null),
-      h("div", { class: "home-meta" }, h("b", { class: "home-name", title: e.name }, e.name), h("span", { class: "muted" }, cityOf(e)), h("span", { class: "muted small" }, fmt(T.home.savedOn, { d: when }))),
+      h("div", { class: "home-meta" }, h("b", { class: "home-name", title: e.name }, e.name), h("span", { class: "muted" }, cityOf(e)), showFolder && e.path ? h("span", { class: "muted small home-folder", dir: "ltr", title: e.path, style: "overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, folderOf(e.path)) : null, h("span", { class: "muted small" }, fmt(T.home.savedOn, { d: when }))),
     );
     const buttons = h("div", { class: "home-card-actions" },
       h("button", { class: "btn small-act", onclick: () => this.actions.openRecent(e) }, T.home.open),
