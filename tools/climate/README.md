@@ -9,7 +9,8 @@ python tools/climate/refresh_climate.py baghdad        # download + build + comp
 ```
 
 - `config.py` sites, variables, rolling 15-year window, release naming (`YYYY.1` / `YYYY.2`), credit text
-- `era5_download.py` one NetCDF per month into `data/era5/<site>/` (skips finished months, retries failures)
+- `era5_timeseries.py` fast path: ERA5 point time-series dataset (no MARS queue), nearest grid point, one file
+- `era5_download.py` slower path: one NetCDF per month into `data/era5/<site>/` (skips finished months, retries failures)
 - `build_epw.py` interpolate to site, unit conversion, DNI from direct-horizontal, ISO 15927-4 typical year, EPW + monthly CSV + JSON report
 - `compare_epw.py` month-by-month comparison against another EPW, flags > 1.5 °C / > 5 %
 - `refresh_climate.py` the six-monthly refresh; each release goes to `data/epw/<release>/` and is never overwritten

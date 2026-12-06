@@ -34,33 +34,58 @@ def _bilinear(da, lat, lon):
     return da.interp(latitude=lat, longitude=lon, method="linear")
 
 
+KEEP = ("t2m", "d2m", "sp", "u10", "v10", "ssrd", "fdir", "strd", "tcc", "tp")
+
+
+def _to_frame(ds, lat, lon):
+    ds = ds.rename({k: "time" for k in ("valid_time", "date") if k in ds.dims or k in ds.coords})
+    for extra in ("expver", "number"):
+        if extra in ds.coords and extra not in ds.dims:
+            ds = ds.drop_vars(extra)
+    if "latitude" in ds.dims and ds.sizes["latitude"] > 1:
+        ds = _bilinear(ds, lat, lon)
+    ds = ds.squeeze(drop=True)
+    for c in ("latitude", "longitude"):
+        if c in ds.coords:
+            ds = ds.drop_vars(c)
+    df = ds.to_dataframe()
+    return df[[c for c in KEEP if c in df]]
+
+
 def load_era5(site_key, era5_dir, lat, lon):
+    """Load either the time-series file (era5_timeseries.py) or monthly files (era5_download.py)."""
     import xarray as xr
     d = Path(era5_dir) / site_key
-    _, months = release()
-    files = [d / f"{site_key}_{y}_{m:02d}.nc" for y, m in download_months(months)]
-    missing = [f.name for f in files if not f.exists()]
-    if missing:
-        raise SystemExit(f"Missing {len(missing)} ERA5 months, e.g. {missing[:3]}; run era5_download.py first")
-    frames = []
-    for f in files:
-        with xr.open_dataset(f) as ds:
-            ds = ds.rename({k: "time" for k in ("valid_time",) if k in ds.dims or k in ds.coords})
-            for extra in ("expver", "number"):
-                if extra in ds.coords and extra not in ds.dims:
-                    ds = ds.drop_vars(extra)
-            p = _bilinear(ds, lat, lon)
-            df = p.to_dataframe()
-            df = df[[c for c in ("t2m", "d2m", "sp", "u10", "v10", "ssrd", "fdir", "strd", "tcc", "tp") if c in df]]
-            frames.append(df)
-    df = pd.concat(frames).sort_index()
+    ts = sorted(d.glob(f"{site_key}_timeseries_*.nc"))
+    if ts:
+        with xr.open_dataset(ts[-1]) as ds:
+            df = _to_frame(ds, lat, lon)
+        source = f"ERA5 time-series (nearest grid point): {ts[-1].name}"
+    else:
+        _, months = release()
+        files = [d / f"{site_key}_{y}_{m:02d}.nc" for y, m in download_months(months)]
+        missing = [f.name for f in files if not f.exists()]
+        if missing:
+            raise SystemExit(f"Missing {len(missing)} ERA5 months, e.g. {missing[:3]}; run era5_download.py or era5_timeseries.py first")
+        frames = []
+        for f in files:
+            with xr.open_dataset(f) as ds:
+                frames.append(_to_frame(ds, lat, lon))
+        df = pd.concat(frames)
+        source = "ERA5 monthly files (bilinear interpolation)"
     df.index = pd.DatetimeIndex(df.index.get_level_values(-1) if isinstance(df.index, pd.MultiIndex) else df.index)
-    df = df[~df.index.duplicated()]
+    df = df[~df.index.duplicated()].sort_index()
+    missing_vars = [c for c in KEEP if c not in df]
+    if missing_vars:
+        raise SystemExit(f"ERA5 data lacks variables {missing_vars}")
     oro = d / f"{site_key}_orography.nc"
-    with xr.open_dataset(oro) as ds:
-        zvar = "z" if "z" in ds else list(ds.data_vars)[0]
-        z = float(_bilinear(ds[zvar], lat, lon).squeeze()) / G
-    return df, z
+    if oro.exists():
+        with xr.open_dataset(oro) as ds:
+            zvar = "z" if "z" in ds else list(ds.data_vars)[0]
+            z = float(_bilinear(ds[zvar], lat, lon).squeeze()) / G
+    else:
+        z = None
+    return df, z, source
 
 
 # ------------------------------------------------------------- conversion
@@ -105,6 +130,13 @@ def convert(df, lat, lon, model_z, site_z):
     out["sky_cover"] = np.clip(np.round(df["tcc"] * 10), 0, 10)
     out["precip_mm"] = np.maximum(df["tp"] * 1000, 0)
     return out
+
+
+def check_accumulation(utc):
+    """Guard against unit/accumulation mistakes: hourly GHI must peak near clear-sky values."""
+    peak = utc["ghi"].quantile(0.999)
+    if not 700 < peak < 1250:
+        raise SystemExit(f"GHI 99.9th percentile is {peak:.0f} W/m2; ERA5 accumulation period is not one hour as assumed")
 
 
 # ------------------------------------------------------- typical year
@@ -225,8 +257,9 @@ def build(site_key, era5_dir, out_dir, point=None, suffix=""):
     site = dict(SITES[site_key])
     if point:
         site.update(point)
-    df, model_z = load_era5(site_key, era5_dir, site["lat"], site["lon"])
-    utc = convert(df, site["lat"], site["lon"], model_z, site["elevation_m"])
+    df, model_z, source = load_era5(site_key, era5_dir, site["lat"], site["lon"])
+    utc = convert(df, site["lat"], site["lon"], site["elevation_m"] if model_z is None else model_z, site["elevation_m"])
+    check_accumulation(utc)
     local = utc.copy()
     local.index = local.index + pd.Timedelta(hours=site["tz"]) - pd.Timedelta(hours=1)  # label = start of hour
     _, months = release()
@@ -244,7 +277,7 @@ def build(site_key, era5_dir, out_dir, point=None, suffix=""):
     summ = monthly_summary(year)
     summ.to_csv(out / f"{stem}_monthly.csv")
     report = {
-        "release": version, "period": period, "site": site, "era5_model_height_m": round(model_z, 1), "hours_loaded": len(df),
+        "release": version, "period": period, "site": site, "source": source, "era5_model_height_m": None if model_z is None else round(model_z, 1), "hours_loaded": len(df),
         "first": str(df.index[0]), "last": str(df.index[-1]),
         "typical_months": chosen, "selection_detail": detail,
         "annual": {
