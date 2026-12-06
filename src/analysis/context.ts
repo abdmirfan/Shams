@@ -72,3 +72,23 @@ export function buildContext(geometries: THREE.BufferGeometry[]): MeshBVH {
   const merged = mergePositions(geometries);
   return new MeshBVH(merged, { strategy: SAH, targetLeafSize: 8, verbose: false });
 }
+
+/**
+ * True for ground cells that lie inside a closed building volume (its
+ * footprint): a ray straight up from just above the ground crosses the
+ * model's surfaces an odd number of times. Cells under an overhang, a
+ * canopy slab or a tree (closed shapes above) cross an even number and stay.
+ */
+export function insideFootprint(bvh: MeshBVH, centroids: Float32Array, lift = 0.05): boolean[] {
+  const ray = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, 0, 1));
+  const out = new Array<boolean>(centroids.length / 3);
+  for (let i = 0; i < out.length; i++) {
+    ray.origin.set(centroids[3 * i], centroids[3 * i + 1], centroids[3 * i + 2] + lift);
+    const hits = bvh.raycast(ray, THREE.DoubleSide).map((h) => h.distance).sort((a, b) => a - b);
+    // Hits on a shared edge come back once per triangle: count distinct distances.
+    let n = 0, last = -Infinity;
+    for (const d of hits) if (d - last > 1e-4) { n++; last = d; }
+    out[i] = n % 2 === 1;
+  }
+  return out;
+}

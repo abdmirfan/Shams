@@ -8,6 +8,8 @@
 import * as THREE from "three";
 import {
   buildContext,
+  filterGrid,
+  insideFootprint,
   collectWorldGeometries,
   gridGeometry,
   gridVertexValues,
@@ -41,7 +43,7 @@ interface Result {
   grids: AnalysisGrid[];
   values: Float32Array[];
   legend: Legend & { ticks: number[] };
-  stats: { min: number; max: number; mean: number; cells: number; seconds: number; size: number; coarsened: boolean };
+  stats: { min: number; max: number; mean: number; surfaceMean?: number; groundMean?: number; cells: number; seconds: number; size: number; coarsened: boolean };
   label: string;
 }
 
@@ -72,6 +74,11 @@ export class SunHoursTool {
     vp.scene.add(this.resultsRoot);
     this.legendEl = h("div", { class: "legend", hidden: true });
     vp.container.parentElement?.append(this.legendEl);
+  }
+
+  /** Period and timestep of the results on screen, for the result header (null if none). */
+  get resultLabel(): string | null {
+    return this.result?.label ?? null;
   }
 
   /** The model changed: old results no longer match it. */
@@ -167,6 +174,7 @@ export class SunHoursTool {
         h("p", { class: "muted small" }, r.label),
         h("table", { class: "kv" },
           row(T.mean, `${r.stats.mean.toFixed(1)} h`),
+          ...(r.stats.surfaceMean != null && r.stats.groundMean != null ? [row(T.meanSurface, `${r.stats.surfaceMean.toFixed(1)} h`), row(T.meanGround, `${r.stats.groundMean.toFixed(1)} h`)] : []),
           row(T.min, `${r.stats.min.toFixed(1)} h`),
           row(T.max, `${r.stats.max.toFixed(1)} h`),
           row(T.cells, `${r.stats.cells.toLocaleString()} · ${r.stats.size} m`),
@@ -237,7 +245,11 @@ export class SunHoursTool {
           g.computeBoundingBox();
           box.union(g.boundingBox!);
         });
-        grids.push(groundGrid(box, size, { z: box.min.z }));
+        // Ground cells inside building footprints are always 0 h: drop them so
+        // they neither draw nor pull the ground average down.
+        const ground = groundGrid(box, size, { z: box.min.z });
+        const inside = insideFootprint(bvh, ground.centroids);
+        grids.push(filterGrid(ground, inside.map((x) => !x)));
       }
       if (!grids.length) throw new Error(T.noAnalysis);
       const sun = sunVectors({ lat: site.lat, lon: site.lon, tz: site.tz, northDeg: north }, this.period());
@@ -261,16 +273,21 @@ export class SunHoursTool {
         done += g.count;
         values.push(v);
       }
-      // Area-weighted statistics over all cells.
+      // Area-weighted statistics over all cells, and per kind (building surfaces / ground).
       let min = Infinity, max = -Infinity, sum = 0, area = 0;
+      const byKind: Partial<Record<AnalysisGrid["kind"], { mean: number; area: number }>> = {};
       grids.forEach((g, gi) => {
         const v = values[gi];
+        let ks = 0, ka = 0;
         for (let i = 0; i < g.count; i++) {
           min = Math.min(min, v[i]);
           max = Math.max(max, v[i]);
-          sum += v[i] * g.areas[i];
-          area += g.areas[i];
+          ks += v[i] * g.areas[i];
+          ka += g.areas[i];
         }
+        sum += ks;
+        area += ka;
+        byKind[g.kind] = { mean: ka ? ks / ka : 0, area: ka };
       });
       const merged = new Float32Array(total);
       let o = 0;
@@ -278,7 +295,7 @@ export class SunHoursTool {
       const legend = sunHoursLegend(merged);
       this.result = {
         grids, values, legend,
-        stats: { min, max, mean: area ? sum / area : 0, cells: total, seconds: (performance.now() - t0) / 1000, size: grids[0].size, coarsened: grids.some((g) => g.coarsened) },
+        stats: { min, max, mean: area ? sum / area : 0, surfaceMean: byKind.surface?.mean, groundMean: byKind.ground?.mean, cells: total, seconds: (performance.now() - t0) / 1000, size: grids[0].size, coarsened: grids.some((g) => g.coarsened) },
         label: `${this.periodLabel()} · ${fmt(T.perHour, { n: this.timestep })}`,
       };
       this.draw();
@@ -340,7 +357,7 @@ function fmtNum(v: number) {
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }
 function row(k: string, v: string) {
-  return h("tr", {}, h("th", {}, k), h("td", {}, v));
+  return h("tr", {}, h("th", {}, k), h("td", {}, h("bdi", { dir: "ltr" }, v)));
 }
 function toggle(label: string, value: boolean, set: (v: boolean) => void, disabled: boolean) {
   return h("label", { class: "toggle" },

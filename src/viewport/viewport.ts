@@ -8,6 +8,7 @@
 import * as THREE from "three";
 import { toModelAxes } from "../solar/time";
 import { Navigation, type NavScheme } from "./navigation";
+import { onTheme, viewColors } from "../theme";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
 
@@ -95,6 +96,8 @@ export class Viewport {
     this.ground.receiveShadow = true;
     this.ground.renderOrder = -1;
     this.scene.add(this.ground, this.grid, this.modelRoot, this.overlayRoot);
+    onTheme(() => this.applyTheme());
+    this.applyTheme();
 
     this.nav = new Navigation(this.camera, this.renderer.domElement, () => this.requestRender());
     // Double-click the middle button (wheel) = zoom extents, as in Rhino and Revit.
@@ -110,6 +113,15 @@ export class Viewport {
 
   requestRender() {
     this.dirty = true;
+  }
+  /** Theme changed: recolour the grid and the shadow-only ground (darker, stronger shadow on a dark backdrop). */
+  private applyTheme() {
+    const vc = viewColors();
+    const gm = this.ground.material as THREE.ShadowMaterial;
+    gm.color.setHex(vc.shadow);
+    gm.opacity = vc.shadowOpacity;
+    this.grid.children.forEach((c, i) => ((c as THREE.LineSegments).material as THREE.LineBasicMaterial).color.setHex(i === 0 ? vc.gridMinor : vc.gridMajor));
+    this.requestRender();
   }
   /** Sun, model or materials changed: redraw the shadow map on the next frame. */
   invalidateShadows() {
@@ -205,7 +217,8 @@ export class Viewport {
       l.renderOrder = -2;
       return l;
     };
-    this.grid.add(mk(minorPts, 0x7d8694, 0.22), mk(majorPts, 0x5d6573, 0.45));
+    const vc = viewColors();
+    this.grid.add(mk(minorPts, vc.gridMinor, 0.22), mk(majorPts, vc.gridMajor, 0.45));
     this.grid.userData = { step };
   }
 

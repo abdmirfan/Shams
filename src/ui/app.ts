@@ -4,6 +4,9 @@
  */
 import * as THREE from "three";
 import { fmt, lang, onLang, setLang, t } from "../i18n";
+import iconLight from "../assets/brand/icon-light.svg";
+import iconDark from "../assets/brand/icon-dark.svg";
+import { onTheme, theme, setCaptureLight, setThemePref, themePref, type ThemePref } from "../theme";
 import { ACCEPT, applyPlacement, ImportError, importFile, setLayerRole, type ImportedModel, type Role, type Units } from "../import/importer";
 import { DEFAULT_SITE, SITES, type Site } from "../site";
 import { sunTimes } from "../solar/noaa";
@@ -107,7 +110,11 @@ export class App implements ProjectHost {
       this.vp,
       () => this.s.model?.root ?? null,
       () => ({ site: this.s.site, north: this.s.north }),
-      () => this.s.rail === "sunHours" && this.renderPanel(),
+      () => {
+        if (this.s.rail !== "sunHours") return;
+        this.renderPanel();
+        this.renderHeader();
+      },
     );
     this.sunPath = new SunPath({ ...this.siteOpts(), labels: t().compass });
     this.vp.overlayRoot.add(this.sunPath.group);
@@ -116,7 +123,7 @@ export class App implements ProjectHost {
     // Overlays inside the viewport.
     this.els.viewbar = h("div", { class: "viewbar" });
     this.els.north = h("div", { class: "north-arrow", title: "N" });
-    this.els.north.innerHTML = `<svg viewBox="0 0 40 40" width="40" height="40"><circle cx="20" cy="20" r="18" fill="rgba(255,255,255,.85)" stroke="#3b4250"/><path d="M20 5 L26 24 L20 20 L14 24 Z" fill="#1d2430"/><text x="20" y="35" text-anchor="middle" font-size="9" font-weight="700" fill="#1d2430">N</text></svg>`;
+    this.els.north.innerHTML = `<svg viewBox="0 0 40 40" width="40" height="40"><circle cx="20" cy="20" r="18" class="na-ring"/><path d="M20 5 L26 24 L20 20 L14 24 Z" class="na-ink"/><text x="20" y="35" text-anchor="middle" font-size="9" font-weight="700" class="na-ink">N</text></svg>`;
     this.els.banner = h("div", { class: "banner", hidden: true });
     this.els.header = h("div", { class: "result-header" });
     this.els.drop = h("div", { class: "dropzone", hidden: true });
@@ -130,6 +137,11 @@ export class App implements ProjectHost {
     this.project = new ProjectController(this, root);
     this.bindDrop();
     this.bindKeys();
+    onTheme(() => {
+      this.renderTop(); // brand icon follows the theme
+      this.sunPath.build(this.vp.sceneCentre, this.domeRadius()); // label sprites are canvas text: redraw in the new colours
+      this.vp.requestRender();
+    });
     onLang(() => {
       this.sunPath.build(this.vp.sceneCentre, this.domeRadius(), { labels: t().compass });
       this.renderChrome();
@@ -205,12 +217,17 @@ export class App implements ProjectHost {
     for (const id of ["rhino", "sketchup", "revit"] as NavScheme[]) {
       scheme.append(h("option", { value: id, selected: this.vp.nav.currentScheme === id }, T.nav[id]));
     }
+    const themeSel = h("select", { onchange: (e: Event) => setThemePref((e.target as HTMLSelectElement).value as ThemePref), title: T.theme.title });
+    for (const id of ["system", "light", "dark"] as ThemePref[]) {
+      themeSel.append(h("option", { value: id, selected: themePref() === id }, T.theme[id]));
+    }
     el.append(
-      h("div", { class: "brand" }, h("span", { class: "logo" }, "☀"), h("b", {}, T.appName), h("span", { class: "brand-ar" }, lang() === "ar" ? "Noor" : "نور")),
+      h("div", { class: "brand" }, h("img", { class: "brand-icon", src: theme() === "dark" ? iconDark : iconLight, alt: "", width: 22, height: 22 }), h("b", {}, T.appName), h("span", { class: "brand-ar" }, lang() === "ar" ? "Noor" : "نور")),
       h("button", { class: "btn primary", onclick: () => this.els.fileInput.click() }, T.open),
       ...this.project.topBarItems(),
       h("div", { class: "spacer" }),
       h("label", { class: "inline" }, T.nav.scheme, scheme),
+      h("label", { class: "inline" }, T.theme.title, themeSel),
       h("button", { class: "btn", onclick: () => setLang(lang() === "ar" ? "en" : "ar") }, T.lang),
     );
   }
@@ -277,6 +294,12 @@ export class App implements ProjectHost {
     const m = this.s.moment;
     const name = this.s.site.name[lang()];
     clear(this.els.header);
+    // Sun Hours results are for their own period, not the time bar's moment.
+    const resultLabel = this.s.rail === "sunHours" ? this.sunHours?.resultLabel : null;
+    if (resultLabel) {
+      this.els.header.append(h("b", {}, T.rail.sunHours), ` · ${name} · ${resultLabel}`);
+      return;
+    }
     this.els.header.append(
       h("b", {}, T.rail[this.s.rail]),
       ` · ${name} · ${m.day} ${T.months[m.month - 1]} · ${this.fmtTime(m.minutes / 60)}${this.s.timeOpts.base === "solar" ? ` (${T.time.solar})` : ""}`,
@@ -311,7 +334,7 @@ export class App implements ProjectHost {
       [T.report.triangles, r.triangles.toLocaleString()],
       [T.report.layers, String(r.layers.length)],
     ];
-    el.append(h("h3", {}, T.report.title), h("p", { class: "file" }, r.fileName), table(rows));
+    el.append(h("h3", {}, T.report.title), h("p", { class: "file" }, h("bdi", {}, r.fileName)), table(rows));
 
     const units = h("select", {
       onchange: (e: Event) => {
@@ -382,6 +405,7 @@ export class App implements ProjectHost {
     const city = h("select", {
       onchange: (e: Event) => {
         this.s.site = SITES.find((x) => x.id === (e.target as HTMLSelectElement).value) ?? DEFAULT_SITE;
+        this.sunHours.reset(); // results were for the old city
         this.rebuildSunPath();
         this.updateSun();
         this.renderPanel();
@@ -394,6 +418,7 @@ export class App implements ProjectHost {
         const v = Number((e.target as HTMLInputElement).value);
         if (!Number.isFinite(v)) return;
         this.s.north = v;
+        this.sunHours.reset(); // results were for the old north angle
         localStorage.setItem("shams.north", String(v));
         this.sunPath.setNorth(v);
         this.updateSun();
@@ -491,8 +516,7 @@ export class App implements ProjectHost {
         const v = (e.target as HTMLSelectElement).value;
         (e.target as HTMLSelectElement).value = "";
         if (v === "today") {
-          const now = new Date(Date.now() + this.s.site.tz * 3600000);
-          this.setMoment({ month: now.getUTCMonth() + 1, day: Math.min(now.getUTCDate(), m.month === 2 ? 28 : 31) });
+          this.setMoment(todayNoon(this.s.site.tz, this.s.moment.minutes));
         } else if (v) {
           const [mo, d] = v.split("-").map(Number);
           this.setMoment({ month: mo, day: d });
@@ -533,11 +557,11 @@ export class App implements ProjectHost {
       },
     },
       h("option", { value: "" }, T.time.quickTimes),
-      h("option", { value: "sunrise" }, `${T.time.sunrise} +10 min`),
-      h("option", { value: "9" }, this.s.timeOpts.clock === "12" ? "9:00 AM" : "09:00"),
+      h("option", { value: "sunrise" }, `${T.time.sunrise} +${fmt(T.time.min, { n: 10 })}`),
+      h("option", { value: "9" }, this.s.timeOpts.clock === "12" ? hhmm12(9, lang() === "ar") : "09:00"),
       h("option", { value: "noon" }, T.time.noon),
-      h("option", { value: "15" }, this.s.timeOpts.clock === "12" ? "3:00 PM" : "15:00"),
-      h("option", { value: "sunset" }, `${T.time.sunset} −10 min`),
+      h("option", { value: "15" }, this.s.timeOpts.clock === "12" ? hhmm12(15, lang() === "ar") : "15:00"),
+      h("option", { value: "sunset" }, `${T.time.sunset} −${fmt(T.time.min, { n: 10 })}`),
     );
 
     this.els.sunTimes = h("div", { class: "sun-times" });
@@ -738,6 +762,9 @@ export class App implements ProjectHost {
     if (root && !root.userData.roleHooked) {
       root.userData.roleHooked = true;
       root.addEventListener("rolechange" as never, () => {
+        // Results were computed for the old split; never leave them on a context layer.
+        this.sunHours?.reset();
+        this.renderHeader();
         this.display.refresh();
         this.vp.invalidateShadows();
       });
@@ -789,7 +816,7 @@ export class App implements ProjectHost {
     const saved = p.importReport;
     if (rep && saved && ((saved.units && rep.units !== saved.units) || (saved.upAxis && rep.upAxis !== saved.upAxis))) {
       if (saved.units) { rep.units = saved.units; rep.unitsGuessed = false; }
-      if (saved.upAxis) rep.upAxis = saved.upAxis;
+      if (saved.upAxis) { rep.upAxis = saved.upAxis; rep.upAxisGuessed = false; }
       applyPlacement(s.model!.root, s.model!.report);
       this.afterModelChange();
     }
@@ -844,9 +871,11 @@ export class App implements ProjectHost {
   captureThumbnail(): Promise<Uint8Array | null> {
     const canvas = this.vp.renderer.domElement;
     return new Promise((resolve) => {
-      const timeout = setTimeout(() => resolve(null), 2000);
+      const timeout = setTimeout(() => { setCaptureLight(false); resolve(null); }, 2000);
+      setCaptureLight(true); // thumbnails keep a light backdrop: draw lines and shadows for it
       this.thumbWaiters.push(() => {
         clearTimeout(timeout);
+        setCaptureLight(false);
         const W = 512, H = 320;
         const out = document.createElement("canvas");
         out.width = W;
@@ -907,15 +936,16 @@ export class App implements ProjectHost {
   }
 }
 
-function todayNoon(tz: number): Moment {
+function todayNoon(tz: number, minutes = 12 * 60): Moment {
   const now = new Date(Date.now() + tz * 3600000);
   const month = now.getUTCMonth() + 1;
-  const day = month === 2 ? Math.min(now.getUTCDate(), 28) : now.getUTCDate();
-  return { month, day, minutes: 12 * 60 };
+  const day = month === 2 ? Math.min(now.getUTCDate(), 28) : now.getUTCDate(); // REF_YEAR has no 29 Feb
+  return { month, day, minutes };
 }
 
 function table(rows: [string, string][]) {
-  return h("table", { class: "kv" }, ...rows.map(([k, v]) => h("tr", {}, h("th", {}, k), h("td", {}, v))));
+  // Values are numbers with units: isolate them left-to-right so Arabic does not reverse "11 × 74 × 9 m".
+  return h("table", { class: "kv" }, ...rows.map(([k, v]) => h("tr", {}, h("th", {}, k), h("td", {}, h("bdi", { dir: "ltr" }, v)))));
 }
 
 function toggle(label: string, value: boolean, set: (v: boolean) => void) {

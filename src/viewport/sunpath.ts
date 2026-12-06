@@ -7,6 +7,7 @@
 import * as THREE from "three";
 import { sunPosition, sunVector } from "../solar/noaa";
 import { REF_YEAR } from "../solar/time";
+import { viewColors } from "../theme";
 
 export interface SunPathOptions {
   lat: number;
@@ -15,15 +16,7 @@ export interface SunPathOptions {
   labels: { N: string; E: string; S: string; W: string };
 }
 
-const C = {
-  ring: 0x3b4250,
-  tick: 0x5a6270,
-  altCircle: 0x9aa3b0,
-  monthArc: 0xe0892b, // warm orange for day paths
-  solstice: 0xc4521c,
-  analemma: 0x6f7a8c,
-  sun: 0xffc21a,
-};
+const SUN = 0xffc21a;
 
 export class SunPath {
   readonly group = new THREE.Group();
@@ -33,7 +26,7 @@ export class SunPath {
   private content = new THREE.Group();
 
   constructor(private opts: SunPathOptions) {
-    this.sunMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: C.sun, toneMapped: false }));
+    this.sunMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: SUN, toneMapped: false }));
     this.sunHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTexture(), depthWrite: false, transparent: true }));
     this.sunMesh.userData.noAO = true;
     this.group.add(this.content, this.sunMesh, this.sunHalo);
@@ -49,6 +42,7 @@ export class SunPath {
     this.content.clear();
     const R = radius;
     const { lat, lon, tz } = this.opts;
+    const C = viewColors(); // theme-aware: lines and label sprites are rebuilt on theme change
 
     // Compass ring: inner and outer circle, ticks every 5 deg, longer every 30 deg.
     this.content.add(circle(R, 0, C.ring, 1), circle(R * 1.06, 0, C.ring, 1));
@@ -65,7 +59,7 @@ export class SunPath {
       const r = (a * Math.PI) / 180;
       const card = a % 90 === 0;
       const text = card ? [this.opts.labels.N, this.opts.labels.E, this.opts.labels.S, this.opts.labels.W][a / 90] : String(a);
-      const s = label(text, card ? "#1d2430" : "#5a6270", card ? 64 : 40, card);
+      const s = label(text, card ? C.labelCard : C.labelDeg, card ? 64 : 40, card);
       const d = R * (card ? 1.27 : 1.22);
       s.position.set(Math.sin(r) * d, Math.cos(r) * d, 0);
       s.scale.multiplyScalar(R * (card ? 0.11 : 0.07));

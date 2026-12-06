@@ -302,3 +302,31 @@ export function gridGeometry(grid: AnalysisGrid): THREE.BufferGeometry {
 function cross(ax: number, ay: number, az: number, bx: number, by: number, bz: number): [number, number, number] {
   return [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
 }
+
+/** A copy of the grid with only the cells where keep[i] is true (drawing triangles follow). */
+export function filterGrid(grid: AnalysisGrid, keep: ArrayLike<boolean>): AnalysisGrid {
+  const map = new Int32Array(grid.count).fill(-1);
+  let n = 0;
+  for (let i = 0; i < grid.count; i++) if (keep[i]) map[i] = n++;
+  if (n === grid.count) return grid;
+  const centroids = new Float32Array(n * 3), normals = new Float32Array(n * 3), areas = new Float32Array(n), source = new Uint32Array(n);
+  for (let i = 0; i < grid.count; i++) {
+    const j = map[i];
+    if (j < 0) continue;
+    centroids.set(grid.centroids.subarray(3 * i, 3 * i + 3), 3 * j);
+    normals.set(grid.normals.subarray(3 * i, 3 * i + 3), 3 * j);
+    areas[j] = grid.areas[i];
+    source[j] = grid.source[i];
+  }
+  let nt = 0;
+  for (let t = 0; t < grid.triangleCell.length; t++) if (map[grid.triangleCell[t]] >= 0) nt++;
+  const triangles = new Float32Array(nt * 9), triangleCell = new Uint32Array(nt);
+  let k = 0;
+  for (let t = 0; t < grid.triangleCell.length; t++) {
+    const j = map[grid.triangleCell[t]];
+    if (j < 0) continue;
+    triangles.set(grid.triangles.subarray(9 * t, 9 * t + 9), 9 * k);
+    triangleCell[k++] = j;
+  }
+  return { ...grid, count: n, centroids, normals, areas, source, triangles, triangleCell };
+}

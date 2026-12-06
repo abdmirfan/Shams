@@ -4,9 +4,9 @@
  * hooks (read and apply state, import a model, capture a thumbnail).
  */
 import { fmt, lang, t } from "../i18n";
-import { Autosaver, newestAutosave, startSession } from "../project/autosave";
+import { Autosaver, endSession, newestAutosave, startSession } from "../project/autosave";
 import { readShams, safeFileName, ShamsFileError, writeShams, type CompanionFile, type ProjectState } from "../project/format";
-import { bytesToDataUrl, getStorage, type RecentEntry, type SaveResult } from "../project/storage";
+import { bytesToDataUrl, getStorage, isTauri, type RecentEntry, type SaveResult } from "../project/storage";
 import { SITES } from "../site";
 import { h } from "./dom";
 import { Home } from "./home";
@@ -69,9 +69,20 @@ export class ProjectController {
     setInterval(() => this.poll(), 1000);
     this.refreshChip();
     await this.home.show();
+    // WebView2 does not reliably fire beforeunload when the window closes, so
+    // in the desktop app: last autosave + clean-close flag on the close request.
+    if (isTauri()) {
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      await getCurrentWindow().onCloseRequested(async () => {
+        await Promise.race([this.autosaver.flush().catch(() => false), new Promise((r) => setTimeout(r, 3000))]);
+        endSession();
+      });
+    }
     if (crashed) {
       const latest = await newestAutosave(this.storage).catch(() => null);
-      if (latest) this.offerRestore(latest);
+      // Offer it only if it is newer than the saved project of the same name.
+      const saved = latest ? (await this.storage.listRecent().catch(() => [])).find((e) => !e.autosave && e.name === latest.name) : undefined;
+      if (latest && !(saved && saved.modified.localeCompare(latest.modified) >= 0)) this.offerRestore(latest);
     }
   }
 
@@ -93,7 +104,7 @@ export class ProjectController {
     this.chipName = this.displayName;
     this.chip.textContent = "";
     this.chip.title = this.dirty ? t().project.unsaved : this.displayName;
-    this.chip.append(h("span", { class: "nm" }, this.displayName));
+    this.chip.append(h("bdi", { class: "nm" }, this.displayName)); // isolated: "01_house.obj" must not reorder in Arabic
     if (this.dirty) this.chip.append(h("span", { class: "dirty-dot", role: "img", "aria-label": t().project.unsaved }));
   }
 
@@ -229,10 +240,19 @@ export class ProjectController {
       if (!this.home.isOpen) this.toast(msg, true);
       return false;
     }
-    this.host.resetProject();
+    // Keep a recovery copy of unsaved changes before they are replaced, then stop
+    // autosaving until the new project is in: a slow model import must not write the
+    // half-loaded scene under the previous project's name.
+    await this.autosaver.flush();
+    this.autosaver.paused = true;
     let problem: string | null = null;
-    if (parsed.modelBytes && parsed.modelName) problem = await this.host.loadModel(parsed.modelName, parsed.modelBytes, parsed.companions);
-    this.host.applyProjectState(parsed.state);
+    try {
+      this.host.resetProject();
+      if (parsed.modelBytes && parsed.modelName) problem = await this.host.loadModel(parsed.modelName, parsed.modelBytes, parsed.companions);
+      this.host.applyProjectState(parsed.state);
+    } finally {
+      this.autosaver.paused = false;
+    }
     this.name = parsed.state.name;
     this.created = parsed.state.created;
     this.ref = ref;
@@ -248,7 +268,8 @@ export class ProjectController {
     return true;
   }
 
-  newProject() {
+  async newProject() {
+    await this.autosaver.flush(); // recovery copy of unsaved changes
     this.host.resetProject();
     this.name = "";
     this.created = new Date().toISOString();

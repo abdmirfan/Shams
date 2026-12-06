@@ -30,6 +30,8 @@ export class Autosaver {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private interval: ReturnType<typeof setInterval> | null = null;
   private busy = false;
+  /** While true (e.g. a project is being opened) nothing is written. */
+  paused = false;
 
   constructor(private host: AutosaveHost, private intervalMs = AUTOSAVE_INTERVAL_MS, private debounceMs = AUTOSAVE_DEBOUNCE_MS) {
     this.last = host.fingerprint();
@@ -60,7 +62,7 @@ export class Autosaver {
   async flush(): Promise<boolean> {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    if (this.busy) return false;
+    if (this.busy || this.paused) return false;
     const fp = this.host.fingerprint();
     if (fp === this.last) return false;
     this.busy = true;
@@ -88,6 +90,11 @@ export function startSession(win: Pick<Window, "addEventListener"> = window, sto
   store.setItem(RUNNING_KEY, "1");
   win.addEventListener("beforeunload", () => store.removeItem(RUNNING_KEY));
   return crashed;
+}
+
+/** Marks a clean close (call when the window is closing). */
+export function endSession(store: Pick<Storage, "removeItem"> = localStorage) {
+  store.removeItem(RUNNING_KEY);
 }
 
 /** Newest autosave, if any. */

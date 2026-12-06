@@ -32,6 +32,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { Viewport } from "./viewport";
+import { onTheme, setBackdropDark, theme, viewColors, viewportDark } from "../theme";
 
 /** GTAO that also leaves sprites, shadow-only planes and marked overlays out of the AO buffers. */
 class ShamsGTAOPass extends GTAOPass {
@@ -103,6 +104,20 @@ export class Display {
       this.aoPass?.setSize(w, h);
     });
     vp.modelRoot.addEventListener("childadded", () => this.refresh());
+    onTheme(() => {
+      this.applyEdgeColors();
+      this.updateBackground();
+      vp.requestRender();
+    });
+  }
+
+  /** Edge line colours: dark lines on light surfaces, light lines when the backdrop is dark and surfaces are see-through. */
+  private applyEdgeColors() {
+    const vc = viewColors();
+    const seeThrough = viewportDark() && (this.mode === "ghosted" || this.mode === "wireframe");
+    EDGES.dark.color.setHex(seeThrough ? vc.edgeMain : 0x2b2f36);
+    EDGES.dark.opacity = seeThrough ? vc.edgeMainOpacity : 0.75;
+    EDGES.wire.color.setHex(vc.edgeWire);
   }
 
   set(mode: DisplayMode) {
@@ -117,6 +132,8 @@ export class Display {
     const vp = this.vp;
     const pbr = m === "rendered";
     const ao = m === "rendered" || m === "arctic";
+    this.updateBackground(); // first: sets the theme's idea of the backdrop, which edge colours depend on
+    this.applyEdgeColors();
 
     vp.modelRoot.traverse((o) => {
       const role = (o.userData.role as string) === "context" ? "context" : "analysis";
@@ -150,14 +167,13 @@ export class Display {
     }
     vp.scene.environment = pbr ? this.envTex : null;
     vp.scene.environmentIntensity = 0.22;
-    vp.sun.shadow.radius = pbr || m === "arctic" ? 3 : 1; // softer shadow edge
+    vp.sun.shadow.radius = pbr || m === "arctic" ? 3 : 2.5; // filtered edge (2.5 = the Viewport default; 1 brought back the stair steps)
     vp.hemi.intensity = m === "arctic" ? 1.25 : pbr ? 0.3 : 0.75;
     vp.sun.intensity = m === "arctic" ? 1.6 : pbr ? 2.4 : 2.6;
     vp.lightingLocked = m === "arctic" || pbr;
 
     if (ao && !this.composer) this.buildComposer();
     if (this.aoPass) this.aoPass.blendIntensity = m === "arctic" ? 1.0 : 0.8;
-    this.updateBackground();
     vp.requestRender();
   }
 
@@ -170,14 +186,17 @@ export class Display {
   private updateBackground() {
     const el = this.vp.container;
     if (this.mode !== "rendered") {
+      setBackdropDark(this.mode === "arctic" ? false : null); // arctic is white on purpose; others follow the theme
       el.style.background = this.mode === "arctic" ? "linear-gradient(#e9ecf0, #ffffff)" : "";
       return;
     }
     const a = this.sunAltitude;
-    // Day: clear blue; low sun: warm horizon; night: deep blue.
+    const dark = theme() === "dark";
+    // Day: clear blue; low sun: warm horizon; night: deep blue. Dark theme: the same sky, a little deeper.
+    setBackdropDark(a <= 0);
     el.style.background =
-      a > 12 ? "linear-gradient(#6f9fd8 0%, #a9c8ec 50%, #e6eef6 100%)"
-      : a > 0 ? "linear-gradient(#5b7fb4 0%, #e5a577 70%, #f4d6b0 100%)"
+      a > 12 ? (dark ? "linear-gradient(#4f78b0 0%, #7fa2cc 50%, #bccbdb 100%)" : "linear-gradient(#6f9fd8 0%, #a9c8ec 50%, #e6eef6 100%)")
+      : a > 0 ? (dark ? "linear-gradient(#425f8f 0%, #c48760 70%, #d3b38f 100%)" : "linear-gradient(#5b7fb4 0%, #e5a577 70%, #f4d6b0 100%)")
       : "linear-gradient(#0f1a2e 0%, #24365a 100%)";
   }
 

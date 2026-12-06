@@ -131,7 +131,16 @@ class TauriStorage implements ProjectStorage {
     const { basename } = await this.dirs();
     const fileName = await basename(path);
     const name = opts.target ? suggestedName : fileName.replace(/\.(noor|shams)$/i, "");
-    await fs.writeFile(path, build(name));
+    // Write a temporary file next to it, then swap it in: a crash or full disk
+    // mid-write never leaves the user's project half-written.
+    const tmp = `${path}.tmp`;
+    await fs.writeFile(tmp, build(name));
+    try {
+      await fs.rename(tmp, path);
+    } catch (e) {
+      await fs.remove(tmp).catch(() => undefined);
+      throw e;
+    }
     return { id: path, path, fileName, name };
   }
 
