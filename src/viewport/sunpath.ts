@@ -180,6 +180,7 @@ function label(text: string, color: string, px: number, bold: boolean) {
   tex.anisotropy = 4;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
   s.scale.set(canvas.width / canvas.height, 1, 1);
+  s.renderOrder = 10; // after the ground and grid, which do not write depth
   return s;
 }
 

@@ -78,7 +78,7 @@ export class Viewport {
     // Ground that only shows shadows (keeps the gradient background visible).
     this.ground = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
-      new THREE.ShadowMaterial({ color: 0x1d2430, opacity: 0.28 }),
+      new THREE.ShadowMaterial({ color: 0x1d2430, opacity: 0.28, depthWrite: false }), // never hides labels or lines at ground level
     );
     this.ground.receiveShadow = true;
     this.ground.renderOrder = -1;
