@@ -15,7 +15,7 @@ export const ar: Strings = {
   sunpath: { show: "مسار الشمس", months: "أقواس الأشهر", hours: "خطوط الساعات", shadows: "الظلال" },
   lang: "English",
   gpu: { using: "الرسوميات", integratedWarn: "يستخدم نور معالج الرسوميات المدمج. إذا كان في الحاسوب بطاقة NVIDIA أو AMD فاضبط نور على \"أداء عالٍ\" من إعدادات Windows > النظام > العرض > الرسوميات لعرض ثلاثي الأبعاد أسلس.", softwareWarn: "يعمل العرض ثلاثي الأبعاد بدون تسريع رسومي وسيكون بطيئاً. حدّث برنامج تشغيل الرسوميات.", dismiss: "لا تظهر مجدداً" },
-  display: { title: "نمط العرض", shaded: "مظلل", rendered: "واقعي", arctic: "قطبي", ghosted: "شفاف", wireframe: "إطار سلكي" },
+  display: { contextTitle: "لون طبقات المحيط في النمط الواقعي", contextWhite: "المحيط: أبيض", contextFile: "المحيط: ألوان الملف", title: "نمط العرض", shaded: "مظلل", rendered: "واقعي", arctic: "قطبي", ghosted: "شفاف", wireframe: "إطار سلكي" },
   monthsShort: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"],
   sunHours: {
     meanSurface: "المتوسط، أسطح المبنى", meanGround: "المتوسط، الأرض خارج المباني", smooth: "ألوان متدرجة", smoothHint: "تمزج الألوان بين الخلايا للعرض فقط. الأرقام تبقى لكل خلية.", needModel: "افتح نموذجاً أولاً.", period: "الفترة", timestep: "خطوة الزمن", perHour: "{n} في الساعة", cell: "حجم الخلية ({u})", auto: "تلقائي",

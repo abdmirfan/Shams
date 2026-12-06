@@ -264,6 +264,14 @@ export class App implements ProjectHost {
     clear(el);
     const b = (label: string, f: () => void, key?: string) => h("button", { class: "vbtn", onclick: f, title: key ? `${label} (${key})` : label }, label);
     const view = (name: ViewName) => () => this.vp.setView(name, this.s.north);
+    // Rendered mode only: context layers in plain white (default) or in the file's own colours.
+    const ctxSel = h("select", {
+      class: "display-select", title: T.display.contextTitle, hidden: this.display.mode !== "rendered",
+      onchange: (e: Event) => this.display.setContextColours((e.target as HTMLSelectElement).value as "white" | "file"),
+    },
+      h("option", { value: "white", selected: this.display.contextColours === "white" }, T.display.contextWhite),
+      h("option", { value: "file", selected: this.display.contextColours === "file" }, T.display.contextFile),
+    ) as HTMLSelectElement;
     el.append(
       b(T.views.top, view("top"), "1"),
       b(T.views.north, view("north"), "2"),
@@ -279,8 +287,12 @@ export class App implements ProjectHost {
       h("span", { class: "sep" }),
       h("select", {
         class: "display-select", title: T.display.title,
-        onchange: (e: Event) => this.display.set((e.target as HTMLSelectElement).value as DisplayMode),
+        onchange: (e: Event) => {
+          this.display.set((e.target as HTMLSelectElement).value as DisplayMode);
+          ctxSel.hidden = this.display.mode !== "rendered";
+        },
       }, ...DISPLAY_MODES.map((m) => h("option", { value: m, selected: this.display.mode === m }, T.display[m]))),
+      ctxSel,
     );
   }
 

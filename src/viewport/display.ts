@@ -102,6 +102,8 @@ export class Display {
   constructor(private vp: Viewport) {
     vp.renderOverride = (renderer, scene, camera) => this.render(renderer, scene, camera);
     vp.onResize((w, h) => {
+      // Exports render at pixel ratio 1 (src/export/render.ts): follow the renderer's ratio.
+      this.composer?.setPixelRatio(vp.renderer.getPixelRatio());
       this.composer?.setSize(w, h);
       this.aoPass?.setSize(w, h);
     });
@@ -120,6 +122,15 @@ export class Display {
     EDGES.dark.color.setHex(seeThrough ? vc.edgeMain : 0x2b2f36);
     EDGES.dark.opacity = seeThrough ? vc.edgeMainOpacity : 0.75;
     EDGES.wire.color.setHex(vc.edgeWire);
+  }
+
+  /** Rendered mode: context layers in plain white (default, the building stands out) or in the file's colours. */
+  contextColours: "white" | "file" = localStorage.getItem("shams.contextColours") === "file" ? "file" : "white";
+
+  setContextColours(v: "white" | "file") {
+    this.contextColours = v;
+    localStorage.setItem("shams.contextColours", v);
+    this.refresh();
   }
 
   set(mode: DisplayMode) {
@@ -152,7 +163,7 @@ export class Display {
         : m === "arctic" ? ARCTIC[role]
         : m === "ghosted" ? GHOSTED[role]
         : m === "wireframe" ? INVISIBLE
-        : role === "context" ? RENDERED_CONTEXT
+        : role === "context" && this.contextColours === "white" ? RENDERED_CONTEXT
         : this.renderedMaterial(mesh.userData.sourceMaterial as SourceMaterial | undefined);
       mesh.castShadow = true;
       mesh.receiveShadow = m !== "wireframe" && m !== "ghosted";

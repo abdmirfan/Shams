@@ -14,7 +14,7 @@ export const en = {
   sunpath: { show: "Sun path", months: "Month arcs", hours: "Hour lines", shadows: "Shadows" },
   lang: "العربية",
   gpu: { using: "Graphics", integratedWarn: "Noor is using the built-in graphics chip. If this laptop also has an NVIDIA or AMD graphics card, set Noor to \"High performance\" in Windows Settings > System > Display > Graphics for smoother 3D.", softwareWarn: "3D is running without graphics acceleration and will be slow. Update the graphics driver.", dismiss: "Don't show again" },
-  display: { title: "Display mode", shaded: "Shaded", rendered: "Rendered", arctic: "Arctic", ghosted: "Ghosted", wireframe: "Wireframe" },
+  display: { contextTitle: "Colour of context layers in Rendered mode", contextWhite: "Context: plain white", contextFile: "Context: file colours", title: "Display mode", shaded: "Shaded", rendered: "Rendered", arctic: "Arctic", ghosted: "Ghosted", wireframe: "Wireframe" },
   monthsShort: ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"],
   sunHours: {
     meanSurface: "Average, building surfaces", meanGround: "Average, ground outside buildings", smooth: "Smooth colours", smoothHint: "Blends colours between cells for display. The numbers are still per cell.", needModel: "Open a model first.", period: "Period", timestep: "Time step", perHour: "{n} per hour", cell: "Cell size ({u})", auto: "auto",
