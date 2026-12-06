@@ -63,6 +63,11 @@ const DESIGN: Record<PaletteName, Design> = {
 const LUT_SIZE = 256;
 const LUTS: Record<PaletteName, Float32Array> = { sun: buildLut(DESIGN.sun), cool: buildLut(DESIGN.cool) };
 
+/** The palette as 256 sRGB colours (rgb interleaved, 0..1), for GPU lookup textures. */
+export function paletteLut(palette: PaletteName = "sun"): Float32Array {
+  return LUTS[palette];
+}
+
 function buildLut(d: Design): Float32Array {
   const lut = new Float32Array(LUT_SIZE * 3);
   const pts = d.points;
@@ -169,7 +174,7 @@ export function rgbToHex(rgb: RGB): string {
 }
 
 /** CSS gradient for a legend bar (bottom = min, top = max by default). */
-export function paletteCss(palette: PaletteName = "sun", direction = "to top", stops = 16): string {
+export function paletteCss(palette: PaletteName = "sun", direction = "to top", stops = 64): string {
   const parts: string[] = [];
   for (let i = 0; i < stops; i++) {
     const t = i / (stops - 1);

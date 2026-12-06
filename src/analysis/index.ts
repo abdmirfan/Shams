@@ -17,4 +17,5 @@ export * from "./sunvectors";
 export * from "./sunhours";
 export * from "./context";
 export * from "./colors";
+export * from "./smooth";
 export * from "./pool";

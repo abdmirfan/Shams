@@ -70,6 +70,7 @@ export class Viewport {
     // re-render the shadow map only when told to (halves the cost of navigation).
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    container.style.setProperty("--dither", `url(${ditherNoiseUrl()})`);
     container.appendChild(this.renderer.domElement);
     this.renderer.domElement.classList.add("viewport-canvas");
 
@@ -81,13 +82,15 @@ export class Viewport {
     this.scene.add(this.hemi);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(4096, 4096);
+    // Filtered shadow edges (Vogel-disk PCF): soft, anti-aliased, no stair steps.
+    this.sun.shadow.radius = 2.5;
     this.sun.shadow.bias = -0.0002;
     this.scene.add(this.sun, this.sun.target);
 
     // Ground that only shows shadows (keeps the gradient background visible).
     this.ground = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
-      new THREE.ShadowMaterial({ color: 0x1d2430, opacity: 0.28, depthWrite: false }), // never hides labels or lines at ground level
+      new THREE.ShadowMaterial({ color: 0x1d2430, opacity: 0.28, depthWrite: false, dithering: true }), // never hides labels or lines at ground level
     );
     this.ground.receiveShadow = true;
     this.ground.renderOrder = -1;
@@ -374,4 +377,25 @@ function niceCeil(x: number) {
   const p = Math.pow(10, Math.floor(Math.log10(x)));
   for (const m of [1, 2, 5, 10]) if (m * p >= x) return m * p;
   return 10 * p;
+}
+
+let noiseUrl: string | null = null;
+/**
+ * A 128 px tile of soft grey noise, laid over the CSS background gradients
+ * (soft-light, low opacity) so they show no 8-bit bands.
+ */
+export function ditherNoiseUrl(): string {
+  if (noiseUrl) return noiseUrl;
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const ctx = c.getContext("2d");
+  if (!ctx) return (noiseUrl = "");
+  const img = ctx.createImageData(128, 128);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const g = 128 + (Math.random() + Math.random() - 1) * 64;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = g;
+    img.data[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return (noiseUrl = c.toDataURL("image/png"));
 }

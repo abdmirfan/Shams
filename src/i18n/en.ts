@@ -16,7 +16,7 @@ export const en = {
   display: { title: "Display mode", shaded: "Shaded", rendered: "Rendered", arctic: "Arctic", ghosted: "Ghosted", wireframe: "Wireframe" },
   monthsShort: ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"],
   sunHours: {
-    needModel: "Open a model first.", period: "Period", timestep: "Time step", perHour: "{n} per hour", cell: "Cell size (m)", auto: "auto",
+    smooth: "Smooth colours", smoothHint: "Blends colours between cells for display. The numbers are still per cell.", needModel: "Open a model first.", period: "Period", timestep: "Time step", perHour: "{n} per hour", cell: "Cell size (m)", auto: "auto",
     ground: "Include ground around the building", contextNote: "Context layers cast shadows but get no results.",
     run: "Run sun hours", rerun: "Run again", cancel: "Cancel", results: "Results", mean: "Average (area-weighted)", min: "Minimum", max: "Maximum",
     cells: "Cells · size", time: "Time taken", show: "Show results", clear: "Clear results", coarsened: "Cell size raised to {s} m to stay within the cell limit.",

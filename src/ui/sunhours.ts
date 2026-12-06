@@ -10,7 +10,7 @@ import {
   buildContext,
   collectWorldGeometries,
   gridGeometry,
-  gridVertexColors,
+  gridVertexValues,
   groundGrid,
   paletteCss,
   sunHoursLegend,
@@ -24,6 +24,7 @@ import {
 import { fmt, t } from "../i18n";
 import type { Site } from "../site";
 import type { Viewport } from "../viewport/viewport";
+import { resultMaterial } from "../viewport/resultmaterial";
 import { clear, h } from "./dom";
 
 type PresetId = "dec21" | "jun21" | "mar21" | "winter" | "summer" | "year" | "custom";
@@ -51,6 +52,8 @@ export class SunHoursTool {
   private cellSize = 0; // 0 = automatic
   private ground = true;
   private showResults = true;
+  /** Smooth colours between cells (display only; numbers are per cell). */
+  private smooth = localStorage.getItem("shams.smoothResults") !== "0";
   private running: AbortController | null = null;
   private progress = 0;
   private error: string | null = null;
@@ -79,7 +82,10 @@ export class SunHoursTool {
 
   private clearResults() {
     this.result = null;
-    this.resultsRoot.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    this.resultsRoot.traverse((o) => {
+      (o as THREE.Mesh).geometry?.dispose();
+      ((o as THREE.Mesh).material as THREE.Material | undefined)?.dispose?.();
+    });
     this.resultsRoot.clear();
     this.legendEl.hidden = true;
     this.vp.requestRender();
@@ -173,6 +179,12 @@ export class SunHoursTool {
           this.legendEl.hidden = !v;
           this.vp.requestRender();
         }, false),
+        toggle(T.smooth, this.smooth, (v) => {
+          this.smooth = v;
+          localStorage.setItem("shams.smoothResults", v ? "1" : "0");
+          this.draw();
+        }, false),
+        h("p", { class: "muted small" }, T.smoothHint),
         h("button", { class: "btn wide", onclick: () => { this.clearResults(); this.rerenderPanel(); } }, T.clear),
       );
     }
@@ -281,18 +293,15 @@ export class SunHoursTool {
   private draw() {
     const r = this.result;
     if (!r) return;
-    this.resultsRoot.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    this.resultsRoot.traverse((o) => {
+      (o as THREE.Mesh).geometry?.dispose();
+      ((o as THREE.Mesh).material as THREE.Material | undefined)?.dispose?.();
+    });
     this.resultsRoot.clear();
     r.grids.forEach((g, i) => {
       const geo = gridGeometry(g);
-      geo.setAttribute("color", new THREE.BufferAttribute(gridVertexColors(g.triangleCell, r.values[i], r.legend), 3));
-      const mat = new THREE.MeshBasicMaterial({
-        vertexColors: true,
-        side: THREE.DoubleSide,
-        toneMapped: false,
-        // Drawn just in front of the surfaces they sit on.
-        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-      });
+      geo.setAttribute("value", new THREE.BufferAttribute(gridVertexValues(g, r.values[i], this.smooth), 1));
+      const mat = resultMaterial(r.legend);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.userData.noAO = true;
       // Lift ground cells a hair so they never fight with a site plane.

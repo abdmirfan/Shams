@@ -857,6 +857,7 @@ export class App implements ProjectHost {
         else { g.addColorStop(0, "#c9ced6"); g.addColorStop(0.55, "#e9ebee"); g.addColorStop(1, "#f4f5f6"); }
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, W, H);
+        ditherCanvas(ctx, W, H);
         // Cover-fit the viewport into the thumbnail.
         const scale = Math.max(W / canvas.width, H / canvas.height);
         const sw = W / scale, sh = H / scale;
@@ -928,4 +929,15 @@ function toggle(label: string, value: boolean, set: (v: boolean) => void) {
 
 function disposeModel(o: THREE.Object3D) {
   o.traverse((c) => (c as THREE.Mesh).geometry?.dispose());
+}
+
+/** +-1 step of noise on a canvas gradient so it shows no 8-bit bands. */
+function ditherCanvas(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const n = Math.random() + Math.random() - 1;
+    d[i] += n; d[i + 1] += n; d[i + 2] += n;
+  }
+  ctx.putImageData(img, 0, 0);
 }

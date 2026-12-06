@@ -35,6 +35,7 @@ export const MODEL_MATERIAL = new THREE.MeshLambertMaterial({
   color: 0xdcdcd8,
   side: THREE.DoubleSide, // imported models often have flipped faces
   flatShading: true, // crisp faces like Rhino shaded mode, whatever the file's normals
+  dithering: true, // no banding in soft shading
   polygonOffset: true,
   polygonOffsetFactor: 1,
   polygonOffsetUnits: 1,

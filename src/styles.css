@@ -170,3 +170,11 @@ table.kv td { text-align: end; font-variant-numeric: tabular-nums; padding: 3px 
 .layer-roles .field { flex-wrap: wrap; row-gap: 4px; }
 .layer-roles .field > span:first-child { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
 .layer-roles .field .seg { flex: 0 0 auto; margin-inline-start: auto; }
+
+/* Dither over the background gradients (sky, Rhino grey, arctic white): no 8-bit banding. */
+.viewport::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image: var(--dither, none); background-size: 128px 128px;
+  mix-blend-mode: soft-light; opacity: 0.18;
+}
+.viewport-canvas { position: relative; }

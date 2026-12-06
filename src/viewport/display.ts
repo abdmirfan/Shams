@@ -11,6 +11,23 @@
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
+
+/** Adds +-0.5 of an 8-bit step of triangular noise per pixel, so gradients show no bands. */
+const DITHER_SHADER = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    varying vec2 vUv;
+    float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      float n = h(gl_FragCoord.xy) + h(gl_FragCoord.xy + 17.31) - 1.0;
+      c.rgb += n / 255.0 * c.a; // scaled by alpha: the canvas is transparent over the CSS sky
+      gl_FragColor = c;
+    }`,
+};
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -43,7 +60,8 @@ interface SourceMaterial {
   metalness?: number;
 }
 
-const flat = { side: THREE.DoubleSide, flatShading: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 } as const;
+// dithering: hides 8-bit banding in soft shading gradients.
+const flat = { side: THREE.DoubleSide, flatShading: true, dithering: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 } as const;
 
 const SHADED = {
   analysis: new THREE.MeshLambertMaterial({ ...flat, color: 0xdcdcd8 }),
@@ -199,10 +217,14 @@ export class Display {
     this.renderPass.clearAlpha = 0;
     this.aoPass = new ShamsGTAOPass(vp.scene, vp.camera, size.x, size.y);
     this.aoPass.output = GTAOPass.OUTPUT.Default;
-    this.aoPass.updateGtaoMaterial({ radius: Math.max(vp.sceneRadius * 0.04, 0.4), distanceExponent: 1.5, thickness: 2, scale: 1 });
+    this.aoPass.updateGtaoMaterial({ radius: Math.max(vp.sceneRadius * 0.04, 0.4), distanceExponent: 1.5, thickness: 2, scale: 1, samples: 24 });
+    // Stronger denoise: AO shading reads as a smooth gradient, not grain.
+    this.aoPass.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 8, rings: 2, samples: 24 });
     this.composer.addPass(this.renderPass);
     this.composer.addPass(this.aoPass);
     this.composer.addPass(new OutputPass());
+    // The composer works in half float; dither once at the end, when it becomes 8-bit.
+    this.composer.addPass(new ShaderPass(DITHER_SHADER));
   }
 
   private render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
