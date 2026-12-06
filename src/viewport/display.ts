@@ -76,6 +76,8 @@ const GHOSTED = {
   analysis: new THREE.MeshLambertMaterial({ ...flat, color: 0xd8dade, transparent: true, opacity: 0.32, depthWrite: false }),
   context: new THREE.MeshLambertMaterial({ ...flat, color: 0xc4c9d0, transparent: true, opacity: 0.18, depthWrite: false }),
 };
+/** Depth prepass for drawing overlays after the composer (same offset as the model surfaces). */
+const DEPTH_ONLY = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
 /** Wireframe: surfaces draw nothing but still cast shadows (depth pass ignores colorWrite). */
 const INVISIBLE = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 const RENDERED_CONTEXT = new THREE.MeshStandardMaterial({ ...flat, color: 0xd5d8dd, roughness: 0.95, metalness: 0 });
@@ -254,6 +256,32 @@ export class Display {
     }
     this.renderPass!.camera = camera;
     this.aoPass!.camera = camera;
+    // Analysis results, the grid and the sun path must keep their exact colours:
+    // draw them after the composer, so neither AO nor tone mapping touches them.
+    const vp = this.vp;
+    const direct = scene.children.filter((o) => o === vp.grid || o === vp.overlayRoot || o.userData.directDraw);
+    const shown = direct.filter((o) => o.visible);
+    for (const o of shown) o.visible = false;
     this.composer!.render();
+    // Depth of the model only, so the direct pass is hidden behind buildings.
+    const others = scene.children.filter((o) => o.visible && o !== vp.modelRoot);
+    for (const o of others) o.visible = false;
+    const autoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    scene.overrideMaterial = DEPTH_ONLY;
+    renderer.render(scene, camera);
+    scene.overrideMaterial = null;
+    for (const o of others) o.visible = true;
+    // Then the direct objects alone, straight to the screen.
+    const rest = scene.children.filter((o) => o.visible);
+    for (const o of rest) o.visible = false;
+    for (const o of shown) o.visible = true;
+    const bg = scene.background;
+    scene.background = null;
+    renderer.render(scene, camera);
+    scene.background = bg;
+    for (const o of rest) o.visible = true;
+    renderer.autoClear = autoClear;
   }
 }

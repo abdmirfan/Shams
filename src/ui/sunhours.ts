@@ -71,6 +71,8 @@ export class SunHoursTool {
     private rerenderPanel: () => void,
   ) {
     this.resultsRoot.name = "results";
+    // Drawn after AO / tone mapping in Rendered and Arctic modes (display.ts).
+    this.resultsRoot.userData.directDraw = true;
     vp.scene.add(this.resultsRoot);
     this.legendEl = h("div", { class: "legend", hidden: true });
     vp.container.parentElement?.append(this.legendEl);

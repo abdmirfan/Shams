@@ -42,7 +42,7 @@ export class Viewport {
   readonly sun = new THREE.DirectionalLight(0xffffff, 2.6);
   readonly hemi = new THREE.HemisphereLight(0xf4f6ff, 0x8a8577, 0.75);
   private ground: THREE.Mesh;
-  private grid = new THREE.Group();
+  readonly grid = new THREE.Group();
   private dirty = true;
   private sunDir: THREE.Vector3 | null = new THREE.Vector3(0, -0.5, 1).normalize();
   private onRenderHooks: (() => void)[] = [];
