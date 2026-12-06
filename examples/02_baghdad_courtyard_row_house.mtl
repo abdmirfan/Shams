@@ -1,0 +1,28 @@
+newmtl Trees
+Kd 0.3333 0.549 0.2941
+d 1
+
+newmtl Context_Ground
+Kd 0.549 0.5412 0.502
+d 1
+
+newmtl Context_Neighbours
+Kd 0.6863 0.6863 0.6745
+d 1
+
+newmtl Context_Boundarywalls
+Kd 0.8039 0.7373 0.6275
+d 1
+
+newmtl Shading
+Kd 0.7451 0.549 0.3529
+d 1
+
+newmtl Glazing
+Kd 0.3725 0.6275 0.8431
+d 0.5
+
+newmtl Building
+Kd 0.9255 0.9059 0.8627
+d 1
+
