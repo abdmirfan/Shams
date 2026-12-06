@@ -17,8 +17,8 @@ Dev mode: `npm run tauri dev`, or `npm run dev` for the browser only.
 | # | Stage | State |
 |---|-------|-------|
 | 0 | Climate data: Baghdad ERA5 2026.2 EPW (6-month lag, ISO 15927-4) | done (`data/epw/2026.2/`) |
-| 1 | Sun engine + viewport + navigation + sun path + shadows + import | **code done, first Windows build pending** |
-| 2 | Import polish, walk mode, saved views, sun-hours maps (BVH ray casting) | next |
+| 1 | Sun engine + viewport + navigation + sun path + shadows + import | **code done** (incl. display modes, context/analysis roles, time bar options, GPU hint); Windows build paused |
+| 2 | Import formats, walk mode, saved views, sun-hours maps (BVH ray casting) | **in progress**: sun-hours engine done, UI next; import formats in progress |
 | 3 | Climate charts: wind rose, psychrometric, Givoni, PMV/adaptive; EPW loader | |
 | 4 | Radiance: radiation + daylight (bundled engine, licence check first) | |
 | 5 | Exports PDF/PNG(transparent)/JPEG/CSV, .shams file, autosave, updater, GPU installer hook | |
@@ -34,8 +34,11 @@ Dev mode: `npm run tauri dev`, or `npm run dev` for the browser only.
 - `src-tauri/`: Tauri 2 shell; WebView2 args include `--force_high_performance_gpu`.
 
 ## Known gaps / next steps
-- 3DM: Breps saved with "Save Small" have no render mesh; they are counted and reported (rhino3dm cannot mesh Breps).
-- GPU: per-app Windows GPU preference (registry) in the installer is stage 5. WebView2's GPU process is msedgewebview2.exe, so the preference may need a fixed-version runtime; test on the Strix (RTX 4070 + Intel UHD).
-- Sun-hours/radiation rail items show "coming in a later stage".
+- Tauri CSP needs `'unsafe-eval'` for rhino3dm embind (being fixed).
+- Sun-hours triangular grid gives many cells on long thin triangles (planned: coplanar quad pairing).
+- Windows build paused until Irfan says go; development and testing run in the cloud with a headless browser. Sun-hours validation against Ladybug is still to do on Windows.
+- 3DM: objects without a stored display mesh are reported ("switch a viewport to Shaded or run RefreshShade, then save").
+- Per-app Windows GPU preference in the installer is stage 5.
+- Sun-hours UI not built yet; radiation rail item shows "coming in a later stage".
 - Arabic: time sliders stay left-to-right; to confirm with students (spec open item 7).
 - Test models: `test/models/` (courtyard OBJ in mm Y-up; block 3DM in mm).
