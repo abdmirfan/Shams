@@ -1,6 +1,6 @@
 # Shams / شمس — v1 spec (for sign-off)
 
-Owner: Abd M. Irfan, University of Technology, College of Architectural Engineering · Draft 2026-12-06 (rev. 11: gaming-laptop target, hybrid GPU and battery handling; .shams format and hardware tiers defined; workspace/UX changes, .shams file, min spec, updates; orthographic plan/elevation/isometric views; climate charts, ventilation, Radiance radiation and daylight added to v1; 3D navigation; export formats/resolutions; OBJ/3DM import is the main input; shading designer removed; graphics standard added) · Status: **build paused until Irfan says go**
+Owner: Abd M. Irfan, University of Technology, College of Architectural Engineering · Draft 2026-12-06 (rev. 12: discrete-GPU requirement + test; gaming-laptop target, hybrid GPU and battery handling; .shams format and hardware tiers defined; workspace/UX changes, .shams file, min spec, updates; orthographic plan/elevation/isometric views; climate charts, ventilation, Radiance radiation and daylight added to v1; 3D navigation; export formats/resolutions; OBJ/3DM import is the main input; shading designer removed; graphics standard added) · Status: **build paused until Irfan says go**
 
 ## What v1 is
 A Windows desktop app (v1 is a large release: estimate 6–8 weeks of build and validation) that lets an architecture student pick an Iraqi city, **load their own model (OBJ or Rhino 3DM)**, and get accurate sun path, shadow and sun-hours results drawn to the same visual standard as Ladybug in Rhino, then export a studio sheet. v1 is pure calculation and graphics. It opens ready to use: **Baghdad, today, 12:00**.
@@ -76,7 +76,11 @@ A Windows desktop app (v1 is a large release: estimate 6–8 weeks of build and 
 | Screen | 1366×768 | 1920×1080 |
 
   - **Typical student machine (per Irfan): gaming laptops** such as Lenovo Legion/LOQ, MSI Katana, Acer Predator/Nitro and ASUS TUF: 6–8+ core CPU, 16 GB, discrete NVIDIA RTX GPU with hybrid graphics (Optimus). Shams is tuned and tested first on this class (Irfan's own laptop is one test machine), with the minimum-spec laptop kept as the fallback test.
-  - **Use the NVIDIA GPU, not the integrated one:** on hybrid laptops Windows often runs apps on the weaker integrated GPU. Shams requests the high-performance GPU (WebGL `powerPreference: "high-performance"` plus WebView2's high-performance GPU switch), shows which GPU it is using under Help → System info, and if it lands on the integrated GPU shows a one-click guide to Windows Settings → Graphics. Verified on a real Legion/Katana-class laptop before release.
+  - **Must run on the NVIDIA GPU, not the integrated one (hard requirement).** Hybrid laptops (NVIDIA Optimus) default many apps to the weak integrated GPU, and the 3D view actually runs inside WebView2's own GPU process, so Shams uses layered measures:
+    1. The installer sets the Windows per-app graphics preference to **High performance** (`HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, `GpuPreference=2`) for Shams.exe **and** the WebView2 process. To keep that path stable, Shams ships a fixed-version WebView2 runtime inside its own folder rather than relying on the shared system one.
+    2. WebView2 is launched with Chromium's high-performance GPU switch, and WebGL contexts request `powerPreference: "high-performance"`.
+    3. **Runtime check:** on every start Shams reads the active GPU name (WebGL renderer string). If it's not the NVIDIA/AMD discrete GPU while one is present, a banner says so with a **one-click fix** (re-applies the preference and restarts) plus a fallback guide to Windows Settings → Display → Graphics and the NVIDIA Control Panel.
+    4. Help → System info always shows the GPU in use.
   - **Plugged in vs battery:** gaming laptops slow down sharply on battery. Shams detects battery power and (a) suggests plugging in before Radiance runs, (b) offers a lighter viewport (lower shadow resolution and render scale) to save battery. Time estimates account for it.
   - **Later (not v1):** GPU acceleration for heavy calculations: sun-hours ray casting on the GPU (our own WebGPU code) and GPU Radiance (Accelerad, licence to be checked). Not committed until the CPU versions are validated.
   - **Not supported in v1:** Windows on ARM (Snapdragon) laptops, Chromebooks, 32-bit Windows, macOS/Linux. Old business laptops (e.g. used ThinkPads with 6th–7th gen Core i5/i7, 8 GB, SSD), which are common and cheap in Iraq, should meet the minimum; Shams will be tested on one.
@@ -102,6 +106,7 @@ A Windows desktop app (v1 is a large release: estimate 6–8 weeks of build and 
 | Annual radiation on test surfaces | Ladybug/Honeybee, same EPW and sky density | ≤ 5 % |
 | Daylight factor and illuminance | Honeybee with same Radiance parameters | ≤ 5 % |
 | Import | Test set: Rhino 7/8 3DM (Breps, extrusions, meshes, blocks) and OBJ from SketchUp/Revit/Rhino | Correct scale and orientation; 200k-triangle model loads < 10 s |
+| Discrete GPU on hybrid laptops | Real Optimus laptops (Irfan's laptop plus one Legion/TUF/Katana-class machine), fresh install, plugged in and on battery | Renderer string shows the NVIDIA GPU on first launch with no user action; if forced onto the integrated GPU, the warning appears and the one-click fix restores NVIDIA after restart |
 | Navigation | 200k-triangle model, gaming laptop on its NVIDIA GPU | Orbit/pan/zoom/walk stay ≥ 30 fps; all three mouse schemes work as in their source apps |
 | Arabic export | PDF/PNG with Arabic UI | Arabic text correctly shaped and right-to-left in every export (PDF printed through WebView2) |
 | Low-end laptop | Minimum-spec laptop (4-core, 8 GB, UHD 620) | All features run; 200k-triangle navigation ≥ 20 fps; no crash on a 600 DPI A3 export |
