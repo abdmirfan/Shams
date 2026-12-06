@@ -1,9 +1,13 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from "vite";
+import pkg from "./package.json" with { type: "json" };
 
 // Tauri expects a fixed dev port and relative asset paths in the bundled app.
 export default defineConfig({
   base: "./",
+  // One version number for the whole app (semantic versioning, MAJOR.MINOR.PATCH): package.json.
+  // tauri.conf.json reads it too, so the installer, About and saved files always agree.
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   clearScreen: false,
   server: { port: 1420, strictPort: true },
   build: { target: "es2022", chunkSizeWarningLimit: 2000 },

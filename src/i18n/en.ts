@@ -27,6 +27,7 @@ export const en = {
   },
   months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
   about: {button: "About Noor", version: "Version", what: "Noor helps architecture students see how sun, shade and climate meet their building: sun path, shadows, sun hours, climate charts and exports, calculated on this computer from their own 3D models.", dataTitle: "Data", era5: "Climate data: contains modified Copernicus Climate Change Service information 2026. Typical year selected (ISO 15927-4), direct normal irradiance derived, and values adjusted by Noor; neither the European Commission nor ECMWF is responsible for any use of this information. Hersbach et al., ERA5 hourly data on single levels, DOI 10.24381/cds.adbb2d47 (CC-BY-4.0).", libsTitle: "Open-source components", owner: "© 2026 Abd M. Irfan, University of Technology, Baghdad. Full licence texts: THIRD_PARTY_NOTICES.md.", close: "Close"},
+  methods: { button: "Methods", link: "How is this calculated?", title: "Methods and validation", close: "Close" },
   home: {
     title: "Projects", button: "Projects", recent: "Recent projects", newProject: "New project", openProject: "Open project…", openModel: "Open model…",
     search: "Search by name or city", sortRecent: "Most recent first", open: "Open", remove: "Remove from list", showInFolder: "Show in folder",

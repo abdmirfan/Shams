@@ -8,7 +8,8 @@
 import { unzipSync, zipSync, strFromU8, strToU8 } from "fflate";
 
 export const SCHEMA_VERSION = 1;
-export const APP_VERSION = "0.1.0";
+/** Semantic version (MAJOR.MINOR.PATCH) from package.json; see vite.config.ts. */
+export const APP_VERSION: string = __APP_VERSION__;
 export const EXTENSION = ".noor";
 /** Older extension (the app was called Shams); still opened, never written. */
 export const LEGACY_EXTENSIONS = [".shams"];
