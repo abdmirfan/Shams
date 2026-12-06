@@ -1,5 +1,19 @@
-//! Desktop shell for Shams. The app itself is the web UI in ../src; this
-//! wrapper adds the native window. Native engines (Radiance) come in a later stage.
+//! Desktop shell for Noor. The app itself is the web UI in ../src; this
+//! wrapper adds the native window, file access and the .noor file type.
+//! Native engines (Radiance) come in a later stage.
+
+use std::sync::Mutex;
+use tauri::Manager;
+use tauri_plugin_fs::FsExt;
+
+/// A project file Windows passed on the command line (double-clicked .noor).
+struct LaunchFile(Mutex<Option<String>>);
+
+/// The project file Noor was opened with, once; None afterwards.
+#[tauri::command]
+fn launch_file(state: tauri::State<LaunchFile>) -> Option<String> {
+    state.0.lock().ok().and_then(|mut f| f.take())
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -10,6 +24,19 @@ pub fn run() {
         .plugin(tauri_plugin_persisted_scope::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let file = std::env::args().skip(1).find(|a| {
+                let l = a.to_lowercase();
+                l.ends_with(".noor") || l.ends_with(".shams")
+            });
+            if let Some(f) = &file {
+                // The user chose this file by opening it: allow reading it and saving over it.
+                let _ = app.fs_scope().allow_file(f);
+            }
+            app.manage(LaunchFile(Mutex::new(file)));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![launch_file])
         .run(tauri::generate_context!())
-        .expect("error while running Shams");
+        .expect("error while running Noor");
 }

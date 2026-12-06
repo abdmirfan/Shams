@@ -10,6 +10,7 @@ import lockupLight from "../assets/brand/lockup-light.svg";
 import lockupDark from "../assets/brand/lockup-dark.svg";
 import iconLight from "../assets/brand/icon-light.svg";
 import iconDark from "../assets/brand/icon-dark.svg";
+import { showAbout } from "./about";
 import { clear, h } from "./dom";
 
 /** City in the current language when it is a built-in site. */
@@ -97,6 +98,7 @@ export class Home {
     const head = h("header", { class: "home-head" },
       h("div", { class: "brand" }, h("img", { class: "brand-lockup", src: theme() === "dark" ? lockupDark : lockupLight, alt: T.appName, height: 48 }), h("span", { class: "home-title" }, T.home.title)),
       h("div", { class: "spacer" }),
+      h("button", { class: "btn", onclick: () => showAbout() }, t().about.button),
       this.canClose() ? h("button", { class: "btn", onclick: () => this.hide() }, T.home.close) : null,
     );
     const actions = h("div", { class: "home-actions" },

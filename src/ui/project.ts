@@ -77,6 +77,15 @@ export class ProjectController {
         await Promise.race([this.autosaver.flush().catch(() => false), new Promise((r) => setTimeout(r, 3000))]);
         endSession();
       });
+      // Opened by double-clicking a .noor file in Explorer: open that project.
+      const { invoke } = await import("@tauri-apps/api/core");
+      const file = await invoke<string | null>("launch_file").catch(() => null);
+      if (file) {
+        const fileName = file.split(/[\\/]/).pop() ?? file;
+        await this.openEntry({ id: file, path: file, name: baseName(fileName), city: "", siteId: "", modified: new Date().toISOString(), autosave: false });
+        try { await this.rememberOpened(file, file, await this.storage.read(file)); } catch { /* reported by openEntry */ }
+        return;
+      }
     }
     if (crashed) {
       const latest = await newestAutosave(this.storage).catch(() => null);

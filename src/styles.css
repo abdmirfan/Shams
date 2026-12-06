@@ -4,9 +4,9 @@
   --bg: #eef0f3;
   --panel: #ffffff;
   --line: #d6dae0;
-  --ink: #1d2430;
+  --ink: #1f2b38; /* logo navy */
   --muted: #667080;
-  --accent: #e0892b;
+  --accent: #e3930c; /* logo orange */
   --accent-ink: #1a1408; /* dark text on orange: 7:1 contrast (white was 2.7:1) */
   --warn-bg: #fff4e0;
   --warn-ink: #7a4a00;
@@ -46,7 +46,7 @@
   --line: #363c47;
   --ink: #e4e7ec;
   --muted: #9ba5b4;
-  --accent: #e8913a;
+  --accent: #f5ae2e; /* logo orange, dark variant */
   --accent-ink: #1a1408;
   --warn-bg: #3a2f1a;
   --warn-ink: #f2cf94;
@@ -240,3 +240,11 @@ table.kv td { text-align: end; font-variant-numeric: tabular-nums; padding: 3px 
   mix-blend-mode: soft-light; opacity: 0.18;
 }
 .viewport-canvas { position: relative; }
+
+/* About dialog */
+dialog.about { max-width: 520px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); padding: 20px 24px; }
+dialog.about::backdrop { background: rgb(0 0 0 / 0.35); }
+dialog.about h4 { margin: 14px 0 4px; }
+dialog.about .about-lockup { display: block; height: 64px; width: auto; border-radius: 8px; }
+dialog.about .about-ver { color: var(--muted); margin-top: 6px; }
+dialog.about form { margin-top: 16px; text-align: end; }

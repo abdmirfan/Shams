@@ -133,13 +133,25 @@ class TauriStorage implements ProjectStorage {
     const name = opts.target ? suggestedName : fileName.replace(/\.(noor|shams)$/i, "");
     // Write a temporary file next to it, then swap it in: a crash or full disk
     // mid-write never leaves the user's project half-written.
+    // The fs scope allows the exact file picked in the dialog, not its folder,
+    // so outside Documents/Desktop/Downloads (e.g. D:\) the .tmp is refused:
+    // then write the file directly.
     const tmp = `${path}.tmp`;
-    await fs.writeFile(tmp, build(name));
+    const bytes = build(name);
+    let tmpWritten = false;
     try {
-      await fs.rename(tmp, path);
-    } catch (e) {
-      await fs.remove(tmp).catch(() => undefined);
-      throw e;
+      await fs.writeFile(tmp, bytes);
+      tmpWritten = true;
+    } catch {
+      await fs.writeFile(path, bytes);
+    }
+    if (tmpWritten) {
+      try {
+        await fs.rename(tmp, path);
+      } catch (e) {
+        await fs.remove(tmp).catch(() => undefined);
+        throw e;
+      }
     }
     return { id: path, path, fileName, name };
   }

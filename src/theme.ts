@@ -84,6 +84,6 @@ const DARK: ViewColors = {
   ring: 0xc3cad6, tick: 0x9aa4b4, altCircle: 0x7f8999, monthArc: 0xf0a24a, solstice: 0xff8a4d, analemma: 0x9aa6ba,
   labelCard: "#eef1f5", labelDeg: "#aab3c1",
   edgeMain: 0xdfe4ec, edgeMainOpacity: 0.7, edgeWire: 0xe6eaf0,
-  shadow: 0x000000, shadowOpacity: 0.55,
+  shadow: 0x000000, shadowOpacity: 0.4,
 };
 export const viewColors = (): ViewColors => (viewportDark() ? DARK : LIGHT);
