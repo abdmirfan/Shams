@@ -8,7 +8,6 @@ import { SITES } from "../site";
 import { theme, onTheme } from "../theme";
 import lockupLight from "../assets/brand/lockup-light.svg";
 import lockupDark from "../assets/brand/lockup-dark.svg";
-import iconLight from "../assets/brand/icon-light.svg";
 import iconDark from "../assets/brand/icon-dark.svg";
 import { showAbout } from "./about";
 import { clear, h } from "./dom";
@@ -126,7 +125,7 @@ export class Home {
     const T = t();
     clear(this.grid);
     if (!this.entries.length) {
-      this.grid.append(h("div", { class: "home-empty" }, h("img", { class: "home-empty-icon", "aria-hidden": "true", alt: "", src: theme() === "dark" ? iconDark : iconLight, width: 72, height: 72 }), h("h3", {}, T.home.emptyTitle), h("p", { class: "muted" }, T.home.emptyHint)));
+      this.grid.append(h("div", { class: "home-empty" }, h("img", { class: "home-empty-icon", "aria-hidden": "true", alt: "", src: iconDark, width: 72, height: 72 }), h("h3", {}, T.home.emptyTitle), h("p", { class: "muted" }, T.home.emptyHint)));
       return;
     }
     const shown = this.entries.filter((e) => this.matches(e));

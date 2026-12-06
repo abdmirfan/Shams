@@ -4,9 +4,8 @@
  */
 import * as THREE from "three";
 import { fmt, lang, onLang, setLang, t } from "../i18n";
-import iconLight from "../assets/brand/icon-light.svg";
 import iconDark from "../assets/brand/icon-dark.svg";
-import { onTheme, theme, setCaptureLight, setThemePref, themePref, type ThemePref } from "../theme";
+import { onTheme, setCaptureLight, setThemePref, themePref, type ThemePref } from "../theme";
 import { displayUnit, lenNum, setDisplayUnit } from "./lengths";
 import { ACCEPT, applyPlacement, ImportError, importFile, setLayerRole, type ImportedModel, type Role, type Units } from "../import/importer";
 import { DEFAULT_SITE, SITES, type Site } from "../site";
@@ -223,7 +222,7 @@ export class App implements ProjectHost {
       themeSel.append(h("option", { value: id, selected: themePref() === id }, T.theme[id]));
     }
     el.append(
-      h("div", { class: "brand" }, h("img", { class: "brand-icon", src: theme() === "dark" ? iconDark : iconLight, alt: "", width: 22, height: 22 }), h("b", {}, T.appName), h("span", { class: "brand-ar" }, lang() === "ar" ? "Noor" : "نور")),
+      h("div", { class: "brand" }, h("img", { class: "brand-icon", src: iconDark, alt: "", width: 22, height: 22 }), h("b", {}, T.appName), h("span", { class: "brand-ar" }, lang() === "ar" ? "Noor" : "نور")),
       h("button", { class: "btn primary", onclick: () => this.els.fileInput.click() }, T.open),
       ...this.project.topBarItems(),
       h("div", { class: "spacer" }),
