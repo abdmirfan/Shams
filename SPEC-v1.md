@@ -1,6 +1,6 @@
 # Shams / شمس — v1 spec (for sign-off)
 
-Owner: Abd M. Irfan, University of Technology, College of Architectural Engineering · Draft 2026-12-06 (rev. 9: workspace/UX changes, .shams file, min spec, updates; orthographic plan/elevation/isometric views; climate charts, ventilation, Radiance radiation and daylight added to v1; 3D navigation; export formats/resolutions; OBJ/3DM import is the main input; shading designer removed; graphics standard added) · Status: **build paused until Irfan says go**
+Owner: Abd M. Irfan, University of Technology, College of Architectural Engineering · Draft 2026-12-06 (rev. 10: .shams format and hardware tiers defined; workspace/UX changes, .shams file, min spec, updates; orthographic plan/elevation/isometric views; climate charts, ventilation, Radiance radiation and daylight added to v1; 3D navigation; export formats/resolutions; OBJ/3DM import is the main input; shading designer removed; graphics standard added) · Status: **build paused until Irfan says go**
 
 ## What v1 is
 A Windows desktop app (v1 is a large release: estimate 6–8 weeks of build and validation) that lets an architecture student pick an Iraqi city, **load their own model (OBJ or Rhino 3DM)**, and get accurate sun path, shadow and sun-hours results drawn to the same visual standard as Ladybug in Rhino, then export a studio sheet. v1 is pure calculation and graphics. It opens ready to use: **Baghdad, today, 12:00**.
@@ -51,8 +51,33 @@ A Windows desktop app (v1 is a large release: estimate 6–8 weeks of build and 
 - Plain-language labels, tooltips for any jargon, Advanced settings behind one toggle, every result with units and a one-line "what this means".
 
 ## Project file, system requirements, updates
-- **`.shams` project file:** one file holding the imported model, site, north, saved views, analysis settings and cached results. Versioned format (older files open in newer versions) and supports locked settings for a later teaching mode.
-- **Minimum laptop:** Windows 10 (22H2) or 11, 64-bit; 8 GB RAM; integrated GPU with WebGL 2 (Intel UHD 620 / AMD Vega 8 class or better); 1366×768 screen; ~500 MB disk. Microsoft WebView2 (included with Windows 11; installer adds it on Windows 10). Every release is tested on one low-end integrated-GPU laptop.
+- **`.shams` project file:** a single ZIP-based file (like .docx) so it can be emailed, opened on another laptop, and inspected if ever needed:
+  - `manifest.json`: format name, **format version** (integer), app version that created and last saved it, project ID, created/modified dates, interface language, SHA-256 checksum of every entry.
+  - `model/`: normalised geometry (`model.glb`, metres, Z-up), layer table with each layer's role (context / analysis / ignore), import report, transform (move/rotate/north), and optionally the original OBJ/3DM (toggle; off keeps files small).
+  - `site.json`: built-in city ID **plus climate-data version and hash**, or custom lat/long/elevation/time zone; north angle. A user-uploaded EPW is embedded under `climate/` so the project opens anywhere.
+  - `views.json`: saved named views (camera, projection, lens, view type).
+  - `analyses/`: one settings file per analysis (period, grid size, Radiance parameters, legend palette and locked range, openings for ventilation).
+  - `results/`: cached results, each keyed by a hash of geometry + settings + climate data + engine version. If any input changes, the cache is ignored and the result recomputed, so stale results can never show. "Save without results" option for small files.
+  - `sheet.json`: export sheet layout and chosen views. `locks.json`: settings a teacher can lock (for teaching mode later).
+  - **Versioning rules:** newer app versions open and upgrade older files (originals kept as backup on first upgrade); an older app opening a newer file opens it **read-only with a clear message**. Autosave writes a separate recovery copy, never over the user's file. A damaged file opens whatever parts pass their checksum and lists what's missing.
+- **Hardware (what actually matters for Shams):**
+  - **CPU cores** drive Radiance radiation/daylight and sun-hours ray casting. On Windows, Radiance's rtrace runs one process, so Shams splits sensor grids across one process per core (same approach as Honeybee); speed scales roughly with core count. Clock speed matters less.
+  - **GPU** drives the viewport (navigation, live shadows, false-colour meshes). Integrated graphics are enough; no discrete GPU required.
+  - **RAM** holds the app, model, results and parallel Radiance processes (~200–400 MB each).
+  - **SSD** matters for opening models and caching results; a hard drive works but is slow.
+
+| | **Minimum** (everything runs, slower) | **Recommended** (comfortable studio use) |
+|---|---|---|
+| Windows | 10 (22H2) or 11, 64-bit (x64) | 11, 64-bit |
+| CPU | 4 cores / 8 threads: Intel Core i5 8th gen or Ryzen 5 3500U | 6–8+ cores: Intel Core i5/i7 12th gen or newer, Ryzen 5 5600H/7535HS or newer |
+| RAM | 8 GB | 16 GB |
+| Graphics | Integrated, WebGL 2: Intel UHD 620 / AMD Vega 8 | Intel Iris Xe / Radeon 680M, or any discrete GPU (GTX 1650 / RTX 2050 or better) |
+| Storage | SSD, 2 GB free | SSD, 10 GB free (large result caches) |
+| Screen | 1366×768 | 1920×1080 |
+
+  - **Not supported in v1:** Windows on ARM (Snapdragon) laptops, Chromebooks, 32-bit Windows, macOS/Linux. Old business laptops (e.g. used ThinkPads with 6th–7th gen Core i5/i7, 8 GB, SSD), which are common and cheap in Iraq, should meet the minimum; Shams will be tested on one.
+  - The app checks the machine on first run and warns (never blocks) if it's below minimum, and sizes Radiance's parallel processes to the cores and RAM it finds.
+  - Before release, publish measured timings for a standard test model on the minimum and recommended machines (e.g. "annual radiation, 5,000 points: X min / Y min").
 - **Updates:** in-app "Check for updates" (automatic check when online, never required; signed update packages via Tauri's updater) plus a manual installer download for offline labs. Updates are hosted on a public download location since the repo is private.
 
 ## Acceptance criteria (must pass before anyone sees it)
@@ -75,7 +100,7 @@ A Windows desktop app (v1 is a large release: estimate 6–8 weeks of build and 
 | Import | Test set: Rhino 7/8 3DM (Breps, extrusions, meshes, blocks) and OBJ from SketchUp/Revit/Rhino | Correct scale and orientation; 200k-triangle model loads < 10 s |
 | Navigation | 200k-triangle model, mid-range laptop | Orbit/pan/zoom/walk stay ≥ 30 fps; all three mouse schemes work as in their source apps |
 | Arabic export | PDF/PNG with Arabic UI | Arabic text correctly shaped and right-to-left in every export (PDF printed through WebView2) |
-| Low-end laptop | Minimum-spec integrated-GPU laptop | All features run; 200k-triangle navigation ≥ 20 fps; no crash on a 600 DPI A3 export |
+| Low-end laptop | Minimum-spec laptop (4-core, 8 GB, UHD 620) | All features run; 200k-triangle navigation ≥ 20 fps; no crash on a 600 DPI A3 export |
 | Crash recovery | Kill the app mid-analysis | Reopens with the project and settings intact |
 | Usability | 6 students (3 English UI, 3 Arabic UI), no help, including on the low-end laptop | Open their own 3DM/OBJ in Baghdad, show 21 June shadows and the year's sun-hours map, export the PDF in ≤ 5 min |
 | Performance | Mid-range student laptop | Opens < 3 s; shadow animation ≥ 30 fps with 20 masses |
