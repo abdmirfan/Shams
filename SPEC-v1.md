@@ -1,15 +1,15 @@
 # Shams / شمس — v1 spec (for sign-off)
 
-Owner: Abd M. Irfan, University of Technology, College of Architectural Engineering · Draft 2026-12-06 · Status: **awaiting sign-off, build paused**
+Owner: Abd M. Irfan, University of Technology, College of Architectural Engineering · Draft 2026-12-06 (rev. 3: shading designer removed, graphics standard added) · Status: **awaiting sign-off, build paused**
 
 ## What v1 is
-A Windows desktop app that lets an architecture student pick an Iraqi city, place simple building masses, see the sun path and shadows, design shading for a window, and export a studio sheet. It opens ready to use: **Baghdad, today, 12:00**.
+A Windows desktop app that lets an architecture student pick an Iraqi city, place simple building masses, and get accurate sun path, shadow and sun-hours results drawn to the same visual standard as Ladybug in Rhino, then export a studio sheet. v1 is pure calculation and graphics. It opens ready to use: **Baghdad, today, 12:00**.
 
 ## Platform and project decisions
 - **Desktop app:** Tauri shell around TypeScript + Three.js. Windows first; installer around 10–20 MB. The same code also builds as a web version (phones), as a byproduct.
 - **Works fully offline.** No AI at runtime: every calculation and drawing is deterministic code on the user's machine.
 - **Code ownership:** all our own code, closed source. **Private** repo `abdmirfan/shams` (Irfan to create, no licence) plus local copy in `D:\Shams`. Keep only the latest 2 builds in `D:\Shams\builds`; older ones are deleted. Builds run on the laptop; no GitHub Actions.
-- **Calculations:** written by us from primary published methods (NOAA solar position, ASHRAE, Perez, Givoni), plus permissively licensed libraries only (MIT/BSD, e.g. PsychroLib, Three.js). **No Ladybug code** (AGPL). Irfan's installed Ladybug is used only to produce reference numbers for validation. Method notes: `research/ladybug-methods-and-validation.md`.
+- **Calculations:** written by us from primary published methods (NOAA solar position, ASHRAE, Perez, Givoni), plus permissively licensed libraries only (MIT/BSD, e.g. PsychroLib, Three.js). **No Ladybug code** (AGPL). Irfan's installed Ladybug is used only to produce reference numbers for validation. Method notes: `research/ladybug-methods-and-validation.md`; reference outputs: `D:\Shams\research\ladybug-reference`.
 - **Radiance:** not in v1. The engine layer is designed so Radiance plugs in as a bundled sidecar in v2 (radiation, daylight).
 - **Languages:** English and Arabic (full right-to-left layout). Kurdish later; text lives in translation files so adding it is data, not code.
 
@@ -22,12 +22,18 @@ A Windows desktop app that lets an architecture student pick an Iraqi city, plac
 1. **Site:** city picker (or lat/long), north direction, date and time. Plot outline and simple box masses (add, move, resize, rotate) drawn in-app; reference image (plan PNG/JPG) to trace over.
 2. **Sun path:** 3D dome with monthly day arcs and hour lines, live sun position, sunrise/sunset/solar noon readout.
 3. **Shadows:** live shadows with day and hour sliders and play/animate; **direct-sun hours per facade** as a coloured map with legend, for a chosen day or season.
-4. **Shading designer:** one window on a chosen facade with overhang, side fins, and a perforated screen (mashrabiya/shanasheel as a porosity value). Shows **% summer sun blocked vs % winter sun kept**, weighted by the city's EPW beam radiation, and a **recommended overhang depth**. Says plainly when an overhang is the wrong tool (east and west facades) and suggests fins or screens.
-5. **Export:** one-page A3 PDF studio sheet (3D view, sun path, shading results, method note, data credits), PNG of any view, CSV of results.
+4. **Sun-hours maps:** direct-sun hours on ground and building faces for a day, month, season or year, as a false-colour mesh with adjustable grid size.
+5. **Export:** one-page A3 PDF studio sheet (3D view, sun path, sun-hours map with legend, method note, data credits), high-resolution PNG of any view, CSV of results.
 6. **Methods page:** in-app explanation of every calculation, its source, and validation results, in English and Arabic.
 
+## Graphics style (Ladybug/Rhino standard, our own code)
+- Sun-path dome: compass ring with N/E/S/W and degree ticks, monthly day arcs, hour lines (analemmas), sun spheres coloured by the selected value, labels in the chosen language.
+- False-colour results on analysis meshes with a vertical legend bar: title, units, min/max and step labels, our own gradient palettes in the same style (Ladybug's default look plus a few alternatives).
+- Rhino-like viewport: neutral grey gradient background, ground grid, clean shaded masses with crisp edges, soft accurate shadows, orbit/pan/zoom, top/perspective/elevation views.
+- Every view exports at print resolution for the A3 sheet.
+
 ## UI rules (student-first)
-One task per screen: Site → Sun & Shadows → Shading → Export. Plain-language labels, no jargon without a tooltip. Advanced settings hidden behind one toggle. Every result shows its units and a one-line "what this means".
+One task per screen: Site → Sun & Shadows → Sun Hours → Export. Plain-language labels, no jargon without a tooltip. Advanced settings hidden behind one toggle. Every result shows its units and a one-line "what this means".
 
 ## Acceptance criteria (must pass before anyone sees it)
 | Check | Reference | Tolerance |
@@ -36,16 +42,16 @@ One task per screen: Site → Sun & Shadows → Shading → Export. Plain-langua
 | Same, our code vs Ladybug | Ladybug Python (reference only) | ≤ 0.02° |
 | Sunrise/sunset times | NOAA Solar Calculator | ≤ 1 min |
 | Shadow length of a vertical pole | h / tan(altitude) | ≤ 1 % |
-| Window sunlit fraction under overhang/fins | Analytic profile-angle method | ≤ 1 % absolute |
 | Facade direct-sun hours, test box | Ladybug direct sun hours | ≤ 2 % of total hours |
 | ERA5 Baghdad file vs OneBuilding TMYx Baghdad | Monthly mean temp, annual GHI | Reported in app; flagged if > 1.5 °C or > 5 % |
-| Usability | 3 students, no help | Shade a south window in Baghdad and export the PDF in ≤ 5 min |
+| Graphics | Side-by-side with Ladybug in Rhino, same city/model | Irfan judges sun path and sun-hours views equal in clarity and style |
+| Usability | 3 students, no help | Place a mass in Baghdad, show 21 June shadows and the year's sun-hours map, export the PDF in ≤ 5 min |
 | Performance | Mid-range student laptop | Opens < 3 s; shadow animation ≥ 30 fps with 20 masses |
 
 Tests are targeted at these checks; full validation results are published on the methods page.
 
 ## Out of scope for v1
-Courtyard H/W analysis, wind rose, wind catcher and cross-ventilation (v2) · comfort/psychrometric/Givoni chart (v2) · solar radiation and daylight with Radiance (v2) · traditional-vs-modern comparison (v3) · DXF, OBJ, glTF, 3DM import (v3) · OpenStreetMap context buildings and GeoJSON · Kurdish · macOS/Linux installers · phone-optimised UI (web build exists but isn't tuned) · user accounts, cloud sync, online features.
+Shading designer (overhangs, fins, mashrabiya/shanasheel) — moved to a later version · Courtyard H/W analysis, wind rose, wind catcher and cross-ventilation (v2) · comfort/psychrometric/Givoni chart (v2) · solar radiation and daylight with Radiance (v2) · traditional-vs-modern comparison (v3) · DXF, OBJ, glTF, 3DM import (v3) · OpenStreetMap context buildings and GeoJSON · Kurdish · macOS/Linux installers · phone-optimised UI (web build exists but isn't tuned) · user accounts, cloud sync, online features.
 
 ## Open items
 1. Irfan creates the **private** `abdmirfan/shams` repo on github.com (README, no licence).
