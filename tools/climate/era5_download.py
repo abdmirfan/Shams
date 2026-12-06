@@ -37,7 +37,8 @@ def fetch(site, year, month, area, out_dir, tries=4):
     if target.exists() and target.stat().st_size > 1000:
         return f"skip {target.name}"
     tmp = target.with_suffix(".part")
-    client = cdsapi.Client(quiet=True, progress=False)  # one per thread
+    print(f"     request {target.name}", flush=True)
+    client = cdsapi.Client(quiet=False, progress=False)  # one per thread; queue status goes to stderr
     for attempt in range(1, tries + 1):
         try:
             t0 = time.time()
@@ -71,8 +72,6 @@ def main():
     site = SITES[a.site]
     out_dir = Path(a.out) / a.site
     out_dir.mkdir(parents=True, exist_ok=True)
-    client = cdsapi.Client(quiet=True, progress=False)
-    fetch_orography(client, site["area"], out_dir, a.site)
     version, window = release()
     jobs = download_months(window)
     print(f"release {version}: {window[0][0]}-{window[0][1]:02d} to {window[-1][0]}-{window[-1][1]:02d}", flush=True)
@@ -83,6 +82,8 @@ def main():
             line = f.result()
             failed += line.startswith("FAIL")
             print(f"[{i}/{len(jobs)}] {line}", flush=True)
+    print("fetching orography (terrain height)", flush=True)
+    fetch_orography(cdsapi.Client(quiet=True, progress=False), site["area"], out_dir, a.site)
     print("DONE" if not failed else f"DONE with {failed} failures; re-run to retry them")
     sys.exit(1 if failed else 0)
 
