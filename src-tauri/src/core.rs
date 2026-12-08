@@ -10,7 +10,13 @@
 //!
 //! The shading context (blocker BVH) is built once per model state with
 //! `core_set_context` and kept here, so sun hours and radiation runs only
-//! send their cells.
+//! send their cells. Its id is issued here and every run must name it, so
+//! two tools can never cast against each other's context, and a build that
+//! finishes after a newer one was asked for is never installed.
+//!
+//! Memory and safety: uploads are capped in number and total size, kept
+//! blobs expire after two minutes untouched, and the IPC bench and self-test
+//! commands refuse unless their env var was set at start-up.
 //!
 //! Large transfers go in pieces (docs/native-core.md section 2): a request
 //! body over PIECE bytes is first written with `core_blob_write` (headers
@@ -21,36 +27,98 @@
 
 use noor_core::progress::Progress;
 use noor_core::ray::Occluder;
-use noor_core::wire::Reader;
+use noor_core::wire::{Reader, Writer};
 use serde::Serialize;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, State};
+
+/// An upload being written or a result waiting to be read.
+struct Blob {
+    data: Vec<u8>,
+    touched: Instant,
+    upload: bool,
+}
+
+/// The shading context and the ids that decide which build may install it (review S2).
+#[derive(Default)]
+struct ContextSlot {
+    /// Installed context and its id.
+    installed: Option<(u64, Arc<Occluder>)>,
+    /// Id of the newest build asked for: an older build that finishes later is dropped.
+    latest: u64,
+}
 
 #[derive(Default)]
 pub struct CoreState {
     jobs: Mutex<HashMap<String, Arc<AtomicBool>>>,
-    /// (version, occluder) of the current shading context.
-    context: Mutex<Option<(u64, Arc<Occluder>)>>,
-    /// Uploads being written and results waiting to be read.
-    blobs: Mutex<HashMap<String, Vec<u8>>>,
-    blob_seq: std::sync::atomic::AtomicU64,
+    /// Cancels for jobs that have not started yet, with the time they came (kept for CANCEL_TTL).
+    early_cancels: Mutex<HashMap<String, Instant>>,
+    context: Mutex<ContextSlot>,
+    /// Context ids are issued here, so two tools (or two pools) can never cast against each other's context.
+    context_seq: AtomicU64,
+    blobs: Mutex<HashMap<String, Blob>>,
+    blob_seq: AtomicU64,
+    /// NOOR_IPC_BENCH / NOOR_CORE_SELFTEST was set when the app started (review S6).
+    pub diagnostics: bool,
 }
 
-/// Results above this size are read back in pieces.
-const PIECE: usize = 16 << 20;
+impl CoreState {
+    pub fn new(diagnostics: bool) -> Self {
+        CoreState { diagnostics, ..Default::default() }
+    }
+
+    /// A new page asks once (TS nativeCore, `core_info {reset: true}`): what an earlier
+    /// page left behind (uploads, kept results, the context, running jobs) is dropped,
+    /// so a reload during a large import does not keep gigabytes alive.
+    fn reset(&self) {
+        if let Ok(mut b) = self.blobs.lock() {
+            b.clear();
+        }
+        if let Ok(mut c) = self.context.lock() {
+            c.installed = None;
+            c.latest = self.context_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        }
+        if let Ok(j) = self.jobs.lock() {
+            for flag in j.values() {
+                flag.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+}
+
+/// Results above this size are kept here and read back in pieces of this size (TS PIECE, review N8).
+const PIECE: usize = 8 << 20;
 /// Largest upload or result held at once (the import limit plus headroom).
 const MAX_BLOB: usize = 1_800_000_000;
+/// All uploads being written together stay under this, and their number under MAX_UPLOADS (review S6).
+const MAX_UPLOAD_BYTES: usize = 2 * MAX_BLOB;
+const MAX_UPLOADS: usize = 4;
+/// A blob nobody wrote or read for this long is dropped (a page reload or a failed decode, review S5).
+const BLOB_TTL: Duration = Duration::from_secs(120);
+/// An early cancel waits this long for its job.
+const CANCEL_TTL: Duration = Duration::from_secs(60);
+
+/// True for the env var set to 1 (spaces ignored: cmd.exe `set X=1 && ...` stores "1 ", review S7).
+pub fn env_flag(name: &str) -> bool {
+    std::env::var(name).map(|v| v.trim() == "1").unwrap_or(false)
+}
 
 fn header<'a>(request: &'a Request<'_>, name: &str) -> Option<&'a str> {
     request.headers().get(name).and_then(|v| v.to_str().ok())
 }
 
-fn blob_id_ok(id: &str) -> bool {
+fn id_ok(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Drops blobs nobody touched for BLOB_TTL.
+fn evict(blobs: &mut HashMap<String, Blob>) {
+    let now = Instant::now();
+    blobs.retain(|_, b| now.duration_since(b.touched) < BLOB_TTL);
 }
 
 /// A result as the IPC answer: small ones directly, large ones kept as a blob.
@@ -60,8 +128,12 @@ fn respond(state: &CoreState, out: Vec<u8>) -> Result<Response, String> {
     }
     let id = format!("r{}", state.blob_seq.fetch_add(1, Ordering::SeqCst));
     let len = out.len();
-    state.blobs.lock().map_err(|_| "blob table poisoned")?.insert(id.clone(), out);
-    let w = noor_core::wire::Writer::new(serde_json::json!({ "blobId": id, "length": len }));
+    {
+        let mut blobs = state.blobs.lock().map_err(|_| "blob table poisoned")?;
+        evict(&mut blobs);
+        blobs.insert(id.clone(), Blob { data: out, touched: Instant::now(), upload: false });
+    }
+    let w = Writer::new(serde_json::json!({ "blobId": id, "length": len }));
     Ok(Response::new(w.finish()))
 }
 
@@ -76,7 +148,8 @@ struct ProgressEvent {
 /// The request's NCB1 bytes: the raw body, or the uploaded blob named by the `noor-blob` header.
 fn body(state: &CoreState, request: &Request<'_>) -> Result<Vec<u8>, String> {
     if let Some(id) = header(request, "noor-blob") {
-        return state.blobs.lock().map_err(|_| "blob table poisoned")?.remove(id).ok_or_else(|| format!("no upload {id}"));
+        let b = state.blobs.lock().map_err(|_| "blob table poisoned")?.remove(id).ok_or_else(|| format!("no upload {id}"))?;
+        return Ok(b.data);
     }
     match request.body() {
         InvokeBody::Raw(b) => Ok(b.clone()),
@@ -85,10 +158,12 @@ fn body(state: &CoreState, request: &Request<'_>) -> Result<Vec<u8>, String> {
 }
 
 /// Writes one piece of an upload (headers noor-blob, noor-offset, noor-total).
+/// Pieces may come in any order and need not be PIECE-sized; bytes never
+/// written stay zero (the padding between arrays).
 #[tauri::command]
 pub fn core_blob_write(state: State<'_, CoreState>, request: Request<'_>) -> Result<(), String> {
     let id = header(&request, "noor-blob").ok_or("noor-blob header missing")?;
-    if !blob_id_ok(id) {
+    if !id_ok(id) {
         return Err("bad blob id".into());
     }
     let offset: usize = header(&request, "noor-offset").and_then(|v| v.parse().ok()).ok_or("noor-offset header missing")?;
@@ -99,25 +174,36 @@ pub fn core_blob_write(state: State<'_, CoreState>, request: Request<'_>) -> Res
     let InvokeBody::Raw(piece) = request.body() else { return Err("expected a binary body".into()) };
     let end = offset.checked_add(piece.len()).filter(|&e| e <= total).ok_or("piece runs past the upload size")?;
     let mut blobs = state.blobs.lock().map_err(|_| "blob table poisoned")?;
-    let buf = blobs.entry(id.to_string()).or_insert_with(|| vec![0u8; total]);
-    if buf.len() != total {
+    if !blobs.contains_key(id) {
+        evict(&mut blobs);
+        let (n, bytes) = blobs.values().filter(|b| b.upload).fold((0, 0), |(n, s), b| (n + 1, s + b.data.len()));
+        if n >= MAX_UPLOADS || bytes + total > MAX_UPLOAD_BYTES {
+            return Err("too many uploads at once".into());
+        }
+        let data = noor_core::mem::try_vec(total, 0u8).map_err(|_| "out of memory for the upload".to_string())?;
+        blobs.insert(id.to_string(), Blob { data, touched: Instant::now(), upload: true });
+    }
+    let buf = blobs.get_mut(id).ok_or("upload vanished")?;
+    if !buf.upload || buf.data.len() != total {
         return Err("upload size changed".into());
     }
-    buf[offset..end].copy_from_slice(piece);
+    buf.data[offset..end].copy_from_slice(piece);
+    buf.touched = Instant::now();
     Ok(())
 }
 
 /// Reads a piece of a kept result.
 #[tauri::command]
 pub fn core_blob_read(state: State<'_, CoreState>, blob_id: String, offset: usize, length: usize) -> Result<Response, String> {
-    let blobs = state.blobs.lock().map_err(|_| "blob table poisoned")?;
-    let b = blobs.get(&blob_id).ok_or_else(|| format!("no result {blob_id}"))?;
-    let s = offset.min(b.len());
-    let e = s.saturating_add(length).min(b.len());
-    Ok(Response::new(b[s..e].to_vec()))
+    let mut blobs = state.blobs.lock().map_err(|_| "blob table poisoned")?;
+    let b = blobs.get_mut(&blob_id).filter(|b| !b.upload).ok_or_else(|| format!("no result {blob_id}"))?;
+    b.touched = Instant::now();
+    let s = offset.min(b.data.len());
+    let e = s.saturating_add(length.min(PIECE)).min(b.data.len());
+    Ok(Response::new(b.data[s..e].to_vec()))
 }
 
-/// Frees a kept result or an abandoned upload.
+/// Frees a kept result or an abandoned upload (idempotent).
 #[tauri::command]
 pub fn core_blob_free(state: State<'_, CoreState>, blob_id: String) {
     if let Ok(mut b) = state.blobs.lock() {
@@ -127,7 +213,7 @@ pub fn core_blob_free(state: State<'_, CoreState>, blob_id: String) {
 
 fn job_id(r: &Reader) -> Result<String, String> {
     let id = r.meta.get("jobId").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    if !id_ok(&id) {
         return Err("bad jobId".into());
     }
     Ok(id)
@@ -140,9 +226,13 @@ async fn run_job<T: Send + 'static>(
     id: &str,
     f: impl FnOnce(&Progress) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    let cancel = state.jobs.lock().map_err(|_| "job table poisoned")?.entry(id.to_string()).or_insert_with(|| Arc::new(AtomicBool::new(false))).clone();
-    if cancel.load(Ordering::SeqCst) {
-        state.jobs.lock().ok().map(|mut j| j.remove(id));
+    // In the table first, then the early cancels: a cancel in between finds one or the other.
+    let cancel = Arc::new(AtomicBool::new(false));
+    state.jobs.lock().map_err(|_| "job table poisoned")?.insert(id.to_string(), cancel.clone());
+    if state.early_cancels.lock().ok().and_then(|mut c| c.remove(id)).is_some() {
+        if let Ok(mut j) = state.jobs.lock() {
+            j.remove(id);
+        }
         return Err("cancelled".into());
     }
     let progress = Arc::new(Progress::with_cancel(cancel));
@@ -167,7 +257,9 @@ async fn run_job<T: Send + 'static>(
     let p2 = progress.clone();
     let out = tauri::async_runtime::spawn_blocking(move || f(&p2)).await.map_err(|e| e.to_string());
     finished.store(true, Ordering::SeqCst);
-    state.jobs.lock().ok().map(|mut j| j.remove(id));
+    if let Ok(mut j) = state.jobs.lock() {
+        j.remove(id);
+    }
     let out = out.and_then(|r| r);
     if progress.cancelled() {
         return Err("cancelled".into());
@@ -182,62 +274,80 @@ pub struct CoreInfo {
     threads: usize,
     /// NCB1 container version the commands speak.
     wire: &'static str,
+    /// Peak bytes one import may use in the core (noor_core::mem::import_budget).
+    import_budget: u64,
 }
 
 /// What the core offers (the TS capability check calls this).
 #[tauri::command]
-pub fn core_info() -> CoreInfo {
-    CoreInfo { version: env!("CARGO_PKG_VERSION"), threads: noor_core::pool().current_num_threads(), wire: "NCB1" }
+pub fn core_info(state: State<'_, CoreState>, reset: Option<bool>) -> CoreInfo {
+    if reset == Some(true) {
+        state.reset();
+    }
+    CoreInfo { version: env!("CARGO_PKG_VERSION"), threads: noor_core::pool().current_num_threads(), wire: "NCB1", import_budget: noor_core::mem::import_budget() }
 }
 
-/// Cancels a job (also one that has not started yet: its flag waits in the table).
+/// Cancels a job. A job that has not started yet is remembered for a
+/// minute (the cancel may overtake its command); a finished one is ignored.
 #[tauri::command]
 pub fn core_cancel(state: State<'_, CoreState>, job_id: String) {
-    if let Ok(mut j) = state.jobs.lock() {
-        j.entry(job_id).or_insert_with(|| Arc::new(AtomicBool::new(false))).store(true, Ordering::SeqCst);
+    if !id_ok(&job_id) {
+        return;
     }
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ContextInfo {
-    version: u64,
-    triangles: usize,
-    max_abs: f64,
-    seconds: f64,
+    if let Ok(j) = state.jobs.lock() {
+        if let Some(flag) = j.get(&job_id) {
+            flag.store(true, Ordering::SeqCst);
+            return;
+        }
+    }
+    if let Ok(mut c) = state.early_cancels.lock() {
+        let now = Instant::now();
+        c.retain(|_, t| now.duration_since(*t) < CANCEL_TTL);
+        if c.len() < 1024 {
+            c.insert(job_id, now);
+        }
+    }
 }
 
 /// Builds the shading context (TS buildContext: SAH up to 1M triangles,
 /// CENTER above, leaves of 8) from `positions` (+ `index`), world space.
-/// meta: {jobId, version, strategy?}.
+/// meta: {jobId, strategy?}. Answers NCB1 meta {contextId, triangles,
+/// maxAbs, seconds}: runs name the context by this id, which the core
+/// issues, so two pools or tools can never use each other's context. A
+/// build that finishes after a newer one was asked for is not installed.
 #[tauri::command]
-pub async fn core_set_context(app: AppHandle, state: State<'_, CoreState>, request: Request<'_>) -> Result<ContextInfo, String> {
+pub async fn core_set_context(app: AppHandle, state: State<'_, CoreState>, request: Request<'_>) -> Result<Response, String> {
     let bytes = body(&state, &request)?;
-    let (id, version) = {
-        let r = Reader::parse(&bytes)?;
-        (job_id(&r)?, r.meta.get("version").and_then(|v| v.as_u64()).unwrap_or(0))
-    };
-    // Drop the old context first: at 5M triangles it holds ~300 MB.
-    if let Ok(mut c) = state.context.lock() {
-        *c = None;
+    let id = job_id(&Reader::parse(&bytes)?)?;
+    let context_id = state.context_seq.fetch_add(1, Ordering::SeqCst) + 1;
+    {
+        // Drop the old context first (at 5M triangles it holds ~300 MB); this build is now the newest.
+        let mut c = state.context.lock().map_err(|_| "context poisoned")?;
+        c.installed = None;
+        c.latest = context_id;
     }
     let (occ, secs) = run_job(&app, &state, &id, move |p| {
         let r = Reader::parse(&bytes)?;
         noor_core::pool().install(|| noor_core::ops::context_from(&r, p))
     })
     .await?;
-    let info = ContextInfo { version, triangles: occ.tris.len() / 9, max_abs: occ.max_abs_coord, seconds: secs };
-    if let Ok(mut c) = state.context.lock() {
-        *c = Some((version, Arc::new(occ)));
+    let (triangles, max_abs) = (occ.tris.len() / 9, occ.max_abs_coord);
+    {
+        let mut c = state.context.lock().map_err(|_| "context poisoned")?;
+        if c.latest != context_id {
+            return Err("superseded by a newer context".into());
+        }
+        c.installed = Some((context_id, Arc::new(occ)));
     }
-    Ok(info)
+    let w = Writer::new(serde_json::json!({ "contextId": context_id, "triangles": triangles, "maxAbs": max_abs, "seconds": secs }));
+    Ok(Response::new(w.finish()))
 }
 
-fn current_context(state: &CoreState, version: Option<u64>) -> Result<Arc<Occluder>, String> {
+fn current_context(state: &CoreState, context_id: Option<u64>) -> Result<Arc<Occluder>, String> {
     let c = state.context.lock().map_err(|_| "context poisoned")?;
-    match (&*c, version) {
+    match (&c.installed, context_id) {
         (Some((v, occ)), Some(want)) if *v == want => Ok(occ.clone()),
-        (Some((_, occ)), None) => Ok(occ.clone()),
+        // A job without a context id is refused (review S2).
         _ => Err("context out of date".into()),
     }
 }
@@ -249,11 +359,11 @@ async fn cell_job(
     op: fn(&Occluder, &Reader, &Progress) -> Result<Vec<u8>, String>,
 ) -> Result<Response, String> {
     let bytes = body(&state, &request)?;
-    let (id, version) = {
+    let (id, context_id) = {
         let r = Reader::parse(&bytes)?;
-        (job_id(&r)?, r.meta.get("version").and_then(|v| v.as_u64()))
+        (job_id(&r)?, r.meta.get("contextId").and_then(|v| v.as_u64()))
     };
-    let occ = current_context(&state, version)?;
+    let occ = current_context(&state, context_id)?;
     let out = run_job(&app, &state, &id, move |p| {
         let r = Reader::parse(&bytes)?;
         noor_core::pool().install(|| op(&occ, &r, p))
@@ -265,7 +375,8 @@ async fn cell_job(
 /// Model import (OBJ + MTL, STL; noor-core import/mod.rs). Body: meta
 /// {jobId, name, companions?, options?}, arrays `file`, `companion<i>`.
 /// Errors are the JSON text {code, params, message}; code "fallback" means
-/// the caller must use the TypeScript importer.
+/// the caller must use the TypeScript importer, "tooBigMemory" that the
+/// model does not fit this machine's memory budget (refused before parsing).
 #[tauri::command]
 pub async fn core_import(app: AppHandle, state: State<'_, CoreState>, request: Request<'_>) -> Result<Response, String> {
     let bytes = body(&state, &request)?;
@@ -279,59 +390,86 @@ pub async fn core_import(app: AppHandle, state: State<'_, CoreState>, request: R
 }
 
 /// Sun hours per cell on the current context. Body: points, normals, sun,
-/// weights; meta {jobId, version, offset, twoSided}. Returns `hours` (f32).
+/// weights; meta {jobId, contextId, offset, twoSided}. Returns `hours` (f32)
+/// and meta {rays, seconds, offset} (offset = the ray offset used).
 #[tauri::command]
 pub async fn core_sun_hours(app: AppHandle, state: State<'_, CoreState>, request: Request<'_>) -> Result<Response, String> {
     cell_job(app, state, request, noor_core::ops::sun_hours).await
 }
 
 /// Radiation visibility bits on the current context. Body: points,
-/// normals, dirs; meta {jobId, version, offset, twoSided}. Returns `bits` (u32).
+/// normals, dirs; meta {jobId, contextId, offset, twoSided}. Returns `bits` (u32).
 #[tauri::command]
 pub async fn core_visibility(app: AppHandle, state: State<'_, CoreState>, request: Request<'_>) -> Result<Response, String> {
     cell_job(app, state, request, noor_core::ops::visibility).await
 }
 
 /// Ground cells inside footprints on the current context. Body: centroids;
-/// meta {jobId, version, lift}. Returns `inside` (u8).
+/// meta {jobId, contextId, lift}. Returns `inside` (u8).
 #[tauri::command]
 pub async fn core_footprint(app: AppHandle, state: State<'_, CoreState>, request: Request<'_>) -> Result<Response, String> {
     cell_job(app, state, request, |occ, r, _p| noor_core::ops::footprint(occ, r)).await
 }
 
-/// Frees the shading context (e.g. when the model is closed).
+/// Frees the shading context (model closed or changed, review S5). With
+/// `contextId`, only that context; without, any, and a build still running
+/// is not installed when it finishes.
 #[tauri::command]
-pub fn core_clear_context(state: State<'_, CoreState>) {
+pub fn core_clear_context(state: State<'_, CoreState>, context_id: Option<u64>) {
     if let Ok(mut c) = state.context.lock() {
-        *c = None;
+        match context_id {
+            Some(id) => {
+                if c.installed.as_ref().is_some_and(|(v, _)| *v == id) {
+                    c.installed = None;
+                }
+                if c.latest == id {
+                    c.latest = state.context_seq.fetch_add(1, Ordering::SeqCst) + 1;
+                }
+            }
+            None => {
+                c.installed = None;
+                c.latest = state.context_seq.fetch_add(1, Ordering::SeqCst) + 1;
+            }
+        }
     }
 }
 
-/// IPC throughput check (docs/native-core.md): returns `bytes` bytes.
+/// IPC throughput check (docs/native-core.md): returns `bytes` bytes. Only
+/// when NOOR_IPC_BENCH or NOOR_CORE_SELFTEST was 1 at start-up (review S6:
+/// a page script must not be able to allocate 1 GB through it).
 #[tauri::command]
-pub fn core_ipc_bench(bytes: usize) -> Response {
+pub async fn core_ipc_bench(state: State<'_, CoreState>, bytes: usize) -> Result<Response, String> {
+    if !state.diagnostics {
+        return Err("diagnostics are off".into());
+    }
     let n = bytes.min(1 << 30);
-    let mut v = vec![0u8; n];
+    let mut v = noor_core::mem::try_vec(n, 0u8).map_err(|_| "out of memory".to_string())?;
     for (i, b) in v.iter_mut().enumerate().step_by(4096) {
         *b = i as u8;
     }
-    Response::new(v)
+    Ok(Response::new(v))
 }
 
-/// IPC throughput check: receives a raw body and returns its length.
+/// IPC throughput check: receives a raw body and returns its length (diagnostics only).
 #[tauri::command]
-pub fn core_ipc_bench_upload(request: Request<'_>) -> usize {
-    match request.body() {
+pub fn core_ipc_bench_upload(state: State<'_, CoreState>, request: Request<'_>) -> Result<usize, String> {
+    if !state.diagnostics {
+        return Err("diagnostics are off".into());
+    }
+    Ok(match request.body() {
         InvokeBody::Raw(b) => b.len(),
         InvokeBody::Json(_) => 0,
-    }
+    })
 }
 
 /// Only with NOOR_IPC_BENCH=1 or NOOR_CORE_SELFTEST=1: prints the result and quits.
 #[tauri::command]
-pub fn core_ipc_bench_report(app: AppHandle, text: String) {
+pub fn core_ipc_bench_report(app: AppHandle, state: State<'_, CoreState>, text: String) {
+    if !state.diagnostics {
+        return;
+    }
     for (var, file) in [("NOOR_IPC_BENCH", "noor-ipc-bench.json"), ("NOOR_CORE_SELFTEST", "noor-core-selftest.json")] {
-        if std::env::var(var).as_deref() == Ok("1") {
+        if env_flag(var) {
             // Windows release builds have no console: the result also goes to %TEMP%.
             let _ = std::fs::write(std::env::temp_dir().join(file), &text);
             println!("{var} {text}");
@@ -468,13 +606,17 @@ pub const CORE_SELFTEST_JS: &str = r#"
     catch (e) { ok('cancel import', String(e) === 'cancelled'); }
     // Sun hours: a 4 x 4 m roof at 3 m over two ground cells, one under it and one outside; sun straight down.
     const roof = new Float32Array([0, 0, 3, 4, 0, 3, 4, 4, 3, 0, 0, 3, 4, 4, 3, 0, 4, 3]);
-    const ctx = await inv('core_set_context', ncb({ jobId: 'ctx', version: 7 }, { positions: roof }));
-    ok('set context', ctx.triangles === 2 && ctx.version === 7);
-    const sh = await call('core_sun_hours', { version: 7, twoSided: false }, { points: new Float32Array([2, 2, 0, 10, 10, 0]), normals: new Float32Array([0, 0, 1, 0, 0, 1]), sun: new Float32Array([0, 0, 1, 0.3, 0, 0.954]), weights: new Float32Array([1, 0.5]) });
+    const ctx = dec(await inv('core_set_context', ncb({ jobId: 'ctx' }, { positions: roof }))).meta;
+    ok('set context', ctx.triangles === 2 && ctx.contextId > 0);
+    const sh = await call('core_sun_hours', { contextId: ctx.contextId, twoSided: false }, { points: new Float32Array([2, 2, 0, 10, 10, 0]), normals: new Float32Array([0, 0, 1, 0, 0, 1]), sun: new Float32Array([0, 0, 1, 0.3, 0, 0.954]), weights: new Float32Array([1, 0.5]) });
     ok('sun hours', sh.arrays.hours[0] === 0 && sh.arrays.hours[1] === 1.5, { hours: Array.from(sh.arrays.hours) });
-    try { await call('core_sun_hours', { version: 8 }, { points: new Float32Array(3), normals: new Float32Array([0, 0, 1]), sun: new Float32Array([0, 0, 1]), weights: new Float32Array([1]) }); ok('stale context refused', false); }
-    catch (e) { ok('stale context refused', String(e).includes('out of date')); }
-    await inv('core_clear_context');
+    for (const [name, meta] of [['stale context refused', { contextId: ctx.contextId + 1000 }], ['job without context refused', {}]]) {
+      try { await call('core_sun_hours', meta, { points: new Float32Array(3), normals: new Float32Array([0, 0, 1]), sun: new Float32Array([0, 0, 1]), weights: new Float32Array([1]) }); ok(name, false); }
+      catch (e) { ok(name, String(e).includes('out of date')); }
+    }
+    await inv('core_clear_context', {});
+    try { await call('core_sun_hours', { contextId: ctx.contextId }, { points: new Float32Array(3), normals: new Float32Array([0, 0, 1]), sun: new Float32Array([0, 0, 1]), weights: new Float32Array([1]) }); ok('context cleared', false); }
+    catch (e) { ok('context cleared', String(e).includes('out of date')); }
   } catch (e) { out.error = String(e && e.stack || e); }
   out.pass = !out.error && out.checks.every((c) => c.pass);
   await inv('core_ipc_bench_report', { text: JSON.stringify(out) });

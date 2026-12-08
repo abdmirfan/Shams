@@ -41,11 +41,13 @@ pub fn run() {
             }
             app.manage(LaunchFile(Mutex::new(file)));
             app.manage(radiance::Jobs::default());
-            app.manage(core::CoreState::default());
             app.manage(savefile::SaveUploads::default());
-            // IPC throughput measurement and core self-test (docs/native-core.md): run once the page has loaded.
+            // IPC throughput measurement and core self-test (docs/native-core.md): only when asked
+            // for at start-up; otherwise their commands refuse (review S6).
+            let diagnostics = core::env_flag("NOOR_IPC_BENCH") || core::env_flag("NOOR_CORE_SELFTEST");
+            app.manage(core::CoreState::new(diagnostics));
             for (var, js) in [("NOOR_IPC_BENCH", core::IPC_BENCH_JS), ("NOOR_CORE_SELFTEST", core::CORE_SELFTEST_JS)] {
-                if std::env::var(var).as_deref() == Ok("1") {
+                if core::env_flag(var) {
                     if let Some(w) = app.get_webview_window("main") {
                         std::thread::spawn(move || {
                             std::thread::sleep(std::time::Duration::from_secs(4));

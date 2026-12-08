@@ -7,6 +7,8 @@ use super::edges::edges_geometry;
 use super::types::*;
 use super::units;
 use crate::jsnum;
+use crate::mem::{self, OutOfMemory};
+use crate::progress::Progress;
 use std::collections::HashMap;
 
 /// parts.ts MAX_LAYERS.
@@ -26,6 +28,12 @@ pub struct Part {
     /// Column-major 4x4 placement, or None for identity.
     pub matrix: Option<[f64; 16]>,
     pub material: SourceMaterial,
+    /// Triangles the reader did not store because they are surely
+    /// zero-area (a repeated source vertex, obj.rs `Skip`): counted as
+    /// removed degenerate faces, and their corners still count in the bounds.
+    pub skipped: usize,
+    /// Bounds (min, max) of the skipped triangles' corners, in part coordinates.
+    pub skipped_box: Option<([f64; 3], [f64; 3])>,
 }
 
 #[derive(Default)]
@@ -44,6 +52,8 @@ pub struct CollectResult {
     pub axis_area: [f64; 3],
     pub triangles: usize,
     pub degenerate: usize,
+    /// Triangles dropped because a corner is NaN or infinite (review S3).
+    pub non_finite: usize,
     pub edges_off: bool,
 }
 
@@ -59,7 +69,7 @@ impl Collector {
     pub fn add(&mut self, mut p: Part) {
         let n = match &p.index {
             Some(ix) => ix.len(),
-            None => p.position.len() / 3,
+            None => p.position.len() / 3 + 3 * p.skipped,
         };
         if n < 3 {
             return;
@@ -91,6 +101,10 @@ impl Collector {
             let mut lo = [f64::INFINITY; 3];
             let mut hi = [f64::NEG_INFINITY; 3];
             for c in p.position.chunks_exact(3) {
+                // A vertex with a NaN or infinite coordinate is dropped with its triangles (review S3).
+                if !(c[0].is_finite() && c[1].is_finite() && c[2].is_finite()) {
+                    continue;
+                }
                 for k in 0..3 {
                     let v = c[k] as f64;
                     if v < lo[k] {
@@ -98,6 +112,16 @@ impl Collector {
                     }
                     if v > hi[k] {
                         hi[k] = v;
+                    }
+                }
+            }
+            if let Some((blo, bhi)) = &p.skipped_box {
+                for k in 0..3 {
+                    if blo[k] < lo[k] {
+                        lo[k] = blo[k];
+                    }
+                    if bhi[k] > hi[k] {
+                        hi[k] = bhi[k];
                     }
                 }
             }
@@ -117,6 +141,9 @@ impl Collector {
                     None => [x, y, z],
                 };
                 for k in 0..3 {
+                    if !w[k].is_finite() {
+                        continue;
+                    }
                     if w[k] < min[k] {
                         min[k] = w[k];
                     }
@@ -133,8 +160,10 @@ impl Collector {
         }
     }
 
-    /// parts.ts finish.
-    pub fn finish(mut self, progress: &crate::progress::Progress) -> CollectResult {
+    /// parts.ts finish. Stops with `aborted` when cancelled (checked per
+    /// part and inside the edge pass) and `tooBigMemory` when a buffer
+    /// cannot be reserved.
+    pub fn finish(mut self, progress: &Progress) -> Result<CollectResult, ImportFail> {
         let bx = self.bounds();
         let origin = match bx {
             Some((mn, mx)) => [(mn[0] + mx[0]) / 2.0, (mn[1] + mx[1]) / 2.0, (mn[2] + mx[2]) / 2.0],
@@ -145,6 +174,7 @@ impl Collector {
             None => [0.0; 3],
         };
         let mut degenerate = 0usize;
+        let mut non_finite = 0usize;
         let mut by_layer: Vec<(String, Vec<Baked>)> = self.layer_order.iter().map(|l| (l.clone(), Vec::new())).collect();
         let layer_pos: HashMap<String, usize> = self.layer_order.iter().enumerate().map(|(i, l)| (l.clone(), i)).collect();
         let mut axis_area = [0f64; 3];
@@ -152,8 +182,12 @@ impl Collector {
         progress.stage("mesh", total as u64);
         let parts = std::mem::take(&mut self.parts);
         for (i, p) in parts.into_iter().enumerate() {
-            let mut g = bake(&p, origin);
-            degenerate += remove_degenerate(&mut g, 1e-20);
+            if progress.cancelled() {
+                return Err(ImportFail::aborted());
+            }
+            let mut g = bake(&p, origin)?;
+            non_finite += remove_non_finite(&mut g)?;
+            degenerate += remove_degenerate(&mut g, 1e-20)? + p.skipped;
             let empty = match &g.index {
                 Some(ix) => ix.is_empty(),
                 None => g.position.is_empty(),
@@ -162,11 +196,19 @@ impl Collector {
                 continue;
             }
             if g.normal.is_none() {
-                compute_vertex_normals(&mut g);
+                compute_vertex_normals(&mut g)?;
             }
-            let index = g.index.take().unwrap_or_else(|| (0..(g.position.len() / 3) as u32).collect());
+            let index = match g.index.take() {
+                Some(ix) => ix,
+                None => {
+                    let mut ix = mem::try_capacity(g.position.len() / 3)?;
+                    ix.extend(0..(g.position.len() / 3) as u32);
+                    ix
+                }
+            };
             units::add_axis_areas(&g.position, &index, &mut axis_area);
             let li = layer_pos[&p.layer];
+            mem::grow(&mut by_layer[li].1, 1)?;
             by_layer[li].1.push(Baked { position: g.position, normal: g.normal.unwrap_or_default(), index, part: PartMeta { object_id: p.object_id, name: p.name, material: p.material } });
             if i % 256 == 0 {
                 progress.set_done(i as u64);
@@ -178,12 +220,15 @@ impl Collector {
         progress.stage("edges", by_layer.len() as u64);
         let mut layers = Vec::new();
         for (li, (name, list)) in by_layer.into_iter().enumerate() {
+            if progress.cancelled() {
+                return Err(ImportFail::aborted());
+            }
             if !list.is_empty() {
-                layers.push(merge_layer(name, list, !edges_off));
+                layers.push(merge_layer(name, list, !edges_off, progress)?);
             }
             progress.set_done(li as u64 + 1);
         }
-        CollectResult { layers, origin, size, feature, axis_area, triangles, degenerate, edges_off }
+        Ok(CollectResult { layers, origin, size, feature, axis_area, triangles, degenerate, non_finite, edges_off })
     }
 }
 
@@ -208,9 +253,9 @@ struct Geo {
 }
 
 /// parts.ts bake: placement matrix and origin applied in double precision.
-fn bake(p: &Part, origin: [f64; 3]) -> Geo {
+fn bake(p: &Part, origin: [f64; 3]) -> Result<Geo, OutOfMemory> {
     let src = &p.position;
-    let mut out = vec![0f32; src.len()];
+    let mut out = mem::try_vec(src.len(), 0f32)?;
     let [ox, oy, oz] = origin;
     match &p.matrix {
         Some(m) => {
@@ -231,7 +276,7 @@ fn bake(p: &Part, origin: [f64; 3]) -> Geo {
     }
     let normal = match &p.normal {
         Some(n) if n.len() == src.len() => {
-            let mut nn = n.clone();
+            let mut nn = mem::try_copy(n)?;
             if let Some(m) = &p.matrix {
                 let nm = normal_matrix(m);
                 for v in nn.chunks_exact_mut(3) {
@@ -253,7 +298,11 @@ fn bake(p: &Part, origin: [f64; 3]) -> Geo {
         }
         _ => None,
     };
-    Geo { position: out, normal, index: p.index.clone() }
+    let index = match &p.index {
+        Some(ix) => Some(mem::try_copy(ix)?),
+        None => None,
+    };
+    Ok(Geo { position: out, normal, index })
 }
 
 /// three.js Matrix3.getNormalMatrix(m4): inverse transpose of the upper 3x3
@@ -289,9 +338,67 @@ fn normal_matrix(m: &[f64; 16]) -> [f64; 9] {
     r
 }
 
+/// Drops the triangles marked in `bad` from non-indexed geometry (positions and normals).
+fn drop_triangles(g: &mut Geo, bad: &[bool], removed: usize) -> Result<(), OutOfMemory> {
+    let n = bad.len();
+    let filter = |src: &Vec<f32>| -> Result<Vec<f32>, OutOfMemory> {
+        let mut out = mem::try_capacity((n - removed) * 9)?;
+        for i in 0..n {
+            if !bad[i] {
+                out.extend_from_slice(&src[i * 9..i * 9 + 9]);
+            }
+        }
+        Ok(out)
+    };
+    g.position = filter(&g.position)?;
+    if let Some(nn) = &g.normal {
+        g.normal = Some(filter(nn)?);
+    }
+    Ok(())
+}
+
+/// parts.ts removeNonFinite (review S3): drops triangles with a NaN or
+/// infinite corner coordinate; on indexed geometry unused corners without a
+/// number are set to 0 so they cannot reach the render bounds. Returns how
+/// many triangles were removed.
+fn remove_non_finite(g: &mut Geo) -> Result<usize, OutOfMemory> {
+    let p = &g.position;
+    let bad_v = |v: usize| !(p[3 * v].is_finite() && p[3 * v + 1].is_finite() && p[3 * v + 2].is_finite());
+    if let Some(ix) = &g.index {
+        if p.iter().all(|v| v.is_finite()) {
+            return Ok(0);
+        }
+        let mut keep = mem::try_capacity(ix.len())?;
+        let mut removed = 0;
+        for t in ix.chunks_exact(3) {
+            if bad_v(t[0] as usize) || bad_v(t[1] as usize) || bad_v(t[2] as usize) {
+                removed += 1;
+            } else {
+                keep.extend_from_slice(t);
+            }
+        }
+        if removed > 0 {
+            g.index = Some(keep);
+        }
+        for v in g.position.iter_mut() {
+            if !v.is_finite() {
+                *v = 0.0;
+            }
+        }
+        return Ok(removed);
+    }
+    let n = p.len() / 9;
+    let bad: Vec<bool> = (0..n).map(|i| bad_v(3 * i) || bad_v(3 * i + 1) || bad_v(3 * i + 2)).collect();
+    let removed = bad.iter().filter(|&&b| b).count();
+    if removed > 0 {
+        drop_triangles(g, &bad, removed)?;
+    }
+    Ok(removed)
+}
+
 /// parts.ts removeDegenerate (zero-area triangles), on indexed or
 /// non-indexed geometry. Returns how many were removed.
-fn remove_degenerate(g: &mut Geo, min_area2: f64) -> usize {
+fn remove_degenerate(g: &mut Geo, min_area2: f64) -> Result<usize, OutOfMemory> {
     let p = &g.position;
     let is_bad = |i0: usize, i1: usize, i2: usize| -> bool {
         if i0 == i1 || i1 == i2 || i0 == i2 {
@@ -306,7 +413,7 @@ fn remove_degenerate(g: &mut Geo, min_area2: f64) -> usize {
         cx * cx + cy * cy + cz * cz < min_area2
     };
     if let Some(ix) = &g.index {
-        let mut keep = Vec::with_capacity(ix.len());
+        let mut keep = mem::try_capacity(ix.len())?;
         let mut removed = 0;
         for t in ix.chunks_exact(3) {
             if is_bad(t[0] as usize, t[1] as usize, t[2] as usize) {
@@ -318,35 +425,22 @@ fn remove_degenerate(g: &mut Geo, min_area2: f64) -> usize {
         if removed > 0 {
             g.index = Some(keep);
         }
-        return removed;
+        return Ok(removed);
     }
     let n = p.len() / 9;
     let bad: Vec<bool> = (0..n).map(|i| is_bad(3 * i, 3 * i + 1, 3 * i + 2)).collect();
     let removed = bad.iter().filter(|&&b| b).count();
-    if removed == 0 {
-        return 0;
+    if removed > 0 {
+        drop_triangles(g, &bad, removed)?;
     }
-    let filter = |src: &Vec<f32>| -> Vec<f32> {
-        let mut out = Vec::with_capacity((n - removed) * 9);
-        for i in 0..n {
-            if !bad[i] {
-                out.extend_from_slice(&src[i * 9..i * 9 + 9]);
-            }
-        }
-        out
-    };
-    g.position = filter(&g.position);
-    if let Some(nn) = &g.normal {
-        g.normal = Some(filter(nn));
-    }
-    removed
+    Ok(removed)
 }
 
 /// three.js BufferGeometry.computeVertexNormals (non-indexed: face normals;
 /// indexed: summed per vertex), then normalizeNormals.
-fn compute_vertex_normals(g: &mut Geo) {
+fn compute_vertex_normals(g: &mut Geo) -> Result<(), OutOfMemory> {
     let p = &g.position;
-    let mut n = vec![0f32; p.len()];
+    let mut n = mem::try_vec(p.len(), 0f32)?;
     let v = |i: usize| [p[3 * i] as f64, p[3 * i + 1] as f64, p[3 * i + 2] as f64];
     let face = |a: [f64; 3], b: [f64; 3], c: [f64; 3]| {
         let cb = [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
@@ -388,6 +482,7 @@ fn compute_vertex_normals(g: &mut Geo) {
         c[2] = (z * s) as f32;
     }
     g.normal = Some(n);
+    Ok(())
 }
 
 fn material_key(m: &SourceMaterial) -> String {
@@ -404,7 +499,7 @@ fn material_key(m: &SourceMaterial) -> String {
 }
 
 /// parts.ts mergeLayer: one geometry per layer, ordered by material.
-fn merge_layer(name: String, list: Vec<Baked>, with_edges: bool) -> Layer {
+fn merge_layer(name: String, list: Vec<Baked>, with_edges: bool, progress: &Progress) -> Result<Layer, ImportFail> {
     let mut materials: Vec<SourceMaterial> = Vec::new();
     let mut mat_index: HashMap<String, u32> = HashMap::new();
     let mut items: Vec<(u32, usize, Baked)> = list
@@ -422,9 +517,9 @@ fn merge_layer(name: String, list: Vec<Baked>, with_edges: bool) -> Layer {
     items.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
     let nv: usize = items.iter().map(|i| i.2.position.len()).sum();
     let ni: usize = items.iter().map(|i| i.2.index.len()).sum();
-    let mut position = Vec::with_capacity(nv);
-    let mut normal = Vec::with_capacity(nv);
-    let mut index = Vec::with_capacity(ni);
+    let mut position = mem::try_capacity(nv)?;
+    let mut normal = mem::try_capacity(nv)?;
+    let mut index = mem::try_capacity(ni)?;
     let mut objects = Vec::with_capacity(items.len());
     let mut groups: Vec<Group> = Vec::new();
     let mut start = 0u32;
@@ -441,8 +536,8 @@ fn merge_layer(name: String, list: Vec<Baked>, with_edges: bool) -> Layer {
         }
         start += count;
     }
-    let edges = if with_edges { Some(edges_geometry(&position, &index)) } else { None };
-    Layer { name, position, normal, index, groups, materials, objects, edges, pieces: false, bvh: None }
+    let edges = if with_edges { Some(edges_geometry(&position, &index, progress).ok_or_else(ImportFail::aborted)?) } else { None };
+    Ok(Layer { name, position, normal, index, groups, materials, objects, edges, pieces: false, bvh: None })
 }
 
 /// Rounds to f32 the way a Float32Array store does (for readers).

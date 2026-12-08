@@ -93,33 +93,31 @@ fn pre_offset(text: &str) -> ([f64; 3], Cow<'_, str>) {
         if let Some((_, t)) = match_v(text, p) {
             let v = [jsnum::to_number(t[0]), jsnum::to_number(t[1]), jsnum::to_number(t[2])];
             for k in 0..3 {
-                if v[k] < lo[k] {
-                    lo[k] = v[k];
-                }
-                if v[k] > hi[k] {
-                    hi[k] = v[k];
+                // Only finite values count (review S3): one `v nan` or `v 1e309` must not decide the offset.
+                if v[k].is_finite() {
+                    if v[k] < lo[k] {
+                        lo[k] = v[k];
+                    }
+                    if v[k] > hi[k] {
+                        hi[k] = v[k];
+                    }
                 }
             }
             count += 1;
         }
     }
     let mut pre = [0f64; 3];
-    // Math.max(...lo.map(Math.abs), ...hi.map(Math.abs)) > 1e4 (NaN anywhere makes it false).
-    let vals = lo.iter().chain(hi.iter()).map(|v| v.abs());
-    let mut mx = f64::NEG_INFINITY;
-    let mut nan = false;
-    for v in vals {
-        if v.is_nan() {
-            nan = true;
-        } else if v > mx {
-            mx = v;
+    let mut far = 0f64;
+    for k in 0..3 {
+        if lo[k] <= hi[k] {
+            far = far.max(lo[k].abs()).max(hi[k].abs());
         }
     }
-    if count == 0 || nan || !(mx > 1e4) {
+    if count == 0 || !(far > 1e4) {
         return (pre, Cow::Borrowed(text));
     }
     for k in 0..3 {
-        pre[k] = jsnum::round((lo[k] + hi[k]) / 2.0);
+        pre[k] = if lo[k] <= hi[k] { jsnum::round((lo[k] + hi[k]) / 2.0) } else { 0.0 };
     }
     let mut out = String::with_capacity(text.len() + text.len() / 8);
     let mut at = 0usize;
@@ -252,20 +250,77 @@ enum Kind {
     Points,
 }
 
+/// A run of consecutive triangles that use one source vertex twice (zero
+/// area once baked, so the collector would drop them): counted, with the
+/// bounds of their corners, instead of stored (review B1: a hostile
+/// `f 1 2 1 2 1 2 ...` line made ~86 bytes of memory per byte of file).
+#[derive(Clone, Copy, Debug)]
+struct Skip {
+    /// First logical vertex (in `nverts` units) of the run.
+    at: usize,
+    tris: usize,
+    lo: [f32; 3],
+    hi: [f32; 3],
+}
+
 struct Obj {
     name: String,
     from_declaration: bool,
-    /// Vertex count of geometry.vertices (/3), including line and point vertices.
+    /// Vertex count of geometry.vertices (/3), including line and point
+    /// vertices and the vertices of skipped triangles (logical count).
     nverts: usize,
+    /// Stored vertices: the logical ones minus the skipped triangles'.
     vertices: Vec<f32>,
     normals: Vec<f32>,
     kind: Kind,
     materials: Vec<Mat>,
+    skips: Vec<Skip>,
+    /// The last skip run may grow (no material change since).
+    run_open: bool,
 }
 
 impl Obj {
     fn new(name: &str, from_declaration: bool) -> Self {
-        Obj { name: name.into(), from_declaration, nverts: 0, vertices: Vec::new(), normals: Vec::new(), kind: Kind::Mesh, materials: Vec::new() }
+        Obj {
+            name: name.into(),
+            from_declaration,
+            nverts: 0,
+            vertices: Vec::new(),
+            normals: Vec::new(),
+            kind: Kind::Mesh,
+            materials: Vec::new(),
+            skips: Vec::new(),
+            run_open: false,
+        }
+    }
+
+    /// Records a skipped triangle at the current logical position.
+    fn skip(&mut self, q: [[f32; 3]; 3]) -> Result<(), ImportFail> {
+        let at = self.nverts;
+        let mut lo = q[0];
+        let mut hi = q[0];
+        for p in &q[1..] {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        match self.skips.last_mut() {
+            Some(s) if self.run_open && s.at + 3 * s.tris == at => {
+                s.tris += 1;
+                for k in 0..3 {
+                    s.lo[k] = s.lo[k].min(lo[k]);
+                    s.hi[k] = s.hi[k].max(hi[k]);
+                }
+            }
+            _ => {
+                crate::mem::grow(&mut self.skips, 1)?;
+                self.skips.push(Skip { at, tris: 1, lo, hi });
+            }
+        }
+        self.run_open = true;
+        self.nverts += 3;
+        Ok(())
     }
 
     fn finalize(&mut self, end: bool) -> Option<usize> {
@@ -294,6 +349,8 @@ impl Obj {
     }
 
     fn start_material(&mut self, name: &str) {
+        // A skip run never spans a material boundary (each part gets exact bounds).
+        self.run_open = false;
         // `previous` is the object returned by _finalize(false): the last material.
         let prev = self.finalize(false).map(|i| self.materials[i].clone());
         if let Some(p) = &prev {
@@ -367,25 +424,55 @@ fn vindex(value: Option<&str>, len: usize) -> f64 {
     (if index >= 0.0 { index - 1.0 } else { index + (len / 3) as f64 }) * 3.0
 }
 
-fn add_face(st: &mut State, v: [&[&str]; 3]) {
+/// One face vertex token `v/vt/vn`: the vertex and normal fields.
+#[derive(Clone, Copy)]
+struct FaceVertex<'a> {
+    v: Option<&'a str>,
+    n: Option<&'a str>,
+}
+
+#[inline]
+fn face_vertex(tok: &str) -> FaceVertex<'_> {
+    let mut it = tok.split('/');
+    let v = it.next();
+    let _ = it.next();
+    FaceVertex { v, n: it.next() }
+}
+
+/// Below this |coordinate| (f32) a baked difference cannot overflow, so a
+/// triangle with a repeated vertex is surely removed as zero-area later.
+const SKIP_COORD_LIMIT: f32 = 1e38;
+
+fn add_face(st: &mut State, v: [FaceVertex; 3]) -> Result<(), ImportFail> {
     let vlen = st.vertices.len();
-    let ia = vindex(v[0].first().copied(), vlen);
-    let ib = vindex(v[1].first().copied(), vlen);
-    let ic = vindex(v[2].first().copied(), vlen);
+    let ia = vindex(v[0].v, vlen);
+    let ib = vindex(v[1].v, vlen);
+    let ic = vindex(v[2].v, vlen);
     let src = &st.vertices;
     let p = |i: f64| [at(src, i), at(src, i + 1.0), at(src, i + 2.0)];
     let (a, b, c) = (p(ia), p(ib), p(ic));
     let o = st.objects.last_mut().unwrap();
+    if ia == ib || ib == ic || ia == ic {
+        // (A NaN index never compares equal.) Two corners are the same source vertex:
+        // the triangle is zero-area after baking and parts.ts removeDegenerate drops it.
+        let q = [a, b, c].map(|x| x.map(|y| y as f32));
+        if q.iter().flatten().all(|y| y.is_finite() && y.abs() < SKIP_COORD_LIMIT) {
+            return o.skip(q);
+        }
+    }
+    o.run_open = false;
+    crate::mem::grow(&mut o.vertices, 9)?;
+    crate::mem::grow(&mut o.normals, 9)?;
     for q in [a, b, c] {
         o.vertices.extend(q.iter().map(|&x| x as f32));
     }
     o.nverts += 3;
-    let na = v[0].get(2).copied();
+    let na = v[0].n;
     if na.is_some_and(|s| !s.is_empty()) {
         let nlen = st.normals.len();
         let src = &st.normals;
         for vv in v {
-            let i = vindex(vv.get(2).copied(), nlen);
+            let i = vindex(vv.n, nlen);
             o.normals.extend([at(src, i), at(src, i + 1.0), at(src, i + 2.0)].iter().map(|&x| x as f32));
         }
     } else {
@@ -403,6 +490,32 @@ fn add_face(st: &mut State, v: [&[&str]; 3]) {
             o.normals.extend_from_slice(&n);
         }
     }
+    Ok(())
+}
+
+/// Skipped triangles that start in logical vertices [from, to), and the box of their corners.
+fn skipped_in(skips: &[Skip], from: usize, to: usize) -> (usize, Option<([f64; 3], [f64; 3])>) {
+    let mut n = 0usize;
+    let mut bx: Option<([f64; 3], [f64; 3])> = None;
+    for s in skips {
+        let end = s.at + 3 * s.tris;
+        if end <= from || s.at >= to {
+            continue;
+        }
+        // Triangles of the run inside the range.
+        let first = if s.at >= from { 0 } else { (from - s.at).div_ceil(3) };
+        let last = if end <= to { s.tris } else { (to - s.at).div_ceil(3) };
+        if last <= first {
+            continue;
+        }
+        n += last - first;
+        let (lo, hi) = bx.get_or_insert(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]));
+        for k in 0..3 {
+            lo[k] = lo[k].min(s.lo[k] as f64);
+            hi[k] = hi[k].max(s.hi[k] as f64);
+        }
+    }
+    (n, bx)
 }
 
 /// Vertex pushed by `l` / `p` lines (only counted: such objects are skipped).
@@ -433,13 +546,12 @@ pub fn read_obj(text: &str, collector: &mut Collector, report: &mut Report, mtl:
     st.start_object("", false);
     let mut done = 0usize;
     let mut lines = 0usize;
-    let mut fv: Vec<Vec<&str>> = Vec::new();
     for raw in t.split('\n') {
         done += raw.len() + 1;
         lines += 1;
         if lines & 0x3FFF == 0 {
             if progress.cancelled() {
-                return Err(ImportFail::new("aborted"));
+                return Err(ImportFail::aborted());
             }
             progress.set_done(done as u64);
         }
@@ -455,25 +567,29 @@ pub fn read_obj(text: &str, collector: &mut Collector, report: &mut Report, mtl:
                         let x = it.next().map(jsnum::parse_float).unwrap_or(f64::NAN);
                         let y = it.next().map(jsnum::parse_float).unwrap_or(f64::NAN);
                         let z = it.next().map(jsnum::parse_float).unwrap_or(f64::NAN);
+                        crate::mem::grow(&mut st.vertices, 3)?;
                         st.vertices.extend([x, y, z]);
                     }
                     "vn" => {
                         let x = it.next().map(jsnum::parse_float).unwrap_or(f64::NAN);
                         let y = it.next().map(jsnum::parse_float).unwrap_or(f64::NAN);
                         let z = it.next().map(jsnum::parse_float).unwrap_or(f64::NAN);
+                        crate::mem::grow(&mut st.normals, 3)?;
                         st.normals.extend([x, y, z]);
                     }
                     _ => {}
                 }
             }
             'f' => {
-                fv.clear();
-                for vtx in tokens(&line[1..]) {
-                    fv.push(vtx.split('/').collect());
-                }
-                if fv.len() >= 3 {
-                    for j in 1..fv.len() - 1 {
-                        add_face(&mut st, [&fv[0], &fv[j], &fv[j + 1]]);
+                // A fan over the vertices, without collecting them (an n-gon line can be huge).
+                let mut it = tokens(&line[1..]).map(face_vertex);
+                if let (Some(first), Some(mut prev)) = (it.next(), it.next()) {
+                    for (j, cur) in it.enumerate() {
+                        add_face(&mut st, [first, prev, cur])?;
+                        prev = cur;
+                        if j & 0xFFFF == 0xFFFF && progress.cancelled() {
+                            return Err(ImportFail::aborted());
+                        }
                     }
                 }
             }
@@ -550,7 +666,7 @@ pub fn read_obj(text: &str, collector: &mut Collector, report: &mut Report, mtl:
             // sourceMaterial(MeshPhongMaterial): white, opaque, name if any.
             SourceMaterial { name: if name.is_empty() { None } else { Some(name.to_string()) }, color: 0xffffff, opacity: 1.0, roughness: None, metalness: None, glass: None }
         };
-        let part = |position: Vec<f32>, normal: Vec<f32>, material: SourceMaterial| Part {
+        let part = |position: Vec<f32>, normal: Vec<f32>, material: SourceMaterial, skipped: usize, skipped_box: Option<([f64; 3], [f64; 3])>| Part {
             layer: layer.clone(),
             object_id: id.clone(),
             name: Some(o.name.clone()),
@@ -559,21 +675,45 @@ pub fn read_obj(text: &str, collector: &mut Collector, report: &mut Report, mtl:
             index: None,
             matrix: Some(IDENTITY),
             material,
+            skipped,
+            skipped_box,
         };
         if o.materials.len() <= 1 {
             let mat = mat_of(0);
+            let (skipped, skipped_box) = skipped_in(&o.skips, 0, usize::MAX);
             let Obj { vertices, normals, .. } = o;
-            collector.add(part(vertices, normals, mat));
+            collector.add(part(vertices, normals, mat, skipped, skipped_box));
             continue;
         }
-        let len = o.vertices.len() as i64;
+        // Logical float offsets (what the loader's arrays would hold) -> stored ones.
+        let prefix: Vec<usize> = std::iter::once(0).chain(o.skips.iter().scan(0usize, |acc, s| {
+            *acc += s.tris;
+            Some(*acc)
+        })).collect();
+        let stored = |x: usize| -> usize {
+            // Skipped triangles that start before logical float x (boundaries fall between faces).
+            let k = o.skips.partition_point(|s| 3 * s.at < x);
+            let mut n = prefix[k];
+            if k > 0 {
+                let s = &o.skips[k - 1];
+                let end = 3 * (s.at + 3 * s.tris);
+                if end > x {
+                    // x inside a run: only the triangles that start before it.
+                    n -= s.tris - (x - 3 * s.at).div_ceil(9);
+                }
+            }
+            x - 9 * n
+        };
+        let len = (3 * o.nverts) as i64;
         for (mi, m) in o.materials.iter().enumerate() {
             // subarray(start * 3, min(len, (start + count) * 3)), clamped like JS.
             let count = m.group_count.unwrap_or(0);
             let s = (m.group_start * 3).clamp(0, len);
             let e = ((m.group_start + count) * 3).min(len).max(0);
             let (s, e) = (s as usize, (e.max(s as i64)) as usize);
-            collector.add(part(o.vertices[s..e].to_vec(), o.normals[s..e].to_vec(), mat_of(mi)));
+            let (ps, pe) = (stored(s), stored(e));
+            let (skipped, skipped_box) = skipped_in(&o.skips, s / 3, e / 3);
+            collector.add(part(crate::mem::try_copy(&o.vertices[ps..pe])?, crate::mem::try_copy(&o.normals[ps..pe])?, mat_of(mi), skipped, skipped_box));
         }
     }
     Ok(pre)

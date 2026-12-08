@@ -40,21 +40,79 @@ fn elem_size(ty: &str) -> Option<usize> {
     })
 }
 
-/// Builds a container. Arrays are kept as bytes until `finish`.
+/// One array of a container, owned until `finish` writes it.
+enum Data {
+    F32(Vec<f32>),
+    F64(Vec<f64>),
+    U32(Vec<u32>),
+    I32(Vec<i32>),
+    U16(Vec<u16>),
+    U8(Vec<u8>),
+}
+
+impl Data {
+    fn tag(&self) -> &'static str {
+        match self {
+            Data::F32(_) => "f32",
+            Data::F64(_) => "f64",
+            Data::U32(_) => "u32",
+            Data::I32(_) => "i32",
+            Data::U16(_) => "u16",
+            Data::U8(_) => "u8",
+        }
+    }
+    fn len(&self) -> usize {
+        match self {
+            Data::F32(v) => v.len(),
+            Data::F64(v) => v.len(),
+            Data::U32(v) => v.len(),
+            Data::I32(v) => v.len(),
+            Data::U16(v) => v.len(),
+            Data::U8(v) => v.len(),
+        }
+    }
+    fn byte_len(&self) -> usize {
+        self.len() * elem_size(self.tag()).unwrap_or(1)
+    }
+    /// Appends the little-endian bytes (capacity is reserved by the caller).
+    fn write(&self, out: &mut Vec<u8>) {
+        macro_rules! le {
+            ($v:expr) => {
+                for x in $v.iter() {
+                    out.extend_from_slice(&x.to_le_bytes());
+                }
+            };
+        }
+        match self {
+            Data::F32(v) => le!(v),
+            Data::F64(v) => le!(v),
+            Data::U32(v) => le!(v),
+            Data::I32(v) => le!(v),
+            Data::U16(v) => le!(v),
+            Data::U8(v) => out.extend_from_slice(v),
+        }
+    }
+}
+
+/// Builds a container. Arrays are kept (owned, not as byte copies) until
+/// `finish`, which writes each straight into the output and drops it, so the
+/// peak is the output plus the arrays not yet written (review N4).
 #[derive(Default)]
 pub struct Writer {
     meta: Value,
-    parts: Vec<(String, &'static str, Vec<u8>, usize)>,
+    parts: Vec<(String, Data)>,
 }
 
 macro_rules! put_fn {
-    ($name:ident, $t:ty, $tag:literal) => {
+    ($name:ident, $owned:ident, $t:ty, $variant:ident) => {
+        /// Adds a copy of `v`.
         pub fn $name(&mut self, name: &str, v: &[$t]) -> &mut Self {
-            let mut b = Vec::with_capacity(v.len() * std::mem::size_of::<$t>());
-            for x in v {
-                b.extend_from_slice(&x.to_le_bytes());
-            }
-            self.parts.push((name.to_string(), $tag, b, v.len()));
+            self.parts.push((name.to_string(), Data::$variant(v.to_vec())));
+            self
+        }
+        /// Adds `v` without copying it.
+        pub fn $owned(&mut self, name: &str, v: Vec<$t>) -> &mut Self {
+            self.parts.push((name.to_string(), Data::$variant(v)));
             self
         }
     };
@@ -67,17 +125,29 @@ impl Writer {
     pub fn set_meta(&mut self, meta: Value) {
         self.meta = meta;
     }
-    put_fn!(f32s, f32, "f32");
-    put_fn!(f64s, f64, "f64");
-    put_fn!(u32s, u32, "u32");
-    put_fn!(i32s, i32, "i32");
-    put_fn!(u16s, u16, "u16");
-    pub fn u8s(&mut self, name: &str, v: &[u8]) -> &mut Self {
-        self.parts.push((name.to_string(), "u8", v.to_vec(), v.len()));
-        self
+    put_fn!(f32s, f32s_owned, f32, F32);
+    put_fn!(f64s, f64s_owned, f64, F64);
+    put_fn!(u32s, u32s_owned, u32, U32);
+    put_fn!(i32s, i32s_owned, i32, I32);
+    put_fn!(u16s, u16s_owned, u16, U16);
+    put_fn!(u8s, u8s_owned, u8, U8);
+
+    /// Bytes `finish` will produce (for budgets).
+    pub fn byte_len_estimate(&self) -> usize {
+        self.parts.iter().map(|(_, d)| align8(d.byte_len())).sum::<usize>() + 64 + self.parts.len() * 80
     }
 
+    /// The container. Aborts like any allocation if memory runs out: use
+    /// `try_finish` for outputs that grow with the model.
     pub fn finish(self) -> Vec<u8> {
+        match self.try_finish() {
+            Ok(v) => v,
+            Err(_) => std::alloc::handle_alloc_error(std::alloc::Layout::new::<u8>()),
+        }
+    }
+
+    /// The container, or `OutOfMemory` when the output cannot be reserved.
+    pub fn try_finish(self) -> Result<Vec<u8>, crate::mem::OutOfMemory> {
         // Offsets depend on the header length, which depends on the offsets'
         // digits: iterate until stable (twice at most in practice).
         let mut header_len_guess = 64 + self.parts.len() * 80;
@@ -85,24 +155,25 @@ impl Writer {
             let start = align8(8 + header_len_guess);
             let mut off = start;
             let mut arrays = Vec::with_capacity(self.parts.len());
-            for (name, ty, bytes, len) in &self.parts {
-                arrays.push(ArrayInfo { name: name.clone(), ty: ty.to_string(), offset: off, length: *len });
-                off = align8(off + bytes.len());
+            for (name, d) in &self.parts {
+                arrays.push(ArrayInfo { name: name.clone(), ty: d.tag().to_string(), offset: off, length: d.len() });
+                off = align8(off + d.byte_len());
             }
             let header = serde_json::to_vec(&Header { meta: self.meta.clone(), arrays }).expect("header json");
             if header.len() <= header_len_guess {
-                let mut out = Vec::with_capacity(off);
+                let mut out = crate::mem::try_capacity(off)?;
                 out.extend_from_slice(MAGIC);
                 out.extend_from_slice(&(header_len_guess as u32).to_le_bytes());
                 out.extend_from_slice(&header);
                 out.resize(8 + header_len_guess, b' '); // JSON may be followed by spaces
                 out.resize(start, 0);
-                for (_, _, bytes, _) in &self.parts {
-                    out.extend_from_slice(bytes);
+                for (_, d) in self.parts {
+                    d.write(&mut out);
+                    drop(d);
                     let a = align8(out.len());
                     out.resize(a, 0);
                 }
-                return out;
+                return Ok(out);
             }
             header_len_guess = header.len() + 16;
         }

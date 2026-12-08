@@ -54,8 +54,9 @@ fn tri_normal(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> [f64; 3] {
     }
 }
 
-/// Edge segments (pairs of points, xyz) of an indexed triangle mesh.
-pub fn edges_geometry(position: &[f32], index: &[u32]) -> Vec<f32> {
+/// Edge segments (pairs of points, xyz) of an indexed triangle mesh; None when
+/// `progress` is cancelled (checked every 64k triangles, review S1).
+pub fn edges_geometry(position: &[f32], index: &[u32], progress: &crate::progress::Progress) -> Option<Vec<f32>> {
     let threshold = THRESHOLD_DOT_30;
     let mut vert_ids: HashMap<(i64, i64, i64), u32> = HashMap::new();
     let mut slot_of: HashMap<u64, u32> = HashMap::new();
@@ -65,7 +66,10 @@ pub fn edges_geometry(position: &[f32], index: &[u32]) -> Vec<f32> {
         let o = 3 * i as usize;
         [position[o] as f64, position[o + 1] as f64, position[o + 2] as f64]
     };
-    for tri in index.chunks_exact(3) {
+    for (t, tri) in index.chunks_exact(3).enumerate() {
+        if t & 0xFFFF == 0xFFFF && progress.cancelled() {
+            return None;
+        }
         let idx = [tri[0], tri[1], tri[2]];
         let v = [p(idx[0]), p(idx[1]), p(idx[2])];
         let normal = tri_normal(v[0], v[1], v[2]);
@@ -113,5 +117,5 @@ pub fn edges_geometry(position: &[f32], index: &[u32]) -> Vec<f32> {
         let (a, b) = (p(e.index0), p(e.index1));
         out.extend_from_slice(&[a[0] as f32, a[1] as f32, a[2] as f32, b[0] as f32, b[1] as f32, b[2] as f32]);
     }
-    out
+    Some(out)
 }

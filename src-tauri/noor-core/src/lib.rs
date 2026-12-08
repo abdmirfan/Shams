@@ -13,20 +13,28 @@ pub mod bvh;
 pub mod import;
 pub mod gen;
 pub mod jsnum;
+pub mod mem;
 pub mod ops;
 pub mod progress;
 pub mod ray;
 pub mod wire;
 
 /// Thread pool for core jobs: every logical core but one (the WebView's UI
-/// and GPU threads keep a core), at least one. `NOOR_CORE_THREADS` overrides.
+/// and GPU threads keep a core), at least one. `NOOR_CORE_THREADS` overrides,
+/// clamped to twice the logical cores (review N7: a huge value must not stop
+/// the app at the first core call).
 pub fn pool() -> &'static rayon::ThreadPool {
     use std::sync::OnceLock;
     static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
     POOL.get_or_init(|| {
-        let n = std::env::var("NOOR_CORE_THREADS").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or_else(|| {
-            std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).saturating_sub(1).max(1)
-        });
-        rayon::ThreadPoolBuilder::new().num_threads(n.max(1)).thread_name(|i| format!("noor-core-{i}")).build().expect("rayon pool")
+        let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+        let n = std::env::var("NOOR_CORE_THREADS")
+            .ok()
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .map(|n| n.clamp(1, cores * 2))
+            .unwrap_or_else(|| cores.saturating_sub(1).max(1));
+        let build = |n: usize| rayon::ThreadPoolBuilder::new().num_threads(n).thread_name(|i| format!("noor-core-{i}")).build();
+        // If the system refuses that many threads, one is enough to keep working.
+        build(n).or_else(|_| build(1)).expect("rayon pool")
     })
 }

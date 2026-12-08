@@ -22,7 +22,12 @@ fn main() {
                     std::fs::write(&args[3], out).unwrap_or_else(|e| die(&format!("write {}: {e}", args[3])));
                     eprintln!("peakRssMB {:.0}", rss_mb());
                 }
-                Err(e) => die(&e),
+                Err(e) => {
+                    if std::env::var("NOOR_CORE_RSS").is_ok() {
+                        eprintln!("peakRssMB {:.0}", rss_mb());
+                    }
+                    die(&e)
+                }
             }
         }
         Some("bench") => bench(args.get(2).map(|s| s.as_str()).unwrap_or("city"), args.get(3).and_then(|s| s.parse().ok()), args.get(4).and_then(|s| s.parse().ok())),
@@ -98,7 +103,7 @@ fn bench(model: &str, tris: Option<usize>, cells: Option<usize>) {
             let mut rays = 0u64;
             let t0 = Instant::now();
             let prog = Progress::new();
-            let _ = p.install(|| ray::sun_hours(&occ, &points[..3 * cells_n], &normals[..3 * cells_n], &sun, &w, CellOptions { offset: 0.01, two_sided: false }, &prog, &mut rays));
+            let _ = p.install(|| ray::sun_hours(&occ, &points[..3 * cells_n], &normals[..3 * cells_n], &sun, &w, CellOptions { offset: 0.01, two_sided: false, max_abs: 0.0 }, &prog, &mut rays));
             let s = t0.elapsed().as_secs_f64();
             println!("{{\"stage\":\"sun hours {label}, {tl}\",\"cells\":{cells_n},\"rays\":{rays},\"seconds\":{s:.3},\"mraysPerS\":{:.2}}}", rays as f64 / s / 1e6);
         }

@@ -30,6 +30,69 @@ use types::{default_role, ImportFail, Layer};
 /// types.ts MAX_FILE_BYTES.
 pub const MAX_FILE_BYTES: u64 = 1_610_612_736;
 
+/// Peak core memory per triangle of an import (parse, merge, split, picking
+/// BVH and the encoded result together), measured with the CLI on the
+/// generated city (OBJ) and hospital (binary STL) plus headroom; see
+/// docs/native-core.md section 5.
+pub const CORE_BYTES_PER_TRIANGLE: u64 = 320;
+/// Peak core memory per `v` line of an OBJ (f64 xyz with growth headroom).
+pub const CORE_BYTES_PER_OBJ_VERTEX: u64 = 56;
+
+/// What an import will need, from a quick scan before parsing (review B1).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Estimate {
+    /// Triangles the file describes (faces fanned; exact for binary STL).
+    pub triangles: u64,
+    /// Peak bytes in the core, the file itself included.
+    pub bytes: u64,
+}
+
+/// Counts what the file holds without parsing it.
+pub fn estimate(format: &str, bytes: &[u8]) -> Estimate {
+    let len = bytes.len() as u64;
+    match format {
+        "obj" => {
+            let (mut tris, mut verts) = (0u64, 0u64);
+            for line in bytes.split(|&b| b == b'\n' || b == b'\r') {
+                let mut i = 0;
+                while i < line.len() && (line[i] == b' ' || line[i] == b'\t') {
+                    i += 1;
+                }
+                let Some(&c) = line.get(i) else { continue };
+                let sep = line.get(i + 1).is_some_and(|&b| b == b' ' || b == b'\t');
+                if c == b'v' && sep {
+                    verts += 1;
+                } else if c == b'f' && sep {
+                    let n = line[i + 1..].split(|&b| b == b' ' || b == b'\t').filter(|t| !t.is_empty()).count() as u64;
+                    tris += n.saturating_sub(2);
+                }
+            }
+            // The text: the body, its decoded copy, and up to two rewritten copies (far coordinates, CRLF).
+            Estimate { triangles: tris, bytes: 4 * len + verts * CORE_BYTES_PER_OBJ_VERTEX + tris * CORE_BYTES_PER_TRIANGLE }
+        }
+        _ => {
+            let tris = if stl::is_binary_stl(bytes) {
+                // The facet count, but never more facets than the file holds (a short file falls back).
+                (u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as u64).min((len - 84) / 50)
+            } else {
+                // ASCII: three `vertex` lines per facet (f64 xyz each while reading).
+                let n = bytes.windows(6).filter(|w| w == b"vertex").count() as u64;
+                n / 3 + 1
+            };
+            Estimate { triangles: tris, bytes: 2 * len + tris * CORE_BYTES_PER_TRIANGLE }
+        }
+    }
+}
+
+/// The `tooBigMemory` error with the model's size for the message.
+fn too_big(e: &Estimate) -> ImportFail {
+    let m = (e.triangles as f64 / 1e5).round() / 10.0;
+    ImportFail::out_of_memory().with("mtris", if m >= 0.1 { format!("{m}") } else { "0.1".into() }).with("gb", format!("{:.1}", e.bytes as f64 / (1u64 << 30) as f64))
+}
+
+/// ParseOptions keys the native importer knows (only IFC uses any today).
+const KNOWN_OPTIONS: &[&str] = &["ifcIncludeServices"];
+
 /// The report fields the readers fill in (the rest are set by finish_parse).
 #[derive(Default)]
 pub struct Report {
@@ -79,8 +142,19 @@ pub struct Imported {
     pub timings: Vec<(&'static str, f64)>,
 }
 
-/// parse.ts parseModel + finishParse + split.ts prepareLayers, for OBJ and STL.
+/// parse.ts parseModel + finishParse + split.ts prepareLayers, for OBJ and
+/// STL, within `budget` bytes of peak memory (mem::import_budget).
 pub fn import(name: &str, bytes: &[u8], companions: &[(String, Vec<u8>)], options: Value, progress: &Progress) -> Result<Imported, ImportFail> {
+    import_within(name, bytes, companions, options, progress, crate::mem::import_budget())
+}
+
+/// `import` with an explicit memory budget (tests).
+pub fn import_within(name: &str, bytes: &[u8], companions: &[(String, Vec<u8>)], options: Value, progress: &Progress, budget: u64) -> Result<Imported, ImportFail> {
+    let mut est = Estimate::default();
+    import_inner(name, bytes, companions, options, progress, budget, &mut est).map_err(|e| if e.code == "tooBigMemory" { too_big(&est) } else { e })
+}
+
+fn import_inner(name: &str, bytes: &[u8], companions: &[(String, Vec<u8>)], options: Value, progress: &Progress, budget: u64, est: &mut Estimate) -> Result<Imported, ImportFail> {
     if bytes.is_empty() {
         return Err(ImportFail::new("empty"));
     }
@@ -93,6 +167,17 @@ pub fn import(name: &str, bytes: &[u8], companions: &[(String, Vec<u8>)], option
         "stl" => "stl",
         _ => return Err(ImportFail::fallback("format not handled by the native importer")),
     };
+    // An option the core does not know might change OBJ/STL reading one day (review N6).
+    if let Some(o) = options.as_object() {
+        if let Some(k) = o.keys().find(|k| !KNOWN_OPTIONS.contains(&k.as_str())) {
+            return Err(ImportFail::fallback(&format!("unknown parse option {k}")));
+        }
+    }
+    *est = estimate(format, bytes);
+    est.bytes += companions.iter().map(|(_, b)| 2 * b.len() as u64).sum::<u64>();
+    if est.bytes > budget {
+        return Err(ImportFail::out_of_memory());
+    }
     let default_up = if format == "obj" { "y" } else { "z" };
     let mut timings = Vec::new();
     let mut t0 = std::time::Instant::now();
@@ -119,10 +204,10 @@ pub fn import(name: &str, bytes: &[u8], companions: &[(String, Vec<u8>)], option
         stl::read_stl(bytes, name, &mut collector, &mut report)?
     };
     if progress.cancelled() {
-        return Err(ImportFail::new("aborted"));
+        return Err(ImportFail::aborted());
     }
     lap("parse");
-    let out = collector.finish(progress);
+    let out = collector.finish(progress)?;
     lap("merge");
     if out.triangles == 0 {
         if report.skipped_no_mesh > 0 {
@@ -152,12 +237,12 @@ pub fn import(name: &str, bytes: &[u8], companions: &[(String, Vec<u8>)], option
     let mut flipped = 0usize;
     for l in layers.iter_mut() {
         if progress.cancelled() {
-            return Err(ImportFail::new("aborted"));
+            return Err(ImportFail::aborted());
         }
         let n = l.index.len() / 3;
         if l.objects.len() <= 1 && n > 1 {
             progress.stage("split", 1000);
-            if let Some(r) = split::split_into_pieces(&l.position, &l.index, &l.groups, Some(progress)) {
+            if let Some(r) = split::split_into_pieces(&l.position, &l.index, &l.groups, Some(progress))? {
                 l.index = r.index;
                 l.groups = r.groups;
                 if r.ranges.len() > 1 {
@@ -174,9 +259,12 @@ pub fn import(name: &str, bytes: &[u8], companions: &[(String, Vec<u8>)], option
     let mut done = 0u64;
     for l in layers.iter_mut() {
         if progress.cancelled() {
-            return Err(ImportFail::new("aborted"));
+            return Err(ImportFail::aborted());
         }
-        let b = crate::pool().install(|| bvh::build(&Triangles { pos: &l.position, index: Some(&l.index) }, BuildOptions::default()));
+        let b = crate::pool().install(|| bvh::try_build(&Triangles { pos: &l.position, index: Some(&l.index) }, BuildOptions::default(), Some(progress))).map_err(|e| match e {
+            bvh::BuildError::Cancelled => ImportFail::aborted(),
+            bvh::BuildError::OutOfMemory => ImportFail::out_of_memory(),
+        })?;
         l.bvh = Some((b.nodes, b.order));
         done += (l.index.len() / 3) as u64;
         progress.set_done(done);
@@ -209,6 +297,9 @@ pub fn import(name: &str, bytes: &[u8], companions: &[(String, Vec<u8>)], option
     r.insert("shift".into(), json!([0, 0, 0]));
     r.insert("sourceOrigin".into(), json!([num(pre[0] + out.origin[0]), num(pre[1] + out.origin[1]), num(pre[2] + out.origin[2])]));
     r.insert("degenerateRemoved".into(), json!(out.degenerate));
+    if out.non_finite > 0 {
+        r.insert("nonFiniteRemoved".into(), json!(out.non_finite));
+    }
     if flipped > 0 {
         r.insert("normalsFixed".into(), json!(flipped));
     }
@@ -239,44 +330,46 @@ fn material_json(m: &types::SourceMaterial) -> Value {
     Value::Object(o)
 }
 
-/// Encodes an import result as NCB1 (see the module comment).
-pub fn encode(mut imp: Imported, seconds: f64) -> Vec<u8> {
+/// Encodes an import result as NCB1 (see the module comment). The layers'
+/// arrays move into the writer, which drops each once written (review N4).
+pub fn encode(mut imp: Imported, seconds: f64) -> Result<Vec<u8>, crate::mem::OutOfMemory> {
     let mut w = Writer::new(Value::Null);
     let mut layers = Vec::new();
     let timings = std::mem::take(&mut imp.timings);
     for (i, l) in imp.layers.into_iter().enumerate() {
         let p = format!("l{i}.");
-        w.f32s(&format!("{p}position"), &l.position);
-        w.f32s(&format!("{p}normal"), &l.normal);
-        w.u32s(&format!("{p}index"), &l.index);
-        if let Some(e) = &l.edges {
-            w.f32s(&format!("{p}edges"), e);
-        }
-        if let Some((nodes, order)) = &l.bvh {
-            w.u32s(&format!("{p}bvh"), nodes);
-            w.u32s(&format!("{p}order"), order);
-        }
         let mut lm = Map::new();
         lm.insert("name".into(), json!(l.name));
         lm.insert("groups".into(), json!(l.groups.iter().map(|g| json!({"start": g.start, "count": g.count, "materialIndex": g.material_index})).collect::<Vec<_>>()));
         lm.insert("materials".into(), Value::Array(l.materials.iter().map(material_json).collect()));
         // Split pieces (id "part<i>", no name) go as two arrays; source objects as JSON.
         let parts = l.objects.len() > 1 && l.objects.iter().enumerate().all(|(k, o)| o.name.is_empty() && o.id == format!("part{k}"));
+        let has_edges = l.edges.is_some();
+        w.f32s_owned(&format!("{p}position"), l.position);
+        w.f32s_owned(&format!("{p}normal"), l.normal);
+        w.u32s_owned(&format!("{p}index"), l.index);
+        if let Some(e) = l.edges {
+            w.f32s_owned(&format!("{p}edges"), e);
+        }
+        if let Some((nodes, order)) = l.bvh {
+            w.u32s_owned(&format!("{p}bvh"), nodes);
+            w.u32s_owned(&format!("{p}order"), order);
+        }
         if parts {
             let s: Vec<u32> = l.objects.iter().map(|o| o.start).collect();
             let c: Vec<u32> = l.objects.iter().map(|o| o.count).collect();
-            w.u32s(&format!("{p}partStart"), &s);
-            w.u32s(&format!("{p}partCount"), &c);
+            w.u32s_owned(&format!("{p}partStart"), s);
+            w.u32s_owned(&format!("{p}partCount"), c);
             lm.insert("parts".into(), json!(l.objects.len()));
         } else {
             lm.insert("objects".into(), json!(l.objects.iter().map(|o| json!({"id": o.id, "name": o.name, "start": o.start, "count": o.count})).collect::<Vec<_>>()));
         }
-        lm.insert("edges".into(), json!(l.edges.is_some()));
+        lm.insert("edges".into(), json!(has_edges));
         lm.insert("pieces".into(), json!(l.pieces));
         layers.push(Value::Object(lm));
     }
     w.set_meta(json!({ "report": Value::Object(imp.report), "layers": layers, "seconds": seconds, "timings": timings.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>() }));
-    w.finish()
+    w.try_finish()
 }
 
 /// Import job (ops.rs "import").
@@ -291,8 +384,13 @@ pub fn run(r: &Reader, progress: &Progress) -> Result<Vec<u8>, String> {
     }
     let options = r.meta.get("options").cloned().unwrap_or(json!({}));
     let t0 = std::time::Instant::now();
-    match import(&name, bytes, &companions, options, progress) {
-        Ok(imp) => Ok(encode(imp, t0.elapsed().as_secs_f64())),
+    // A caller may lower the budget (tests), never raise it.
+    let budget = r.meta.get("memoryBudget").and_then(|v| v.as_u64()).map_or_else(crate::mem::import_budget, |b| b.min(crate::mem::import_budget()));
+    match import_within(&name, bytes, &companions, options, progress, budget) {
+        Ok(imp) => {
+            let est = estimate(if name.to_lowercase().ends_with(".obj") { "obj" } else { "stl" }, bytes);
+            encode(imp, t0.elapsed().as_secs_f64()).map_err(|_| too_big(&est).to_json())
+        }
         Err(e) => Err(e.to_json()),
     }
 }

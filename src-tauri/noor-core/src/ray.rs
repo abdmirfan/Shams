@@ -4,8 +4,8 @@
 //!
 //! The arithmetic is the TypeScript walker's, operation for operation, in
 //! f64 on f32 triangle data, so for the same tree and the same inputs the
-//! answers are identical (tests/oracle.rs and test/native-core.test.ts
-//! check this against the TS code).
+//! answers are identical (test/native-core.test.ts checks this against the
+//! TS code through the CLI).
 //!
 //! Threads: cells are shared out in chunks over a rayon pool; every cell is
 //! computed exactly as in the sequential loop, so the result does not
@@ -39,8 +39,16 @@ impl Occluder {
 
     /// Packs a built tree (TS packOccluder).
     pub fn pack(bvh: &Bvh, tris: &Triangles) -> Self {
+        match Self::try_pack(bvh, tris) {
+            Ok(o) => o,
+            Err(_) => std::alloc::handle_alloc_error(std::alloc::Layout::new::<f32>()),
+        }
+    }
+
+    /// `pack` that reports a failed allocation.
+    pub fn try_pack(bvh: &Bvh, tris: &Triangles) -> Result<Self, crate::mem::OutOfMemory> {
         let n = bvh.order.len();
-        let mut out = vec![0f32; n * 9];
+        let mut out = crate::mem::try_vec(n * 9, 0f32)?;
         out.par_chunks_mut(9 * 4096).enumerate().for_each(|(ci, chunk)| {
             for (k, dst) in chunk.chunks_exact_mut(9).enumerate() {
                 let t = bvh.order[ci * 4096 + k] as usize;
@@ -50,9 +58,10 @@ impl Occluder {
                 }
             }
         });
-        // Largest absolute coordinate (TS computes it in the same loop; order does not matter for a max).
-        let max_abs = out.par_chunks(9 * 4096).map(|c| c.iter().fold(0f64, |m, &v| m.max((v as f64).abs()))).reduce(|| 0.0, f64::max);
-        Occluder { nodes: bvh.nodes.clone(), tris: out, max_abs_coord: max_abs }
+        // Largest absolute finite coordinate (TS packOccluder; order does not matter for a max).
+        let max_abs = out.par_chunks(9 * 4096).map(|c| c.iter().fold(0f64, |m, &v| max_finite_abs(m, v as f64))).reduce(|| 0.0, f64::max);
+        let nodes = crate::mem::try_copy(&bvh.nodes)?;
+        Ok(Occluder { nodes, tris: out, max_abs_coord: max_abs })
     }
 
     /// TS buildContext + packOccluder: merged triangles, SAH up to
@@ -63,6 +72,14 @@ impl Occluder {
         let b = bvh::build(tris, BuildOptions { strategy, target_leaf_size: 8, ..Default::default() });
         let occ = Occluder::pack(&b, tris);
         (b, occ)
+    }
+
+    /// `build_context` that stops when `progress` is cancelled and reports a failed allocation.
+    pub fn try_build_context(tris: &Triangles, strategy: Option<Strategy>, progress: &Progress) -> Result<Self, bvh::BuildError> {
+        let n = tris.count();
+        let strategy = strategy.unwrap_or(if n > SAH_TRIANGLE_LIMIT { Strategy::Center } else { Strategy::Sah });
+        let b = bvh::try_build(tris, BuildOptions { strategy, target_leaf_size: 8, ..Default::default() }, Some(progress))?;
+        Ok(Occluder::try_pack(&b, tris)?)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -169,7 +186,12 @@ impl Occluder {
 /// TS effectiveRayOffset: the nominal offset raised to ~32 float32 steps at the largest coordinate.
 #[inline]
 pub fn effective_ray_offset(nominal: f64, max_abs: f64) -> f64 {
-    nominal.max(max_abs * 4e-6)
+    let floor = max_abs * 4e-6;
+    if floor.is_finite() && floor > nominal {
+        floor
+    } else {
+        nominal
+    }
 }
 
 /// Unit vectors in f64 as the TS loops make them (`Math.hypot(x, y, z) || 1`).
@@ -194,6 +216,9 @@ pub struct CellOptions {
     pub offset: f64,
     /// Test the reverse face when the direction is behind the normal.
     pub two_sided: bool,
+    /// Largest finite |coordinate| of the whole run's cells when the caller
+    /// sends them in parts (TS SunHoursOptions.maxAbs, review N1); 0 = none.
+    pub max_abs: f64,
 }
 
 /// Ray starts for a cell (TS loop prologue). Returns (normal, front start, back start).
@@ -214,17 +239,23 @@ fn cell_frame(points: &[f32], normals: &[f32], c: usize, offset: f64) -> ([f64; 
     )
 }
 
-/// Largest |coordinate| of the occluder and the cell points (TS computes it per call).
-fn job_max_abs(occ: &Occluder, points: &[f32]) -> f64 {
-    let mut m = occ.max_abs_coord;
-    for &v in points {
-        let a = (v as f64).abs();
-        // Math.max(maxAbs, |p|): NaN would poison it in JS too.
-        if a > m || a.is_nan() {
-            m = if a.is_nan() { f64::NAN } else { a };
-        }
+/// `max(m, |v|)` that skips NaN and infinities (TS maxFiniteAbs, review S3):
+/// one bad coordinate must not decide the ray offset of every cell.
+#[inline]
+pub fn max_finite_abs(m: f64, v: f64) -> f64 {
+    let a = v.abs();
+    if a.is_finite() && a > m {
+        a
+    } else {
+        m
     }
-    m
+}
+
+/// Largest finite |coordinate| of the occluder, the caller's `max_abs` and
+/// the cell points (TS computeSunHours: cellsMaxAbs from max(occluder, maxAbs)).
+pub fn job_max_abs(occ: &Occluder, points: &[f32], max_abs: f64) -> f64 {
+    let from = if max_abs.is_finite() { occ.max_abs_coord.max(max_abs) } else { occ.max_abs_coord };
+    points.iter().fold(from, |m, &v| max_finite_abs(m, v as f64))
 }
 
 /// Cells per work item: small enough for progress and cancel, large enough to amortise.
@@ -245,7 +276,7 @@ pub fn sun_hours(
 ) -> Option<Vec<f32>> {
     let cells = points.len() / 3;
     let ns = weights.len().min(sun.len() / 3);
-    let offset = effective_ray_offset(opts.offset, job_max_abs(occ, points));
+    let offset = effective_ray_offset(opts.offset, job_max_abs(occ, points, opts.max_abs));
     let sv = unit_vectors(sun, ns);
     let sw: Vec<f64> = weights[..ns].iter().map(|&w| w as f64).collect();
     let mut out = vec![0f32; cells];
@@ -308,7 +339,7 @@ pub fn visibility(
     let cells = points.len() / 3;
     let nd = dirs.len() / 3;
     let w = words_per_cell(nd);
-    let offset = effective_ray_offset(opts.offset, job_max_abs(occ, points));
+    let offset = effective_ray_offset(opts.offset, job_max_abs(occ, points, opts.max_abs));
     let dv = unit_vectors(dirs, nd);
     let mut out = vec![0u32; cells * w];
     progress.set_total(cells as u64);

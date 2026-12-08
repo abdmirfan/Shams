@@ -25,6 +25,9 @@
 //! build (offsets are relative).
 
 use crate::jsnum;
+use crate::mem::{self, OutOfMemory};
+use crate::progress::Progress;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const UINT32_PER_NODE: usize = 8;
 const LEAF_FLAG: u32 = 0xFFFF;
@@ -35,6 +38,22 @@ const PRIMITIVE_INTERSECT_COST: f64 = 1.25;
 const TRAVERSAL_COST: f64 = 1.0;
 /// Subtrees with at least this many primitives are built in parallel.
 const PARALLEL_MIN: usize = 32 * 1024;
+/// Subtrees with at least this many primitives check the cancel flag first
+/// (review S1): smaller ones take a few milliseconds at most.
+const CANCEL_MIN: usize = 32 * 1024;
+
+/// Why `try_build` stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuildError {
+    Cancelled,
+    OutOfMemory,
+}
+
+impl From<OutOfMemory> for BuildError {
+    fn from(_: OutOfMemory) -> Self {
+        BuildError::OutOfMemory
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Strategy {
@@ -427,8 +446,29 @@ fn partition(order: &mut [u32], pb: &mut [f32], axis: usize, pos: f64) -> usize 
     }
 }
 
-struct Ctx {
+struct Ctx<'p> {
     opts: BuildOptions,
+    progress: Option<&'p Progress>,
+    /// Set when a subtree stopped early (cancelled or out of memory); the tree is then thrown away.
+    stopped: AtomicBool,
+    oom: AtomicBool,
+}
+
+impl Ctx<'_> {
+    fn stop(&self) -> bool {
+        if self.stopped.load(Ordering::Relaxed) {
+            return true;
+        }
+        if self.progress.is_some_and(|p| p.cancelled()) {
+            self.stopped.store(true, Ordering::Relaxed);
+            return true;
+        }
+        false
+    }
+    fn out_of_memory(&self) {
+        self.oom.store(true, Ordering::Relaxed);
+        self.stopped.store(true, Ordering::Relaxed);
+    }
 }
 
 /// Builds the subtree over `order`/`pb` (slots `base..base+len`) into `out`.
@@ -448,6 +488,11 @@ fn split_node(ctx: &Ctx, order: &mut [u32], pb: &mut [f32], base: usize, depth: 
         write_leaf(out);
         return;
     }
+    if count >= CANCEL_MIN && ctx.stop() {
+        // Cancelled (or another subtree ran out of memory): the caller drops the tree.
+        write_leaf(out);
+        return;
+    }
     let (axis, pos) = optimal_split(&node_b, &cent_b, pb, ctx.opts.strategy);
     let split = if axis == -1 { usize::MAX } else { partition(order, pb, axis as usize, pos) };
     if axis == -1 || split == 0 || split == count {
@@ -458,18 +503,24 @@ fn split_node(ctx: &Ctx, order: &mut [u32], pb: &mut [f32], base: usize, depth: 
     let (ol, or) = order.split_at_mut(split);
     let (pl, pr) = pb.split_at_mut(split * 6);
     if ctx.opts.parallel && count >= PARALLEL_MIN {
-        let (left, right) = rayon::join(
-            || {
-                let mut v = Vec::with_capacity(estimate_nodes(split, ctx.opts.target_leaf_size));
-                split_node(ctx, ol, pl, base, depth + 1, &mut v);
-                v
-            },
-            || {
-                let mut v = Vec::with_capacity(estimate_nodes(count - split, ctx.opts.target_leaf_size));
-                split_node(ctx, or, pr, base + split, depth + 1, &mut v);
-                v
-            },
-        );
+        let sub = |o: &mut [u32], p: &mut [f32], b: usize, n: usize| {
+            let Ok(mut v) = mem::try_capacity(estimate_nodes(n, ctx.opts.target_leaf_size)) else {
+                ctx.out_of_memory();
+                return Vec::new();
+            };
+            split_node(ctx, o, p, b, depth + 1, &mut v);
+            v
+        };
+        let (left, right) = rayon::join(|| sub(ol, pl, base, split), || sub(or, pr, base + split, count - split));
+        if ctx.stopped.load(Ordering::Relaxed) {
+            write_leaf(out);
+            return;
+        }
+        if out.try_reserve(left.len() + right.len()).is_err() {
+            ctx.out_of_memory();
+            write_leaf(out);
+            return;
+        }
         out[node_index + 6] = (1 + left.len() / UINT32_PER_NODE) as u32;
         out.extend_from_slice(&left);
         out.extend_from_slice(&right);
@@ -485,10 +536,24 @@ fn estimate_nodes(count: usize, leaf: usize) -> usize {
 }
 
 /// Builds a BVH over all triangles (one root: no geometry groups).
-/// Panics never; returns an empty tree for zero triangles.
+/// Aborts like any allocation when memory runs out: the app uses `try_build`.
 pub fn build(tris: &Triangles, opts: BuildOptions) -> Bvh {
+    match try_build(tris, opts, None) {
+        Ok(b) => b,
+        Err(_) => std::alloc::handle_alloc_error(std::alloc::Layout::new::<u32>()),
+    }
+}
+
+/// `build` that stops when `progress` is cancelled (checked before every
+/// subtree of `CANCEL_MIN` primitives or more) and reports a failed
+/// allocation instead of aborting. The tree is the same as `build`'s.
+pub fn try_build(tris: &Triangles, opts: BuildOptions, progress: Option<&Progress>) -> Result<Bvh, BuildError> {
     let n = tris.count();
-    let mut order: Vec<u32> = (0..n as u32).collect();
+    if n > u32::MAX as usize {
+        return Err(BuildError::OutOfMemory);
+    }
+    let mut order: Vec<u32> = mem::try_capacity(n)?;
+    order.extend(0..n as u32);
     if n == 0 {
         // three-mesh-bvh writes one leaf with infinite bounds and count 0.
         let mut nodes = vec![0u32; UINT32_PER_NODE];
@@ -497,20 +562,30 @@ pub fn build(tris: &Triangles, opts: BuildOptions) -> Bvh {
             nodes[i + 3] = f32::NEG_INFINITY.to_bits();
         }
         nodes[7] = LEAF_FLAG << 16;
-        return Bvh { nodes, order };
+        return Ok(Bvh { nodes, order });
     }
-    let mut pb = vec![0f32; 6 * n];
+    let mut pb = mem::try_vec(6 * n, 0f32)?;
     if opts.parallel && n >= PARALLEL_MIN {
         use rayon::prelude::*;
         pb.par_chunks_mut(6 * 4096).enumerate().for_each(|(i, c)| primitive_bounds(tris, c, i * 4096));
     } else {
         primitive_bounds(tris, &mut pb, 0);
     }
-    let ctx = Ctx { opts };
-    let mut nodes = Vec::with_capacity(estimate_nodes(n, opts.target_leaf_size));
+    if progress.is_some_and(|p| p.cancelled()) {
+        return Err(BuildError::Cancelled);
+    }
+    let ctx = Ctx { opts, progress, stopped: AtomicBool::new(false), oom: AtomicBool::new(false) };
+    let mut nodes = mem::try_capacity(estimate_nodes(n, opts.target_leaf_size))?;
     split_node(&ctx, &mut order, &mut pb, 0, 0, &mut nodes);
+    if ctx.oom.load(Ordering::Relaxed) {
+        return Err(BuildError::OutOfMemory);
+    }
+    if ctx.stopped.load(Ordering::Relaxed) || progress.is_some_and(|p| p.cancelled()) {
+        return Err(BuildError::Cancelled);
+    }
+    drop(pb);
     nodes.shrink_to_fit();
-    Bvh { nodes, order }
+    Ok(Bvh { nodes, order })
 }
 
 #[cfg(test)]
@@ -541,6 +616,19 @@ mod tests {
             assert_eq!(a.nodes, b.nodes);
             assert_eq!(a.order, b.order);
         }
+    }
+
+    #[test]
+    fn cancel_stops_the_build() {
+        let (pos, idx) = grid_soup(100_000);
+        let tris = Triangles { pos: &pos, index: Some(&idx) };
+        let p = Progress::new();
+        p.cancel();
+        assert_eq!(try_build(&tris, BuildOptions::default(), Some(&p)).unwrap_err(), BuildError::Cancelled);
+        let q = Progress::new();
+        let a = try_build(&tris, BuildOptions::default(), Some(&q)).unwrap();
+        let b = build(&tris, BuildOptions::default());
+        assert_eq!(a.nodes, b.nodes);
     }
 
     #[test]

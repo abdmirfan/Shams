@@ -48,8 +48,8 @@ pub fn read_stl(bytes: &[u8], file_name: &str, collector: &mut Collector, report
             return Err(ImportFail::fallback("STL: binary file shorter than its facet count"));
         }
         let f = |o: usize| f32::from_le_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]);
-        let mut pos = Vec::with_capacity(faces * 9);
-        let mut nor = Vec::with_capacity(faces * 9);
+        let mut pos = crate::mem::try_capacity(faces * 9)?;
+        let mut nor = crate::mem::try_capacity(faces * 9)?;
         for face in 0..faces {
             let s = 84 + face * 50;
             let n = [f(s), f(s + 4), f(s + 8)];
@@ -61,7 +61,7 @@ pub fn read_stl(bytes: &[u8], file_name: &str, collector: &mut Collector, report
         }
         if !pos.is_empty() {
             report.objects += 1;
-            collector.add(Part { layer: stem(file_name), object_id: "o0".into(), name: None, position: pos, normal: Some(nor), index: None, matrix: None, material: default_material() });
+            collector.add(Part { layer: stem(file_name), object_id: "o0".into(), name: None, position: pos, normal: Some(nor), index: None, matrix: None, material: default_material(), skipped: 0, skipped_box: None });
         }
         return Ok([0.0; 3]);
     }
@@ -125,6 +125,7 @@ pub fn read_stl(bytes: &[u8], file_name: &str, collector: &mut Collector, report
                 let mut it = t.split(jsnum::is_js_space).filter(|x| !x.is_empty());
                 let first = if t.is_empty() { Some("") } else { it.next() };
                 let p = [first, it.next(), it.next()];
+                crate::mem::grow(&mut solids[ci].v, 3)?;
                 solids[ci].v.extend(p.iter().map(|x| x.map(jsnum::to_number).unwrap_or(f64::NAN)));
             }
             _ => cur = None,
@@ -136,6 +137,10 @@ pub fn read_stl(bytes: &[u8], file_name: &str, collector: &mut Collector, report
     for s in &solids {
         for (i, &x) in s.v.iter().enumerate() {
             let k = i % 3;
+            // Only finite values count (review S3; formats.ts readStl).
+            if !x.is_finite() {
+                continue;
+            }
             if x < lo[k] {
                 lo[k] = x;
             }
@@ -145,8 +150,8 @@ pub fn read_stl(bytes: &[u8], file_name: &str, collector: &mut Collector, report
         }
     }
     let mut pre = [0f64; 3];
-    if lo[0] <= hi[0] {
-        for k in 0..3 {
+    for k in 0..3 {
+        if lo[k] <= hi[k] {
             pre[k] = jsnum::round((lo[k] + hi[k]) / 2.0);
         }
     }
@@ -155,9 +160,10 @@ pub fn read_stl(bytes: &[u8], file_name: &str, collector: &mut Collector, report
         if n == 0 {
             continue;
         }
-        let pos: Vec<f32> = (0..n).map(|j| (s.v[j] - pre[j % 3]) as f32).collect();
+        let mut pos: Vec<f32> = crate::mem::try_capacity(n)?;
+        pos.extend((0..n).map(|j| (s.v[j] - pre[j % 3]) as f32));
         report.objects += 1;
-        collector.add(Part { layer: s.name.clone(), object_id: format!("o{i}"), name: Some(s.name), position: pos, normal: None, index: None, matrix: None, material: default_material() });
+        collector.add(Part { layer: s.name.clone(), object_id: format!("o{i}"), name: Some(s.name), position: pos, normal: None, index: None, matrix: None, material: default_material(), skipped: 0, skipped_box: None });
     }
     Ok(pre)
 }

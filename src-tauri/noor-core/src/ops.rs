@@ -32,12 +32,25 @@ pub fn read_triangles(r: &Reader) -> Result<(Vec<f32>, Option<Vec<u32>>), String
 }
 
 /// Builds the shading context of `positions`/`index` (TS buildContext).
+/// Non-finite coordinates are refused (review S3): the caller then uses the
+/// TypeScript workers, whose results the app treats as the reference.
 pub fn context_from(r: &Reader, progress: &Progress) -> Result<(Occluder, f64), String> {
     let (pos, index) = read_triangles(r)?;
+    if pos.iter().any(|v| !v.is_finite()) {
+        return Err("context positions are not all finite numbers".into());
+    }
     let t0 = Instant::now();
     progress.stage("blockers", 0);
     let tris = Triangles { pos: &pos, index: index.as_deref() };
-    let occ = if tris.count() == 0 { Occluder::empty() } else { Occluder::build_context(&tris, strategy_of(&r.meta)).1 };
+    let occ = if tris.count() == 0 {
+        Occluder::empty()
+    } else {
+        match Occluder::try_build_context(&tris, strategy_of(&r.meta), progress) {
+            Ok(o) => o,
+            Err(bvh::BuildError::Cancelled) => return Err("cancelled".into()),
+            Err(bvh::BuildError::OutOfMemory) => return Err("out of memory building the shading context".into()),
+        }
+    };
     Ok((occ, t0.elapsed().as_secs_f64()))
 }
 
@@ -54,6 +67,7 @@ fn cell_options(meta: &Value, default_offset: f64) -> CellOptions {
     CellOptions {
         offset: meta.get("offset").and_then(|v| v.as_f64()).unwrap_or(default_offset),
         two_sided: meta.get("twoSided").and_then(|v| v.as_bool()).unwrap_or(true),
+        max_abs: meta.get("maxAbs").and_then(|v| v.as_f64()).unwrap_or(0.0),
     }
 }
 
@@ -71,9 +85,10 @@ pub fn sun_hours(occ: &Occluder, r: &Reader, progress: &Progress) -> Result<Vec<
     let mut rays = 0u64;
     let hours = crate::pool().install(|| ray::sun_hours(occ, &points, &normals, &sun, &weights, opts, progress, &mut rays)).ok_or("cancelled")?;
     let secs = t0.elapsed().as_secs_f64();
-    let mut w = Writer::new(json!({ "rays": rays, "seconds": secs, "threads": crate::pool().current_num_threads() }));
-    w.f32s("hours", &hours);
-    Ok(w.finish())
+    let used = ray::effective_ray_offset(opts.offset, ray::job_max_abs(occ, &points, opts.max_abs));
+    let mut w = Writer::new(json!({ "rays": rays, "seconds": secs, "threads": crate::pool().current_num_threads(), "offset": used }));
+    w.f32s_owned("hours", hours);
+    w.try_finish().map_err(|_| "out of memory".to_string())
 }
 
 /// Radiation visibility bits on a given occluder.
@@ -86,9 +101,10 @@ pub fn visibility(occ: &Occluder, r: &Reader, progress: &Progress) -> Result<Vec
     let mut rays = 0u64;
     let bits = crate::pool().install(|| ray::visibility(occ, &points, &normals, &dirs, opts, progress, &mut rays)).ok_or("cancelled")?;
     let secs = t0.elapsed().as_secs_f64();
-    let mut w = Writer::new(json!({ "rays": rays, "seconds": secs, "wordsPerCell": ray::words_per_cell(dirs.len() / 3) }));
-    w.u32s("bits", &bits);
-    Ok(w.finish())
+    let used = ray::effective_ray_offset(opts.offset, ray::job_max_abs(occ, &points, opts.max_abs));
+    let mut w = Writer::new(json!({ "rays": rays, "seconds": secs, "wordsPerCell": ray::words_per_cell(dirs.len() / 3), "offset": used }));
+    w.u32s_owned("bits", bits);
+    w.try_finish().map_err(|_| "out of memory".to_string())
 }
 
 /// Ground cells inside building footprints (TS insideFootprint), 1 = inside.

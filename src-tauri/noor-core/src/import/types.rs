@@ -76,12 +76,25 @@ impl ImportFail {
         self.params.insert(k.to_string(), v.into());
         self
     }
+    /// Not enough memory for this model (review B1); `import` adds the size.
+    pub fn out_of_memory() -> Self {
+        ImportFail::new("tooBigMemory")
+    }
+    pub fn aborted() -> Self {
+        ImportFail::new("aborted")
+    }
     pub fn fallback(why: &str) -> Self {
         ImportFail { code: "fallback", params: Map::new(), message: why.to_string() }
     }
     /// JSON error text for the IPC layer: {"code", "params", "message"}.
     pub fn to_json(&self) -> String {
         serde_json::json!({ "code": self.code, "params": self.params, "message": self.message }).to_string()
+    }
+}
+
+impl From<crate::mem::OutOfMemory> for ImportFail {
+    fn from(_: crate::mem::OutOfMemory) -> Self {
+        ImportFail::out_of_memory()
     }
 }
 
