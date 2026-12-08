@@ -190,6 +190,14 @@ Shared material system (docs/ladybug-parity.md sections 11-12). Library version 
 - **Tests**: `test/materials.test.ts` (schema, every shipped value sourced, glazing and ISO 6946 hand calcs, mapping EN/AR, colour, search, custom), `test/materials-scene.test.ts` (scene mapping, overrides + undo, accessors, CSV stamp, project round trip, IFC layer sets, schema v4 + v3 migration).
 - **Open**: verification pass of the 34 "cited" values against the printed ISO 10456 / ASHRAE tables; visible reflectance has no primary source for real materials (generic defaults used); openness of shanasheel/mashrabiya unsourced; Mosul marble (gypsum rock) density/c/μ unsourced; aluminium/steel optics unsourced (finish-dependent).
 
+## Native core N1 (Rust, `src-tauri/noor-core`; design and numbers: `docs/native-core.md`)
+- **Milestone 1 (design) done**: NCB1 binary wire format (`src/native/wire.ts`, `wire.rs`), raw IPC bodies + `ipc::Response`. IPC measured on Linux WebKitGTK: single 256 MB response 10.6 s, in 8 MB pieces 1.8 s, so transfers go in 8-16 MB pieces. WebView2 still to measure on the laptop (`NOOR_IPC_BENCH=1`).
+- **Milestone 2 (ray engine) done**: own port of the three-mesh-bvh build (byte-identical nodes, rayon-parallel subtrees) and the sunhours.ts any-hit traversal. City 500k SAH BVH 0.80 s TS -> 0.23 s; hospital 5M CENTER 2.52 s -> 0.69 s (3 threads).
+- **Milestone 3 (sun hours + radiation rays) done**: identical results to TS on the examples and the city (hours, visibility bits, footprint). Year hourly 10k cells 16.7 s TS -> 3.8 s (3 threads): 100k cells ~38 s. Grid generation stays in TS.
+- Tauri commands in `src-tauri/src/core.rs` (`core_info`, `core_set_context`, `core_sun_hours`, `core_visibility`, `core_footprint`, `core_cancel`; `core-progress` events). Not yet called from the app (milestone 5).
+- Tests: `npx vitest run test/native-core.test.ts` (needs `cargo build --release -p noor-core` in src-tauri; skipped otherwise), `cargo test -p noor-core`.
+- **Next**: milestone 4 (OBJ/STL import in Rust), milestone 5 (TS hooks behind a capability check).
+
 ## Known gaps / next steps
 - Tauri CSP: `script-src` has `'unsafe-eval'` because rhino3dm's embind glue builds functions with `new Function` (review B1); `'wasm-unsafe-eval'` is for all wasm (rhino3dm, web-ifc, Draco, meshopt). web-ifc runs single-threaded (no SharedArrayBuffer, no workers, no blob:); the Draco decoder starts its own blob: workers, already covered by `worker-src 'self' blob:`.
 - Windows build paused until Irfan says go; development and testing run in the cloud with a headless browser. Sun-hours validation against Ladybug is still to do on Windows.

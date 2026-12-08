@@ -1,0 +1,32 @@
+//! Noor native geometry core (stage N1, docs/native-core.md).
+//!
+//! Heavy geometry work moved out of the WebView's JavaScript heap into
+//! multi-threaded Rust: BVH building (bvh.rs), ray casting for sun hours and
+//! radiation visibility (ray.rs), and model import (import/). The
+//! TypeScript implementations in src/ stay the reference: every function
+//! here names the TS function it mirrors, and tests compare the two.
+//!
+//! No Tauri types here: the app's commands (src-tauri/src/core.rs) and the
+//! test CLI (src/bin/noor-core-cli.rs) are thin layers over this crate.
+
+pub mod bvh;
+pub mod import;
+pub mod gen;
+pub mod jsnum;
+pub mod ops;
+pub mod progress;
+pub mod ray;
+pub mod wire;
+
+/// Thread pool for core jobs: every logical core but one (the WebView's UI
+/// and GPU threads keep a core), at least one. `NOOR_CORE_THREADS` overrides.
+pub fn pool() -> &'static rayon::ThreadPool {
+    use std::sync::OnceLock;
+    static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
+    POOL.get_or_init(|| {
+        let n = std::env::var("NOOR_CORE_THREADS").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or_else(|| {
+            std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).saturating_sub(1).max(1)
+        });
+        rayon::ThreadPoolBuilder::new().num_threads(n.max(1)).thread_name(|i| format!("noor-core-{i}")).build().expect("rayon pool")
+    })
+}

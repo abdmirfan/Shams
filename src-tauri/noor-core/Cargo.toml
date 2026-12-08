@@ -1,0 +1,21 @@
+[package]
+name = "noor-core"
+version = "0.1.0"
+description = "Noor native geometry core: BVH, ray casting (sun hours, radiation visibility), model import. No Tauri dependency, so it builds and tests anywhere."
+authors = ["Abd M. Irfan"]
+edition = "2021"
+publish = false
+license = "UNLICENSED"
+
+[lib]
+name = "noor_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "noor-core-cli"
+path = "src/bin/noor-core-cli.rs"
+
+[dependencies]
+rayon = "1.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,0 +1,104 @@
+//! Test and benchmark front end of the native core (not shipped in the app).
+//!
+//!   noor-core-cli run <in.ncb> <out.ncb>     one ops.rs job (meta.op), for the TS oracle tests
+//!   noor-core-cli bench [city|hospital] [triangles] [cells]
+//!                                            BVH build + ray timings on the test/perf models
+//!
+//! NOOR_CORE_THREADS sets the thread count (default: logical cores - 1).
+
+use noor_core::bvh::{self, BuildOptions, Strategy, Triangles};
+use noor_core::progress::Progress;
+use noor_core::ray::{self, CellOptions, Occluder};
+use std::time::Instant;
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(|s| s.as_str()) {
+        Some("run") if args.len() >= 4 => {
+            let input = std::fs::read(&args[2]).unwrap_or_else(|e| die(&format!("read {}: {e}", args[2])));
+            let progress = Progress::new();
+            match noor_core::ops::run(&input, &progress) {
+                Ok(out) => std::fs::write(&args[3], out).unwrap_or_else(|e| die(&format!("write {}: {e}", args[3]))),
+                Err(e) => die(&e),
+            }
+        }
+        Some("bench") => bench(args.get(2).map(|s| s.as_str()).unwrap_or("city"), args.get(3).and_then(|s| s.parse().ok()), args.get(4).and_then(|s| s.parse().ok())),
+        _ => die("usage: noor-core-cli run <in.ncb> <out.ncb> | bench [city|hospital] [triangles] [cells]"),
+    }
+}
+
+fn die(msg: &str) -> ! {
+    eprintln!("noor-core-cli: {msg}");
+    std::process::exit(1)
+}
+
+fn rss_mb() -> f64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| s.lines().find(|l| l.starts_with("VmHWM:")).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse::<f64>().ok()))
+        .map(|kb| kb / 1024.0)
+        .unwrap_or(0.0)
+}
+
+/// Sun vectors of 21 Dec / 21 Jun at Baghdad, 15-minute steps, from a
+/// simple solar formula: only for timing (the oracle tests use sunvectors.ts).
+fn bench_sun(n: usize) -> (Vec<f32>, Vec<f32>) {
+    let mut v = Vec::new();
+    for i in 0..n {
+        let az = std::f64::consts::PI * (0.15 + 0.7 * i as f64 / n.max(1) as f64);
+        let alt = 0.15 + 0.6 * (std::f64::consts::PI * i as f64 / n.max(1) as f64).sin();
+        v.extend_from_slice(&[(alt.cos() * az.cos()) as f32, (alt.cos() * az.sin()) as f32, alt.sin() as f32]);
+    }
+    (v, vec![0.25; n])
+}
+
+fn bench(model: &str, tris: Option<usize>, cells: Option<usize>) {
+    let threads = noor_core::pool().current_num_threads();
+    let t0 = Instant::now();
+    let soup = match model {
+        "hospital" => noor_core::gen::hospital(tris.unwrap_or(5_000_000), 2),
+        _ => noor_core::gen::block_city(tris.unwrap_or(500_000), 1),
+    };
+    let t = Triangles { pos: &soup.position, index: Some(&soup.index) };
+    println!("{{\"model\":\"{model}\",\"triangles\":{},\"threads\":{threads},\"generateS\":{:.3}}}", t.count(), t0.elapsed().as_secs_f64());
+    for (name, strategy, parallel) in [("SAH 1 thread", Strategy::Sah, false), ("SAH", Strategy::Sah, true), ("CENTER 1 thread", Strategy::Center, false), ("CENTER", Strategy::Center, true)] {
+        let t0 = Instant::now();
+        let b = noor_core::pool().install(|| bvh::build(&t, BuildOptions { strategy, target_leaf_size: 8, parallel, ..Default::default() }));
+        println!("{{\"stage\":\"BVH {name}\",\"seconds\":{:.3},\"nodes\":{}}}", t0.elapsed().as_secs_f64(), b.node_count());
+    }
+    let (bvh, occ) = noor_core::pool().install(|| Occluder::build_context(&t, None));
+    drop(bvh);
+    // Ground grid over the model's plan, ~`cells` cells (default 100k).
+    let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+    for p in soup.position.chunks_exact(3) {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    let want = cells.unwrap_or(100_000) as f64;
+    let area = (hi[0] - lo[0]) as f64 * (hi[1] - lo[1]) as f64;
+    let cell = (area / want).sqrt();
+    let (nx, ny) = (((hi[0] - lo[0]) as f64 / cell).ceil() as usize, ((hi[1] - lo[1]) as f64 / cell).ceil() as usize);
+    let mut points = Vec::with_capacity(nx * ny * 3);
+    for j in 0..ny {
+        for i in 0..nx {
+            points.extend_from_slice(&[(lo[0] as f64 + (i as f64 + 0.5) * cell) as f32, (lo[1] as f64 + (j as f64 + 0.5) * cell) as f32, lo[2]]);
+        }
+    }
+    let normals: Vec<f32> = (0..nx * ny).flat_map(|_| [0.0f32, 0.0, 1.0]).collect();
+    for (label, n) in [("39 sun vectors", 39usize), ("57 sun vectors", 57), ("4435 sun vectors (year), 10k cells", 4435)] {
+        let (sun, w) = bench_sun(n);
+        let cells_n = if n > 1000 { 10_000.min(nx * ny) } else { nx * ny };
+        for (tl, pool_threads) in [("1 thread", 1usize), ("all threads", threads)] {
+            let p = rayon::ThreadPoolBuilder::new().num_threads(pool_threads).build().unwrap();
+            let mut rays = 0u64;
+            let t0 = Instant::now();
+            let prog = Progress::new();
+            let _ = p.install(|| ray::sun_hours(&occ, &points[..3 * cells_n], &normals[..3 * cells_n], &sun, &w, CellOptions { offset: 0.01, two_sided: false }, &prog, &mut rays));
+            let s = t0.elapsed().as_secs_f64();
+            println!("{{\"stage\":\"sun hours {label}, {tl}\",\"cells\":{cells_n},\"rays\":{rays},\"seconds\":{s:.3},\"mraysPerS\":{:.2}}}", rays as f64 / s / 1e6);
+        }
+    }
+    println!("{{\"stage\":\"peak RSS\",\"MB\":{:.0}}}", rss_mb());
+}

@@ -1,0 +1,204 @@
+# Native geometry core (noor-core), stage N1
+
+The heavy geometry work moves out of the WebView (one JS heap of about 4 GB) into
+multi-threaded Rust. The WebView keeps the UI and the WebGL viewport and gets
+binary buffers. The TypeScript code stays: it is the **reference oracle** for
+tests and the **fallback** when the core is missing (browser build, old app, error).
+
+Code: `src-tauri/noor-core/` (library + test CLI), `src-tauri/src/core.rs`
+(Tauri commands), `src/native/` (TS side), `test/native-core.test.ts` (oracle
+tests), `test/perf/native-perf.test.ts` (timings, `NOOR_PERF=1`).
+
+## 1. Architecture
+
+```
+WebView (TS)                         Rust (Tauri process)
+------------                         --------------------
+UI, viewport, grids,                 core.rs: commands, job table, progress
+results, exports                       |
+src/native/core.ts  --NCB1 bytes-->    noor-core (pure Rust lib, no Tauri)
+  capability check  <--NCB1 bytes--      bvh.rs     three-mesh-bvh build port
+  progress -> TaskHandle                 ray.rs     any-hit, sun hours, visibility, footprint
+  cancel -> core_cancel                  import/    OBJ/STL parse, merge, split, edges
+                                         gen.rs     test model generators (port of generators.ts)
+                                         jsnum.rs   JS number semantics (round, hypot, parseFloat)
+```
+
+`noor-core` has no Tauri dependency, so the same code runs in the app, in the
+CLI (`noor-core-cli run in.ncb out.ncb`, `bench`) and in `cargo test`. The
+oracle tests call the CLI from vitest and compare with the TS code byte for byte.
+
+### Data layout
+
+Everything crossing the bridge is flat typed arrays, little-endian:
+
+| Data | Type | Layout |
+|---|---|---|
+| positions | f32 | x,y,z per vertex (world space for blockers; layer space for import) |
+| index | u32 | 3 per triangle (optional; absent = non-indexed) |
+| normals | f32 | x,y,z per vertex (import) or per cell |
+| object id / layer id | u32 | one per triangle (`ObjectRange` lists become start/count u32 pairs) |
+| BVH | u32 | three-mesh-bvh 0.10 node words, 8 per node (bounds as f32 bits) |
+| cell results | f32 / u32 | hours per cell; visibility bits, `ceil(dirs/32)` words per cell |
+
+The BVH built in Rust is **byte-identical** to three-mesh-bvh's `MeshBVH`
+(`SAH`/`CENTER`, any leaf size, indexed or indirect), so the TS side can wrap
+the returned buffers with `MeshBVH.deserialize` and keep using
+`shapecast`/raycast for picking without a rebuild.
+
+### Wire format (NCB1)
+
+`"NCB1"`, u32 header length, UTF-8 JSON header `{meta, arrays:[{name,type,offset,length}]}`,
+then the arrays, each 8-byte aligned. TS: `src/native/wire.ts` (`encodeWire`,
+`decodeWire` with zero-copy views). Rust: `noor_core::wire` (`Writer`, `Reader`).
+`meta` carries the job id, model version and options; errors come back as a
+rejected command with a JSON string `{code, params, message}`.
+
+## 2. IPC transfer: measured
+
+Tauri 2 accepts a raw `ArrayBuffer`/`Uint8Array` as the request body
+(`InvokeBody::Raw`) and returns raw bytes with `tauri::ipc::Response`, so no JSON
+number arrays cross the bridge. Measured with the release app on Linux
+(WebKitGTK, Xvfb, 4 vCPU) through `NOOR_IPC_BENCH=1` (script in `core.rs`):
+
+| Transfer | 1 MB | 16 MB | 64 MB | 256 MB |
+|---|---|---|---|---|
+| Rust -> WebView, one response | 12 ms | 130-210 ms | 0.87 s (75 MB/s) | 10.6 s (25 MB/s) |
+| WebView -> Rust, one body | - | - | 0.27 s | 1.28 s (200 MB/s) |
+| 256 MB in 4 / 8 / 16 MB pieces, down | | | | 2.16 / 1.82 / 1.98 s (~140 MB/s) |
+| 256 MB in pieces, up | | | | ~0.65 s (~400 MB/s) |
+| 1 MB of floats as a JSON number array | 44 ms | | | |
+
+Large single responses get non-linearly slower (the WebView copies and
+re-allocates), so **transfers are cut into pieces of 8-16 MB**: the result of a
+job stays in a blob store in Rust and the TS side reads it piece by piece
+(`core_read(blobId, offset, length)`); uploads larger than 16 MB are sent as
+pieces to `core_write`. A 5M-triangle import result (~200 MB) is then about
+1.5 s of transfer, versus ~10 s in one piece.
+
+**Windows (WebView2) is not measured yet.** WebView2 uses a different IPC path
+(custom protocol over `WebResourceRequested`). Laptop check: run
+`set NOOR_IPC_BENCH=1 && noor.exe`; the result is written to
+`%TEMP%\noor-ipc-bench.json` (release builds have no console) and the app quits.
+If WebView2 is much slower, lower the piece size; the code does not depend on it.
+
+## 3. Threading
+
+- One rayon pool for the core (`noor_core::pool()`), sized `cores - 1` (at least
+  1) so the UI process and the WebView keep a core. `NOOR_CORE_THREADS` overrides.
+- Commands run in `spawn_blocking`; the work inside uses the pool.
+- BVH build: `rayon::join` on subtrees of 32k or more triangles. The split
+  decisions are the same as sequential, so the result is identical (tested).
+- Rays: cells in chunks of 64 with `par_chunks`; each cell is independent and
+  written to its own slot, so results do not depend on thread count or order.
+- No shared mutable state during a job except atomic progress counters.
+
+## 4. Progress and cancel
+
+- Each job has an id chosen by TS. `core.rs` keeps a table `jobId -> AtomicBool`.
+  `core_cancel(jobId)` sets the flag, also before the job has started (the
+  flag waits in the table), so there is no race between start and cancel.
+- The core checks the flag between chunks (every 64 cells, every subtree,
+  every parse block) and returns `"cancelled"`.
+- While a job runs, a monitor thread emits the Tauri event `core-progress`
+  `{jobId, stage, fraction}` at most ten times a second, only when it changed.
+- TS (`src/native/core.ts`) maps this onto the shared progress card in
+  `src/ui/progress.ts`: the caller passes its `TaskHandle` (from `startTask`);
+  `stage` goes to the step label, `fraction` to the bar, and the card's
+  Cancel button calls `core_cancel`. No new UI.
+
+## 5. Memory budget (16 GB machine)
+
+Measured peak RSS of the CLI (`noor-core-cli bench`), 3 threads:
+
+| Model | Blocker BVH + 100k cells sun hours | Peak RSS |
+|---|---|---|
+| City 500k triangles | SAH | 75 MB |
+| Hospital 5M triangles | SAH, then CENTER | 585 MB |
+
+Per triangle: shading context (9 f32 in leaf order + nodes) ~44 B, plus ~30 B
+of build temporaries while building. Import of a non-indexed layer: positions
++ normals 72 B/triangle, index 12 B, ids 4 B, picking BVH ~10 B; peak about
+2x while merging. Budget at 16 GB, with Windows + WebView2 taking ~3 GB and the
+WebView's own JS heap and GPU buffers up to ~4 GB:
+
+| Model size | Rust peak (estimate) | Fits in 16 GB |
+|---|---|---|
+| 5M triangles | ~1.2 GB (import) / 0.6 GB (analysis) | yes |
+| 20M triangles | ~5 GB / 2.4 GB | yes, if the WebView keeps only render buffers |
+| 50M triangles | ~12 GB | no; needs out-of-core or decimated context |
+
+Rules: the shading context is dropped before a new one is built (it is
+~300 MB at 5M), and `core_clear_context` runs when a model is closed. Results
+are read once and then freed from the blob store.
+
+## 6. Ray engine: own BVH vs crates
+
+| Option | Notes | Decision |
+|---|---|---|
+| Own port of three-mesh-bvh build + sunhours.ts traversal | Bit-identical to the TS oracle; no C deps; ~1,000 lines | **chosen** |
+| `bvh` crate (MIT) | Different splits and float order: results differ in edge cases (grazing rays), cannot be tested bit-for-bit | no |
+| `parry3d` (Apache-2.0) | Large (whole physics geometry stack); QBVH is fast but again not identical | no |
+| Embree 4 (Apache-2.0) | Fastest (SIMD, 2-4x on rays), but a C++ DLL (~20 MB) to ship and sign on Windows, ISA-dependent results, and an extra build step | later, if year-hourly runs at 100k+ cells need it |
+
+Speed (4 vCPU Xeon 2.1 GHz; TS = one Node worker, same algorithm):
+
+| Stage | TS | Rust 1 thread | Rust 3 threads |
+|---|---|---|---|
+| City 500k: SAH context BVH | 0.80 s | 0.52 s | 0.23 s |
+| City 500k, 103k cells, 21 Dec (39 vectors, 4.0M rays) | 1.83 s | 0.95 s | 0.46 s |
+| City 500k, 21 Jun (57 vectors, 5.9M rays) | 2.99 s | 1.26 s | 0.40 s |
+| City 500k, year hourly, 10k cells (44.4M rays) | 16.7 s | 8.36 s | 3.80 s |
+| Hospital 5M: CENTER context BVH | 2.52 s | 1.37-1.60 s | 0.69 s |
+| Hospital 5M: SAH context BVH | 10.5 s (PROGRESS) | 8.3 s | 3.19 s |
+| Hospital 5M, 100k ground cells, 21 Dec | - | 1.47 s | 0.50 s |
+
+Year-hourly at 100k cells: ~38 s on 3 threads (TS: ~55 s on 3 workers). The 30 s
+target needs 4+ cores (the laptop has more) or Embree.
+
+## 7. Accuracy
+
+- BVH: byte-identical node buffers (SAH and CENTER, leaf 8 and 10, indexed and
+  indirect) on the three example houses and the generated city.
+- Sun hours: identical f32 hours on every cell (examples x 3 periods, city 20k cells).
+- Radiation visibility bits: identical (examples, 145 patches x 2).
+- Footprint (ground cells inside buildings): identical.
+- One known difference: the TS pool computes the ray offset floor
+  (`maxAbs x 4e-6`) per chunk of cells, Rust over all cells. Results only
+  differ when cells sit more than 2.5 km from the origin and the nominal 1 cm
+  offset is below the floor; the Rust value is the conservative one.
+
+Grid generation (surface cells, ground grid, planar regions) **stays in TS**
+(prepare worker): it is fast (<0.3 s at 500k), tightly bound to the role and
+UI state, and sending the cells is cheap. Rust takes the blocker BVH, the rays
+and the footprint test.
+
+## 8. Windows build notes (for the laptop check)
+
+- Toolchain: MSVC (the same one Tauri already uses). No C/C++ dependencies in
+  the core, so no extra SDKs. rayon, serde, serde_json, sha2 are pure Rust.
+- `[profile.release.package.noor-core] opt-level = 3` overrides the app's `"s"`
+  only for the core; `codegen-units = 1` and LTO still apply (longer link).
+- Release profile has `panic = "abort"`: a panic in the core ends the whole app.
+  All inputs are validated (index range, array lengths, NaN) and errors are
+  returned, never unwrapped. Keep it that way.
+- WebView2 IPC throughput: to measure (section 2).
+- Defender may scan the large temp writes of the IPC bench; ignore those numbers
+  if the first run is slow and repeat.
+- Thread count: `available_parallelism` on Windows counts logical cores of one
+  processor group (up to 64); fine for laptops.
+- If Embree is ever added: `embree4.dll` + `tbb12.dll` beside `noor.exe`, NSIS
+  bundle resources, and code signing for both.
+
+## 9. Dependencies
+
+| Crate | Licence | Use |
+|---|---|---|
+| rayon 1.10 | MIT / Apache-2.0 | thread pool |
+| serde, serde_json | MIT / Apache-2.0 | wire header, meta |
+| sha2 (import) | MIT / Apache-2.0 | model file hash |
+
+Algorithm ports (our own code, written from reading the MIT sources):
+three-mesh-bvh build (MIT, Garrett Johnson), three.js `EdgesGeometry`,
+`OBJLoader`, `STLLoader`, `Ray.intersectTriangle` (MIT, three.js authors). Listed
+in `THIRD_PARTY_NOTICES.md`. No Ladybug Tools code.

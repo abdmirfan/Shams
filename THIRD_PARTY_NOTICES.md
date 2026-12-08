@@ -45,6 +45,16 @@ unmodified, under their own licences. Shams' own code is not covered by these li
 ## three-mesh-bvh: MIT
 
 - Used for: ray casting in the sun-hours and radiation engines. Copyright © Garrett Johnson.
+- The native core (`src-tauri/noor-core/src/bvh.rs`) contains our own Rust port of its BVH build
+  (SAH/CENTER splits, node layout), written so the result matches the library byte for byte.
+  MIT licence, Copyright (c) 2018 Garrett Johnson.
+
+## Rust crates in the native core (`src-tauri/noor-core`)
+
+- rayon, serde, serde_json, sha2: MIT or Apache-2.0 (dual), unmodified, from crates.io.
+- Ported algorithms from three.js (MIT, © 2010-2026 three.js authors): `EdgesGeometry` (edge lines),
+  `OBJLoader`/`MTLLoader` and `STLLoader` parsing rules, `Ray.intersectTriangle`. Our own Rust code
+  following the MIT sources so imports match the TS path.
 
 ## Radiance (LBNL): Radiance Software License, Version 2.0 (BSD-3 style)
 

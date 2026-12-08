@@ -1,7 +1,9 @@
 //! Desktop shell for Noor. The app itself is the web UI in ../src; this
 //! wrapper adds the native window, file access and the .noor file type.
-//! Native engines: the bundled Radiance programs (radiance.rs).
+//! Native engines: the bundled Radiance programs (radiance.rs) and the
+//! geometry core noor-core (core.rs: BVH, sun hours/radiation rays, import).
 
+mod core;
 mod radiance;
 mod radiance_core;
 
@@ -38,6 +40,16 @@ pub fn run() {
             }
             app.manage(LaunchFile(Mutex::new(file)));
             app.manage(radiance::Jobs::default());
+            app.manage(core::CoreState::default());
+            if std::env::var("NOOR_IPC_BENCH").as_deref() == Ok("1") {
+                // IPC throughput measurement (docs/native-core.md): run the script once the page has loaded.
+                if let Some(w) = app.get_webview_window("main") {
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_secs(4));
+                        let _ = w.eval(core::IPC_BENCH_JS);
+                    });
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -45,7 +57,17 @@ pub fn run() {
             radiance::radiance_info,
             radiance::radiance_run,
             radiance::radiance_cancel,
-            radiance::radiance_cleanup
+            radiance::radiance_cleanup,
+            core::core_info,
+            core::core_cancel,
+            core::core_set_context,
+            core::core_clear_context,
+            core::core_sun_hours,
+            core::core_visibility,
+            core::core_footprint,
+            core::core_ipc_bench,
+            core::core_ipc_bench_upload,
+            core::core_ipc_bench_report
         ])
         .run(tauri::generate_context!())
         .expect("error while running Noor");
