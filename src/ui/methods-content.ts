@@ -11,8 +11,8 @@
  */
 import { ERA5_CITATION, ERA5_CREDIT } from "../export/credits";
 
-export type SectionId = "sun" | "sunHours" | "radiation" | "windrose" | "psychro" | "monthly" | "comfort" | "weather";
-export const SECTION_IDS: SectionId[] = ["sun", "sunHours", "radiation", "windrose", "psychro", "monthly", "comfort", "weather"];
+export type SectionId = "model" | "sun" | "sunHours" | "radiation" | "windrose" | "psychro" | "monthly" | "comfort" | "weather";
+export const SECTION_IDS: SectionId[] = ["model", "sun", "sunHours", "radiation", "windrose", "psychro", "monthly", "comfort", "weather"];
 
 export interface Validation {
   /** Four column titles: what, against what, cases, largest difference. */
@@ -42,6 +42,8 @@ export interface MethodsContent {
 
 /** Citations stay in their original language and Latin script in both languages. */
 export const SOURCES: Record<string, string> = {
+  ifc4: "buildingSMART International (2018). Industry Foundation Classes IFC4 ADD2 TC1 (ISO 16739-1:2018): IfcWindow, IfcCurtainWall, IfcPlate, IfcFurnishingElement, IfcDistributionElement.",
+  hbmod: "Ladybug Tools (n.d.). honeybee-radiance modifier library, generic exterior window (read for the default value only; no code is used).",
   noaa: "NOAA Global Monitoring Laboratory (n.d.). Solar Calculation Details. gml.noaa.gov/grad/solcalc/calcdetails.html",
   meeus: "Meeus, J. (1998). Astronomical Algorithms, 2nd ed. Willmann-Bell.",
   spa: "Reda, I., Andreas, A. (2004). Solar position algorithm for solar radiation applications. Solar Energy 76(5).",
@@ -79,6 +81,20 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
     labels: { method: "Method", sources: "Sources", limits: "Assumptions and limits", validation: "Validation", planned: "Planned", print: "Print" },
     sections: [
       {
+        id: "model",
+        title: "Model import: buildings, context and glass",
+        method:
+          "Objects come from the file: Rhino objects, IFC elements, OBJ groups and glTF/FBX/DAE nodes. A layer that holds a single object (an STL, or a whole site exported as one mesh) is split into connected pieces in the import worker. Vertices are joined when they lie within a millionth of the model's size. Triangles are joined across edges that exactly two triangles share. Before that, every closed shell gets one winding: the winding is carried across those edges, faces that meet at an edge used by three or more triangles (a party wall) are turned the fewest times needed for them to pair, and a closed shell whose signed volume is negative is turned outwards as a whole. Around such an edge, the faces are sorted by angle and each face is paired with the next one inside the same solid, so a row of touching houses gives one piece per house even when some were saved inside out. Pieces that are not closed (single walls, ground, open surfaces) are joined to everything they touch, so an open model is never cut into more pieces than the old vertex-based method gave. Objects can be grouped as one building, or split back, from the selection; grouping is never automatic. Objects stacked on the same footprint (60 % plan overlap, top within 5 cm or 0.2 % of the model size of the next one's bottom) are only offered as a suggestion. Box selection tests the objects' triangles: dragged left to right it takes what is entirely inside (window), right to left anything it touches (crossing); a lasso takes what is entirely inside. IFC: furniture and building services (IfcFurnishingElement and IfcDistributionElement with all their subtypes) are left out by default and counted in the import report; roof and outdoor equipment (solar devices, cooling towers, chillers, condensers, rooftop units, tanks, generators) and IfcBuildingElementProxy are always kept. Glass is a material class next to the analysis/context role: IfcWindow (its transparent parts, or the whole window when none is transparent), IfcPlate inside an IfcCurtainWall, a material or layer name containing glass, glazing, glazed, window, vitr, زجاج, شباك or نافذة, or a source opacity below 0.9 (Rhino material transparency is read as opacity = 1 − transparency). Any object can be marked or unmarked as glass by clicking.",
+        sources: ["ifc4", "hbmod"],
+        limits: [
+          "Splitting relies on closed, watertight shells. Open or badly joined geometry stays joined to whatever it touches; group or split it by hand.",
+          "Two coincident party-wall faces are interchangeable: either one may close either house. The pieces' shapes are right; which face belongs to which is arbitrary.",
+          "Glass detection is by rules; a frame named 'window' or a tinted but opaque panel can be wrong. Check the pale-blue surfaces and click to fix them.",
+          "Glass is opaque to shadows and sun hours by default, as in Ladybug. With 'Glass lets sunlight through' it casts no shadow at all (full transmission, no reduction by its transmittance). For radiance-based studies glass is handed over with a visible transmittance of 0.6.",
+          "The IFC filter goes by class only. Rooftop equipment modelled as another services class is left out unless you include services; anything modelled as a proxy is always kept.",
+        ],
+      },
+      {
         id: "sun",
         title: "Sun & shadows",
         method:
@@ -109,7 +125,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         limits: [
           "This is geometry only: no weather, clouds, dust or atmosphere. It counts the hours the sun could reach a cell, not the energy it delivers.",
           "The sun is a point. Time sampling is the main error: at a shadow edge a cell can be wrong by up to half a sampling step (30 minutes at 1 sample an hour, about 7 minutes at 4).",
-          "All geometry is opaque, glass too. Trees are only as good as the model of them. No reflections.",
+          "All geometry is opaque, glass too (as in Ladybug), unless 'Glass lets sunlight through' is switched on in the Model panel. Trees are only as good as the model of them. No reflections.",
           "Building surfaces are tested on both sides, so a flipped normal does no harm; the ground is tested on its upper side only.",
           "Cells are squares of the chosen size, or a little smaller so that a whole number fits each face; cells at a face's outline are cut to it and keep their true area. One test point per cell, so a shadow narrower than a cell can be missed or over-counted. Above 200,000 cells Noor coarsens the grid and tells you. Smooth colours blend neighbouring cells for display only; the numbers stay per cell.",
         ],
@@ -277,6 +293,20 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
     labels: { method: "الطريقة", sources: "المصادر", limits: "الافتراضات والحدود", validation: "التحقق", planned: "مخطط له", print: "طباعة" },
     sections: [
       {
+        id: "model",
+        title: "استيراد النموذج: المباني والسياق والزجاج",
+        method:
+          "تأتي العناصر من الملف: عناصر Rhino وعناصر IFC ومجموعات OBJ وعُقد glTF/FBX/DAE. والطبقة التي تحوي عنصراً واحداً (ملف STL، أو موقع كامل صُدّر كشبكة واحدة) تُقسَّم إلى قطع متصلة في عامل الاستيراد. تُدمج الرؤوس التي تقع ضمن جزء من مليون من حجم النموذج، وتُربط المثلثات عبر الحواف التي يتشاركها مثلثان بالضبط. وقبل ذلك يُوحَّد اتجاه كل غلاف مغلق: يُنقل اتجاه الالتفاف عبر تلك الحواف، والأوجه التي تلتقي عند حافة يستخدمها ثلاثة مثلثات أو أكثر (جدار مشترك) تُقلب بأقل عدد يلزم لتتزاوج، والغلاف المغلق ذو الحجم الموقَّع السالب يُقلب كله ليتجه إلى الخارج. وحول مثل تلك الحافة تُرتَّب الأوجه بحسب الزاوية ويُزاوَج كل وجه مع التالي داخل المجسم نفسه، فيعطي صف من البيوت المتلاصقة قطعة لكل بيت حتى لو حُفظ بعضها بأوجه معكوسة. أما القطع غير المغلقة (جدران منفردة، أرض، أسطح مفتوحة) فتُضم إلى كل ما تلمسه، فلا يُقطَّع نموذج مفتوح إلى قطع أكثر مما كانت تعطيه الطريقة القديمة المعتمدة على الرؤوس. يمكن تجميع العناصر المختارة كمبنى واحد أو إعادة فصلها، ولا يحدث التجميع تلقائياً أبداً. والعناصر المتراكبة على المسقط نفسه (تداخل 60 % في المسقط، وأعلى أحدها ضمن 5 سم أو 0.2 % من حجم النموذج من أسفل التالي) تُعرض كاقتراح فقط. يختبر التحديد بالمربع مثلثات العناصر: سحبه من اليسار إلى اليمين يأخذ ما يقع داخله بالكامل، ومن اليمين إلى اليسار كل ما يلمسه؛ والتحديد الحر يأخذ ما يقع داخله بالكامل. في IFC يُستبعد افتراضياً الأثاث وخدمات المبنى (IfcFurnishingElement وIfcDistributionElement بكل أنواعهما الفرعية) ويُعدّ ذلك في تقرير الاستيراد؛ وتبقى دائماً معدات السطح والمعدات الخارجية (الأجهزة الشمسية وأبراج التبريد والمبرّدات والمكثفات ووحدات السطح والخزانات والمولدات) وعناصر IfcBuildingElementProxy. الزجاج صنف مادة مستقل عن دور التحليل/السياق: IfcWindow (أجزاؤه الشفافة، أو النافذة كلها إن لم يكن فيها جزء شفاف)، وIfcPlate داخل IfcCurtainWall، وكل مادة أو طبقة يحوي اسمها glass أو glazing أو glazed أو window أو vitr أو زجاج أو شباك أو نافذة، أو عتامة مصدرية أقل من 0.9 (تُقرأ شفافية مواد Rhino على أنها عتامة = 1 − الشفافية). ويمكن تحديد أي عنصر كزجاج أو إلغاء ذلك بالنقر.",
+        sources: ["ifc4", "hbmod"],
+        limits: [
+          "يعتمد التقسيم على أغلفة مغلقة محكمة. تبقى الهندسة المفتوحة أو سيئة الربط متصلة بما تلمسه؛ جمّعها أو افصلها يدوياً.",
+          "وجها الجدار المشترك المتطابقان قابلان للتبادل: قد يُغلق أيٌّ منهما أيَّ بيت. أشكال القطع صحيحة، أما أي الوجهين لأي بيت فاعتباطي.",
+          "كشف الزجاج قائم على قواعد؛ فقد يخطئ مع إطار اسمه window أو لوح ملوّن معتم. راجع الأسطح الزرقاء الفاتحة وانقر لتصحيحها.",
+          "الزجاج معتم للظلال وساعات الشمس افتراضياً كما في Ladybug. ومع خيار «الزجاج يُنفذ ضوء الشمس» لا يُلقي أي ظل (نفاذ كامل دون تخفيض بنفاذيته). وفي دراسات Radiance يُسلَّم الزجاج بنفاذية مرئية قدرها 0.6.",
+          "مرشّح IFC يعتمد على الصنف فقط. معدات السطح المنمذجة بصنف خدمات آخر تُستبعد ما لم تُضمِّن الخدمات؛ وكل ما نُمذج كعنصر عام (Proxy) يبقى دائماً.",
+        ],
+      },
+      {
         id: "sun",
         title: "الشمس والظلال",
         method:
@@ -307,7 +337,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         limits: [
           "التحليل هندسي فقط: بلا طقس أو غيوم أو غبار أو غلاف جوي. فهو يحصي الساعات التي قد تصل فيها الشمس إلى الخلية، لا الطاقة التي تصلها.",
           "الشمس نقطة. وأكبر مصدر للخطأ هو أخذ العيّنات في الزمن: عند حافة الظل قد تخطئ الخلية بما يصل إلى نصف خطوة العيّنة (نحو [[30]] دقيقة عند عيّنة واحدة في الساعة، ونحو [[7]] دقائق عند [[4]]).",
-          "كل الهندسة معتمة، والزجاج كذلك. ودقة الأشجار بقدر دقة نمذجتها. ولا انعكاسات.",
+          "كل الهندسة معتمة، والزجاج كذلك (كما في Ladybug)، ما لم يُشغَّل خيار «الزجاج يُنفذ ضوء الشمس» في لوحة النموذج. ودقة الأشجار بقدر دقة نمذجتها. ولا انعكاسات.",
           "تُفحص أسطح المبنى من الجهتين فلا يضرّ عمودٌ مقلوب، أما الأرض فتُفحص من وجهها العلوي فقط.",
           "الخلايا مربعات بالحجم المختار، أو أصغر قليلاً ليتسع الوجه لعدد صحيح منها؛ وتُقصّ الخلايا عند حدود الوجه وتحتفظ بمساحتها الحقيقية. لكل خلية نقطة اختبار واحدة، فقد يُفوَّت ظل أضيق من الخلية أو يُبالغ فيه. وفوق [[200,000]] خلية يُخشِّن نور الشبكة تلقائياً ويخبرك بذلك. خيار الألوان الناعمة يمزج الخلايا المتجاورة للعرض فقط، وتبقى الأرقام لكل خلية.",
         ],

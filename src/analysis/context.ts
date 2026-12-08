@@ -10,7 +10,7 @@
  * instead of 200k. three-mesh-bvh (MIT) builds the tree; sunhours.ts walks it.
  */
 import * as THREE from "three";
-import { MeshBVH, SAH } from "three-mesh-bvh";
+import { CENTER, MeshBVH, SAH } from "three-mesh-bvh";
 
 /**
  * World-space copies of every mesh's geometry under `root` (matrices applied).
@@ -63,14 +63,23 @@ export function mergePositions(geometries: THREE.BufferGeometry[]): THREE.Buffer
   return merged;
 }
 
+/** Above this many triangles the BVH is built with the CENTER split instead of SAH (see buildContext). */
+export const SAH_TRIANGLE_LIMIT = 1_000_000;
+
 /**
- * Builds the shadow-casting context: merged geometry plus its BVH.
- * Uses the SAH split strategy (slower to build, faster rays; worth it since
- * a sun-hours run casts millions of rays) and small leaves.
+ * Builds the shadow-casting context: merged geometry plus its BVH, with small
+ * leaves. Split strategy: SAH (slower to build, faster rays) up to
+ * SAH_TRIANGLE_LIMIT triangles, CENTER above. Measured (test/perf, one
+ * thread): 5M triangles build in 11.3 s with SAH vs 2.5 s with CENTER, while
+ * rays are about 1.4x slower with CENTER (0.21 us more per ray), so SAH only
+ * pays back on such models for runs of more than ~25 rays per triangle (a
+ * whole year hourly on a fine grid). Pass `strategy` to force one.
  */
-export function buildContext(geometries: THREE.BufferGeometry[]): MeshBVH {
+export function buildContext(geometries: THREE.BufferGeometry[], options: { strategy?: typeof SAH | typeof CENTER } = {}): MeshBVH {
   const merged = mergePositions(geometries);
-  return new MeshBVH(merged, { strategy: SAH, targetLeafSize: 8, verbose: false });
+  const tris = merged.getAttribute("position").count / 3;
+  const strategy = options.strategy ?? (tris > SAH_TRIANGLE_LIMIT ? CENTER : SAH);
+  return new MeshBVH(merged, { strategy, targetLeafSize: 8, verbose: false });
 }
 
 /**

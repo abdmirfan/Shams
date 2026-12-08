@@ -74,6 +74,30 @@ Dev mode: `npm run tauri dev`, or `npm run dev` for the browser only.
 - **Sky Dome:** not drawn yet; API ready: `RadiationTool.sky` (last SkyMatrix) + `skyPatches(density)` (vectors, solid angles, rows).
 - **Open:** Ladybug Incident Radiation comparison in Grasshopper on the example models (laptop); Windows Radiance fetch + pin + `radiance_info` check in the built app; daylight (rcontrib/rtrace via `runRadiance`); Sky Dome view; reflections between surfaces (Ladybug's default also ignores them).
 
+## Large models, grouping and glass (2026-12-08)
+Reference behaviour for the planned Rust core (src-tauri): the tests below are the oracle.
+- **Import worker:** `src/import/worker.ts` → `parseModel` → `prepareLayers` (`src/import/split.ts`): one-object layers split into connected pieces, then a picking BVH per layer (three-mesh-bvh, indirect, serialised and transferred). Progress phases "split"/"bvh"; Cancel import button (AbortSignal ends the worker). No triangle limits any more (`SHELL_TRIANGLE_LIMIT`, `COMPONENT_TRIANGLE_LIMIT` = Infinity); union-find over typed arrays, progress every 2^18 triangles.
+- **Normal repair** (`roles.ts` shellPieces): winding made consistent by parity union-find, ambiguous non-manifold edges solved by fewest flips per fragment, closed shells turned outward by signed volume, before party-wall pairing. Count shown in the import report (`normalsFixed`). Tests: `test/assign.test.ts`, `test/split.test.ts`.
+- **IFC envelope filter** (`ifc.ts` `IFC_INTERIOR_CLASSES`): furniture, interior fittings, ducts, pipes, cable, sensors etc. left out with counts per class in the report; rooftop plant (solar devices, cooling towers, chillers, condensers, unitary equipment, tanks, generators) kept. Toggle "Include building services" + Re-import (localStorage `shams.ifcServices`, saved in the project as `importOptions`).
+- **Selection:** Select target in the Assign panel; box (left→right window, right→left crossing) or lasso (window), Shift adds, Esc clears. Geometry based (`objectsInRegion`: projected triangles against a screen mask), not GPU picking. Test: `test/select.test.ts`.
+- **Group as one building / Split back** on the selection, undoable; groups share one role. Stacked-solids suggestion (≥60 % footprint overlap, touching in height; not for IFC) as a dismissible card. Project schema **v3** (v2 migrates): `importOptions`, `objectGroups`, `groupHintDismissed`, `objectGlass`, `glassTransmits`.
+- **Glass:** material class next to the role (`src/import/glass.ts`). Auto: material/layer name (glass, glazing, window, vitr, زجاج, شباك, نافذة) or opacity < 0.9; Rhino render-material transparency (fixed: was ignored); IFC IfcWindow (transparent parts, else the whole window) and IfcPlate in IfcCurtainWall. Glass target in the Assign panel toggles per object (overrides saved). "Glass lets sunlight through" (default off, as Ladybug): glass casts no shadow and is skipped as a sun-hours blocker. `glassTriangles(root, 0.6)` gives world triangles + transmittance for the future Radiance export (check Honeybee's generic window value, 0.64 vs 0.6, before using it).
+- **Methods:** new section "Model import: buildings, context and glass" (EN + AR).
+
+### Measured (Node 22, 4 cores, 15 GB; `NOOR_PERF=1 npx vitest run test/perf/perf.test.ts`, generators in `test/perf/generators.ts`)
+| Stage | City 500k tris (OBJ, 1 layer) | Hospital 5M tris (1 layer, 416,667 pieces) |
+|---|---|---|
+| OBJ parse + merge + edges | 2.96 s | not run (300 MB OBJ text) |
+| split + picking BVH (worker) | 0.65 s | 5.94 s |
+| build scene | 0.09 s | 0.09 s |
+| prepare roles | - | 0.45 s |
+| blockers BVH (main thread) | 0.83 s SAH | 2.83 s CENTER (SAH was 10.5 s) |
+| peak heap + ArrayBuffers | - | ~1.3 GB (RSS 1.17 GB) |
+- Import + split 500k: **~3.7 s** (target 10 s, met). 5M: well under 3 GB (met).
+- Sun hours, city, 103,115 cells, one thread: 21 Dec 15-min (39 vectors) 1.74 s; 21 Jun (57) 2.66 s (target 30 s met). Whole year hourly (4,435 vectors): 16.4 s per 10k cells, so ~164 s for 100k on one thread, ~55 s on 3 workers: **not met** for year runs at 100k cells.
+- BVH strategy: SAH builds 4x slower but rays are 25-40 % faster; `buildContext` now uses CENTER above 1M triangles (`SAH_TRIANGLE_LIMIT`).
+- **Still open:** blockers BVH is built on the main thread for each run (2.8 s freeze at 5M; moving it into the worker pool touches `pool.ts`); `collectWorldGeometries` copies positions per part; Radiation does not yet honour "Glass lets sunlight through"; a 300 MB OBJ and very large IFC (web-ifc) untested. A Rust import would mainly buy parse speed and no JS string/heap ceiling for big text files, plus BVH and rays off the JS main thread.
+
 ## Bug: sun-hours gradient shows edges where there are none (reported 2026-12-06, fixed 2026-12-06)
 Report (Irfan): in the Direct Sun Hours map with Smooth colours on, the colour field shows lines and creases that are not geometry edges.
 Root causes (measured on a synthetic wall/roof model and examples 01-03):
