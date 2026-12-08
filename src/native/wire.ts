@@ -30,29 +30,63 @@ function tagOf(a: WireArray): TypeTag {
 
 const align8 = (n: number) => (n + 7) & ~7;
 
-/** Packs meta + named arrays into one buffer (copies each array once). */
-export function encodeWire(meta: Record<string, unknown>, arrays: Record<string, WireArray | null | undefined>): Uint8Array {
-  const entries = Object.entries(arrays).filter((e): e is [string, WireArray] => !!e[1]);
-  let headerLen = 64 + entries.length * 80;
+/** What the header needs to know of an array: its type and element count. */
+export interface WireShape { type: TypeTag; length: number }
+
+export function shapeOf(a: WireArray): WireShape {
+  return { type: tagOf(a), length: a.length };
+}
+
+/**
+ * The header of a container without its arrays: `head` holds bytes
+ * 0..start (magic, length, JSON, zero padding), `offsets` where each array
+ * goes, `total` the container's size. Lets a caller send a body in pieces
+ * without ever building it (src/native/core.ts, review B2).
+ */
+export function wireHeader(meta: Record<string, unknown>, shapes: [string, WireShape][]): { head: Uint8Array; offsets: number[]; total: number } {
+  let headerLen = 64 + shapes.length * 80;
   for (;;) {
     const start = align8(8 + headerLen);
     let off = start;
-    const infos: ArrayInfo[] = entries.map(([name, a]) => {
-      const info = { name, type: tagOf(a), offset: off, length: a.length };
-      off = align8(off + a.byteLength);
+    const infos: ArrayInfo[] = shapes.map(([name, a]) => {
+      const info = { name, type: a.type, offset: off, length: a.length };
+      off = align8(off + a.length * CTORS[a.type].BYTES_PER_ELEMENT);
       return info;
     });
     const json = new TextEncoder().encode(JSON.stringify({ meta, arrays: infos }));
     if (json.length > headerLen) { headerLen = json.length + 16; continue; }
-    const out = new Uint8Array(off);
-    out.set([0x4e, 0x43, 0x42, 0x31], 0);
-    new DataView(out.buffer).setUint32(4, headerLen, true);
-    out.fill(0x20, 8, 8 + headerLen);
-    out.set(json, 8);
-    entries.forEach(([, a], i) => out.set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), infos[i].offset));
-    return out;
+    const head = new Uint8Array(start);
+    head.set([0x4e, 0x43, 0x42, 0x31], 0);
+    new DataView(head.buffer).setUint32(4, headerLen, true);
+    head.fill(0x20, 8, 8 + headerLen);
+    head.set(json, 8);
+    return { head, offsets: infos.map((i) => i.offset), total: off };
   }
 }
+
+/** Packs meta + named arrays into one buffer (copies each array once). */
+export function encodeWire(meta: Record<string, unknown>, arrays: Record<string, WireArray | null | undefined>): Uint8Array {
+  const entries = Object.entries(arrays).filter((e): e is [string, WireArray] => !!e[1]);
+  const { head, offsets, total } = wireHeader(meta, entries.map(([n, a]) => [n, shapeOf(a)]));
+  const out = new Uint8Array(total);
+  out.set(head, 0);
+  entries.forEach(([, a], i) => out.set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), offsets[i]));
+  return out;
+}
+
+/** Element type and count of every array of a header (to read a kept result array by array). */
+export function readHeader(bytes: Uint8Array): { meta: Record<string, unknown>; arrays: ArrayInfo[] } {
+  return JSON.parse(new TextDecoder().decode(bytes).replace(/[\s\0]+$/, "")) as { meta: Record<string, unknown>; arrays: ArrayInfo[] };
+}
+
+/** A typed array of `type` on its own buffer of `length` elements. */
+export function allocArray(type: TypeTag, length: number): WireArray {
+  const C = CTORS[type];
+  if (!C) throw new Error(`NCB1: unknown type ${type}`);
+  return new C(length);
+}
+
+export type { ArrayInfo, TypeTag };
 
 export interface Decoded {
   meta: Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -65,7 +99,7 @@ export function decodeWire(buf: ArrayBuffer | Uint8Array): Decoded {
   if (bytes.length < 8 || bytes[0] !== 0x4e || bytes[1] !== 0x43 || bytes[2] !== 0x42 || bytes[3] !== 0x31) throw new Error("not an NCB1 buffer");
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const h = view.getUint32(4, true);
-  const header = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + h)).replace(/[\s\0]+$/, "")) as { meta: Record<string, unknown>; arrays: ArrayInfo[] };
+  const header = readHeader(bytes.subarray(8, 8 + h));
   // Views need the element alignment relative to the underlying buffer: copy once if the bytes start unaligned.
   const base = bytes.byteOffset % 8 === 0 ? bytes : bytes.slice();
   const arrays: Record<string, WireArray> = {};

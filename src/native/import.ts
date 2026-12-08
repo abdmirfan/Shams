@@ -12,7 +12,7 @@ import type { Decoded } from "./wire";
 
 const NATIVE_FORMATS = /\.(obj|stl)$/i;
 const PHASES = new Set<ProgressPhase>(["read", "parse", "mesh", "edges", "split", "bvh"]);
-const ERROR_CODES = new Set<ImportErrorCode>(["unsupported", "skp", "dwg", "tooBig", "empty", "noGeometry", "noMesh", "badFile", "gltfExternal", "aborted", "workerFailedLarge"]);
+const ERROR_CODES = new Set<ImportErrorCode>(["unsupported", "skp", "dwg", "tooBig", "empty", "noGeometry", "noMesh", "badFile", "gltfExternal", "aborted", "workerFailedLarge", "tooBigMemory"]);
 
 export interface NativeImportOptions {
   companions?: File[];
@@ -70,24 +70,29 @@ export function parsedFromWire(d: Decoded): ParsedModel {
 export async function nativeImport(file: File, opts: NativeImportOptions = {}): Promise<{ parsed: ParsedModel; source: ModelSource } | null> {
   if (!NATIVE_FORMATS.test(file.name) || !(await nativeCore())) return null;
   opts.onProgress?.("read");
-  const bytes = new Uint8Array(await file.arrayBuffer());
   const comps = opts.companions ?? [];
-  const arrays: Record<string, Uint8Array> = { file: bytes };
-  for (let i = 0; i < comps.length; i++) arrays[`companion${i}`] = new Uint8Array(await comps[i].arrayBuffer());
-  // In-memory copies of exactly the bytes the core reads and hashes, for saving (types.ts ModelSource);
-  // made before the call, which may detach the arrays.
-  const source: ModelSource = {
-    model: new Blob([bytes as Uint8Array<ArrayBuffer>]),
-    companions: comps.map((c, i) => ({ name: c.name, data: new Blob([arrays[`companion${i}`] as Uint8Array<ArrayBuffer>]) })),
-  };
+  // The files go to the core in pieces (core.ts callCore, review B2): never read whole on
+  // this thread. The pieces that are sent are also kept, as Blobs, for saving (types.ts
+  // ModelSource): exactly the bytes the core reads and hashes, even if the file on disk
+  // changes later.
+  const arrays: Record<string, Blob> = { file };
+  for (let i = 0; i < comps.length; i++) arrays[`companion${i}`] = comps[i];
+  const kept: Record<string, Blob[]> = {};
+  const onPiece = (name: string, bytes: Uint8Array) => { (kept[name] ??= []).push(new Blob([bytes as Uint8Array<ArrayBuffer>])); };
+  const keptBlob = (name: string) => new Blob(kept[name] ?? []);
   if (opts.signal?.aborted) throw new ImportError("aborted");
   const t0 = performance.now();
   try {
     const d = await callCore("core_import", { name: file.name, companions: comps.map((c) => c.name), options: opts.parse ?? {} }, arrays, {
       signal: opts.signal,
+      onPiece,
       onProgress: (stage, f) => { if (PHASES.has(stage as ProgressPhase)) opts.onProgress?.(stage as ProgressPhase, f ?? undefined); },
     });
     const parsed = parsedFromWire(d);
+    const source: ModelSource = {
+      model: keptBlob("file"),
+      companions: comps.map((c, i) => ({ name: c.name, data: keptBlob(`companion${i}`) })),
+    };
     console.info(`[Noor] native import: ${parsed.report.triangles} triangles in ${Math.round(performance.now() - t0)} ms (core ${Math.round(((d.meta.seconds as number) ?? 0) * 1000)} ms)`);
     return { parsed, source };
   } catch (e) {
