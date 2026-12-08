@@ -1220,3 +1220,21 @@ export function glassTriangles(root: THREE.Object3D, transmittance = DEFAULT_GLA
   }
   return { positions, role, count, transmittance };
 }
+
+// ------------------------------------------------------------------ for the material system (src/materials/scene.ts)
+
+/** Layers that have a source mesh, in import order. */
+export function sourceLayers(root: THREE.Object3D): string[] {
+  return [...sourcesOf(root).keys()];
+}
+
+/**
+ * The merged source mesh of a layer (all its triangles, geometry groups per
+ * source material, userData.sourceMaterials) and its objects' index ranges
+ * (index-buffer units), as the click tools number them.
+ */
+export function layerStructure(root: THREE.Object3D, layer: string): { mesh: THREE.Mesh; objects: { start: number; count: number }[][] } | null {
+  const s = sourcesOf(root).get(layer);
+  if (!s) return null;
+  return { mesh: s.mesh, objects: structure(s).map((o) => o.ranges) };
+}

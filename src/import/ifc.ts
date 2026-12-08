@@ -34,6 +34,7 @@ export const IFC = {
   CONVERSIONUNIT: 2889183280,
   REL_CONTAINED: 3242617779,
   REL_AGGREGATES: 160246688,
+  REL_ASSOCIATES_MATERIAL: 2655215786,
 };
 export const SKIPPED_IFC_TYPES = new Set([IFC.SPACE, IFC.OPENING]);
 
@@ -148,6 +149,9 @@ export function readIfc(
       if (!changed) break;
     }
 
+    // Materials (src/materials/mapping.ts): names per element; parts without their own take their parent's.
+    const materialsOf = ifcMaterialNames(api, model);
+
     // Glass (glass.ts): IfcWindow, and IfcPlate that is part of an IfcCurtainWall.
     collector.glassByLayerName = false;
     const parentOf = new Map<number, number>();
@@ -193,6 +197,8 @@ export function readIfc(
         if (parent != null && String(api.GetNameFromTypeCode(api.GetLineType(model, parent)) ?? "").toUpperCase() === "IFCCURTAINWALL") glassRule = "plate";
       }
       // A window with transparent parts: those parts are the glass (not the frame); without any, all of it.
+      let ifcMaterials = materialsOf.get(eid);
+      for (let p = parentOf.get(eid), k = 0; !ifcMaterials && p != null && k < 4; p = parentOf.get(p), k++) ifcMaterials = materialsOf.get(p);
       let windowHasClear = false;
       if (glassRule === "window") for (let i = 0; i < geoms.size(); i++) if ((geoms.get(i).color?.w ?? 1) < GLASS_OPACITY) windowHasClear = true;
       for (let i = 0; i < geoms.size(); i++) {
@@ -218,6 +224,7 @@ export function readIfc(
             ? { color: (to255(c.x) << 16) | (to255(c.y) << 8) | to255(c.z), opacity: c.w ?? 1 }
             : DEFAULT_SOURCE_MATERIAL;
           if (glassRule === "plate" || (glassRule === "window" && (!windowHasClear || material.opacity < GLASS_OPACITY))) material = { ...material, glass: true };
+          if (ifcMaterials) material = { ...material, ifcMaterials };
           collector.add({
             layer, objectId, name, position, normal, index: Uint32Array.from(ix), // copies out of wasm memory
             matrix: yUpToZUp(pg.flatTransformation), material,
@@ -236,6 +243,54 @@ export function readIfc(
   } finally {
     api.CloseModel(model);
   }
+}
+
+/**
+ * Material names of every element with an IfcRelAssociatesMaterial: an
+ * IfcMaterial, the layers of an IfcMaterialLayerSet(Usage) in their stored
+ * order, an IfcMaterialList, IFC4 constituent and profile sets. Material
+ * assigned only through the element's type (IfcRelDefinesByType) is not read.
+ */
+export function ifcMaterialNames(api: IfcAPI, model: number): Map<number, string[]> {
+  const out = new Map<number, string[]>();
+  const cache = new Map<number, string[]>();
+  const line = (id: number) => { try { return api.GetLine(model, id, false) as Record<string, unknown>; } catch { return null; } };
+  const ids = (x: unknown): number[] => (Array.isArray(x) ? x.map((e) => val(e) as number).filter((n) => typeof n === "number") : []);
+  const resolve = (id: number, depth = 0): string[] => {
+    if (depth > 6) return [];
+    const hit = cache.get(id);
+    if (hit) return hit;
+    const l = line(id);
+    let names: string[] = [];
+    if (l) {
+      const type = String(api.GetNameFromTypeCode(api.GetLineType(model, id)) ?? "").toUpperCase();
+      const sub = (x: unknown) => { const n = val(x); return typeof n === "number" ? resolve(n, depth + 1) : []; };
+      if (type === "IFCMATERIAL") names = [String(val(l.Name) ?? "")].filter(Boolean);
+      else if (type === "IFCMATERIALLAYERSETUSAGE") names = sub(l.ForLayerSet);
+      else if (type === "IFCMATERIALPROFILESETUSAGE") names = sub(l.ForProfileSet);
+      else if (type === "IFCMATERIALLAYERSET") names = ids(l.MaterialLayers).flatMap((n) => resolve(n, depth + 1));
+      else if (type === "IFCMATERIALPROFILESET") names = ids(l.MaterialProfiles).flatMap((n) => resolve(n, depth + 1));
+      else if (type === "IFCMATERIALCONSTITUENTSET") names = ids(l.MaterialConstituents).flatMap((n) => resolve(n, depth + 1));
+      else if (type === "IFCMATERIALLIST") names = ids(l.Materials).flatMap((n) => resolve(n, depth + 1));
+      else if (type === "IFCMATERIALLAYER" || type === "IFCMATERIALPROFILE" || type === "IFCMATERIALCONSTITUENT") {
+        names = sub(l.Material);
+        const own = String(val(l.Name) ?? "");
+        if (own && !names.includes(own)) names = [...names, own];
+      }
+    }
+    cache.set(id, names);
+    return names;
+  };
+  for (const id of iter(api.GetLineIDsWithType(model, IFC.REL_ASSOCIATES_MATERIAL))) {
+    const rel = line(id);
+    if (!rel) continue;
+    const m = val(rel.RelatingMaterial);
+    if (typeof m !== "number") continue;
+    const names = [...new Set(resolve(m))].slice(0, 12);
+    if (!names.length) continue;
+    for (const e of ids(rel.RelatedObjects)) if (!out.has(e)) out.set(e, names);
+  }
+  return out;
 }
 
 function to255(x: number) {

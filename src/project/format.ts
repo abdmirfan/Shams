@@ -6,8 +6,9 @@
  * Pure functions: no DOM, no storage, so they run the same in tests and the app.
  */
 import { unzip, unzipSync, zip, zipSync, strFromU8, strToU8, type AsyncZippable, type Zippable } from "fflate";
+import { cleanProjectMaterials, type ProjectMaterials } from "../materials/project";
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 /** Semantic version (MAJOR.MINOR.PATCH) from package.json; see vite.config.ts. */
 export const APP_VERSION: string = __APP_VERSION__;
 export const EXTENSION = ".noor";
@@ -59,6 +60,8 @@ export interface ProjectState {
   glassTransmits?: boolean;
   /** v3: the "stacked floors look like one building" hint was dismissed. */
   groupHintDismissed?: boolean;
+  /** v4: materials (library version, per-layer and clicked materials, custom materials). */
+  materials?: ProjectMaterials;
   /** File name of the embedded model (also the entry name under model/). */
   modelName?: string;
   importReport?: {
@@ -231,6 +234,11 @@ export function migrate(input: unknown): ProjectState {
     delete o.glassTransmits;
     o.schemaVersion = 3;
   }
+  // v3 -> v4: materials were added; older files have none (automatic mapping applies).
+  if (o.schemaVersion < 4) {
+    delete o.materials;
+    o.schemaVersion = 4;
+  }
   return validate(o);
 }
 
@@ -329,6 +337,8 @@ function validate(o: Record<string, any>): ProjectState {
     if (Object.keys(clean).length) state.objectGlass = clean;
   }
   if (o.glassTransmits === true) state.glassTransmits = true;
+  const materials = cleanProjectMaterials(o.materials);
+  if (materials) state.materials = materials;
   if (typeof o.modelName === "string") state.modelName = o.modelName;
   if (o.importReport && typeof o.importReport === "object") state.importReport = o.importReport;
   if (typeof o.climateRelease === "string") state.climateRelease = o.climateRelease;

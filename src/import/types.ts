@@ -20,6 +20,8 @@ export interface SourceMaterial {
   metalness?: number;
   /** Glass, found automatically (glass.ts rules: IFC class, material or layer name, opacity < 0.9). */
   glass?: boolean;
+  /** IFC: names of the element's materials (IfcMaterial, layer-set layers in order, list / constituent / profile materials). */
+  ifcMaterials?: string[];
 }
 
 export interface ImportReport {
@@ -49,6 +51,10 @@ export interface ImportReport {
   objectGlass?: Record<string, Record<string, boolean>>;
   /** "Glass lets sunlight through": glass casts no shadow and does not block sun hours (default off). */
   glassTransmits?: boolean;
+  /** Material of whole layers set by the user (src/materials/scene.ts): layer -> library material id. */
+  layerMaterials?: Record<string, string>;
+  /** Materials set by clicking objects: layer -> object index -> library material id. */
+  objectMaterials?: Record<string, Record<string, string>>;
   /** The "stacked floors" grouping suggestion was dismissed. */
   groupHintDismissed?: boolean;
   /** Triangles per layer, for the layer list. */

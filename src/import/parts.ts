@@ -141,7 +141,7 @@ export class PartCollector {
 }
 
 function materialKey(m: SourceMaterial) {
-  return `${m.color}|${m.opacity}|${m.roughness ?? ""}|${m.metalness ?? ""}|${m.name ?? ""}|${m.glass ? 1 : 0}`;
+  return `${m.color}|${m.opacity}|${m.roughness ?? ""}|${m.metalness ?? ""}|${m.name ?? ""}|${m.glass ? 1 : 0}|${m.ifcMaterials?.join("\u0001") ?? ""}`;
 }
 
 function mergeLayer(name: string, list: { geo: BufferGeometry; part: PartInput }[], withEdges: boolean): LayerData {

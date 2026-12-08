@@ -127,7 +127,7 @@ describe("schema 2: per-object roles", () => {
 
 describe("schema 3: groups, glass marks, import options", () => {
   const base = { site: { lat: 33, lon: 44, tz: 3 }, moment: { month: 3, day: 21, minutes: 720 }, camera: { position: [1, 2, 3], target: [0, 0, 0] } };
-  it("is the current version", () => expect(SCHEMA_VERSION).toBe(3));
+  it("is the current version", () => expect(SCHEMA_VERSION).toBe(4));
   it("a version 2 file still opens, with its roles and no groups", () => {
     const s = migrate({ ...base, schemaVersion: 2, objectRoles: { A: { 0: "context" } }, objectCounts: { A: 3 } });
     expect(s.objectRoles).toEqual({ A: { 0: "context" } });
@@ -167,8 +167,8 @@ describe("analysis settings and model hash (optional fields on schema v3)", () =
     const s = { ...state(), ...settings() };
     expect(readShams(writeShams(s, model, png)).state).toEqual(s);
   });
-  it("keeps the schema at v3 and opens v1, v2 and v3 files without analysis settings", () => {
-    expect(SCHEMA_VERSION).toBe(3);
+  it("opens v1, v2 and v3 files without analysis settings", () => {
+    expect(SCHEMA_VERSION).toBe(4);
     for (const v of [1, 2, 3]) {
       const json = { ...state(), schemaVersion: v, appVersion: "0.0.1" };
       const bytes = zipSync({ "project.json": strToU8(JSON.stringify(json)), "model/house.obj": model });
