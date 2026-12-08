@@ -334,8 +334,7 @@ def training_pairs(site_key, era5_dir="data/era5", isd_dir="data/isd", hours=Non
 
 def cmd_fit(a):
     from config import pin_release, release
-    if getattr(a, "release", None):
-        pin_release(a.release)
+    pin_release(a.release)  # required: a correction table is trained on its release's window
     version, _ = release()
     hours = SYNOPTIC_HOURS if a.hours == "synoptic" else None
     pairs, era5_all, info = training_pairs(a.site, a.era5, a.isd, hours)
@@ -406,7 +405,8 @@ def main():
     f.add_argument("--era5", default="data/era5")
     f.add_argument("--isd", default="data/isd")
     f.add_argument("--out", default="data/corrections")
-    f.add_argument("--release", metavar="YYYY.N", help="release whose fixed data window to fetch, e.g. 2026.2 (default: the release of today's date, printed)")
+    f.add_argument("--release", metavar="YYYY.N", required=True,
+                   help="release whose fixed data window to fetch, e.g. 2026.2 (required: never taken from today's date)")
 
     f.set_defaults(func=cmd_fit)
     e = sub.add_parser("epw-vs-station")

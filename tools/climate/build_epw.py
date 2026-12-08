@@ -284,8 +284,8 @@ def select_typical_months(local):
 BLEND_H = 6
 BLENDED = ("dry_bulb", "dew_point", "pressure", "ir_h")
 MONTH_JOINS = (f"months joined over {BLEND_H} hours either side (temperature/dew point/pressure/longwave "
-               "blended with a cosine weight between each month's own continuation and relative humidity "
-               "recomputed)")  # no commas: EPW header fields are comma-separated
+               "blended with a cosine weight between each month's own continuation; dew point capped at "
+               "dry bulb and relative humidity recomputed)")  # no commas: EPW header fields are comma-separated
 
 
 def _continuation(source, t0, hours, fallback):
@@ -409,7 +409,7 @@ def write_epw(year, site, chosen, path, version, period, processing):
         "GROUND TEMPERATURES,0",
         "HOLIDAYS/DAYLIGHT SAVINGS,No,0,0,0",
         comments1(processing),
-        f"COMMENTS 2,Shams climate data release {version}. Typical months (ISO 15927-4) from ERA5 {period}: "
+        f"COMMENTS 2,Noor climate data release {version}. Typical months (ISO 15927-4) from ERA5 {period}: "
         + " ".join(f"{m:02d}:{chosen[m]}" for m in range(1, 13))
         + "; illuminance; visibility; ceiling and weather codes not available (missing codes).",
         "DATA PERIODS,1,1,Data,Sunday, 1/ 1,12/31",
@@ -563,6 +563,13 @@ def main():
         letter = a.release_suffix or parse_release(a.release)[1]
     except ValueError as e:
         ap.error(str(e))
+    # Naming convention (src/climate/builtin.ts, data/epw/releases.json): "YYYY.N" is plain ERA5,
+    # "b" is elevation-adjusted. Refuse a build whose name would say something else.
+    if not letter and not a.no_elevation:
+        ap.error(f"release {a.release} is a plain-ERA5 name: pass --no-elevation, or build the "
+                 f"elevation-adjusted variant as {a.release}b")
+    if letter == "b" and a.no_elevation:
+        ap.error('a "b" release is the elevation-adjusted variant: leave out --no-elevation')
     if a.station_correction and not letter:
         ap.error("--station-correction needs --release-suffix (e.g. c) so corrected files get their own release name")
     kw = dict(elevation=not a.no_elevation, correction=a.station_correction, release_suffix=a.release_suffix, force=a.force,

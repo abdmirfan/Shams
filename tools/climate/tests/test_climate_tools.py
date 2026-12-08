@@ -477,3 +477,64 @@ def test_built_file_rh_consistent_every_hour(tmp_path):
     assert head[5] == build_epw.comments1(build_epw.processing_from_report(
         __import__("json").loads((f.parent / (f.stem + "_report.json")).read_text())))
     assert "cosine weight" in head[5]
+
+
+# ----------------------------------------------------------------- release naming and pinning (re-review N-b, N-c, N-d)
+
+
+def test_new_builds_say_dew_point_is_capped_but_2026_2_keeps_its_notice():
+    assert "dew point capped at dry bulb" in build_epw.MONTH_JOINS
+    assert "capped" not in build_epw.LEGACY_MONTH_JOINS  # the 2026.2 rows were not built that way
+    assert "," not in build_epw.MONTH_JOINS
+
+
+def _main(module, argv, monkeypatch):
+    monkeypatch.setattr(sys, "argv", [module.__name__ + ".py", *argv])
+    module.main()
+
+
+def test_build_refuses_names_that_misstate_the_elevation_adjustment(monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(build_epw, "build", lambda *a, **k: calls.append(k) or Path("x.epw"))
+    with pytest.raises(SystemExit):
+        _main(build_epw, ["baghdad", "--release", "2027.1", "--out", "x"], monkeypatch)
+    assert "plain-ERA5 name" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        _main(build_epw, ["baghdad", "--release", "2027.1b", "--out", "x", "--no-elevation"], monkeypatch)
+    assert calls == []
+    _main(build_epw, ["baghdad", "--release", "2027.1", "--out", "x", "--no-elevation"], monkeypatch)
+    _main(build_epw, ["baghdad", "--release", "2027.1b", "--out", "x"], monkeypatch)
+    assert [c["elevation"] for c in calls] == [False, True]
+
+
+def test_refresh_builds_the_plain_release_without_elevation(monkeypatch, tmp_path):
+    import refresh_climate
+    runs = []
+    monkeypatch.setattr(refresh_climate, "run", lambda *a: runs.append(a))
+    monkeypatch.setattr(refresh_climate, "window_is_final", lambda v: True)
+    _main(refresh_climate, ["--release", "2027.1", "baghdad"], monkeypatch)
+    builds = [r for r in runs if r[0].endswith("build_epw.py")]
+    assert builds and all("--no-elevation" in r for r in builds)
+    assert not any(r[0].endswith("era5_orography.py") for r in runs)
+    runs.clear()
+    _main(refresh_climate, ["--release", "2027.1", "--elevation-variant", "baghdad"], monkeypatch)
+    variant = [r for r in runs if r[0].endswith("build_epw.py") and "2027.1b" in r]
+    assert len(variant) == 1 and "--no-elevation" not in variant[0] and "data/epw/2027.1b" in variant[0]
+
+
+@pytest.mark.parametrize("module,argv", [
+    ("era5_download", ["baghdad"]),
+    ("era5_timeseries", ["baghdad"]),
+    ("isd_fetch", ["baghdad"]),
+    ("bias_correct", ["fit", "baghdad"]),
+])
+def test_download_and_correction_tools_need_an_explicit_release(module, argv, monkeypatch, capsys):
+    import importlib
+    import types
+    if "cdsapi" not in sys.modules:  # the download client is not needed to parse the arguments
+        monkeypatch.setitem(sys.modules, "cdsapi", types.ModuleType("cdsapi"))
+    mod = importlib.import_module(module)
+    with pytest.raises(SystemExit) as ex:
+        _main(mod, argv, monkeypatch)
+    assert ex.value.code == 2  # argparse usage error, before any download or fit
+    assert "--release" in capsys.readouterr().err

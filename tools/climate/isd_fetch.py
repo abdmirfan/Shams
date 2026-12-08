@@ -136,8 +136,10 @@ def main():
     ap.add_argument("sites", nargs="*")
     ap.add_argument("--out", default="data/isd")
     ap.add_argument("--years", nargs=2, type=int)
-    ap.add_argument("--release", metavar="YYYY.N", help="release whose fixed data window to fetch, e.g. 2026.2 (default: the release of today's date, printed)")
+    ap.add_argument("--release", metavar="YYYY.N", help="release whose fixed data window to fetch, e.g. 2026.2 (required unless --years is given: never taken from today's date)")
     a = ap.parse_args()
+    if not a.release and not a.years:
+        ap.error("--release is required (or give --years)")
     if a.release:
         from config import pin_release
         pin_release(a.release)
