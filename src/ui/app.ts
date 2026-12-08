@@ -438,6 +438,7 @@ export class App implements ProjectHost {
     if (r.skippedNoMesh) warn.push(fmt(T.report.noMesh, { n: r.skippedNoMesh }));
     if (r.skippedOther) warn.push(fmt(T.report.skippedOther, { n: r.skippedOther }));
     if (r.degenerateRemoved) warn.push(`${T.report.meshesFixed}: ${r.degenerateRemoved.toLocaleString()}`);
+    if (r.normalsFixed) warn.push(fmt(T.report.normalsFixed, { n: r.normalsFixed.toLocaleString() }));
     if (r.edgesOff) warn.push(T.report.edgesOff);
     for (const w of r.warnings) {
       if (w === "mtlMissing") warn.push(T.report.mtlMissing);

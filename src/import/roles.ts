@@ -244,80 +244,43 @@ function shellPieces(
     const ra = find(a), rb = find(b);
     if (ra !== rb) parent[rb] = ra;
   };
-  /**
-   * Radial pairing at an edge shared by several faces: sorted by angle around
-   * the edge, each face is joined to the next one when the solid behind it
-   * (opposite its normal, from the winding) lies in that direction. Faces of
-   * touching boxes (a party wall: two coincident faces) are told apart this
-   * way. Inconsistent normals leave the faces unpaired; their pieces are then
-   * "open" and glued as before.
-   */
-  let ang = new Float64Array(16), side = new Int8Array(16), order = new Int32Array(16);
-  const before = (a: number, b: number) => (Math.abs(ang[a] - ang[b]) > 1e-6 ? ang[a] < ang[b] : side[a] < side[b]);
-  const pairAroundEdge = (e: number, list: Int32Array) => {
-    const lo = ea[e];
-    const n = list.length;
-    if (n > ang.length) {
-      ang = new Float64Array(n); side = new Int8Array(n); order = new Int32Array(n);
+  // 1. Join across manifold edges, and orient: a manifold edge must run in
+  // opposite directions in its two triangles. A second union-find (with parity)
+  // records, for every triangle, whether its winding agrees with the first
+  // triangle of its fragment (the triangles joined through manifold edges).
+  const fp = new Int32Array(nTri), fpar = new Uint8Array(nTri);
+  for (let i = 0; i < nTri; i++) fp[i] = i;
+  let rootPar = 0;
+  const froot = (x: number) => {
+    let r = x, p = 0;
+    while (fp[r] !== r) { p ^= fpar[r]; r = fp[r]; }
+    rootPar = p;
+    // Path compression, keeping parities to the root.
+    let c = x, cp = p;
+    while (fp[c] !== r && fp[c] !== c) {
+      const nx = fp[c], np = cp ^ fpar[c];
+      fp[c] = r; fpar[c] = cp;
+      c = nx; cp = np;
     }
-    let ux = 0, uy = 0, uz = 0, b1x = 0, b1y = 0, b1z = 0, b2x = 0, b2y = 0, b2z = 0;
-    for (let i = 0; i < n; i++) {
-      const t = list[i];
-      // Corners in winding order; k = the corner at the edge's `lo` end.
-      let k = 0;
-      while (k < 3 && cv[3 * t + k] !== lo) k++;
-      if (k === 3) return;
-      const kn = k === 2 ? 0 : k + 1, kp = k === 0 ? 2 : k - 1;
-      const forward = cv[3 * t + kn] !== lo && cv[3 * t + kn] === eb[e]; // winding runs lo -> hi
-      const p = index[3 * t + k] * 3, q = index[3 * t + (forward ? kn : kp)] * 3, r = index[3 * t + (forward ? kp : kn)] * 3;
-      const qx = position[q] - position[p], qy = position[q + 1] - position[p + 1], qz = position[q + 2] - position[p + 2];
-      const wx0 = position[r] - position[p], wy0 = position[r + 1] - position[p + 1], wz0 = position[r + 2] - position[p + 2];
-      if (i === 0) {
-        const l = Math.hypot(qx, qy, qz) || 1;
-        ux = qx / l; uy = qy / l; uz = qz / l;
-      }
-      // Third corner, perpendicular to the edge.
-      const d = wx0 * ux + wy0 * uy + wz0 * uz;
-      const wx = wx0 - d * ux, wy = wy0 - d * uy, wz = wz0 - d * uz;
-      if (i === 0) {
-        const l = Math.hypot(wx, wy, wz) || 1;
-        b1x = wx / l; b1y = wy / l; b1z = wz / l;
-        b2x = uy * b1z - uz * b1y; b2y = uz * b1x - ux * b1z; b2z = ux * b1y - uy * b1x;
-      }
-      ang[i] = Math.atan2(wx * b2x + wy * b2y + wz * b2z, wx * b1x + wy * b1y + wz * b1z);
-      // Normal by winding: (lo -> hi) x (lo -> third) when the winding runs lo -> hi.
-      let nx = qy * wz0 - qz * wy0, ny = qz * wx0 - qx * wz0, nz = qx * wy0 - qy * wx0;
-      if (!forward) { nx = -nx; ny = -ny; nz = -nz; }
-      // Direction of growing angle at this face: u x w.
-      const tx = uy * wz - uz * wy, ty = uz * wx - ux * wz, tz = ux * wy - uy * wx;
-      side[i] = nx * tx + ny * ty + nz * tz > 0 ? -1 : 1; // +1: the solid lies towards growing angle
-    }
-    // Pairs only when every face finds its partner; else a second try with all
-    // normals turned round (a model saved inside out, e.g. mirrored); else none.
-    for (const flip of [1, -1]) {
-      if (flip === -1) for (let i = 0; i < n; i++) side[i] = -side[i];
-      // Insertion sort by angle (a handful of faces). Same angle (coincident faces):
-      // the face closing a solid first, then the one opening the next.
-      for (let i = 0; i < n; i++) {
-        let j = i;
-        while (j > 0 && before(i, order[j - 1])) {
-          order[j] = order[j - 1];
-          j--;
-        }
-        order[j] = i;
-      }
-      let pairs = 0;
-      for (let j = 0; j < n; j++) if (side[order[j]] === 1 && side[order[(j + 1) % n]] === -1) pairs++;
-      if (pairs * 2 !== n) continue;
-      for (let j = 0; j < n; j++) {
-        const a = order[j], b = order[(j + 1) % n];
-        if (side[a] === 1 && side[b] === -1) union(list[a], list[b]);
-      }
-      return;
-    }
+    return r;
   };
-  // 1. Join across manifold edges.
-  for (let e = 0; e < nEdges; e++) if (valence[e] === 2) union(t0[e], t1[e]);
+  /** Winding of triangle t runs lo -> hi along edge e. */
+  const forwardAt = (t: number, e: number) => {
+    for (let k = 0; k < 3; k++) if (cornerEdge[3 * t + k] === e) return cv[3 * t + k] === ea[e];
+    return true;
+  };
+  for (let e = 0; e < nEdges; e++) {
+    if (valence[e] !== 2) continue;
+    union(t0[e], t1[e]);
+    const rel = forwardAt(t0[e], e) === forwardAt(t1[e], e) ? 1 : 0; // 1: one of them is turned round
+    const ra = froot(t0[e]), pa = rootPar, rb = froot(t1[e]), pb = rootPar;
+    if (ra !== rb) { fp[rb] = ra; fpar[rb] = pa ^ pb ^ rel; }
+    // (pa ^ pb) !== rel here: a non-orientable fragment (Moebius-like); its parities stay as found.
+  }
+  if (onProgress) onProgress(0.65);
+  const frag = new Int32Array(nTri), tpar = new Uint8Array(nTri);
+  for (let t = 0; t < nTri; t++) { frag[t] = froot(t); tpar[t] = rootPar; }
+
   // Triangles of every edge used three or more times (touching solids), in CSR form.
   const start = new Int32Array(nEdges + 1);
   for (let c = 0; c < maxEdges; c++) {
@@ -326,16 +289,160 @@ function shellPieces(
   }
   for (let e = 0; e < nEdges; e++) start[e + 1] += start[e];
   const tris = new Int32Array(start[nEdges]);
+  // Per entry: angle around the edge and the side of the solid, from the file's winding.
+  const angAll = new Float64Array(tris.length), sideAll = new Int8Array(tris.length);
   if (tris.length) {
     const fill = start.slice(0, nEdges);
     for (let c = 0; c < maxEdges; c++) {
       const e = cornerEdge[c];
       if (e >= 0 && valence[e] === 3) tris[fill[e]++] = (c / 3) | 0;
     }
-    // 2. Around such an edge, pair each face with its neighbour inside the same solid.
-    for (let e = 0; e < nEdges; e++) if (valence[e] === 3) pairAroundEdge(e, tris.subarray(start[e], start[e + 1]));
+    for (let e = 0; e < nEdges; e++) if (valence[e] === 3) radial(e);
   }
-  // 3. Open pieces: a boundary edge, a triangle collapsed by welding, or a shared
+  /**
+   * Radial data at an edge shared by several faces: the angle of each face
+   * around the edge and the side its solid lies on (opposite its normal, from
+   * the winding; +1 = towards growing angle). Turning a triangle round only
+   * negates its side.
+   */
+  function radial(e: number) {
+    const lo = ea[e];
+    let ux = 0, uy = 0, uz = 0, b1x = 0, b1y = 0, b1z = 0, b2x = 0, b2y = 0, b2z = 0;
+    for (let i = start[e], j = 0; i < start[e + 1]; i++, j++) {
+      const t = tris[i];
+      // Corners in winding order; k = the corner at the edge's `lo` end.
+      let k = 0;
+      while (k < 3 && cv[3 * t + k] !== lo) k++;
+      if (k === 3) { sideAll[i] = 0; continue; }
+      const kn = k === 2 ? 0 : k + 1, kp = k === 0 ? 2 : k - 1;
+      const forward = cv[3 * t + kn] !== lo && cv[3 * t + kn] === eb[e]; // winding runs lo -> hi
+      const p = index[3 * t + k] * 3, q = index[3 * t + (forward ? kn : kp)] * 3, r = index[3 * t + (forward ? kp : kn)] * 3;
+      const qx = position[q] - position[p], qy = position[q + 1] - position[p + 1], qz = position[q + 2] - position[p + 2];
+      const wx0 = position[r] - position[p], wy0 = position[r + 1] - position[p + 1], wz0 = position[r + 2] - position[p + 2];
+      if (j === 0) {
+        const l = Math.hypot(qx, qy, qz) || 1;
+        ux = qx / l; uy = qy / l; uz = qz / l;
+      }
+      // Third corner, perpendicular to the edge.
+      const d = wx0 * ux + wy0 * uy + wz0 * uz;
+      const wx = wx0 - d * ux, wy = wy0 - d * uy, wz = wz0 - d * uz;
+      if (j === 0) {
+        const l = Math.hypot(wx, wy, wz) || 1;
+        b1x = wx / l; b1y = wy / l; b1z = wz / l;
+        b2x = uy * b1z - uz * b1y; b2y = uz * b1x - ux * b1z; b2z = ux * b1y - uy * b1x;
+      }
+      angAll[i] = Math.atan2(wx * b2x + wy * b2y + wz * b2z, wx * b1x + wy * b1y + wz * b1z);
+      // Normal by winding: (lo -> hi) x (lo -> third) when the winding runs lo -> hi.
+      let nx = qy * wz0 - qz * wy0, ny = qz * wx0 - qx * wz0, nz = qx * wy0 - qy * wx0;
+      if (!forward) { nx = -nx; ny = -ny; nz = -nz; }
+      // Direction of growing angle at this face: u x w.
+      const tx = uy * wz - uz * wy, ty = uz * wx - ux * wz, tz = ux * wy - uy * wx;
+      sideAll[i] = nx * tx + ny * ty + nz * tz > 0 ? -1 : 1;
+    }
+  }
+
+  // 2. Orientation of the fragments that meet at such edges. A solid saved
+  // inside out (or one face of it) must not stop the party wall from pairing:
+  // fragment flips are chosen edge by edge (breadth first from the first
+  // fragment) so that every edge pairs, preferring the fewest flips, i.e. the
+  // file's own winding where it works.
+  const fragFlip = new Int8Array(nTri).fill(-1); // by fragment root; -1 = not decided
+  const effFlip = (t: number) => (tpar[t] ^ (fragFlip[frag[t]] > 0 ? 1 : 0));
+  let ang = new Float64Array(16), side = new Int8Array(16), order = new Int32Array(16);
+  const before = (a: number, b: number) => (Math.abs(ang[a] - ang[b]) > 1e-6 ? ang[a] < ang[b] : side[a] < side[b]);
+  /**
+   * Radial pairing at an edge shared by several faces: sorted by angle around
+   * the edge, each face is joined to the next one when the solid behind it
+   * lies in that direction. Faces of touching boxes (a party wall: two
+   * coincident faces) are told apart this way. Pairs only when every face
+   * finds its partner; else a second try with all normals turned round (a
+   * model saved inside out); else none. Returns whether it paired.
+   */
+  const pairAt = (e: number, doUnion: boolean): boolean => {
+    const s0 = start[e], n = start[e + 1] - s0;
+    if (n > ang.length) { ang = new Float64Array(n); side = new Int8Array(n); order = new Int32Array(n); }
+    for (let i = 0; i < n; i++) {
+      const sd = sideAll[s0 + i];
+      if (sd === 0) return false;
+      ang[i] = angAll[s0 + i];
+      side[i] = effFlip(tris[s0 + i]) ? -sd : sd;
+    }
+    for (const flip of [1, -1]) {
+      if (flip === -1) for (let i = 0; i < n; i++) side[i] = -side[i];
+      // Insertion sort by angle (a handful of faces). Same angle (coincident faces):
+      // the face closing a solid first, then the one opening the next.
+      for (let i = 0; i < n; i++) {
+        let j = i;
+        while (j > 0 && before(i, order[j - 1])) { order[j] = order[j - 1]; j--; }
+        order[j] = i;
+      }
+      let pairs = 0;
+      for (let j = 0; j < n; j++) if (side[order[j]] === 1 && side[order[(j + 1) % n]] === -1) pairs++;
+      if (pairs * 2 !== n) continue;
+      if (doUnion) {
+        for (let j = 0; j < n; j++) {
+          const a = order[j], b = order[(j + 1) % n];
+          if (side[a] === 1 && side[b] === -1) union(tris[s0 + a], tris[s0 + b]);
+        }
+      }
+      return true;
+    }
+    return false;
+  };
+  if (tris.length) {
+    // Fragment -> non-manifold edges (CSR over fragment roots that have any).
+    const fStart = new Int32Array(nTri + 1);
+    for (let e = 0; e < nEdges; e++) if (valence[e] === 3) for (let i = start[e]; i < start[e + 1]; i++) fStart[frag[tris[i]] + 1]++;
+    for (let f = 0; f < nTri; f++) fStart[f + 1] += fStart[f];
+    const fEdges = new Int32Array(fStart[nTri]);
+    const fFill = fStart.slice(0, nTri);
+    for (let e = 0; e < nEdges; e++) if (valence[e] === 3) for (let i = start[e]; i < start[e + 1]; i++) fEdges[fFill[frag[tris[i]]]++] = e;
+    const queue: number[] = [];
+    const unknown: number[] = [];
+    const masks: number[][] = [];
+    const masksFor = (k: number) => {
+      if (!masks[k]) {
+        const m: number[] = [];
+        for (let x = 0; x < 1 << k; x++) m.push(x);
+        const pc = (x: number) => { let c = 0; while (x) { c += x & 1; x >>= 1; } return c; };
+        m.sort((a, b) => pc(a) - pc(b) || a - b);
+        masks[k] = m;
+      }
+      return masks[k];
+    };
+    const setFrag = (f: number, v: number) => {
+      fragFlip[f] = v;
+      for (let i = fStart[f]; i < fStart[f + 1]; i++) queue.push(fEdges[i]);
+    };
+    for (let e0 = 0; e0 < nEdges; e0++) {
+      if (valence[e0] !== 3) continue;
+      const f0 = frag[tris[start[e0]]];
+      if (fragFlip[f0] >= 0) continue;
+      setFrag(f0, 0);
+      while (queue.length) {
+        const e = queue.pop()!;
+        unknown.length = 0;
+        for (let i = start[e]; i < start[e + 1]; i++) {
+          const f = frag[tris[i]];
+          if (fragFlip[f] < 0 && !unknown.includes(f)) unknown.push(f);
+        }
+        if (!unknown.length) continue;
+        const k = unknown.length;
+        let chosen = 0;
+        if (k <= 8) {
+          for (const m of masksFor(k)) {
+            for (let j = 0; j < k; j++) fragFlip[unknown[j]] = (m >> j) & 1;
+            if (pairAt(e, false)) { chosen = m; break; }
+          }
+        }
+        for (let j = 0; j < k; j++) setFrag(unknown[j], (chosen >> j) & 1);
+      }
+    }
+    if (onProgress) onProgress(0.8);
+    // 3. Around such an edge, pair each face with its neighbour inside the same solid.
+    for (let e = 0; e < nEdges; e++) if (valence[e] === 3) pairAt(e, true);
+  }
+  // 4. Open pieces: a boundary edge, a triangle collapsed by welding, or a shared
   // edge that the piece itself uses other than twice.
   const open = new Uint8Array(nTri); // by root
   for (let e = 0; e < nEdges; e++) if (valence[e] === 1) open[find(t0[e])] = 1;
@@ -355,7 +462,32 @@ function shellPieces(
       i = j;
     }
   }
-  // 4. Open pieces are glued to every piece they touch at a vertex (order-independent:
+  // 5. Closed shells face outwards: signed volume of each closed piece, with the
+  // orientation found above; a negative one is turned round as a whole. Open
+  // pieces keep the file's winding.
+  const vol = new Float64Array(nTri); // by root
+  for (let t = 0; t < nTri; t++) {
+    const r = find(t);
+    if (open[r]) continue;
+    const a = index[3 * t] * 3, b = index[3 * t + 1] * 3, c = index[3 * t + 2] * 3;
+    const ax = position[a], ay = position[a + 1], az = position[a + 2];
+    const bx = position[b], by = position[b + 1], bz = position[b + 2];
+    const cx = position[c], cy = position[c + 1], cz = position[c + 2];
+    const v = ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
+    vol[r] += effFlip(t) ? -v : v;
+  }
+  let flip: Uint8Array | null = null, flipCount = 0;
+  for (let t = 0; t < nTri; t++) {
+    const r = find(t);
+    if (open[r]) continue;
+    const f = effFlip(t) ^ (vol[r] < 0 ? 1 : 0);
+    if (f) {
+      flip ??= new Uint8Array(nTri);
+      flip[t] = 1;
+      flipCount++;
+    }
+  }
+  // 6. Open pieces are glued to every piece they touch at a vertex (order-independent:
   // all open flags are read before the first union).
   const openAt = new Int32Array(nVert).fill(-1);
   for (let t = 0; t < nTri; t++) {
@@ -370,7 +502,7 @@ function shellPieces(
   }
   const out = new Int32Array(nTri);
   for (let t = 0; t < nTri; t++) out[t] = find(t);
-  return { piece: out, flip: null, flipCount: 0 };
+  return { piece: out, flip, flipCount };
 }
 
 /**

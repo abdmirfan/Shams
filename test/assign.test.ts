@@ -102,12 +102,37 @@ describe("connected components", () => {
     const q = bp.length / 3;
     const idx = Uint32Array.from([...bi, q, q + 2, q + 1, q, q + 3, q + 2]);
     expect(connectedComponents(pos, idx).count).toBe(1);
-    // One box turned inside out next to a normal one: the party wall cannot be paired, so they stay one piece.
+    // One box turned inside out next to a normal one: its winding is repaired first, so they still come apart.
     const [fp, fi] = soup([[0, 0, 0, 1, 1, 1], [1, 0, 0, 2, 1, 1]], [0]);
-    expect(connectedComponents(fp, fi).count).toBe(1);
+    const fr = connectedComponents(fp, fi);
+    expect(fr.count).toBe(2);
+    expect(fr.flipCount).toBe(12); // the inside-out box is turned outwards
+    // (The two coincident party-wall faces are interchangeable: either one may close either box.)
+    for (let k = 0; k < 12; k++) if (k !== 6 && k !== 7) expect(fr.flip![k]).toBe(1);
     // Both inside out: consistent again, two pieces.
     const [gp, gi] = soup([[0, 0, 0, 1, 1, 1], [1, 0, 0, 2, 1, 1]], [0, 1]);
     expect(connectedComponents(gp, gi).count).toBe(2);
+  });
+  it("normal repair: inside-out houses in a row, and single flipped triangles, still split one per house", () => {
+    const specs = [[0, 0, 0, 6, 10, 7], [6, 0, 0, 12, 10, 9], [12, 0, 0, 18, 10, 7], [18, 0, 0, 24, 10, 8], [24, 0, 0, 30, 10, 7.5]];
+    for (const flipped of [[1, 3], [0, 2, 4], [0, 1, 2, 3, 4], [4]]) {
+      const [pos, idx] = soup(specs, flipped);
+      const r = connectedComponents(pos, idx);
+      expect(r.count).toBe(5);
+      expect(r.flipCount).toBe(flipped.length * 12);
+      for (const b of flipped) expect(r.flip![b * 12]).toBe(1);
+    }
+    // One triangle of the middle house turned round (a bad export): repaired by the manifold-edge propagation.
+    const [pos, idx] = soup(specs);
+    const t = 2 * 12 + 4;
+    [idx[3 * t + 1], idx[3 * t + 2]] = [idx[3 * t + 2], idx[3 * t + 1]];
+    const r = connectedComponents(pos, idx);
+    expect(r.count).toBe(5);
+    expect(r.flipCount).toBe(1);
+    expect(r.flip![t]).toBe(1);
+    // Consistent models are left exactly as they are.
+    const [cp, ci] = soup(specs);
+    expect(connectedComponents(cp, ci).flip).toBeNull();
   });
   it("welds duplicated (unindexed) vertices by position", () => {
     const a = box(0, 0, 0, 1, 1, 1), b = box(3, 0, 0, 4, 1, 1);
