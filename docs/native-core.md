@@ -70,8 +70,8 @@ number arrays cross the bridge. Measured with the release app on Linux
 | 1 MB of floats as a JSON number array | 44 ms | | | |
 
 Large single responses get non-linearly slower (the WebView copies and
-re-allocates), so **transfers are cut into pieces of 8-16 MB**: the result of a
-job above 16 MB stays in a blob store in Rust, the command answers a small
+re-allocates), so **transfers are cut into pieces of 8 MB** (both sides, review N8): the result of a
+job above 8 MB stays in a blob store in Rust, the command answers a small
 NCB1 `{blobId, length}`, and the TS side reads it in 8 MB pieces
 (`core_blob_read(blobId, offset, length)`, then `core_blob_free`). Request
 bodies above 8 MB are written first in pieces (`core_blob_write`, headers
@@ -80,16 +80,39 @@ empty body and the header `noor-blob`. `src/native/core.ts` `callCore` does
 all of this. A 5M-triangle import result (~200 MB) is then about 1.5 s of
 transfer, versus ~10 s in one piece.
 
+UI thread (review B2): a model file is never read whole on the UI thread. `callCore` takes a
+`Blob` (the `File`) and reads it with `file.slice()` one piece at a time straight into
+`core_blob_write`; the pieces it sent are also kept as small Blobs for saving the project
+(`nativeImport` `onPiece`), so the WebView holds the file once, not two or three times. A
+kept result is read array by array, each array into its own buffer (no copy of one big
+buffer per array). `test/native-mainthread.test.ts` measures it with the IPC mocked: 160 MB in
+and 160 MiB out, the longest busy stretch is ~23 ms (349 ms with the first version).
+
+Blob store safety (review S5, S6, item 5): at most 4 uploads at once and 3.6 GB in all, a blob
+nobody wrote or read for 2 minutes is dropped, a failed or cancelled call frees its upload,
+a result that arrives after a cancel is freed, and the first `core_info {reset: true}` of a
+page (TS asks once) drops everything an earlier page left (blobs, context, running jobs), so a
+reload during a big import does not keep gigabytes alive.
+
 **Windows (WebView2) is not measured yet.** WebView2 uses a different IPC path
-(custom protocol over `WebResourceRequested`). Laptop check: run
-`set NOOR_IPC_BENCH=1 && noor.exe`; the result is written to
-`%TEMP%\noor-ipc-bench.json` (release builds have no console) and the app quits.
+(custom protocol over `WebResourceRequested`). Laptop check, in **PowerShell** (review S7):
+
+```powershell
+$env:NOOR_IPC_BENCH = "1"; & ".\noor.exe"; Remove-Item Env:NOOR_IPC_BENCH
+Get-Content "$env:TEMP\noor-ipc-bench.json"
+```
+
+(In cmd.exe, `set NOOR_IPC_BENCH=1&& noor.exe` with no space before `&&`; the app also accepts
+`"1 "` now.) The result is written to `%TEMP%\noor-ipc-bench.json` (release builds have no
+console) and the app quits. The bench and self-test commands refuse unless their variable was
+set when the app started, so a page cannot use them to allocate memory.
 If WebView2 is much slower, lower the piece size; the code does not depend on it.
 
 ## 3. Threading
 
 - One rayon pool for the core (`noor_core::pool()`), sized `cores - 1` (at least
-  1) so the UI process and the WebView keep a core. `NOOR_CORE_THREADS` overrides.
+  1) so the UI process and the WebView keep a core. `NOOR_CORE_THREADS` overrides,
+  clamped to 1..2x the cores; if the pool cannot start, one thread (review N7).
 - Commands run in `spawn_blocking`; the work inside uses the pool.
 - BVH build: `rayon::join` on subtrees of 32k or more triangles. The split
   decisions are the same as sequential, so the result is identical (tested).
@@ -102,8 +125,18 @@ If WebView2 is much slower, lower the piece size; the code does not depend on it
 - Each job has an id chosen by TS. `core.rs` keeps a table `jobId -> AtomicBool`.
   `core_cancel(jobId)` sets the flag, also before the job has started (the
   flag waits in the table), so there is no race between start and cancel.
-- The core checks the flag between chunks (every 64 cells, every subtree,
-  every parse block) and returns `"cancelled"`.
+- The core checks the flag at bounded intervals and returns `"cancelled"` (review S1;
+  the first version of this sentence claimed more than the code did):
+  - rays: every chunk of 64 cells;
+  - BVH build (context and picking): before every subtree of 32k triangles or more;
+  - OBJ parse: every 16k lines, and every 64k triangles of one n-gon fan; STL per block;
+  - merge: per part and inside each layer's merge; edges: every 64k triangles;
+  - split: every 256k steps of every loop (weld, union-find, shells, pairing), and the
+    radial pairing of one edge is capped at 64 faces (fans of identical faces were
+    quadratic: 1M copies took over 9 minutes; the split now takes about a second), in Rust and
+    TS alike. (Such a stack is then refused with `stackedFaces`, section 7.)
+- `callCore` rejects **at once** when the signal aborts (the UI does not wait for the core);
+  the core is told with `core_cancel` and whatever it still answers is freed.
 - While a job runs, a monitor thread emits the Tauri event `core-progress`
   `{jobId, stage, fraction}` at most ten times a second, only when it changed.
 - TS (`src/native/core.ts`) maps this onto the shared progress card in
@@ -133,8 +166,43 @@ WebView's own JS heap and GPU buffers up to ~4 GB:
 | 50M triangles | ~12 GB | no; needs out-of-core or decimated context |
 
 Rules: the shading context is dropped before a new one is built (it is
-~300 MB at 5M), and `core_clear_context` runs when a model is closed. Results
-are read once and then freed from the blob store.
+~300 MB at 5M), and `core_clear_context` runs when the pool's model changes or is
+released (model closed or replaced; review S5). Results are read once and then freed
+from the blob store.
+
+### Import budget and clean failure (review B1)
+
+Rust aborts the process when an allocation fails, whatever the panic strategy, and on Windows
+heavy commit charge pages the whole machine first. So the import:
+
+- **estimates before parsing**: OBJ: a line scan counts `v` and the triangles of `f` lines;
+  binary STL: the facet count (capped by the file size); ASCII STL: the `vertex` lines. Peak
+  bytes = 4x file + 56 B per OBJ vertex + 320 B per triangle (OBJ), 2x file + 320 B per
+  triangle (STL), plus 2x the companions. Above the budget it answers `tooBigMemory`
+  {mtris, gb} at once, with an EN + AR message (`importErr.tooBigMemory`).
+- **budget** = 40% of physical memory (6.4 GB on the 16 GB minimum; Windows
+  `GlobalMemoryStatusEx`, Linux `/proc/meminfo`), 6 GiB when unknown, `NOOR_CORE_MEMORY_MB`
+  overrides; a job may lower it (tests), never raise it. `core_info` reports it.
+- **allocates fallibly**: every buffer that grows with the model goes through `mem.rs`
+  (`try_reserve`), so a wrong estimate still ends in `tooBigMemory`, not an abort.
+- **counts degenerate faces without storing them**: a 40 MB n-gon of repeated vertices
+  (`f 1 2 1 2 ...`) needed 3.4 GB; now 79 MB and 2.4 s, then `noGeometry`.
+- **writes the result array by array** into the output and drops each source as it goes.
+
+Measured peak RSS (CLI, release, 3 threads), before -> after: city 500k OBJ 188 -> 167 MB;
+hospital 5M binary STL 1344 -> 1533 MB (8.0 s wall); 40 MB degenerate n-gon ~3.4 GB -> 79 MB
+(2.3 s, `noGeometry`); 1M identical triangles >9 min -> 1.2 s (`stackedFaces`). The hospital's RSS rose because `try_vec` writes its pages where
+`vec![0; n]` got lazily zeroed pages from calloc; Windows counts the whole allocation against
+the commit limit either way, so the commit charge did not change.
+
+### Shading context ids (review S2)
+
+`core_set_context` issues the context's id and answers NCB1 `{contextId, triangles, maxAbs,
+seconds}` (the first version answered JSON, which `decodeWire` rejected, so native rays never
+ran in the app). Every run names the id; the core refuses a run whose context is not the
+installed one, and a build that finishes after a newer one was asked for is dropped. Two pools,
+two tools, a reload or out-of-order builds can therefore never cast against the wrong geometry:
+the pool falls back to its workers.
 
 ## 6. Ray engine: own BVH vs crates
 
@@ -167,10 +235,17 @@ target needs 4+ cores (the laptop has more) or Embree.
 - Sun hours: identical f32 hours on every cell (examples x 3 periods, city 20k cells).
 - Radiation visibility bits: identical (examples, 145 patches x 2).
 - Footprint (ground cells inside buildings): identical.
-- One known difference: the TS pool computes the ray offset floor
-  (`maxAbs x 4e-6`) per chunk of cells, Rust over all cells. Results only
-  differ when cells sit more than 2.5 km from the origin and the nominal 1 cm
-  offset is below the floor; the Rust value is the conservative one.
+- Ray offset: the floor (`maxAbs x 4e-6`) uses one `maxAbs` for the whole run on both paths
+  (the pool passes the prepare's value to every chunk and to the core; review N1), and both
+  skip NaN and infinities. The tools report the offset the runs used.
+- Non-finite input (review S3): triangles with a NaN or infinite corner are dropped at import
+  on both paths and counted (`report.nonFiniteRemoved`, shown with the degenerate count); the
+  core refuses a context with non-finite blockers (the workers then run, with the same
+  NaN-safe offset). A NaN cell no longer turns the other cells' sun hours into full sun.
+- Leaves over 65,535 triangles (review item 3): three-mesh-bvh stores a leaf's count in 16
+  bits, so a stack of more than 65,535 copies in one place lost the rest silently. Both paths
+  now refuse: import with `stackedFaces`, the shading context with the tools' own message
+  (EN + AR). `bvh::build` still writes three-mesh-bvh's exact bytes for the oracle.
 
 Grid generation (surface cells, ground grid, planar regions) **stays in TS**
 (prepare worker): it is fast (<0.3 s at 500k), tightly bound to the role and
@@ -265,12 +340,18 @@ All TS changes are new files plus two thin hooks:
   the core, so no extra SDKs. rayon, serde, serde_json, sha2 are pure Rust.
 - `[profile.release.package.noor-core] opt-level = 3` overrides the app's `"s"`
   only for the core; `codegen-units = 1` and LTO still apply (longer link).
-- Release profile has `panic = "abort"`: a panic in the core ends the whole app.
-  All inputs are validated (index range, array lengths, NaN) and errors are
-  returned, never unwrapped. Keep it that way.
+- Panics (Windows review item 6): the release profile now **unwinds**
+  (`panic = "unwind"`), and `core.rs` `run_job` wraps each job body in `catch_unwind`, so a
+  bug in the core becomes that job's error and the app falls back to the TS path instead of
+  closing with unsaved work. The job owns its data and no state mutex is held while it runs,
+  so nothing is left half-changed. The cost is unwind tables in the binary (small on MSVC,
+  which keeps them for SEH anyway). Allocation failure still aborts whatever this says, which
+  is why large buffers use `try_reserve` (section 5). Inputs are still validated (index range,
+  array lengths, non-finite positions in the context) and errors returned, not unwrapped.
 - WebView2 IPC throughput: to measure (section 2): `NOOR_IPC_BENCH=1`.
-- Core self-test on WebView2: `NOOR_CORE_SELFTEST=1` -> `%TEMP%\noor-core-selftest.json`,
-  `"pass": true` expected. Specific risk: raw request bodies with custom headers
+- Core self-test on WebView2, in PowerShell:
+  `$env:NOOR_CORE_SELFTEST = "1"; & ".\noor.exe"; Remove-Item Env:NOOR_CORE_SELFTEST`, then
+  `Get-Content "$env:TEMP\noor-core-selftest.json"`; `"pass": true` expected. Specific risk: raw request bodies with custom headers
   (`noor-blob`...) go through WebView2's custom-protocol path; if headers do not arrive,
   uploads above 8 MB fail and the app falls back to the TS path (slower, still correct).
 - Then in the app: import `examples/*.obj` and a large STL, run sun hours and radiation;
@@ -280,10 +361,28 @@ All TS changes are new files plus two thin hooks:
   if the first run is slow and repeat.
 - Thread count: `available_parallelism` on Windows counts logical cores of one
   processor group (up to 64); fine for laptops.
+- Oracle tests on Windows (review N3): `test/core-cli.ts` looks for
+  `src-tauri\target\release\noor-core-cli.exe` (or `NOOR_CORE_CLI`) and says why the native
+  tests are skipped when it is missing. In PowerShell:
+
+  ```powershell
+  cd src-tauri; cargo build --release -p noor-core; cd ..
+  npx vitest run test/native-core.test.ts test/native-import.test.ts
+  # another build: $env:NOOR_CORE_CLI = "C:\path\to\noor-core-cli.exe"
+  ```
+
+  Float arrays compare NaN-aware (any NaN equals any NaN): Rust writes the canonical quiet NaN,
+  V8 on Windows another bit pattern for the same value. Non-finite triangles are dropped at
+  import now, so a NaN only remains where TS has one too.
 - If Embree is ever added: `embree4.dll` + `tbb12.dll` beside `noor.exe`, NSIS
   bundle resources, and code signing for both.
 
 ## 9. Dependencies
+
+The complete list of crates in the Windows app, with licences, copyright lines and licence
+texts, is generated into `THIRD_PARTY_NOTICES.md` by `node tools/licenses/rust-notices.mjs`
+(offline, from `Cargo.lock` and the downloaded crate sources; `--check` for CI; it fails on a
+GPL, AGPL or LGPL-only crate). Run it after every `Cargo.lock` change. The core's own:
 
 | Crate | Licence | Use |
 |---|---|---|
