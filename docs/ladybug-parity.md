@@ -187,25 +187,28 @@ Already partly in v1 through Radiance.
 
 Irfan (2026-12-08): "Make sure our app has all features that Ladybug, Honeybee, Dragonfly do. I don't mind licensing now. Just do it. And I do want full district energy modeling implemented."
 
-**Licence fork, waiting on Irfan's confirmation.** Ladybug, Honeybee and Dragonfly are AGPL-3.0. Reusing their code makes Noor AGPL-3.0 too. Noor can still be sold, but every user must be able to get the full source, and anyone may pass it on for free. Until he confirms, we keep writing our own code but design the backend so that reuse can drop in.
+**Decided 2026-12-08 (Irfan): "Write your own and make sure it's just as accurate as them. Use the same mathematical equations or physics equations they use."** Noor stays closed source:
+- **No Ladybug Tools code.** Ladybug, Honeybee and Dragonfly are AGPL. We implement the same published equations and physics, cite the primary sources, and validate every feature numerically against Ladybug, Honeybee and Dragonfly outputs on Irfan's laptop. Each feature's tolerance is listed with it.
+- **Permissive engines are bundled unmodified as separate programs:**
+  - Radiance (BSD-style)
+  - EnergyPlus and OpenStudio SDK (BSD-3)
+  - URBANopt CLI (BSD-3)
+  - OpenDSS (BSD)
+  - Modelica Buildings Library (BSD-3), for district thermal systems
+  - REopt.jl (BSD-3)
+  
+  Most of the physics sits in these engines, so the accuracy target is reachable: Noor writes the same simulation inputs Honeybee or Dragonfly would, then reads the results back.
+- **GPL tools are not reused:**
+  - UWG (urban heat island, GPL-3) is re-implemented from Bueno et al. (2013, 2014).
+  - OpenFOAM (GPL-3) could only ever run as a separate program the user installs. That is a later decision.
+  - The Modelica compiler for district thermal systems needs a licence check (OpenModelica is OSMC-PL/GPL). Running it as a separate tool may be acceptable, but that is to verify.
+- **Release naming (Irfan):** the next release is **V2**. It carries Radiance and the Honeybee and Dragonfly parity work, district energy included. Test installers keep semver 0.x until V2 (2.0.0), and are made only on Irfan's go.
 
-**Recommended architecture if reuse is confirmed.** Bundle the Ladybug Tools Python SDK (ladybug-core, honeybee-core/-energy/-radiance, dragonfly-core/-energy/-uwg) as a sidecar process: an embedded Python, driven by Noor's TypeScript UI through HBJSON/DFJSON files. The engines are bundled next to it:
-- Radiance (BSD-style)
-- EnergyPlus + OpenStudio SDK (BSD-3)
-- URBANopt CLI (BSD-3; needs Ruby + OpenStudio)
-- UWG (GPL-3, separate program)
-- OpenDSS (BSD) for district electrical networks
-- REopt (REopt.jl BSD; the hosted REopt API needs a free NREL key)
-
-This is how Pollination and the Grasshopper plugins themselves work, and it is the only realistic way to reach full parity. Our UI, import, grid, viewport and exports stay as they are.
-
-The installer grows to roughly 1.5–2.5 GB (OpenStudio and URBANopt dominate). A modular installer, with district energy as an optional download, keeps the base app small.
-
-Without reuse, Honeybee and Dragonfly parity means re-implementing what NREL and Ladybug Tools built over about ten years. That is not achievable on any useful timescale, so the estimates below assume reuse. Rows marked "own" stay our own code either way.
+The staged order and effort estimates below assume our own code with bundled engines.
 
 ### 10a. Honeybee: model
 
-| Feature | Noor | Effort with reuse |
+| Feature | Stage | Effort (agent-days) |
 |---|---|---|
 | Rooms from imported closed volumes (solid detection, one room per volume), Honeybee Model JSON export/import | E1 | 6 |
 | Apertures from the glazing layer, by ratio, by WWR per orientation; doors; shades (louvres, fins, overhangs) | E1 | 5 |
@@ -215,7 +218,7 @@ Without reuse, Honeybee and Dragonfly parity means re-implementing what NREL and
 
 ### 10b. Honeybee-Energy (EnergyPlus / OpenStudio)
 
-| Feature | Noor | Effort with reuse |
+| Feature | Stage | Effort (agent-days) |
 |---|---|---|
 | Simulation parameters, run EnergyPlus via OpenStudio, progress and errors | E1 | 4 |
 | Results: EUI, end uses, monthly and hourly loads, peak loads, zone temperatures, thermal comfort maps from E+ results | E1 | 6 |
@@ -228,7 +231,7 @@ Without reuse, Honeybee and Dragonfly parity means re-implementing what NREL and
 
 ### 10c. Honeybee-Radiance (daylight, beyond section 9)
 
-| Feature | Noor | Effort with reuse |
+| Feature | Stage | Effort (agent-days) |
 |---|---|---|
 | Point-in-time grid and view (illuminance, luminance, DF, sky view) | R2 (after radiation) | 4 |
 | Annual daylight 2-phase, 3-phase, 5-phase; aperture groups and dynamic shading states | E3 | 10 |
@@ -239,7 +242,7 @@ Without reuse, Honeybee and Dragonfly parity means re-implementing what NREL and
 
 ### 10d. Dragonfly: urban and district
 
-| Feature | Noor | Effort with reuse |
+| Feature | Stage | Effort (agent-days) |
 |---|---|---|
 | Building footprints to multi-storey buildings (stories, floor-to-floor, core/perimeter zoning), DFJSON | D1 | 6 |
 | Context shades, site terrain, roads (as context) | D1 | 3 |
@@ -258,7 +261,7 @@ OpenFOAM is GPL-3. With licensing relaxed, it can run as a separate bundled prog
 ### Staged order (after the current Radiance work)
 
 1. **R1** radiation (now), **R2** daylight point-in-time, sky dome.
-2. **E0** backend sidecar: embedded Python + SDK + engines, packaging, about 8 agent-days. Waits for the licence confirmation.
+2. **E0** engine sidecar: bundled EnergyPlus/OpenStudio (and later URBANopt, OpenDSS) as Tauri sidecars with a Rust runner, progress and cancellation, about 8 agent-days.
 3. **E1** Honeybee model + EnergyPlus core + validation.
 4. **E2** HVAC, airflow and PV.
 5. **E3** annual daylight, glare, baselines and parametrics.
@@ -267,7 +270,11 @@ OpenFOAM is GPL-3. With licensing relaxed, it can run as a separate bundled prog
 8. **D3** district thermal and electrical systems.
 9. **D4** CFD.
 
-**Honest size.** About 220 agent-days with reuse, which at two agents is roughly **6–10 months** for E0–D3. That is on top of the Ladybug items above, some of which become cheaper with reuse. Two things make it possible at all: the backend reuse, and validation against the original tools on the laptop. Without reuse, add years.
+**Honest size, own code.** The table efforts assumed the SDK could be reused. Writing our own model builders, translators and result readers adds roughly 40–60 %. That puts E0–D3 at about **300–350 agent-days**: around **12–18 months with two agents**, on top of the remaining Ladybug items. Most of the physics is in the bundled engines, so accuracy is reachable. The pacing items are:
+- the volume of model-building and translation code
+- validation runs on the laptop
+
+The main ways to go faster are more agents at once (cost) or narrowing what V2 must contain.
 
 ## Totals and order
 
