@@ -39,3 +39,7 @@ src-tauri/radiance/bin/
 src-tauri/radiance/lib/
 src-tauri/radiance/VERSION
 .cache/radiance/
+
+# Local .NET SDK caches (never committed).
+.nuget/
+.dotnet-home/
