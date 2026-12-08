@@ -12,7 +12,7 @@
 import { IGDB } from "./glazing";
 import type { Construction, Material, PropertyKey, PropertyValue, SourceRef, ValueStatus } from "./types";
 
-export const LIBRARY_VERSION = "2026.12-m1.1";
+export const LIBRARY_VERSION = "2026.12-m1.2";
 
 const v = (value: number, status: ValueStatus, sources: [string, string][], note?: string): PropertyValue => ({
   value, status, sources: sources.map(([id, where]): SourceRef => ({ id, where })), ...(note ? { note } : {}),
@@ -70,6 +70,7 @@ const HARDWOOD = {
   density: v(700, "checked", [["iso10456", "Table 3, timber 700 kg/m³"]], "Typical of the hardwoods used for Iraqi joinery and shanasheel; ASHRAE 2005 hardwoods 640–700 kg/m³ at 0.16–0.17 W/m·K agree."),
   specificHeat: v(1600, "checked", [["iso10456", "Table 3, timber"]]),
   mu: v(200, "cited", [["iso10456", "Table 3, timber 700 kg/m³: μ 200 (dry) / 50 (wet)"]]),
+  emissivity: v(0.94, "checked", [["cibseC", "Table 3.7: timber 0.94 (normal)"]], "Same basis as the rest of the library: CIBSE Guide C normal emissivity."),
 };
 const DRY_SOIL = {
   conductivity: v(0.25, "checked", [["aldoury2021", "Table 1: soil (fill, 'tahwir'), 0.05–0.15 m"]], "Goward (1981) via Heisler & Brazel Table 2-3: dry soil 0.25 W/m·K at 1600 kg/m³ (agrees). Moist soil conducts several times more (ISO 10456 clay/silt 1.5)."),
@@ -268,7 +269,7 @@ const OPAQUE: Material[] = [
     id: "timber-hard", category: "wood",
     names: { en: "Timber, hardwood", ar: "خشب صلد" },
     props: { ...HARDWOOD },
-    unsourced: ["visRefl", "solAbs", "emissivity", "specularity", "roughness"],
+    unsourced: ["visRefl", "solAbs", "specularity", "roughness"],
   },
   {
     id: "timber-soft", category: "wood",
@@ -278,22 +279,23 @@ const OPAQUE: Material[] = [
       density: v(500, "checked", [["iso10456", "Table 3, timber 500 kg/m³"]]),
       specificHeat: v(1600, "checked", [["iso10456", "Table 3, timber"]]),
       mu: v(50, "cited", [["iso10456", "Table 3, timber 500 kg/m³: μ 50 (dry) / 20 (wet)"]]),
+      emissivity: v(0.94, "checked", [["cibseC", "Table 3.7: timber 0.94 (normal)"]], "Same basis as the rest of the library: CIBSE Guide C normal emissivity."),
     },
-    unsourced: ["visRefl", "solAbs", "emissivity", "specularity", "roughness"],
+    unsourced: ["visRefl", "solAbs", "specularity", "roughness"],
   },
   {
     id: "shanasheel", category: "screen",
     names: { en: "Wooden shanasheel screen", ar: "شناشيل خشبية" },
     note: "A perforated layer: the wood's properties plus an openness factor (open area / screen area). Openness depends on the pattern of each screen and has no published typical value; set it for your project.",
     props: { ...HARDWOOD },
-    unsourced: ["openness", "visRefl", "solAbs", "emissivity", "specularity", "roughness"],
+    unsourced: ["openness", "visRefl", "solAbs", "specularity", "roughness"],
   },
   {
     id: "mashrabiya", category: "screen",
     names: { en: "Mashrabiya screen", ar: "مشربية" },
     note: "Turned-wood lattice: the wood's properties plus an openness factor, which depends on the lattice and must be set for the project.",
     props: { ...HARDWOOD },
-    unsourced: ["openness", "visRefl", "solAbs", "emissivity", "specularity", "roughness"],
+    unsourced: ["openness", "visRefl", "solAbs", "specularity", "roughness"],
   },
   {
     id: "steel", category: "metal",

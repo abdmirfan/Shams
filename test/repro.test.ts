@@ -7,12 +7,12 @@ import { createHash } from "node:crypto";
 
 describe("reproducibility lines", () => {
   const base = { sha256: "ab".repeat(32), sunFormula: "radiance" as const, colourSet: "original", glassTransmits: true };
-  it("prints full hash, formula, colour set and the glass setting with 100 % vs 0.6", () => {
+  it("prints full hash, formula, colour set and the glass setting with 100 % vs 0.64", () => {
     const c = csvReproComments(base).join("\n");
     expect(c).toContain(`Model SHA-256: ${"ab".repeat(32)}`);
     expect(c).toContain("gendaymtx");
     expect(c).toContain("Colour set: original");
-    expect(c).toMatch(/on \(glass is left out and passes 100 % of the sun, not Radiance's 0\.6/);
+    expect(c).toMatch(/on \(glass is left out and passes 100 % of the sun, not Honeybee's visible transmittance of 0\.64/);
     expect(csvReproComments({ ...base, sunFormula: "noaa", glassTransmits: false, sha256: undefined }).join("\n")).toMatch(/NOAA.*\n.*\n.*off.*/s);
     expect(shortHash(base.sha256)).toBe("ab".repeat(6));
   });

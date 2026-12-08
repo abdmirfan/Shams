@@ -50,7 +50,7 @@ describe("glass detection", () => {
     expect(meshes.filter((x) => !x.userData.glass).reduce((n, x) => n + (x.userData.triangles as number), 0)).toBe(12);
     const g = glassTriangles(m.root);
     expect(g.count).toBe(12);
-    expect(g.transmittance).toBe(0.6);
+    expect(g.transmittance).toBe(0.64); // Honeybee generic_exterior_window_vis_0.64, VT 0.64
     expect(Math.min(...Array.from(g.positions).filter((_, i) => i % 3 === 2))).toBeGreaterThanOrEqual(-1e-6); // world, base on z = 0
     // Opaque by default: glass casts shadows and blocks sun hours.
     expect(glass[0].castShadow).toBe(true);

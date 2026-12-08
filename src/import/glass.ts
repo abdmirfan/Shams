@@ -30,9 +30,10 @@ const glassName = (n: string) => GLASS_NAME.test(n) && (GLASS_STRONG.test(n) || 
 export const GLASS_OPACITY = 0.9;
 /**
  * Default visible transmittance for glass sent to Radiance: Honeybee's
- * "Generic Exterior Window" (visible transmittance 0.6).
+ * generic_exterior_window_vis_0.64 (visible transmittance 0.64, Radiance transmissivity 0.698);
+ * the same value as the material library's "generic-window" VT.
  */
-export const DEFAULT_GLASS_TRANSMITTANCE = 0.6;
+export const DEFAULT_GLASS_TRANSMITTANCE = 0.64;
 
 export function isGlassMaterial(m: SourceMaterial, layer?: string): boolean {
   if (m.glass !== undefined) return m.glass;

@@ -1182,7 +1182,7 @@ export interface GlassTriangles {
   /** Role of each triangle's object: 0 analysis, 1 context. */
   role: Uint8Array;
   count: number;
-  /** Visible transmittance to use (Honeybee "Generic Exterior Window", 0.6). */
+  /** Visible transmittance to use (Honeybee generic_exterior_window_vis_0.64: VT 0.64). */
   transmittance: number;
 }
 

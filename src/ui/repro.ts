@@ -32,7 +32,7 @@ export function csvReproComments(r: ReproInfo): string[] {
     ...(r.sha256Combined ? [`Model + companion files (${(r.companionFiles ?? []).join(", ")}) SHA-256: ${r.sha256Combined}`] : []),
     `Sun position: ${SUN_FORMULA_EN[r.sunFormula]}`,
     `Colour set: ${r.colourSet}`,
-    `Glass lets sunlight through: ${r.glassTransmits ? "on (glass is left out and passes 100 % of the sun, not Radiance's 0.6 transmittance)" : "off (glass blocks like any other surface)"}`,
+    `Glass lets sunlight through: ${r.glassTransmits ? "on (glass is left out and passes 100 % of the sun, not Honeybee's visible transmittance of 0.64)" : "off (glass blocks like any other surface)"}`,
     ...(r.materials?.length ? [r.materials[0], ...(r.materials.length > 1 ? ["Materials in the model (recorded for reference; this calculation does not use them):", ...r.materials.slice(1)] : [])] : []),
   ];
 }

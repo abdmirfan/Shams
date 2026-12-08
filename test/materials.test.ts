@@ -68,7 +68,7 @@ describe("material library: schema", () => {
     expect(prop("limestone-helan", "density")).toBe(1680);
   });
   it("verification pass m1.1: corrected values", () => {
-    expect(LIBRARY_VERSION).toBe("2026.12-m1.1");
+    expect(LIBRARY_VERSION).toBe("2026.12-m1.2");
     expect(prop("brick-solid", "solAbs")).toBe(0.57); // Kotthaus et al. 2014, yellow weathered dusty clay brick, albedo 0.43
     expect(prop("limestone-helan", "solAbs")).toBe(0.52); // median of measured light stones, albedo 0.48
     expect(prop("limestone-helan", "emissivity")).toBe(0.93); // beige limestone, not the centre of Oke's range
@@ -85,6 +85,13 @@ describe("material library: schema", () => {
     expect(prop("ground-sand", "mu")).toBe(50);
     // No emissivity value may rest on the camera maker's list that Kaloush et al. call "published".
     for (const m of builtinMaterials()) for (const s of m.props.emissivity?.sources ?? []) expect(s.where, m.id).not.toMatch(/published/);
+  });
+  it("m1.2: timber thermal emissivity 0.94 from CIBSE Guide C, also for the wooden screens", () => {
+    for (const id of ["timber-hard", "timber-soft", "shanasheel", "mashrabiya"]) {
+      expect(prop(id, "emissivity"), id).toBe(0.94);
+      expect(getMaterial(id)!.unsourced ?? [], id).not.toContain("emissivity");
+      expect(getMaterial(id)!.props.emissivity!.sources.map((s) => s.id), id).toEqual(["cibseC"]);
+    }
   });
   it("screens have no shipped openness (no primary source)", () => {
     expect(getMaterial("shanasheel")!.unsourced).toContain("openness");
