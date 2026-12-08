@@ -5,7 +5,7 @@
  * the format is not handled natively or the core hands the file back
  * ("fallback"); importer.ts then uses the worker as before.
  */
-import type { LayerBVH, LayerData, ObjectRange, ParsedModel, ParseOptions, ProgressFn, ProgressPhase, SourceMaterial } from "../import/types";
+import type { LayerBVH, LayerData, ModelSource, ObjectRange, ParsedModel, ParseOptions, ProgressFn, ProgressPhase, SourceMaterial } from "../import/types";
 import { ImportError, type ImportErrorCode } from "../import/types";
 import { callCore, CoreError, nativeCore, own } from "./core";
 import type { Decoded } from "./wire";
@@ -66,13 +66,19 @@ export function parsedFromWire(d: Decoded): ParsedModel {
 }
 
 /** Native import, or null to use the import worker. Throws ImportError for the errors the worker would report. */
-export async function nativeImport(file: File, opts: NativeImportOptions = {}): Promise<ParsedModel | null> {
+export async function nativeImport(file: File, opts: NativeImportOptions = {}): Promise<{ parsed: ParsedModel; source: ModelSource } | null> {
   if (!NATIVE_FORMATS.test(file.name) || !(await nativeCore())) return null;
   opts.onProgress?.("read");
   const bytes = new Uint8Array(await file.arrayBuffer());
   const comps = opts.companions ?? [];
   const arrays: Record<string, Uint8Array> = { file: bytes };
   for (let i = 0; i < comps.length; i++) arrays[`companion${i}`] = new Uint8Array(await comps[i].arrayBuffer());
+  // In-memory copies of exactly the bytes the core reads and hashes, for saving (types.ts ModelSource);
+  // made before the call, which may detach the arrays.
+  const source: ModelSource = {
+    model: new Blob([bytes as Uint8Array<ArrayBuffer>]),
+    companions: comps.map((c, i) => ({ name: c.name, data: new Blob([arrays[`companion${i}`] as Uint8Array<ArrayBuffer>]) })),
+  };
   if (opts.signal?.aborted) throw new ImportError("aborted");
   const t0 = performance.now();
   try {
@@ -82,7 +88,7 @@ export async function nativeImport(file: File, opts: NativeImportOptions = {}): 
     });
     const parsed = parsedFromWire(d);
     console.info(`[Noor] native import: ${parsed.report.triangles} triangles in ${Math.round(performance.now() - t0)} ms (core ${Math.round(((d.meta.seconds as number) ?? 0) * 1000)} ms)`);
-    return parsed;
+    return { parsed, source };
   } catch (e) {
     const err = e instanceof CoreError ? e : null;
     if (err?.code === "cancelled" || opts.signal?.aborted) throw new ImportError("aborted");

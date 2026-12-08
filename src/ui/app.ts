@@ -958,12 +958,10 @@ export class App implements ProjectHost {
           }
         },
       });
-      this.lastModel = {
-        name: file.name,
-        // The File itself (no copy): saving reads it in the zip worker.
-        data: file,
-        companions: companions.map((c) => ({ name: c.name, data: c })),
-      };
+      // The in-memory copy the import worker read and hashed (never the disk-backed File, which
+      // cannot be read once the user changes, moves or deletes the file: save would then fail).
+      const src = model.source ?? (await memoryCopy(file, companions));
+      this.lastModel = { name: file.name, data: src.model, companions: src.companions };
       if (this.s.model) disposeModel(this.s.model.root);
       this.vp.modelRoot.clear();
       this.vp.modelRoot.add(model.root);
@@ -1255,4 +1253,12 @@ function ditherCanvas(ctx: CanvasRenderingContext2D, w: number, h: number) {
     d[i] += n; d[i + 1] += n; d[i + 2] += n;
   }
   ctx.putImageData(img, 0, 0);
+}
+
+/** Fallback when an import returned no in-memory source (not expected): copy the files into memory now. */
+async function memoryCopy(file: File, companions: File[]): Promise<{ model: Blob; companions: BlobFile[] }> {
+  return {
+    model: new Blob([await file.arrayBuffer()]),
+    companions: await Promise.all(companions.map(async (c) => ({ name: c.name, data: new Blob([await c.arrayBuffer()]) }))),
+  };
 }

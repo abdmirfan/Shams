@@ -57,6 +57,8 @@ export class ProjectController {
       storage: this.storage,
       fingerprint: () => this.fingerprint(),
       snapshot: () => this.snapshot(),
+      // Non-blocking notice (EN + AR), once per run of failures: crash recovery has stopped.
+      onError: (e) => this.toast(fmt(t().project.autosaveFailed, { e: e instanceof Error ? e.message : String(e) }), true),
     });
     window.addEventListener("keydown", (e) => this.onKey(e));
   }

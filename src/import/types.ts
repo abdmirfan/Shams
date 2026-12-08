@@ -167,3 +167,11 @@ export function baseReport(fileName: string, format: Format, upAxis: "y" | "z"):
     degenerateRemoved: 0, edgesOff: false, warnings: [],
   };
 }
+
+/**
+ * In-memory copies of the bytes that were read and hashed (report.sha256). A Blob made in the import worker (or the native import path) is
+ * backed by memory, not by the user's file on disk, and is passed to the UI thread by reference
+ * (no copy there). Saving and autosave read these, so they keep working when the source file is
+ * changed, moved or deleted after the import, and the saved model always matches its SHA-256.
+ */
+export type ModelSource = { model: Blob; companions: { name: string; data: Blob }[] };

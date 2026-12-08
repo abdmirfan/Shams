@@ -75,3 +75,28 @@ describe("tidyRecent", () => {
     for (let i = 1; i < out.length; i++) expect(out[i - 1].modified >= out[i].modified).toBe(true);
   });
 });
+
+describe("Autosaver failures are shown to the user", () => {
+  it("tells the host once per run of failures, again after a success in between", async () => {
+    let fail = true, n = 0;
+    const errors: unknown[] = [];
+    const storage = { writeAutosave: async () => { if (fail) throw new Error("model file could not be read"); } } as unknown as ProjectStorage;
+    const a = new Autosaver({
+      storage,
+      fingerprint: () => String(n),
+      snapshot: async () => ({ name: "House", bytes: new Uint8Array([1]), meta: { name: "House", city: "Baghdad", modified: "x" } }),
+      onError: (e) => errors.push(e),
+    });
+    n++; expect(await a.flush()).toBe(false);
+    n++; expect(await a.flush()).toBe(false);
+    expect(errors).toHaveLength(1); // not on every tick
+    expect(a.failing).toBe(true);
+    fail = false;
+    n++; expect(await a.flush()).toBe(true);
+    expect(a.failing).toBe(false);
+    fail = true;
+    n++; await a.flush();
+    expect(errors).toHaveLength(2);
+    expect(String(errors[1])).toMatch(/could not be read/);
+  });
+});

@@ -109,7 +109,7 @@ export const ar: Strings = {
     noThumb: "لا معاينة",
   },
   project: {
-    untitled: "بدون عنوان", unsaved: "تغييرات غير محفوظة", save: "حفظ", saveAs: "حفظ باسم…", saved: "تم الحفظ.", saveFailed: "تعذر الحفظ: {e}",
+    untitled: "بدون عنوان", unsaved: "تغييرات غير محفوظة", save: "حفظ", saveAs: "حفظ باسم…", saved: "تم الحفظ.", saveFailed: "تعذر الحفظ: {e}", autosaveFailed: "الحفظ التلقائي لا يعمل، فلا توجد نسخة استرداد لآخر تغييراتك: {e}. احفظ المشروع (Ctrl+S) لتحتفظ بعملك.",
     saveDialog: "حفظ مشروع نور", openDialog: "فتح مشروع نور", namePrompt: "اسم المشروع",
     restoreTitle: "لم يُغلق نور بشكل سليم في المرة الأخيرة.", restoreText: "استعادة آخر حفظ تلقائي \"{name}\" ({d})؟", restore: "استعادة", discard: "لا، شكراً",
     restored: "تمت الاستعادة من الحفظ التلقائي.", opened: "تم فتح {name}.", modelMissing: "لا يحتوي هذا المشروع على نموذج مخزّن. استُعيدت الإعدادات.",

@@ -19,7 +19,7 @@
 import * as THREE from "three";
 import { checkSize, formatOf, parseObjText } from "./pipeline";
 import type { FromImportWorker, ToImportWorker } from "./worker";
-import type { ImportReport, LayerData, ObjectRange, ParsedModel, ParseOptions, ProgressFn, Role } from "./types";
+import type { ImportReport, LayerData, ModelSource, ObjectRange, ParsedModel, ParseOptions, ProgressFn, Role } from "./types";
 import { ImportError, UNIT_SCALE } from "./types";
 import { canFallBackToMainThread } from "./fallback";
 import { layerRoleChanged, refreshGlass, registerLayer } from "./objectroles";
@@ -37,7 +37,13 @@ export { resolveRole, type ObjectRoles } from "./roles";
 export interface ImportedModel {
   root: THREE.Group;
   report: ImportReport;
+  /**
+   * In-memory copy of the imported file and its companions (the bytes that were hashed), for
+   * saving. Never the user's File: a disk-backed File fails to read once the file changes.
+   */
+  source?: ModelSource;
 }
+export type { ModelSource };
 
 export const MODEL_MATERIAL = new THREE.MeshLambertMaterial({
   color: 0xdcdcd8,
@@ -102,9 +108,11 @@ function killWorker(exceptId?: number) {
 /** A job whose worker was ended by someone else's cancel; importFile starts it again. */
 class WorkerRestart extends Error {}
 
-function runInWorker(w: Worker, file: File, opts: ImportOptions): Promise<ParsedModel> {
+type Parsed = { parsed: ParsedModel; source?: ModelSource };
+
+function runInWorker(w: Worker, file: File, opts: ImportOptions): Promise<Parsed> {
   const id = nextId++;
-  return new Promise<ParsedModel>((resolve, reject) => {
+  return new Promise<Parsed>((resolve, reject) => {
     const cleanup = () => {
       activeJobs.delete(id);
       w.removeEventListener("message", onMessage);
@@ -117,7 +125,7 @@ function runInWorker(w: Worker, file: File, opts: ImportOptions): Promise<Parsed
       if (msg.type === "progress") opts.onProgress?.(msg.phase, msg.fraction);
       else {
         cleanup();
-        if (msg.type === "done") resolve(msg.parsed);
+        if (msg.type === "done") resolve({ parsed: msg.parsed, source: msg.source });
         else reject(msg.code ? new ImportError(msg.code as ImportError["code"], msg.params ?? {}, msg.message) : new Error(msg.message));
       }
     };
@@ -144,17 +152,22 @@ function runInWorker(w: Worker, file: File, opts: ImportOptions): Promise<Parsed
 }
 
 /** Main-thread fallback when workers are unavailable. */
-async function runHere(file: File, opts: ImportOptions): Promise<ParsedModel> {
+async function runHere(file: File, opts: ImportOptions): Promise<Parsed> {
   const [{ parseModel }, { browserEnv }] = await Promise.all([import("./parse"), import("./env-browser")]);
   const bytes = new Uint8Array(await file.arrayBuffer());
+  const source: ModelSource = { model: new Blob([bytes as Uint8Array<ArrayBuffer>]), companions: [] }; // small files only
   const companions: Record<string, string> = {};
   const companionBytes: Record<string, Uint8Array> = {};
-  for (const c of opts.companions ?? []) { companionBytes[c.name] = new Uint8Array(await c.arrayBuffer()); companions[c.name] = new TextDecoder().decode(companionBytes[c.name]); }
+  for (const c of opts.companions ?? []) {
+    companionBytes[c.name] = new Uint8Array(await c.arrayBuffer());
+    source.companions.push({ name: c.name, data: new Blob([companionBytes[c.name] as Uint8Array<ArrayBuffer>]) });
+    companions[c.name] = new TextDecoder().decode(companionBytes[c.name]);
+  }
   if (opts.signal?.aborted) throw new ImportError("aborted");
   const parsed = await parseModel({ name: file.name, bytes, companions, companionBytes }, browserEnv, opts.onProgress, opts.parse ?? {});
   const { prepareLayers } = await import("./split");
   prepareLayers(parsed, opts.onProgress);
-  return parsed;
+  return { parsed, source };
 }
 
 /** Reads any supported model file. Throws ImportError (with a code the UI translates) on known problems. */
@@ -163,11 +176,7 @@ export async function importFile(file: File, opts: ImportOptions = {}): Promise<
   checkSize(file.size);
   if (opts.signal?.aborted) throw new ImportError("aborted");
   // Desktop app: OBJ and STL in the native core (same result, off the WebView heap); null means use the worker.
-  let parsed: ParsedModel | null = await nativeImport(file, opts);
-  if (parsed) {
-    if (opts.signal?.aborted) throw new ImportError("aborted");
-    return buildModel(parsed);
-  }
+  let parsed: Parsed | null = await nativeImport(file, opts);
   const small = canFallBackToMainThread(file.name, file.size);
   for (let attempt = 0; attempt < 3 && !parsed; attempt++) {
     const w = getWorker(!small);
@@ -194,7 +203,9 @@ export async function importFile(file: File, opts: ImportOptions = {}): Promise<
   }
   if (!parsed) throw new ImportError("badFile");
   if (opts.signal?.aborted) throw new ImportError("aborted");
-  return buildModel(parsed);
+  const model = buildModel(parsed.parsed);
+  model.source = parsed.source;
+  return model;
 }
 
 /** OBJ text straight to a model, synchronously (tests and tools). */

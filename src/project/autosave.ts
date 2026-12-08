@@ -23,6 +23,11 @@ export interface AutosaveHost {
   fingerprint(): string;
   /** Builds the file. Null when there is nothing to save. */
   snapshot(): Promise<AutosaveSnapshot | null>;
+  /**
+   * Told about the first failure of a run of failures (not on every tick), so the user learns
+   * that crash recovery has stopped; told again only after an autosave has worked in between.
+   */
+  onError?(e: unknown): void;
 }
 
 export class Autosaver {
@@ -30,6 +35,8 @@ export class Autosaver {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private interval: ReturnType<typeof setInterval> | null = null;
   private busy = false;
+  /** True after a failed write, until one works again (one notice per run of failures). */
+  failing = false;
   /** While true (e.g. a project is being opened) nothing is written. */
   paused = false;
 
@@ -71,9 +78,14 @@ export class Autosaver {
       if (!snap) return false;
       await this.host.storage.writeAutosave(snap.name, snap.bytes, snap.meta);
       this.last = fp;
+      this.failing = false;
       return true;
     } catch (e) {
       console.warn("autosave failed", e);
+      if (!this.failing) {
+        this.failing = true;
+        try { this.host.onError?.(e); } catch { /* a notice must never break the autosaver */ }
+      }
       return false;
     } finally {
       this.busy = false;
