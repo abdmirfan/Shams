@@ -155,21 +155,84 @@ WINDOW_YEARS = 15   # length of the rolling record used for the typical year
 ERA5_LAG_MONTHS = 6  # skip the newest months: ERA5T (preliminary) data can still be revised
 
 
-def release(today=None):
-    """Climate-data release for a refresh run on `today`.
+RELEASE_RE = r"^(\d{4})\.([12])([a-z]?)$"
 
-    Refreshes happen every 6 months: release "YYYY.1" (Jan-Jun) or "YYYY.2"
-    (Jul-Dec). The record is the WINDOW_YEARS x 12 most recent complete months
-    that are at least ERA5_LAG_MONTHS old, so every calendar month appears
-    exactly WINDOW_YEARS times.
+
+def parse_release(name):
+    """Split a release name such as "2026.2" or "2026.2b" into ("2026.2", "b")."""
+    import re
+    m = re.match(RELEASE_RE, str(name))
+    if not m:
+        raise ValueError(f'release must look like "2026.2" or "2026.2b", not {name!r}')
+    return f"{m.group(1)}.{m.group(2)}", m.group(3)
+
+
+def release_window(version):
+    """The fixed data window of a release, set by its name alone (never by the run date).
+
+    "YYYY.2" uses the WINDOW_YEARS x 12 months ending in June of YYYY, "YYYY.1" the months
+    ending in December of YYYY-1: the window a run in December (YYYY.2) or June (YYYY.1)
+    has always used, so 2026.2 is 2011-07 to 2026-06. A letter suffix (2026.2b, 2026.2c)
+    is a different processing of the same window.
     """
+    base, _ = parse_release(version)
+    year, half = (int(x) for x in base.split("."))
+    end_y, end_m = (year, 6) if half == 2 else (year - 1, 12)
+    end_index = end_y * 12 + (end_m - 1)
+    months = [divmod(i, 12) for i in range(end_index - WINDOW_YEARS * 12 + 1, end_index + 1)]
+    return [(y, m + 1) for y, m in months]
+
+
+def current_release(today=None):
+    """Release name of a six-monthly refresh run on `today`: "YYYY.1" (Jan-Jun) or "YYYY.2" (Jul-Dec)."""
     import datetime as dt
     today = today or dt.date.today()
-    version = f"{today.year}.{1 if today.month <= 6 else 2}"
-    end_index = today.year * 12 + (today.month - 1) - ERA5_LAG_MONTHS  # last full month allowed (0-based)
-    months = [divmod(i, 12) for i in range(end_index - WINDOW_YEARS * 12 + 1, end_index + 1)]
-    months = [(y, m + 1) for y, m in months]
-    return version, months
+    return f"{today.year}.{1 if today.month <= 6 else 2}"
+
+
+def window_is_final(version, today=None):
+    """True when every month of the release window is at least ERA5_LAG_MONTHS old on `today`
+    (ERA5T, the preliminary data of the newest months, can still be revised)."""
+    import datetime as dt
+    today = today or dt.date.today()
+    y, m = release_window(version)[-1]
+    return y * 12 + (m - 1) <= today.year * 12 + (today.month - 1) - ERA5_LAG_MONTHS
+
+
+_PINNED = None
+
+
+def pin_release(version):
+    """Pin the release for this process (the tools' --release option). Returns the base name."""
+    global _PINNED
+    base, _ = parse_release(version)
+    _PINNED = base
+    return base
+
+
+def release(version=None, today=None):
+    """(release name, data window) for a build.
+
+    The window always follows from the release name (release_window), so a release can be
+    rebuilt identically at any later date. Order: `version` if given, else the release pinned
+    with --release (pin_release), else the release of a refresh run on `today`, which is
+    printed so it is never chosen silently.
+    """
+    if version is None:
+        version = _PINNED
+    if version is None:
+        version = current_release(today)
+        import sys
+        print(f"note: no --release given; using {version} (from the date), window "
+              f"{_fmt_window(release_window(version))}", file=sys.stderr)
+    base, _ = parse_release(version)
+    return base, release_window(base)
+
+
+def _fmt_window(months):
+    (y0, m0), (y1, m1) = months[0], months[-1]
+    return f"{y0}-{m0:02d} to {y1}-{m1:02d}"
+
 
 DATASET = "reanalysis-era5-single-levels"
 VARIABLES = [
@@ -185,12 +248,13 @@ VARIABLES = [
     "total_precipitation",
 ]
 
+# Attribution head of every EPW (COMMENTS 1). The list of changes is NOT part of it: build_epw.py
+# writes it per build from what that build really did (credit_text), as CC-BY-4.0 3(a)(1)(B) asks.
 CREDIT = (
     "Contains modified Copernicus Climate Change Service information 2026 "
-    "(ERA5 hourly data on single levels; Hersbach et al.; DOI 10.24381/cds.adbb2d47; CC-BY-4.0). "
-    "Typical year selected (ISO 15927-4); direct normal irradiance derived; values interpolated to site "
-    "and adjusted for elevation by Shams. Neither the European Commission nor ECMWF is responsible for any use of this information."
+    "(ERA5 hourly data on single levels; Hersbach et al.; DOI 10.24381/cds.adbb2d47; CC-BY-4.0)."
 )
+CREDIT_TAIL = "Neither the European Commission nor ECMWF is responsible for any use of this information."
 
 
 def download_months(months):

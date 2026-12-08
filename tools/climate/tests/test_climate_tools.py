@@ -203,10 +203,114 @@ def test_credit_text_lists_changes():
     proc = {"grid": "nearest ERA5 grid point", "elevation_adjustment": {"dz_m": -50},
             "station_correction": None}
     txt = build_epw.credit_text(proc)
-    assert "adjusted for elevation" in txt and "nearest grid point" in txt and "CC-BY-4.0" in txt
+    assert "adjusted for elevation" in txt and "nearest ERA5 grid point" in txt and "CC-BY-4.0" in txt
     proc["elevation_adjustment"] = None
     assert "not adjusted for elevation" in build_epw.credit_text(proc)
-    assert build_epw.credit_text(None) == build_epw.CREDIT
+    # there is no fixed default notice any more: it can only come from what a build did
+    with pytest.raises(ValueError):
+        build_epw.credit_text(None)
+    assert "elevation" not in build_epw.CREDIT and "interpolated" not in build_epw.CREDIT
+
+
+def test_credit_has_no_commas_inside_steps():
+    proc = {"grid": "nearest ERA5 grid point", "elevation_adjustment": None, "station_correction": None,
+            "month_joins": build_epw.MONTH_JOINS}
+    steps = build_epw.credit_text(proc).split("Changes by Noor: ")[1]
+    assert "," not in steps  # commas would become ";" in the EPW header and break the step list
+
+
+@pytest.mark.parametrize("epw", sorted((REPO / "data" / "epw").glob("*/*.epw")), ids=lambda p: p.name)
+def test_shipped_comments1_matches_report(epw):
+    """COMMENTS 1 (the CC-BY change notice) of every file in data/epw must state exactly what its
+    report JSON says was done: no elevation claim without an elevation adjustment, etc."""
+    import credit_header
+    import json
+    line = next(l for l in epw.read_text(encoding="utf-8").splitlines() if l.startswith("COMMENTS 1,"))
+    assert line == credit_header.expected_line(epw)
+    rep = json.loads(Path(str(epw)[:-4] + "_report.json").read_text(encoding="utf-8"))
+    proc = build_epw.processing_from_report(rep)
+    if not proc["elevation_adjustment"]:
+        assert "not adjusted for elevation" in line
+    assert ("nearest ERA5 grid point" in line) == ("nearest" in proc["grid"])
+    assert "Shams" not in line.split("Changes by")[1]
+
+
+def test_release_window_is_fixed_by_the_name():
+    from config import current_release, parse_release, release, release_window, window_is_final
+    import datetime as dt
+    w = release_window("2026.2")
+    assert w[0] == (2011, 7) and w[-1] == (2026, 6) and len(w) == 180
+    assert release_window("2026.2b") == w and release_window("2026.2c") == w
+    w1 = release_window("2027.1")
+    assert w1[0] == (2012, 1) and w1[-1] == (2026, 12)
+    # the same release gives the same window whatever the date of the run
+    assert release("2026.2", today=dt.date(2027, 3, 1)) == ("2026.2", w)
+    assert release("2026.2b", today=dt.date(2026, 8, 1)) == ("2026.2", w)
+    assert current_release(dt.date(2027, 1, 2)) == "2027.1" and current_release(dt.date(2026, 12, 8)) == "2026.2"
+    assert window_is_final("2026.2", dt.date(2026, 12, 1)) and not window_is_final("2026.2", dt.date(2026, 11, 30))
+    assert parse_release("2026.2b") == ("2026.2", "b")
+    for bad in ("2026.3", "26.2", "2026.2bc", "latest"):
+        with pytest.raises(ValueError):
+            parse_release(bad)
+
+
+def _repeating_record(years=range(2011, 2016)):
+    """Every year identical (values depend on day of year and hour only), with a daily cycle."""
+    idx = pd.date_range(f"{years[0]}-01-01", f"{years[-1]}-12-31 23:00", freq="h")
+    doy = np.minimum(idx.dayofyear.to_numpy(), 365) - (idx.is_leap_year & (idx.dayofyear > 59)).astype(int)
+    hr = idx.hour.to_numpy()
+    t = 22 + 12 * -np.cos(2 * np.pi * (doy - 15) / 365) + 8 * np.sin(2 * np.pi * (hr - 9) / 24)
+    td = t - 12 - 4 * np.sin(2 * np.pi * (hr - 9) / 24)
+    df = pd.DataFrame({"dry_bulb": t, "dew_point": td, "pressure": 100000 + 50 * np.sin(2 * np.pi * hr / 24),
+                       "ir_h": 350 + 30 * np.sin(2 * np.pi * (hr - 12) / 24)}, index=idx)
+    df["rh"] = build_epw.rh_from_dew(df.dry_bulb, df.dew_point)
+    df["ghi"] = 0.0
+    return df
+
+
+def test_month_joins_keep_the_daily_cycle():
+    """If every year is the same, joining months from different years must change nothing:
+    the blend follows each month's own continuation, not a straight line across the join."""
+    rec = _repeating_record()
+    chosen = {m: 2011 + (m % 5) for m in range(1, 13)}
+    year = build_epw.assemble_year(rec, chosen)
+    days = pd.date_range("2023-01-01", periods=8760, freq="h")
+    ref = _repeating_record(range(2023, 2024)).reindex(days)
+    for c in ("dry_bulb", "dew_point", "pressure", "ir_h"):
+        assert np.abs(year[c].to_numpy() - ref[c].to_numpy()).max() < 1e-9, c
+
+
+def test_month_joins_fall_back_at_the_window_edge():
+    """Month continuations outside the record use the same hour one day away, never NaN."""
+    rec = _repeating_record(range(2011, 2013))
+    # July 2012 is the last month in the record: its continuation into August is missing
+    rec = rec[rec.index < "2012-08-01"]
+    chosen = {m: 2012 if m <= 7 else 2011 for m in range(1, 13)}
+    year = build_epw.assemble_year(rec, chosen)
+    assert not year[["dry_bulb", "dew_point", "rh", "pressure", "ir_h"]].isna().any().any()
+    j = int(np.flatnonzero(year["src_time"].dt.month.to_numpy() == 8)[0])
+    assert np.abs(np.diff(year["dry_bulb"].to_numpy()[j - 8:j + 8])).max() < 3
+
+
+def _rh_gap(t, td, rh):
+    return np.abs(build_epw.rh_from_dew(t, td) - rh)
+
+
+def test_month_joins_keep_rh_consistent():
+    """Synthetic months from different years with different humidity: after the join blend, RH is
+    still the RH of (T, Td) at every hour (the old blend broke this by up to 18 points)."""
+    rng = np.random.default_rng(5)
+    rec = _repeating_record()
+    off = {y: rng.normal(0, 3) for y in range(2011, 2016)}
+    yrs = rec.index.year.to_numpy()
+    rec["dry_bulb"] += np.vectorize(off.get)(yrs)
+    rec["dew_point"] -= np.vectorize(off.get)(yrs) * 1.5
+    rec["dew_point"] = np.minimum(rec["dew_point"], rec["dry_bulb"])
+    rec["rh"] = build_epw.rh_from_dew(rec.dry_bulb, rec.dew_point)
+    chosen = {m: 2011 + (m * 7) % 5 for m in range(1, 13)}
+    year = build_epw.assemble_year(rec, chosen)
+    assert _rh_gap(year.dry_bulb, year.dew_point, year.rh).max() < 1e-9
+    assert (year.dew_point <= year.dry_bulb).all()
 
 
 def test_orography_area_covers_sites():
@@ -282,7 +386,7 @@ def _write_synthetic_era5(d, site_key, name_fn, lat, lon, full=True, seed=3):
     import xarray as xr
     from config import download_months, release
     from solar import hourly_mean_cosz
-    _, months = release()
+    _, months = release("2026.2")
     dm = download_months(months)
     idx = pd.date_range(f"{dm[0][0]}-{dm[0][1]:02d}-01", f"{dm[-1][0]}-{dm[-1][1]:02d}-01", freq="h")
     idx = idx[:-1].append(pd.date_range(idx[-1] + pd.Timedelta(hours=1), periods=24 * 30, freq="h"))
@@ -318,13 +422,14 @@ def test_build_end_to_end(tmp_path):
     era5 = tmp_path / "era5"
     _write_synthetic_era5(era5, "baghdad", timeseries_name, s["lat"], s["lon"])
     out = tmp_path / "epw"
-    f0 = build_epw.build("baghdad", era5, out, elevation=True)
+    f0 = build_epw.build("baghdad", era5, out, elevation=True, release_name="2026.2")
     rep0 = (out / f0.name.replace(".epw", "_report.json")).read_text()
     mtime = f0.stat().st_mtime_ns
-    assert build_epw.build("baghdad", era5, out) == f0 and f0.stat().st_mtime_ns == mtime  # never rewritten
+    assert build_epw.build("baghdad", era5, out, release_name="2026.2") == f0 and f0.stat().st_mtime_ns == mtime  # never rewritten
     assert '"elevation_adjustment": null' in rep0  # no orography file: nothing adjusted
     _write_orography(era5, 134.0)  # grid 100 m above the city (34 m)
-    f1 = build_epw.build("baghdad", era5, out, elevation=True, release_suffix="b")
+    f1 = build_epw.build("baghdad", era5, out, elevation=True, release_name="2026.2b")
+    assert f1.name == "IRQ_Baghdad_ERA5-Shams_2026.2b.epw"
     assert f1.name.endswith("b.epw") and f1.name.startswith("IRQ_Baghdad_ERA5-Shams_")
     import json
     rep1 = json.loads((out / f1.name.replace(".epw", "_report.json")).read_text())
@@ -338,7 +443,37 @@ def test_build_end_to_end(tmp_path):
     p = pd.DataFrame({"mod": df.t_obs, "obs": df.t_obs + 1.0})
     tabs = {"t": bc.fit(p, df.t_obs, "t")}
     bc.save_tables(tabs, tmp_path / "qm.json", {"site": "baghdad", "station": s["station"], "elevation": True})
-    f2 = build_epw.build("baghdad", era5, out, elevation=True, correction=tmp_path / "qm.json", release_suffix="c")
+    with pytest.raises(SystemExit, match="internal"):  # never into the shippable data/epw
+        build_epw.build("baghdad", era5, REPO / "data" / "epw" / "2026.2c", elevation=True,
+                        correction=tmp_path / "qm.json", release_name="2026.2c")
+    assert not (REPO / "data" / "epw" / "2026.2c").exists()
+    f2 = build_epw.build("baghdad", era5, out, elevation=True, correction=tmp_path / "qm.json", release_suffix="c",
+                         release_name="2026.2")
     rep2 = json.loads((out / f2.name.replace(".epw", "_report.json")).read_text())
     assert abs(rep2["annual"]["dry_bulb_mean_C"] - rep1["annual"]["dry_bulb_mean_C"] - 1.0) < 0.2
     assert "quantile mapping" in f2.read_text().splitlines()[5]
+
+
+def _read_epw_rows(f):
+    rows = [l.split(",") for l in Path(f).read_text(encoding="utf-8").splitlines()[8:]]
+    return (np.array([float(r[6]) for r in rows]), np.array([float(r[7]) for r in rows]),
+            np.array([float(r[8]) for r in rows]))
+
+
+def test_built_file_rh_consistent_every_hour(tmp_path):
+    """Every hour of a built EPW: RH within 1 point of the RH of its own (T, Td), as written
+    (T and Td to 0.1 degC, RH to 1 %), and Td <= T. Covers the month joins."""
+    from config import timeseries_name
+    s = SITES["baghdad"]
+    era5 = tmp_path / "era5"
+    _write_synthetic_era5(era5, "baghdad", timeseries_name, s["lat"], s["lon"], seed=11)
+    f = build_epw.build("baghdad", era5, tmp_path / "epw", elevation=False, release_name="2026.2")
+    t, td, rh = _read_epw_rows(f)
+    assert len(t) == 8760
+    gap = _rh_gap(t, td, rh)
+    assert gap.max() <= 1.0, f"worst {gap.max():.2f} points at row {int(gap.argmax())}"
+    assert (td <= t).all()
+    head = f.read_text(encoding="utf-8").splitlines()
+    assert head[5] == build_epw.comments1(build_epw.processing_from_report(
+        __import__("json").loads((f.parent / (f.stem + "_report.json")).read_text())))
+    assert "cosine weight" in head[5]

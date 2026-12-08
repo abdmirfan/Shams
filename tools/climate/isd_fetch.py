@@ -136,7 +136,11 @@ def main():
     ap.add_argument("sites", nargs="*")
     ap.add_argument("--out", default="data/isd")
     ap.add_argument("--years", nargs=2, type=int)
+    ap.add_argument("--release", metavar="YYYY.N", help="release whose fixed data window to fetch, e.g. 2026.2 (default: the release of today's date, printed)")
     a = ap.parse_args()
+    if a.release:
+        from config import pin_release
+        pin_release(a.release)
     sites = a.sites or sorted(k for k, s in SITES.items() if "station" in s)
     years = list(range(a.years[0], a.years[1] + 1)) if a.years else default_years()
     for s in sites:

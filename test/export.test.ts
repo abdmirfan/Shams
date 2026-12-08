@@ -362,8 +362,10 @@ describe("saving", () => {
 });
 
 describe("credits", () => {
-  it("ERA5 credit says the values were adjusted by Noor, in both languages", () => {
-    expect(ERA5_CREDIT).toMatch(/adjusted by Noor/);
+  it("ERA5 credit lists the changes made by Noor (true for every release), in both languages", () => {
+    expect(ERA5_CREDIT).toMatch(/Typical year selected .*months joined .*direct normal irradiance derived by Noor/);
+    // never a step release 2026.2 did not do (it was not adjusted for elevation or interpolated)
+    expect(ERA5_CREDIT).not.toMatch(/elevation|interpolated/i);
     expect(en.export.sheet.era5Ar).toBe("");
     expect(ar.export.sheet.era5Ar).toMatch(/نور/);
   });

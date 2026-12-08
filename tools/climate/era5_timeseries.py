@@ -13,7 +13,7 @@ from pathlib import Path
 
 import cdsapi
 
-from config import SITES, STATION_VARIABLES, VARIABLES, download_months, release, station_timeseries_name, timeseries_name
+from config import SITES, STATION_VARIABLES, VARIABLES, download_months, pin_release, release, station_timeseries_name, timeseries_name
 
 DATASET = "reanalysis-era5-single-levels-timeseries"
 
@@ -51,7 +51,10 @@ def main():
     ap.add_argument("--out", default="data/era5")
     ap.add_argument("--station", action="store_true",
                     help="fetch T, Td and pressure at the site's reference station (config.STATIONS) for bias_correct.py")
+    ap.add_argument("--release", metavar="YYYY.N", help="release whose fixed data window to fetch, e.g. 2026.2 (default: the release of today's date, printed)")
     a = ap.parse_args()
+    if a.release:
+        pin_release(a.release)
     site = SITES[a.site]
     if a.station:
         if "station" not in site:

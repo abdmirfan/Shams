@@ -15,7 +15,7 @@ from pathlib import Path
 
 import cdsapi
 
-from config import DATASET, SITES, VARIABLES, download_months, release
+from config import DATASET, SITES, VARIABLES, download_months, pin_release, release
 
 
 def request(site, year, month, area):
@@ -68,7 +68,10 @@ def main():
     ap.add_argument("site", choices=sorted(SITES))
     ap.add_argument("--out", default="data/era5")
     ap.add_argument("--workers", type=int, default=3)
+    ap.add_argument("--release", metavar="YYYY.N", help="release whose fixed data window to fetch, e.g. 2026.2 (default: the release of today's date, printed)")
     a = ap.parse_args()
+    if a.release:
+        pin_release(a.release)
     site = SITES[a.site]
     out_dir = Path(a.out) / a.site
     out_dir.mkdir(parents=True, exist_ok=True)

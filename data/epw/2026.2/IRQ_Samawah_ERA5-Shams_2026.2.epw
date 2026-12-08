@@ -3,7 +3,7 @@ DESIGN CONDITIONS,0
 TYPICAL/EXTREME PERIODS,0
 GROUND TEMPERATURES,0
 HOLIDAYS/DAYLIGHT SAVINGS,No,0,0,0
-COMMENTS 1,Contains modified Copernicus Climate Change Service information 2026 (ERA5 hourly data on single levels; Hersbach et al.; DOI 10.24381/cds.adbb2d47; CC-BY-4.0). Typical year selected (ISO 15927-4); direct normal irradiance derived; values interpolated to site and adjusted for elevation by Shams. Neither the European Commission nor ECMWF is responsible for any use of this information.
+COMMENTS 1,Contains modified Copernicus Climate Change Service information 2026 (ERA5 hourly data on single levels; Hersbach et al.; DOI 10.24381/cds.adbb2d47; CC-BY-4.0). Changes by Noor: typical year selected (ISO 15927-4); months joined by straight-line blending over 6 hours either side (temperature/dew point/relative humidity/pressure/longwave each on its own); direct normal irradiance derived from ERA5 direct horizontal irradiance; nearest ERA5 grid point used; not adjusted for elevation. Neither the European Commission nor ECMWF is responsible for any use of this information.
 COMMENTS 2,Shams climate data release 2026.2. Typical months (ISO 15927-4) from ERA5 2011-07 to 2026-06: 01:2020 02:2015 03:2024 04:2017 05:2015 06:2017 07:2024 08:2012 09:2019 10:2021 11:2017 12:2019; illuminance; visibility; ceiling and weather codes not available (missing codes).
 DATA PERIODS,1,1,Data,Sunday, 1/ 1,12/31
 2020,1,1,1,60,?9?9?9?9E0?9?9?9?9?9?9?9?9?9?9?9?9?9?9?9*9*9?9?9?9,9.9,3.0,62,101566,0,0,274,0,0,0,999999,999999,999999,9999,294,4.2,1,1,9999,99999,9,999999999,999,0.999,999,99,999,0.0,1.0

@@ -1,6 +1,9 @@
 """Build a typical-year EPW for one site from monthly ERA5 NetCDF files.
 
-Usage:  python build_epw.py baghdad [--era5 data/era5] [--out data/epw]
+Usage:  python build_epw.py baghdad --release 2026.2 [--era5 data/era5] [--out data/epw/2026.2]
+
+The release name is required and fixes the data window (config.release_window), so a
+release is rebuilt from the same months whatever the date of the run.
 
 Steps (all documented in the app's methods page):
  1. Load hourly ERA5 fields: nearest grid point (time-series dataset) or
@@ -21,7 +24,10 @@ Steps (all documented in the app's methods page):
     diffuse horizontal = global - direct horizontal.
  5. Shift UTC to local standard time (EPW hour h = hour ending at h).
  6. Select a typical year month by month with ISO 15927-4.
- 7. Blend 6 hours either side of month joins; write EPW plus a JSON report.
+ 7. Join the months: over 6 hours either side of each join, temperature, dew point,
+    pressure and longwave move from the earlier month's own continuation to the later
+    month's own lead-in with a cosine weight, so both keep their daily cycle; RH is then
+    recomputed from (T, Td) so the three always agree. Write EPW plus a JSON report.
 """
 import argparse
 import json
@@ -30,10 +36,20 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from config import CREDIT, SITES, download_months, release, timeseries_name
+from config import CREDIT, CREDIT_TAIL, SITES, download_months, parse_release, release, timeseries_name
 from solar import SOLAR_CONSTANT, hourly_mean_cosz, sun_position
 
 G = 9.80665
+REPO = Path(__file__).resolve().parents[2]
+SHIPPABLE = REPO / "data" / "epw"  # only data/epw/releases.json decides what ships; nothing internal goes here
+
+
+def _inside(path, root):
+    try:
+        Path(path).resolve().relative_to(root.resolve())
+        return True
+    except ValueError:
+        return False
 
 # ---------------------------------------------------------------- loading
 
@@ -69,11 +85,13 @@ def _to_frame(ds, lat, lon):
     return df[[c for c in KEEP if c in df]]
 
 
-def load_era5(site_key, era5_dir, lat, lon):
-    """Load either the time-series file (era5_timeseries.py) or monthly files (era5_download.py)."""
+def load_era5(site_key, era5_dir, lat, lon, months=None):
+    """Load either the time-series file (era5_timeseries.py) or monthly files (era5_download.py).
+    `months` is the release window (config.release); None = the pinned / current release."""
     import xarray as xr
     d = Path(era5_dir) / site_key
-    _, months = release()
+    if months is None:
+        _, months = release()
     ts = d / timeseries_name(site_key, download_months(months))
     if ts.exists():
         with xr.open_dataset(ts) as ds:
@@ -126,12 +144,13 @@ def model_height(era5_dir, site_key, lat, lon, grid=None):
         return float(p.squeeze()) / G
 
 
-def load_station_era5(site_key, era5_dir):
+def load_station_era5(site_key, era5_dir, months=None):
     """ERA5 time series at the reference station of a site (era5_timeseries.py --station)."""
     import xarray as xr
     from config import SITES, station_timeseries_name
     st = SITES[site_key]["station"]
-    _, months = release()
+    if months is None:
+        _, months = release()
     f = Path(era5_dir) / site_key / station_timeseries_name(site_key, download_months(months))
     if not f.exists():
         raise SystemExit(f"{f} missing: run era5_timeseries.py {site_key} --station first")
@@ -262,7 +281,36 @@ def select_typical_months(local):
     return chosen, detail
 
 
-def assemble_year(local, chosen, blend_h=6):
+BLEND_H = 6
+BLENDED = ("dry_bulb", "dew_point", "pressure", "ir_h")
+MONTH_JOINS = (f"months joined over {BLEND_H} hours either side (temperature/dew point/pressure/longwave "
+               "blended with a cosine weight between each month's own continuation and relative humidity "
+               "recomputed)")  # no commas: EPW header fields are comma-separated
+
+
+def _continuation(source, t0, hours, fallback):
+    """Values of `source` (indexed by start-of-hour local time) at t0 + hours, or, where the
+    record has a gap (window edge), `fallback` = the same hour one day away (diurnal persistence)."""
+    want = t0 + pd.to_timedelta(hours, unit="h")
+    got = source.reindex(want)
+    return got.fillna(pd.Series(fallback, index=want)).to_numpy(dtype=float)
+
+
+def assemble_year(local, chosen, blend_h=BLEND_H, record=None):
+    """Join the 12 typical months into one 8760-hour year.
+
+    At each of the 11 joins (hour j = first hour of the later month B, after month A), for
+    k = -blend_h .. blend_h - 1 the blended value is
+        (1 - w_k) * A_cont(j + k) + w_k * B_lead(j + k),   w_k = (1 - cos(pi (k + blend_h + 0.5) / (2 blend_h))) / 2
+    where A_cont is month A's own year carried on past its end and B_lead is month B's own year
+    before its start, both taken from the full record (`record`, default `local`). Each is a real,
+    continuous series, so the daily cycle is kept (no straight line across an afternoon peak).
+    Where the record does not reach (window edge) the same hour one day away is used instead.
+    Only T, Td, pressure and longwave are blended; afterwards Td <= T is enforced and RH is
+    recomputed from (T, Td) for every hour, so RH, T and Td always agree.
+    """
+    record = local if record is None else record
+    record = record[~record.index.duplicated()]
     parts = []
     for m in range(1, 13):
         y = chosen[m]
@@ -274,37 +322,85 @@ def assemble_year(local, chosen, blend_h=6):
         raise SystemExit(f"Typical year has {len(year)} hours, expected 8760")
     year.index.name = "src_time"
     year = year.reset_index()
-    smooth = ["dry_bulb", "dew_point", "rh", "pressure", "ir_h"]
+    k = np.arange(-blend_h, blend_h)
+    w = (1 - np.cos(np.pi * (k + blend_h + 0.5) / (2 * blend_h))) / 2
     for m in range(2, 13):
         j = int(np.flatnonzero(year["src_time"].dt.month.to_numpy() == m)[0])
-        lo, hi = j - blend_h, j + blend_h
-        for c in smooth:
-            a, b = year.at[lo, c], year.at[hi, c]
-            year.loc[lo:hi, c] = np.linspace(a, b, hi - lo + 1)
+        a_last = year.at[j - 1, "src_time"]   # last hour of month A in its own year
+        b_first = year.at[j, "src_time"]      # first hour of month B in its own year
+        rows = np.arange(j - blend_h, j + blend_h)
+        for c in BLENDED:
+            col = year[c].to_numpy(dtype=float)
+            # A carried on past its end; fallback: A's same hour one day earlier
+            a_vals = np.where(k < 0, col[rows], np.nan)
+            a_fb = col[rows - 24]
+            a_cont = _continuation(record[c], a_last, k + 1, a_fb)
+            a_vals = np.where(k < 0, a_vals, a_cont)
+            # B before its start; fallback: B's same hour one day later
+            b_vals = np.where(k >= 0, col[rows], np.nan)
+            b_fb = col[rows + 24]
+            b_lead = _continuation(record[c], b_first, k, b_fb)
+            b_vals = np.where(k >= 0, b_vals, b_lead)
+            year.loc[rows, c] = (1 - w) * a_vals + w * b_vals
     year["dew_point"] = np.minimum(year["dew_point"], year["dry_bulb"])
+    year["rh"] = rh_from_dew(year["dry_bulb"], year["dew_point"])
     return year
 
 
 # ----------------------------------------------------------------- EPW
 
 
-def credit_text(processing=None):
-    """CC-BY credit with an accurate list of the changes made (the licence asks for it)."""
-    if processing is None:  # releases up to 2026.2 (wording kept for reproducibility)
-        return CREDIT
-    steps = ["typical year selected (ISO 15927-4)", "direct normal irradiance derived",
-             "nearest grid point used" if processing["grid"].startswith("nearest") else "values interpolated to site"]
+def credit_text(processing):
+    """CC-BY credit with a true list of the changes this build made (CC-BY-4.0 3(a)(1)(B)).
+
+    Built only from `processing` (the same dict written to the report JSON), so the notice can
+    never claim a step that was not done. There is deliberately no fixed default text.
+    """
+    if not processing:
+        raise ValueError("credit_text needs the processing record of the build")
+    steps = ["typical year selected (ISO 15927-4)"]
+    if processing.get("month_joins"):
+        steps.append(processing["month_joins"])
+    steps.append("direct normal irradiance derived from ERA5 direct horizontal irradiance")
+    steps.append("nearest ERA5 grid point used" if processing["grid"].startswith("nearest")
+                 else "values interpolated to site (bilinear)")
     steps.append("adjusted for elevation" if processing["elevation_adjustment"] else "not adjusted for elevation")
     if processing["station_correction"]:
         st = processing["station_correction"]["station"]
         steps.append(f"temperature and humidity corrected by quantile mapping against station {st['usaf']} "
                      f"({st['name']}; NOAA ISD-Lite; not original NOAA data)")
-    head = CREDIT.split(" Typical year selected")[0]
-    tail = " Neither the European Commission nor ECMWF is responsible for any use of this information."
-    return f"{head} Changes by Noor: {'; '.join(steps)}.{tail}"
+    return f"{CREDIT} Changes by Noor: {'; '.join(steps)}. {CREDIT_TAIL}"
 
 
-def write_epw(year, site, chosen, path, version, period, processing=None):
+# How releases up to 2026.2 joined the months (straight lines, RH blended on its own; S5 of the
+# 2026-12-08 review). Kept only to describe those files truthfully.
+LEGACY_MONTH_JOINS = (f"months joined by straight-line blending over {BLEND_H} hours either side "
+                      "(temperature/dew point/relative humidity/pressure/longwave each on its own)")
+
+
+def processing_from_report(report):
+    """The processing record of a built file, from its report JSON. Reports before the
+    `processing` field (release 2026.2) are read from their source and model-height fields."""
+    if report.get("processing"):
+        proc = dict(report["processing"])
+        proc.setdefault("month_joins", LEGACY_MONTH_JOINS)
+        return proc
+    src = str(report.get("source", ""))
+    z = report.get("era5_model_height_m")
+    return {
+        "grid": "nearest ERA5 grid point" if "nearest" in src else "bilinear interpolation",
+        "month_joins": LEGACY_MONTH_JOINS,
+        "elevation_adjustment": None if z is None else {"model_height_m": z},
+        "station_correction": None,
+    }
+
+
+def comments1(processing):
+    """The COMMENTS 1 header line (commas are field separators in EPW, so none inside)."""
+    return "COMMENTS 1," + credit_text(processing).replace(",", ";")
+
+
+def write_epw(year, site, chosen, path, version, period, processing):
     days = pd.date_range("2023-01-01", periods=8760, freq="h")  # 2023: non-leap, starts Sunday
     lines = [
         f"LOCATION,{site['name']},,{site['country']},ERA5-Shams,-,{site['lat']:.4f},{site['lon']:.4f},{site['tz']:.1f},{site['elevation_m']:.1f}",
@@ -312,7 +408,7 @@ def write_epw(year, site, chosen, path, version, period, processing=None):
         "TYPICAL/EXTREME PERIODS,0",
         "GROUND TEMPERATURES,0",
         "HOLIDAYS/DAYLIGHT SAVINGS,No,0,0,0",
-        "COMMENTS 1," + credit_text(processing).replace(",", ";"),
+        comments1(processing),
         f"COMMENTS 2,Shams climate data release {version}. Typical months (ISO 15927-4) from ERA5 {period}: "
         + " ".join(f"{m:02d}:{chosen[m]}" for m in range(1, 13))
         + "; illuminance; visibility; ceiling and weather codes not available (missing codes).",
@@ -353,20 +449,32 @@ def monthly_summary(year):
     })
 
 
-def build(site_key, era5_dir, out_dir, point=None, suffix="", elevation=True, correction=None, release_suffix="", force=False):
-    """correction: path of a bias_correct.py table (JSON) or None. release_suffix: letter added to
-    the release name ("" = plain ERA5 as 2026.2; e.g. "c" = station-corrected), so files of
-    different processing never share a name and old projects keep theirs."""
+def build(site_key, era5_dir, out_dir, point=None, suffix="", elevation=True, correction=None, release_suffix="",
+          force=False, release_name=None):
+    """release_name: e.g. "2026.2" or "2026.2b"; fixes the name and the data window (None = the
+    pinned / current release, printed). correction: path of a bias_correct.py table (JSON) or None.
+    release_suffix: letter added to the release name ("" = plain ERA5 as 2026.2; e.g. "c" =
+    station-corrected), so files of different processing never share a name and old projects keep
+    theirs. A letter in release_name and release_suffix must agree."""
     site = dict(SITES[site_key])
     if point:
         site.update(point)
-    version0, _ = release()
+    if release_name is not None:
+        _, letter = parse_release(release_name)
+        if letter and release_suffix and letter != release_suffix:
+            raise SystemExit(f"--release {release_name} and --release-suffix {release_suffix} disagree")
+        release_suffix = release_suffix or letter
+    version0, months = release(release_name)
+    if (correction or point or release_suffix == "c") and _inside(out_dir, SHIPPABLE):
+        # Station-corrected files (WMO Res. 40 notice) and comparison-point builds are internal only.
+        raise SystemExit(f"{out_dir} is inside {SHIPPABLE}, which the app can ship; "
+                         "write station-corrected or comparison builds to data/internal/epw/<release>/")
     existing = Path(out_dir) / f"IRQ_{site['name']}_ERA5-Shams_{version0}{release_suffix}{suffix}.epw"
     if existing.exists() and not force:
         # A published release is never rewritten: old projects must find the same numbers.
         print(f"{existing.name} exists; not rebuilt (new processing needs --release-suffix, or --force)")
         return existing
-    df, model_z, source, grid = load_era5(site_key, era5_dir, site["lat"], site["lon"])
+    df, model_z, source, grid = load_era5(site_key, era5_dir, site["lat"], site["lon"], months)
     if not elevation:
         model_z = None
     utc = convert(df, site["lat"], site["lon"], model_z, site["elevation_m"])
@@ -382,21 +490,21 @@ def build(site_key, era5_dir, out_dir, point=None, suffix="", elevation=True, co
     check_accumulation(utc)
     local = utc.copy()
     local.index = local.index + pd.Timedelta(hours=site["tz"]) - pd.Timedelta(hours=1)  # label = start of hour
-    _, months = release()
     start = pd.Timestamp(year=months[0][0], month=months[0][1], day=1)
     end = pd.Timestamp(year=months[-1][0], month=months[-1][1], day=1) + pd.offsets.MonthBegin(1)
+    local_all = local  # whole record, for the continuations at month joins
     local = local[(local.index >= start) & (local.index < end)]
     chosen, detail = select_typical_months(local)
-    year = assemble_year(local, chosen)
+    year = assemble_year(local, chosen, record=local_all)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    version, months = release()
-    version += release_suffix
+    version = version0 + release_suffix
     period = f"{months[0][0]}-{months[0][1]:02d} to {months[-1][0]}-{months[-1][1]:02d}"
     stem = f"IRQ_{site['name']}_ERA5-Shams_{version}{suffix}"
     processing = {
         "grid": "nearest ERA5 grid point" if grid else "bilinear interpolation",
         "era5_grid_point": grid,
+        "month_joins": MONTH_JOINS,
         "elevation_adjustment": None if model_z is None else {
             "model_height_m": round(model_z, 1), "site_m": site["elevation_m"],
             "dz_m": round(site["elevation_m"] - model_z, 1), "lapse_K_per_km": LAPSE_RATE * 1000,
@@ -432,24 +540,39 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("site", choices=sorted(SITES))
     ap.add_argument("--era5", default="data/era5")
-    ap.add_argument("--out", default="data/epw")
+    ap.add_argument("--release", required=True, metavar="YYYY.N[x]",
+                    help="release to build, e.g. 2026.2 or 2026.2b; fixes the data window (never taken from today's date)")
+    ap.add_argument("--out", required=True,
+                    help="output folder; shippable releases go to data/epw/<release>/, internal builds "
+                         "(station-corrected, comparison points) to data/internal/epw/<release>/")
     ap.add_argument("--compare-point", action="store_true",
-                    help="also build a file at the comparison point (e.g. airport station)")
+                    help="also build a file at the comparison point (e.g. airport station), into --compare-out")
+    ap.add_argument("--compare-point-only", action="store_true",
+                    help="build only the comparison-point file, into --out (which must be internal)")
+    ap.add_argument("--compare-out", help="folder for the comparison-point file (default data/internal/epw/<release>)")
     ap.add_argument("--no-elevation", action="store_true",
-                    help="skip the elevation adjustment (reproduces release 2026.2)")
+                    help="skip the elevation adjustment (plain ERA5 like release 2026.2; the month joins are "
+                         "blended by the newer method, so the shipped 2026.2 rows are not rebuilt byte for byte)")
     ap.add_argument("--station-correction", metavar="TABLE.json",
                     help="apply a bias_correct.py table (licence: docs/climate-licences.md)")
     ap.add_argument("--release-suffix", default="",
                     help='letter appended to the release name, e.g. "c" for station-corrected files')
     ap.add_argument("--force", action="store_true", help="overwrite an existing release file")
     a = ap.parse_args()
-    if a.station_correction and not a.release_suffix:
+    try:
+        letter = a.release_suffix or parse_release(a.release)[1]
+    except ValueError as e:
+        ap.error(str(e))
+    if a.station_correction and not letter:
         ap.error("--station-correction needs --release-suffix (e.g. c) so corrected files get their own release name")
-    kw = dict(elevation=not a.no_elevation, correction=a.station_correction, release_suffix=a.release_suffix, force=a.force)
-    print("wrote", build(a.site, a.era5, a.out, **kw))
-    if a.compare_point:
+    kw = dict(elevation=not a.no_elevation, correction=a.station_correction, release_suffix=a.release_suffix, force=a.force,
+              release_name=a.release)
+    if not a.compare_point_only:
+        print("wrote", build(a.site, a.era5, a.out, **kw))
+    if a.compare_point or a.compare_point_only:
         cp = SITES[a.site]["compare_point"]
-        print("wrote", build(a.site, a.era5, a.out, point=cp, suffix="_airport", **kw))
+        dest = a.out if a.compare_point_only else (a.compare_out or f"data/internal/epw/{a.release}")
+        print("wrote", build(a.site, a.era5, dest, point=cp, suffix="_airport", **kw))
 
 
 if __name__ == "__main__":
