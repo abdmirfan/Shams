@@ -21,6 +21,7 @@ import { SunPath } from "../viewport/sunpath";
 import { Viewport, type ViewName } from "../viewport/viewport";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
+import { guideButtonLabel, showGuide } from "./guide";
 import { SunHoursTool } from "./sunhours";
 import { RadiationTool } from "./radiation";
 import { sunHoursExport, type ResultExport } from "./results";
@@ -415,6 +416,7 @@ export class App implements ProjectHost {
   private panelModel(el: HTMLElement) {
     const T = t();
     el.append(h("button", { class: "btn primary wide", onclick: () => this.els.fileInput.click() }, T.open));
+    el.append(h("button", { class: "btn wide", onclick: () => showGuide() }, guideButtonLabel()));
     if (this.s.busy) {
       el.append(h("p", { class: "muted", role: "status" }, this.s.busy));
       if (this.importAbort) el.append(h("button", { class: "btn", onclick: () => this.importAbort?.abort() }, T.report.cancelImport));
@@ -1019,7 +1021,10 @@ export class App implements ProjectHost {
       importReport: rep
         ? { fileName: rep.fileName, format: rep.format, units: rep.units, upAxis: rep.upAxis, triangles: rep.triangles, objects: rep.objects, layers: rep.layers, size: rep.size }
         : undefined,
-      climateRelease: s.site.climateRelease,
+      climateRelease: builtinRelease(s.site.id) ?? s.site.climateRelease,
+      ...(rep?.sha256 ? { modelSha256: rep.sha256 } : {}),
+      ...(this.radiation ? { radiationSettings: this.radiation.getSettings() } : {}),
+      ...(this.sunHours ? { sunHoursSettings: this.sunHours.getSettings() } : {}),
       ...(rep?.options && Object.keys(rep.options).length ? { importOptions: { ...rep.options } } : {}),
     };
   }
@@ -1052,6 +1057,8 @@ export class App implements ProjectHost {
     if (rep && s.model) applyProjectGlass(s.model.root, p.objectGlass, p.objectCounts, p.glassTransmits);
     if (dropped.length) this.s.error = fmt(t().assign.dropped, { layers: dropped.join(", ") });
     this.climate?.reset(); // a project may use another city: its own climate file
+    if (p.radiationSettings) this.radiation?.applySettings(p.radiationSettings);
+    if (p.sunHoursSettings) this.sunHours?.applySettings(p.sunHoursSettings);
     this.radiation?.reset();
     this.rebuildSunPath();
     this.updateSun();

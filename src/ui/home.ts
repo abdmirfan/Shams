@@ -12,6 +12,7 @@ import lockupDark from "../assets/brand/lockup-dark.svg";
 import iconDark from "../assets/brand/icon-dark.svg";
 import { showAbout } from "./about";
 import { showMethods } from "./methods";
+import { guideButtonLabel, showGuide } from "./guide";
 import { clear, h } from "./dom";
 
 /** City in the current language when it is a built-in site. */
@@ -114,6 +115,7 @@ export class Home {
       h("button", { class: "btn primary", onclick: () => { this.hide(); this.actions.newProject(); } }, T.home.newProject),
       h("button", { class: "btn", onclick: () => this.actions.openProject() }, T.home.openProject),
       h("button", { class: "btn", onclick: () => { this.hide(); this.actions.openModel(); } }, T.home.openModel),
+      h("button", { class: "btn", onclick: () => showGuide() }, guideButtonLabel()),
       h("div", { class: "home-city" }, h("span", { class: "muted small" }, T.site.newCity),
         cityPicker(newProjectSite().id, (id) => setNewProjectSite(id))),
     );

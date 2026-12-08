@@ -332,3 +332,25 @@ dialog.methods .m-credit { background: var(--hover); border-radius: 6px; padding
 
 /* Radiation panel: long option labels must not push selects out of the panel. */
 .field select.rad-select { min-width: 0; max-width: 66%; text-overflow: ellipsis; }
+
+/* "Preparing your model" guide (shares the Methods dialog layout) */
+dialog.guide .g-note { background: var(--warn-bg); color: var(--warn-ink); border-radius: 6px; padding: 6px 10px; }
+dialog.guide .g-fig { margin: 12px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--hover); }
+dialog.guide .g-svg svg { display: block; width: 100%; max-width: 420px; height: auto; margin: 0 auto; }
+dialog.guide .g-fig figcaption { color: var(--muted); font-size: 12.5px; margin-top: 6px; text-align: start; }
+dialog.guide .g-table td:first-child, dialog.guide .g-table th:first-child { white-space: nowrap; }
+dialog.guide .g-table td { min-width: 120px; }
+dialog.guide ol { margin: 4px 0; padding-inline-start: 22px; }
+dialog.guide .gd-t { font: 11px var(--font); fill: var(--ink); }
+dialog.guide .gd-mid { text-anchor: middle; }
+dialog.guide .gd-row { fill: var(--panel); stroke: var(--line); }
+dialog.guide .gd-frame { fill: var(--panel); stroke: var(--line-strong); }
+dialog.guide .gd-bld { fill: var(--accent); stroke: var(--ink); stroke-width: 1; }
+dialog.guide .gd-ctx { fill: var(--hover2); stroke: var(--line-strong); stroke-width: 1; }
+dialog.guide .gd-wall { fill: var(--panel); stroke: var(--line-strong); stroke-width: 1.5; }
+dialog.guide .gd-glass { fill: #5aa7e6; fill-opacity: .55; stroke: #2f7fc4; stroke-width: 1; }
+dialog.guide .gd-line { stroke: var(--ink); stroke-width: 1.5; }
+dialog.guide .gd-axis { stroke: var(--ink); stroke-width: 1.5; }
+dialog.guide .gd-arrow { fill: var(--ink); }
+dialog.guide .gd-ok { fill: #2e8b57; font: 700 18px var(--font); }
+dialog.guide .gd-bad { fill: var(--err); font: 700 18px var(--font); }

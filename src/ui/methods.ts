@@ -12,7 +12,7 @@ let dlg: HTMLDialogElement | null = null;
 let target: SectionId | null = null;
 
 /** Text with [[...]] runs shown left-to-right in their own bidi isolate. */
-function rich(s: string): (Node | string)[] {
+export function rich(s: string): (Node | string)[] {
   return s.split(/\[\[(.+?)\]\]/).map((part, i) => (i % 2 ? h("bdi", { dir: "ltr" }, part) : part));
 }
 

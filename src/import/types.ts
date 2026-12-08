@@ -139,7 +139,9 @@ export const MAX_FILE_BYTES = 1.5 * 1024 ** 3;
 /** Above this many triangles, edge lines are skipped. They are built in the worker, so this only limits memory. */
 export const EDGE_TRIANGLE_LIMIT = 1_500_000;
 
-const CONTEXT_NAME = /context|surround|site|existing|neighbo|terrain|tree|vegetation|planting|محيط|موقع|أشجار|اشجار/i;
+/** Words that make a layer name default to context (matched anywhere in the name, any case). */
+export const CONTEXT_WORDS = ["context", "surround", "site", "existing", "neighbo", "terrain", "tree", "vegetation", "planting", "محيط", "موقع", "أشجار", "اشجار"];
+const CONTEXT_NAME = new RegExp(CONTEXT_WORDS.join("|"), "i");
 /**
  * Default role for a layer: context if its name says so, otherwise analysis.
  * Trees and planting count as context: they cast shadows but get no results.

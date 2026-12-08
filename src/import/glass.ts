@@ -18,7 +18,9 @@
  */
 import type { SourceMaterial } from "./types";
 
-export const GLASS_NAME = /glass|glazing|glazed|window|vitr|زجاج|شباك|نافذة/i;
+/** Words that make a material or layer name count as glass (matched anywhere in the name, any case). */
+export const GLASS_WORDS = ["glass", "glazing", "glazed", "window", "vitr", "زجاج", "شباك", "نافذة"];
+export const GLASS_NAME = new RegExp(GLASS_WORDS.join("|"), "i");
 /** Names that say glass itself (always glass). */
 const GLASS_STRONG = /glass|glazing|glazed|vitr|زجاج/i;
 /** Opaque parts of a window ("Window frames", "A-Window-Sill"): a "window" name alone does not make these glass. */
