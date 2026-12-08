@@ -39,6 +39,8 @@ interface LayerMaterials {
   method: Uint8Array;
   /** Object owning each triangle, -1 for none. */
   owner: Int32Array;
+  /** Area in use per material of this layer (materialsInUse), filled on first ask. */
+  use?: Map<string, MaterialUse>;
 }
 
 const reportOf = (root: THREE.Object3D) => root.userData.report as ImportReport | undefined;
@@ -151,7 +153,7 @@ function resolveLayer(root: THREE.Object3D, layer: string): LayerMaterials | nul
     n.subVectors(b, a).cross(c.clone().sub(a)).normalize(); // stored winding: (b - a) × (c - a)
     const atGround = Math.max(a.z, b.z, c.z) <= zGround;
     const kind = surfaceKind(n.z, atGround);
-    if (kind === "ground" || kind === "roof") {
+    if (kind === "ground") { // colour only says something at ground level (a green tree top is not grass)
       const byColour = matchColour(mats[mi]?.color);
       if (byColour) { tri[t] = slot(byColour); method[t] = code("colour"); continue; }
     }
@@ -405,7 +407,7 @@ export interface MaterialUse {
   byMethod: Partial<Record<AssignMethod, number>>;
 }
 
-/** Materials in use, by area (for the panel and the export stamp). */
+/** Materials in use, by area (for the panel and the export stamp). Cached per layer until it changes. */
 export function materialsInUse(root: THREE.Object3D): MaterialUse[] {
   const m = layerWorldMatrix(root);
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
@@ -414,19 +416,28 @@ export function materialsInUse(root: THREE.Object3D): MaterialUse[] {
     const s = layerStructure(root, layer);
     const r = resolveLayer(root, layer);
     if (!s || !r) continue;
-    const idx = s.mesh.geometry.getIndex()!.array as ArrayLike<number>;
-    const pos = s.mesh.geometry.getAttribute("position").array as ArrayLike<number>;
-    for (let t = 0; t < r.tri.length; t++) {
-      a.fromArray(pos as number[], idx[3 * t] * 3).applyMatrix4(m);
-      b.fromArray(pos as number[], idx[3 * t + 1] * 3).applyMatrix4(m);
-      c.fromArray(pos as number[], idx[3 * t + 2] * 3).applyMatrix4(m);
-      const area = c.sub(a).cross(b.sub(a)).length() / 2;
-      const id = r.palette[r.tri[t]];
-      let u = use.get(id);
-      if (!u) use.set(id, (u = { id, area: 0, triangles: 0, byMethod: {} }));
-      u.area += area; u.triangles++;
-      const meth = METHODS[r.method[t]];
-      u.byMethod[meth] = (u.byMethod[meth] ?? 0) + area;
+    if (!r.use) {
+      r.use = new Map();
+      const idx = s.mesh.geometry.getIndex()!.array as ArrayLike<number>;
+      const pos = s.mesh.geometry.getAttribute("position").array as ArrayLike<number>;
+      for (let t = 0; t < r.tri.length; t++) {
+        a.fromArray(pos as number[], idx[3 * t] * 3).applyMatrix4(m);
+        b.fromArray(pos as number[], idx[3 * t + 1] * 3).applyMatrix4(m);
+        c.fromArray(pos as number[], idx[3 * t + 2] * 3).applyMatrix4(m);
+        const area = c.sub(a).cross(b.sub(a)).length() / 2;
+        const id = r.palette[r.tri[t]];
+        let u = r.use.get(id);
+        if (!u) r.use.set(id, (u = { id, area: 0, triangles: 0, byMethod: {} }));
+        u.area += area; u.triangles++;
+        const meth = METHODS[r.method[t]];
+        u.byMethod[meth] = (u.byMethod[meth] ?? 0) + area;
+      }
+    }
+    for (const lu of r.use.values()) {
+      let u = use.get(lu.id);
+      if (!u) use.set(lu.id, (u = { id: lu.id, area: 0, triangles: 0, byMethod: {} }));
+      u.area += lu.area; u.triangles += lu.triangles;
+      for (const [k, v] of Object.entries(lu.byMethod) as [AssignMethod, number][]) u.byMethod[k] = (u.byMethod[k] ?? 0) + v;
     }
   }
   return [...use.values()].sort((x, y) => y.area - x.area);

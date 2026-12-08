@@ -9,6 +9,9 @@ import { onTheme, setCaptureLight, setThemePref, themePref, type ThemePref } fro
 import { displayUnit, lenNum, setDisplayUnit } from "./lengths";
 import { ACCEPT, applyPlacement, applyProjectRoles, disposeSources, ImportError, importFile, overrideCounts, type ImportedModel, type ParseOptions, type Role, type Units } from "../import/importer";
 import { AssignTool } from "../viewport/assign";
+import { materialPicker, materialsSection, materialTip } from "./materials";
+import { applyProjectMaterials, projectMaterialsState } from "../materials/scene";
+import { mt } from "../materials/strings";
 import { applyProjectGlass, applyProjectGroups, glassSummary, objectCountsForProject, setGlassTransmits } from "../import/objectroles";
 import { DEFAULT_SITE, newProjectSite, SITES, type Site } from "../site";
 import { builtinRelease, builtinReleases, hasBuiltinClimate } from "../climate/builtin";
@@ -147,7 +150,8 @@ export class App implements ProjectHost {
         const T = t();
         const role = info.role === "context" ? T.report.context : T.report.analysis;
         const glass = info.glass === "all" ? ` · ${T.glass.tipAll}` : info.glass === "some" ? ` · ${T.glass.tipSome}` : "";
-        return fmt(T.assign.tip, { name: info.name || fmt(T.assign.object, { n: info.index + 1 }), role: role + glass });
+        const mat = this.assign.target === "material" && this.s.model ? ` · ${materialTip(this.s.model.root, info.layer, info.index)}` : "";
+        return fmt(T.assign.tip, { name: info.name || fmt(T.assign.object, { n: info.index + 1 }), role: role + glass }) + mat;
       },
       changed: () => {
         if (this.s.rail === "model") this.renderPanel();
@@ -558,13 +562,15 @@ export class App implements ProjectHost {
             h("button", { class: this.assign.target === "context" ? "on" : "", onclick: () => this.assign.setTarget("context") }, T.assign.markContext),
             h("button", { class: this.assign.target === "analysis" ? "on" : "", onclick: () => this.assign.setTarget("analysis") }, T.assign.markAnalysis),
             h("button", { class: this.assign.target === "glass" ? "on" : "", onclick: () => this.assign.setTarget("glass") }, T.glass.mark),
+            h("button", { class: this.assign.target === "material" ? "on" : "", onclick: () => this.assign.setTarget("material") }, mt().target),
             h("button", { class: this.assign.target === "select" ? "on" : "", onclick: () => this.assign.setTarget("select") }, T.assign.select),
           ),
           h("div", { class: "seg assign-seg" },
             h("button", { class: this.assign.shape === "box" ? "on" : "", onclick: () => this.assign.setShape("box") }, T.assign.shapeBox),
             h("button", { class: this.assign.shape === "lasso" ? "on" : "", onclick: () => this.assign.setShape("lasso") }, T.assign.shapeLasso),
           ),
-          h("p", { class: "muted small" }, this.assign.target === "select" ? T.assign.selectHelp : this.assign.target === "glass" ? T.glass.help : T.assign.help),
+          this.assign.target === "material" ? materialPicker(this.assign)
+            : h("p", { class: "muted small" }, this.assign.target === "select" ? T.assign.selectHelp : this.assign.target === "glass" ? T.glass.help : T.assign.help),
         );
         if (this.assign.target === "select") {
           // Actions on the selection: one building, or back to separate pieces.
@@ -596,6 +602,8 @@ export class App implements ProjectHost {
           h("p", { class: "muted small" }, T.glass.transmitsHint),
         );
       }
+      // Materials: in use, per layer, clicked (the Material target above).
+      el.append(materialsSection(m.root, r, this.assign, () => this.renderPanel()));
       // Suggestion only: stacked objects that look like the floors of one building (never applied by itself).
       const stacks = r.format !== "ifc" ? this.assign.stackedSuggestion() : [];
       if (stacks.length) {
@@ -1044,6 +1052,7 @@ export class App implements ProjectHost {
       ...(rep?.groupHintDismissed ? { groupHintDismissed: true } : {}),
       ...(rep?.objectGlass && Object.keys(rep.objectGlass).length ? { objectGlass: JSON.parse(JSON.stringify(rep.objectGlass)) } : {}),
       ...(rep?.glassTransmits ? { glassTransmits: true } : {}),
+      materials: projectMaterialsState(s.model?.root ?? null),
       importReport: rep
         ? { fileName: rep.fileName, format: rep.format, units: rep.units, upAxis: rep.upAxis, triangles: rep.triangles, objects: rep.objects, layers: rep.layers, size: rep.size }
         : undefined,
@@ -1084,6 +1093,9 @@ export class App implements ProjectHost {
     if (rep && s.model) applyProjectGroups(s.model.root, p.objectGroups, p.objectCounts, p.groupHintDismissed);
     if (rep && s.model) applyProjectGlass(s.model.root, p.objectGlass, p.objectCounts, p.glassTransmits);
     if (dropped.length) this.s.error = fmt(t().assign.dropped, { layers: dropped.join(", ") });
+    const mats = applyProjectMaterials(s.model?.root ?? null, p.materials); // also loads the project's custom materials
+    if (mats.dropped.length) this.s.error = fmt(mt().dropped, { layers: mats.dropped.join(", ") });
+    else if (mats.unknown.length) this.s.error = fmt(mt().unknownIds, { ids: mats.unknown.join(", ") });
     this.climate?.reset(); // a project may use another city: its own climate file
     // Older project files have no panel settings: they open with the defaults, not with the previous project's.
     this.radiation?.applySettings(p.radiationSettings ?? this.defaultSettings.rad);
@@ -1106,6 +1118,7 @@ export class App implements ProjectHost {
     setDisplayUnit("m");
     s.error = null;
     this.lastModel = null;
+    applyProjectMaterials(null, undefined); // no custom materials from the previous project
     s.site = newProjectSite();
     this.climatePin = null; // a new project uses (and records) the newest release
     this.climate?.reset();

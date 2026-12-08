@@ -7,6 +7,9 @@
  *  - "context" / "analysis": the click flips the object's role (its whole group);
  *  - "glass": the click marks the object as glass, or unmarks it when it is
  *    glass already (automatic detection included); regions mark;
+ *  - "material": the click gives the object the material chosen in the panel
+ *    (or, with "Automatic" chosen, takes its clicked material away); one
+ *    object at a time, groups are not widened (a building has many materials);
  *  - "select": the click selects the object (Shift+click adds or removes);
  *    the panel then offers "Group as one building" and "Split back".
  * Shift+drag a box or a lasso applies the target to the objects in it (or,
@@ -27,11 +30,12 @@ import {
   type GlassChange, type ObjectInfo, type ObjectRef, type RoleChange,
 } from "../import/objectroles";
 import { setLayerRole } from "../import/importer";
+import { clearObjectMaterials, setLayerMaterial, setObjectMaterials, type MaterialChange } from "../materials/scene";
 import type { ImportReport, Role } from "../import/types";
 
 const CLICK_SLOP = 4; // px of movement that still counts as a click
-export type AssignTarget = Role | "glass" | "select";
-const TINT: Record<AssignTarget, number> = { context: 0xff8a3d, analysis: 0x1f9d8f, glass: 0x2fa8f5, select: 0x3d7dff };
+export type AssignTarget = Role | "glass" | "material" | "select";
+const TINT: Record<AssignTarget, number> = { context: 0xff8a3d, analysis: 0x1f9d8f, glass: 0x2fa8f5, material: 0xc08a3e, select: 0x3d7dff };
 const SELECTED = 0x3d7dff;
 
 interface UndoStep {
@@ -71,6 +75,8 @@ export class AssignTool {
   private shapeKind: "box" | "lasso" = "box";
   private raycaster = new THREE.Raycaster();
   private hints: ObjectRef[][] | null = null;
+  /** Material given by the "material" target (null: back to automatic). */
+  private materialId: string | null = null;
 
   constructor(private vp: Viewport, private host: AssignHost) {
     const dom = vp.renderer.domElement;
@@ -126,6 +132,35 @@ export class AssignTool {
       const m = this.host.model();
       if (m) prepareAssignable(m.root); // splits one-object layers once, so the first hover is quick
     } else this.setSelection([]);
+    this.host.changed();
+  }
+
+  /** Material the "material" target gives (null: "Automatic", which takes clicked materials away). */
+  get material() {
+    return this.materialId;
+  }
+  setMaterial(id: string | null) {
+    this.materialId = id;
+    this.host.changed();
+  }
+
+  /** Material of a whole layer from the layer list (null: automatic), undoable. */
+  setLayerMaterial(layer: string, id: string | null) {
+    const m = this.host.model();
+    if (!m) return;
+    const prev = setLayerMaterial(m.root, layer, id);
+    if (prev !== id) this.push(() => { setLayerMaterial(m.root, layer, prev); });
+    this.setHover(null);
+    this.host.changed();
+  }
+
+  /** Clicked materials back to automatic (one layer or all), undoable. */
+  clearMaterials(layer?: string) {
+    const m = this.host.model();
+    if (!m) return;
+    const undo = clearObjectMaterials(m.root, layer);
+    if (undo.length) this.push(() => { for (const u of undo) setObjectMaterials(m.root, u.layer, u.changes); });
+    this.setHover(null);
     this.host.changed();
   }
 
@@ -443,7 +478,7 @@ export class AssignTool {
       this.dropOverlay(this.overlay);
       this.overlay = null;
       if (h && m) {
-        this.overlay = this.tintGroup(groupMembers(m.root, h), TINT[this.role], 0.55);
+        this.overlay = this.tintGroup(this.role === "material" ? [h] : groupMembers(m.root, h), TINT[this.role], 0.55);
         if (this.overlay) this.vp.overlayRoot.add(this.overlay);
       }
       this.hovered = h;
@@ -475,6 +510,18 @@ export class AssignTool {
   private apply(refs: ObjectRef[], add: boolean, toggleRole = false) {
     const m = this.host.model();
     if (!m) return;
+    if (this.role === "material") {
+      const byLayer = new Map<string, MaterialChange[]>();
+      for (const c of refs) {
+        if (!byLayer.has(c.layer)) byLayer.set(c.layer, []);
+        byLayer.get(c.layer)!.push([c.index, this.materialId]);
+      }
+      const undo: { layer: string; changes: MaterialChange[] }[] = [];
+      for (const [layer, changes] of byLayer) undo.push({ layer, changes: setObjectMaterials(m.root, layer, changes) });
+      if (undo.length) this.push(() => { for (const u of undo.reverse()) setObjectMaterials(m.root, u.layer, u.changes); });
+      this.host.changed();
+      return;
+    }
     const all = expandToGroups(m.root, refs);
     if (this.role === "select") {
       if (!add) this.setSelection(all);

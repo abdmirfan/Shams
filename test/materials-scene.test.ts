@@ -10,6 +10,7 @@ import {
 } from "../src/materials/scene";
 import { projectMaterials, saveCustomMaterial, setProjectMaterials } from "../src/materials/library";
 import { LIBRARY_VERSION } from "../src/materials/data";
+import { csvReproComments } from "../src/ui/repro";
 import { migrate, readShams, SCHEMA_VERSION, writeShams, type ProjectState } from "../src/project/format";
 
 let ifcP: Promise<unknown> | null = null;
@@ -94,6 +95,9 @@ describe("materials on a model", () => {
     const stamp = materialsStamp(m.root);
     expect(stamp[0]).toBe(`Material library: Noor ${LIBRARY_VERSION}`);
     expect(stamp.some((l) => l.includes("brick-solid") && l.includes("visRefl=0.35(default)"))).toBe(true);
+    const csv = csvReproComments({ sunFormula: "noaa", colourSet: "Noor", glassTransmits: false, materials: stamp });
+    expect(csv).toContain(`Material library: Noor ${LIBRARY_VERSION}`);
+    expect(csv.some((l) => l.startsWith("Material grass") && l.includes("colour 100 %"))).toBe(true);
   });
 
   it("project state: saved, validated and applied back; changed object counts drop that layer", () => {

@@ -7,6 +7,7 @@
 import { lang, onLang, t } from "../i18n";
 import { h } from "./dom";
 import { methodsContent, SECTION_IDS, SOURCES, type Section, type SectionId } from "./methods-content";
+import { materialSourceItems, materialsMethodsExtra } from "./methods-materials";
 
 let dlg: HTMLDialogElement | null = null;
 let target: SectionId | null = null;
@@ -21,7 +22,7 @@ function sectionEl(s: Section, L: (typeof methodsContent)["en"]) {
   const el = h("section", { class: "m-sec", id: `methods-${s.id}`, "aria-labelledby": `methods-${s.id}-h` },
     h("h3", { id: `methods-${s.id}-h` }, s.title),
     h("h4", {}, lab.method), h("p", {}, ...rich(s.method)),
-    h("h4", {}, lab.sources), h("ul", { class: "m-src" }, ...s.sources.map((k) => h("li", { dir: "ltr" }, SOURCES[k]))),
+    h("h4", {}, lab.sources), h("ul", { class: "m-src" }, ...(s.id === "materials" ? materialSourceItems() : s.sources.map((k) => h("li", { dir: "ltr" }, SOURCES[k])))),
     h("h4", {}, lab.limits), h("ul", {}, ...s.limits.map((x) => h("li", {}, ...rich(x)))),
   );
   if (s.validation) {
@@ -36,6 +37,7 @@ function sectionEl(s: Section, L: (typeof methodsContent)["en"]) {
     );
   }
   if (s.extra?.length) el.append(...s.extra.map((x) => h("p", {}, ...rich(x))));
+  if (s.id === "materials") el.append(...materialsMethodsExtra()); // every material with its value, status, sources and notes
   if (s.id === "weather") {
     el.append(h("h4", {}, L.weather.creditTitle), h("p", { class: "small m-credit", dir: "ltr" }, L.weather.credit));
   }

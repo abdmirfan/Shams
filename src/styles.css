@@ -366,3 +366,20 @@ dialog.guide .gd-bad { fill: var(--err); font: 700 18px var(--font); }
 .progress.indeterminate .bar { width: 30% !important; animation: task-slide 1.2s ease-in-out infinite; }
 @keyframes task-slide { 0% { margin-inline-start: -30%; } 100% { margin-inline-start: 100%; } }
 @media (prefers-reduced-motion: reduce) { .progress.indeterminate .bar { animation: none; width: 100% !important; opacity: .45; } }
+
+/* Materials (Model panel, source detail, custom material form) */
+.material-picker { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.material-picker .material-search, .material-picker .material-list { width: 100%; box-sizing: border-box; }
+.materials details { margin: 6px 0; }
+.materials details summary { cursor: pointer; font-size: 13px; }
+.materials .field select { max-width: 60%; }
+.materials-table { border-collapse: collapse; width: 100%; }
+.materials-table th, .materials-table td { text-align: start; vertical-align: top; padding: 3px 6px; border-bottom: 1px solid var(--line); }
+.materials-table td.num { text-align: end; white-space: nowrap; }
+.materials-table .linklike { margin: 0; }
+.materials-table tr.note td { border-bottom-style: dashed; }
+.materials-table input { width: 100%; box-sizing: border-box; }
+dialog.material-detail { width: min(820px, 94vw); max-height: 88vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); padding: 18px 22px; }
+dialog.material-detail::backdrop { background: rgb(0 0 0 / 0.35); }
+dialog.material-detail form { margin-top: 14px; text-align: end; }
+.material-source + .material-source { margin-top: 3px; }

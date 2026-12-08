@@ -12,6 +12,9 @@ import type { Viewport } from "../viewport/viewport";
 import type { Display } from "../viewport/display";
 import type { ResultExport } from "./results";
 import { csvReproComments, shortHash, type ReproInfo } from "./repro";
+import { materialsStamp } from "../materials/scene";
+import { LIBRARY_VERSION } from "../materials/library";
+import { mt } from "../materials/strings";
 import type { ClimateTool } from "./climate";
 import { drawChartBand, type ChartOptions } from "../climate";
 import { flateRgb, PngSink } from "../export/encoder";
@@ -525,6 +528,7 @@ export class ExportTool {
         }),
         rtl: lang() === "ar",
       });
+      credits.push({ text: fmt(mt().pdfStamp, { v: LIBRARY_VERSION }), rtl: lang() === "ar" });
     }
     if (host.climateUsed()) {
       if (T.era5Ar) credits.push({ text: T.era5Ar, rtl: true });
@@ -581,7 +585,10 @@ export class ExportTool {
   /** Model hash, sun formula, colour set and glass setting of the results on screen. */
   private repro(r: ResultExport): ReproInfo {
     const rep = this.host.model()?.report;
-    return { sha256: rep?.sha256, sha256Combined: rep?.sha256Combined, companionFiles: rep?.companionFiles, sunFormula: r.sunFormula, colourSet: r.colourSet, glassTransmits: !!rep?.glassTransmits };
+    return {
+      sha256: rep?.sha256, sha256Combined: rep?.sha256Combined, companionFiles: rep?.companionFiles, sunFormula: r.sunFormula, colourSet: r.colourSet, glassTransmits: !!rep?.glassTransmits,
+      materials: materialsStamp(this.host.model()?.root ?? null),
+    };
   }
 
   private async buildCsv(signal: AbortSignal): Promise<Blob> {

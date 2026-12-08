@@ -6,7 +6,7 @@
  *   2. the source material name (OBJ usemtl, Rhino render material, glTF/DAE material);
  *   3. the layer name (not for IFC, whose layers are "storey / class");
  *   4. transparency (glass found by glass.ts: name, opacity < 0.9, IFC window);
- *   5. colour, last resort, only for upward faces (green = grass, blue = water, near-black = asphalt);
+ *   5. colour, last resort, only for upward faces at ground level (green = grass, blue = water, near-black = asphalt);
  *   6. a stated generic default by role and orientation (Honeybee-like reflectances, data.ts).
  * Keywords are English and Arabic (Modern Standard and common Iraqi words).
  * Pure functions: tested in test/materials.test.ts.
@@ -93,7 +93,7 @@ export function matchName(text: string | undefined, ifcClass = ""): string | nul
   return null;
 }
 
-/** Colour of an upward face that clearly says grass, water or asphalt (last resort). */
+/** Colour of an upward face at ground level that clearly says grass, water or asphalt (last resort). */
 export function matchColour(color: number | undefined): string | null {
   if (color == null || color === 0xdcdcd8) return null; // the importer's default grey says nothing
   const r = ((color >> 16) & 255) / 255, g = ((color >> 8) & 255) / 255, b = (color & 255) / 255;
