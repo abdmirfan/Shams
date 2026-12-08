@@ -702,3 +702,217 @@ function pointInTri(x: number, y: number, p: Float64Array): boolean {
   const neg = d1 < 0 || d2 < 0 || d3 < 0, pos = d1 > 0 || d2 > 0 || d3 > 0;
   return !(neg && pos);
 }
+
+// ------------------------------------------------------------------ groups ("one building")
+
+/** A group: objects (possibly on several layers) that act as one building. */
+export type ObjectGroup = [layer: string, index: number][];
+
+const groupsOf = (root: THREE.Object3D): ObjectGroup[] => (reportOf(root)?.objectGroups ?? []) as ObjectGroup[];
+const refKey = (layer: string, index: number) => `${index}\u0000${layer}`;
+
+/** The members of the group `ref` belongs to (just `ref` when it is in none). */
+export function groupMembers(root: THREE.Object3D, ref: ObjectRef): ObjectRef[] {
+  for (const g of groupsOf(root)) if (g.some(([l, i]) => l === ref.layer && i === ref.index)) return g.map(([layer, index]) => ({ layer, index }));
+  return [ref];
+}
+
+/** Every ref widened to its whole group, without duplicates. */
+export function expandToGroups(root: THREE.Object3D, refs: ObjectRef[]): ObjectRef[] {
+  const seen = new Set<string>();
+  const out: ObjectRef[] = [];
+  for (const r of refs) {
+    for (const m of groupMembers(root, r)) {
+      const k = refKey(m.layer, m.index);
+      if (!seen.has(k)) { seen.add(k); out.push(m); }
+    }
+  }
+  return out;
+}
+
+/** Copy of the current groups (for undo). */
+export function snapshotGroups(root: THREE.Object3D): ObjectGroup[] {
+  return groupsOf(root).map((g) => g.map(([l, i]) => [l, i] as [string, number]));
+}
+
+/** Puts groups back as they were (undo); fires "rolechange". */
+export function restoreGroups(root: THREE.Object3D, groups: ObjectGroup[]) {
+  const report = reportOf(root);
+  if (!report) return;
+  report.objectGroups = groups.length ? groups.map((g) => g.slice()) : undefined;
+  root.dispatchEvent({ type: "rolechange" } as never);
+}
+
+/**
+ * Makes the objects (and the groups they are already in) one group, and gives
+ * them all the role of the first one. Returns the groups and role changes
+ * before, for undo; null when there is nothing to group (fewer than 2 objects).
+ */
+export function groupObjects(root: THREE.Object3D, refs: ObjectRef[]): { groups: ObjectGroup[]; roles: { layer: string; changes: RoleChange[] }[] } | null {
+  const report = reportOf(root);
+  const srcs = sourcesOf(root);
+  const valid = refs.filter((r) => { const s = srcs.get(r.layer); return s && r.index >= 0 && r.index < structure(s).length; });
+  const members = expandToGroups(root, valid);
+  if (!report || members.length < 2) return null;
+  const before = snapshotGroups(root);
+  const keys = new Set(members.map((m) => refKey(m.layer, m.index)));
+  const rest = groupsOf(root).filter((g) => !g.some(([l, i]) => keys.has(refKey(l, i))));
+  report.objectGroups = [...rest, members.map((m) => [m.layer, m.index] as [string, number])];
+  // One building, one role: the first object's.
+  const role = objectInfo(root, members[0].layer, members[0].index)?.role ?? "analysis";
+  const roles: { layer: string; changes: RoleChange[] }[] = [];
+  const byLayer = new Map<string, RoleChange[]>();
+  for (const m of members) {
+    if (objectInfo(root, m.layer, m.index)?.role === role) continue;
+    if (!byLayer.has(m.layer)) byLayer.set(m.layer, []);
+    byLayer.get(m.layer)!.push([m.index, role]);
+  }
+  for (const [layer, changes] of byLayer) roles.push({ layer, changes: setObjectRoles(root, layer, changes) });
+  if (!byLayer.size) root.dispatchEvent({ type: "rolechange" } as never);
+  return { groups: before, roles };
+}
+
+/** Takes the groups of these objects apart ("Split back"). Returns the groups before, or null if none was touched. */
+export function ungroupObjects(root: THREE.Object3D, refs: ObjectRef[]): ObjectGroup[] | null {
+  const report = reportOf(root);
+  if (!report?.objectGroups?.length) return null;
+  const keys = new Set(refs.map((r) => refKey(r.layer, r.index)));
+  const before = snapshotGroups(root);
+  const keep = report.objectGroups.filter((g) => !g.some(([l, i]) => keys.has(refKey(l, i))));
+  if (keep.length === report.objectGroups.length) return null;
+  report.objectGroups = keep.length ? keep : undefined;
+  root.dispatchEvent({ type: "rolechange" } as never);
+  return before;
+}
+
+/** Number of objects of `refs` that are in a group. */
+export function groupedCount(root: THREE.Object3D, refs: ObjectRef[]): number {
+  const keys = new Set<string>();
+  for (const g of groupsOf(root)) for (const [l, i] of g) keys.add(refKey(l, i));
+  return refs.filter((r) => keys.has(refKey(r.layer, r.index))).length;
+}
+
+/**
+ * Groups read from a project file: members that do not fit this model (layer
+ * missing, index out of range, or the layer's object count differs from the
+ * count at saving) are dropped, and groups left with fewer than 2 members.
+ */
+export function cleanGroups(root: THREE.Object3D, input: unknown, objectCounts?: Record<string, number>): ObjectGroup[] {
+  const out: ObjectGroup[] = [];
+  if (!Array.isArray(input)) return out;
+  const srcs = sourcesOf(root);
+  for (const g of input) {
+    if (!Array.isArray(g)) continue;
+    const members: ObjectGroup = [];
+    for (const m of g) {
+      if (!Array.isArray(m) || typeof m[0] !== "string" || !Number.isInteger(m[1])) continue;
+      const s = srcs.get(m[0]);
+      if (!s) continue;
+      const n = structure(s).length;
+      if (m[1] < 0 || m[1] >= n || (objectCounts?.[m[0]] != null && objectCounts[m[0]] !== n)) continue;
+      members.push([m[0], m[1]]);
+    }
+    if (members.length >= 2) out.push(members);
+  }
+  return out;
+}
+
+/**
+ * Suggestion (never applied by itself): objects that look like the floors of
+ * one building, stacked on each other: footprints (plan bounding boxes) that
+ * overlap by at least 60 % of the smaller one, and one object's top within a
+ * small gap of the other's bottom (5 cm or 0.2 % of the model's size). Chains
+ * are joined (a 10-storey stack is one suggestion). Objects already grouped
+ * are left out; IFC models are skipped (their objects are building elements
+ * by design). Returns clusters of 2 or more.
+ */
+export function suggestStackedGroups(root: THREE.Object3D): ObjectRef[][] {
+  const report = reportOf(root);
+  if (!report || report.format === "ifc") return [];
+  const m = layerWorldMatrix(root);
+  const grouped = new Set<string>();
+  for (const g of groupsOf(root)) for (const [l, i] of g) grouped.add(refKey(l, i));
+  const refs: ObjectRef[] = [];
+  const bb: number[] = []; // x0 y0 z0 x1 y1 z1 per object, world
+  const v = new THREE.Vector3();
+  for (const s of sourcesOf(root).values()) {
+    const objs = structure(s);
+    const pos = s.mesh.geometry.getAttribute("position").array as Float32Array;
+    const idx = s.mesh.geometry.getIndex()!.array as Uint32Array;
+    objs.forEach((o, i) => {
+      if (grouped.has(refKey(s.layer, i))) return;
+      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+      for (const r of o.ranges) {
+        for (let k = r.start; k < r.start + r.count; k++) {
+          const p = idx[k] * 3;
+          v.set(pos[p], pos[p + 1], pos[p + 2]).applyMatrix4(m);
+          if (v.x < x0) x0 = v.x; if (v.x > x1) x1 = v.x;
+          if (v.y < y0) y0 = v.y; if (v.y > y1) y1 = v.y;
+          if (v.z < z0) z0 = v.z; if (v.z > z1) z1 = v.z;
+        }
+      }
+      if (!(x0 <= x1)) return;
+      refs.push({ layer: s.layer, index: i });
+      bb.push(x0, y0, z0, x1, y1, z1);
+    });
+  }
+  const n = refs.length;
+  if (n < 2) return [];
+  const size = Math.max(...report.size, 1);
+  const tol = Math.max(0.05, size * 0.002);
+  // Bucket bottoms by height, so each top only meets the bottoms near it.
+  const buckets = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) {
+    const k = Math.round(bb[6 * i + 2] / tol);
+    if (!buckets.has(k)) buckets.set(k, []);
+    buckets.get(k)!.push(i);
+  }
+  const parent = Int32Array.from({ length: n }, (_, i) => i);
+  const find = (a: number): number => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
+  for (let i = 0; i < n; i++) {
+    const top = bb[6 * i + 5];
+    const k = Math.round(top / tol);
+    for (let d = -1; d <= 1; d++) {
+      for (const j of buckets.get(k + d) ?? []) {
+        if (j === i || Math.abs(bb[6 * j + 2] - top) > tol) continue;
+        const ox = Math.min(bb[6 * i + 3], bb[6 * j + 3]) - Math.max(bb[6 * i], bb[6 * j]);
+        const oy = Math.min(bb[6 * i + 4], bb[6 * j + 4]) - Math.max(bb[6 * i + 1], bb[6 * j + 1]);
+        if (ox <= 0 || oy <= 0) continue;
+        const ai = (bb[6 * i + 3] - bb[6 * i]) * (bb[6 * i + 4] - bb[6 * i + 1]);
+        const aj = (bb[6 * j + 3] - bb[6 * j]) * (bb[6 * j + 4] - bb[6 * j + 1]);
+        if (ox * oy < 0.6 * Math.min(ai, aj)) continue;
+        const ri = find(i), rj = find(j);
+        if (ri !== rj) parent[rj] = ri;
+      }
+    }
+  }
+  const clusters = new Map<number, ObjectRef[]>();
+  for (let i = 0; i < n; i++) {
+    const r = find(i);
+    if (!clusters.has(r)) clusters.set(r, []);
+    clusters.get(r)!.push(refs[i]);
+  }
+  return [...clusters.values()].filter((c) => c.length >= 2);
+}
+
+/** Layers whose object indices a project stores (roles, groups, glass marks), with their object counts. */
+export function objectCountsForProject(root: THREE.Object3D): Record<string, number> | undefined {
+  const report = reportOf(root);
+  if (!report) return undefined;
+  const layers = new Set<string>(Object.keys(report.objectRoles ?? {}));
+  for (const g of report.objectGroups ?? []) for (const [l] of g) layers.add(l);
+  for (const l of Object.keys(report.objectGlass ?? {})) layers.add(l);
+  if (!layers.size) return undefined;
+  return Object.fromEntries([...layers].map((l) => [l, objectCount(root, l)]));
+}
+
+/** Groups and the hint state read from a project (after applyProjectRoles). Returns how many groups were dropped. */
+export function applyProjectGroups(root: THREE.Object3D, groups: unknown, objectCounts?: Record<string, number>, hintDismissed?: boolean): number {
+  const report = reportOf(root);
+  if (!report) return 0;
+  const clean = cleanGroups(root, groups, objectCounts);
+  report.objectGroups = clean.length ? clean : undefined;
+  report.groupHintDismissed = hintDismissed || undefined;
+  root.dispatchEvent({ type: "rolechange" } as never);
+  return (Array.isArray(groups) ? groups.length : 0) - clean.length;
+}

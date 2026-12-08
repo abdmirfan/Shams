@@ -1,29 +1,36 @@
 /**
  * "Assign by clicking": mark single objects of the model as analysis or
- * context in the 3D view.
+ * context in the 3D view, select objects, and group them into buildings.
  *
- * While the mode is on, the object under the cursor is tinted, a click flips
- * its role, Shift+drag a box or a lasso sets the objects in it to the chosen
- * role, Esc leaves the mode and Ctrl+Z undoes the last assignment. Regions
- * test the objects' triangles, not their centres (objectsInRegion): a box
- * dragged left to right takes the objects entirely inside it (window), right
- * to left every object it touches (crossing), as in Rhino and AutoCAD; a lasso
- * takes the objects entirely inside it. A click is a press and release within a few pixels; anything
- * longer is a drag and left alone. The left mouse button is free in every
- * navigation scheme, so orbit, pan and zoom keep working (right/middle
- * buttons and the wheel never reach this tool).
+ * While the mode is on, the object under the cursor is tinted (with the rest
+ * of its group, if it is in one). What a click does depends on the target:
+ *  - "context" / "analysis": the click flips the object's role (its whole group);
+ *  - "select": the click selects the object (Shift+click adds or removes);
+ *    the panel then offers "Group as one building" and "Split back".
+ * Shift+drag a box or a lasso applies the target to the objects in it (or,
+ * when selecting, adds them to the selection). Regions test the objects'
+ * triangles, not their centres (objectsInRegion): a box dragged left to right
+ * takes the objects entirely inside it (window), right to left every object
+ * it touches (crossing), as in Rhino and AutoCAD; a lasso takes the objects
+ * entirely inside it. Esc leaves the mode (or first clears the selection),
+ * Ctrl+Z undoes the last step. A click is a press and release within a few
+ * pixels; anything longer is a drag and left alone. The left mouse button is
+ * free in every navigation scheme, so orbit, pan and zoom keep working.
  */
 import * as THREE from "three";
 import type { Viewport } from "./viewport";
 import {
-  clearObjectRoles, disposeBorrowed, layerWorldMatrix, objectGeometry, objectInfo, objectsInRegion, pickObject, prepareAssignable, setObjectRoles,
+  clearObjectRoles, disposeBorrowed, expandToGroups, groupedCount, groupMembers, groupObjects, layerWorldMatrix, objectGeometry, objectInfo,
+  objectsInRegion, pickObject, prepareAssignable, restoreGroups, setObjectRoles, snapshotGroups, suggestStackedGroups, ungroupObjects,
   type ObjectInfo, type ObjectRef, type RoleChange,
 } from "../import/objectroles";
 import { setLayerRole } from "../import/importer";
 import type { ImportReport, Role } from "../import/types";
 
 const CLICK_SLOP = 4; // px of movement that still counts as a click
-const TINT: Record<Role, number> = { context: 0xff8a3d, analysis: 0x1f9d8f };
+export type AssignTarget = Role | "select";
+const TINT: Record<AssignTarget, number> = { context: 0xff8a3d, analysis: 0x1f9d8f, select: 0x3d7dff };
+const SELECTED = 0x3d7dff;
 
 interface UndoStep {
   layer: string;
@@ -45,20 +52,23 @@ export interface AssignHost {
 
 export class AssignTool {
   private on = false;
-  private role: Role = "context";
-  private undoStack: UndoStep[][] = [];
+  private role: AssignTarget = "context";
+  private undoStack: (() => void)[] = [];
   private down: { x: number; y: number; shift: boolean } | null = null;
   private last = { x: 0, y: 0 };
   private hovered: { layer: string; index: number } | null = null;
-  private overlay: THREE.Mesh | null = null;
+  private overlay: THREE.Group | null = null;
+  private selOverlay: THREE.Group | null = null;
+  private selected: ObjectRef[] = [];
   private raf = 0;
   private box: HTMLDivElement;
+  private tipEl: HTMLDivElement;
   private lassoEl: { svg: SVGSVGElement; line: SVGPolylineElement } | null = null;
   private lassoPts: number[] = [];
   /** Shape of Shift+drag selections. */
   private shapeKind: "box" | "lasso" = "box";
-  private tipEl: HTMLDivElement;
   private raycaster = new THREE.Raycaster();
+  private hints: ObjectRef[][] | null = null;
 
   constructor(private vp: Viewport, private host: AssignHost) {
     const dom = vp.renderer.domElement;
@@ -93,6 +103,15 @@ export class AssignTool {
     this.shapeKind = k;
     this.host.changed();
   }
+  /** Objects selected in "select" mode. */
+  get selection(): readonly ObjectRef[] {
+    return this.selected;
+  }
+  /** How many of the selected objects are in a group (for "Split back"). */
+  get selectionGrouped(): number {
+    const m = this.host.model();
+    return m ? groupedCount(m.root, this.selected) : 0;
+  }
 
   setActive(on: boolean) {
     if (on === this.on) return;
@@ -104,19 +123,23 @@ export class AssignTool {
     if (on) {
       const m = this.host.model();
       if (m) prepareAssignable(m.root); // splits one-object layers once, so the first hover is quick
-    }
+    } else this.setSelection([]);
     this.host.changed();
   }
 
-  setTarget(role: Role) {
+  setTarget(role: AssignTarget) {
     this.role = role;
+    if (role !== "select") this.setSelection([]);
     this.setHover(null); // the tint colour follows the choice
     this.host.changed();
   }
 
-  /** New model or project: forget undo steps and the hover. */
+  /** New model or project: forget undo steps, the selection and the hover. */
   reset() {
     this.undoStack = [];
+    this.hints = null;
+    this.selected = [];
+    this.drawSelection();
     this.setHover(null);
     const m = this.host.model();
     if (this.on && m) prepareAssignable(m.root); // the tool stayed on: get the new model ready before the first hover
@@ -124,14 +147,12 @@ export class AssignTool {
   }
 
   undo() {
-    const m = this.host.model();
     const step = this.undoStack.pop();
-    if (!m || !step) return;
-    for (const s of [...step].reverse()) {
-      if (s.layerRole) setLayerRole(m.root, s.layer, s.layerRole);
-      if (s.changes.length) setObjectRoles(m.root, s.layer, s.changes);
-    }
+    if (!this.host.model() || !step) return;
+    step();
+    this.hints = null;
     this.setHover(null);
+    this.drawSelection();
     this.host.changed();
   }
 
@@ -147,8 +168,7 @@ export class AssignTool {
     if (before === role) return;
     const cleared = Object.entries(m.report.objectRoles?.[layer] ?? {}).map(([i, r]) => [Number(i), r] as RoleChange);
     setLayerRole(m.root, layer, role);
-    this.undoStack.push([{ layer, changes: cleared, layerRole: before }]);
-    this.trim();
+    this.push(this.roleUndo([{ layer, changes: cleared, layerRole: before }]));
     this.setHover(null);
     this.host.changed();
   }
@@ -162,15 +182,103 @@ export class AssignTool {
     this.host.changed();
   }
 
+  // ---------------------------------------------------------------- groups
+
+  /** "Group as one building": the selected objects (and their groups) become one group. */
+  groupSelection() {
+    const m = this.host.model();
+    if (!m) return;
+    const before = groupObjects(m.root, this.selected);
+    if (!before) return;
+    this.push(() => {
+      this.roleUndo(before.roles.map((r) => ({ layer: r.layer, changes: r.changes })))();
+      restoreGroups(m.root, before.groups);
+    });
+    this.selected = expandToGroups(m.root, this.selected);
+    this.afterGroups();
+  }
+
+  /** "Split back": the groups of the selected objects come apart again. */
+  splitSelection() {
+    const m = this.host.model();
+    if (!m) return;
+    const before = ungroupObjects(m.root, this.selected);
+    if (!before) return;
+    this.push(() => restoreGroups(m.root, before));
+    this.afterGroups();
+  }
+
+  /**
+   * Stacked objects that look like one building (never applied by itself;
+   * the panel shows it as a dismissible hint). Cached until the groups change.
+   */
+  stackedSuggestion(): ObjectRef[][] {
+    const m = this.host.model();
+    if (!m || m.report.groupHintDismissed) return [];
+    return (this.hints ??= suggestStackedGroups(m.root));
+  }
+
+  /** Applies the suggestion: every stack becomes one group, as one undo step. */
+  acceptSuggestion() {
+    const m = this.host.model();
+    if (!m) return;
+    const clusters = this.stackedSuggestion();
+    if (!clusters.length) return;
+    const groupsBefore = snapshotGroups(m.root);
+    const roles: UndoStep[] = [];
+    for (const c of clusters) {
+      const r = groupObjects(m.root, c);
+      if (r) roles.push(...r.roles.map((x) => ({ layer: x.layer, changes: x.changes })));
+    }
+    this.push(() => {
+      this.roleUndo(roles)();
+      restoreGroups(m.root, groupsBefore);
+    });
+    this.afterGroups();
+  }
+
+  dismissSuggestion() {
+    const m = this.host.model();
+    if (!m) return;
+    m.report.groupHintDismissed = true;
+    this.push(() => { m.report.groupHintDismissed = false; });
+    this.host.changed();
+  }
+
+  private afterGroups() {
+    this.hints = null;
+    this.drawSelection();
+    this.setHover(null);
+    this.host.changed();
+  }
+
+  clearSelection() {
+    this.setSelection([]);
+    this.host.changed();
+  }
+
+  // ---------------------------------------------------------------- undo
+
   /** Records `changes` (what setObjectRoles returned) so Ctrl+Z can restore them. */
   private record(steps: UndoStep[]) {
     const real = steps.filter((s) => s.changes.length);
     if (!real.length) return;
-    this.undoStack.push(real);
-    this.trim();
+    this.push(this.roleUndo(real));
   }
 
-  private trim() {
+  private roleUndo(steps: UndoStep[]): () => void {
+    return () => {
+      const m = this.host.model();
+      if (!m) return;
+      for (const s of [...steps].reverse()) {
+        if (s.layerRole) setLayerRole(m.root, s.layer, s.layerRole);
+        if (s.changes.length) setObjectRoles(m.root, s.layer, s.changes);
+      }
+    };
+  }
+
+  private push(step: () => void) {
+    this.undoStack.push(step);
     if (this.undoStack.length > 100) this.undoStack.shift();
   }
 
@@ -180,7 +288,8 @@ export class AssignTool {
     const tag = (e.target as HTMLElement)?.tagName;
     if (this.on && this.hovered && !e.ctrlKey && !e.metaKey && !/Shift|Control|Alt|Meta/.test(e.code)) this.setHover(null); // view shortcuts move the camera
     if (e.code === "Escape" && this.on) {
-      this.setActive(false);
+      if (this.selected.length) this.clearSelection();
+      else this.setActive(false);
     } else if (
       e.code === "KeyZ" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && this.undoStack.length && this.host.undoKeyActive()
       && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT" && !(e.target as HTMLElement)?.closest?.("[aria-modal='true']")
@@ -228,7 +337,7 @@ export class AssignTool {
     if (this.lassoEl) this.lassoEl.svg.style.display = "none";
     if (!this.on || !d || e.button !== 0) return;
     const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y);
-    if (moved <= CLICK_SLOP) this.click(e.clientX, e.clientY);
+    if (moved <= CLICK_SLOP) this.click(e.clientX, e.clientY, e.shiftKey);
     else if (d.shift) {
       const r = this.vp.renderer.domElement.getBoundingClientRect();
       if (this.shapeKind === "lasso") {
@@ -260,33 +369,52 @@ export class AssignTool {
     this.setHover(info ? { layer: info.layer, index: info.index } : null, info, cx, cy);
   }
 
+  /** Overlay meshes for objects (shared vertex buffers), tinted. */
+  private tintGroup(refs: ObjectRef[], color: number, opacity: number): THREE.Group | null {
+    const m = this.host.model();
+    if (!m || !refs.length) return null;
+    const grp = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({
+      color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    });
+    const mw = layerWorldMatrix(m.root);
+    for (const r of refs) {
+      const g = objectGeometry(m.root, r.layer, r.index);
+      if (!g) continue;
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.matrixAutoUpdate = false;
+      mesh.matrix.copy(mw);
+      mesh.renderOrder = 5;
+      mesh.userData.noAO = true;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      grp.add(mesh);
+    }
+    return grp;
+  }
+
+  private dropOverlay(g: THREE.Group | null) {
+    if (!g) return;
+    this.vp.overlayRoot.remove(g);
+    let mat: THREE.Material | null = null;
+    for (const c of g.children) {
+      const mesh = c as THREE.Mesh;
+      disposeBorrowed(mesh.geometry); // its positions are the layer's
+      mat = mesh.material as THREE.Material;
+    }
+    mat?.dispose();
+  }
+
   private setHover(h: { layer: string; index: number } | null, info?: ObjectInfo | null, cx = this.last.x, cy = this.last.y) {
     const m = this.host.model();
     const same = h && this.hovered && h.layer === this.hovered.layer && h.index === this.hovered.index;
     if (!same || !h) {
-      if (this.overlay) {
-        this.vp.overlayRoot.remove(this.overlay);
-        disposeBorrowed(this.overlay.geometry); // its positions are the layer's
-        (this.overlay.material as THREE.Material).dispose();
-        this.overlay = null;
-      }
+      this.dropOverlay(this.overlay);
+      this.overlay = null;
       if (h && m) {
-        const g = objectGeometry(m.root, h.layer, h.index);
-        if (g) {
-          const mat = new THREE.MeshBasicMaterial({
-            color: TINT[this.role], transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide,
-            polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-          });
-          const mesh = new THREE.Mesh(g, mat);
-          mesh.matrixAutoUpdate = false;
-          mesh.matrix.copy(layerWorldMatrix(m.root));
-          mesh.renderOrder = 5;
-          mesh.userData.noAO = true;
-          mesh.castShadow = false;
-          mesh.receiveShadow = false;
-          this.overlay = mesh;
-          this.vp.overlayRoot.add(mesh);
-        }
+        this.overlay = this.tintGroup(groupMembers(m.root, h), TINT[this.role], 0.55);
+        if (this.overlay) this.vp.overlayRoot.add(this.overlay);
       }
       this.hovered = h;
       this.vp.requestRender();
@@ -301,16 +429,63 @@ export class AssignTool {
     } else this.tipEl.hidden = true;
   }
 
-  private click(cx: number, cy: number) {
+  private setSelection(refs: ObjectRef[]) {
+    this.selected = refs;
+    this.drawSelection();
+  }
+
+  private drawSelection() {
+    this.dropOverlay(this.selOverlay);
+    this.selOverlay = this.tintGroup(this.selected, SELECTED, 0.35);
+    if (this.selOverlay) this.vp.overlayRoot.add(this.selOverlay);
+    this.vp.requestRender();
+  }
+
+  /** Applies the current target to objects (widened to their groups). */
+  private apply(refs: ObjectRef[], add: boolean, toggleRole = false) {
     const m = this.host.model();
+    if (!m) return;
+    const all = expandToGroups(m.root, refs);
+    if (this.role === "select") {
+      if (!add) this.setSelection(all);
+      else {
+        const key = (r: ObjectRef) => `${r.index}\u0000${r.layer}`;
+        const have = new Map(this.selected.map((r) => [key(r), r]));
+        // Shift+click on a selected object takes it (and its group) out again; regions only add.
+        if (toggleRole && all.every((r) => have.has(key(r)))) for (const r of all) have.delete(key(r));
+        else for (const r of all) have.set(key(r), r);
+        this.setSelection([...have.values()]);
+      }
+      this.host.changed();
+      return;
+    }
+    let role: Role = this.role;
+    if (toggleRole && all.length) {
+      const first = objectInfo(m.root, all[0].layer, all[0].index);
+      if (first?.role === this.role) role = this.role === "context" ? "analysis" : "context";
+    }
+    const byLayer = new Map<string, RoleChange[]>();
+    for (const c of all) {
+      const info = objectInfo(m.root, c.layer, c.index);
+      if (!info || info.role === role) continue;
+      if (!byLayer.has(c.layer)) byLayer.set(c.layer, []);
+      byLayer.get(c.layer)!.push([c.index, role]);
+    }
+    const steps: UndoStep[] = [];
+    for (const [layer, changes] of byLayer) steps.push({ layer, changes: setObjectRoles(m.root, layer, changes) });
+    this.record(steps);
+    this.host.changed();
+  }
+
+  private click(cx: number, cy: number, shift: boolean) {
     const info = this.pick(cx, cy);
-    if (!m || !info) return;
-    const next: Role = info.role === this.role ? (this.role === "context" ? "analysis" : "context") : this.role;
-    const prev = setObjectRoles(m.root, info.layer, [[info.index, next]]);
-    this.record([{ layer: info.layer, changes: prev }]);
+    if (!info) {
+      if (this.role === "select" && !shift && this.selected.length) this.clearSelection();
+      return;
+    }
+    this.apply([{ layer: info.layer, index: info.index }], shift, true);
     this.setHover(null);
     this.hoverAt(cx, cy);
-    this.host.changed();
   }
 
   private drawBox(x0: number, y0: number, x1: number, y1: number) {
@@ -350,7 +525,7 @@ export class AssignTool {
   }
 
   /** Objects in a screen region (canvas px), by their triangles. */
-  protected objectsIn(poly: number[], mode: "window" | "crossing"): ObjectRef[] {
+  private objectsIn(poly: number[], mode: "window" | "crossing"): ObjectRef[] {
     const m = this.host.model();
     if (!m) return [];
     const dom = this.vp.renderer.domElement;
@@ -358,21 +533,9 @@ export class AssignTool {
     return objectsInRegion(m.root, this.vp.camera, dom.clientWidth, dom.clientHeight, poly, mode);
   }
 
-  /** Every object in the region gets the chosen role. */
+  /** Every object in the region gets the chosen role (or joins the selection). */
   private regionSelect(poly: number[], mode: "window" | "crossing") {
-    const m = this.host.model();
-    if (!m) return;
-    const byLayer = new Map<string, RoleChange[]>();
-    for (const c of this.objectsIn(poly, mode)) {
-      const info = objectInfo(m.root, c.layer, c.index);
-      if (!info || info.role === this.role) continue;
-      if (!byLayer.has(c.layer)) byLayer.set(c.layer, []);
-      byLayer.get(c.layer)!.push([c.index, this.role]);
-    }
-    const steps: UndoStep[] = [];
-    for (const [layer, changes] of byLayer) steps.push({ layer, changes: setObjectRoles(m.root, layer, changes) });
-    this.record(steps);
+    this.apply(this.objectsIn(poly, mode), true);
     this.setHover(null);
-    this.host.changed();
   }
 }

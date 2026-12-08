@@ -7,7 +7,7 @@
  */
 import { unzipSync, zipSync, strFromU8, strToU8 } from "fflate";
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 /** Semantic version (MAJOR.MINOR.PATCH) from package.json; see vite.config.ts. */
 export const APP_VERSION: string = __APP_VERSION__;
 export const EXTENSION = ".noor";
@@ -51,6 +51,10 @@ export interface ProjectState {
    * longer match and that layer's roles are not applied.
    */
   objectCounts?: Record<string, number>;
+  /** v3: objects grouped as one building ("Group as one building"): lists of [layer, object index]. */
+  objectGroups?: [string, number][][];
+  /** v3: the "stacked floors look like one building" hint was dismissed. */
+  groupHintDismissed?: boolean;
   /** File name of the embedded model (also the entry name under model/). */
   modelName?: string;
   importReport?: {
@@ -150,6 +154,11 @@ export function migrate(input: unknown): ProjectState {
     o.objectRoles = {};
     o.schemaVersion = 2;
   }
+  // v2 -> v3: groups ("one building") and glass marks were added; older files have none.
+  if (o.schemaVersion < 3) {
+    delete o.objectGroups;
+    o.schemaVersion = 3;
+  }
   return validate(o);
 }
 
@@ -226,6 +235,17 @@ function validate(o: Record<string, any>): ProjectState {
     }
     if (Object.keys(counts).length) state.objectCounts = counts;
   }
+  if (Array.isArray(o.objectGroups)) {
+    const groups: [string, number][][] = [];
+    for (const g of o.objectGroups as unknown[]) {
+      if (!Array.isArray(g)) continue;
+      const members = g.filter((m): m is [string, number] => Array.isArray(m) && typeof m[0] === "string" && Number.isInteger(m[1]) && m[1] >= 0)
+        .map((m) => [m[0], m[1]] as [string, number]);
+      if (members.length >= 2) groups.push(members);
+    }
+    if (groups.length) state.objectGroups = groups;
+  }
+  if (o.groupHintDismissed === true) state.groupHintDismissed = true;
   if (typeof o.modelName === "string") state.modelName = o.modelName;
   if (o.importReport && typeof o.importReport === "object") state.importReport = o.importReport;
   if (typeof o.climateRelease === "string") state.climateRelease = o.climateRelease;

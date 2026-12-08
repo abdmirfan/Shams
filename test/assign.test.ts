@@ -456,6 +456,33 @@ describe("assign tool: undo", () => {
     expect(m.report.objectRoles?.[layer]).toEqual({ 0: "context", 2: "context" });
   });
 
+  it("Group as one building and Split back are undoable; a role click acts on the whole group", async () => {
+    const { tool, m, layer } = await setup();
+    setObjectRoles(m.root, layer, [[0, "context"]]);
+    tool.setActive(true);
+    tool.setTarget("select");
+    (tool as any).apply([{ layer, index: 0 }, { layer, index: 2 }], false);
+    expect(tool.selection.length).toBe(2);
+    tool.groupSelection();
+    expect(m.report.objectGroups).toEqual([[[layer, 0], [layer, 2]]]);
+    expect(m.report.objectRoles?.[layer]).toEqual({ 0: "context", 2: "context" });
+    tool.setTarget("analysis");
+    (tool as any).apply([{ layer, index: 2 }], false, true); // a click on one member
+    expect(m.report.objectRoles?.[layer]).toBeUndefined(); // both back to analysis
+    tool.undo();
+    expect(m.report.objectRoles?.[layer]).toEqual({ 0: "context", 2: "context" });
+    tool.undo(); // the grouping
+    expect(m.report.objectGroups).toBeUndefined();
+    expect(m.report.objectRoles?.[layer]).toEqual({ 0: "context" });
+    tool.setTarget("select");
+    (tool as any).apply([{ layer, index: 0 }, { layer, index: 1 }], false);
+    tool.groupSelection();
+    tool.splitSelection();
+    expect(m.report.objectGroups).toBeUndefined();
+    tool.undo();
+    expect(m.report.objectGroups?.length).toBe(1);
+  });
+
   it("Ctrl+Z only undoes roles while the Model panel is open", async () => {
     const { tool, m, layer, key, setActive } = await setup(false);
     tool.setLayerRole(layer, "context");

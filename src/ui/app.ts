@@ -7,8 +7,9 @@ import { fmt, lang, onLang, setLang, t } from "../i18n";
 import iconDark from "../assets/brand/icon-dark.svg";
 import { onTheme, setCaptureLight, setThemePref, themePref, type ThemePref } from "../theme";
 import { displayUnit, lenNum, setDisplayUnit } from "./lengths";
-import { ACCEPT, applyPlacement, applyProjectRoles, disposeSources, ImportError, importFile, objectCount, overrideCounts, type ImportedModel, type ParseOptions, type Role, type Units } from "../import/importer";
+import { ACCEPT, applyPlacement, applyProjectRoles, disposeSources, ImportError, importFile, overrideCounts, type ImportedModel, type ParseOptions, type Role, type Units } from "../import/importer";
 import { AssignTool } from "../viewport/assign";
+import { applyProjectGroups, objectCountsForProject } from "../import/objectroles";
 import { DEFAULT_SITE, newProjectSite, SITES, type Site } from "../site";
 import { builtinRelease, hasBuiltinClimate } from "../climate/builtin";
 import { cityPicker } from "./citypicker";
@@ -513,13 +514,38 @@ export class App implements ProjectHost {
           h("div", { class: "seg assign-seg" },
             h("button", { class: this.assign.target === "context" ? "on" : "", onclick: () => this.assign.setTarget("context") }, T.assign.markContext),
             h("button", { class: this.assign.target === "analysis" ? "on" : "", onclick: () => this.assign.setTarget("analysis") }, T.assign.markAnalysis),
+            h("button", { class: this.assign.target === "select" ? "on" : "", onclick: () => this.assign.setTarget("select") }, T.assign.select),
           ),
           h("div", { class: "seg assign-seg" },
             h("button", { class: this.assign.shape === "box" ? "on" : "", onclick: () => this.assign.setShape("box") }, T.assign.shapeBox),
             h("button", { class: this.assign.shape === "lasso" ? "on" : "", onclick: () => this.assign.setShape("lasso") }, T.assign.shapeLasso),
           ),
-          h("p", { class: "muted small" }, T.assign.help),
+          h("p", { class: "muted small" }, this.assign.target === "select" ? T.assign.selectHelp : T.assign.help),
         );
+        if (this.assign.target === "select") {
+          // Actions on the selection: one building, or back to separate pieces.
+          const n = this.assign.selection.length;
+          const grouped = this.assign.selectionGrouped;
+          el.append(
+            h("p", { class: "muted small" }, n ? fmt(n === 1 ? T.assign.selectedOne : T.assign.selectedMany, { n }) : T.assign.selectedNone),
+            h("div", { class: "row-buttons" },
+              h("button", { class: "btn", disabled: n < 2, onclick: () => this.assign.groupSelection() }, T.assign.group),
+              h("button", { class: "btn", disabled: !grouped, onclick: () => this.assign.splitSelection() }, T.assign.split),
+              h("button", { class: "btn", disabled: !n, onclick: () => this.assign.clearSelection() }, T.assign.clearSelection),
+            ),
+          );
+        }
+      }
+      // Suggestion only: stacked objects that look like the floors of one building (never applied by itself).
+      const stacks = r.format !== "ifc" ? this.assign.stackedSuggestion() : [];
+      if (stacks.length) {
+        el.append(h("div", { class: "hint-card" },
+          h("p", { class: "small" }, fmt(T.assign.stackHint, { n: stacks.length, m: stacks.reduce((k, c) => k + c.length, 0) })),
+          h("div", { class: "row-buttons" },
+            h("button", { class: "btn", onclick: () => this.assign.acceptSuggestion() }, T.assign.stackAccept),
+            h("button", { class: "btn", onclick: () => this.assign.dismissSuggestion() }, T.assign.stackDismiss),
+          ),
+        ));
       }
       // Undo also covers layer role changes and Reset, so it shows with the tool off too.
       if (this.assign.canUndo) el.append(h("button", { class: "btn", onclick: () => this.assign.undo() }, T.assign.undo));
@@ -928,9 +954,9 @@ export class App implements ProjectHost {
       objectRoles: rep?.objectRoles && Object.keys(rep.objectRoles).length
         ? Object.fromEntries(Object.entries(rep.objectRoles as Record<string, Record<string, "analysis" | "context">>).map(([l, m]) => [l, { ...m }]))
         : undefined,
-      objectCounts: rep?.objectRoles && Object.keys(rep.objectRoles).length && s.model
-        ? Object.fromEntries(Object.keys(rep.objectRoles).map((l) => [l, objectCount(s.model!.root, l)]))
-        : undefined,
+      objectCounts: s.model ? objectCountsForProject(s.model.root) : undefined,
+      ...(rep?.objectGroups?.length ? { objectGroups: rep.objectGroups.map((g: [string, number][]) => g.map(([l, i]) => [l, i] as [string, number])) } : {}),
+      ...(rep?.groupHintDismissed ? { groupHintDismissed: true } : {}),
       importReport: rep
         ? { fileName: rep.fileName, format: rep.format, units: rep.units, upAxis: rep.upAxis, triangles: rep.triangles, objects: rep.objects, layers: rep.layers, size: rep.size }
         : undefined,
@@ -963,6 +989,7 @@ export class App implements ProjectHost {
     // Context / analysis split.
     // (layer roles, then the objects set by clicking; applyProjectRoles fires "rolechange")
     const dropped = rep && s.model ? applyProjectRoles(s.model.root, p.layerRoles, p.objectRoles, p.objectCounts) : [];
+    if (rep && s.model) applyProjectGroups(s.model.root, p.objectGroups, p.objectCounts, p.groupHintDismissed);
     if (dropped.length) this.s.error = fmt(t().assign.dropped, { layers: dropped.join(", ") });
     this.climate?.reset(); // a project may use another city: its own climate file
     this.rebuildSunPath();

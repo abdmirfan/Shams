@@ -317,6 +317,8 @@ dialog.methods .m-credit { background: var(--hover); border-radius: 6px; padding
 .assigning canvas.viewport-canvas { cursor: crosshair; }
 .assign-box { position: absolute; z-index: 5; pointer-events: none; border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .assign-lasso { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; overflow: visible; }
+.row-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.hint-card { border: 1px solid var(--accent); border-radius: 6px; padding: 6px 8px; margin: 8px 0; background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .assign-lasso polyline { fill: color-mix(in srgb, var(--accent) 14%, transparent); stroke: var(--accent); stroke-width: 1; stroke-dasharray: 4 3; }
 .assign-tip { position: absolute; z-index: 6; pointer-events: none; padding: 3px 8px; border-radius: 6px; font-size: 12px; white-space: nowrap; background: var(--panel, #fff); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
 .assign-seg { margin: 6px 0; }

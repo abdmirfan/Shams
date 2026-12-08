@@ -62,3 +62,50 @@ describe("region selection by geometry", () => {
     expect(ids(objectsInRegion(m.root, cam, 1000, 1000, half, "window"))).toEqual([2]);
   });
 });
+
+import { applyProjectGroups, groupMembers, groupObjects, suggestStackedGroups, ungroupObjects, objectCountsForProject, setObjectRoles } from "../src/import/objectroles";
+import { applyPlacement, contextMeshes, prepareAssignable } from "../src/import/importer";
+
+describe("groups: one building", () => {
+  it("groups objects, gives them one role, splits back, and saves/restores through the project", () => {
+    const { m } = scene();
+    prepareAssignable(m.root);
+    const layer = m.report.layers[0];
+    setObjectRoles(m.root, layer, [[2, "context"]]);
+    const before = groupObjects(m.root, [{ layer, index: 2 }, { layer, index: 1 }]);
+    expect(before).not.toBeNull();
+    expect(m.report.objectGroups).toEqual([[[layer, 2], [layer, 1]]]);
+    // The first object's role (context) now applies to both.
+    expect(contextMeshes(m.root).reduce((n, x) => n + (x.userData.triangles as number), 0)).toBe(24);
+    expect(groupMembers(m.root, { layer, index: 1 }).map((r) => r.index).sort()).toEqual([1, 2]);
+    expect(objectCountsForProject(m.root)).toEqual({ [layer]: 3 });
+    // Grouping an object of a group with another object takes the whole group along.
+    groupObjects(m.root, [{ layer, index: 0 }, { layer, index: 1 }]);
+    expect(m.report.objectGroups!.length).toBe(1);
+    expect(m.report.objectGroups![0].map(([, i]) => i).sort()).toEqual([0, 1, 2]);
+    expect(ungroupObjects(m.root, [{ layer, index: 0 }])).not.toBeNull();
+    expect(m.report.objectGroups).toBeUndefined();
+    // Project: counts that no longer match drop the members.
+    const fresh = scene().m;
+    prepareAssignable(fresh.root);
+    expect(applyProjectGroups(fresh.root, [[[layer, 0], [layer, 2]], [[layer, 0], [layer, 9]]], { [layer]: 3 }, true)).toBe(1);
+    expect(fresh.report.objectGroups).toEqual([[[layer, 0], [layer, 2]]]);
+    expect(fresh.report.groupHintDismissed).toBe(true);
+    expect(applyProjectGroups(fresh.root, [[[layer, 0], [layer, 2]]], { [layer]: 5 })).toBe(1);
+  });
+
+  it("suggests stacked floors with one footprint as one building, never side-by-side houses", () => {
+    // Tower of 4 floors (each a closed box, touching the next) and two separate houses side by side.
+    const floors = [0, 1, 2, 3].map((k) => [0, 0, k * 3, 10, 12, (k + 1) * 3]);
+    const m = importObj(objText([...floors, [30, 0, 0, 40, 10, 6], [40, 0, 0, 50, 10, 6], [60, 0, 0, 64, 4, 3], [60, 0, 3, 61, 1, 4]]), "stack.obj");
+    m.report.upAxis = "z";
+    applyPlacement(m.root, m.report);
+    prepareAssignable(m.root);
+    const s = suggestStackedGroups(m.root);
+    // The tower, and the roof kiosk on the shed (its whole footprint sits on the shed); not the two houses side by side.
+    expect(s.map((c) => c.length).sort()).toEqual([2, 4]);
+    // Grouped objects are not suggested again.
+    groupObjects(m.root, s.find((c) => c.length === 4)!);
+    expect(suggestStackedGroups(m.root).map((c) => c.length)).toEqual([2]);
+  });
+});

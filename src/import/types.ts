@@ -36,6 +36,12 @@ export interface ImportReport {
   layerRoles: Record<string, Role>;
   /** Objects whose role differs from their layer's: layer name -> object index -> role (click-to-assign). */
   objectRoles?: Record<string, Record<string, Role>>;
+  /** Objects grouped by the user as one building ("Group as one building"): lists of [layer, object index]. */
+  objectGroups?: [string, number][][];
+  /** Glass marks set by clicking, where they differ from the automatic detection: layer -> object index -> glass. */
+  objectGlass?: Record<string, Record<string, boolean>>;
+  /** The "stacked floors" grouping suggestion was dismissed. */
+  groupHintDismissed?: boolean;
   /** Triangles per layer, for the layer list. */
   layerTriangles: Record<string, number>;
   /** Size in metres (x, y, z). */

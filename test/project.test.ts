@@ -122,6 +122,28 @@ describe("schema 2: per-object roles", () => {
     const st = { ...state(), objectRoles: { Building: { 2: "context" as const, 5: "context" as const } } };
     const back = readShams(writeShams(st, new Uint8Array([1]), null));
     expect(back.state.objectRoles).toEqual(st.objectRoles);
-    expect(SCHEMA_VERSION).toBe(2);
+  });
+});
+
+describe("schema 3: groups, glass marks, import options", () => {
+  const base = { site: { lat: 33, lon: 44, tz: 3 }, moment: { month: 3, day: 21, minutes: 720 }, camera: { position: [1, 2, 3], target: [0, 0, 0] } };
+  it("is the current version", () => expect(SCHEMA_VERSION).toBe(3));
+  it("a version 2 file still opens, with its roles and no groups", () => {
+    const s = migrate({ ...base, schemaVersion: 2, objectRoles: { A: { 0: "context" } }, objectCounts: { A: 3 } });
+    expect(s.objectRoles).toEqual({ A: { 0: "context" } });
+    expect(s.objectCounts).toEqual({ A: 3 });
+    expect(s.objectGroups).toBeUndefined();
+    expect(s.groupHintDismissed).toBeUndefined();
+  });
+  it("keeps valid groups and drops broken ones", () => {
+    const s = migrate({ ...base, schemaVersion: 3, objectGroups: [[["A", 0], ["A", 1], ["B", 2]], [["A", 3]], [["A", -1], ["A", 1.5], "x"], "y"], groupHintDismissed: true });
+    expect(s.objectGroups).toEqual([[["A", 0], ["A", 1], ["B", 2]]]);
+    expect(s.groupHintDismissed).toBe(true);
+  });
+  it("round-trips groups and import options through the file", () => {
+    const st = { ...state(), objectGroups: [[["L", 0], ["L", 4]]] as [string, number][][], importOptions: { ifcIncludeServices: true } };
+    const back = readShams(writeShams(st, new Uint8Array([1]), null));
+    expect(back.state.objectGroups).toEqual(st.objectGroups);
+    expect(back.state.importOptions).toEqual({ ifcIncludeServices: true });
   });
 });
