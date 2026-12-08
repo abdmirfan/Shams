@@ -375,6 +375,16 @@ Goal: Noor works as well for urban designers (streets, squares, blocks, district
 
 **Total new work ≈ 64 agent-days** (U7 and the CFD part of U8 are already counted in D1/D4). Proposed order: U2 → U5 → U1 → U3 → U4 → U6 → U10 → U9 → U8 stage 1 → U11, with U7 and CFD following the D-stages. U1 waits for materials M1 (surface temperatures).
 
+**Updated after the research report (2026-12-08, project files research/urban-analysis.md)**
+- Build order: U2 → U5 → U3 → U4 → U1 → U6 → U10 → U9 → U7 → U8 (indicators, then CFD) → U11. Trees and ground surface temperature come before comfort maps, because MRT (driven by shade and hot ground) decides outdoor comfort in Iraqi summer.
+- U1: compute ground and wall surface temperatures from the material library (Ladybug assumes ground = air temperature). UTCI uses the weather-file 10 m wind; PET once CFD gives local wind. Default map = heat-stress hours (UTCI ≥ 38 °C) and "cooler than open ground". Official UTCI/PET scales by default; local calibrations (e.g. Cairo) only in Advanced. Targets: UTCI ±0.05 °C vs Ladybug; MRT RMSE ≤ 4 °C vs SOLWEIG, ≤ 5 °C vs measurements.
+- U4: always show surface temperature and felt (MRT) temperature together (reflective paving can cool the surface but heat pedestrians).
+- U8 stage 1: exposure indicators only, no Lawson comfort classes without CFD.
+- U7 (UHI): off by default, labelled indicative, ships only if it reproduces the Baghdad Mustansiriyah-vs-airport record (ERA5 may already include some urban warmth).
+- U6: OSM building completeness in Middle-East cities is low (~12 % average); flatten DEM under OSM buildings (Copernicus DEM is a surface model with buildings).
+- Uncertainty without ranges: a three-level confidence badge, rounding to known accuracy, one "most sensitive to" line, hatching on guessed inputs.
+- PV: Baghdad soiling preset.
+
 **Licences**
 - **OpenStreetMap (ODbL 1.0):** analysis images, numbers and reports made using OSM data are "Produced Works": allowed commercially with the attribution "© OpenStreetMap contributors". Share-alike applies only if a modified *database* derived from OSM is distributed publicly (e.g. if Noor shipped a cleaned Iraqi building database). Plan: never bundle OSM data; fetch on the user's request (Overpass API or an extract service, respecting their usage policies), keep it in the user's project, and stamp the attribution on every view/export that shows it.
 - **Copernicus DEM GLO-30:** free licence allowing commercial use and redistribution with attribution (verify the current licence text before shipping). SRTM is public domain as a fallback.
