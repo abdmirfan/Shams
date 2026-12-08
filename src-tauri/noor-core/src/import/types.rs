@@ -1,0 +1,168 @@
+//! Import data types (src/import/types.ts) and the name rules that go with
+//! them: default layer role (types.ts defaultRole) and glass detection
+//! (glass.ts isGlassMaterial).
+
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+/// Colour and finish of a source material (types.ts SourceMaterial).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SourceMaterial {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub color: u32,
+    pub opacity: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub roughness: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metalness: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub glass: Option<bool>,
+}
+
+/// parts.ts DEFAULT_SOURCE_MATERIAL.
+pub fn default_material() -> SourceMaterial {
+    SourceMaterial { name: None, color: 0xdcdcd8, opacity: 1.0, roughness: None, metalness: None, glass: None }
+}
+
+/// One drawable range of a layer from one source object (types.ts ObjectRange).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ObjectRange {
+    pub id: String,
+    pub name: String,
+    pub start: u32,
+    pub count: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Group {
+    pub start: u32,
+    pub count: u32,
+    pub material_index: u32,
+}
+
+/// One merged layer (types.ts LayerData) plus its picking BVH.
+#[derive(Clone, Debug, Default)]
+pub struct Layer {
+    pub name: String,
+    pub position: Vec<f32>,
+    pub normal: Vec<f32>,
+    pub index: Vec<u32>,
+    pub groups: Vec<Group>,
+    pub materials: Vec<SourceMaterial>,
+    pub objects: Vec<ObjectRange>,
+    pub edges: Option<Vec<f32>>,
+    pub pieces: bool,
+    /// three-mesh-bvh root buffer words (indirect) and the indirect buffer.
+    pub bvh: Option<(Vec<u32>, Vec<u32>)>,
+}
+
+/// Import error the UI can translate (types.ts ImportError codes), or
+/// `fallback`: the native reader does not handle this file the same way as
+/// the TypeScript one, so the caller must use the TS path.
+#[derive(Clone, Debug)]
+pub struct ImportFail {
+    pub code: &'static str,
+    pub params: Map<String, Value>,
+    pub message: String,
+}
+
+impl ImportFail {
+    pub fn new(code: &'static str) -> Self {
+        ImportFail { code, params: Map::new(), message: code.to_string() }
+    }
+    pub fn with(mut self, k: &str, v: impl Into<Value>) -> Self {
+        self.params.insert(k.to_string(), v.into());
+        self
+    }
+    pub fn fallback(why: &str) -> Self {
+        ImportFail { code: "fallback", params: Map::new(), message: why.to_string() }
+    }
+    /// JSON error text for the IPC layer: {"code", "params", "message"}.
+    pub fn to_json(&self) -> String {
+        serde_json::json!({ "code": self.code, "params": self.params, "message": self.message }).to_string()
+    }
+}
+
+/// ASCII-case-insensitive substring test with JavaScript `/i` semantics
+/// (without the `u` flag only ASCII letters fold; other characters match exactly).
+pub fn contains_ci(hay: &str, needle: &str) -> bool {
+    let h = hay.to_ascii_lowercase();
+    h.contains(&needle.to_ascii_lowercase())
+}
+
+fn any_ci(hay: &str, words: &[&str]) -> bool {
+    let h = hay.to_ascii_lowercase();
+    words.iter().any(|w| h.contains(&w.to_ascii_lowercase()))
+}
+
+/// types.ts CONTEXT_WORDS.
+const CONTEXT_WORDS: &[&str] = &["context", "surround", "site", "existing", "neighbo", "terrain", "tree", "vegetation", "planting", "محيط", "موقع", "أشجار", "اشجار", "سياق"];
+
+/// types.ts defaultRole.
+pub fn default_role(layer: &str) -> &'static str {
+    if any_ci(layer, CONTEXT_WORDS) {
+        "context"
+    } else {
+        "analysis"
+    }
+}
+
+/// glass.ts GLASS_WORDS / GLASS_STRONG / OPAQUE_PART.
+const GLASS_WORDS: &[&str] = &["glass", "glazing", "glazed", "window", "vitr", "زجاج", "شباك", "نافذة"];
+const GLASS_STRONG: &[&str] = &["glass", "glazing", "glazed", "vitr", "زجاج"];
+const OPAQUE_PART: &[&str] = &["frame", "sill", "mullion", "transom", "lintel", "jamb", "reveal", "handle", "إطار", "عتبة"];
+pub const GLASS_OPACITY: f64 = 0.9;
+
+fn glass_name(n: &str) -> bool {
+    any_ci(n, GLASS_WORDS) && (any_ci(n, GLASS_STRONG) || !any_ci(n, OPAQUE_PART))
+}
+
+/// glass.ts isGlassMaterial.
+pub fn is_glass_material(m: &SourceMaterial, layer: Option<&str>) -> bool {
+    if let Some(g) = m.glass {
+        return g;
+    }
+    if m.opacity < GLASS_OPACITY {
+        return true;
+    }
+    if let Some(n) = &m.name {
+        if glass_name(n) {
+            return true;
+        }
+    }
+    layer.is_some_and(glass_name)
+}
+
+/// scene.ts stem: file name without its last extension, or "default".
+pub fn stem(file_name: &str) -> String {
+    let s = match file_name.rfind('.') {
+        Some(i) if i + 1 < file_name.len() => &file_name[..i],
+        _ => file_name,
+    };
+    if s.is_empty() {
+        "default".into()
+    } else {
+        s.into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn names() {
+        assert_eq!(default_role("Site context"), "context");
+        assert_eq!(default_role("SİTE"), "analysis"); // dotted I does not fold to ASCII in JS /i
+        assert_eq!(default_role("Walls"), "analysis");
+        let mut m = default_material();
+        m.name = Some("Window frame".into());
+        assert!(!is_glass_material(&m, None));
+        m.name = Some("Window glass frame".into());
+        assert!(is_glass_material(&m, None));
+        assert_eq!(stem("a.b.obj"), "a.b");
+        assert_eq!(stem(".obj"), "default");
+        assert_eq!(stem("noext"), "noext");
+    }
+}

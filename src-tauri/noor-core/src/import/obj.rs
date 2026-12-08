@@ -1,0 +1,615 @@
+//! OBJ (+ MTL) reader: the port of scene.ts readObj / parseMtl /
+//! collectScene and of three.js r187 OBJLoader.parse, rule for rule, so the
+//! parts handed to the collector are the ones the TS path produces (same
+//! f32 positions, same face normals, same objects, groups and materials).
+//!
+//! Only what reaches the collector is kept: UVs and vertex colours are not
+//! used by the import and are skipped (they never change positions,
+//! normals, objects or material groups).
+
+use super::collector::{Collector, Part, IDENTITY};
+use super::types::{ImportFail, SourceMaterial};
+use super::Report;
+use crate::jsnum::{self, is_js_space};
+use crate::progress::Progress;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+
+/// JS line terminators (what `^`/`$` with the m flag and `.` stop at).
+#[inline]
+fn is_line_term(c: char) -> bool {
+    matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
+}
+
+/// Byte offsets where a line starts in the `m`-flag sense (0 and after every terminator).
+fn line_starts(text: &str) -> impl Iterator<Item = usize> + '_ {
+    let b = text.as_bytes();
+    std::iter::once(0).chain((0..b.len()).filter_map(move |i| match b[i] {
+        b'\n' | b'\r' => Some(i + 1),
+        // U+2028 / U+2029 are E2 80 A8 / E2 80 A9.
+        0xA8 | 0xA9 if i >= 2 && b[i - 2] == 0xE2 && b[i - 1] == 0x80 => Some(i + 1),
+        _ => None,
+    }))
+}
+
+/// Non-empty pieces of `s.split(/\s+/)` (the empty first/last fields of JS split parse as NaN, the same as missing ones).
+#[inline]
+fn tokens(s: &str) -> impl Iterator<Item = &str> {
+    s.split(is_js_space).filter(|t| !t.is_empty())
+}
+
+/// One `v` match of `/^v[ \t]+(\S+)[ \t]+(\S+)[ \t]+(\S+)/gm` at `p`: (end, [x, y, z]).
+fn match_v(text: &str, p: usize) -> Option<(usize, [&str; 3])> {
+    let b = text.as_bytes();
+    if b.get(p) != Some(&b'v') {
+        return None;
+    }
+    let mut i = p + 1;
+    let mut out = [""; 3];
+    for slot in out.iter_mut() {
+        let s0 = i;
+        while i < b.len() && (b[i] == b' ' || b[i] == b'\t') {
+            i += 1;
+        }
+        if i == s0 {
+            return None;
+        }
+        let t0 = i;
+        for c in text[i..].chars() {
+            if is_js_space(c) {
+                break;
+            }
+            i += c.len_utf8();
+        }
+        if i == t0 {
+            return None;
+        }
+        *slot = &text[t0..i];
+    }
+    Some((i, out))
+}
+
+/// `String(x)` for any double, as far as `parseFloat` reading it back is concerned (exact round trip; -0 prints "0").
+fn js_num_text(x: f64) -> String {
+    if x.is_nan() {
+        "NaN".into()
+    } else if x.is_infinite() {
+        if x > 0.0 { "Infinity".into() } else { "-Infinity".into() }
+    } else if x == 0.0 {
+        "0".into()
+    } else {
+        // Shortest round-trip digits (Rust prints no exponent; parseFloat reads it back exactly).
+        format!("{x}")
+    }
+}
+
+/// scene.ts readObj pre-scan: far-away models (any |coord| > 1e4) get their `v`
+/// lines rewritten relative to the rounded centre before the f32 rounding.
+fn pre_offset(text: &str) -> ([f64; 3], Cow<'_, str>) {
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    let mut count = 0usize;
+    for p in line_starts(text) {
+        if let Some((_, t)) = match_v(text, p) {
+            let v = [jsnum::to_number(t[0]), jsnum::to_number(t[1]), jsnum::to_number(t[2])];
+            for k in 0..3 {
+                if v[k] < lo[k] {
+                    lo[k] = v[k];
+                }
+                if v[k] > hi[k] {
+                    hi[k] = v[k];
+                }
+            }
+            count += 1;
+        }
+    }
+    let mut pre = [0f64; 3];
+    // Math.max(...lo.map(Math.abs), ...hi.map(Math.abs)) > 1e4 (NaN anywhere makes it false).
+    let vals = lo.iter().chain(hi.iter()).map(|v| v.abs());
+    let mut mx = f64::NEG_INFINITY;
+    let mut nan = false;
+    for v in vals {
+        if v.is_nan() {
+            nan = true;
+        } else if v > mx {
+            mx = v;
+        }
+    }
+    if count == 0 || nan || !(mx > 1e4) {
+        return (pre, Cow::Borrowed(text));
+    }
+    for k in 0..3 {
+        pre[k] = jsnum::round((lo[k] + hi[k]) / 2.0);
+    }
+    let mut out = String::with_capacity(text.len() + text.len() / 8);
+    let mut at = 0usize;
+    for p in line_starts(text) {
+        let Some((end, t)) = match_v(text, p) else { continue };
+        let v = [jsnum::to_number(t[0]), jsnum::to_number(t[1]), jsnum::to_number(t[2])];
+        out.push_str(&text[at..p]);
+        out.push_str("v ");
+        out.push_str(&js_num_text(v[0] - pre[0]));
+        out.push(' ');
+        out.push_str(&js_num_text(v[1] - pre[1]));
+        out.push(' ');
+        out.push_str(&js_num_text(v[2] - pre[2]));
+        at = end;
+    }
+    out.push_str(&text[at..]);
+    (pre, Cow::Owned(out))
+}
+
+/// `/^mtllib\s/m.test(text)`.
+fn has_mtllib(text: &str) -> bool {
+    line_starts(text).any(|p| text[p..].starts_with("mtllib") && text[p + 6..].chars().next().is_some_and(is_js_space))
+}
+
+/// pipeline.ts findMtl: the .mtl named by `mtllib`, else the first .mtl companion.
+pub fn find_mtl<'a>(obj_text: &str, companions: &'a [(String, String)]) -> Option<&'a str> {
+    // /^mtllib[ \t]+(.+?)\s*$/m
+    let mut lib: Option<&str> = None;
+    for p in line_starts(obj_text) {
+        let rest = &obj_text[p..];
+        if !rest.starts_with("mtllib") {
+            continue;
+        }
+        let after = &rest[6..];
+        let sp = after.len() - after.trim_start_matches([' ', '\t']).len();
+        if sp == 0 {
+            continue;
+        }
+        let body = &after[sp..];
+        let line_end = body.find(is_line_term).unwrap_or(body.len());
+        let line = &body[..line_end];
+        // (.+?)\s*$ : at least one char, then trailing whitespace dropped.
+        let trimmed = line.trim_end_matches(is_js_space);
+        let cap = if !trimmed.is_empty() {
+            trimmed
+        } else if !line.is_empty() {
+            &line[..line.chars().next().unwrap().len_utf8()]
+        } else if sp >= 2 {
+            // [ \t]+ gives its last character back to (.+?).
+            &after[sp - 1..sp]
+        } else {
+            continue;
+        };
+        lib = Some(cap);
+        break;
+    }
+    let get = |n: &str| companions.iter().find(|(k, _)| k == n).map(|(_, v)| v.as_str());
+    if let Some(l) = lib {
+        let base = l.rsplit(['\\', '/']).next().unwrap_or(l);
+        if let Some(t) = get(l).or_else(|| get(base)) {
+            return Some(t);
+        }
+    }
+    companions.iter().find(|(n, _)| n.to_lowercase().ends_with(".mtl")).map(|(_, v)| v.as_str())
+}
+
+/// scene.ts parseMtl.
+pub fn parse_mtl(text: &str) -> HashMap<String, SourceMaterial> {
+    let mut out: HashMap<String, SourceMaterial> = HashMap::new();
+    let mut cur: Option<String> = None;
+    let mut has_d: HashSet<String> = HashSet::new();
+    let to255 = |v: &str| -> i32 {
+        let x = jsnum::round(jsnum::parse_float(v) * 255.0);
+        // Math.max(0, Math.min(255, x)); NaN stays NaN and `<<` makes it 0.
+        let c = if x.is_nan() { f64::NAN } else { x.min(255.0).max(0.0) };
+        jsnum::to_int32(c)
+    };
+    // Math.max(0, Math.min(1, x)): NaN stays NaN, -0 becomes +0.
+    let clamp01 = |x: f64| if x.is_nan() { f64::NAN } else if x <= 0.0 { 0.0 } else { x.min(1.0) };
+    for raw in text.split('\n') {
+        let line = jsnum::trim(raw);
+        let mut it = tokens(line);
+        let key = it.next().unwrap_or("");
+        let rest: Vec<&str> = it.collect();
+        if key == "newmtl" {
+            let name = rest.join(" ");
+            out.insert(name.clone(), SourceMaterial { name: Some(name.clone()), color: 0xdcdcd8, opacity: 1.0, roughness: None, metalness: None, glass: None });
+            has_d.remove(&name);
+            cur = Some(name);
+            continue;
+        }
+        let Some(c) = cur.as_ref() else { continue };
+        let m = out.get_mut(c).unwrap();
+        match key {
+            "Kd" if rest.len() >= 3 => {
+                let col = (to255(rest[0]) << 16) | (to255(rest[1]) << 8) | to255(rest[2]);
+                m.color = col as u32;
+            }
+            "d" if !rest.is_empty() => {
+                m.opacity = clamp01(jsnum::parse_float(rest[0]));
+                has_d.insert(c.clone());
+            }
+            "Tr" if !rest.is_empty() && !has_d.contains(c) => m.opacity = 1.0 - clamp01(jsnum::parse_float(rest[0])),
+            "Pr" if !rest.is_empty() => m.roughness = Some(jsnum::parse_float(rest[0])),
+            "Pm" if !rest.is_empty() => m.metalness = Some(jsnum::parse_float(rest[0])),
+            _ => {}
+        }
+    }
+    out
+}
+
+// ------------------------------------------------------------------ OBJLoader port
+
+#[derive(Clone, Debug)]
+struct Mat {
+    /// `index` as the loader stores it (not always the array position).
+    index: Option<usize>,
+    name: String,
+    group_start: i64,
+    group_end: i64,
+    /// None for the default material pushed by `_finalize(true)` (no group fields).
+    group_count: Option<i64>,
+    inherited: bool,
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum Kind {
+    Mesh,
+    Line,
+    Points,
+}
+
+struct Obj {
+    name: String,
+    from_declaration: bool,
+    /// Vertex count of geometry.vertices (/3), including line and point vertices.
+    nverts: usize,
+    vertices: Vec<f32>,
+    normals: Vec<f32>,
+    kind: Kind,
+    materials: Vec<Mat>,
+}
+
+impl Obj {
+    fn new(name: &str, from_declaration: bool) -> Self {
+        Obj { name: name.into(), from_declaration, nverts: 0, vertices: Vec::new(), normals: Vec::new(), kind: Kind::Mesh, materials: Vec::new() }
+    }
+
+    fn finalize(&mut self, end: bool) -> Option<usize> {
+        let last = if self.materials.is_empty() { None } else { Some(self.materials.len() - 1) };
+        if let Some(li) = last {
+            let m = &mut self.materials[li];
+            if m.group_end == -1 {
+                m.group_end = self.nverts as i64;
+                m.group_count = Some(m.group_end - m.group_start);
+                m.inherited = false;
+            }
+        }
+        if end && self.materials.len() > 1 {
+            let mut mi = self.materials.len();
+            while mi > 0 {
+                mi -= 1;
+                if self.materials[mi].group_count.is_some_and(|c| c <= 0) {
+                    self.materials.remove(mi);
+                }
+            }
+        }
+        if end && self.materials.is_empty() {
+            self.materials.push(Mat { index: None, name: String::new(), group_start: 0, group_end: 0, group_count: None, inherited: false });
+        }
+        last
+    }
+
+    fn start_material(&mut self, name: &str) {
+        // `previous` is the object returned by _finalize(false): the last material.
+        let prev = self.finalize(false).map(|i| self.materials[i].clone());
+        if let Some(p) = &prev {
+            if p.inherited || p.group_count.is_some_and(|c| c <= 0) {
+                // splice(previous.index, 1); an undefined index splices at 0.
+                let ix = p.index.unwrap_or(0);
+                if ix < self.materials.len() {
+                    self.materials.remove(ix);
+                }
+            }
+        }
+        let m = Mat {
+            index: Some(self.materials.len()),
+            name: name.into(),
+            group_start: prev.as_ref().map(|p| p.group_end).unwrap_or(0),
+            group_end: -1,
+            group_count: Some(-1),
+            inherited: false,
+        };
+        self.materials.push(m);
+    }
+}
+
+struct State {
+    vertices: Vec<f64>,
+    normals: Vec<f64>,
+    objects: Vec<Obj>,
+}
+
+impl State {
+    fn obj(&mut self) -> &mut Obj {
+        self.objects.last_mut().unwrap()
+    }
+
+    fn start_object(&mut self, name: &str, from_declaration: bool) {
+        if let Some(o) = self.objects.last_mut() {
+            if !o.from_declaration {
+                o.name = name.into();
+                o.from_declaration = from_declaration;
+                return;
+            }
+        }
+        let previous = self.objects.last().and_then(|o| o.materials.last().cloned());
+        if let Some(o) = self.objects.last_mut() {
+            o.finalize(true);
+        }
+        let mut o = Obj::new(name, from_declaration);
+        if let Some(p) = previous {
+            if !p.name.is_empty() {
+                o.materials.push(Mat { index: Some(0), name: p.name, group_start: 0, group_end: -1, group_count: Some(-1), inherited: true });
+            }
+        }
+        self.objects.push(o);
+    }
+}
+
+/// `src[i]` of a JS array (undefined -> NaN).
+#[inline]
+fn at(src: &[f64], i: f64) -> f64 {
+    if i >= 0.0 && i < src.len() as f64 && i.fract() == 0.0 {
+        src[i as usize]
+    } else {
+        f64::NAN
+    }
+}
+
+/// parseVertexIndex / parseNormalIndex: `(index >= 0 ? index - 1 : index + len / 3) * 3`.
+#[inline]
+fn vindex(value: Option<&str>, len: usize) -> f64 {
+    let index = value.map(jsnum::parse_int10).unwrap_or(f64::NAN);
+    (if index >= 0.0 { index - 1.0 } else { index + (len / 3) as f64 }) * 3.0
+}
+
+fn add_face(st: &mut State, v: [&[&str]; 3]) {
+    let vlen = st.vertices.len();
+    let ia = vindex(v[0].first().copied(), vlen);
+    let ib = vindex(v[1].first().copied(), vlen);
+    let ic = vindex(v[2].first().copied(), vlen);
+    let src = &st.vertices;
+    let p = |i: f64| [at(src, i), at(src, i + 1.0), at(src, i + 2.0)];
+    let (a, b, c) = (p(ia), p(ib), p(ic));
+    let o = st.objects.last_mut().unwrap();
+    for q in [a, b, c] {
+        o.vertices.extend(q.iter().map(|&x| x as f32));
+    }
+    o.nverts += 3;
+    let na = v[0].get(2).copied();
+    if na.is_some_and(|s| !s.is_empty()) {
+        let nlen = st.normals.len();
+        let src = &st.normals;
+        for vv in v {
+            let i = vindex(vv.get(2).copied(), nlen);
+            o.normals.extend([at(src, i), at(src, i + 1.0), at(src, i + 2.0)].iter().map(|&x| x as f32));
+        }
+    } else {
+        // addFaceNormal: cb = C - B, ab = A - B, cb x ab, normalize (length || 1).
+        let cb = [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
+        let ab = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        let x = cb[1] * ab[2] - cb[2] * ab[1];
+        let y = cb[2] * ab[0] - cb[0] * ab[2];
+        let z = cb[0] * ab[1] - cb[1] * ab[0];
+        let len = (x * x + y * y + z * z).sqrt();
+        let s = if len == 0.0 || len.is_nan() { 1.0 } else { len };
+        let inv = 1.0 / s;
+        let n = [(x * inv) as f32, (y * inv) as f32, (z * inv) as f32];
+        for _ in 0..3 {
+            o.normals.extend_from_slice(&n);
+        }
+    }
+}
+
+/// Vertex pushed by `l` / `p` lines (only counted: such objects are skipped).
+fn add_loose_vertex(st: &mut State, kind: Kind, n: usize) {
+    let o = st.obj();
+    o.kind = kind;
+    o.nverts += n;
+}
+
+/// OBJLoader.parse + collectScene + readObj. Returns the pre-offset.
+pub fn read_obj(text: &str, collector: &mut Collector, report: &mut Report, mtl: Option<&str>, progress: &Progress) -> Result<[f64; 3], ImportFail> {
+    let (pre, text) = pre_offset(text);
+    let materials = mtl.map(parse_mtl);
+    if has_mtllib(&text) && mtl.is_none() {
+        report.warnings.push("mtlMissing".into());
+    }
+    // OBJLoader.parse text normalisation.
+    let mut t: Cow<str> = text;
+    if t.contains("\r\n") {
+        t = Cow::Owned(t.replace("\r\n", "\n"));
+    }
+    if t.contains("\\\n") {
+        t = Cow::Owned(t.replace("\\\n", ""));
+    }
+    let total = t.len().max(1) as u64;
+    progress.stage("parse", total);
+    let mut st = State { vertices: Vec::new(), normals: Vec::new(), objects: Vec::new() };
+    st.start_object("", false);
+    let mut done = 0usize;
+    let mut lines = 0usize;
+    let mut fv: Vec<Vec<&str>> = Vec::new();
+    for raw in t.split('\n') {
+        done += raw.len() + 1;
+        lines += 1;
+        if lines & 0x3FFF == 0 {
+            if progress.cancelled() {
+                return Err(ImportFail::new("aborted"));
+            }
+            progress.set_done(done as u64);
+        }
+        let line = jsnum::trim_start(raw);
+        let Some(first) = line.chars().next() else { continue };
+        match first {
+            '#' => {}
+            'v' => {
+                let mut it = tokens(line);
+                let key = it.next().unwrap_or("");
+                match key {
+                    "v" => {
+                        let x = it.next().map(jsnum::parse_float).unwrap_or(f64::NAN);
+                        let y = it.next().map(jsnum::parse_float).unwrap_or(f64::NAN);
+                        let z = it.next().map(jsnum::parse_float).unwrap_or(f64::NAN);
+                        st.vertices.extend([x, y, z]);
+                    }
+                    "vn" => {
+                        let x = it.next().map(jsnum::parse_float).unwrap_or(f64::NAN);
+                        let y = it.next().map(jsnum::parse_float).unwrap_or(f64::NAN);
+                        let z = it.next().map(jsnum::parse_float).unwrap_or(f64::NAN);
+                        st.normals.extend([x, y, z]);
+                    }
+                    _ => {}
+                }
+            }
+            'f' => {
+                fv.clear();
+                for vtx in tokens(&line[1..]) {
+                    fv.push(vtx.split('/').collect());
+                }
+                if fv.len() >= 3 {
+                    for j in 1..fv.len() - 1 {
+                        add_face(&mut st, [&fv[0], &fv[j], &fv[j + 1]]);
+                    }
+                }
+            }
+            'l' => {
+                // addLineGeometry: 2 vertices per segment.
+                let rest = jsnum::trim(&line[1..]);
+                let n = if line.contains('/') {
+                    tokens(rest).filter(|p| !p.split('/').next().unwrap_or("").is_empty()).count()
+                } else if rest.is_empty() {
+                    1 // "".split(/\s+/) is [""]
+                } else {
+                    tokens(rest).count()
+                };
+                add_loose_vertex(&mut st, Kind::Line, 2 * n.saturating_sub(1));
+            }
+            'p' => {
+                let rest = jsnum::trim(&line[1..]);
+                let n = if rest.is_empty() { 1 } else { tokens(rest).count() };
+                add_loose_vertex(&mut st, Kind::Points, n);
+            }
+            'o' | 'g' => {
+                // /^[og]\s*(.+)?/ then name = result[0].slice(1).trim()
+                let s = &line[1..];
+                let ws = s.len() - s.trim_start_matches(is_js_space).len();
+                let body = &s[ws..];
+                let end = body.find(is_line_term).unwrap_or(body.len());
+                let name = jsnum::trim(&s[..ws + end]).to_string();
+                st.start_object(&name, true);
+            }
+            _ => {
+                if line.starts_with("usemtl ") {
+                    let name = jsnum::trim(&line[7..]).to_string();
+                    st.obj().start_material(&name);
+                }
+                // mtllib, usemap, s and anything else change nothing that reaches the collector.
+            }
+        }
+    }
+    if let Some(o) = st.objects.last_mut() {
+        o.finalize(true);
+    }
+    progress.set_done(total);
+
+    let has_primitives = !(st.objects.len() == 1 && st.objects[0].nverts == 0);
+    if !has_primitives {
+        if !st.vertices.is_empty() {
+            report.skipped_other += 1; // the loader's Points cloud
+        }
+        return Ok(pre);
+    }
+    let mut n = 0usize;
+    let objects = std::mem::take(&mut st.objects);
+    for o in objects {
+        if o.nverts == 0 {
+            continue;
+        }
+        if o.kind != Kind::Mesh {
+            report.skipped_other += 1;
+            continue;
+        }
+        let layer = if o.name.is_empty() { "default".to_string() } else { o.name.clone() };
+        report.objects += 1;
+        let id = format!("o{n}");
+        n += 1;
+        // createdMaterials: one three.js material per source material (name decides ours).
+        let mat_of = |i: usize| -> SourceMaterial {
+            let m = o.materials.get(i).or_else(|| o.materials.first());
+            let name = m.map(|m| m.name.as_str()).unwrap_or("");
+            if !name.is_empty() {
+                if let Some(sm) = materials.as_ref().and_then(|ms| ms.get(name)) {
+                    return sm.clone();
+                }
+            }
+            // sourceMaterial(MeshPhongMaterial): white, opaque, name if any.
+            SourceMaterial { name: if name.is_empty() { None } else { Some(name.to_string()) }, color: 0xffffff, opacity: 1.0, roughness: None, metalness: None, glass: None }
+        };
+        let part = |position: Vec<f32>, normal: Vec<f32>, material: SourceMaterial| Part {
+            layer: layer.clone(),
+            object_id: id.clone(),
+            name: Some(o.name.clone()),
+            position,
+            normal: Some(normal),
+            index: None,
+            matrix: Some(IDENTITY),
+            material,
+        };
+        if o.materials.len() <= 1 {
+            let mat = mat_of(0);
+            let Obj { vertices, normals, .. } = o;
+            collector.add(part(vertices, normals, mat));
+            continue;
+        }
+        let len = o.vertices.len() as i64;
+        for (mi, m) in o.materials.iter().enumerate() {
+            // subarray(start * 3, min(len, (start + count) * 3)), clamped like JS.
+            let count = m.group_count.unwrap_or(0);
+            let s = (m.group_start * 3).clamp(0, len);
+            let e = ((m.group_start + count) * 3).min(len).max(0);
+            let (s, e) = (s as usize, (e.max(s as i64)) as usize);
+            collector.add(part(o.vertices[s..e].to_vec(), o.normals[s..e].to_vec(), mat_of(mi)));
+        }
+    }
+    Ok(pre)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn num_text_round_trips() {
+        for x in [1.5, -0.0, 0.1 + 0.2, 1e21, 1e-7, 123456789.123, f64::MAX, f64::MIN_POSITIVE, 5e-324] {
+            let t = js_num_text(x);
+            let y = jsnum::parse_float(&t);
+            assert!(y == x || (x == 0.0 && y == 0.0), "{x} -> {t} -> {y}");
+            if x == 0.0 {
+                assert!(y.is_sign_positive());
+            }
+        }
+    }
+
+    #[test]
+    fn mtl_basics() {
+        let m = parse_mtl("newmtl Glass\nKd 0.5 0.5 1\nd 0.3\nTr 0.9\nnewmtl a b\nKd x 1 1\nTr 0.25\n");
+        let g = &m["Glass"];
+        assert_eq!(g.color, (128 << 16) | (128 << 8) | 255);
+        assert_eq!(g.opacity, 0.3);
+        let ab = &m["a b"];
+        assert_eq!(ab.color, 0x00ffff);
+        assert_eq!(ab.opacity, 0.75);
+    }
+
+    #[test]
+    fn find_mtl_rules() {
+        let c = vec![("x.MTL".to_string(), "X".to_string()), ("house.mtl".to_string(), "H".to_string())];
+        assert_eq!(find_mtl("mtllib dir\\house.mtl  \r\nv 1 2 3", &c), Some("H"));
+        assert_eq!(find_mtl("v 1 2 3", &c), Some("X"));
+    }
+}

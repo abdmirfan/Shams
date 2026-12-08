@@ -196,7 +196,8 @@ Shared material system (docs/ladybug-parity.md sections 11-12). Library version 
 - **Milestone 3 (sun hours + radiation rays) done**: identical results to TS on the examples and the city (hours, visibility bits, footprint). Year hourly 10k cells 16.7 s TS -> 3.8 s (3 threads): 100k cells ~38 s. Grid generation stays in TS.
 - Tauri commands in `src-tauri/src/core.rs` (`core_info`, `core_set_context`, `core_sun_hours`, `core_visibility`, `core_footprint`, `core_cancel`; `core-progress` events). Not yet called from the app (milestone 5).
 - Tests: `npx vitest run test/native-core.test.ts` (needs `cargo build --release -p noor-core` in src-tauri; skipped otherwise), `cargo test -p noor-core`.
-- **Next**: milestone 4 (OBJ/STL import in Rust), milestone 5 (TS hooks behind a capability check).
+- **Milestone 4 (import) done for OBJ (+MTL) and STL**: `src-tauri/noor-core/src/import/`; identical to the TS importer (report, arrays, edges, picking BVH, pieces; `test/native-import.test.ts`). City 500k OBJ 4.0 s TS -> 1.0 s; hospital 5M binary STL 8.4 s -> 5.0 s (split is single-threaded; peak RSS 1.3 GB, none of it in the WebView heap). Other formats return `fallback` (TS path). 3DM/IFC: plan with licence notes in docs/native-core.md.
+- **Next**: milestone 5 (TS hooks behind a capability check).
 
 ## Known gaps / next steps
 - Tauri CSP: `script-src` has `'unsafe-eval'` because rhino3dm's embind glue builds functions with `new Function` (review B1); `'wasm-unsafe-eval'` is for all wasm (rhino3dm, web-ifc, Draco, meshopt). web-ifc runs single-threaded (no SharedArrayBuffer, no workers, no blob:); the Draco decoder starts its own blob: workers, already covered by `worker-src 'self' blob:`.

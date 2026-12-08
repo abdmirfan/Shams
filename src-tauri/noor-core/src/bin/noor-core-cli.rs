@@ -18,7 +18,10 @@ fn main() {
             let input = std::fs::read(&args[2]).unwrap_or_else(|e| die(&format!("read {}: {e}", args[2])));
             let progress = Progress::new();
             match noor_core::ops::run(&input, &progress) {
-                Ok(out) => std::fs::write(&args[3], out).unwrap_or_else(|e| die(&format!("write {}: {e}", args[3]))),
+                Ok(out) => {
+                    std::fs::write(&args[3], out).unwrap_or_else(|e| die(&format!("write {}: {e}", args[3])));
+                    eprintln!("peakRssMB {:.0}", rss_mb());
+                }
                 Err(e) => die(&e),
             }
         }

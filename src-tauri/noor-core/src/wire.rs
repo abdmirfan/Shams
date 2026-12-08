@@ -172,6 +172,14 @@ impl<'a> Reader<'a> {
         }
         Ok(Some(self.bytes[a.offset..a.offset + a.length].to_vec()))
     }
+    /// The named u8 array without a copy.
+    pub fn u8_slice(&self, name: &str) -> Result<Option<&'a [u8]>, String> {
+        let Some(a) = self.arrays.iter().find(|a| a.name == name) else { return Ok(None) };
+        if a.ty != "u8" {
+            return Err(format!("array {name}: type {} expected u8", a.ty));
+        }
+        Ok(Some(&self.bytes[a.offset..a.offset + a.length]))
+    }
     /// Required array helpers.
     pub fn need_f32(&self, name: &str) -> Result<Vec<f32>, String> {
         self.f32s(name)?.ok_or_else(|| format!("missing array {name}"))

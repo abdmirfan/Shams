@@ -6,7 +6,7 @@
  * Rust times are the core's own (meta.seconds: no file I/O). Results must
  * be identical, which is checked too.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +14,9 @@ import { afterAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { CENTER, MeshBVH, SAH } from "three-mesh-bvh";
 import { decodeWire, encodeWire, type WireArray } from "../../src/native/wire";
-import { blockCity, hospital, type Soup } from "./generators";
+import { blockCity, hospital, soupToObj, type Soup } from "./generators";
+import { parseModel } from "../../src/import/parse";
+import { prepareLayers } from "../../src/import/split";
 import { groundGrid } from "../../src/analysis/grid";
 import { sunVectors } from "../../src/analysis/sunvectors";
 import { computeSunHours, packOccluder } from "../../src/analysis/sunhours";
@@ -66,6 +68,41 @@ describe.skipIf(!ON)("native core performance", () => {
         const r = core(t, { op: "sunHours", twoSided: false, strategy: "sah" }, { positions: pos, points: pts, normals: nrm, sun: sun.vectors.subarray(0, 3 * sun.count), weights: sun.weights.subarray(0, sun.count) });
         expect(Array.from(r.arrays.hours)).toEqual(Array.from(ts));
         row({ model: "city500k", stage: `sun hours ${label}`, cells, sunVectors: sun.count, rays: r.meta.rays, tsS: +tsS.toFixed(3), rustS: +r.meta.seconds.toFixed(3), threads: t, rustMraysPerS: +(r.meta.rays / r.meta.seconds / 1e6).toFixed(2), tsMraysPerS: +(r.meta.rays / tsS / 1e6).toFixed(2) });
+      }
+    }
+  });
+
+  it("import: city 500k OBJ and hospital 5M binary STL, TS vs Rust (time, memory)", async () => {
+    const env = { rhino: () => Promise.reject(new Error("-")), ifc: () => Promise.reject(new Error("-")) };
+    const stl = (pos: Float32Array) => {
+      const n = pos.length / 9, b = new Uint8Array(84 + 50 * n), dv = new DataView(b.buffer);
+      dv.setUint32(80, n, true);
+      for (let t = 0; t < n; t++) for (let k = 0; k < 9; k++) dv.setFloat32(84 + 50 * t + 12 + 4 * k, pos[9 * t + k], true);
+      return b;
+    };
+    const cases: [string, string, () => Uint8Array][] = [
+      ["city500k", "city.obj", () => new TextEncoder().encode(soupToObj(blockCity(500_000)))],
+      ["hospital5M", "hospital.stl", () => stl(flat(hospital(5_000_000)))],
+    ];
+    for (const [model, name, make] of cases) {
+      const bytes = make();
+      const m0 = process.memoryUsage();
+      const t0 = performance.now();
+      const parsed = await parseModel({ name, bytes }, env);
+      const t1 = performance.now();
+      prepareLayers(parsed);
+      const t2 = performance.now();
+      const m1 = process.memoryUsage();
+      const tsTris = parsed.report.triangles;
+      writeFileSync(join(dir, "imp.ncb"), encodeWire({ op: "import", name }, { file: bytes }));
+      for (const t of [1, ALL]) {
+        const p = spawnSync(CLI, ["run", join(dir, "imp.ncb"), join(dir, "imp-out.ncb")], { env: { ...process.env, NOOR_CORE_THREADS: String(t) } });
+        expect(p.status).toBe(0);
+        const rss = +(/peakRssMB (\d+)/.exec(String(p.stderr))?.[1] ?? 0);
+        const b = readFileSync(join(dir, "imp-out.ncb"));
+        const r = decodeWire(new Uint8Array(b.buffer, b.byteOffset, b.byteLength));
+        expect((r.meta.report as { triangles: number }).triangles).toBe(tsTris);
+        row({ model, stage: "import (parse+merge+edges+split+BVH)", fileMB: +(bytes.length / 1048576).toFixed(1), tsParseS: +((t1 - t0) / 1000).toFixed(2), tsSplitBvhS: +((t2 - t1) / 1000).toFixed(2), tsS: +((t2 - t0) / 1000).toFixed(2), tsHeapGrowthMB: Math.round((m1.heapUsed + m1.arrayBuffers - m0.heapUsed - m0.arrayBuffers) / 1048576), rustS: +(r.meta.seconds as number).toFixed(2), rustPeakRssMB: rss, threads: t, rustStages: Object.fromEntries((r.meta.timings as [string, number][]).map(([k, v]) => [k, +v.toFixed(2)])) });
       }
     }
   });

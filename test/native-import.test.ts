@@ -1,0 +1,201 @@
+/**
+ * Native OBJ/STL import (src-tauri/noor-core/src/import) against the
+ * TypeScript importer (parse.ts parseModel + split.ts prepareLayers): the
+ * report, every layer array (positions, normals, index, edges, picking BVH
+ * bytes and order), groups, materials and objects must be identical.
+ *
+ * Needs the CLI built:  cd src-tauri && cargo build --release -p noor-core
+ * (or NOOR_CORE_CLI=<path>). Skipped when it is missing.
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { decodeWire, encodeWire, type WireArray } from "../src/native/wire";
+import { blockCity, hospital, soupToObj } from "./perf/generators";
+import { parseModel, type ParseEnv } from "../src/import/parse";
+import { prepareLayers } from "../src/import/split";
+import { ImportError, type LayerData, type ParsedModel } from "../src/import/types";
+
+const CLI = process.env.NOOR_CORE_CLI ?? join(__dirname, "../src-tauri/target/release/noor-core-cli");
+const HAVE = existsSync(CLI);
+const dir = HAVE ? mkdtempSync(join(tmpdir(), "noor-import-")) : "";
+afterAll(() => { if (dir) rmSync(dir, { recursive: true, force: true }); });
+
+const env: ParseEnv = { rhino: () => Promise.reject(new Error("no rhino")), ifc: () => Promise.reject(new Error("no ifc")) };
+const enc = new TextEncoder();
+
+let seq = 0;
+/** Native import through the CLI: the decoded container, or the error JSON. */
+function nativeImport(name: string, bytes: Uint8Array, companions: Record<string, Uint8Array> = {}) {
+  const n = seq++;
+  const inp = join(dir, `in${n}.ncb`), out = join(dir, `out${n}.ncb`);
+  const names = Object.keys(companions);
+  const arrays: Record<string, WireArray> = { file: bytes };
+  names.forEach((c, i) => (arrays[`companion${i}`] = companions[c]));
+  writeFileSync(inp, encodeWire({ op: "import", name, companions: names }, arrays));
+  try {
+    execFileSync(CLI, ["run", inp, out], { stdio: ["ignore", "ignore", "pipe"] });
+  } catch (e) {
+    const msg = String((e as { stderr?: Buffer }).stderr ?? e).replace(/^noor-core-cli: /, "").trim();
+    return { error: JSON.parse(msg) as { code: string; params: Record<string, unknown>; message: string } };
+  }
+  const buf = readFileSync(out);
+  return { result: decodeWire(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)) };
+}
+
+async function tsImport(name: string, bytes: Uint8Array, companions: Record<string, Uint8Array> = {}) {
+  const text = Object.fromEntries(Object.entries(companions).map(([n, b]) => [n, new TextDecoder().decode(b)]));
+  try {
+    const parsed = await parseModel({ name, bytes, companions: text, companionBytes: companions }, env);
+    prepareLayers(parsed);
+    return { parsed };
+  } catch (e) {
+    if (e instanceof ImportError) return { error: { code: e.code, params: e.params } };
+    throw e;
+  }
+}
+
+const bytesOf = (a: ArrayBufferView) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+function firstDiff(a: ArrayBufferView, b: ArrayBufferView): string | null {
+  const x = bytesOf(a), y = bytesOf(b);
+  if (x.length !== y.length) return `length ${x.length} vs ${y.length}`;
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return `byte ${i}`;
+  return null;
+}
+/** Material numbers that are NaN in TS travel as the string "NaN". */
+const matOut = (m: Record<string, unknown>) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, typeof v === "number" && !Number.isFinite(v) ? String(v) : v]));
+
+/** Compares a TS ParsedModel with the native result; returns a list of differences. */
+function compare(ts: ParsedModel, nat: ReturnType<typeof decodeWire>): string[] {
+  const diffs: string[] = [];
+  const meta = nat.meta as { report: Record<string, unknown>; layers: Record<string, unknown>[] };
+  const tsReport = JSON.parse(JSON.stringify(ts.report));
+  try { expect(meta.report).toEqual(tsReport); } catch (e) { diffs.push(`report: ${(e as Error).message.slice(0, 2000)}`); }
+  if (meta.layers.length !== ts.layers.length) return [...diffs, `layer count ${meta.layers.length} vs ${ts.layers.length}`];
+  ts.layers.forEach((l: LayerData, i) => {
+    const m = meta.layers[i], a = (k: string) => nat.arrays[`l${i}.${k}`];
+    const chk = (what: string, x: ArrayBufferView | null | undefined, y: ArrayBufferView | null | undefined) => {
+      if (!x || !y) { if (!!x !== !!y) diffs.push(`${l.name} ${what}: present ${!!x} vs ${!!y}`); return; }
+      const d = firstDiff(x, y);
+      if (d) diffs.push(`${l.name} ${what}: ${d}`);
+    };
+    if (m.name !== l.name) diffs.push(`layer ${i} name ${m.name} vs ${l.name}`);
+    chk("position", a("position"), l.position);
+    chk("normal", a("normal"), l.normal);
+    chk("index", a("index"), l.index);
+    chk("edges", a("edges"), l.edges);
+    chk("bvh", a("bvh"), l.bvh ? new Uint8Array(l.bvh.roots[0]) : null);
+    if (l.bvh?.roots.length !== 1) diffs.push(`${l.name}: ${l.bvh?.roots.length} BVH roots`);
+    const order = a("order") as Uint32Array | undefined, ind = l.bvh?.indirectBuffer;
+    if (!order || !ind || order.length !== ind.length || order.some((v, k) => v !== ind[k])) diffs.push(`${l.name} bvh order differs`);
+    try { expect(m.groups).toEqual(l.groups); } catch { diffs.push(`${l.name} groups`); }
+    try { expect(m.materials).toEqual(l.materials.map((x) => matOut(x as unknown as Record<string, unknown>))); } catch (e) { diffs.push(`${l.name} materials ${(e as Error).message.slice(0, 500)}`); }
+    const objects = m.parts
+      ? Array.from(a("partStart") as Uint32Array, (s, k) => ({ id: `part${k}`, name: "", start: s, count: (a("partCount") as Uint32Array)[k] }))
+      : m.objects;
+    try { expect(objects).toEqual(l.objects); } catch { diffs.push(`${l.name} objects`); }
+    if (m.pieces !== l.pieces) diffs.push(`${l.name} pieces`);
+  });
+  return diffs;
+}
+
+async function both(name: string, bytes: Uint8Array, companions: Record<string, Uint8Array> = {}) {
+  const ts = await tsImport(name, bytes, companions);
+  const nat = nativeImport(name, bytes, companions);
+  return { ts, nat };
+}
+
+async function expectSame(name: string, bytes: Uint8Array, companions: Record<string, Uint8Array> = {}) {
+  const { ts, nat } = await both(name, bytes, companions);
+  if (ts.error || nat.error) {
+    expect(nat.error?.code).toBe(ts.error?.code);
+    expect(nat.error?.params).toEqual(ts.error?.params);
+    return null;
+  }
+  expect(compare(ts.parsed!, nat.result!)).toEqual([]);
+  return ts.parsed!;
+}
+
+const file = (p: string) => new Uint8Array(readFileSync(join(__dirname, p)));
+const EXAMPLES = ["01_baghdad_detached_villa", "02_baghdad_courtyard_row_house", "03_baghdad_contemporary_shanasheel"];
+
+/** Binary STL of a triangle soup (facet normal from the winding, like an exporter). */
+function binaryStl(pos: Float32Array): Uint8Array {
+  const n = pos.length / 9;
+  const b = new Uint8Array(84 + 50 * n), dv = new DataView(b.buffer);
+  dv.setUint32(80, n, true);
+  for (let t = 0; t < n; t++) {
+    const o = 84 + 50 * t, p = (k: number) => pos[9 * t + k];
+    const ux = p(3) - p(0), uy = p(4) - p(1), uz = p(5) - p(2), vx = p(6) - p(0), vy = p(7) - p(1), vz = p(8) - p(2);
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1;
+    dv.setFloat32(o, nx / l, true); dv.setFloat32(o + 4, ny / l, true); dv.setFloat32(o + 8, nz / l, true);
+    for (let k = 0; k < 9; k++) dv.setFloat32(o + 12 + 4 * k, p(k), true);
+  }
+  return b;
+}
+
+describe.skipIf(!HAVE)("native import vs TypeScript", () => {
+  it("example houses (OBJ + MTL, and OBJ alone)", async () => {
+    for (const n of EXAMPLES) {
+      await expectSame(`${n}.obj`, file(`../examples/${n}.obj`), { [`${n}.mtl`]: file(`../examples/${n}.mtl`) });
+      await expectSame(`${n}.obj`, file(`../examples/${n}.obj`));
+    }
+  }, 120_000);
+
+  it("test fixtures (OBJ mm Y-up, ASCII STL)", async () => {
+    await expectSame("house_mm_yup.obj", file("models/house_mm_yup.obj"), { "house_mm_yup.mtl": file("models/house_mm_yup.mtl") });
+    await expectSame("house_mm_yup.obj", file("models/house_mm_yup.obj"));
+    await expectSame("courtyard_house_mm_yup.obj", file("models/courtyard_house_mm_yup.obj"));
+    await expectSame("block_m_zup.stl", file("models/block_m_zup.stl"));
+  }, 120_000);
+
+  it("generated city as OBJ and hospital as binary STL", async () => {
+    const city = await expectSame("city.obj", enc.encode(soupToObj(blockCity(60_000, 3))));
+    expect(city!.layers[0].objects.length).toBeGreaterThan(10);
+    const h = hospital(120_000, 4);
+    const soup = new Float32Array(h.index.length * 3);
+    for (let i = 0; i < h.index.length; i++) for (let k = 0; k < 3; k++) soup[3 * i + k] = h.position[3 * h.index[i] + k];
+    await expectSame("hospital.stl", binaryStl(soup));
+  }, 300_000);
+
+  it("OBJ loader rules: materials, inheritance, lines, points, negative indices, vn, far coordinates", async () => {
+    const objs: Record<string, string> = {
+      materials: "mtllib m.mtl\no A\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nusemtl Red\nf 1 2 3\nusemtl Glass\nf 1 3 4\nusemtl Red\nf -4 -2 -1\no B\nv 0 0 1\nv 1 0 1\nv 1 1 1\nf 5 6 7\nusemtl\nf 5 7 6\n",
+      inherit: "v 0 0 0\nv 1 0 0\nv 1 1 0\nf 1 2 3\ng first\nusemtl Wood\nf 1 3 2\ng second\nf 2 3 1\ng third\nusemtl Red\nusemtl Glass\nf 1 2 3\n",
+      linesPoints: "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 0 5\no wire\nl 1 2 3\no dots\np 1 2\no mesh\nf 1/1/1 2/2/1 3/3/1\nvn 0 0 1\nf 1//1 3//1 4//1\nf 2 4 3 1\no mixed\nf 1 2 4\nl 1 2\n",
+      far: "v 500000.25 4000000.5 12.125\nv 500010.25 4000000.5 12.125\nv 500010.25 4000010.5 12.125\nv 500000.25 4000010.5 15\nv 500000.25 4000000.5 30 0.5 0.5 0.5\nf 1 2 3\nf 1 3 4\nf 1 2 5\nf 2 3 5\n",
+      crlf: "# windows\r\no Wall \\\r\n part\r\nv 0 0 0\r\nv 3 0 0\r\nv 3 0 3\r\nv 0 0 3\r\nf 1 2 3 4\r\nmtllib none.mtl\r\n",
+      broken: "v 0 0 0\nv 1 0 0\nv 1 1\nv x 1 1\nf 1 2 3\nf 1 2 9\nf 0 1 2\nf 1 2 4\nvn 0 0 1\nf 1/1/1 2/2 3\n",
+      degenerate: "v 0 0 0\nv 1 0 0\nv 2 0 0\nv 0 1 0\nf 1 2 3\nf 1 1 4\nf 1 2 4\n",
+      onlyPoints: "v 0 0 0\nv 1 0 0\nv 1 1 0\n",
+      onlyLines: "v 0 0 0\nv 1 0 0\nl 1 2\n",
+      parts: "o site\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nf 1 3 2\nf 1 4 3\nf 5 6 7\nf 5 7 8\nf 1 2 6\nf 1 6 5\nf 2 3 7\nf 2 7 6\nf 3 4 8\nf 3 8 7\nf 4 1 5\nf 4 5 8\nv 5 5 0\nv 6 5 0\nv 6 6 0\nf 9 10 11\n",
+    };
+    const mtl = enc.encode("newmtl Red\nKd 1 0 0\nnewmtl Glass\nKd 0.6 0.8 0.9\nd 0.3\nnewmtl Wood\nKd 0.5 0.3 0.1\nTr 0.05\nPr 0.7\nPm 0\n");
+    for (const [k, t] of Object.entries(objs)) {
+      await expectSame(`${k}.obj`, enc.encode(t), { "m.mtl": mtl });
+      await expectSame(`${k}.obj`, enc.encode(t));
+    }
+  }, 120_000);
+
+  it("ASCII STL rules: solids, names, far coordinates, stray vertices", async () => {
+    const stls: Record<string, string> = {
+      two: "solid a\n facet normal 0 0 1\n  outer loop\n   vertex 0 0 0\n   vertex 1 0 0\n   vertex 1 1 0\n  endloop\n endfacet\nendsolid a\nsolid\n facet normal 0 0 1\n  outer loop\n   vertex 0 0 1\n   vertex 1 0 1\n   vertex 1 1 1\n  endloop\n endfacet\nendsolid\n",
+      far: "solid site\nfacet normal 0 0 1\nouter loop\nvertex 440000.5 3700000.25 30\nvertex 440010.5 3700000.25 30\nvertex 440010.5 3700010.25 31\nendloop\nendfacet\nendsolid site\n",
+      stray: "solid x facet\nvertex 0 0 2\nvertex 1 0 2\nvertex 0 1 2\nendsolid x\nvertex 0 0 0\nvertex 1 0 0\nvertex 1 1 0\nvertex 5 5 5\nvertex 1e1\nvertex\nvertex 1 2 3 4\n_vertex 9 9 9\nsolidity\n",
+      crlf: "solid w\r\nfacet normal 0 0 1\r\nouter loop\r\nvertex 0 0 0\r\nvertex 2 0 0\r\nvertex 2 2 0\r\nendloop\r\nendfacet\r\nendsolid w\r\n",
+    };
+    for (const [k, t] of Object.entries(stls)) await expectSame(`${k}.stl`, enc.encode(t));
+  });
+
+  it("errors: empty, no geometry, other formats fall back", async () => {
+    const empty = nativeImport("x.obj", enc.encode("  \n\t"));
+    expect(empty.error?.code).toBe("empty");
+    await expectSame("nothing.obj", enc.encode("# only a comment\nv 0 0 0\n"));
+    expect(nativeImport("x.ply", enc.encode("ply")).error?.code).toBe("fallback");
+    // Text that does not start with "solid": the TS loader reads it as binary and fails; native hands it back.
+    expect(nativeImport("x.stl", enc.encode("vertex 0 0 0\nvertex 1 0 0\nvertex 1 1 0\n" + " ".repeat(100))).error?.code).toBe("fallback");
+  });
+});
