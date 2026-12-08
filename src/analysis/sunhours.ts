@@ -48,6 +48,15 @@
 import { MeshBVH } from "three-mesh-bvh";
 
 /** Everything the ray caster needs, in plain transferable arrays. */
+/**
+ * Ray start offset actually used (m): the nominal one (0.01 Sun Hours, 0.1
+ * Radiation), raised to ~32 float32 steps at the largest coordinate so the
+ * ray never starts inside its own surface far from the origin. Exports print this value.
+ */
+export function effectiveRayOffset(nominal: number, maxAbsCoord: number): number {
+  return Math.max(nominal, maxAbsCoord * 4e-6);
+}
+
 export interface PackedOccluder {
   /** BVH node buffers (three-mesh-bvh layout, one per root). */
   roots: ArrayBuffer[];
@@ -230,7 +239,7 @@ export function computeSunHours(
   // Automatic offset: at least ~32 float32 steps at the largest coordinate.
   let maxAbs = occ.maxAbsCoord;
   for (let i = 3 * start; i < 3 * end; i++) maxAbs = Math.max(maxAbs, Math.abs(points[i]));
-  const offset = Math.max(options.offset ?? 0.01, maxAbs * 4e-6);
+  const offset = effectiveRayOffset(options.offset ?? 0.01, maxAbs);
 
   // Copy the sun vectors to doubles once, outside the hot loop.
   const ns = sun.count;

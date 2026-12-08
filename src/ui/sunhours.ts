@@ -8,6 +8,7 @@
 import * as THREE from "three";
 import {
   buildContext,
+  effectiveRayOffset,
   filterGrid,
   insideFootprint,
   collectWorldGeometries,
@@ -34,6 +35,8 @@ import { resultMaterial } from "../viewport/resultmaterial";
 import { displayUnit, fromMetres, len, lenNum, toMetres } from "./lengths";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
+import { periodWraps } from "./period";
+import type { SunHoursSettings } from "../project/format";
 
 const COLORSET_LABELS: Record<string, string> = {
   ecotect: "Ecotect (default)", original: "Original", nuanced: "Nuanced", multi_colored: "Multi-colored", viridis: "Viridis", black_to_white: "Black to white",
@@ -57,6 +60,8 @@ interface Result {
   /** Period the result was run with; labels are made from it in the current UI language. */
   spec: SunPeriod;
   timestep: number;
+  /** Ray start offset actually used (m). */
+  rayOffset: number;
 }
 
 export class SunHoursTool {
@@ -107,10 +112,24 @@ export class SunHoursTool {
     return `${this.periodLabel(r.spec)} · ${fmt(t().sunHours.perHour, { n: r.timestep })}`;
   }
 
+  /** Panel settings for the project file. */
+  getSettings(): SunHoursSettings {
+    return { preset: this.preset, custom: { startMonth: this.custom.startMonth, startDay: this.custom.startDay, endMonth: this.custom.endMonth, endDay: this.custom.endDay, startHour: this.custom.startHour ?? 0, endHour: this.custom.endHour ?? 23 }, timestep: this.timestep, cellSize: this.cellSize, ground: this.ground };
+  }
+
+  /** Restores saved panel settings (validated by the project reader). */
+  applySettings(r: SunHoursSettings) {
+    this.preset = r.preset;
+    this.custom = { ...r.custom };
+    this.timestep = r.timestep;
+    this.cellSize = r.cellSize;
+    this.ground = r.ground;
+  }
+
   /** Results and their result meshes, for Export (src/ui/export.ts); null if none. */
   get exportData() {
     const r = this.result;
-    return r ? { grids: r.grids, values: r.values, legend: r.legend, stats: r.stats, label: this.resultText(r), period: this.periodLabel(r.spec), timestep: r.timestep, root: this.resultsRoot, shown: this.showResults } : null;
+    return r ? { grids: r.grids, values: r.values, legend: r.legend, stats: r.stats, label: this.resultText(r), period: this.periodLabel(r.spec), timestep: r.timestep, rayOffset: r.rayOffset, root: this.resultsRoot, shown: this.showResults } : null;
   }
 
   /** Another analysis (Radiation) is on screen: hide these results and their legend without clearing them. */
@@ -257,13 +276,14 @@ export class SunHoursTool {
     const T = t();
     const c = this.custom;
     const monthSel = (key: "startMonth" | "endMonth") => h("select", {
-      disabled, onchange: (e: Event) => (c[key] = Number((e.target as HTMLSelectElement).value)),
+      disabled, onchange: (e: Event) => { c[key] = Number((e.target as HTMLSelectElement).value); this.rerenderPanel(); },
     }, ...T.months.map((m, i) => h("option", { value: String(i + 1), selected: c[key] === i + 1 }, m)));
     const num = (key: "startDay" | "endDay" | "startHour" | "endHour", min: number, max: number) => h("input", {
       type: "number", min: String(min), max: String(max), value: String(c[key] ?? 0), class: "num", disabled,
       onchange: (e: Event) => {
         const v = Math.round(Number((e.target as HTMLInputElement).value));
         if (Number.isFinite(v)) (c as unknown as Record<string, number>)[key] = Math.min(Math.max(v, min), max);
+        if (key !== "startHour" && key !== "endHour") this.rerenderPanel(); // the "wraps over New Year" note
       },
     });
     const S = T.sunHours;
@@ -271,6 +291,7 @@ export class SunHoursTool {
       h("div", { class: "field" }, h("span", {}, S.from), h("span", { class: "pair" }, num("startDay", 1, 31), monthSel("startMonth"))),
       h("div", { class: "field" }, h("span", {}, S.to), h("span", { class: "pair" }, num("endDay", 1, 31), monthSel("endMonth"))),
       h("div", { class: "field" }, h("span", {}, S.hours), h("span", { class: "pair" }, num("startHour", 0, 23), "–", num("endHour", 0, 23))),
+      ...(periodWraps(c) ? [h("p", { class: "muted small", role: "note" }, T.radiation.wrapsNote)] : []),
     );
   }
 
@@ -293,6 +314,8 @@ export class SunHoursTool {
       if (!all.length) throw new Error(T.noGeometry);
       const analysis = collectWorldGeometries(model, (m) => m.userData.role !== "context");
       const bvh = buildContext(all);
+      let maxAbs = 0;
+      for (const g of all) { g.computeBoundingBox(); const b = g.boundingBox!; maxAbs = Math.max(maxAbs, Math.abs(b.min.x), Math.abs(b.min.y), Math.abs(b.min.z), Math.abs(b.max.x), Math.abs(b.max.y), Math.abs(b.max.z)); }
       const grids: AnalysisGrid[] = [];
       if (analysis.length) grids.push(surfaceGrid(analysis, size));
       if (this.ground) {
@@ -354,6 +377,7 @@ export class SunHoursTool {
         stats: { min, max, mean: area ? sum / area : 0, surfaceMean: byKind.surface?.mean, groundMean: byKind.ground?.mean, cells: total, seconds: (performance.now() - t0) / 1000, size: grids[0].size, coarsened: grids.some((g) => g.coarsened) },
         spec: this.period(),
         timestep: this.timestep,
+        rayOffset: effectiveRayOffset(0.01, maxAbs),
       };
       this.draw();
     } catch (e) {

@@ -70,7 +70,7 @@ export const en = {
   },
   radiation: {
     needModel: "Open a model first.", period: "Period", month: "Month", from: "From", to: "To", hours: "Hours",
-    hourNote: "Hour 7 means 07:00–08:00 (local standard time). A range like 22 to 5 runs past midnight.",
+    wrapsNote: "Wraps over New Year: runs from the start date to the end of the year, then from 1 Jan to the end date.", hourNote: "Hour 7 means 07:00–08:00 (local standard time). A range like 22 to 5 runs past midnight.",
     presets: { year: "Whole year", summer: "Summer (Jun–Aug)", winter: "Winter (Dec–Feb)", month: "One month…", custom: "Custom…" },
     sky: "Sky detail", skyStandard: "Standard · 145 sky patches", skyHigh: "High · 577 sky patches",
     skyHint: "High detail gives sharper shadow edges and takes about 4 times longer.",
@@ -93,7 +93,7 @@ export const en = {
     fileWord: "Radiation",
     sheet: {
       title: "Radiation study", map: "Radiation map · plan, north up", unitsValue: "lengths {u} · radiation {r}",
-      method: "Incident solar radiation on each grid cell, Ladybug's method. A cumulative sky for the period is made from the climate file ({c}): hourly direct and diffuse radiation, shaped by the Perez all-weather sky model (Perez et al. 1990, 1993) over {n} sky patches, with the sun shared among its 4 nearest patches, plus a ground of reflectance {g}. From each cell (0.1 m off the surface) a ray goes to every sky and ground patch; each open patch adds its energy times the cosine of its angle to the surface. Every building, context included, blocks; light reflected between surfaces is not counted. Cells of about {s}.",
+      method: "Incident solar radiation on each grid cell, Ladybug's method. A cumulative sky for the period is made from the climate file ({c}): hourly direct and diffuse radiation, shaped by the Perez all-weather sky model (Perez et al. 1990, 1993) over {n} sky patches, with the sun shared among its 4 nearest patches, plus a ground of reflectance {g}. From each cell ({o} off the surface) a ray goes to every sky and ground patch; each open patch adds its energy times the cosine of its angle to the surface. Every building, context included, blocks; light reflected between surfaces is not counted. Glass blocks like any other surface, unless \"Glass lets sunlight through\" is on: then glass is left out and passes 100 % of the sun (not Radiance's 0.6 transmittance). Sun positions use the short sun formula of Radiance gendaymtx, as Ladybug does. Cells of about {s}.",
     },
   },
   months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
@@ -143,9 +143,9 @@ export const en = {
     sheet: {
       title: "Sun study", view: "3D view", map: "Sun-hours map · plan, north up", stats: "Direct sun hours",
       project: "Project", model: "Model file", site: "Site", date: "Date", period: "Period", units: "Units",
-      unitsValue: "lengths {u} · sun hours h", hUnit: "h", north: "North angle {n}", method: "Method", credits: "Data and credits",
+      unitsValue: "lengths {u} · sun hours h", hUnit: "h", north: "North angle {n}", repro: "Reproducibility: model SHA-256 {h} · sun position: {f} · colour set: {c} · glass lets sunlight through: {g}", sunNoaa: "NOAA solar position algorithm", sunRadiance: "short sun formula of Radiance gendaymtx", glassOn: "on (passes 100 % of the sun)", glassOff: "off (glass blocks like any surface)", noHash: "not available", method: "Method", credits: "Data and credits",
       madeWith: "Made with Noor {v}.",
-      methodSunHours: "Direct sun hours are counted for each grid cell. Sun positions (NOAA solar position algorithm) are sampled {n} times an hour over the period, each sample worth 1/{n} h while the sun's apparent altitude is above 0°. A cell receives a sample if it faces the sun and a ray from its centre (offset 0.01 m along its normal) reaches the sun without hitting any geometry, context buildings included. Building surfaces are evaluated on both sides, the ground on its upper side. Cells are triangles of about {s}. Rays are cast against a BVH on a worker pool. The display mode does not change the results.",
+      methodSunHours: "Direct sun hours are counted for each grid cell. Sun positions (NOAA solar position algorithm) are sampled {n} times an hour over the period, each sample worth 1/{n} h while the sun's apparent altitude is above 0°. A cell receives a sample if it faces the sun and a ray from its centre (offset {o} along its normal) reaches the sun without hitting any geometry, context buildings included. If \"Glass lets sunlight through\" is on, glass is left out and passes 100 % of the sun. Building surfaces are evaluated on both sides, the ground on its upper side. Cells are triangles of about {s}. Rays are cast against a BVH on a worker pool. The display mode does not change the results.",
       methodView: "Sun position from the NOAA solar position algorithm (checked against NREL SPA: largest error 0.05°). Shadows are drawn by the graphics card for the date and time shown; they illustrate and are not a calculation. Run Sun Hours to add the sun-hours map to this sheet.",
       era5Ar: "",
     },

@@ -19,6 +19,7 @@ import {
   collectWorldGeometries,
   cumulativeSky,
   directionValues,
+  effectiveRayOffset,
   filterGrid,
   gridGeometry,
   gridVertexValues,
@@ -49,7 +50,9 @@ import { resultMaterial } from "../viewport/resultmaterial";
 import { displayUnit, fromMetres, len, lenNum, toMetres } from "./lengths";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
+import { periodWraps } from "./period";
 import type { ResultExport } from "./results";
+import type { RadiationSettings } from "../project/format";
 
 type PresetId = "year" | "summer" | "winter" | "month" | "custom";
 type Output = "total" | "average";
@@ -69,6 +72,7 @@ interface Result {
   reflectance: number;
   sky: SkyMatrix;
   climateLabel: string;
+  rayOffset: number;
 }
 
 /** Rays of the last run, reusable while the geometry, grid, sky density and north angle stay the same. */
@@ -78,6 +82,8 @@ interface Trace {
   bits: Uint32Array[];
   dirs: RadiationDirections;
   rays: number;
+  /** Ray start offset actually used (m). */
+  rayOffset: number;
 }
 
 export class RadiationTool {
@@ -144,6 +150,24 @@ export class RadiationTool {
     this.vp.requestRender();
   }
 
+  /** Panel settings for the project file (period, sky detail, cell size, ground, reflectance, output). */
+  getSettings(): RadiationSettings {
+    return { preset: this.preset, month: this.month, custom: { ...this.custom }, density: this.density, cellSize: this.cellSize, ground: this.ground, reflectance: this.reflectance, output: this.output, part: this.part };
+  }
+
+  /** Restores saved panel settings (already validated by the project reader). Results are not stored: run again. */
+  applySettings(r: RadiationSettings) {
+    this.preset = r.preset;
+    this.month = r.month;
+    this.custom = { ...r.custom };
+    this.density = r.density;
+    this.cellSize = r.cellSize;
+    this.ground = r.ground;
+    this.reflectance = r.reflectance;
+    this.output = r.output;
+    this.part = r.part;
+  }
+
   /** The model, roles, site or north changed: results and cached rays no longer match. */
   reset() {
     this.running?.abort();
@@ -165,10 +189,11 @@ export class RadiationTool {
       grids: r.grids, values: r.values, legend: r.legend, stats: r.stats,
       label: this.resultText(r), period: this.periodLabel(r.spec), root: this.resultsRoot, shown: this.showResults && !this.suppressed,
       legendTitle: this.legendTitle(r), unit, decimals: r.output === "average" ? 1 : 0, climateUsed: true,
+      sunFormula: "radiance", colourSet: r.legend.palette ?? "original", rayOffset: r.rayOffset,
       fileWord: T.fileWord,
       sheet: {
         title: S.title, map: S.map, stats: this.legendTitle(r), unitsValue: fmt(S.unitsValue, { r: unit, u: "{u}" }),
-        method: fmt(S.method, { n: r.sky.patches.count, g: r.reflectance, s: sizeText(r.stats.size), c: r.climateLabel }),
+        method: fmt(S.method, { n: r.sky.patches.count, g: r.reflectance, s: sizeText(r.stats.size), c: r.climateLabel, o: sizeText(r.rayOffset) }),
       },
       csv: {
         title: `incident solar radiation (${r.output === "average" ? "average W/m2 over every hour of the period" : "kWh/m2 over the period"}), one row per grid cell`,
@@ -178,7 +203,7 @@ export class RadiationTool {
           `Period: ${this.periodLabel(r.spec)} (${r.sky.hours} hours; hour h = h:00 to h+1:00 local standard time)`,
           `Climate file: ${r.climateLabel}; period sums from the file: GHI ${fx(r.sky.ghi)} kWh/m2, DNI ${fx(r.sky.dni)} kWh/m2, DHI ${fx(r.sky.dhi)} kWh/m2`,
           `Sky: Perez all-weather cumulative sky, ${r.sky.patches.count} patches (${r.density === 2 ? "Reinhart" : "Tregenza"}), sun shared into the 4 nearest patches (as Radiance gendaymtx / Ladybug); ground reflectance ${r.reflectance}`,
-          `Values: ${partText}; rays from 0.1 m off each surface to every sky and ground patch; no reflections between surfaces`,
+          `Values: ${partText}; rays from ${fx(r.rayOffset)} m off each surface to every sky and ground patch; no reflections between surfaces`,
         ],
         normals: "Normals: unit vectors; surface cells take the brighter of their two faces (closed buildings: the outer face), ground cells their upper side",
       },
@@ -344,13 +369,14 @@ export class RadiationTool {
     const L = t();
     const c = this.custom;
     const monthSel = (key: "startMonth" | "endMonth") => h("select", {
-      disabled, onchange: (e: Event) => (c[key] = Number((e.target as HTMLSelectElement).value)),
+      disabled, onchange: (e: Event) => { c[key] = Number((e.target as HTMLSelectElement).value); this.rerenderPanel(); },
     }, ...L.months.map((m, i) => h("option", { value: String(i + 1), selected: c[key] === i + 1 }, m)));
     const num = (key: "startDay" | "endDay" | "startHour" | "endHour", min: number, max: number) => h("input", {
       type: "number", min: String(min), max: String(max), value: String(c[key]), class: "num", disabled,
       onchange: (e: Event) => {
         const v = Math.round(Number((e.target as HTMLInputElement).value));
         if (Number.isFinite(v)) c[key] = Math.min(Math.max(v, min), max);
+        if (key !== "startHour" && key !== "endHour") this.rerenderPanel(); // the "wraps over New Year" note
       },
     });
     const T = L.radiation;
@@ -358,6 +384,7 @@ export class RadiationTool {
       h("div", { class: "field" }, h("span", {}, T.from), h("span", { class: "pair" }, num("startDay", 1, 31), monthSel("startMonth"))),
       h("div", { class: "field" }, h("span", {}, T.to), h("span", { class: "pair" }, num("endDay", 1, 31), monthSel("endMonth"))),
       h("div", { class: "field" }, h("span", {}, T.hours), h("span", { class: "pair" }, num("startHour", 0, 23), "–", num("endHour", 0, 23))),
+      ...(periodWraps(c) ? [h("p", { class: "muted small", role: "note" }, T.wrapsNote)] : []),
       h("p", { class: "muted small" }, T.hourNote),
     );
   }
@@ -433,7 +460,9 @@ export class RadiationTool {
           done += g.count;
           bits.push(b);
         }
-        trace = { key, grids, bits, dirs, rays };
+        let maxAbs = 0;
+        for (const g of all) { g.computeBoundingBox(); const b = g.boundingBox!; maxAbs = Math.max(maxAbs, Math.abs(b.min.x), Math.abs(b.min.y), Math.abs(b.min.z), Math.abs(b.max.x), Math.abs(b.max.y), Math.abs(b.max.z)); }
+        trace = { key, grids, bits, dirs, rays, rayOffset: effectiveRayOffset(0.1, maxAbs) };
         this.trace = trace;
       }
       this.setStage(T.stageSum, 0.99);
@@ -467,7 +496,7 @@ export class RadiationTool {
         grids: trace.grids, values,
         legend: { min: nr.min, max: nr.max, ticks: nr.ticks, palette: this.colorSet, zeroColor: null },
         stats: { min, max, mean: area ? sum / area : 0, surfaceMean: byKind.surface?.mean, groundMean: byKind.ground?.mean, cells, seconds: (performance.now() - t0) / 1000, size: trace.grids[0].size, coarsened: trace.grids.some((g) => g.coarsened), rays: trace.rays, reused },
-        spec, density: this.density, output: this.output, part: this.part, reflectance: this.reflectance, sky, climateLabel: climate.label,
+        spec, density: this.density, output: this.output, part: this.part, reflectance: this.reflectance, sky, climateLabel: climate.label, rayOffset: trace.rayOffset,
       };
       this.draw();
     } catch (e) {
@@ -532,6 +561,7 @@ export class RadiationTool {
     );
   }
 }
+
 
 function row(k: string, v: string) {
   return h("tr", {}, h("th", {}, k), h("td", {}, h("bdi", { dir: "ltr" }, v)));

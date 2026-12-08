@@ -11,6 +11,7 @@ import { toModelAxes } from "../solar/time";
 import type { Viewport } from "../viewport/viewport";
 import type { Display } from "../viewport/display";
 import type { ResultExport } from "./results";
+import { csvReproComments, shortHash, type ReproInfo } from "./repro";
 import type { ClimateTool } from "./climate";
 import { drawChartBand, type ChartOptions } from "../climate";
 import { PngStream } from "../export/png";
@@ -52,7 +53,7 @@ export interface ExportHost {
   results(): ResultExport | null;
   projectName(): string;
   /** Imported model (file name, import shift) or null. */
-  model(): { root: THREE.Object3D; report: { fileName: string; shift: [number, number, number]; sourceOrigin?: [number, number, number] } } | null;
+  model(): { root: THREE.Object3D; report: { fileName: string; shift: [number, number, number]; sourceOrigin?: [number, number, number]; sha256?: string; glassTransmits?: boolean } } | null;
   site(): Site;
   north(): number;
   moment(): Moment;
@@ -60,6 +61,8 @@ export interface ExportHost {
   momentLabel(): string;
   /** True when the exported results use the climate file (ERA5 credit): radiation yes, sun hours (geometric) no. */
   climateUsed(): boolean;
+  /** Release of the built-in climate file for the current site (builtinRelease), null if none; not a copy stored on the site. */
+  climateRelease(): string | null;
   /** The climate charts tool (chart exports use its current chart and settings). */
   climate(): ClimateTool;
   rerenderPanel(): void;
@@ -313,7 +316,8 @@ export class ExportTool {
     const site = this.host.site();
     const r = this.host.results();
     const parts = [T.appName, iso(this.host.projectName()), site.name[lang()], r ? `${r.legendTitle} · ${iso(r.label)}` : iso(this.host.momentLabel())];
-    if (this.host.climateUsed() && site.climateRelease) parts.push(`ERA5 ${site.climateRelease}`);
+    const release = this.host.climateRelease();
+    if (this.host.climateUsed() && release) parts.push(`ERA5 ${release}`);
     return parts.join(" · ");
   }
 
@@ -491,7 +495,7 @@ export class ExportTool {
     const model = host.model();
     const now = new Date();
     const date = `${now.getDate()} ${L.months[now.getMonth()]} ${now.getFullYear()}`;
-    const climate = host.climateUsed() && site.climateRelease ? ` · ERA5 ${site.climateRelease}` : "";
+    const climate = host.climateUsed() && host.climateRelease() ? ` · ERA5 ${host.climateRelease()}` : "";
     const siteLine = `${site.name[lang()]} · ${iso(`${site.lat.toFixed(4)}°, ${site.lon.toFixed(4)}° · UTC+${site.tz}`)} · ${fmt(T.north, { n: iso(`${host.north()}°`) })}${climate}`;
     const period = iso(r ? r.label : host.momentLabel());
     const SH = L.sunHours;
@@ -504,6 +508,18 @@ export class ExportTool {
       [SH.cells, `${r.stats.cells.toLocaleString("en-US")} · ${lenL(r.stats.size)}`],
     ] : [];
     const credits: { text: string; rtl: boolean }[] = [{ text: fmt(T.madeWith, { v: APP_VERSION }), rtl: lang() === "ar" }];
+    if (r) {
+      const rp = this.repro(r);
+      credits.push({
+        text: fmt(T.repro, {
+          h: rp.sha256 ? iso(shortHash(rp.sha256)) : T.noHash,
+          f: rp.sunFormula === "noaa" ? T.sunNoaa : T.sunRadiance,
+          c: iso(rp.colourSet),
+          g: rp.glassTransmits ? T.glassOn : T.glassOff,
+        }),
+        rtl: lang() === "ar",
+      });
+    }
     if (host.climateUsed()) {
       if (T.era5Ar) credits.push({ text: T.era5Ar, rtl: true });
       credits.push({ text: ERA5_CREDIT, rtl: false }, { text: ERA5_CITATION, rtl: false });
@@ -556,6 +572,12 @@ export class ExportTool {
     });
   }
 
+  /** Model hash, sun formula, colour set and glass setting of the results on screen. */
+  private repro(r: ResultExport): ReproInfo {
+    const rep = this.host.model()?.report;
+    return { sha256: rep?.sha256, sunFormula: r.sunFormula, colourSet: r.colourSet, glassTransmits: !!rep?.glassTransmits };
+  }
+
   private async buildCsv(signal: AbortSignal): Promise<Blob> {
     const r = this.host.results();
     if (!r) throw new Error(t().export.needResults);
@@ -576,6 +598,8 @@ export class ExportTool {
       `Noor ${APP_VERSION} - ${r.csv.title}`,
       `Project: ${host.projectName()}`,
       `Model file: ${model?.report.fileName ?? "-"}`,
+      ...csvReproComments(this.repro(r)),
+      ...(host.climateUsed() && host.climateRelease() ? [`Climate release: ERA5 ${host.climateRelease()}`] : []),
       `Site: ${site.name.en}${site.name.ar !== site.name.en ? ` / ${site.name.ar}` : ""}, lat ${site.lat.toFixed(4)}, lon ${site.lon.toFixed(4)}, UTC+${site.tz}, north angle ${host.north()} deg`,
       ...r.csv.comments,
       `Cell size: ${fx(r.stats.size)} m${r.stats.coarsened ? " (raised to stay within the cell limit)" : ""}; cells: ${r.stats.cells}`,

@@ -150,3 +150,41 @@ describe("schema 3: groups, glass marks, import options", () => {
     expect(back.state.importOptions).toEqual({ ifcIncludeServices: true });
   });
 });
+
+describe("analysis settings and model hash (optional fields on schema v3)", () => {
+  const settings = () => ({
+    radiationSettings: {
+      preset: "custom" as const, month: 3, custom: { startMonth: 11, startDay: 15, endMonth: 2, endDay: 10, startHour: 8, endHour: 17 },
+      density: 2 as const, cellSize: 0.75, ground: false, reflectance: 0.35, output: "average" as const, part: "direct" as const,
+    },
+    sunHoursSettings: {
+      preset: "custom" as const, custom: { startMonth: 4, startDay: 1, endMonth: 9, endDay: 30, startHour: 6, endHour: 18 },
+      timestep: 2 as const, cellSize: 1.5, ground: false,
+    },
+    modelSha256: "a".repeat(64),
+  });
+  it("round-trips radiation, sun-hours settings and the model hash", () => {
+    const s = { ...state(), ...settings() };
+    expect(readShams(writeShams(s, model, png)).state).toEqual(s);
+  });
+  it("keeps the schema at v3 and opens v1, v2 and v3 files without analysis settings", () => {
+    expect(SCHEMA_VERSION).toBe(3);
+    for (const v of [1, 2, 3]) {
+      const json = { ...state(), schemaVersion: v, appVersion: "0.0.1" };
+      const bytes = zipSync({ "project.json": strToU8(JSON.stringify(json)), "model/house.obj": model });
+      const r = readShams(bytes).state;
+      expect(r.radiationSettings).toBeUndefined();
+      expect(r.sunHoursSettings).toBeUndefined();
+      expect(r.modelSha256).toBeUndefined();
+      expect(r.name).toBe("Courtyard house");
+    }
+  });
+  it("repairs out-of-range or wrong-typed settings instead of failing", () => {
+    const bad = { ...state(), schemaVersion: 3, radiationSettings: { preset: "nope", month: 99, density: 7, reflectance: 5, cellSize: -1, output: 3, custom: { startDay: 99, endHour: -4 } }, sunHoursSettings: { timestep: 5, preset: 1 }, modelSha256: "xyz" };
+    const m = migrate(bad);
+    expect(m.radiationSettings).toMatchObject({ preset: "year", month: 12, density: 1, reflectance: 1, cellSize: 0, output: "total" });
+    expect(m.radiationSettings!.custom).toMatchObject({ startDay: 31, endHour: 0 });
+    expect(m.sunHoursSettings).toMatchObject({ preset: "dec21", timestep: 4 });
+    expect(m.modelSha256).toBeUndefined();
+  });
+});

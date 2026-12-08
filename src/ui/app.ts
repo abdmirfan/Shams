@@ -22,7 +22,6 @@ import { Viewport, type ViewName } from "../viewport/viewport";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
 import { guideButtonLabel, showGuide } from "./guide";
-import { guideButtonLabel, showGuide } from "./guide";
 import { SunHoursTool } from "./sunhours";
 import { RadiationTool } from "./radiation";
 import { sunHoursExport, type ResultExport } from "./results";
@@ -174,6 +173,7 @@ export class App implements ProjectHost {
       momentLabel: () => `${this.s.moment.day} ${t().months[this.s.moment.month - 1]} · ${this.fmtTime(this.s.moment.minutes / 60)}${this.s.timeOpts.base === "solar" ? ` (${t().time.solar})` : ""}`,
       // Sun hours and shadows are geometric; radiation uses the climate file. Chart exports turn the ERA5 credit on themselves.
       climateUsed: () => this.activeResults()?.climateUsed ?? false,
+      climateRelease: () => builtinRelease(this.s.site.id),
       climate: () => this.climate,
       rerenderPanel: () => { if (this.s.rail === "export" || this.s.rail === "climate") this.renderPanel(); },
     });
@@ -417,7 +417,6 @@ export class App implements ProjectHost {
   private panelModel(el: HTMLElement) {
     const T = t();
     el.append(h("button", { class: "btn primary wide", onclick: () => this.els.fileInput.click() }, T.open));
-    el.append(h("button", { class: "btn wide", onclick: () => showGuide() }, guideButtonLabel()));
     el.append(h("button", { class: "btn wide", onclick: () => showGuide() }, guideButtonLabel()));
     if (this.s.busy) {
       el.append(h("p", { class: "muted", role: "status" }, this.s.busy));
@@ -1023,7 +1022,7 @@ export class App implements ProjectHost {
       importReport: rep
         ? { fileName: rep.fileName, format: rep.format, units: rep.units, upAxis: rep.upAxis, triangles: rep.triangles, objects: rep.objects, layers: rep.layers, size: rep.size }
         : undefined,
-      climateRelease: builtinRelease(s.site.id) ?? s.site.climateRelease,
+      ...(builtinRelease(s.site.id) ? { climateRelease: builtinRelease(s.site.id)! } : {}),
       ...(rep?.sha256 ? { modelSha256: rep.sha256 } : {}),
       ...(this.radiation ? { radiationSettings: this.radiation.getSettings() } : {}),
       ...(this.sunHours ? { sunHoursSettings: this.sunHours.getSettings() } : {}),

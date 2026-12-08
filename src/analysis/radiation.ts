@@ -32,7 +32,7 @@
 import { MeshBVH } from "three-mesh-bvh";
 import { toModelAxes } from "../solar/time";
 import type { SkyMatrix, SkyPatches } from "./sky";
-import { emptyOccluder, makeAnyHit, packOccluder, type PackedOccluder } from "./sunhours";
+import { effectiveRayOffset, emptyOccluder, makeAnyHit, packOccluder, type PackedOccluder } from "./sunhours";
 
 /** Ray directions of a sky: the sky patches, then the same patches mirrored below the horizon (ground). */
 export interface RadiationDirections {
@@ -100,7 +100,7 @@ export function computeVisibility(
 
   let maxAbs = occ.maxAbsCoord;
   for (let i = 3 * start; i < 3 * end; i++) maxAbs = Math.max(maxAbs, Math.abs(points[i]));
-  const offset = Math.max(options.offset ?? 0.1, maxAbs * 4e-6);
+  const offset = effectiveRayOffset(options.offset ?? 0.1, maxAbs);
 
   const dv = new Float64Array(3 * nd);
   for (let j = 0; j < nd; j++) {

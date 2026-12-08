@@ -72,8 +72,38 @@ export interface ProjectState {
     size?: Vec3;
   };
   climateRelease?: string;
+  /** SHA-256 (hex) of the imported model file, also printed in exports. */
+  modelSha256?: string;
+  /** Analysis panel settings (added after v3 as optional fields: older files simply have none). */
+  radiationSettings?: RadiationSettings;
+  sunHoursSettings?: SunHoursSettings;
   /** Options the model was read with (e.g. IFC furniture and services included), so re-opening reads it the same way. */
   importOptions?: { ifcIncludeServices?: boolean };
+}
+
+/** Date and hour window of a custom period (month 1-12, day 1-31, hours 0-23). */
+export interface PeriodWindow { startMonth: number; startDay: number; endMonth: number; endDay: number; startHour: number; endHour: number }
+/** Radiation panel settings, saved so a project reopens with the same study set up (results are recomputed, not stored). */
+export interface RadiationSettings {
+  preset: "year" | "summer" | "winter" | "month" | "custom";
+  month: number;
+  custom: PeriodWindow;
+  /** Sky patches: 1 = Tregenza 145, 2 = Reinhart 577. */
+  density: 1 | 2;
+  /** Cell size in metres; 0 = automatic. */
+  cellSize: number;
+  ground: boolean;
+  reflectance: number;
+  output: "total" | "average";
+  part: "total" | "direct" | "diffuse";
+}
+/** Sun Hours panel settings. */
+export interface SunHoursSettings {
+  preset: "dec21" | "jun21" | "mar21" | "winter" | "summer" | "year" | "custom";
+  custom: PeriodWindow;
+  timestep: 1 | 2 | 4 | 6;
+  cellSize: number;
+  ground: boolean;
 }
 
 export type ShamsErrorCode = "notZip" | "missingProject" | "badProject" | "newer" | "tooOld" | "missingModel";
@@ -266,10 +296,56 @@ function validate(o: Record<string, any>): ProjectState {
   if (typeof o.modelName === "string") state.modelName = o.modelName;
   if (o.importReport && typeof o.importReport === "object") state.importReport = o.importReport;
   if (typeof o.climateRelease === "string") state.climateRelease = o.climateRelease;
+  if (typeof o.modelSha256 === "string" && /^[0-9a-f]{64}$/.test(o.modelSha256)) state.modelSha256 = o.modelSha256;
+  const rad = cleanRadiation(o.radiationSettings);
+  if (rad) state.radiationSettings = rad;
+  const sun = cleanSunHours(o.sunHoursSettings);
+  if (sun) state.sunHoursSettings = sun;
   if (o.importOptions && typeof o.importOptions === "object" && typeof o.importOptions.ifcIncludeServices === "boolean") {
     state.importOptions = { ifcIncludeServices: o.importOptions.ifcIncludeServices };
   }
   return state;
+}
+
+const oneOf = <T extends string>(x: unknown, list: readonly T[], fallback: T): T => (list.includes(x as T) ? (x as T) : fallback);
+const clampInt = (x: unknown, lo: number, hi: number, fallback: number) => (typeof x === "number" && Number.isFinite(x) ? Math.min(hi, Math.max(lo, Math.round(x))) : fallback);
+const clampNum = (x: unknown, lo: number, hi: number, fallback: number) => (typeof x === "number" && Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : fallback);
+
+function cleanWindow(x: unknown, d: PeriodWindow): PeriodWindow {
+  const w = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+  return {
+    startMonth: clampInt(w.startMonth, 1, 12, d.startMonth), startDay: clampInt(w.startDay, 1, 31, d.startDay),
+    endMonth: clampInt(w.endMonth, 1, 12, d.endMonth), endDay: clampInt(w.endDay, 1, 31, d.endDay),
+    startHour: clampInt(w.startHour, 0, 23, d.startHour), endHour: clampInt(w.endHour, 0, 23, d.endHour),
+  };
+}
+
+function cleanRadiation(x: unknown): RadiationSettings | undefined {
+  if (!x || typeof x !== "object") return undefined;
+  const r = x as Record<string, unknown>;
+  return {
+    preset: oneOf(r.preset, ["year", "summer", "winter", "month", "custom"] as const, "year"),
+    month: clampInt(r.month, 1, 12, 7),
+    custom: cleanWindow(r.custom, { startMonth: 6, startDay: 1, endMonth: 8, endDay: 31, startHour: 0, endHour: 23 }),
+    density: r.density === 2 ? 2 : 1,
+    cellSize: clampNum(r.cellSize, 0, 1000, 0),
+    ground: bool(r.ground, true),
+    reflectance: clampNum(r.reflectance, 0, 1, 0.2),
+    output: oneOf(r.output, ["total", "average"] as const, "total"),
+    part: oneOf(r.part, ["total", "direct", "diffuse"] as const, "total"),
+  };
+}
+
+function cleanSunHours(x: unknown): SunHoursSettings | undefined {
+  if (!x || typeof x !== "object") return undefined;
+  const r = x as Record<string, unknown>;
+  return {
+    preset: oneOf(r.preset, ["dec21", "jun21", "mar21", "winter", "summer", "year", "custom"] as const, "dec21"),
+    custom: cleanWindow(r.custom, { startMonth: 12, startDay: 1, endMonth: 2, endDay: 28, startHour: 0, endHour: 23 }),
+    timestep: ([1, 2, 4, 6] as const).includes(r.timestep as 1) ? (r.timestep as 1 | 2 | 4 | 6) : 4,
+    cellSize: clampNum(r.cellSize, 0, 1000, 0),
+    ground: bool(r.ground, true),
+  };
 }
 
 /** A zip entry name must not contain path separators. */
