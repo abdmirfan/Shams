@@ -4,6 +4,8 @@
  * Kept in one place so both sides agree.
  */
 import type { SerializedBVH } from "three-mesh-bvh";
+import type { AnalysisGrid } from "./grid";
+import type { PrepareInput, PrepareStage } from "./prepare";
 
 /** Main -> worker: the shadow-casting geometry (sent once per context change). */
 export interface ContextMessage {
@@ -46,11 +48,41 @@ export interface ChunkMessage {
   normals: Float32Array;
 }
 
-export type ToWorker = ContextMessage | JobMessage | VisibilityJobMessage | ChunkMessage;
+/**
+ * Main -> worker: build the blocker BVH and the grids here (prepare.ts); the
+ * worker keeps the BVH as its context (`version`) and sends back the grids
+ * and `copies` serialised copies of the BVH for the other workers.
+ */
+export interface PrepareMessage {
+  type: "prepare";
+  jobId: number;
+  version: number;
+  copies: number;
+  input: PrepareInput;
+}
+
+/** Main -> worker: one of the small pure jobs of worker-core.ts CALLS (sky, draw arrays, integration). */
+export interface CallMessage {
+  type: "call";
+  jobId: number;
+  fn: string;
+  args: unknown;
+}
+
+/** A serialised context for one worker. */
+export interface ContextCopy {
+  bvh: SerializedBVH;
+  positions: Float32Array;
+}
+
+export type ToWorker = ContextMessage | JobMessage | VisibilityJobMessage | ChunkMessage | PrepareMessage | CallMessage;
 
 export type FromWorker =
   | { type: "progress"; jobId: number; chunkId: number; done: number }
   | { type: "result"; jobId: number; chunkId: number; hours: Float32Array; rays: number }
   /** Visibility bits of a chunk: wordsPerCell(dirCount) words per cell. */
   | { type: "visResult"; jobId: number; chunkId: number; bits: Uint32Array; rays: number }
-  | { type: "error"; jobId: number; message: string };
+  | { type: "error"; jobId: number; message: string }
+  | { type: "stage"; jobId: number; stage: PrepareStage }
+  | { type: "prepared"; jobId: number; grids: AnalysisGrid[]; contexts: ContextCopy[]; maxAbs: number }
+  | { type: "callResult"; jobId: number; value: unknown };

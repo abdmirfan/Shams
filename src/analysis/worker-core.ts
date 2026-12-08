@@ -4,11 +4,38 @@
  */
 import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
-import type { FromWorker, JobMessage, ToWorker, VisibilityJobMessage } from "./protocol";
-import { computeVisibility } from "./radiation";
+import type { ContextCopy, FromWorker, JobMessage, ToWorker, VisibilityJobMessage } from "./protocol";
+import { computeVisibility, integrateRadiation } from "./radiation";
+import { gridBuffers, gridDrawArrays, prepareAnalysis, type DrawArrays, type DrawGrid } from "./prepare";
+import { cumulativeSky, type SkyOptions, type SkyPeriod, type SkyWeather } from "./sky";
 import { computeSunHours, emptyOccluder, packOccluder, type PackedOccluder } from "./sunhours";
 
 export type Post = (msg: FromWorker, transfer?: Transferable[]) => void;
+
+/** Buffers of typed arrays found in a value (one level of objects/arrays deep is enough here). */
+function buffersOf(v: unknown, set = new Set<ArrayBuffer>(), depth = 0): Set<ArrayBuffer> {
+  if (ArrayBuffer.isView(v)) set.add(v.buffer as ArrayBuffer);
+  else if (v && typeof v === "object" && depth < 4) for (const x of Object.values(v)) buffersOf(x, set, depth + 1);
+  return set;
+}
+
+/**
+ * Small pure jobs run in a worker so the UI thread stays free (pool.call).
+ * Each returns a value whose typed arrays are transferred back.
+ */
+export const CALLS: Record<string, (args: any) => unknown> = {
+  /** Cumulative sky of a period (sky.ts): ~90-200 ms for a year. */
+  sky: (a: { weather: SkyWeather; period: SkyPeriod; options: SkyOptions }) => cumulativeSky(a.weather, a.period, a.options),
+  /** Result mesh arrays per grid (prepare.ts). */
+  draw: (a: { grids: DrawGrid[]; values: Float32Array[]; smooth: boolean }): DrawArrays[] => a.grids.map((g, i) => gridDrawArrays(g, a.values[i], a.smooth)),
+  /** Radiation per cell from visibility bits (radiation.ts), times `scale`. */
+  integrate: (a: { bits: Uint32Array[]; normals: Float32Array[]; twoSided: boolean[]; dirs: { count: number; vectors: Float32Array }; vals: Float64Array; scale: number }) =>
+    a.bits.map((b, i) => {
+      const v = integrateRadiation(b, a.normals[i], a.dirs, a.vals, a.twoSided[i]);
+      if (a.scale !== 1) for (let k = 0; k < v.length; k++) v[k] *= a.scale;
+      return v;
+    }),
+};
 
 /** Returns the message handler for one worker. `post` sends a message back to the pool. */
 export function createWorkerHandler(post: Post): (msg: ToWorker) => void {
@@ -17,6 +44,32 @@ export function createWorkerHandler(post: Post): (msg: ToWorker) => void {
 
   return (msg) => {
     try {
+      if (msg.type === "prepare") {
+        const prep = prepareAnalysis(msg.input, (stage) => post({ type: "stage", jobId: msg.jobId, stage }));
+        const contexts: ContextCopy[] = [];
+        const transfer = new Set<ArrayBuffer>(gridBuffers(prep.grids));
+        if (prep.bvh) {
+          occluder = packOccluder(prep.bvh);
+          const pos = prep.bvh.geometry.getAttribute("position").array as Float32Array;
+          for (let i = 0; i < msg.copies; i++) {
+            const bvh = MeshBVH.serialize(prep.bvh, { cloneBuffers: true });
+            const positions = pos.slice();
+            contexts.push({ bvh, positions });
+            buffersOf(bvh, transfer);
+            transfer.add(positions.buffer);
+          }
+        } else occluder = emptyOccluder();
+        post({ type: "prepared", jobId: msg.jobId, grids: prep.grids, contexts, maxAbs: prep.maxAbs }, [...transfer]);
+        return;
+      }
+      if (msg.type === "call") {
+        const f = CALLS[msg.fn];
+        if (!f) throw new Error(`unknown call ${msg.fn}`);
+        const value = f(msg.args);
+        // The sky shares its patch arrays with skyPatches' cache: copied, not moved.
+        post({ type: "callResult", jobId: msg.jobId, value }, msg.fn === "sky" ? [] : [...buffersOf(value)]);
+        return;
+      }
       if (msg.type === "context") {
         if (!msg.bvh || !msg.positions) {
           occluder = emptyOccluder();

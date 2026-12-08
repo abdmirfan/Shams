@@ -147,9 +147,10 @@ async function runHere(file: File, opts: ImportOptions): Promise<ParsedModel> {
   const [{ parseModel }, { browserEnv }] = await Promise.all([import("./parse"), import("./env-browser")]);
   const bytes = new Uint8Array(await file.arrayBuffer());
   const companions: Record<string, string> = {};
-  for (const c of opts.companions ?? []) companions[c.name] = await c.text();
+  const companionBytes: Record<string, Uint8Array> = {};
+  for (const c of opts.companions ?? []) { companionBytes[c.name] = new Uint8Array(await c.arrayBuffer()); companions[c.name] = new TextDecoder().decode(companionBytes[c.name]); }
   if (opts.signal?.aborted) throw new ImportError("aborted");
-  const parsed = await parseModel({ name: file.name, bytes, companions }, browserEnv, opts.onProgress, opts.parse ?? {});
+  const parsed = await parseModel({ name: file.name, bytes, companions, companionBytes }, browserEnv, opts.onProgress, opts.parse ?? {});
   const { prepareLayers } = await import("./split");
   prepareLayers(parsed, opts.onProgress);
   return parsed;

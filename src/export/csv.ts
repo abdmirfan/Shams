@@ -39,6 +39,28 @@ export function buildCsv(comments: string[], columns: string[], rows: Iterable<C
   return BOM + lines.join("\r\n") + "\r\n";
 }
 
+/**
+ * The same bytes as csvBytes(buildCsv(...)), made in batches of `batch` rows
+ * with `between` awaited after each one, so a 200k-cell file never blocks
+ * the UI (one buildCsv call took 0.6 s at 100k cells).
+ */
+export async function csvParts(comments: string[], columns: string[], rows: Iterable<Cell[]>, between: (rowsDone: number) => Promise<void>, batch = 5000): Promise<Uint8Array[]> {
+  const enc = new TextEncoder();
+  const parts = [enc.encode(BOM + [...comments.map(csvComment), csvLine(columns)].join("\r\n") + "\r\n")];
+  let lines: string[] = [];
+  let n = 0;
+  for (const r of rows) {
+    lines.push(csvLine(r));
+    if (lines.length === batch) {
+      parts.push(enc.encode(lines.join("\r\n") + "\r\n"));
+      lines = [];
+      await between((n += batch));
+    }
+  }
+  if (lines.length) parts.push(enc.encode(lines.join("\r\n") + "\r\n"));
+  return parts;
+}
+
 /** UTF-8 bytes (TextEncoder keeps the BOM character as EF BB BF). */
 export function csvBytes(text: string): Uint8Array {
   const s = text.startsWith(BOM) ? text : BOM + text;

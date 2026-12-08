@@ -14,7 +14,7 @@
  * Adjacent bands overlap by one pixel row so no hairline gap shows in viewers.
  */
 import * as THREE from "three";
-import { zlibSync } from "fflate";
+import { flateRgb } from "./encoder";
 import { drawLegend, drawNorthArrow, drawParagraph, font, INK, LINE, legendSize, MUTED, roundRect, textSetup, type GradientStops, type LegendSpec } from "./draw2d";
 import { sheetLayout, type Rect } from "./layout";
 import { paperMm, paperPt, type Orientation, type Paper } from "./paper";
@@ -102,13 +102,6 @@ function toBlob(c: HTMLCanvasElement, type: string, q?: number) {
   return new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("Image encoding failed."))), type, q));
 }
 
-function rgbaToRgb(d: Uint8ClampedArray): Uint8Array {
-  const out = new Uint8Array((d.length / 4) * 3);
-  for (let i = 0, o = 0; i < d.length; i += 4) {
-    out[o++] = d[i]; out[o++] = d[i + 1]; out[o++] = d[i + 2];
-  }
-  return out;
-}
 
 /** Draws everything except the two rendered images, in millimetre units. */
 function drawChrome(ctx: CanvasRenderingContext2D, job: SheetJob, L: ReturnType<typeof sheetLayout>) {
@@ -287,7 +280,7 @@ export async function exportSheet(env: RenderEnv, job: SheetJob): Promise<Blob> 
     ctx.fillRect(0, 0, Wpx, h);
     ctx.setTransform(k, 0, 0, k, 0, -top);
     drawChrome(ctx, job, L);
-    const data = zlibSync(rgbaToRgb(ctx.getImageData(0, 0, Wpx, h).data), { level: 6 });
+    const data = await flateRgb(ctx.getImageData(0, 0, Wpx, h).data); // compressed in a worker
     c.width = c.height = 0;
     images.push({ x: 0, y: (top / Hpx) * pt.h, w: pt.w, h: (h / Hpx) * pt.h, width: Wpx, height: h, kind: "rgb-flate", data });
     progress(W_CHROME * Math.min(1, (y0 + bandH) / Hpx));

@@ -50,7 +50,7 @@ export interface ProjectStorage {
    * Saves a project. `build(name)` makes the file once the name is known (the user may rename it
    * in the dialog, and the name is stored inside the file). Returns null if the user cancelled.
    */
-  save(build: (name: string) => Uint8Array, suggestedName: string, opts: SaveOptions): Promise<SaveResult | null>;
+  save(build: (name: string) => Uint8Array | Promise<Uint8Array>, suggestedName: string, opts: SaveOptions): Promise<SaveResult | null>;
   /** Asks the user for a .noor file. Null if cancelled. */
   pickAndRead(opts: OpenOptions): Promise<{ id: string; path?: string; fileName: string; bytes: Uint8Array } | null>;
   read(id: string): Promise<Uint8Array>;
@@ -125,7 +125,7 @@ class TauriStorage implements ProjectStorage {
     await fs.mkdir(dir, { recursive: true }).catch(() => undefined);
   }
 
-  async save(build: (name: string) => Uint8Array, suggestedName: string, opts: SaveOptions): Promise<SaveResult | null> {
+  async save(build: (name: string) => Uint8Array | Promise<Uint8Array>, suggestedName: string, opts: SaveOptions): Promise<SaveResult | null> {
     const fs = await this.fs();
     let path = opts.target;
     if (!path) {
@@ -143,7 +143,7 @@ class TauriStorage implements ProjectStorage {
     // so outside Documents/Desktop/Downloads (e.g. D:\) the .tmp is refused:
     // then write the file directly.
     const tmp = `${path}.tmp`;
-    const bytes = build(name);
+    const bytes = await build(name);
     let tmpWritten = false;
     try {
       await fs.writeFile(tmp, bytes);
@@ -292,7 +292,7 @@ class BrowserStorage implements ProjectStorage {
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
 
-  async save(build: (name: string) => Uint8Array, suggestedName: string, opts: SaveOptions): Promise<SaveResult | null> {
+  async save(build: (name: string) => Uint8Array | Promise<Uint8Array>, suggestedName: string, opts: SaveOptions): Promise<SaveResult | null> {
     let id = opts.target;
     let name = suggestedName;
     if (!id) {
@@ -302,7 +302,7 @@ class BrowserStorage implements ProjectStorage {
       id = crypto.randomUUID();
     }
     const fileName = `${name}${EXTENSION}`;
-    const bytes = build(name);
+    const bytes = await build(name);
     await this.tx("projects", "readwrite", (s) => s.put({ id, bytes, fileName }, id));
     this.download(bytes, fileName);
     return { id, fileName, name };

@@ -249,7 +249,22 @@ export function parseCssGradient(css: string): GradientStops | null {
  * Fills a strip (rows y0..y0+h of a W x H image) with a vertical gradient
  * over the whole image, plus +-1 step of noise so it shows no 8-bit bands.
  */
-export function paintBackground(ctx: Ctx, W: number, H: number, y0: number, h: number, bg: "white" | GradientStops, dither = true) {
+/** Triangular dither noise, -1..1 levels, reused in a cycle of a prime length (no visible repeat). */
+let NOISE: Int8Array | null = null;
+function noise(): Int8Array {
+  if (!NOISE) {
+    NOISE = new Int8Array(1_000_003);
+    for (let i = 0; i < NOISE.length; i++) NOISE[i] = Math.round(Math.random() + Math.random() - 1);
+  }
+  return NOISE;
+}
+
+/**
+ * Background of an export strip: white or the viewport gradient, dithered.
+ * The dither runs in slices of about 1M pixels with a turn for the browser
+ * between them (a whole A3 strip in one go blocked the UI for ~0.3 s).
+ */
+export async function paintBackground(ctx: Ctx, W: number, H: number, y0: number, h: number, bg: "white" | GradientStops, dither = true, between: () => Promise<void> = () => Promise.resolve()) {
   if (bg === "white") {
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, W, h);
@@ -260,16 +275,19 @@ export function paintBackground(ctx: Ctx, W: number, H: number, y0: number, h: n
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, h);
   if (!dither) return;
-  // Dither in slices to keep each getImageData small.
-  const slice = Math.max(1, Math.floor(4e6 / W));
+  const N = noise();
+  let k = (y0 * W) % N.length;
+  const slice = Math.max(1, Math.floor(1e6 / W));
   for (let y = 0; y < h; y += slice) {
     const sh = Math.min(slice, h - y);
     const img = ctx.getImageData(0, y, W, sh);
     const d = img.data;
     for (let i = 0; i < d.length; i += 4) {
-      const n = Math.random() + Math.random() - 1;
+      const n = N[k];
+      if (++k === N.length) k = 0;
       d[i] += n; d[i + 1] += n; d[i + 2] += n;
     }
     ctx.putImageData(img, 0, y);
+    await between();
   }
 }

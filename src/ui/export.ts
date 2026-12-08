@@ -14,12 +14,11 @@ import type { ResultExport } from "./results";
 import { csvReproComments, shortHash, type ReproInfo } from "./repro";
 import type { ClimateTool } from "./climate";
 import { drawChartBand, type ChartOptions } from "../climate";
-import { PngStream } from "../export/png";
+import { flateRgb, PngSink } from "../export/encoder";
 import { buildPdfChunks, type PdfImage } from "../export/pdf";
 import { paperPt } from "../export/paper";
-import { zlibSync } from "fflate";
 import { safeFileName } from "../project/format";
-import { buildCsv, csvBytes, resultRows, type Cell } from "../export/csv";
+import { csvParts, resultRows } from "../export/csv";
 import { APP_VERSION, ERA5_CITATION, ERA5_CREDIT } from "../export/credits";
 import { ARCTIC_GRADIENT, iso, LIGHT_GRADIENT, parseCssGradient, type GradientStops, type LegendSpec } from "../export/draw2d";
 import { exportImage } from "../export/image";
@@ -30,7 +29,8 @@ import { exportSheet, mapCamera } from "../export/sheet";
 import { sheetLayout } from "../export/layout";
 import { paperMm } from "../export/paper";
 import { displayUnit, lenNum } from "./lengths";
-import { clear, h } from "./dom";
+import { h } from "./dom";
+import { startTask, type TaskHandle } from "./progress";
 import iconDark from "../assets/brand/icon-dark.svg";
 
 /** Noor's dark app icon as an image for the PDF title bar (null if it cannot be decoded). */
@@ -53,7 +53,7 @@ export interface ExportHost {
   results(): ResultExport | null;
   projectName(): string;
   /** Imported model (file name, import shift) or null. */
-  model(): { root: THREE.Object3D; report: { fileName: string; shift: [number, number, number]; sourceOrigin?: [number, number, number]; sha256?: string; glassTransmits?: boolean } } | null;
+  model(): { root: THREE.Object3D; report: { fileName: string; shift: [number, number, number]; sourceOrigin?: [number, number, number]; sha256?: string; sha256Combined?: string; companionFiles?: string[]; glassTransmits?: boolean } } | null;
   site(): Site;
   north(): number;
   moment(): Moment;
@@ -336,20 +336,25 @@ export class ExportTool {
     this.progress = f;
     const pct = Math.round(f * 100);
     document.querySelectorAll<HTMLElement>(".export-bar").forEach((b) => (b.style.width = `${pct}%`));
-    const txt = this.busyEl.querySelector(".export-busy-text");
-    if (txt) txt.textContent = `${t().export.busy} ${pct}%`;
+    this.task?.update(t().export.busy, f);
   }
 
-  private showBusy(on: boolean) {
-    const T = t().export;
-    clear(this.busyEl);
-    this.busyEl.hidden = !on;
-    if (!on) return;
-    this.busyEl.append(h("div", { class: "export-busy-card" },
-      h("div", { class: "export-busy-text" }, `${T.busy} 0%`),
-      h("div", { class: "progress" }, h("div", { class: "bar export-bar", style: "width:0%" })),
-      h("button", { class: "btn", onclick: () => this.running?.abort() }, T.cancel),
-    ));
+  private task: TaskHandle | null = null;
+
+  /**
+   * While an image or PDF renders, the 3D canvas draws the export's tiles, so it is covered
+   * (plain backdrop) and the shared progress card (progress.ts) shows the stage, percent,
+   * time left and Cancel. CSV and chart exports leave the view uncovered.
+   */
+  private showBusy(on: boolean, gpu = true) {
+    this.busyEl.hidden = !(on && gpu);
+    if (on && !this.task) {
+      this.task = startTask(t().tasks.exportFile, { onCancel: () => this.running?.abort() });
+      this.task.update(t().export.busy, 0);
+    } else if (!on) {
+      this.task?.done();
+      this.task = null;
+    }
   }
 
   async run(src: Source = this.s.source) {
@@ -365,8 +370,7 @@ export class ExportTool {
     this.message = null;
     this.progress = 0;
     this.host.rerenderPanel();
-    const big = format !== "csv";
-    if (big) this.showBusy(true);
+    this.showBusy(true, format !== "csv" && src !== "chart");
     const t0 = performance.now();
     try {
       let blob: Blob;
@@ -376,8 +380,7 @@ export class ExportTool {
       else blob = await this.buildImage(ctrl.signal);
       if (ctrl.signal.aborted) throw new DOMException("cancelled", "AbortError");
       this.setProgress(1);
-      const bt = document.querySelector(".export-busy-text");
-      if (bt) bt.textContent = T.saving;
+      this.task?.update(T.saving, null);
       await target.write(blob);
       this.lastTiming = `${((performance.now() - t0) / 1000).toFixed(1)} s, ${formatBytes(blob.size)}`;
       this.message = { kind: "ok", text: `${fmt(T.done, { name: target.label })} (${this.lastTiming})`, src };
@@ -434,9 +437,14 @@ export class ExportTool {
       }
     };
     if (format === "png") {
-      const png = new PngStream(W, H, transparent);
-      await bands((c, _top, bh) => png.addRows(c.getContext("2d")!.getImageData(0, 0, W, bh).data, bh));
-      return new Blob(png.finish() as BlobPart[], { type: "image/png" });
+      const png = new PngSink(W, H, transparent); // compressed in a worker
+      try {
+        await bands((c, _top, bh) => png.addRows(c.getContext("2d")!.getImageData(0, 0, W, bh).data, bh));
+      } catch (e) {
+        png.drop();
+        throw e;
+      }
+      return new Blob((await png.finish()) as BlobPart[], { type: "image/png" });
     }
     if (format === "jpeg") {
       const out = document.createElement("canvas");
@@ -452,11 +460,9 @@ export class ExportTool {
     // PDF: one page at the paper size, the chart as lossless bands (sharp text and lines).
     const pt = paperPt(s.pdfPaper, s.pdfOrientation);
     const images: PdfImage[] = [];
-    await bands((c, top, bh) => {
-      const d = c.getContext("2d")!.getImageData(0, 0, W, bh).data;
-      const rgb = new Uint8Array(W * bh * 3);
-      for (let i = 0, o = 0; i < d.length; i += 4) { rgb[o++] = d[i]; rgb[o++] = d[i + 1]; rgb[o++] = d[i + 2]; }
-      images.push({ x: 0, y: (top / H) * pt.h, w: pt.w, h: (bh / H) * pt.h, width: W, height: bh, kind: "rgb-flate", data: zlibSync(rgb, { level: 6 }) });
+    await bands(async (c, top, bh) => {
+      const data = await flateRgb(c.getContext("2d")!.getImageData(0, 0, W, bh).data); // compressed in a worker
+      images.push({ x: 0, y: (top / H) * pt.h, w: pt.w, h: (bh / H) * pt.h, width: W, height: bh, kind: "rgb-flate", data });
     });
     const chunks = buildPdfChunks({
       width: pt.w, height: pt.h, images, lang: lang(), producer: `Noor ${APP_VERSION}`,
@@ -575,7 +581,7 @@ export class ExportTool {
   /** Model hash, sun formula, colour set and glass setting of the results on screen. */
   private repro(r: ResultExport): ReproInfo {
     const rep = this.host.model()?.report;
-    return { sha256: rep?.sha256, sunFormula: r.sunFormula, colourSet: r.colourSet, glassTransmits: !!rep?.glassTransmits };
+    return { sha256: rep?.sha256, sha256Combined: rep?.sha256Combined, companionFiles: rep?.companionFiles, sunFormula: r.sunFormula, colourSet: r.colourSet, glassTransmits: !!rep?.glassTransmits };
   }
 
   private async buildCsv(signal: AbortSignal): Promise<Blob> {
@@ -608,20 +614,14 @@ export class ExportTool {
       `Exported: ${new Date().toISOString()}`,
     ];
     if (host.climateUsed()) comments.push(ERA5_CREDIT, ERA5_CITATION);
-    // Rows in batches, yielding so a 200k-cell file never blocks the UI for long.
-    const rows: Cell[][] = [];
+    // Rows in batches (text and UTF-8 per batch), yielding so a 200k-cell file never blocks the UI.
     const total = r.stats.cells;
-    let i = 0;
-    for (const row of resultRows(r.grids, r.values, layers, r.csv.digits)) {
-      rows.push(row);
-      if (++i % 20000 === 0) {
-        if (signal.aborted) throw new DOMException("cancelled", "AbortError");
-        this.setProgress(0.9 * (i / total));
-        await nextTask();
-      }
-    }
-    const text = buildCsv(comments, r.csv.columns, rows);
-    return new Blob([csvBytes(text) as BlobPart], { type: "text/csv;charset=utf-8" });
+    const parts = await csvParts(comments, r.csv.columns, resultRows(r.grids, r.values, layers, r.csv.digits), async (done) => {
+      if (signal.aborted) throw new DOMException("cancelled", "AbortError");
+      this.setProgress(0.95 * (done / Math.max(1, total)));
+      await nextTask();
+    });
+    return new Blob(parts as BlobPart[], { type: "text/csv;charset=utf-8" });
   }
 }
 

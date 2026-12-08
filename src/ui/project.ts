@@ -5,7 +5,8 @@
  */
 import { fmt, lang, t } from "../i18n";
 import { Autosaver, endSession, newestAutosave, startSession } from "../project/autosave";
-import { readShams, safeFileName, ShamsFileError, writeShams, type CompanionFile, type ProjectState } from "../project/format";
+import { readShamsAsync, safeFileName, ShamsFileError, writeShamsAsync, type CompanionFile, type ProjectState } from "../project/format";
+import { startTask } from "./progress";
 import { bytesToDataUrl, getStorage, isTauri, type RecentEntry, type SaveResult } from "../project/storage";
 import { SITES } from "../site";
 import { h } from "./dom";
@@ -158,7 +159,7 @@ export class ProjectController {
   private async snapshot() {
     const state = this.stateNow();
     const thumb = await this.host.captureThumbnail();
-    const bytes = writeShams(state, this.host.lastModel?.bytes ?? null, thumb, this.host.lastModel?.companions);
+    const bytes = await writeShamsAsync(state, this.host.lastModel?.bytes ?? null, thumb, this.host.lastModel?.companions);
     return {
       name: safeFileName(state.name),
       bytes,
@@ -182,7 +183,10 @@ export class ProjectController {
       const res = await this.storage.save(
         (name) => {
           written = { ...state, name };
-          return writeShams(written, model, thumb, companions);
+          // Compressed in workers; the card shows while it runs (seconds with a big embedded model).
+          const task = startTask(T.tasks.saveProject);
+          task.update(T.tasks.stageCompress, null);
+          return writeShamsAsync(written, model, thumb, companions).finally(() => task.done());
         },
         safeFileName(state.name),
         { target: asNew ? null : this.ref?.id ?? null, dialogTitle: T.project.saveDialog, namePrompt: T.project.namePrompt },
@@ -231,7 +235,7 @@ export class ProjectController {
 
   private async rememberOpened(id: string, path: string | undefined, bytes: Uint8Array) {
     try {
-      const r = readShams(bytes);
+      const r = await readShamsAsync(bytes);
       await this.storage.upsertRecent({ id, path, name: this.name, city: this.city(r.state), siteId: r.state.site.id, modified: r.state.modified, autosave: false, thumbnail: r.thumbnail ? bytesToDataUrl(r.thumbnail) : undefined });
     } catch { /* already reported */ }
   }
@@ -240,15 +244,19 @@ export class ProjectController {
   private async openBytes(bytes: Uint8Array, ref: SaveResult | null, keepDirty = false): Promise<boolean> {
     const T = t();
     let parsed;
+    const task = startTask(T.tasks.openProject);
+    task.update(T.tasks.stageUnpack, null);
     try {
-      parsed = readShams(bytes);
+      parsed = await readShamsAsync(bytes);
     } catch (e) {
+      task.done();
       const code = e instanceof ShamsFileError ? e.code : "notZip";
       const msg = fmt(T.project.errors[code], { e: e instanceof Error ? e.message : String(e) });
       this.home.setNote(fmt(T.home.openFailed, { e: msg }));
       if (!this.home.isOpen) this.toast(msg, true);
       return false;
     }
+    task.done(); // the model import shows its own card
     // Keep a recovery copy of unsaved changes before they are replaced, then stop
     // autosaving until the new project is in: a slow model import must not write the
     // half-loaded scene under the previous project's name.

@@ -15,24 +15,14 @@
  */
 import * as THREE from "three";
 import {
-  buildContext,
-  collectWorldGeometries,
-  cumulativeSky,
   directionValues,
   effectiveRayOffset,
-  filterGrid,
-  gridGeometry,
-  gridVertexValues,
-  groundGrid,
-  insideFootprint,
-  integrateRadiation,
   isColorSetName,
   niceRange,
   paletteCss,
   paletteFor,
   radiationDirections,
   SunHoursPool,
-  surfaceGrid,
   USER_COLORSETS,
   type AnalysisGrid,
   type ColorSetName,
@@ -50,6 +40,8 @@ import { resultMaterial } from "../viewport/resultmaterial";
 import { displayUnit, fromMetres, len, lenNum, toMetres } from "./lengths";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
+import { startTask, type TaskHandle } from "./progress";
+import { collectMeshInputs, drawGeometry, drawGrid, type DrawArrays } from "../analysis/prepare";
 import { periodWraps } from "./period";
 import type { ResultExport } from "./results";
 import type { RadiationSettings } from "../project/format";
@@ -342,14 +334,14 @@ export class RadiationTool {
             class: "rad-select",
             onchange: (e: Event) => {
               const c = (e.target as HTMLSelectElement).value;
-              if (isColorSetName(c)) { this.colorSet = c; localStorage.setItem("shams.radColours", c); r.legend.palette = c; this.draw(); }
+              if (isColorSetName(c)) { this.colorSet = c; localStorage.setItem("shams.radColours", c); r.legend.palette = c; void this.draw(); }
             },
           }, ...USER_COLORSETS.map((n) => h("option", { value: n, selected: (r.legend.palette ?? "original") === n }, T.colourNames[n as keyof typeof T.colourNames] ?? n))),
         ),
         toggle(T.smooth, this.smooth, (on) => {
           this.smooth = on;
           localStorage.setItem("shams.smoothResults", on ? "1" : "0");
-          this.draw();
+          void this.draw();
         }, false),
         h("p", { class: "muted small" }, T.smoothHint),
         h("button", { class: "btn wide", onclick: () => { this.clearResults(); this.rerenderPanel(); } }, T.clear),
@@ -391,8 +383,12 @@ export class RadiationTool {
 
   // ---------------------------------------------------------------- run
 
-  private setStage(stage: string, progress: number) {
+  private task: TaskHandle | null = null;
+
+  private setStage(stage: string, progress: number | null) {
     this.stage = stage;
+    this.task?.update(stage, progress);
+    if (progress == null) return;
     this.progress = progress;
     const bar = document.querySelector(".panel .progress .bar") as HTMLElement | null;
     if (bar) bar.style.width = `${Math.round(progress * 100)}%`;
@@ -411,6 +407,9 @@ export class RadiationTool {
     this.progress = 0;
     this.rerenderPanel();
     const t0 = performance.now();
+    const TT = t().tasks;
+    this.task = startTask(TT.radiation, { onCancel: () => ctrl.abort() });
+    this.task.update(T.stageClimate, null);
     try {
       const { site, north, release } = this.getSite();
       const spec = this.period();
@@ -420,8 +419,9 @@ export class RadiationTool {
       const climate = await loadBuiltinClimate(site.id, release ?? undefined);
       if (ctrl.signal.aborted) throw abortErr();
       this.setStage(T.stageSky, 0.02);
-      await nextFrame();
-      const sky = cumulativeSky(climate.data, spec, { density: this.density, groundReflectance: this.reflectance });
+      if (!this.pool) this.pool = new SunHoursPool();
+      // The sky (~0.1-0.2 s for a year) is made in a worker.
+      const sky = await this.pool.call<SkyMatrix>("sky", { weather: climate.data, period: spec, options: { density: this.density, groundReflectance: this.reflectance } }, { signal: ctrl.signal });
 
       const size = this.cellSize || this.autoCell();
       const key = `${model.uuid}|${size}|${this.ground}|${this.density}|${north}`;
@@ -429,25 +429,15 @@ export class RadiationTool {
       const reused = !!trace;
       if (!trace) {
         this.setStage(T.stageGrid, 0.04);
-        await nextFrame();
         // Glass blocks the sky unless "Glass lets sunlight through" is on (userData.letsSunThrough, as in Sun Hours).
-        const all = collectWorldGeometries(model, (m) => !m.userData.letsSunThrough);
-        if (!all.length) throw new Error(T.noGeometry);
-        const analysis = collectWorldGeometries(model, (m) => m.userData.role !== "context");
-        const bvh = buildContext(all);
-        const grids: AnalysisGrid[] = [];
-        if (analysis.length) grids.push(surfaceGrid(analysis, size));
-        if (this.ground) {
-          const box = new THREE.Box3();
-          all.forEach((g) => { g.computeBoundingBox(); box.union(g.boundingBox!); });
-          const ground = groundGrid(box, size, { z: box.min.z });
-          const inside = insideFootprint(bvh, ground.centroids);
-          grids.push(filterGrid(ground, inside.map((x) => !x)));
-        }
+        // The blocker BVH and the grids are built in a worker (analysis/prepare.ts).
+        const meshes = collectMeshInputs(model);
+        if (!meshes.some((m) => m.blocker)) throw new Error(T.noGeometry);
+        const stageLabel = { blockers: TT.stageBlockers, grid: TT.stageGrid, ground: TT.stageGrid };
+        const prep = await this.pool.prepare({ meshes, cellSize: size, ground: this.ground }, { signal: ctrl.signal, onStage: (st) => this.setStage(stageLabel[st], null) });
+        const grids = prep.grids;
         if (!grids.length || grids.every((g) => g.count === 0)) throw new Error(T.noAnalysis);
         const dirs = radiationDirections(sky.patches, north);
-        if (!this.pool) this.pool = new SunHoursPool();
-        this.pool.setContext(bvh);
         const total = grids.reduce((n, g) => n + g.count, 0);
         const bits: Uint32Array[] = [];
         let done = 0, rays = 0;
@@ -460,19 +450,16 @@ export class RadiationTool {
           done += g.count;
           bits.push(b);
         }
-        let maxAbs = 0;
-        for (const g of all) { g.computeBoundingBox(); const b = g.boundingBox!; maxAbs = Math.max(maxAbs, Math.abs(b.min.x), Math.abs(b.min.y), Math.abs(b.min.z), Math.abs(b.max.x), Math.abs(b.max.y), Math.abs(b.max.z)); }
-        trace = { key, grids, bits, dirs, rays, rayOffset: effectiveRayOffset(0.1, maxAbs) };
+        trace = { key, grids, bits, dirs, rays, rayOffset: effectiveRayOffset(0.1, prep.maxAbs) };
         this.trace = trace;
       }
       this.setStage(T.stageSum, 0.99);
       const vals = directionValues(sky, this.part);
       const scale = this.output === "average" ? 1000 / Math.max(1, sky.hours) : 1;
-      const values = trace.grids.map((g, i) => {
-        const v = integrateRadiation(trace!.bits[i], g.normals, trace!.dirs, vals, g.kind !== "ground");
-        if (scale !== 1) for (let k = 0; k < v.length; k++) v[k] *= scale;
-        return v;
-      });
+      const tr = trace;
+      const values = await this.pool.call<Float32Array[]>("integrate", {
+        bits: tr.bits, normals: tr.grids.map((g) => g.normals), twoSided: tr.grids.map((g) => g.kind !== "ground"), dirs: tr.dirs, vals, scale,
+      }, { signal: ctrl.signal });
 
       let min = Infinity, max = -Infinity, sum = 0, area = 0;
       const byKind: Partial<Record<AnalysisGrid["kind"], { mean: number }>> = {};
@@ -498,10 +485,13 @@ export class RadiationTool {
         stats: { min, max, mean: area ? sum / area : 0, surfaceMean: byKind.surface?.mean, groundMean: byKind.ground?.mean, cells, seconds: (performance.now() - t0) / 1000, size: trace.grids[0].size, coarsened: trace.grids.some((g) => g.coarsened), rays: trace.rays, reused },
         spec, density: this.density, output: this.output, part: this.part, reflectance: this.reflectance, sky, climateLabel: climate.label, rayOffset: trace.rayOffset,
       };
-      this.draw();
+      this.setStage(TT.stageColours, null);
+      await this.draw(ctrl.signal);
     } catch (e) {
       if ((e as Error)?.name !== "AbortError") this.error = (e as Error)?.message ?? String(e);
     } finally {
+      this.task?.done();
+      this.task = null;
       this.running = null;
       this.rerenderPanel();
     }
@@ -524,13 +514,18 @@ export class RadiationTool {
     this.resultsRoot.clear();
   }
 
-  private draw() {
+  private drawToken = 0;
+
+  /** Result meshes; their arrays (and the smooth colours) are made in a worker. */
+  private async draw(signal?: AbortSignal) {
     const r = this.result;
-    if (!r) return;
+    if (!r || !this.pool) return;
+    const token = ++this.drawToken;
+    const arrays = await this.pool.call<DrawArrays[]>("draw", { grids: r.grids.map(drawGrid), values: r.values, smooth: this.smooth }, { signal });
+    if (token !== this.drawToken || r !== this.result) return; // a newer draw or result came meanwhile
     this.disposeMeshes();
     r.grids.forEach((g, i) => {
-      const geo = gridGeometry(g, this.smooth);
-      geo.setAttribute("value", new THREE.BufferAttribute(gridVertexValues(g, r.values[i], this.smooth), 1));
+      const geo = drawGeometry(arrays[i]);
       const mesh = new THREE.Mesh(geo, resultMaterial(r.legend));
       mesh.userData.noAO = true;
       if (g.kind === "ground") mesh.position.z = this.vp.sceneRadius * 2e-4;
@@ -572,4 +567,3 @@ function toggle(label: string, value: boolean, set: (v: boolean) => void, disabl
     label);
 }
 const abortErr = () => new DOMException("Radiation run cancelled", "AbortError");
-const nextFrame = () => new Promise<void>((res) => setTimeout(res, 0));

@@ -7,14 +7,7 @@
  */
 import * as THREE from "three";
 import {
-  buildContext,
   effectiveRayOffset,
-  filterGrid,
-  insideFootprint,
-  collectWorldGeometries,
-  gridGeometry,
-  gridVertexValues,
-  groundGrid,
   paletteCss,
   paletteFor,
   isColorSetName,
@@ -23,7 +16,6 @@ import {
   sunHoursLegend,
   SunHoursPool,
   sunVectors,
-  surfaceGrid,
   type AnalysisGrid,
   type Legend,
   type SunPeriod,
@@ -35,6 +27,8 @@ import { resultMaterial } from "../viewport/resultmaterial";
 import { displayUnit, fromMetres, len, lenNum, toMetres } from "./lengths";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
+import { startTask } from "./progress";
+import { collectMeshInputs, drawGeometry, drawGrid, type DrawArrays } from "../analysis/prepare";
 import { periodWraps } from "./period";
 import type { SunHoursSettings } from "../project/format";
 
@@ -257,14 +251,14 @@ export class SunHoursTool {
           h("select", {
             onchange: (e: Event) => {
               const v = (e.target as HTMLSelectElement).value;
-              if (isColorSetName(v)) { this.colorSet = v; localStorage.setItem("shams.sunColours", v); r.legend.palette = v; this.draw(); }
+              if (isColorSetName(v)) { this.colorSet = v; localStorage.setItem("shams.sunColours", v); r.legend.palette = v; void this.draw(); }
             },
           }, ...USER_COLORSETS.map((n) => h("option", { value: n, selected: (r.legend.palette ?? "ecotect") === n }, COLORSET_LABELS[n] ?? n))),
         ),
         toggle(T.smooth, this.smooth, (v) => {
           this.smooth = v;
           localStorage.setItem("shams.smoothResults", v ? "1" : "0");
-          this.draw();
+          void this.draw();
         }, false),
         h("p", { class: "muted small" }, T.smoothHint),
         h("button", { class: "btn wide", onclick: () => { this.clearResults(); this.rerenderPanel(); } }, T.clear),
@@ -305,35 +299,24 @@ export class SunHoursTool {
     this.running = ctrl;
     this.rerenderPanel();
     const t0 = performance.now();
+    const TT = t().tasks;
+    const task = startTask(TT.sunHours, { onCancel: () => ctrl.abort() });
     try {
       const { site, north } = this.getSite();
       const size = this.cellSize || this.autoCell();
       // Geometry: everything blocks the sun; only non-context meshes get results.
       // (Glass blocks the sun unless "Glass lets sunlight through" is on: userData.letsSunThrough, import/glass.ts.)
-      const all = collectWorldGeometries(model, (m) => !m.userData.letsSunThrough);
-      if (!all.length) throw new Error(T.noGeometry);
-      const analysis = collectWorldGeometries(model, (m) => m.userData.role !== "context");
-      const bvh = buildContext(all);
-      let maxAbs = 0;
-      for (const g of all) { g.computeBoundingBox(); const b = g.boundingBox!; maxAbs = Math.max(maxAbs, Math.abs(b.min.x), Math.abs(b.min.y), Math.abs(b.min.z), Math.abs(b.max.x), Math.abs(b.max.y), Math.abs(b.max.z)); }
-      const grids: AnalysisGrid[] = [];
-      if (analysis.length) grids.push(surfaceGrid(analysis, size));
-      if (this.ground) {
-        const box = new THREE.Box3();
-        all.forEach((g) => {
-          g.computeBoundingBox();
-          box.union(g.boundingBox!);
-        });
-        // Ground cells inside building footprints are always 0 h: drop them so
-        // they neither draw nor pull the ground average down.
-        const ground = groundGrid(box, size, { z: box.min.z });
-        const inside = insideFootprint(bvh, ground.centroids);
-        grids.push(filterGrid(ground, inside.map((x) => !x)));
-      }
+      // The blocker BVH and the grids are built in a worker (analysis/prepare.ts).
+      const meshes = collectMeshInputs(model);
+      if (!meshes.some((m) => m.blocker)) throw new Error(T.noGeometry);
+      if (!this.pool) this.pool = new SunHoursPool();
+      task.update(TT.stagePrepare, null);
+      const stageLabel = { blockers: TT.stageBlockers, grid: TT.stageGrid, ground: TT.stageGrid };
+      const prep = await this.pool.prepare({ meshes, cellSize: size, ground: this.ground }, { signal: ctrl.signal, onStage: (st) => task.update(stageLabel[st], null) });
+      const grids = prep.grids;
+      const maxAbs = prep.maxAbs;
       if (!grids.length) throw new Error(T.noAnalysis);
       const sun = sunVectors({ lat: site.lat, lon: site.lon, tz: site.tz, northDeg: north }, this.period());
-      if (!this.pool) this.pool = new SunHoursPool();
-      this.pool.setContext(bvh);
       const total = grids.reduce((n, g) => n + g.count, 0);
       const values: Float32Array[] = [];
       let done = 0;
@@ -346,6 +329,7 @@ export class SunHoursTool {
               this.progress = (done + f * g.count) / total;
               const bar = document.querySelector(".panel .progress .bar") as HTMLElement | null;
               if (bar) bar.style.width = `${Math.round(this.progress * 100)}%`;
+              task.update(fmt(TT.stageRays, { n: total.toLocaleString() }), this.progress);
             },
           },
         );
@@ -379,26 +363,33 @@ export class SunHoursTool {
         timestep: this.timestep,
         rayOffset: effectiveRayOffset(0.01, maxAbs),
       };
-      this.draw();
+      task.update(TT.stageColours, null);
+      await this.draw(ctrl.signal);
     } catch (e) {
       if ((e as Error)?.name !== "AbortError") this.error = (e as Error)?.message ?? String(e);
     } finally {
+      task.done();
       this.running = null;
       this.rerenderPanel();
     }
   }
 
-  private draw() {
+  private drawToken = 0;
+
+  /** Result meshes; their arrays (and the smooth colours) are made in a worker. */
+  private async draw(signal?: AbortSignal) {
     const r = this.result;
-    if (!r) return;
+    if (!r || !this.pool) return;
+    const token = ++this.drawToken;
+    const arrays = await this.pool.call<DrawArrays[]>("draw", { grids: r.grids.map(drawGrid), values: r.values, smooth: this.smooth }, { signal });
+    if (token !== this.drawToken || r !== this.result) return; // a newer draw or result came meanwhile
     this.resultsRoot.traverse((o) => {
       (o as THREE.Mesh).geometry?.dispose();
       ((o as THREE.Mesh).material as THREE.Material | undefined)?.dispose?.();
     });
     this.resultsRoot.clear();
     r.grids.forEach((g, i) => {
-      const geo = gridGeometry(g, this.smooth);
-      geo.setAttribute("value", new THREE.BufferAttribute(gridVertexValues(g, r.values[i], this.smooth), 1));
+      const geo = drawGeometry(arrays[i]);
       const mat = resultMaterial(r.legend);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.userData.noAO = true;

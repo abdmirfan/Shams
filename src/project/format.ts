@@ -5,7 +5,7 @@
  *   thumbnail.png     512 x 320 preview for the project browser
  * Pure functions: no DOM, no storage, so they run the same in tests and the app.
  */
-import { unzipSync, zipSync, strFromU8, strToU8 } from "fflate";
+import { unzip, unzipSync, zip, zipSync, strFromU8, strToU8, type AsyncZippable, type Zippable } from "fflate";
 
 export const SCHEMA_VERSION = 3;
 /** Semantic version (MAJOR.MINOR.PATCH) from package.json; see vite.config.ts. */
@@ -74,6 +74,8 @@ export interface ProjectState {
   climateRelease?: string;
   /** SHA-256 (hex) of the imported model file, also printed in exports. */
   modelSha256?: string;
+  /** Model + companion files (import/hash.ts combinedSha256); absent when the model was opened alone (and in older files). */
+  modelSha256Combined?: string;
   /** Analysis panel settings (added after v3 as optional fields: older files simply have none). */
   radiationSettings?: RadiationSettings;
   sunHoursSettings?: SunHoursSettings;
@@ -125,6 +127,20 @@ interface ProjectJson extends ProjectState {
 export interface CompanionFile { name: string; bytes: Uint8Array }
 
 export function writeShams(state: ProjectState, modelBytes: Uint8Array | null, thumbnailPng: Uint8Array | null, companions: CompanionFile[] = []): Uint8Array {
+  return zipSync(shamsEntries(state, modelBytes, thumbnailPng, companions));
+}
+
+/**
+ * writeShams with the compression in fflate's own Web Workers (one per entry),
+ * so saving a project with a big embedded model never freezes the UI
+ * (500k-triangle OBJ: 1.6 s of deflate on the UI thread before). Same bytes as writeShams.
+ */
+export function writeShamsAsync(state: ProjectState, modelBytes: Uint8Array | null, thumbnailPng: Uint8Array | null, companions: CompanionFile[] = []): Promise<Uint8Array> {
+  const files = shamsEntries(state, modelBytes, thumbnailPng, companions);
+  return new Promise((resolve, reject) => zip(files as AsyncZippable, (err, data) => (err ? reject(err) : resolve(data))));
+}
+
+function shamsEntries(state: ProjectState, modelBytes: Uint8Array | null, thumbnailPng: Uint8Array | null, companions: CompanionFile[]): Zippable {
   const json: ProjectJson = { schemaVersion: SCHEMA_VERSION, appVersion: APP_VERSION, ...state };
   const files: Record<string, [Uint8Array, { level: 0 | 6 }]> = {
     "project.json": [strToU8(JSON.stringify(json, null, 2)), { level: 6 }],
@@ -132,7 +148,7 @@ export function writeShams(state: ProjectState, modelBytes: Uint8Array | null, t
   if (modelBytes && state.modelName) files[`model/${safeEntry(state.modelName)}`] = [modelBytes, { level: 6 }];
   if (modelBytes && state.modelName) for (const c of companions) files[`companions/${safeEntry(c.name)}`] = [c.bytes, { level: 6 }];
   if (thumbnailPng) files["thumbnail.png"] = [thumbnailPng, { level: 0 }];
-  return zipSync(files);
+  return files;
 }
 
 export interface ShamsContents {
@@ -148,8 +164,28 @@ export function readShams(bytes: Uint8Array): ShamsContents {
   try {
     files = unzipSync(bytes);
   } catch (e) {
-    throw new ShamsFileError("notZip", "This file is damaged or is not a Noor project (it could not be unzipped).");
+    throw notZip();
   }
+  return shamsContents(files);
+}
+
+/** readShams with the decompression in fflate's Web Workers (the UI stays responsive on big projects). */
+export function readShamsAsync(bytes: Uint8Array): Promise<ShamsContents> {
+  return new Promise((resolve, reject) => {
+    try {
+      unzip(bytes, (err, files) => {
+        if (err) return reject(notZip());
+        try { resolve(shamsContents(files)); } catch (e) { reject(e); }
+      });
+    } catch {
+      reject(notZip());
+    }
+  });
+}
+
+const notZip = () => new ShamsFileError("notZip", "This file is damaged or is not a Noor project (it could not be unzipped).");
+
+function shamsContents(files: Record<string, Uint8Array>): ShamsContents {
   const raw = files["project.json"];
   if (!raw) throw new ShamsFileError("missingProject", "This file has no project.json, so it is not a Noor project.");
   let parsed: unknown;
@@ -297,6 +333,7 @@ function validate(o: Record<string, any>): ProjectState {
   if (o.importReport && typeof o.importReport === "object") state.importReport = o.importReport;
   if (typeof o.climateRelease === "string") state.climateRelease = o.climateRelease;
   if (typeof o.modelSha256 === "string" && /^[0-9a-f]{64}$/.test(o.modelSha256)) state.modelSha256 = o.modelSha256;
+  if (typeof o.modelSha256Combined === "string" && /^[0-9a-f]{64}$/.test(o.modelSha256Combined)) state.modelSha256Combined = o.modelSha256Combined;
   const rad = cleanRadiation(o.radiationSettings);
   if (rad) state.radiationSettings = rad;
   const sun = cleanSunHours(o.sunHoursSettings);

@@ -14,6 +14,8 @@ export interface ParseInput {
   bytes: Uint8Array;
   /** Companion files, e.g. the .mtl next to an .obj (name -> text). */
   companions?: Record<string, string>;
+  /** The same companions as bytes, for the combined model hash (hash.ts). */
+  companionBytes?: Record<string, Uint8Array>;
 }
 
 export const FORMATS: Record<string, Format> = {

@@ -23,7 +23,7 @@ import * as THREE from "three";
 import type { Viewport } from "./viewport";
 import {
   clearObjectGlass, clearObjectRoles, disposeBorrowed, glassState, setObjectGlass, expandToGroups, groupedCount, groupMembers, groupObjects, layerWorldMatrix, objectGeometry, objectInfo,
-  objectsInRegion, pickObject, prepareAssignable, restoreGroups, setObjectRoles, snapshotGroups, suggestStackedGroups, ungroupObjects,
+  objectsInRegion, pickObject, prepareAssignable, restoreGroups, setObjectRoles, snapshotGroups, suggestStackedGroupsSliced, ungroupObjects,
   type GlassChange, type ObjectInfo, type ObjectRef, type RoleChange,
 } from "../import/objectroles";
 import { setLayerRole } from "../import/importer";
@@ -140,6 +140,7 @@ export class AssignTool {
   reset() {
     this.undoStack = [];
     this.hints = null;
+    this.hintsWanted++;
     this.selected = [];
     this.drawSelection();
     this.setHover(null);
@@ -153,6 +154,7 @@ export class AssignTool {
     if (!this.host.model() || !step) return;
     step();
     this.hints = null;
+    this.hintsWanted++;
     this.setHover(null);
     this.drawSelection();
     this.host.changed();
@@ -227,14 +229,29 @@ export class AssignTool {
   stackedSuggestion(): ObjectRef[][] {
     const m = this.host.model();
     if (!m || m.report.groupHintDismissed) return [];
-    return (this.hints ??= suggestStackedGroups(m.root));
+    if (this.hints) return this.hints;
+    // Worked out in slices (about 1 s on a 5M-triangle model); the panel is redrawn when it is ready.
+    if (this.hintsFor !== m.root || this.hintsToken !== this.hintsWanted) {
+      const token = ++this.hintsWanted;
+      this.hintsToken = token;
+      this.hintsFor = m.root;
+      suggestStackedGroupsSliced(m.root).then((h) => {
+        if (this.hintsToken !== token || this.host.model()?.root !== m.root) return; // the model or its groups changed meanwhile
+        this.hints = h;
+        if (h.length) this.host.changed();
+      }, () => {});
+    }
+    return [];
   }
+  private hintsFor: THREE.Object3D | null = null;
+  private hintsToken = 0;
+  private hintsWanted = 0;
 
   /** Applies the suggestion: every stack becomes one group, as one undo step. */
   acceptSuggestion() {
     const m = this.host.model();
     if (!m) return;
-    const clusters = this.stackedSuggestion();
+    const clusters = this.hints ?? []; // the hint (and its button) shows only once the sliced search is done
     if (!clusters.length) return;
     const groupsBefore = snapshotGroups(m.root);
     const roles: UndoStep[] = [];
@@ -259,6 +276,7 @@ export class AssignTool {
 
   private afterGroups() {
     this.hints = null;
+    this.hintsWanted++;
     this.drawSelection();
     this.setHover(null);
     this.host.changed();

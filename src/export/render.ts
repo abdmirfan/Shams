@@ -66,11 +66,14 @@ export function gpuMaxSize(r: THREE.WebGLRenderer): number {
 }
 
 /**
- * Tile limits: single renders up to 4096 px (the composer's float targets
+ * Tile limits: single renders up to 2048 px (was 4096; the composer's float targets
  * with 4x MSAA cost ~32 bytes a pixel, so AO modes stop at 2048 px).
  */
 export function tileLimit(r: THREE.WebGLRenderer, usesComposer: boolean) {
-  return Math.min(gpuMaxSize(r), usesComposer ? 2048 : 4096);
+  // 2048 px in every mode since 2026-12-08: each tile is copied out of the GPU in one blocking
+  // step (drawImage), and a 4096 px tile (64 MB) could hold the UI thread past 100 ms.
+  void usesComposer;
+  return Math.min(gpuMaxSize(r), 2048);
 }
 
 interface SavedCamera {
@@ -166,7 +169,7 @@ export async function renderView(env: RenderEnv, job: ViewJob): Promise<void> {
       canvas.width = W;
       canvas.height = strip.h;
       const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-      if (job.background !== "none") paintBackground(ctx, W, H, strip.y, strip.h, job.background, dither);
+      if (job.background !== "none") await paintBackground(ctx, W, H, strip.y, strip.h, job.background, dither, nextTask);
       for (const t of plan.tiles) {
         if (t.y !== strip.y) continue;
         if (job.signal?.aborted) throw abortError();

@@ -31,6 +31,7 @@ import { ExportTool } from "./export";
 import { classifyGpu, shortGpuName } from "./gpu";
 import type { CompanionFile, ProjectState, RadiationSettings, SunHoursSettings } from "../project/format";
 import { ProjectController, type ProjectHost } from "./project";
+import { setTaskHost, startTask } from "./progress";
 
 type RailId = "model" | "site" | "sun" | "sunHours" | "radiation" | "daylight" | "climate" | "ventilation" | "export";
 const RAIL: { id: RailId; icon: string; ready: boolean }[] = [
@@ -202,6 +203,7 @@ export class App implements ProjectHost {
     this.els.header = h("div", { class: "result-header" });
     this.els.drop = h("div", { class: "dropzone", hidden: true });
     this.els.view.append(this.els.viewbar, this.els.north, this.els.banner, this.els.header, this.els.drop);
+    setTaskHost(this.els.view); // progress cards of long tasks (progress.ts)
     // The view bar grows (e.g. the context-colour dropdown in Rendered mode) and wraps on small screens:
     // when it would run into the result header, the header drops below it.
     new ResizeObserver(() => this.placeHeader()).observe(this.els.view);
@@ -930,6 +932,8 @@ export class App implements ProjectHost {
     this.s.rail = "model";
     this.renderRail();
     this.renderPanel();
+    const task = startTask(`${T.tasks.importModel} · ${file.name}`, { onCancel: () => abort.abort() });
+    task.update(T.report.reading, null);
     try {
       const model = await importFile(file, {
         companions,
@@ -937,6 +941,7 @@ export class App implements ProjectHost {
         parse,
         onProgress: (phase, fraction) => {
           this.s.busy = `${file.name} · ${phaseLabel[phase]}${fraction != null ? ` ${Math.round(fraction * 100)}%` : ""}…`;
+          task.update(phaseLabel[phase], fraction ?? null);
           const now = performance.now();
           if (now - lastRender > 120 && this.s.rail === "model") {
             lastRender = now;
@@ -963,6 +968,7 @@ export class App implements ProjectHost {
       } else this.s.error = err instanceof Error ? err.message : String(err);
       console.error(err);
     } finally {
+      task.done();
       if (this.importAbort === abort) this.importAbort = null;
       this.s.busy = null;
       this.renderPanel();
@@ -1043,6 +1049,7 @@ export class App implements ProjectHost {
         : undefined,
       ...(this.climateRelease() ? { climateRelease: this.climateRelease()! } : {}),
       ...(rep?.sha256 ? { modelSha256: rep.sha256 } : {}),
+      ...(rep?.sha256Combined ? { modelSha256Combined: rep.sha256Combined } : {}),
       ...(this.radiation ? { radiationSettings: this.radiation.getSettings() } : {}),
       ...(this.sunHours ? { sunHoursSettings: this.sunHours.getSettings() } : {}),
       ...(rep?.options && Object.keys(rep.options).length ? { importOptions: { ...rep.options } } : {}),

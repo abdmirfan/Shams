@@ -8,7 +8,7 @@
  */
 import * as THREE from "three";
 import { drawHeaderLine, drawLegend, drawNorthArrow, legendSize, type GradientStops, type LegendSpec } from "./draw2d";
-import { PngStream } from "./png";
+import { PngSink } from "./encoder";
 import { abortError, nextTask, renderView, type RenderEnv } from "./render";
 
 export interface ImageJob {
@@ -69,8 +69,10 @@ export async function exportImage(env: RenderEnv, job: ImageJob): Promise<Blob> 
   const progress = (f: number) => job.onProgress?.(Math.min(1, f));
 
   if (job.format === "png") {
-    const png = new PngStream(W, H, transparent);
+    // Rows are compressed in a worker (encoder.ts) while the next tiles render.
+    const png = new PngSink(W, H, transparent);
     let rows = 0;
+    try {
     await renderView(env, {
       width: W, height: H, showGrid: job.showGrid, showSunPath: job.showSunPath, results: job.results,
       background: transparent ? "none" : job.background, overlay, signal: job.signal,
@@ -81,14 +83,18 @@ export async function exportImage(env: RenderEnv, job: ImageJob): Promise<Blob> 
         for (let y = 0; y < h; y += slice) {
           if (job.signal?.aborted) throw abortError();
           const sh = Math.min(slice, h - y);
-          png.addRows(ctx.getImageData(0, y, W, sh).data, sh);
+          await png.addRows(ctx.getImageData(0, y, W, sh).data, sh);
           rows += sh;
           progress(0.85 * (rows / H) + 0.1 * (rows / H));
           await nextTask();
         }
       },
     });
-    const chunks = png.finish();
+    } catch (e) {
+      png.drop();
+      throw e;
+    }
+    const chunks = await png.finish();
     progress(1);
     return new Blob(chunks as BlobPart[], { type: "image/png" });
   }

@@ -34,8 +34,9 @@ scope.onmessage = async (ev) => {
     progress("read");
     const bytes = new Uint8Array(await file.arrayBuffer());
     const comp: Record<string, string> = {};
-    for (const c of companions) comp[c.name] = await c.text();
-    const parsed = await parseModel({ name: file.name, bytes, companions: comp }, browserEnv, progress, options ?? {});
+    const compBytes: Record<string, Uint8Array> = {};
+    for (const c of companions) { compBytes[c.name] = new Uint8Array(await c.arrayBuffer()); comp[c.name] = new TextDecoder().decode(compBytes[c.name]); }
+    const parsed = await parseModel({ name: file.name, bytes, companions: comp, companionBytes: compBytes }, browserEnv, progress, options ?? {});
     // Split one-object layers into pieces and build the picking BVHs here, off the UI thread.
     const prep = prepareLayers(parsed, progress);
     console.info(`[Noor] import worker: ${prep.split} layer(s) split into pieces, ${prep.flipped} triangle(s) turned outwards, BVH + split ${prep.ms} ms`);

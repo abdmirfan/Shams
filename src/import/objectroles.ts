@@ -18,6 +18,7 @@
  * triangles are reordered so each piece is a contiguous range.
  */
 import * as THREE from "three";
+import { runSliced, runToEnd } from "../sliced";
 import { MeshBVH } from "three-mesh-bvh";
 import type { ImportReport, LayerBVH, ObjectRange, Role, SourceMaterial } from "./types";
 import { DEFAULT_GLASS_TRANSMITTANCE } from "./glass";
@@ -851,6 +852,15 @@ export function cleanGroups(root: THREE.Object3D, input: unknown, objectCounts?:
  * by design). Returns clusters of 2 or more.
  */
 export function suggestStackedGroups(root: THREE.Object3D): ObjectRef[][] {
+  return runToEnd(stackedGroupsJob(root));
+}
+
+/** suggestStackedGroups in slices that leave the UI responsive (about 1 s of work on a 5M-triangle model). */
+export function suggestStackedGroupsSliced(root: THREE.Object3D, signal?: AbortSignal): Promise<ObjectRef[][]> {
+  return runSliced(stackedGroupsJob(root), { signal });
+}
+
+function* stackedGroupsJob(root: THREE.Object3D): Generator<void, ObjectRef[][]> {
   const report = reportOf(root);
   if (!report || report.format === "ifc") return [];
   const m = layerWorldMatrix(root);
@@ -863,50 +873,93 @@ export function suggestStackedGroups(root: THREE.Object3D): ObjectRef[][] {
     const objs = structure(s);
     const pos = s.mesh.geometry.getAttribute("position").array as Float32Array;
     const idx = s.mesh.geometry.getIndex()!.array as Uint32Array;
-    objs.forEach((o, i) => {
-      if (grouped.has(refKey(s.layer, i))) return;
-      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    for (let i = 0; i < objs.length; i++) {
+      const o = objs[i];
+      if ((i & 511) === 511) yield;
+      if (grouped.has(refKey(s.layer, i))) continue;
+      // Box in layer coordinates, then its 8 corners to world (the layer matrix is scale, rotation, shift).
+      let lx0 = Infinity, ly0 = Infinity, lz0 = Infinity, lx1 = -Infinity, ly1 = -Infinity, lz1 = -Infinity;
       for (const r of o.ranges) {
         for (let k = r.start; k < r.start + r.count; k++) {
           const p = idx[k] * 3;
-          v.set(pos[p], pos[p + 1], pos[p + 2]).applyMatrix4(m);
-          if (v.x < x0) x0 = v.x; if (v.x > x1) x1 = v.x;
-          if (v.y < y0) y0 = v.y; if (v.y > y1) y1 = v.y;
-          if (v.z < z0) z0 = v.z; if (v.z > z1) z1 = v.z;
+          const px = pos[p], py = pos[p + 1], pz = pos[p + 2];
+          if (px < lx0) lx0 = px; if (px > lx1) lx1 = px;
+          if (py < ly0) ly0 = py; if (py > ly1) ly1 = py;
+          if (pz < lz0) lz0 = pz; if (pz > lz1) lz1 = pz;
         }
       }
-      if (!(x0 <= x1)) return;
+      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+      if (lx0 <= lx1) for (let c = 0; c < 8; c++) {
+        v.set(c & 1 ? lx1 : lx0, c & 2 ? ly1 : ly0, c & 4 ? lz1 : lz0).applyMatrix4(m);
+        if (v.x < x0) x0 = v.x; if (v.x > x1) x1 = v.x;
+        if (v.y < y0) y0 = v.y; if (v.y > y1) y1 = v.y;
+        if (v.z < z0) z0 = v.z; if (v.z > z1) z1 = v.z;
+      }
+      if (!(x0 <= x1)) continue;
       refs.push({ layer: s.layer, index: i });
       bb.push(x0, y0, z0, x1, y1, z1);
-    });
+    }
   }
   const n = refs.length;
   if (n < 2) return [];
   const size = Math.max(...report.size, 1);
   const tol = Math.max(0.05, size * 0.002);
-  // Bucket bottoms by height, so each top only meets the bottoms near it.
+  // Bucket bottoms by height and by plan position, so each top only meets the bottoms near it
+  // (height buckets alone were quadratic on a flat city: every house has its bottom at z = 0,
+  // 7.5 s for 41,667 houses).
+  let cell = 0;
+  for (let i = 0; i < n; i++) cell += Math.max(bb[6 * i + 3] - bb[6 * i], bb[6 * i + 4] - bb[6 * i + 1]);
+  let mx = Infinity, my = Infinity, ex = 0;
+  for (let i = 0; i < n; i++) { mx = Math.min(mx, bb[6 * i]); my = Math.min(my, bb[6 * i + 1]); }
+  for (let i = 0; i < n; i++) ex = Math.max(ex, bb[6 * i + 3] - mx, bb[6 * i + 4] - my);
+  cell = Math.max(tol, (cell / n) * 2, ex / 60000); // cells counted from the lower-left corner: 0..60000
+  const MAX_SPAN = 64; // an object over more cells than this per axis goes in one coarse list
   const buckets = new Map<number, number[]>();
+  // Numeric key: height bucket, cell x, cell y (each well within 2^20 for any real model).
+  const keyOf = (k: number, cx: number, cy: number) => ((k + 2 ** 20) * 2 ** 16 + cx) * 2 ** 16 + cy; // < 2^53
+  const wide: number[] = [];
+  const cellOfX = (x: number) => Math.floor((x - mx) / cell), cellOfY = (y: number) => Math.floor((y - my) / cell);
   for (let i = 0; i < n; i++) {
+    if ((i & 2047) === 2047) yield;
     const k = Math.round(bb[6 * i + 2] / tol);
-    if (!buckets.has(k)) buckets.set(k, []);
-    buckets.get(k)!.push(i);
+    const cx0 = cellOfX(bb[6 * i]), cx1 = cellOfX(bb[6 * i + 3]), cy0 = cellOfY(bb[6 * i + 1]), cy1 = cellOfY(bb[6 * i + 4]);
+    if (cx1 - cx0 > MAX_SPAN || cy1 - cy0 > MAX_SPAN) { wide.push(i); continue; }
+    for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) {
+      const key = keyOf(k, cx, cy);
+      let list = buckets.get(key);
+      if (!list) buckets.set(key, (list = []));
+      list.push(i);
+    }
   }
   const parent = Int32Array.from({ length: n }, (_, i) => i);
   const find = (a: number): number => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
+  const seen = new Int32Array(n).fill(-1);
+  const meet = (i: number, j: number, top: number) => {
+    if (j === i || seen[j] === i) return;
+    seen[j] = i;
+    if (Math.abs(bb[6 * j + 2] - top) > tol) return;
+    const ox = Math.min(bb[6 * i + 3], bb[6 * j + 3]) - Math.max(bb[6 * i], bb[6 * j]);
+    const oy = Math.min(bb[6 * i + 4], bb[6 * j + 4]) - Math.max(bb[6 * i + 1], bb[6 * j + 1]);
+    if (ox <= 0 || oy <= 0) return;
+    const ai = (bb[6 * i + 3] - bb[6 * i]) * (bb[6 * i + 4] - bb[6 * i + 1]);
+    const aj = (bb[6 * j + 3] - bb[6 * j]) * (bb[6 * j + 4] - bb[6 * j + 1]);
+    if (ox * oy < 0.6 * Math.min(ai, aj)) return;
+    const ri = find(i), rj = find(j);
+    if (ri !== rj) parent[rj] = ri;
+  };
   for (let i = 0; i < n; i++) {
+    if ((i & 1023) === 1023) yield;
     const top = bb[6 * i + 5];
     const k = Math.round(top / tol);
+    for (const j of wide) meet(i, j, top);
+    if (cellOfX(bb[6 * i + 3]) - cellOfX(bb[6 * i]) > MAX_SPAN || cellOfY(bb[6 * i + 4]) - cellOfY(bb[6 * i + 1]) > MAX_SPAN) {
+      for (let j = 0; j < n; j++) meet(i, j, top); // a very large top (a podium): few of these
+      continue;
+    }
+    const cx0 = cellOfX(bb[6 * i]), cx1 = cellOfX(bb[6 * i + 3]), cy0 = cellOfY(bb[6 * i + 1]), cy1 = cellOfY(bb[6 * i + 4]);
     for (let d = -1; d <= 1; d++) {
-      for (const j of buckets.get(k + d) ?? []) {
-        if (j === i || Math.abs(bb[6 * j + 2] - top) > tol) continue;
-        const ox = Math.min(bb[6 * i + 3], bb[6 * j + 3]) - Math.max(bb[6 * i], bb[6 * j]);
-        const oy = Math.min(bb[6 * i + 4], bb[6 * j + 4]) - Math.max(bb[6 * i + 1], bb[6 * j + 1]);
-        if (ox <= 0 || oy <= 0) continue;
-        const ai = (bb[6 * i + 3] - bb[6 * i]) * (bb[6 * i + 4] - bb[6 * i + 1]);
-        const aj = (bb[6 * j + 3] - bb[6 * j]) * (bb[6 * j + 4] - bb[6 * j + 1]);
-        if (ox * oy < 0.6 * Math.min(ai, aj)) continue;
-        const ri = find(i), rj = find(j);
-        if (ri !== rj) parent[rj] = ri;
+      for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) {
+        for (const j of buckets.get(keyOf(k + d, cx, cy)) ?? []) meet(i, j, top);
       }
     }
   }

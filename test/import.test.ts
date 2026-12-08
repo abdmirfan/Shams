@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -375,4 +376,26 @@ describe("example Baghdad houses (examples/)", () => {
       expect(a.report.layerTriangles.Trees).toBe(b.report.layerTriangles.Trees);
     });
   }
+});
+
+describe("model hash with companion files", () => {
+  const obj = "mtllib a.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl red\nf 1 2 3\n";
+  const mtl = "newmtl red\nKd 1 0 0\n";
+  it("keeps the model file's own SHA-256 and adds a combined one when the .mtl is opened with it", async () => {
+    const bytes = new TextEncoder().encode(obj);
+    const alone = await parseModel({ name: "m.obj", bytes }, env);
+    const withMtl = await parseModel({ name: "m.obj", bytes, companions: { "a.mtl": mtl }, companionBytes: { "a.mtl": new TextEncoder().encode(mtl) } }, env);
+    const main = createHash("sha256").update(bytes).digest("hex");
+    expect(alone.report.sha256).toBe(main);
+    expect(alone.report.sha256Combined).toBeUndefined();
+    expect(withMtl.report.sha256).toBe(main); // backward compatible: saved projects and old exports still match
+    const mtlHash = createHash("sha256").update(mtl).digest("hex");
+    expect(withMtl.report.sha256Combined).toBe(createHash("sha256").update(`m.obj\t${main}\na.mtl\t${mtlHash}\n`).digest("hex"));
+    expect(withMtl.report.companionFiles).toEqual(["a.mtl"]);
+    // A changed .mtl changes the combined hash only.
+    const other = await parseModel({ name: "m.obj", bytes, companions: { "a.mtl": mtl + "d 0.5\n" } }, env);
+    expect(other.report.sha256).toBe(main);
+    expect(other.report.sha256Combined).not.toBe(withMtl.report.sha256Combined);
+  });
+
 });

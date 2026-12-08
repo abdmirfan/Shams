@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { unzlibSync, zlibSync } from "fflate";
 import { planTiles } from "../src/export/tiles";
 import { estimateBytes, formatBytes, mmToPt, mmToPx, paperMm, paperPt, paperPx, resolveSize, sizeProblem } from "../src/export/paper";
-import { BOM, buildCsv, csvBytes, csvComment, csvField, SUN_HOURS_COLUMNS, sunHoursRows } from "../src/export/csv";
+import { BOM, buildCsv, csvBytes, csvComment, csvField, csvParts, SUN_HOURS_COLUMNS, sunHoursRows } from "../src/export/csv";
+import { encode } from "../src/export/encode-core";
+import { flateRgb, PngSink } from "../src/export/encoder";
 import { buildPdf, num, pdfString } from "../src/export/pdf";
 import { crc32, PngStream } from "../src/export/png";
 import { sheetLayout } from "../src/export/layout";
@@ -368,5 +370,38 @@ describe("credits", () => {
   it("sheet units are localised", () => {
     expect(ar.export.sheet.hUnit).toBe("ساعة");
     expect(ar.export.sheet.unitsValue).not.toMatch(/\bh\b/);
+  });
+});
+
+describe("exports without UI-thread blocks", () => {
+  it("batched CSV parts give exactly the bytes of buildCsv", async () => {
+    const rows = Array.from({ length: 12_345 }, (_, i) => ["surface", `L${i % 7}`, i * 0.5, -i, 3, 0, 0, 1, 1.25, i % 13]);
+    const ref = csvBytes(buildCsv(["# a", "b, c"], SUN_HOURS_COLUMNS, rows));
+    let yields = 0;
+    const parts = await csvParts(["# a", "b, c"], SUN_HOURS_COLUMNS, rows, async () => { yields++; }, 1000);
+    const joined = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let o = 0;
+    for (const p of parts) { joined.set(p, o); o += p.length; }
+    expect(Array.from(joined)).toEqual(Array.from(ref));
+    expect(yields).toBe(12);
+  });
+
+  it("PNG and PDF bands made by the encoder (worker code) equal the direct ones", async () => {
+    const W = 37, H = 23;
+    const rgba = new Uint8Array(W * H * 4).map((_, i) => (i * 31) & 255);
+    const ref = new PngStream(W, H, true);
+    ref.addRows(rgba, 10);
+    ref.addRows(rgba.subarray(10 * W * 4), H - 10);
+    const sink = new PngSink(W, H, true); // no Worker in Node: the same code runs in place
+    await sink.addRows(rgba.slice(0, 10 * W * 4), 10);
+    await sink.addRows(rgba.slice(10 * W * 4), H - 10);
+    const a = await sink.finish(), b = ref.finish();
+    expect(a.map((c) => Array.from(c))).toEqual(b.map((c) => Array.from(c)));
+    const band = await flateRgb(rgba.slice());
+    const rgb = unzlibSync(band);
+    expect(rgb.length).toBe(W * H * 3);
+    expect([rgb[0], rgb[1], rgb[2], rgb[3]]).toEqual([rgba[0], rgba[1], rgba[2], rgba[4]]);
+    const [err] = encode({ op: "pngRows", id: 999, rgba, rows: 1 }, new Map());
+    expect(err.op).toBe("error");
   });
 });

@@ -190,5 +190,10 @@ export const ar: Strings = {
       adaptiveNote: "للغرف ذات التهوية الطبيعية التي يفتح فيها الناس النوافذ. الحرارة الخارجية السائدة: متوسط الأيام السبعة السابقة.",
     },
   },
+  tasks: {
+    working: "جارٍ العمل…", cancel: "إلغاء", cancelling: "جارٍ الإلغاء…", left: "يتبقّى نحو {t}", seconds: "{n} ث", minutes: "{n} د",
+    importModel: "فتح النموذج", sunHours: "ساعات الشمس", radiation: "الإشعاع", exportFile: "التصدير", saveProject: "حفظ المشروع", openProject: "فتح المشروع", autosave: "الحفظ التلقائي",
+    stagePrepare: "تهيئة النموذج لتتبّع الأشعة", stageBlockers: "بناء الهندسة المظلِّلة", stageGrid: "إنشاء شبكة التحليل", stageColours: "تلوين النتائج", stageCompress: "الضغط", stageUnpack: "فكّ الضغط", stageScene: "بناء المشهد ثلاثي الأبعاد", stageRays: "تتبّع الأشعة من {n} خلية",
+  },
   compass: { N: "ش", E: "ق", S: "ج", W: "غ" },
 };

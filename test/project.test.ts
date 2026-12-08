@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { zipSync, strToU8 } from "fflate";
-import { migrate, readShams, SCHEMA_VERSION, ShamsFileError, writeShams, safeFileName, type ProjectState } from "../src/project/format";
+import { migrate, readShams, readShamsAsync, SCHEMA_VERSION, ShamsFileError, writeShams, writeShamsAsync, safeFileName, type ProjectState } from "../src/project/format";
 
 const state = (): ProjectState => ({
   name: "Courtyard house",
@@ -186,5 +186,30 @@ describe("analysis settings and model hash (optional fields on schema v3)", () =
     expect(m.radiationSettings!.custom).toMatchObject({ startDay: 31, endHour: 0 });
     expect(m.sunHoursSettings).toMatchObject({ preset: "dec21", timestep: 4 });
     expect(m.modelSha256).toBeUndefined();
+  });
+});
+
+describe(".noor zip in workers (no UI freeze on big models)", () => {
+  it("async write and read give the same project as the sync ones", async () => {
+    const model = new Uint8Array(200_000).map((_, i) => (i * 7) & 255);
+    const comps = [{ name: "a.mtl", bytes: strToU8("newmtl a\n") }];
+    const bytes = await writeShamsAsync(state(), model, new Uint8Array([9, 9]), comps);
+    const a = await readShamsAsync(bytes);
+    const b = readShams(writeShams(state(), model, new Uint8Array([9, 9]), comps));
+    expect(a.state).toEqual(b.state);
+    expect(Array.from(a.modelBytes!)).toEqual(Array.from(model));
+    expect(a.companions.map((c) => c.name)).toEqual(["a.mtl"]);
+    expect(readShams(bytes).state).toEqual(b.state); // readable by the sync reader too
+    await expect(readShamsAsync(new Uint8Array([1, 2, 3]))).rejects.toBeInstanceOf(ShamsFileError);
+  });
+});
+
+describe("combined model hash in projects", () => {
+  it("is saved when present and absent from older files", () => {
+    const s = { ...state(), modelSha256: "a".repeat(64), modelSha256Combined: "b".repeat(64) };
+    const back = readShams(writeShams(s, new Uint8Array([1]), null)).state;
+    expect(back.modelSha256).toBe("a".repeat(64));
+    expect(back.modelSha256Combined).toBe("b".repeat(64));
+    expect(readShams(writeShams(state(), new Uint8Array([1]), null)).state.modelSha256Combined).toBeUndefined();
   });
 });

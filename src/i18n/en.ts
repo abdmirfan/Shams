@@ -190,5 +190,10 @@ export const en = {
     },
   },
   compass: { N: "N", E: "E", S: "S", W: "W" },
+  tasks: {
+    working: "Working…", cancel: "Cancel", cancelling: "Cancelling…", left: "about {t} left", seconds: "{n} s", minutes: "{n} min",
+    importModel: "Opening model", sunHours: "Sun hours", radiation: "Radiation", exportFile: "Export", saveProject: "Saving project", openProject: "Opening project", autosave: "Autosaving",
+    stagePrepare: "Preparing the model for rays", stageBlockers: "Building the shading geometry", stageGrid: "Making the analysis grid", stageColours: "Colouring the results", stageCompress: "Compressing", stageUnpack: "Unpacking", stageScene: "Building the 3D scene", stageRays: "Tracing rays from {n} cells",
+  },
 };
 export type Strings = typeof en;

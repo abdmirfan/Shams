@@ -26,6 +26,9 @@ export interface ImportReport {
   fileName: string;
   /** SHA-256 of the source file (hex), computed at import. */
   sha256?: string;
+  /** When files were opened with the model (e.g. the .obj's .mtl): combinedSha256 (hash.ts) of the model and those files, and their names. */
+  sha256Combined?: string;
+  companionFiles?: string[];
   format: Format;
   /** Units the file is read in. Files without units (OBJ, STL, PLY, 3DS) are guessed and can be changed. */
   units: Units;
@@ -140,7 +143,7 @@ export const MAX_FILE_BYTES = 1.5 * 1024 ** 3;
 export const EDGE_TRIANGLE_LIMIT = 1_500_000;
 
 /** Words that make a layer name default to context (matched anywhere in the name, any case). */
-export const CONTEXT_WORDS = ["context", "surround", "site", "existing", "neighbo", "terrain", "tree", "vegetation", "planting", "محيط", "موقع", "أشجار", "اشجار"];
+export const CONTEXT_WORDS = ["context", "surround", "site", "existing", "neighbo", "terrain", "tree", "vegetation", "planting", "محيط", "موقع", "أشجار", "اشجار", "سياق"];
 const CONTEXT_NAME = new RegExp(CONTEXT_WORDS.join("|"), "i");
 /**
  * Default role for a layer: context if its name says so, otherwise analysis.

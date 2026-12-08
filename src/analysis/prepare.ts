@@ -1,0 +1,164 @@
+/**
+ * Analysis set-up that runs in a worker (pool.ts prepare/call), so a run
+ * never blocks the UI thread (standing rule, docs/ladybug-parity.md
+ * section 11). Measured on the 500k-triangle block city before the move:
+ * blocker BVH + grids + ground footprint 1.6 s (sun hours) to 5.3 s
+ * (radiation) on the main thread; the 5M-triangle BVH alone 2.8 s.
+ *
+ * - collectMeshInputs (main thread, cheap): each mesh's own position/index
+ *   arrays plus its world matrix and flags. Arrays are structured-cloned to
+ *   the worker (shared buffers are copied once per message).
+ * - prepareAnalysis (worker): world-space geometries, the blocker BVH
+ *   (context.ts), the surface and ground grids (grid.ts), ground cells inside
+ *   footprints dropped.
+ * - gridDrawArrays (worker): the result mesh arrays (gridGeometry + smooth
+ *   vertex values), turned into a BufferGeometry on the main thread by
+ *   drawGeometry.
+ */
+import * as THREE from "three";
+import type { MeshBVH } from "three-mesh-bvh";
+import { buildContext, insideFootprint } from "./context";
+import { filterGrid, gridGeometry, groundGrid, surfaceGrid, type AnalysisGrid } from "./grid";
+import { gridVertexValues } from "./smooth";
+
+export interface MeshInput {
+  /** Position array of the mesh's geometry (its own coordinates). */
+  position: Float32Array;
+  index: Uint32Array | Uint16Array | null;
+  /** World matrix, column-major (Matrix4.elements). */
+  matrix: number[];
+  /** Casts shade / blocks the sky. */
+  blocker: boolean;
+  /** Gets results (not a context layer). */
+  analysis: boolean;
+}
+
+export interface PrepareInput {
+  meshes: MeshInput[];
+  /** Cell size (m). */
+  cellSize: number;
+  /** Add a ground grid (cells inside building footprints dropped). */
+  ground: boolean;
+}
+
+export type PrepareStage = "blockers" | "grid" | "ground";
+
+export interface Prepared {
+  grids: AnalysisGrid[];
+  /** Blocker BVH (null when nothing blocks). */
+  bvh: MeshBVH | null;
+  /** Largest absolute coordinate of the blockers (for effectiveRayOffset). */
+  maxAbs: number;
+}
+
+/**
+ * Inputs for prepareAnalysis from a model root. Blockers: every mesh except
+ * glass that lets sunlight through (userData.letsSunThrough, import/glass.ts);
+ * analysis surfaces: every mesh whose role is not "context".
+ */
+export function collectMeshInputs(root: THREE.Object3D): MeshInput[] {
+  root.updateMatrixWorld(true);
+  const out: MeshInput[] = [];
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    const pos = m.isMesh ? m.geometry?.getAttribute("position") : null;
+    if (!pos) return;
+    const blocker = !m.userData.letsSunThrough;
+    const analysis = m.userData.role !== "context";
+    if (!blocker && !analysis) return;
+    let position: Float32Array;
+    if ((pos as THREE.BufferAttribute).isBufferAttribute && pos.array instanceof Float32Array && pos.itemSize === 3) position = pos.array;
+    else {
+      position = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) { position[3 * i] = pos.getX(i); position[3 * i + 1] = pos.getY(i); position[3 * i + 2] = pos.getZ(i); }
+    }
+    const idx = m.geometry.getIndex();
+    const index = idx ? (idx.array instanceof Uint32Array || idx.array instanceof Uint16Array ? idx.array : Uint32Array.from(idx.array as ArrayLike<number>)) : null;
+    out.push({ position, index, matrix: m.matrixWorld.elements.slice(), blocker, analysis });
+  });
+  return out;
+}
+
+function worldGeometry(m: MeshInput): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  // applyMatrix4 changes positions in place: work on a copy (the input array may be shared by several meshes).
+  g.setAttribute("position", new THREE.BufferAttribute(m.position.slice(), 3));
+  if (m.index) g.setIndex(new THREE.BufferAttribute(m.index, 1));
+  g.applyMatrix4(new THREE.Matrix4().fromArray(m.matrix));
+  return g;
+}
+
+/** Blocker BVH and grids (the main-thread code of SunHoursTool/RadiationTool.run before 2026-12-08, unchanged in effect). */
+export function prepareAnalysis(input: PrepareInput, onStage?: (s: PrepareStage) => void): Prepared {
+  onStage?.("blockers");
+  const geoms = input.meshes.map(worldGeometry);
+  const all = geoms.filter((_, i) => input.meshes[i].blocker);
+  const analysis = geoms.filter((_, i) => input.meshes[i].analysis);
+  const bvh = all.length ? buildContext(all) : null;
+  let maxAbs = 0;
+  const box = new THREE.Box3();
+  for (const g of all) {
+    g.computeBoundingBox();
+    const b = g.boundingBox!;
+    box.union(b);
+    maxAbs = Math.max(maxAbs, Math.abs(b.min.x), Math.abs(b.min.y), Math.abs(b.min.z), Math.abs(b.max.x), Math.abs(b.max.y), Math.abs(b.max.z));
+  }
+  const grids: AnalysisGrid[] = [];
+  onStage?.("grid");
+  if (analysis.length) grids.push(surfaceGrid(analysis, input.cellSize));
+  if (input.ground && bvh && !box.isEmpty()) {
+    onStage?.("ground");
+    // Ground cells inside building footprints are always unlit: drop them so
+    // they neither draw nor pull the ground average down.
+    const ground = groundGrid(box, input.cellSize, { z: box.min.z });
+    const inside = insideFootprint(bvh, ground.centroids);
+    grids.push(filterGrid(ground, inside.map((x) => !x)));
+  }
+  return { grids, bvh, maxAbs };
+}
+
+/** Every distinct buffer of the grids (for a transfer list). */
+export function gridBuffers(grids: AnalysisGrid[]): ArrayBuffer[] {
+  const set = new Set<ArrayBuffer>();
+  for (const g of grids) {
+    for (const v of Object.values(g)) if (ArrayBuffer.isView(v)) set.add(v.buffer as ArrayBuffer);
+  }
+  return [...set];
+}
+
+/** Arrays of one result mesh. */
+export interface DrawArrays {
+  position: Float32Array;
+  normal: Float32Array;
+  index: Uint32Array | null;
+  value: Float32Array;
+}
+
+/** The fields of a grid gridDrawArrays needs (sent to the worker for each redraw). */
+export type DrawGrid = Pick<AnalysisGrid, "count" | "vertices" | "faces" | "triangleCell" | "normals" | "vertexNodes" | "vertexWeights" | "cellNodes" | "nodeCount" | "areas" | "kind">;
+
+export function drawGrid(g: AnalysisGrid): DrawGrid {
+  const { count, vertices, faces, triangleCell, normals, vertexNodes, vertexWeights, cellNodes, nodeCount, areas, kind } = g;
+  return { count, vertices, faces, triangleCell, normals, vertexNodes, vertexWeights, cellNodes, nodeCount, areas, kind };
+}
+
+export function gridDrawArrays(grid: DrawGrid, values: Float32Array, smooth: boolean): DrawArrays {
+  const g = gridGeometry(grid as AnalysisGrid, smooth);
+  const idx = g.getIndex();
+  return {
+    position: g.getAttribute("position").array as Float32Array,
+    normal: g.getAttribute("normal").array as Float32Array,
+    index: idx ? (idx.array as Uint32Array) : null,
+    value: gridVertexValues(grid as AnalysisGrid, values, smooth),
+  };
+}
+
+/** Main thread: a BufferGeometry from worker arrays (no copies). */
+export function drawGeometry(d: DrawArrays): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(d.position, 3));
+  g.setAttribute("normal", new THREE.BufferAttribute(d.normal, 3));
+  if (d.index) g.setIndex(new THREE.BufferAttribute(d.index, 1));
+  g.setAttribute("value", new THREE.BufferAttribute(d.value, 1));
+  return g;
+}

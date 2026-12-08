@@ -21,7 +21,9 @@
  *     { onProgress: (f) => bar.value = f, signal: abort.signal });
  */
 import { MeshBVH } from "three-mesh-bvh";
-import type { ChunkMessage, ContextMessage, FromWorker, JobMessage, ToWorker, VisibilityJobMessage } from "./protocol";
+import type { ChunkMessage, ContextCopy, ContextMessage, FromWorker, JobMessage, ToWorker, VisibilityJobMessage } from "./protocol";
+import type { AnalysisGrid } from "./grid";
+import type { PrepareInput, PrepareStage } from "./prepare";
 import type { SunVectorsInput } from "./sunhours";
 import { wordsPerCell } from "./radiation";
 
@@ -93,6 +95,8 @@ export class SunHoursPool {
   private readonly create: () => WorkerLike;
   private slots: Slot[] = [];
   private context: MeshBVH | null = null;
+  /** Serialised context made by prepare() in a worker; kept to send to workers created later. */
+  private contextCopy: ContextCopy | null = null;
   private contextVersion = 0;
   private nextJobId = 1;
   private queue: Promise<unknown> = Promise.resolve();
@@ -112,7 +116,81 @@ export class SunHoursPool {
    */
   setContext(bvh: MeshBVH | null): void {
     this.context = bvh;
+    this.contextCopy = null;
     this.contextVersion++;
+  }
+
+  /**
+   * Builds the blocker BVH and the grids in a worker (prepare.ts) and makes
+   * that BVH the context of every worker for the following runs. The UI
+   * thread only copies the mesh arrays into the message. Queued like run().
+   */
+  prepare(input: PrepareInput, options: { signal?: AbortSignal; onStage?: (s: PrepareStage) => void } = {}): Promise<{ grids: AnalysisGrid[]; maxAbs: number }> {
+    return this.enqueue(() => {
+      this.ensureWorkers();
+      const version = ++this.contextVersion;
+      this.context = null;
+      this.contextCopy = null;
+      const [first, ...rest] = this.slots;
+      return this.request<{ grids: AnalysisGrid[]; maxAbs: number }>(first, (jobId) => [{ type: "prepare", jobId, version, copies: rest.length + 1, input }, []], options.signal, (m) => {
+        if (m.type === "stage") { options.onStage?.(m.stage); return undefined; }
+        if (m.type !== "prepared") return undefined;
+        first.contextVersion = version;
+        // One copy per other worker (moved, not copied, on this thread) and one kept for workers made later.
+        rest.forEach((slot, i) => {
+          const c = m.contexts[i];
+          const msg: ContextMessage = { type: "context", version, bvh: c?.bvh ?? null, positions: c?.positions ?? null };
+          slot.worker.postMessage(msg, c ? contextTransfer(c) : []);
+          slot.contextVersion = version;
+        });
+        this.contextCopy = m.contexts[rest.length] ?? null;
+        return { value: { grids: m.grids, maxAbs: m.maxAbs } };
+      });
+    });
+  }
+
+  /** Runs one of worker-core.ts CALLS (sky, draw, integrate) in a worker. Queued like run(). */
+  call<T>(fn: string, args: unknown, options: { signal?: AbortSignal; transfer?: Transferable[] } = {}): Promise<T> {
+    return this.enqueue(() => {
+      this.ensureWorkers();
+      return this.request<T>(this.slots[0], (jobId) => [{ type: "call", jobId, fn, args }, options.transfer ?? []], options.signal,
+        (m) => (m.type === "callResult" ? { value: m.value as T } : undefined));
+    });
+  }
+
+  /** One message to one worker and its answer (`accept` returns the value when the answer has come). */
+  private request<T>(slot: Slot, make: (jobId: number) => [ToWorker, Transferable[]], signal: AbortSignal | undefined,
+    accept: (m: FromWorker) => { value: T } | undefined): Promise<T> {
+    if (signal?.aborted) return Promise.reject(abortError());
+    const jobId = this.nextJobId++;
+    return new Promise<T>((resolve, reject) => {
+      let settled = false;
+      const cleanup = () => {
+        settled = true;
+        signal?.removeEventListener("abort", onAbort);
+        slot.worker.onmessage = null;
+        slot.worker.onerror = null;
+      };
+      const fail = (err: unknown) => {
+        if (settled) return;
+        cleanup();
+        this.dispose(); // the worker may be mid-job; replace it (and drop contexts now out of step)
+        reject(err);
+      };
+      const onAbort = () => fail(abortError());
+      signal?.addEventListener("abort", onAbort);
+      slot.worker.onmessage = (ev) => {
+        if (settled) return;
+        const m = ev.data;
+        if (m.type === "error") { fail(new Error(m.message)); return; }
+        if (m.jobId !== jobId) return;
+        const r = accept(m);
+        if (r) { cleanup(); resolve(r.value); }
+      };
+      slot.worker.onerror = (ev) => fail(new Error(`analysis worker crashed: ${ev.message ?? "unknown error"}`));
+      const [msg, transfer] = make(jobId);
+      slot.worker.postMessage(msg, transfer);
+    });
   }
 
   /**
@@ -158,7 +236,10 @@ export class SunHoursPool {
   private sendContext(slot: Slot): void {
     let msg: ContextMessage;
     const transfer: Transferable[] = [];
-    if (this.context) {
+    if (this.contextCopy) {
+      // A worker made after prepare() (e.g. after a Cancel): structured-cloned from the kept copy.
+      msg = { type: "context", version: this.contextVersion, bvh: this.contextCopy.bvh, positions: this.contextCopy.positions };
+    } else if (this.context) {
       // Fresh copies for each worker, so they can be transferred (moved).
       const bvh = MeshBVH.serialize(this.context, { cloneBuffers: true });
       const positions = (this.context.geometry.getAttribute("position").array as Float32Array).slice();
@@ -256,6 +337,7 @@ export class SunHoursPool {
           if (m.jobId !== jobId && m.type !== "error") return;
           if (m.type === "error") { fail(new Error(`analysis worker: ${m.message}`)); return; }
           if (m.type === "progress") { chunkDone[m.chunkId] = m.done; report(); return; }
+          if (m.type !== "result" && m.type !== "visResult") return;
           // result
           const { start, end } = chunks[m.chunkId];
           const data = m.type === "visResult" ? m.bits : m.hours;
@@ -281,6 +363,13 @@ export class SunHoursPool {
       }
     });
   }
+}
+
+function contextTransfer(c: ContextCopy): Transferable[] {
+  const t: Transferable[] = [...c.bvh.roots, c.positions.buffer];
+  if (c.bvh.index) t.push(c.bvh.index.buffer);
+  if (c.bvh.indirectBuffer) t.push(c.bvh.indirectBuffer.buffer);
+  return t;
 }
 
 function abortError(): Error {
