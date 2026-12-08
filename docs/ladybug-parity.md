@@ -333,6 +333,12 @@ Goal: wherever a material changes a result, Noor uses the surface's real materia
 - Sources to cite: ASHRAE Handbook Fundamentals (2021) ch. 26 and 33, CIBSE Guide A (2015), ISO 10456, the Iraqi thermal insulation code, the LBNL IGDB/WINDOW data for glazing, and the OpenStudio Standards data (BSD-licensed data, cited). Measured Iraqi values from published papers where available. No Honeybee code.
 - Users can add their own materials and save them in the project or in a personal library.
 
+**Accuracy rules (Irfan, 2026-12-08)**
+- Every value has a primary source (standard, handbook table or peer-reviewed measurement) with table/page reference. No secondary blog or vendor values unless the product is named.
+- Where sources disagree (e.g. ISO 10456 vs CIBSE Guide A vs ASHRAE), the library stores the chosen value plus the range and the reason for the choice.
+- An independent Opus verification pass re-checks every number against its cited source and cross-checks between sources before the library ships; its discrepancy list is reported to Irfan.
+- Properties in scope: optical (reflectance, specularity, roughness, solar absorptance, emissivity, VT, SHGC), thermal (conductivity, density, specific heat, U-value), and water-vapour resistance factor μ (ISO 10456) for later condensation/moisture checks. Thermal expansion is out of scope.
+
 **Mapping**
 - Auto-map on import by material name, layer name, IFC material (IfcMaterial / layer sets), colour and transparency; each object shows its material and how it was chosen (by name / by IFC / default).
 - Per-object override by click (same Assign tool as roles and glass) and per-layer.
