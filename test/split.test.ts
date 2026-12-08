@@ -63,3 +63,16 @@ describe("worker-side preparation (split.ts)", () => {
     expect(hits).toBeGreaterThan(20);
   });
 });
+
+describe("split: fans of identical faces (review S1)", () => {
+  it("200k copies of one triangle split in linear time (radial pairing capped at 64 per edge)", () => {
+    const parsed = parseObjText("v 0 0 0\nv 1 0 0\nv 0 1 0\n" + "f 1 2 3\n".repeat(200_000), "fan.obj");
+    const t0 = performance.now();
+    // No BVH: more than 65,535 faces in one place are refused there (bvhcheck.ts).
+    prepareLayers(parsed, undefined, { bvh: false });
+    const ms = performance.now() - t0;
+    console.log(`[split] 200k identical triangles: ${ms.toFixed(0)} ms`);
+    expect(parsed.layers[0].index.length).toBe(600_000);
+    expect(ms).toBeLessThan(10_000); // quadratic before: minutes
+  }, 60_000);
+});
