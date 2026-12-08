@@ -294,6 +294,17 @@ Noor is a professional tool for **students, academic researchers and practising 
 - Report-ready exports: PDF sheet with title block, legend, north arrow, scale, settings box and data credits; PNG/JPEG at print DPI; CSV.
 - Code-signed installer and app (needs a certificate; cost decision with Irfan), quiet auto-update, .noor files that open across versions.
 
+**Minimum and target hardware (Irfan, 2026-12-08)**
+- Minimum: Windows 10/11 64-bit, **16 GB RAM**, a GPU with WebGL 2 (any card from the last ~8 years), 5 GB free disk on any drive. Recommended: 32 GB, a discrete GPU, 8+ CPU cores.
+- Noor runs fully on the user's computer: no internet needed for any calculation. The WebView2 component only draws the interface (the same way many desktop apps draw theirs); it is not a browser session.
+
+**Native core stage (N1, after the large-model work)**
+- Move model import (3DM via openNURBS, IFC via the web-ifc C++ core, OBJ/glTF/DAE), connectivity splitting, normal repair, BVH building and ray casting (sun hours, view, sky mask) into Rust in src-tauri, multi-threaded, so the WebView's per-process JS heap (about 4 GB) stops being a limit and all 16+ GB and all cores are usable. Candidate ray engine: Embree (Apache-2.0) or an own Rust BVH.
+- The WebView keeps the UI and the WebGL viewport and receives meshes and results as binary buffers.
+- The TypeScript versions stay as reference implementations: the Rust core must match them on the test models before it replaces them.
+- A full native UI rewrite (no WebView at all) is not planned: it would cost months and change nothing the user can measure, because drawing is already on the GPU.
+- Effort: about 15–25 agent-days.
+
 **Audit criteria (added to the independent audit)**
 1. Accuracy vs Ladybug reference tables and published test cases.
 2. Reproducibility: can a result be re-created from its saved file and export alone?
