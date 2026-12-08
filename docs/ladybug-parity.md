@@ -375,6 +375,19 @@ Goal: Noor works as well for urban designers (streets, squares, blocks, district
 
 **Total new work ≈ 64 agent-days** (U7 and the CFD part of U8 are already counted in D1/D4). Proposed order: U2 → U5 → U1 → U3 → U4 → U6 → U10 → U9 → U8 stage 1 → U11, with U7 and CFD following the D-stages. U1 waits for materials M1 (surface temperatures).
 
+**Added by Irfan (2026-12-08, 11:55), to be researched before building** (research report extension first: methods, validation, standards, accuracy, engine/data licences):
+
+| # | Feature | Candidate methods (to be confirmed by research) |
+|---|---|---|
+| U12 | Urban energy balance (SUEWS-style: radiation, sensible/latent/storage heat per surface) | SUEWS / LUMPS / OHM (Grimmond, Järvi); own implementation |
+| U13 | Air pollution dispersion (traffic, point sources) | Gaussian plume / street-canyon models (OSPM-type) for screening; OpenFOAM for detailed |
+| U14 | Seasonal shade timeline: animation through days/seasons, video export | Existing sun/shadow engine + frame export |
+| U15 | Courtyard microclimate (air temperature, MRT, comfort inside courtyards) | Courtyard energy balance + MRT; validation vs Iraqi courtyard measurements |
+| U16 | Water and evaporative cooling (fountains, pools, misting, wet surfaces) | Evaporation/psychrometric models; effect on air temperature and UTCI |
+| U17 | Before/after design comparison (difference maps for any analysis) | Same grid, Δ maps, paired statistics |
+| U18 | Noise mapping (road/traffic, façade levels) | CNOSSOS-EU (Directive 2015/996), ISO 9613-2 |
+| U19 | Walkability and street-network analysis | Space syntax (integration, choice), network centrality, walk-shed/isochrones on OSM streets |
+
 **Updated after the research report (2026-12-08, project files research/urban-analysis.md)**
 - Build order: U2 → U5 → U3 → U4 → U1 → U6 → U10 → U9 → U7 → U8 (indicators, then CFD) → U11. Trees and ground surface temperature come before comfort maps, because MRT (driven by shade and hot ground) decides outdoor comfort in Iraqi summer.
 - U1: compute ground and wall surface temperatures from the material library (Ladybug assumes ground = air temperature). UTCI uses the weather-file 10 m wind; PET once CFD gives local wind. Default map = heat-stress hours (UTCI ≥ 38 °C) and "cooler than open ground". Official UTCI/PET scales by default; local calibrations (e.g. Cairo) only in Advanced. Targets: UTCI ±0.05 °C vs Ladybug; MRT RMSE ≤ 4 °C vs SOLWEIG, ≤ 5 °C vs measurements.
