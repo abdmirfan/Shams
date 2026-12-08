@@ -71,10 +71,14 @@ number arrays cross the bridge. Measured with the release app on Linux
 
 Large single responses get non-linearly slower (the WebView copies and
 re-allocates), so **transfers are cut into pieces of 8-16 MB**: the result of a
-job stays in a blob store in Rust and the TS side reads it piece by piece
-(`core_read(blobId, offset, length)`); uploads larger than 16 MB are sent as
-pieces to `core_write`. A 5M-triangle import result (~200 MB) is then about
-1.5 s of transfer, versus ~10 s in one piece.
+job above 16 MB stays in a blob store in Rust, the command answers a small
+NCB1 `{blobId, length}`, and the TS side reads it in 8 MB pieces
+(`core_blob_read(blobId, offset, length)`, then `core_blob_free`). Request
+bodies above 8 MB are written first in pieces (`core_blob_write`, headers
+`noor-blob`, `noor-offset`, `noor-total`) and the command is then sent with an
+empty body and the header `noor-blob`. `src/native/core.ts` `callCore` does
+all of this. A 5M-triangle import result (~200 MB) is then about 1.5 s of
+transfer, versus ~10 s in one piece.
 
 **Windows (WebView2) is not measured yet.** WebView2 uses a different IPC path
 (custom protocol over `WebResourceRequested`). Laptop check: run
@@ -228,6 +232,33 @@ material rules is the work, not the parsing.
   a native build buys memory and threads, not accuracy. Recommendation: keep the wasm worker
   until an IFC file actually hits the wasm memory limit; then link the C++ core as above.
 
+## 8b. Wiring in the app (milestone 5)
+
+All TS changes are new files plus two thin hooks:
+
+- `src/native/core.ts`: `nativeCore()` capability check (Tauri present and `core_info`
+  answers NCB1; `localStorage["noor.native"] = "off"` turns it off to compare with the TS
+  path), `callCore()` (pieces up and down, `core-progress` events to a callback, cancel
+  through an AbortSignal -> `core_cancel`), `CoreError` with the import error codes.
+- `src/native/import.ts` + one hook in `src/import/importer.ts` `importFile`: OBJ and STL go
+  to `core_import` first; `fallback` or any unexpected core error -> the import worker as
+  before; ImportError codes (empty, noGeometry, ...) are thrown as the worker would. Progress
+  phases (read/parse/mesh/edges/split/bvh) arrive through the same `onProgress` the import
+  card already uses, Cancel through the same AbortSignal. `parsedFromWire` gives the exact
+  ParsedModel the worker sends (tested).
+- `src/native/analysis.ts` + hooks in `src/analysis/pool.ts`: after `prepare()` (grids and
+  blocker BVH still built in the analysis worker), the blocker triangle soup goes to
+  `core_set_context` once per model state; `run()` and `runVisibility()` send only the cells
+  to `core_sun_hours` / `core_visibility` and fall back to the workers if the core is missing
+  or fails. With the core on, the other workers no longer get context copies (they get one
+  from the kept copy only if a run falls back), which saves one copy of the blockers per
+  worker in the WebView (~180 MB each at 5M triangles). Sun hours and radiation UIs are
+  unchanged; their progress cards get the fraction from the core.
+- Self-test through the real WebView IPC: `NOOR_CORE_SELFTEST=1` runs `CORE_SELFTEST_JS`
+  (core.rs) and writes `%TEMP%\noor-core-selftest.json` (pieces up and down, small and 42 MB
+  import, error codes, cancel, context + sun hours, stale-context refusal). Linux WebKitGTK:
+  all pass; the 42 MB STL (840k triangles) took 3.0 s wall, 1.6 s in the core.
+
 ## 8. Windows build notes (for the laptop check)
 
 - Toolchain: MSVC (the same one Tauri already uses). No C/C++ dependencies in
@@ -237,7 +268,14 @@ material rules is the work, not the parsing.
 - Release profile has `panic = "abort"`: a panic in the core ends the whole app.
   All inputs are validated (index range, array lengths, NaN) and errors are
   returned, never unwrapped. Keep it that way.
-- WebView2 IPC throughput: to measure (section 2).
+- WebView2 IPC throughput: to measure (section 2): `NOOR_IPC_BENCH=1`.
+- Core self-test on WebView2: `NOOR_CORE_SELFTEST=1` -> `%TEMP%\noor-core-selftest.json`,
+  `"pass": true` expected. Specific risk: raw request bodies with custom headers
+  (`noor-blob`...) go through WebView2's custom-protocol path; if headers do not arrive,
+  uploads above 8 MB fail and the app falls back to the TS path (slower, still correct).
+- Then in the app: import `examples/*.obj` and a large STL, run sun hours and radiation;
+  the console shows `[Noor] native import: ...`. Compare with `localStorage["noor.native"]
+  = "off"` (same numbers expected).
 - Defender may scan the large temp writes of the IPC bench; ignore those numbers
   if the first run is slow and repeat.
 - Thread count: `available_parallelism` on Windows counts logical cores of one

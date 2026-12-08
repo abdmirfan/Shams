@@ -17,6 +17,7 @@ import { blockCity, hospital, soupToObj } from "./perf/generators";
 import { parseModel, type ParseEnv } from "../src/import/parse";
 import { prepareLayers } from "../src/import/split";
 import { ImportError, type LayerData, type ParsedModel } from "../src/import/types";
+import { parsedFromWire } from "../src/native/import";
 
 const CLI = process.env.NOOR_CORE_CLI ?? join(__dirname, "../src-tauri/target/release/noor-core-cli");
 const HAVE = existsSync(CLI);
@@ -189,6 +190,18 @@ describe.skipIf(!HAVE)("native import vs TypeScript", () => {
     };
     for (const [k, t] of Object.entries(stls)) await expectSame(`${k}.stl`, enc.encode(t));
   });
+
+  it("parsedFromWire gives the ParsedModel the worker sends", async () => {
+    for (const [name, bytes, comp] of [
+      ["house_mm_yup.obj", file("models/house_mm_yup.obj"), { "house_mm_yup.mtl": file("models/house_mm_yup.mtl") }],
+      ["city.obj", enc.encode(soupToObj(blockCity(80_000, 5))), {}],
+    ] as const) {
+      const { ts, nat } = await both(name, bytes, comp);
+      const p = parsedFromWire(nat.result!);
+      expect(p).toEqual(ts.parsed);
+      for (const l of p.layers) expect(l.position.buffer.byteLength).toBe(l.position.byteLength); // own buffers
+    }
+  }, 120_000);
 
   it("errors: empty, no geometry, other formats fall back", async () => {
     const empty = nativeImport("x.obj", enc.encode("  \n\t"));

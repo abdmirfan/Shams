@@ -41,13 +41,15 @@ pub fn run() {
             app.manage(LaunchFile(Mutex::new(file)));
             app.manage(radiance::Jobs::default());
             app.manage(core::CoreState::default());
-            if std::env::var("NOOR_IPC_BENCH").as_deref() == Ok("1") {
-                // IPC throughput measurement (docs/native-core.md): run the script once the page has loaded.
-                if let Some(w) = app.get_webview_window("main") {
-                    std::thread::spawn(move || {
-                        std::thread::sleep(std::time::Duration::from_secs(4));
-                        let _ = w.eval(core::IPC_BENCH_JS);
-                    });
+            // IPC throughput measurement and core self-test (docs/native-core.md): run once the page has loaded.
+            for (var, js) in [("NOOR_IPC_BENCH", core::IPC_BENCH_JS), ("NOOR_CORE_SELFTEST", core::CORE_SELFTEST_JS)] {
+                if std::env::var(var).as_deref() == Ok("1") {
+                    if let Some(w) = app.get_webview_window("main") {
+                        std::thread::spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_secs(4));
+                            let _ = w.eval(js);
+                        });
+                    }
                 }
             }
             Ok(())
@@ -65,6 +67,10 @@ pub fn run() {
             core::core_sun_hours,
             core::core_visibility,
             core::core_footprint,
+            core::core_import,
+            core::core_blob_write,
+            core::core_blob_read,
+            core::core_blob_free,
             core::core_ipc_bench,
             core::core_ipc_bench_upload,
             core::core_ipc_bench_report

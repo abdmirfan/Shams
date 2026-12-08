@@ -23,6 +23,7 @@ import type { ImportReport, LayerData, ObjectRange, ParsedModel, ParseOptions, P
 import { ImportError, UNIT_SCALE } from "./types";
 import { canFallBackToMainThread } from "./fallback";
 import { layerRoleChanged, refreshGlass, registerLayer } from "./objectroles";
+import { nativeImport } from "../native/import";
 
 export type { ImportReport, ObjectRange, ParsedModel, ParseOptions, Role, SourceMaterial, Units } from "./types";
 export { ImportError, MAX_FILE_BYTES, UNIT_SCALE, defaultRole } from "./types";
@@ -161,7 +162,12 @@ export async function importFile(file: File, opts: ImportOptions = {}): Promise<
   formatOf(file.name); // unsupported, .skp, .dwg: fail fast
   checkSize(file.size);
   if (opts.signal?.aborted) throw new ImportError("aborted");
-  let parsed: ParsedModel | null = null;
+  // Desktop app: OBJ and STL in the native core (same result, off the WebView heap); null means use the worker.
+  let parsed: ParsedModel | null = await nativeImport(file, opts);
+  if (parsed) {
+    if (opts.signal?.aborted) throw new ImportError("aborted");
+    return buildModel(parsed);
+  }
   const small = canFallBackToMainThread(file.name, file.size);
   for (let attempt = 0; attempt < 3 && !parsed; attempt++) {
     const w = getWorker(!small);

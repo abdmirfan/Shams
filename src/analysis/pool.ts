@@ -26,6 +26,7 @@ import type { AnalysisGrid } from "./grid";
 import { drawGrid, type DrawArrays, type PrepareInput, type PrepareStage } from "./prepare";
 import type { SunVectorsInput } from "./sunhours";
 import { wordsPerCell } from "./radiation";
+import { NativeRays } from "../native/analysis";
 
 /** The part of the Worker interface the pool uses (lets tests pass a fake). */
 export interface WorkerLike {
@@ -108,6 +109,8 @@ export class SunHoursPool {
   private queue: Promise<unknown> = Promise.resolve();
   /** Stats of the last finished run. */
   lastStats: RunStats | null = null;
+  /** Desktop app: rays in the native core (src/native/analysis.ts), same results; the workers are the fallback. */
+  private native = new NativeRays();
 
   constructor(options: PoolOptions = {}) {
     this.size = Math.max(1, Math.floor(options.workers ?? defaultWorkerCount()));
@@ -125,6 +128,7 @@ export class SunHoursPool {
     this.context = bvh;
     this.contextCopy = null;
     this.contextVersion++;
+    this.native.clear();
   }
 
   /**
@@ -138,6 +142,9 @@ export class SunHoursPool {
       const version = ++this.contextVersion;
       this.context = null;
       this.contextCopy = null;
+      this.native.clear();
+      // With the native core the other workers get the context only if a run falls back to them (sendContext).
+      const nativeOn = await NativeRays.available();
       const [first, ...rest] = this.slots;
       let sent: { input: PrepareInput; refs: PartRef[] };
       try {
@@ -146,10 +153,15 @@ export class SunHoursPool {
         this.dispose(); // parts already sent are dropped with the worker
         throw e;
       }
-      return this.request<{ grids: AnalysisGrid[]; maxAbs: number }>(first, (jobId) => [{ type: "prepare", jobId, version, copies: rest.length + 1, input: sent.input, refs: sent.refs }, []], options.signal, (m) => {
+      return this.request<{ grids: AnalysisGrid[]; maxAbs: number }>(first, (jobId) => [{ type: "prepare", jobId, version, copies: nativeOn ? 1 : rest.length + 1, input: sent.input, refs: sent.refs }, []], options.signal, (m) => {
         if (m.type === "stage") { options.onStage?.(m.stage); return undefined; }
         if (m.type !== "prepared") return undefined;
         first.contextVersion = version;
+        if (nativeOn) {
+          this.contextCopy = m.contexts[0] ?? null;
+          this.native.setContext(version, this.contextCopy?.positions ?? null);
+          return { value: { grids: m.grids, maxAbs: m.maxAbs } };
+        }
         // One copy per other worker (moved, not copied, on this thread) and one kept for workers made later.
         rest.forEach((slot, i) => {
           const c = m.contexts[i];
@@ -212,7 +224,13 @@ export class SunHoursPool {
    * for the first to finish. Rejects with an AbortError when cancelled.
    */
   run(job: SunHoursJob, options: RunOptions = {}): Promise<Float32Array> {
-    return this.enqueue(() => this.runNow(job, options));
+    return this.enqueue(async () => {
+      const t0 = Date.now();
+      const n = await this.native.sunHours(this.contextVersion, job, options);
+      if (!n) return this.runNow(job, options);
+      this.lastStats = { rays: n.stats.rays, seconds: (Date.now() - t0) / 1000 };
+      return n.hours;
+    });
   }
 
   /**
@@ -220,7 +238,13 @@ export class SunHoursPool {
    * per cell, radiation.ts). Queued like run().
    */
   runVisibility(job: VisibilityJob, options: RunOptions = {}): Promise<Uint32Array> {
-    return this.enqueue(() => {
+    return this.enqueue(async () => {
+      const t0 = Date.now();
+      const n = await this.native.visibility(this.contextVersion, job, options);
+      if (n) {
+        this.lastStats = { rays: n.stats.rays, seconds: (Date.now() - t0) / 1000 };
+        return n.bits;
+      }
       const W = wordsPerCell(job.dirs.count);
       return this.runChunks<Uint32Array>(job.points, job.normals, options, W, (n) => new Uint32Array(n * W),
         (jobId) => {

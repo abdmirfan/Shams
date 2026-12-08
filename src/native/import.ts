@@ -1,0 +1,93 @@
+/**
+ * Model import through the native core (noor-core import/, milestone 4):
+ * OBJ (+MTL) and STL, with results identical to the import worker's
+ * (test/native-import.test.ts). Returns null when the core is not there,
+ * the format is not handled natively or the core hands the file back
+ * ("fallback"); importer.ts then uses the worker as before.
+ */
+import type { LayerBVH, LayerData, ObjectRange, ParsedModel, ParseOptions, ProgressFn, ProgressPhase, SourceMaterial } from "../import/types";
+import { ImportError, type ImportErrorCode } from "../import/types";
+import { callCore, CoreError, nativeCore, own } from "./core";
+import type { Decoded } from "./wire";
+
+const NATIVE_FORMATS = /\.(obj|stl)$/i;
+const PHASES = new Set<ProgressPhase>(["read", "parse", "mesh", "edges", "split", "bvh"]);
+const ERROR_CODES = new Set<ImportErrorCode>(["unsupported", "skp", "dwg", "tooBig", "empty", "noGeometry", "noMesh", "badFile", "gltfExternal", "aborted", "workerFailedLarge"]);
+
+export interface NativeImportOptions {
+  companions?: File[];
+  onProgress?: ProgressFn;
+  signal?: AbortSignal;
+  parse?: ParseOptions;
+}
+
+/** Numbers that are not finite travel as strings ("NaN", "Infinity"). */
+const num = (v: unknown) => (typeof v === "string" ? Number(v) : v);
+
+function material(m: Record<string, unknown>): SourceMaterial {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(m)) out[k] = k === "name" ? v : num(v);
+  return out as unknown as SourceMaterial;
+}
+
+/** The core's NCB1 result as the ParsedModel the worker would send (each array in its own buffer). */
+export function parsedFromWire(d: Decoded): ParsedModel {
+  const meta = d.meta as { report: ParsedModel["report"]; layers: Record<string, unknown>[] };
+  const layers: LayerData[] = meta.layers.map((m, i) => {
+    const a = (k: string) => d.arrays[`l${i}.${k}`];
+    const index = own(a("index") as Uint32Array);
+    let objects: ObjectRange[];
+    if (typeof m.parts === "number") {
+      const s = a("partStart") as Uint32Array, c = a("partCount") as Uint32Array;
+      objects = Array.from(s, (start, k) => ({ id: `part${k}`, name: "", start, count: c[k] }));
+    } else objects = m.objects as ObjectRange[];
+    let bvh: LayerBVH | undefined;
+    const nodes = a("bvh"), order = a("order") as Uint32Array | undefined;
+    if (nodes && order) {
+      // three-mesh-bvh uses 16-bit indirect buffers up to 65,536 triangles.
+      const indirectBuffer = order.length > 65536 ? own(order) : Uint16Array.from(order);
+      bvh = { roots: [own(nodes as Uint32Array).buffer as ArrayBuffer], indirectBuffer };
+    }
+    const edges = a("edges");
+    return {
+      name: m.name as string,
+      position: own(a("position") as Float32Array),
+      normal: own(a("normal") as Float32Array),
+      index,
+      groups: m.groups as LayerData["groups"],
+      materials: (m.materials as Record<string, unknown>[]).map(material),
+      objects,
+      edges: edges ? own(edges as Float32Array) : null,
+      ...(m.pieces ? { pieces: true } : {}),
+      ...(bvh ? { bvh } : {}),
+    };
+  });
+  return { report: meta.report, layers };
+}
+
+/** Native import, or null to use the import worker. Throws ImportError for the errors the worker would report. */
+export async function nativeImport(file: File, opts: NativeImportOptions = {}): Promise<ParsedModel | null> {
+  if (!NATIVE_FORMATS.test(file.name) || !(await nativeCore())) return null;
+  opts.onProgress?.("read");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const comps = opts.companions ?? [];
+  const arrays: Record<string, Uint8Array> = { file: bytes };
+  for (let i = 0; i < comps.length; i++) arrays[`companion${i}`] = new Uint8Array(await comps[i].arrayBuffer());
+  if (opts.signal?.aborted) throw new ImportError("aborted");
+  const t0 = performance.now();
+  try {
+    const d = await callCore("core_import", { name: file.name, companions: comps.map((c) => c.name), options: opts.parse ?? {} }, arrays, {
+      signal: opts.signal,
+      onProgress: (stage, f) => { if (PHASES.has(stage as ProgressPhase)) opts.onProgress?.(stage as ProgressPhase, f ?? undefined); },
+    });
+    const parsed = parsedFromWire(d);
+    console.info(`[Noor] native import: ${parsed.report.triangles} triangles in ${Math.round(performance.now() - t0)} ms (core ${Math.round(((d.meta.seconds as number) ?? 0) * 1000)} ms)`);
+    return parsed;
+  } catch (e) {
+    const err = e instanceof CoreError ? e : null;
+    if (err?.code === "cancelled" || opts.signal?.aborted) throw new ImportError("aborted");
+    if (err?.code && ERROR_CODES.has(err.code as ImportErrorCode)) throw new ImportError(err.code as ImportErrorCode, err.params, err.message);
+    if (err?.code !== "fallback") console.warn("[Noor] native import failed; using the import worker.", e);
+    return null;
+  }
+}
