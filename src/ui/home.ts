@@ -4,7 +4,8 @@
  */
 import { fmt, lang, onLang, t } from "../i18n";
 import type { ProjectStorage, RecentEntry } from "../project/storage";
-import { SITES } from "../site";
+import { newProjectSite, setNewProjectSite, SITES } from "../site";
+import { cityPicker } from "./citypicker";
 import { theme, onTheme } from "../theme";
 import lockupLight from "../assets/brand/lockup-light.svg";
 import lockupDark from "../assets/brand/lockup-dark.svg";
@@ -113,6 +114,8 @@ export class Home {
       h("button", { class: "btn primary", onclick: () => { this.hide(); this.actions.newProject(); } }, T.home.newProject),
       h("button", { class: "btn", onclick: () => this.actions.openProject() }, T.home.openProject),
       h("button", { class: "btn", onclick: () => { this.hide(); this.actions.openModel(); } }, T.home.openModel),
+      h("div", { class: "home-city" }, h("span", { class: "muted small" }, T.site.newCity),
+        cityPicker(newProjectSite().id, (id) => setNewProjectSite(id))),
     );
     this.grid = h("div", { class: "home-body" });
     el.append(

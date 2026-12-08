@@ -3,7 +3,7 @@
  * average daily low-high bar, monthly mean tick) above monthly global
  * horizontal radiation bars.
  */
-import { niceTicks, paletteRgb } from "../../analysis/colors";
+import { niceTicks, paletteFor, paletteRgb } from "../../analysis/colors";
 import type { ClimateSource } from "../builtin";
 import { monthlyStats, type MonthStats } from "../stats";
 import type { EpwData } from "../epw";
@@ -18,8 +18,8 @@ export function monthly(d: EpwData): MonthStats[] {
   return m;
 }
 
-/** Temperature colour: the "sun" ramp over 0-45 °C. */
-const tempRgb = (t: number) => paletteRgb(0.08 + 0.84 * Math.min(1, Math.max(0, t / 45)), "sun");
+/** Temperature colour: Ladybug "original" set over 0-45 °C. */
+const tempRgb = (t: number) => paletteRgb(Math.min(1, Math.max(0, t / 45)), paletteFor("monthlyChart"));
 
 export function drawMonthly(d: DrawCtx, src: ClimateSource, o: ChartOptions) {
   const { S } = stringsFor(o);
@@ -73,7 +73,7 @@ export function drawMonthly(d: DrawCtx, src: ClimateSource, o: ChartOptions) {
     text(d, nf(v), plot.x - 6, YG(v) + 4, { size: 10.5, color: c.muted, align: "right", ltr: true });
   }
   text(d, T.solar, plot.x, yG0 - 8, { size: 11, color: c.muted, align: "left" });
-  const solar = hex(paletteRgb(0.72, "sun"));
+  const solar = hex(paletteRgb(0.72, paletteFor("monthlyChart")));
   ms.forEach((m, i) => {
     const x = X(i);
     g.fillStyle = solar;

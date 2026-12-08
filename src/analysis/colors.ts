@@ -1,17 +1,11 @@
 /**
  * Legend colours for result maps (sun hours now, radiation later).
  *
- * The palettes are our own, designed in the OKLab colour space (Ottosson
- * 2020, a published perceptual colour model): lightness rises in equal
- * steps from dark to light while the hue turns. Because lightness alone
- * already orders the colours, the ramps stay readable for the common forms
- * of colour blindness and in greyscale prints. Chroma is pulled in where a
- * colour would fall outside the sRGB screen gamut.
+ * The palettes are the Ladybug Tools colour sets (see colorsets.ts for the
+ * source), so maps match what designers see in Ladybug. Stops are spread
+ * evenly over the legend range and blended linearly in sRGB.
  *
- * - "sun" (default): deep indigo -> magenta -> orange -> pale yellow.
- *   Few hours read as dark and cool, many hours as bright and warm.
- * - "cool": violet-blue -> teal -> green -> yellow (a viridis-like ramp,
- *   derived here from our own control points).
+ * - Sun hours default to "ecotect", radiation to "original" (see paletteFor()).
  * A mid grey can mark exactly 0 h ("never sunlit"), so it does not look like
  * merely "a little sun".
  *
@@ -19,9 +13,12 @@
  * stated. three.js vertex colours expect LINEAR values; gridVertexColors()
  * converts for you.
  */
+import { colorsetLut, paletteFor, type ColorSetName } from "./colorsets";
+export { paletteFor, COLORSET_NAMES, USER_COLORSETS, DEFAULT_COLORSET, LADYBUG_COLORSETS, LADYBUG_VERSION, isColorSetName } from "./colorsets";
+export type { ColorSetName, AnalysisKind } from "./colorsets";
 
 export type RGB = [number, number, number];
-export type PaletteName = "sun" | "cool";
+export type PaletteName = ColorSetName;
 
 /** Mid grey used for 0 h when Legend.zeroColor is not set to something else. */
 export const ZERO_GREY: RGB = [0.5, 0.5, 0.5];
@@ -41,75 +38,14 @@ export interface Legend {
   steps?: number;
 }
 
-// ------------------------------------------------------------------ palette design
-
-/**
- * Each ramp: lightness goes linearly from L0 to L1 over the whole ramp
- * (equal perceptual steps); chroma C and hue h (degrees, unwrapped so the
- * hue keeps turning the same way) follow the control points [t, C, h].
- */
-interface Design { L0: number; L1: number; points: [number, number, number][] }
-const DESIGN: Record<PaletteName, Design> = {
-  sun: {
-    L0: 0.27, L1: 0.95,
-    points: [[0.0, 0.11, 285], [0.35, 0.19, 335], [0.68, 0.17, 400 /* = 40 */], [1.0, 0.13, 460 /* = 100 */]],
-  },
-  cool: {
-    L0: 0.3, L1: 0.92,
-    points: [[0.0, 0.1, 290], [0.33, 0.1, 225], [0.67, 0.15, 150], [1.0, 0.17, 105]],
-  },
-};
-
 const LUT_SIZE = 256;
-const LUTS: Record<PaletteName, Float32Array> = { sun: buildLut(DESIGN.sun), cool: buildLut(DESIGN.cool) };
+const LUTS = new Map<PaletteName, Float32Array>();
 
 /** The palette as 256 sRGB colours (rgb interleaved, 0..1), for GPU lookup textures. */
-export function paletteLut(palette: PaletteName = "sun"): Float32Array {
-  return LUTS[palette];
-}
-
-function buildLut(d: Design): Float32Array {
-  const lut = new Float32Array(LUT_SIZE * 3);
-  const pts = d.points;
-  for (let i = 0; i < LUT_SIZE; i++) {
-    const t = i / (LUT_SIZE - 1);
-    let k = 0;
-    while (k < pts.length - 2 && t > pts[k + 1][0]) k++;
-    const [t0, c0, h0] = pts[k];
-    const [t1, c1, h1] = pts[k + 1];
-    const f = (t - t0) / (t1 - t0);
-    const L = d.L0 + (d.L1 - d.L0) * t;
-    lut.set(oklchToSrgbInGamut(L, c0 + (c1 - c0) * f, h0 + (h1 - h0) * f), 3 * i);
-  }
-  return lut;
-}
-
-/** OKLCh -> sRGB, reducing chroma (keeping L and h) until the colour fits the sRGB gamut. */
-function oklchToSrgbInGamut(L: number, C: number, hDeg: number): RGB {
-  const fits = (c: number) => {
-    const lin = oklabToLinear(L, c * Math.cos((hDeg * Math.PI) / 180), c * Math.sin((hDeg * Math.PI) / 180));
-    return lin.every((v) => v >= -1e-6 && v <= 1 + 1e-6) ? lin : null;
-  };
-  let lin = fits(C);
-  if (!lin) {
-    let lo = 0, hi = C;
-    for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
-    lin = fits(lo)!;
-  }
-  return lin.map((v) => linearToSrgb(Math.min(1, Math.max(0, v)))) as RGB;
-}
-
-/** OKLab -> linear sRGB (matrices from Ottosson's published definition of OKLab). */
-function oklabToLinear(L: number, a: number, b: number): RGB {
-  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
-  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
-  const s_ = L - 0.0894841775 * a - 1.291485548 * b;
-  const l = l_ ** 3, m = m_ ** 3, s = s_ ** 3;
-  return [
-    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
-  ];
+export function paletteLut(palette: PaletteName = "ecotect"): Float32Array {
+  let l = LUTS.get(palette);
+  if (!l) LUTS.set(palette, (l = colorsetLut(palette, LUT_SIZE)));
+  return l;
 }
 
 /** OKLab lightness of an sRGB colour (used by tests to check the ramp is monotonic). */
@@ -131,8 +67,8 @@ export function srgbToLinear(v: number): number {
 // ------------------------------------------------------------------ value -> colour
 
 /** Palette colour at position t (0..1, clamped), sRGB. */
-export function paletteRgb(t: number, palette: PaletteName = "sun"): RGB {
-  const lut = LUTS[palette];
+export function paletteRgb(t: number, palette: PaletteName = "ecotect"): RGB {
+  const lut = paletteLut(palette);
   const x = Math.min(1, Math.max(0, Number.isFinite(t) ? t : 0)) * (LUT_SIZE - 1);
   const i = Math.min(LUT_SIZE - 2, Math.floor(x));
   const f = x - i;
@@ -174,7 +110,7 @@ export function rgbToHex(rgb: RGB): string {
 }
 
 /** CSS gradient for a legend bar (bottom = min, top = max by default). */
-export function paletteCss(palette: PaletteName = "sun", direction = "to top", stops = 64): string {
+export function paletteCss(palette: PaletteName = "ecotect", direction = "to top", stops = 64): string {
   const parts: string[] = [];
   for (let i = 0; i < stops; i++) {
     const t = i / (stops - 1);
@@ -219,13 +155,13 @@ export function niceRange(min: number, max: number, maxTicks = 6): { min: number
 
 /**
  * Default legend for sun hours: 0 to a nice maximum above the largest value,
- * grey for 0 h, continuous "sun" palette.
+ * grey for 0 h, continuous palette (Ladybug "ecotect" unless chosen).
  */
-export function sunHoursLegend(values: ArrayLike<number>, maxTicks = 6): Legend & { ticks: number[] } {
+export function sunHoursLegend(values: ArrayLike<number>, maxTicks = 6, palette: PaletteName = paletteFor("sunHours")): Legend & { ticks: number[] } {
   let max = 0;
   for (let i = 0; i < values.length; i++) if (values[i] > max) max = values[i];
   const r = niceRange(0, max > 0 ? max : 1, maxTicks);
-  return { min: 0, max: r.max, ticks: r.ticks, palette: "sun", zeroColor: ZERO_GREY };
+  return { min: 0, max: r.max, ticks: r.ticks, palette: palette, zeroColor: ZERO_GREY };
 }
 
 function roundTo(v: number, step: number): number {

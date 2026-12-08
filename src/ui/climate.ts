@@ -8,7 +8,7 @@ import { fmt, lang, onLang, t } from "../i18n";
 import { onTheme, theme } from "../theme";
 import {
   ALL_HOURS, CHART_KINDS, DEFAULT_PMV, GIVONI_ZONES, PERIODS, ZONE_STYLE,
-  drawChart, loadBuiltinClimate, pmv, psychroHours, sensationIndex, zoneRgb,
+  drawChart, ClimateMissingError, loadBuiltinClimate, pmv, psychroHours, sensationIndex, zoneRgb,
   type ChartKind, type ChartOptions, type ClimateSource, type ColorBy, type GivoniZoneId, type HourFilter, type PeriodId, type PmvInput,
 } from "../climate";
 import { rgbToHex } from "../analysis/colors";
@@ -93,13 +93,22 @@ export class ClimateTool {
         this.srcSite = site;
       }
     } catch (e) {
-      if (site === this.getSiteId()) this.error = (e as Error)?.message ?? String(e);
+      if (site === this.getSiteId()) {
+        this.error = (e as Error)?.message ?? String(e);
+        this.errorIsMissing = e instanceof ClimateMissingError;
+      }
     } finally {
       this.loading = false;
       if (!this.src && !this.error && this.active) void this.ensureData();
       this.rerenderPanel();
       this.schedule();
     }
+  }
+
+  private errorIsMissing = false;
+  /** "Climate data for X is not installed yet." as it is; other failures get the "could not be loaded" prefix. */
+  private errorText(): string {
+    return this.errorIsMissing ? this.error ?? "" : fmt(t().climate.loadFailed, { e: this.error ?? "" });
   }
 
   /** The site changed: drop the data (a new site loads its own file). Nothing happens if the site is the same. */
@@ -186,7 +195,7 @@ export class ClimateTool {
     this.msg.hidden = true;
     if (!this.src) {
       this.msg.hidden = false;
-      this.msg.textContent = this.error ? fmt(T.loadFailed, { e: this.error }) : T.loading;
+      this.msg.textContent = this.error ? this.errorText() : T.loading;
       return;
     }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -213,7 +222,7 @@ export class ClimateTool {
         },
       }, ...CHART_KINDS.map((k) => h("option", { value: k, selected: k === this.tab }, T.tabs[k])))),
     );
-    if (this.error) el.append(h("p", { class: "error" }, fmt(T.loadFailed, { e: this.error })));
+    if (this.error) el.append(h("p", { class: "error" }, this.errorText()));
     else if (!this.src) el.append(h("p", { class: "muted" }, T.loading));
     else el.append(h("p", { class: "muted small" }, `${T.data}: `, h("bdi", { dir: "ltr" }, this.src.label)));
 

@@ -73,7 +73,7 @@ Component names follow Ladybug 1.x Grasshopper ("LB …"). The list was written 
 | LB Adaptive Chart | **v1.x** | 1.5 |
 | LB Wind Profile (speed against height) | **v1.x** | 1 |
 | LB Percentile / box plots | **v2** | 1 |
-| LB Legend Parameters (ranges, colour sets, steps) | **v1.x** (Noor has fixed palettes today) | 2 |
+| LB Legend Parameters (ranges, colour sets, steps) | **Colour sets done (2026-12-08)**: the Ladybug Tools colour-set stop values (ladybug-core 0.45.5) are re-entered as data in `src/analysis/colorsets.ts` and blended linearly in sRGB like Ladybug; defaults per analysis follow the components (Direct Sun Hours: ecotect; Incident Radiation, Wind Rose, Psychrometric, Monthly/Hourly: original). Sun Hours has a "Colours" dropdown. Custom ranges and segment counts are still **v1.x** | 2 |
 
 ## 4. Comfort (ladybug-comfort)
 

@@ -3,17 +3,16 @@
  * speed bands, frequency rings in % of the filtered hours, calm % in the
  * centre circle. Bars point to where the wind comes FROM (EPW convention).
  */
-import { niceTicks, paletteRgb } from "../../analysis/colors";
+import { niceTicks, paletteFor, paletteRgb } from "../../analysis/colors";
 import type { ClimateSource } from "../builtin";
 import { hourMask, windRose, ALL_HOURS } from "../stats";
 import { filterLabel, stringsFor } from "./common";
 import type { ChartOptions } from "./options";
 import { Column, frame, hex, line, nf, splitArea, text, type DrawCtx } from "./style";
 
-export function bandColor(b: number, nb: number, dark: boolean): string {
-  // "cool" palette: light, yellow-green for gentle wind -> deep violet-blue for strong wind.
-  const hi = dark ? 0.97 : 0.9, lo = dark ? 0.3 : 0.12;
-  return hex(paletteRgb(hi - ((hi - lo) * b) / Math.max(1, nb - 1), "cool"));
+export function bandColor(b: number, nb: number, _dark: boolean): string {
+  // Ladybug's wind rose colours: "original" set, blue for gentle wind -> red for strong wind.
+  return hex(paletteRgb(b / Math.max(1, nb - 1), paletteFor("windRose")));
 }
 
 export function drawWindRose(d: DrawCtx, src: ClimateSource, o: ChartOptions) {

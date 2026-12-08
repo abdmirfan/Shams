@@ -9,7 +9,9 @@ import { onTheme, setCaptureLight, setThemePref, themePref, type ThemePref } fro
 import { displayUnit, lenNum, setDisplayUnit } from "./lengths";
 import { ACCEPT, applyPlacement, applyProjectRoles, disposeSources, ImportError, importFile, objectCount, overrideCounts, type ImportedModel, type Role, type Units } from "../import/importer";
 import { AssignTool } from "../viewport/assign";
-import { DEFAULT_SITE, SITES, type Site } from "../site";
+import { DEFAULT_SITE, newProjectSite, SITES, type Site } from "../site";
+import { builtinRelease, hasBuiltinClimate } from "../climate/builtin";
+import { cityPicker } from "./citypicker";
 import { sunTimes } from "../solar/noaa";
 import { dayOfYear, fromDayOfYear, hhmm, hhmm12, REF_YEAR, solarOffsetMinutes, sunAt, toModelAxes, type Moment, type SunState } from "../solar/time";
 import type { NavScheme } from "../viewport/navigation";
@@ -495,17 +497,14 @@ export class App implements ProjectHost {
 
   private panelSite(el: HTMLElement) {
     const T = t();
-    const city = h("select", {
-      onchange: (e: Event) => {
-        this.s.site = SITES.find((x) => x.id === (e.target as HTMLSelectElement).value) ?? DEFAULT_SITE;
+    const city = cityPicker(this.s.site.id, (id) => {
+        this.s.site = SITES.find((x) => x.id === id) ?? DEFAULT_SITE;
         this.sunHours.reset(); // results were for the old city
         this.climate.reset(); // charts load the new city's climate file
         this.rebuildSunPath();
         this.updateSun();
         this.renderPanel();
-      },
     });
-    for (const s of SITES) city.append(h("option", { value: s.id, selected: s.id === this.s.site.id }, s.name[lang()]));
     const north = h("input", {
       type: "number", step: "1", min: "-360", max: "360", value: String(this.s.north),
       oninput: (e: Event) => {
@@ -526,8 +525,9 @@ export class App implements ProjectHost {
         [T.site.lat, `${s.lat.toFixed(4)}°`],
         [T.site.lon, `${s.lon.toFixed(4)}°`],
         [T.site.tz, `UTC+${s.tz}`],
-        [T.site.climate, s.climateRelease ? `ERA5 ${s.climateRelease}` : "—"],
+        [T.site.climate, hasBuiltinClimate(s.id) ? `ERA5 ${builtinRelease(s.id)}` : "—"],
       ]),
+      ...(hasBuiltinClimate(s.id) ? [] : [h("p", { class: "muted small" }, fmt(T.site.climateMissing, { c: s.name[lang()] }))]),
     );
   }
 
@@ -945,11 +945,11 @@ export class App implements ProjectHost {
     setDisplayUnit("m");
     s.error = null;
     this.lastModel = null;
-    s.site = DEFAULT_SITE;
+    s.site = newProjectSite();
     this.climate?.reset();
     s.north = 0;
     localStorage.setItem("shams.north", "0");
-    s.moment = todayNoon(DEFAULT_SITE.tz);
+    s.moment = todayNoon(s.site.tz);
     s.showSunPath = true;
     s.showShadows = true;
     this.vp.setShadows(true);

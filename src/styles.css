@@ -320,3 +320,8 @@ dialog.methods .m-credit { background: var(--hover); border-radius: 6px; padding
 .assign-seg { margin: 6px 0; }
 .assign-count { margin: 2px 0 6px; }
 .assign-count .linklike { margin: 0; }
+.city-picker { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.city-picker .city-search { font-size: 12.5px; padding: 4px 8px; }
+.home-city { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.home-city .city-picker { flex-direction: row; align-items: center; }
+.home-city select { min-width: 140px; }

@@ -15,6 +15,10 @@ import {
   gridVertexValues,
   groundGrid,
   paletteCss,
+  paletteFor,
+  isColorSetName,
+  USER_COLORSETS,
+  type ColorSetName,
   sunHoursLegend,
   SunHoursPool,
   sunVectors,
@@ -30,6 +34,10 @@ import { resultMaterial } from "../viewport/resultmaterial";
 import { displayUnit, fromMetres, len, lenNum, toMetres } from "./lengths";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
+
+const COLORSET_LABELS: Record<string, string> = {
+  ecotect: "Ecotect (default)", original: "Original", nuanced: "Nuanced", multi_colored: "Multi-colored", viridis: "Viridis", black_to_white: "Black to white",
+};
 
 type PresetId = "dec21" | "jun21" | "mar21" | "winter" | "summer" | "year" | "custom";
 const PRESETS: Record<Exclude<PresetId, "custom">, Omit<SunPeriod, "timestep">> = {
@@ -60,6 +68,11 @@ export class SunHoursTool {
   private showResults = true;
   /** Smooth colours between cells (display only; numbers are per cell). */
   private smooth = localStorage.getItem("shams.smoothResults") !== "0";
+  /** Ladybug colour set for the result map (default ecotect, like LB Direct Sun Hours). */
+  private colorSet: ColorSetName = (() => {
+    const s = localStorage.getItem("shams.sunColours");
+    return s && isColorSetName(s) ? s : paletteFor("sunHours");
+  })();
   private running: AbortController | null = null;
   private progress = 0;
   private error: string | null = null;
@@ -211,6 +224,14 @@ export class SunHoursTool {
           this.legendEl.hidden = !v;
           this.vp.requestRender();
         }, false),
+        h("label", { class: "field" }, T.colours,
+          h("select", {
+            onchange: (e: Event) => {
+              const v = (e.target as HTMLSelectElement).value;
+              if (isColorSetName(v)) { this.colorSet = v; localStorage.setItem("shams.sunColours", v); r.legend.palette = v; this.draw(); }
+            },
+          }, ...USER_COLORSETS.map((n) => h("option", { value: n, selected: (r.legend.palette ?? "ecotect") === n }, COLORSET_LABELS[n] ?? n))),
+        ),
         toggle(T.smooth, this.smooth, (v) => {
           this.smooth = v;
           localStorage.setItem("shams.smoothResults", v ? "1" : "0");
@@ -316,7 +337,7 @@ export class SunHoursTool {
       const merged = new Float32Array(total);
       let o = 0;
       values.forEach((v) => (merged.set(v, o), (o += v.length)));
-      const legend = sunHoursLegend(merged);
+      const legend = sunHoursLegend(merged, 6, this.colorSet);
       this.result = {
         grids, values, legend,
         stats: { min, max, mean: area ? sum / area : 0, surfaceMean: byKind.surface?.mean, groundMean: byKind.ground?.mean, cells: total, seconds: (performance.now() - t0) / 1000, size: grids[0].size, coarsened: grids.some((g) => g.coarsened) },
@@ -370,7 +391,7 @@ export class SunHoursTool {
       h("div", { class: "legend-title" }, T.legendTitle),
       h("div", { class: "legend-sub" }, this.resultText(r)),
       h("div", { class: "legend-body", dir: "ltr" },
-        h("div", { class: "legend-ramp", style: `background:${paletteCss(L.palette ?? "sun", "to top")}` }),
+        h("div", { class: "legend-ramp", style: `background:${paletteCss(L.palette ?? "ecotect", "to top")}` }),
         h("div", { class: "legend-ticks" }, ...[...L.ticks].reverse().map((v) => h("span", {}, `${fmtNum(v)}`))),
       ),
       h("div", { class: "legend-zero" }, h("span", { class: "swatch" }), T.zero),

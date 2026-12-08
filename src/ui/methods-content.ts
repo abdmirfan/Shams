@@ -97,7 +97,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         id: "sunHours",
         title: "Sun hours",
         method:
-          "For the chosen period, sun positions are sampled 1, 2, 4 or 6 times an hour (4 by default). Each sample at which the sun's apparent altitude is above 0° is worth 1/n hour. Each flat face of the model (all the triangles that lie in one plane, so hidden triangulation lines do not matter) is cut into near-square cells lined up with its edges, like Ladybug's grid; cells along the outline are cut to the face. A cell is given the hour if it faces the sun and a ray from its centre, moved 0.01 m along its normal, reaches the sun without hitting any geometry, context buildings included. The ray tests run on a bounding volume hierarchy (BVH) on parallel workers, and the cell values are shown as a false-colour map.",
+          "For the chosen period, sun positions are sampled 1, 2, 4 or 6 times an hour (4 by default). Each sample at which the sun's apparent altitude is above 0° is worth 1/n hour. Each flat face of the model (all the triangles that lie in one plane, so hidden triangulation lines do not matter) is cut into near-square cells lined up with its edges, like Ladybug's grid; cells along the outline are cut to the face. A cell is given the hour if it faces the sun and a ray from its centre, moved 0.01 m along its normal, reaches the sun without hitting any geometry, context buildings included. The ray tests run on a bounding volume hierarchy (BVH) on parallel workers, and the cell values are shown as a false-colour map. The colours are the Ladybug Tools colour sets (Ecotect for sun hours, as in LB Direct Sun Hours; others can be chosen), with the stop values re-entered as data from ladybug-core 0.45.5 and blended linearly between stops, as Ladybug does. The climate charts use the same sets where Ladybug does (Original for the wind rose and psychrometric colouring).",
         sources: ["noaa", "moller", "lbdsh"],
         limits: [
           "This is geometry only: no weather, clouds, dust or atmosphere. It counts the hours the sun could reach a cell, not the energy it delivers.",
@@ -206,13 +206,13 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         id: "weather",
         title: "Weather data",
         method:
-          "The built-in Baghdad file is ERA5 2026.2: hourly data from ERA5, the European reanalysis (Copernicus Climate Change Service), for 2011-07 to 2026-06, interpolated to the site. A typical year is selected month by month with the method of ISO 15927-4, and direct normal irradiance is derived from the ERA5 radiation. The result is a standard EPW file. The typical months are Jan 2015, Feb 2015, Mar 2016, Apr 2017, May 2015, Jun 2017, Jul 2011, Aug 2012, Sep 2019, Oct 2017, Nov 2022 and Dec 2012.",
+          "The built-in climate files are ERA5 2026.2. All 18 governorate capitals of Iraq are built the same way, with the same ERA5 pipeline. Baghdad, for example, is hourly data from ERA5, the European reanalysis (Copernicus Climate Change Service), for 2011-07 to 2026-06, interpolated to the site. A typical year is selected month by month with the method of ISO 15927-4, and direct normal irradiance is derived from the ERA5 radiation. The result is a standard EPW file. The typical months are Jan 2015, Feb 2015, Mar 2016, Apr 2017, May 2015, Jun 2017, Jul 2011, Aug 2012, Sep 2019, Oct 2017, Nov 2022 and Dec 2012.",
         sources: ["era5", "iso15927"],
         limits: [
           "ERA5 radiation for Iraq can differ from ground measurements by 5 to 15 %, mainly because of dust. This is the weakest link in any radiation or climate result, and no calculation method removes it. (An estimate from our research notes; Noor has no ground measurements.)",
           "ERA5 is a model on a grid of about 30 km. It does not see the city's heat island, the river or the street.",
           "Releases are refreshed every 6 months and carry a name such as \"Baghdad ERA5 2026.2\" that appears on every result and export. The latest 6 months of ERA5 are never used, because they are preliminary. A saved project keeps the climate file it was made with.",
-          "Baghdad is the only built-in city in this version.",
+          "Climate data for a city appears once its file is installed; until then Noor says so, and sun, shadow and sun-hours features still work because they need only the site's latitude and longitude.",
         ],
         validation: {
           head: ["What was compared", "Against", "Cases", "Largest difference"],
@@ -269,7 +269,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         id: "sunHours",
         title: "ساعات الشمس",
         method:
-          "تؤخذ مواضع الشمس في الفترة المختارة [[1]] أو [[2]] أو [[4]] أو [[6]] مرات في الساعة (الافتراضي [[4]])، وتُحتسب كل عيّنة يكون فيها ارتفاع الشمس الظاهري فوق [[0°]] بقيمة [[1/n]] من الساعة. يُقسَّم كل وجه مستوٍ في النموذج (كل المثلثات الواقعة في مستوى واحد، فلا تؤثر خطوط التثليث المخفية) إلى خلايا شبه مربعة موازية لحوافه، كشبكة Ladybug، وتُقصّ الخلايا عند حدود الوجه. وتنال الخلية الساعة إذا كانت متجهة نحو الشمس ووصل شعاع من مركزها (مُزاحاً [[0.01 m]] على عمودها) إلى الشمس دون أن يصطدم بأي هندسة، بما فيها المباني المحيطة. تُجرى اختبارات الأشعة على بنية هرمية للأحجام المحيطة (BVH) بعمليات متوازية، وتُعرض قيم الخلايا خريطةً بألوان زائفة.",
+          "تؤخذ مواضع الشمس في الفترة المختارة [[1]] أو [[2]] أو [[4]] أو [[6]] مرات في الساعة (الافتراضي [[4]])، وتُحتسب كل عيّنة يكون فيها ارتفاع الشمس الظاهري فوق [[0°]] بقيمة [[1/n]] من الساعة. يُقسَّم كل وجه مستوٍ في النموذج (كل المثلثات الواقعة في مستوى واحد، فلا تؤثر خطوط التثليث المخفية) إلى خلايا شبه مربعة موازية لحوافه، كشبكة Ladybug، وتُقصّ الخلايا عند حدود الوجه. وتنال الخلية الساعة إذا كانت متجهة نحو الشمس ووصل شعاع من مركزها (مُزاحاً [[0.01 m]] على عمودها) إلى الشمس دون أن يصطدم بأي هندسة، بما فيها المباني المحيطة. تُجرى اختبارات الأشعة على بنية هرمية للأحجام المحيطة (BVH) بعمليات متوازية، وتُعرض قيم الخلايا خريطةً بألوان زائفة. الألوان هي مجموعات ألوان Ladybug Tools (Ecotect لساعات الشمس كما في LB Direct Sun Hours، ويمكن اختيار غيرها)، أُدخلت قيم نقاطها بياناتٍ من ladybug-core 0.45.5 وتُمزج خطياً بين النقاط كما يفعل Ladybug. وتستخدم مخططات المناخ المجموعات نفسها حيث يستخدمها Ladybug (Original لوردة الرياح والتلوين على المخطط السيكرومتري).",
         sources: ["noaa", "moller", "lbdsh"],
         limits: [
           "التحليل هندسي فقط: بلا طقس أو غيوم أو غبار أو غلاف جوي. فهو يحصي الساعات التي قد تصل فيها الشمس إلى الخلية، لا الطاقة التي تصلها.",
@@ -378,13 +378,13 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         id: "weather",
         title: "بيانات الطقس",
         method:
-          "ملف بغداد المدمج هو ERA5 2026.2: بيانات ساعية من ERA5، إعادة التحليل الأوروبية (خدمة كوبرنيكوس لتغيّر المناخ)، للفترة [[2011-07]] إلى [[2026-06]]، مُستكملة إلى موقع المدينة. تُختار سنة نموذجية شهراً بشهر بطريقة ISO 15927-4، ويُشتق الإشعاع المباشر العمودي من إشعاع ERA5. والناتج ملف EPW قياسي. الأشهر النموذجية هي: كانون الثاني [[2015]]، شباط [[2015]]، آذار [[2016]]، نيسان [[2017]]، أيار [[2015]]، حزيران [[2017]]، تموز [[2011]]، آب [[2012]]، أيلول [[2019]]، تشرين الأول [[2017]]، تشرين الثاني [[2022]]، كانون الأول [[2012]].",
+          "ملفات المناخ المدمجة هي ERA5 2026.2. وتُبنى مراكز المحافظات العراقية الثماني عشرة كلها بالمسار نفسه من ERA5. فمثلاً بغداد: بيانات ساعية من ERA5، إعادة التحليل الأوروبية (خدمة كوبرنيكوس لتغيّر المناخ)، للفترة [[2011-07]] إلى [[2026-06]]، مُستكملة إلى موقع المدينة. تُختار سنة نموذجية شهراً بشهر بطريقة ISO 15927-4، ويُشتق الإشعاع المباشر العمودي من إشعاع ERA5. والناتج ملف EPW قياسي. الأشهر النموذجية هي: كانون الثاني [[2015]]، شباط [[2015]]، آذار [[2016]]، نيسان [[2017]]، أيار [[2015]]، حزيران [[2017]]، تموز [[2011]]، آب [[2012]]، أيلول [[2019]]، تشرين الأول [[2017]]، تشرين الثاني [[2022]]، كانون الأول [[2012]].",
         sources: ["era5", "iso15927"],
         limits: [
           "قد يختلف إشعاع ERA5 في العراق عن القياسات الأرضية بنسبة [[5]] إلى [[15 %]]، وسببه الأساسي الغبار. وهذه أضعف حلقة في أي نتيجة إشعاع أو مناخ، ولا تزيلها أي طريقة حساب. (تقدير من ملاحظاتنا البحثية؛ وليست لدى نور قياسات أرضية.)",
           "ERA5 نموذج على شبكة بطول نحو [[30 km]]، فلا يرى الجزيرة الحرارية للمدينة ولا النهر ولا الشارع.",
           "تُحدَّث الإصدارات كل [[6]] أشهر ولكل إصدار اسم مثل «Baghdad ERA5 2026.2» يظهر على كل نتيجة وتصدير. ولا تُستخدم آخر [[6]] أشهر من ERA5 أبداً لأنها أولية. ويحتفظ المشروع المحفوظ بملف المناخ الذي أُنشئ به.",
-          "بغداد هي المدينة المدمجة الوحيدة في هذا الإصدار.",
+          "تظهر بيانات مناخ المدينة حين يُثبَّت ملفها؛ وإلى ذلك الحين يُبلغ نور بذلك، وتبقى ميزات الشمس والظلال وساعات الشمس تعمل لأنها تحتاج خط العرض وخط الطول فقط.",
         ],
         validation: {
           head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],

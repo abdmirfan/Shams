@@ -4,7 +4,7 @@
  * file's mean station pressure, one point per filtered hour, and the Givoni
  * (1992) strategy zones with an hours table beside the chart.
  */
-import { niceTicks, paletteRgb } from "../../analysis/colors";
+import { niceTicks, paletteFor, paletteRgb } from "../../analysis/colors";
 import type { ClimateSource } from "../builtin";
 import { GIVONI_ZONES, givoniHours, givoniPolygons, type GivoniZoneId, type Pt } from "../givoni";
 import { satW, wFromRh } from "../psychro";
@@ -49,11 +49,11 @@ function pointColor(by: ColorBy, d: EpwData, i: number, dark: boolean, range: [n
     case "hour": {
       // Night dark, midday bright (sun palette by distance from 13:00).
       const x = 1 - Math.abs(((d.hour[i] + 0.5 - 13 + 24) % 24) - 12) / 12;
-      return paletteRgb(0.05 + 0.9 * x, "sun");
+      return paletteRgb(0.05 + 0.9 * x, paletteFor("psychrometric"));
     }
     default: {
       const v = by === "rh" ? d.rh[i] : by === "ghi" ? d.ghi[i] : d.windSpeed[i];
-      return paletteRgb((v - range[0]) / (range[1] - range[0] || 1), "sun");
+      return paletteRgb((v - range[0]) / (range[1] - range[0] || 1), paletteFor("psychrometric"));
     }
   }
 }
@@ -222,7 +222,7 @@ export function drawPsychro(d: DrawCtx, src: ClimateSource, o: ChartOptions) {
     for (let k = 0; k <= 16; k++) {
       const tt = k / 16;
       const v = by === "hour" ? 0.05 + 0.9 * (1 - Math.abs(tt * 24 - 12) / 12) : tt;
-      grad.addColorStop(tt, hex(paletteRgb(v, "sun")));
+      grad.addColorStop(tt, hex(paletteRgb(v, paletteFor("psychrometric"))));
     }
     g.fillStyle = grad;
     g.fillRect(bx, y, bw, 9);

@@ -10,7 +10,7 @@
  * model at fixed lightness, turning the hue; the OKLab -> sRGB matrices are
  * Ottosson's published ones, as in colors.ts.
  */
-import { linearToSrgb, rgbToHex, type RGB } from "../../analysis/colors";
+import { linearToSrgb, paletteFor, paletteRgb, rgbToHex, type RGB } from "../../analysis/colors";
 
 export type ChartTheme = "light" | "dark";
 
@@ -119,14 +119,10 @@ export function monthColor(m: number, dark: boolean): RGB {
   return oklch(dark ? 0.74 : 0.62, 0.15, h);
 }
 
-/** Diverging cold -> neutral -> hot ramp for PMV (t: −1..1). */
-export function divergingRgb(t: number, dark: boolean): RGB {
+/** Diverging cold -> neutral -> hot ramp for PMV (t: -1..1): Ladybug's "thermal_comfort" set. */
+export function divergingRgb(t: number, _dark: boolean): RGB {
   const x = Math.max(-1, Math.min(1, t));
-  const Lmid = dark ? 0.86 : 0.93;
-  const Lend = dark ? 0.62 : 0.55;
-  const L = Lmid + (Lend - Lmid) * Math.abs(x);
-  const C = 0.16 * Math.abs(x) ** 0.8;
-  return oklch(L, C, x < 0 ? 245 : 35);
+  return paletteRgb((x + 1) / 2, paletteFor("comfortMap"));
 }
 
 /** Chart frame: background, title block and footer with the source line. Returns the free area. */
