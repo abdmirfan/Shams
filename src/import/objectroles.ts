@@ -555,3 +555,150 @@ export function objectCentres(root: THREE.Object3D): { layer: string; index: num
   }
   return out;
 }
+
+// ------------------------------------------------------------------ region selection (box, lasso)
+
+/**
+ * Screen-space mask of a closed polygon (even-odd scanline fill, one byte per
+ * pixel): point-in-polygon becomes a lookup, so a lasso of hundreds of points
+ * costs the same per triangle as a box.
+ */
+export class RegionMask {
+  readonly mask: Uint8Array;
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+  constructor(readonly width: number, readonly height: number, readonly poly: number[]) {
+    this.mask = new Uint8Array(Math.max(1, width * height));
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < poly.length; i += 2) {
+      x0 = Math.min(x0, poly[i]); x1 = Math.max(x1, poly[i]);
+      y0 = Math.min(y0, poly[i + 1]); y1 = Math.max(y1, poly[i + 1]);
+    }
+    this.x0 = x0; this.y0 = y0; this.x1 = x1; this.y1 = y1;
+    const n = poly.length / 2;
+    const xs: number[] = [];
+    for (let y = Math.max(0, Math.floor(y0)); y <= Math.min(height - 1, Math.ceil(y1)); y++) {
+      const cy = y + 0.5;
+      xs.length = 0;
+      for (let i = 0; i < n; i++) {
+        const ax = poly[2 * i], ay = poly[2 * i + 1];
+        const j = (i + 1) % n, bx = poly[2 * j], by = poly[2 * j + 1];
+        if ((ay <= cy) !== (by <= cy)) xs.push(ax + ((cy - ay) / (by - ay)) * (bx - ax));
+      }
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const a = Math.max(0, Math.ceil(xs[k] - 0.5)), b = Math.min(width - 1, Math.floor(xs[k + 1] - 0.5));
+        if (b >= a) this.mask.fill(1, y * width + a, y * width + b + 1);
+      }
+    }
+  }
+  inside(x: number, y: number): boolean {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    return ix >= 0 && iy >= 0 && ix < this.width && iy < this.height && this.mask[iy * this.width + ix] === 1;
+  }
+  /** Does the segment pass over the region (walked pixel by pixel)? */
+  segment(ax: number, ay: number, bx: number, by: number): boolean {
+    // Clip to the region's box first; most segments miss it.
+    if (Math.max(ax, bx) < this.x0 || Math.min(ax, bx) > this.x1 || Math.max(ay, by) < this.y0 || Math.min(ay, by) > this.y1) return false;
+    const steps = Math.min(4096, Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay))));
+    for (let s = 0; s <= steps; s++) {
+      const f = steps ? s / steps : 0;
+      if (this.inside(ax + (bx - ax) * f, ay + (by - ay) * f)) return true;
+    }
+    return false;
+  }
+}
+
+export type RegionMode = "window" | "crossing";
+export interface ObjectRef { layer: string; index: number }
+
+/**
+ * Objects inside a screen region, by their geometry (not their centre).
+ * "window": every vertex of the object projects inside the region (and in
+ * front of the camera). "crossing": any triangle of the object overlaps it.
+ * `poly` is in CSS pixels of the canvas (x, y pairs); `camera` must have its
+ * matrices up to date. The layer BVHs prune everything outside the region.
+ */
+export function objectsInRegion(root: THREE.Object3D, camera: THREE.Camera, width: number, height: number, poly: number[], mode: RegionMode): ObjectRef[] {
+  const region = new RegionMask(Math.max(1, Math.round(width)), Math.max(1, Math.round(height)), poly);
+  const m = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(layerWorldMatrix(root));
+  const e = m.elements;
+  // Projects local point i (xyz) into sx, sy (px); returns false when behind the near plane.
+  let sx = 0, sy = 0;
+  const project = (x: number, y: number, z: number): boolean => {
+    const w = e[3] * x + e[7] * y + e[11] * z + e[15];
+    const cz = e[2] * x + e[6] * y + e[10] * z + e[14];
+    if (w <= 1e-9 || cz < -w) return false;
+    sx = ((e[0] * x + e[4] * y + e[8] * z + e[12]) / w + 1) * 0.5 * width;
+    sy = (1 - (e[1] * x + e[5] * y + e[9] * z + e[13]) / w) * 0.5 * height;
+    return true;
+  };
+  const out: ObjectRef[] = [];
+  const px = new Float64Array(6);
+  for (const s of sourcesOf(root).values()) {
+    const objs = structure(s);
+    const bvh = pickTree(s);
+    const pos = s.mesh.geometry.getAttribute("position").array as Float32Array;
+    const idx = s.mesh.geometry.getIndex()!.array as Uint32Array;
+    const hit = new Uint8Array(objs.length);
+    bvh.shapecast({
+      intersectsBounds: (box: THREE.Box3) => {
+        let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+        for (let c = 0; c < 8; c++) {
+          if (!project(c & 1 ? box.max.x : box.min.x, c & 2 ? box.max.y : box.min.y, c & 4 ? box.max.z : box.min.z)) return true; // crosses the camera plane: look inside
+          bx0 = Math.min(bx0, sx); bx1 = Math.max(bx1, sx); by0 = Math.min(by0, sy); by1 = Math.max(by1, sy);
+        }
+        return !(bx1 < region.x0 || bx0 > region.x1 || by1 < region.y0 || by0 > region.y1);
+      },
+      intersectsRange: (offset: number, count: number) => {
+        for (let i = offset; i < offset + count; i++) {
+          const t = bvh.resolveTriangleIndex(i);
+          const o = ownerOfTriangle(s, t);
+          if (o < 0 || hit[o]) continue;
+          let front = 0, anyIn = false;
+          for (let k = 0; k < 3; k++) {
+            const v = idx[3 * t + k] * 3;
+            if (!project(pos[v], pos[v + 1], pos[v + 2])) continue;
+            px[2 * front] = sx; px[2 * front + 1] = sy;
+            front++;
+            if (region.inside(sx, sy)) anyIn = true;
+          }
+          if (anyIn) { hit[o] = 1; continue; }
+          if (front === 3) {
+            // No corner inside: the region may still lie inside the triangle, or an edge may cross it.
+            if (pointInTri(poly[0], poly[1], px) || region.segment(px[0], px[1], px[2], px[3]) || region.segment(px[2], px[3], px[4], px[5]) || region.segment(px[4], px[5], px[0], px[1])) hit[o] = 1;
+          }
+        }
+        return false;
+      },
+    } as never);
+    for (let o = 0; o < objs.length; o++) {
+      if (!hit[o]) continue;
+      if (mode === "window" && !objectInside(objs[o], idx, pos, project, () => region.inside(sx, sy))) continue;
+      out.push({ layer: s.layer, index: o });
+    }
+  }
+  return out;
+}
+
+function objectInside(
+  o: LogicalObject, idx: Uint32Array, pos: Float32Array, project: (x: number, y: number, z: number) => boolean, inside: () => boolean,
+): boolean {
+  for (const r of o.ranges) {
+    for (let k = r.start; k < r.start + r.count; k++) {
+      const v = idx[k] * 3;
+      if (!project(pos[v], pos[v + 1], pos[v + 2]) || !inside()) return false;
+    }
+  }
+  return true;
+}
+
+function pointInTri(x: number, y: number, p: Float64Array): boolean {
+  const d1 = (x - p[2]) * (p[1] - p[3]) - (p[0] - p[2]) * (y - p[3]);
+  const d2 = (x - p[4]) * (p[3] - p[5]) - (p[2] - p[4]) * (y - p[5]);
+  const d3 = (x - p[0]) * (p[5] - p[1]) - (p[4] - p[0]) * (y - p[1]);
+  const neg = d1 < 0 || d2 < 0 || d3 < 0, pos = d1 > 0 || d2 > 0 || d3 > 0;
+  return !(neg && pos);
+}

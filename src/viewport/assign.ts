@@ -3,9 +3,12 @@
  * context in the 3D view.
  *
  * While the mode is on, the object under the cursor is tinted, a click flips
- * its role, Shift+drag a box sets every object whose centre is inside the box
- * to the chosen role, Esc leaves the mode and Ctrl+Z undoes the last
- * assignment. A click is a press and release within a few pixels; anything
+ * its role, Shift+drag a box or a lasso sets the objects in it to the chosen
+ * role, Esc leaves the mode and Ctrl+Z undoes the last assignment. Regions
+ * test the objects' triangles, not their centres (objectsInRegion): a box
+ * dragged left to right takes the objects entirely inside it (window), right
+ * to left every object it touches (crossing), as in Rhino and AutoCAD; a lasso
+ * takes the objects entirely inside it. A click is a press and release within a few pixels; anything
  * longer is a drag and left alone. The left mouse button is free in every
  * navigation scheme, so orbit, pan and zoom keep working (right/middle
  * buttons and the wheel never reach this tool).
@@ -13,8 +16,8 @@
 import * as THREE from "three";
 import type { Viewport } from "./viewport";
 import {
-  clearObjectRoles, disposeBorrowed, layerWorldMatrix, objectCentres, objectGeometry, objectInfo, pickObject, prepareAssignable, setObjectRoles,
-  type ObjectInfo, type RoleChange,
+  clearObjectRoles, disposeBorrowed, layerWorldMatrix, objectGeometry, objectInfo, objectsInRegion, pickObject, prepareAssignable, setObjectRoles,
+  type ObjectInfo, type ObjectRef, type RoleChange,
 } from "../import/objectroles";
 import { setLayerRole } from "../import/importer";
 import type { ImportReport, Role } from "../import/types";
@@ -50,6 +53,10 @@ export class AssignTool {
   private overlay: THREE.Mesh | null = null;
   private raf = 0;
   private box: HTMLDivElement;
+  private lassoEl: { svg: SVGSVGElement; line: SVGPolylineElement } | null = null;
+  private lassoPts: number[] = [];
+  /** Shape of Shift+drag selections. */
+  private shapeKind: "box" | "lasso" = "box";
   private tipEl: HTMLDivElement;
   private raycaster = new THREE.Raycaster();
 
@@ -78,6 +85,13 @@ export class AssignTool {
   }
   get canUndo() {
     return this.undoStack.length > 0;
+  }
+  get shape() {
+    return this.shapeKind;
+  }
+  setShape(k: "box" | "lasso") {
+    this.shapeKind = k;
+    this.host.changed();
   }
 
   setActive(on: boolean) {
@@ -179,6 +193,8 @@ export class AssignTool {
   private onDown = (e: PointerEvent) => {
     if (!this.on || e.button !== 0) return;
     this.down = { x: e.clientX, y: e.clientY, shift: e.shiftKey };
+    this.lassoPts = [];
+    if (e.shiftKey && this.shapeKind === "lasso") this.addLassoPoint(e.clientX, e.clientY);
   };
 
   private onMove = (e: PointerEvent) => {
@@ -186,7 +202,10 @@ export class AssignTool {
     this.last = { x: e.clientX, y: e.clientY };
     const d = this.down;
     if (d) {
-      if (d.shift && Math.hypot(e.clientX - d.x, e.clientY - d.y) > CLICK_SLOP) this.drawBox(d.x, d.y, e.clientX, e.clientY);
+      if (d.shift && Math.hypot(e.clientX - d.x, e.clientY - d.y) > CLICK_SLOP) {
+        if (this.shapeKind === "lasso") this.addLassoPoint(e.clientX, e.clientY);
+        else this.drawBox(d.x, d.y, e.clientX, e.clientY);
+      }
       if (!d.shift) this.setHover(null);
       return;
     }
@@ -206,10 +225,21 @@ export class AssignTool {
     const d = this.down;
     this.down = null;
     this.box.hidden = true;
+    if (this.lassoEl) this.lassoEl.svg.style.display = "none";
     if (!this.on || !d || e.button !== 0) return;
     const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y);
     if (moved <= CLICK_SLOP) this.click(e.clientX, e.clientY);
-    else if (d.shift) this.boxSelect(d.x, d.y, e.clientX, e.clientY);
+    else if (d.shift) {
+      const r = this.vp.renderer.domElement.getBoundingClientRect();
+      if (this.shapeKind === "lasso") {
+        const pts = this.lassoPts.map((v, i) => v - (i % 2 ? r.top : r.left));
+        if (pts.length >= 6) this.regionSelect(pts, "window");
+      } else {
+        const [xa, xb] = [Math.min(d.x, e.clientX) - r.left, Math.max(d.x, e.clientX) - r.left];
+        const [ya, yb] = [Math.min(d.y, e.clientY) - r.top, Math.max(d.y, e.clientY) - r.top];
+        this.regionSelect([xa, ya, xb, ya, xb, yb, xa, yb], e.clientX >= d.x ? "window" : "crossing");
+      }
+    }
   };
 
   // ---------------------------------------------------------------- picking
@@ -292,18 +322,48 @@ export class AssignTool {
     this.box.hidden = false;
   }
 
-  /** Every object whose centre lies in the box gets the chosen role. */
-  private boxSelect(x0: number, y0: number, x1: number, y1: number) {
+  private addLassoPoint(cx: number, cy: number) {
+    const n = this.lassoPts.length;
+    if (n >= 2 && Math.hypot(cx - this.lassoPts[n - 2], cy - this.lassoPts[n - 1]) < 4) return; // thin out: one point per 4 px
+    this.lassoPts.push(cx, cy);
+    const r = this.vp.container.getBoundingClientRect();
+    const pts: string[] = [];
+    for (let i = 0; i < this.lassoPts.length; i += 2) pts.push(`${this.lassoPts[i] - r.left},${this.lassoPts[i + 1] - r.top}`);
+    if (pts.length) pts.push(pts[0]); // drawn closed
+    const el = this.lasso();
+    el.line.setAttribute("points", pts.join(" "));
+    el.svg.style.display = "";
+  }
+
+  /** The lasso outline (SVG over the view), made on first use. */
+  private lasso() {
+    if (!this.lassoEl) {
+      const NS = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(NS, "svg") as SVGSVGElement;
+      svg.setAttribute("class", "assign-lasso");
+      const line = document.createElementNS(NS, "polyline") as SVGPolylineElement;
+      svg.append(line);
+      this.vp.container.append(svg);
+      this.lassoEl = { svg, line };
+    }
+    return this.lassoEl;
+  }
+
+  /** Objects in a screen region (canvas px), by their triangles. */
+  protected objectsIn(poly: number[], mode: "window" | "crossing"): ObjectRef[] {
+    const m = this.host.model();
+    if (!m) return [];
+    const dom = this.vp.renderer.domElement;
+    this.vp.camera.updateMatrixWorld();
+    return objectsInRegion(m.root, this.vp.camera, dom.clientWidth, dom.clientHeight, poly, mode);
+  }
+
+  /** Every object in the region gets the chosen role. */
+  private regionSelect(poly: number[], mode: "window" | "crossing") {
     const m = this.host.model();
     if (!m) return;
-    const dom = this.vp.renderer.domElement;
-    const r = dom.getBoundingClientRect();
-    const [xa, xb] = [Math.min(x0, x1) - r.left, Math.max(x0, x1) - r.left];
-    const [ya, yb] = [Math.min(y0, y1) - r.top, Math.max(y0, y1) - r.top];
     const byLayer = new Map<string, RoleChange[]>();
-    for (const c of objectCentres(m.root)) {
-      const p = this.vp.toScreen(c.centre);
-      if (p.behind || p.x < xa || p.x > xb || p.y < ya || p.y > yb) continue;
+    for (const c of this.objectsIn(poly, mode)) {
       const info = objectInfo(m.root, c.layer, c.index);
       if (!info || info.role === this.role) continue;
       if (!byLayer.has(c.layer)) byLayer.set(c.layer, []);

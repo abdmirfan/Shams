@@ -514,6 +514,10 @@ export class App implements ProjectHost {
             h("button", { class: this.assign.target === "context" ? "on" : "", onclick: () => this.assign.setTarget("context") }, T.assign.markContext),
             h("button", { class: this.assign.target === "analysis" ? "on" : "", onclick: () => this.assign.setTarget("analysis") }, T.assign.markAnalysis),
           ),
+          h("div", { class: "seg assign-seg" },
+            h("button", { class: this.assign.shape === "box" ? "on" : "", onclick: () => this.assign.setShape("box") }, T.assign.shapeBox),
+            h("button", { class: this.assign.shape === "lasso" ? "on" : "", onclick: () => this.assign.setShape("lasso") }, T.assign.shapeLasso),
+          ),
           h("p", { class: "muted small" }, T.assign.help),
         );
       }
