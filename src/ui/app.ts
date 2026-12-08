@@ -22,6 +22,7 @@ import { Viewport, type ViewName } from "../viewport/viewport";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
 import { guideButtonLabel, showGuide } from "./guide";
+import { guideButtonLabel, showGuide } from "./guide";
 import { SunHoursTool } from "./sunhours";
 import { RadiationTool } from "./radiation";
 import { sunHoursExport, type ResultExport } from "./results";
@@ -416,6 +417,7 @@ export class App implements ProjectHost {
   private panelModel(el: HTMLElement) {
     const T = t();
     el.append(h("button", { class: "btn primary wide", onclick: () => this.els.fileInput.click() }, T.open));
+    el.append(h("button", { class: "btn wide", onclick: () => showGuide() }, guideButtonLabel()));
     el.append(h("button", { class: "btn wide", onclick: () => showGuide() }, guideButtonLabel()));
     if (this.s.busy) {
       el.append(h("p", { class: "muted", role: "status" }, this.s.busy));
