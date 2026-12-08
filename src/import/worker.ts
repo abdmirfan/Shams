@@ -6,10 +6,10 @@
 import { browserEnv } from "./env-browser";
 import { parseModel } from "./parse";
 import { layerTransferables, prepareLayers } from "./split";
-import type { ParsedModel, ProgressPhase } from "./types";
+import type { ParsedModel, ParseOptions, ProgressPhase } from "./types";
 import { ImportError } from "./types";
 
-export type ToImportWorker = { id: number; file: File; companions: File[] };
+export type ToImportWorker = { id: number; file: File; companions: File[]; options?: ParseOptions };
 export type FromImportWorker =
   | { id: number; type: "progress"; phase: ProgressPhase; fraction?: number }
   | { id: number; type: "done"; parsed: ParsedModel }
@@ -22,7 +22,7 @@ const scope = self as unknown as {
 };
 
 scope.onmessage = async (ev) => {
-  const { id, file, companions } = ev.data;
+  const { id, file, companions, options } = ev.data;
   let last = 0;
   const progress = (phase: ProgressPhase, fraction?: number) => {
     const now = Date.now();
@@ -35,7 +35,7 @@ scope.onmessage = async (ev) => {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const comp: Record<string, string> = {};
     for (const c of companions) comp[c.name] = await c.text();
-    const parsed = await parseModel({ name: file.name, bytes, companions: comp }, browserEnv, progress);
+    const parsed = await parseModel({ name: file.name, bytes, companions: comp }, browserEnv, progress, options ?? {});
     // Split one-object layers into pieces and build the picking BVHs here, off the UI thread.
     const prep = prepareLayers(parsed, progress);
     console.info(`[Noor] import worker: ${prep.split} layer(s) split into pieces, ${prep.flipped} triangle(s) turned outwards, BVH + split ${prep.ms} ms`);

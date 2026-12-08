@@ -9,10 +9,20 @@
  *   the origin in double precision; we report the offset as sourceOrigin.
  * - Layers: "<storey> / <IFC class>", e.g. "Ground Floor / IfcWall".
  * - IfcSpace and IfcOpeningElement are skipped.
+ * - Envelope filter (default on): furniture and building services
+ *   (IfcFurnishingElement, IfcDistributionElement and every subtype: flow
+ *   terminals, segments, fittings, controllers, sensors...) are left out: they
+ *   sit inside the envelope and do not change the sun on it, but can be most
+ *   of a hospital's triangles. Kept on purpose: classes that usually stand on
+ *   roofs or outdoors and do cast shade there (solar devices, cooling towers,
+ *   chillers, condensers, packaged rooftop units, tanks such as roof water
+ *   tanks, generators, signals), and IfcBuildingElementProxy (anything can be
+ *   a proxy). Counts per class are reported; ParseOptions.ifcIncludeServices
+ *   turns the filter off.
  */
 import type { IfcAPI } from "web-ifc";
 import { DEFAULT_SOURCE_MATERIAL, PartCollector } from "./parts";
-import type { ImportReport, ProgressFn, SourceMaterial, Units } from "./types";
+import type { ImportReport, ParseOptions, ProgressFn, SourceMaterial, Units } from "./types";
 import { ImportError } from "./types";
 
 // Type codes from web-ifc's schema (stable across versions; checked in tests).
@@ -25,6 +35,32 @@ export const IFC = {
   REL_AGGREGATES: 160246688,
 };
 export const SKIPPED_IFC_TYPES = new Set([IFC.SPACE, IFC.OPENING]);
+
+/**
+ * Interior / services classes left out by default (upper case, as IFC files
+ * spell them). IfcFurnishingElement and IfcDistributionElement with all their
+ * subtypes in IFC2x3, IFC4 and IFC4x3 (from web-ifc's InheritanceDef), minus
+ * the outdoor/rooftop classes in IFC_KEPT_SERVICES.
+ */
+export const IFC_INTERIOR_CLASSES = new Set(
+  ("ACTUATOR AIRTERMINAL AIRTERMINALBOX AIRTOAIRHEATRECOVERY ALARM AUDIOVISUALAPPLIANCE BOILER BURNER CABLECARRIERFITTING "
+    + "CABLECARRIERSEGMENT CABLEFITTING CABLESEGMENT COIL COMMUNICATIONSAPPLIANCE COMPRESSOR CONTROLLER CONVEYORSEGMENT COOLEDBEAM "
+    + "DAMPER DISTRIBUTIONBOARD DISTRIBUTIONCHAMBERELEMENT DISTRIBUTIONCONTROLELEMENT DISTRIBUTIONELEMENT DISTRIBUTIONFLOWELEMENT "
+    + "DUCTFITTING DUCTSEGMENT DUCTSILENCER ELECTRICAPPLIANCE ELECTRICDISTRIBUTIONBOARD ELECTRICDISTRIBUTIONPOINT ELECTRICFLOWSTORAGEDEVICE "
+    + "ELECTRICFLOWTREATMENTDEVICE ELECTRICMOTOR ELECTRICTIMECONTROL ENERGYCONVERSIONDEVICE ENGINE EVAPORATIVECOOLER EVAPORATOR FAN FILTER "
+    + "FIRESUPPRESSIONTERMINAL FLOWCONTROLLER FLOWFITTING FLOWINSTRUMENT FLOWMETER FLOWMOVINGDEVICE FLOWSEGMENT FLOWSTORAGEDEVICE "
+    + "FLOWTERMINAL FLOWTREATMENTDEVICE FURNISHINGELEMENT FURNITURE HEATEXCHANGER HUMIDIFIER INTERCEPTOR JUNCTIONBOX LAMP LIGHTFIXTURE "
+    + "LIQUIDTERMINAL MEDICALDEVICE MOBILETELECOMMUNICATIONSAPPLIANCE MOTORCONNECTION OUTLET PIPEFITTING PIPESEGMENT PROTECTIVEDEVICE "
+    + "PROTECTIVEDEVICETRIPPINGUNIT PUMP SANITARYTERMINAL SENSOR SPACEHEATER STACKTERMINAL SWITCHINGDEVICE SYSTEMFURNITUREELEMENT "
+    + "TRANSFORMER TUBEBUNDLE UNITARYCONTROLELEMENT VALVE WASTETERMINAL").split(" ").map((n) => `IFC${n}`),
+);
+/** Services subtypes that usually stand on roofs or outdoors: never filtered. */
+export const IFC_KEPT_SERVICES = ["IFCSOLARDEVICE", "IFCCOOLINGTOWER", "IFCCHILLER", "IFCCONDENSER", "IFCUNITARYEQUIPMENT", "IFCTANK", "IFCELECTRICGENERATOR", "IFCSIGNAL"];
+
+/** True when an element of this class is left out by the envelope filter. */
+export function isInteriorIfcClass(className: string): boolean {
+  return IFC_INTERIOR_CLASSES.has(className.toUpperCase());
+}
 
 /** Layer name for an element: storey and class. */
 export function ifcLayerName(storey: string | null | undefined, className: string): string {
@@ -61,7 +97,9 @@ export function yUpToZUp(m: ArrayLike<number>): number[] {
 
 const val = (x: unknown): unknown => (x && typeof x === "object" && "value" in (x as object) ? (x as { value: unknown }).value : x);
 
-export function readIfc(api: IfcAPI, bytes: Uint8Array, collector: PartCollector, report: ImportReport, onProgress?: ProgressFn): { preOffset: [number, number, number] } {
+export function readIfc(
+  api: IfcAPI, bytes: Uint8Array, collector: PartCollector, report: ImportReport, onProgress?: ProgressFn, opts: ParseOptions = {},
+): { preOffset: [number, number, number] } {
   let model: number;
   try {
     model = api.OpenModel(bytes, { COORDINATE_TO_ORIGIN: true });
@@ -111,6 +149,7 @@ export function readIfc(api: IfcAPI, bytes: Uint8Array, collector: PartCollector
 
     const classNames = new Map<number, string>();
     const seen = new Set<number>();
+    const excludedSeen = new Set<number>();
     api.StreamAllMeshes(model, (mesh, index, total) => {
       const eid = mesh.expressID;
       const type = api.GetLineType(model, eid) as number;
@@ -120,6 +159,14 @@ export function readIfc(api: IfcAPI, bytes: Uint8Array, collector: PartCollector
       }
       let cls = classNames.get(type);
       if (!cls) classNames.set(type, (cls = api.GetNameFromTypeCode(type) || "IfcProduct"));
+      if (!opts.ifcIncludeServices && isInteriorIfcClass(cls)) {
+        if (!excludedSeen.has(eid)) {
+          excludedSeen.add(eid);
+          const ex = (report.excluded ??= {});
+          ex[cls] = (ex[cls] ?? 0) + 1;
+        }
+        return;
+      }
       const layer = ifcLayerName(storeyOf.get(eid), cls);
       let objectId = `#${eid}`, name = "";
       try {

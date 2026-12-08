@@ -53,6 +53,10 @@ export interface ImportReport {
   degenerateRemoved: number;
   /** Triangles whose winding was turned round so closed shells face outwards (split.ts). */
   normalsFixed?: number;
+  /** Elements left out by the IFC envelope filter, per IFC class (ifc.ts). */
+  excluded?: Record<string, number>;
+  /** Options the file was read with (saved in the project so re-opening reads it the same way). */
+  options?: ParseOptions;
   /** Edge lines were skipped because the model is very large. */
   edgesOff: boolean;
   warnings: string[];
@@ -96,6 +100,12 @@ export interface LayerBVH {
 export interface ParsedModel {
   report: ImportReport;
   layers: LayerData[];
+}
+
+/** Reading options that change what is imported. */
+export interface ParseOptions {
+  /** IFC: also import furniture and building services (left out by default, ifc.ts). */
+  ifcIncludeServices?: boolean;
 }
 
 export type ProgressPhase = "read" | "parse" | "mesh" | "edges" | "split" | "bvh";

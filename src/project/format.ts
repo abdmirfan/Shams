@@ -64,6 +64,8 @@ export interface ProjectState {
     size?: Vec3;
   };
   climateRelease?: string;
+  /** Options the model was read with (e.g. IFC furniture and services included), so re-opening reads it the same way. */
+  importOptions?: { ifcIncludeServices?: boolean };
 }
 
 export type ShamsErrorCode = "notZip" | "missingProject" | "badProject" | "newer" | "tooOld" | "missingModel";
@@ -227,6 +229,9 @@ function validate(o: Record<string, any>): ProjectState {
   if (typeof o.modelName === "string") state.modelName = o.modelName;
   if (o.importReport && typeof o.importReport === "object") state.importReport = o.importReport;
   if (typeof o.climateRelease === "string") state.climateRelease = o.climateRelease;
+  if (o.importOptions && typeof o.importOptions === "object" && typeof o.importOptions.ifcIncludeServices === "boolean") {
+    state.importOptions = { ifcIncludeServices: o.importOptions.ifcIncludeServices };
+  }
   return state;
 }
 

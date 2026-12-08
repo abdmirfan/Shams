@@ -19,7 +19,7 @@ export interface ProjectHost {
   lastModel: { name: string; bytes: Uint8Array; companions?: CompanionFile[] } | null;
   captureThumbnail(): Promise<Uint8Array | null>;
   /** Imports model bytes like a dropped file. Resolves to an error message, or null on success. */
-  loadModel(name: string, bytes: Uint8Array, companions?: CompanionFile[]): Promise<string | null>;
+  loadModel(name: string, bytes: Uint8Array, companions?: CompanionFile[], parse?: { ifcIncludeServices?: boolean }): Promise<string | null>;
   /** Back to an empty scene with default settings. */
   resetProject(): void;
   pickModelFile(): void;
@@ -257,7 +257,7 @@ export class ProjectController {
     let problem: string | null = null;
     try {
       this.host.resetProject();
-      if (parsed.modelBytes && parsed.modelName) problem = await this.host.loadModel(parsed.modelName, parsed.modelBytes, parsed.companions);
+      if (parsed.modelBytes && parsed.modelName) problem = await this.host.loadModel(parsed.modelName, parsed.modelBytes, parsed.companions, parsed.state.importOptions);
       this.host.applyProjectState(parsed.state);
     } finally {
       this.autosaver.paused = false;

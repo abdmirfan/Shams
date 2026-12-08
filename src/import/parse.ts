@@ -15,7 +15,7 @@ import { readIfc } from "./ifc";
 import { readRhino } from "./rhino";
 import { checkSize, findMtl, finishParse, start, type ParseInput } from "./pipeline";
 import { readObj, type ReadResult } from "./scene";
-import type { ParsedModel, ProgressFn } from "./types";
+import type { ParsedModel, ParseOptions, ProgressFn } from "./types";
 import { ImportError } from "./types";
 
 export { ACCEPT, FORMATS, formatOf, checkSize, parseObjText, type ParseInput } from "./pipeline";
@@ -28,7 +28,7 @@ export interface ParseEnv {
   draco?(): DRACOLoader | null;
 }
 
-export async function parseModel(input: ParseInput, env: ParseEnv, onProgress?: ProgressFn): Promise<ParsedModel> {
+export async function parseModel(input: ParseInput, env: ParseEnv, onProgress?: ProgressFn, opts: ParseOptions = {}): Promise<ParsedModel> {
   checkSize(input.bytes.length);
   const { format, report, collector } = start(input.name);
   const text = () => new TextDecoder().decode(input.bytes);
@@ -57,8 +57,9 @@ export async function parseModel(input: ParseInput, env: ParseEnv, onProgress?: 
     case "3ds": res = readTds(input.bytes, input.name, collector, report); break;
     case "ply": res = readPly(input.bytes, input.name, collector, report); break;
     case "3dm": res = readRhino(await env.rhino(), input.bytes, collector, report); break;
-    case "ifc": res = readIfc(await env.ifc(), input.bytes, collector, report, onProgress); break;
+    case "ifc": res = readIfc(await env.ifc(), input.bytes, collector, report, onProgress, opts); break;
   }
+  report.options = { ...opts };
   return finishParse(report, collector, res, onProgress);
 }
 

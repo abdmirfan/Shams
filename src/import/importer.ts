@@ -19,11 +19,11 @@
 import * as THREE from "three";
 import { checkSize, formatOf, parseObjText } from "./pipeline";
 import type { FromImportWorker, ToImportWorker } from "./worker";
-import type { ImportReport, LayerData, ObjectRange, ParsedModel, ProgressFn, Role } from "./types";
+import type { ImportReport, LayerData, ObjectRange, ParsedModel, ParseOptions, ProgressFn, Role } from "./types";
 import { ImportError, UNIT_SCALE } from "./types";
 import { layerRoleChanged, registerLayer } from "./objectroles";
 
-export type { ImportReport, ObjectRange, ParsedModel, Role, SourceMaterial, Units } from "./types";
+export type { ImportReport, ObjectRange, ParsedModel, ParseOptions, Role, SourceMaterial, Units } from "./types";
 export { ImportError, MAX_FILE_BYTES, UNIT_SCALE, defaultRole } from "./types";
 export { ACCEPT } from "./pipeline";
 export {
@@ -53,6 +53,8 @@ export interface ImportOptions {
   companions?: File[];
   onProgress?: ProgressFn;
   signal?: AbortSignal;
+  /** What to read (e.g. IFC furniture and services); saved in the report. */
+  parse?: ParseOptions;
 }
 
 // ------------------------------------------------------------------ worker
@@ -110,7 +112,7 @@ function runInWorker(w: Worker, file: File, opts: ImportOptions): Promise<Parsed
     w.addEventListener("message", onMessage);
     w.addEventListener("error", onError);
     opts.signal?.addEventListener("abort", onAbort);
-    const msg: ToImportWorker = { id, file, companions: opts.companions ?? [] };
+    const msg: ToImportWorker = { id, file, companions: opts.companions ?? [], options: opts.parse ?? {} };
     w.postMessage(msg);
   });
 }
@@ -122,7 +124,7 @@ async function runHere(file: File, opts: ImportOptions): Promise<ParsedModel> {
   const companions: Record<string, string> = {};
   for (const c of opts.companions ?? []) companions[c.name] = await c.text();
   if (opts.signal?.aborted) throw new ImportError("aborted");
-  const parsed = await parseModel({ name: file.name, bytes, companions }, browserEnv, opts.onProgress);
+  const parsed = await parseModel({ name: file.name, bytes, companions }, browserEnv, opts.onProgress, opts.parse ?? {});
   const { prepareLayers } = await import("./split");
   prepareLayers(parsed, opts.onProgress);
   return parsed;

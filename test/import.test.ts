@@ -164,6 +164,25 @@ describe("formats: units, axis, size", () => {
     expect(wall.userData.objects[0].id).toBe("7YvctVUKr0kugbFTf53O9L");
   });
 
+  it("IFC envelope filter: furniture and services left out and counted, roof tanks kept; option brings them back", async () => {
+    const extra = [
+      "#110=IFCFURNITURE('BYvctVUKr0kugbFTf53O9L',$,'Chair',$,$,#71,#82,$,$);",
+      "#111=IFCFLOWTERMINAL('CYvctVUKr0kugbFTf53O9L',$,'Lamp',$,$,#71,#82,$);",
+      "#112=IFCFURNITURE('DYvctVUKr0kugbFTf53O9L',$,'Desk',$,$,#71,#82,$,$);",
+      "#113=IFCTANK('EYvctVUKr0kugbFTf53O9L',$,'Roof tank',$,$,#71,#82,$,$);",
+      "#114=IFCRELCONTAINEDINSPATIALSTRUCTURE('FYvctVUKr0kugbFTf53O9L',$,$,$,(#110,#111,#112,#113),#50);",
+    ].join("\n");
+    const text = readFileSync(join(MODELS, "tiny_mm.ifc"), "utf8").replace("ENDSEC;\nEND-ISO", `${extra}\nENDSEC;\nEND-ISO`);
+    const bytes = new TextEncoder().encode(text);
+    const a = await parseModel({ name: "clutter.ifc", bytes }, env);
+    expect(a.report.layers.sort()).toEqual(["Ground Floor / IfcSlab", "Ground Floor / IfcTank", "Ground Floor / IfcWall"]);
+    expect(a.report.excluded).toEqual({ IfcFurniture: 2, IfcFlowTerminal: 1 });
+    const b = await parseModel({ name: "clutter.ifc", bytes }, env, undefined, { ifcIncludeServices: true });
+    expect(b.report.layers.length).toBe(5);
+    expect(b.report.excluded).toBeUndefined();
+    expect(b.report.options).toEqual({ ifcIncludeServices: true });
+  });
+
   it("IFC georeferenced far away (3.7e9 mm) keeps 0.5 mm offsets", async () => {
     const text = readFileSync(join(MODELS, "tiny_mm.ifc"), "utf8").replace(
       "#31=IFCLOCALPLACEMENT($,#21);",

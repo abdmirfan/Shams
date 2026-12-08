@@ -7,7 +7,7 @@ import { fmt, lang, onLang, setLang, t } from "../i18n";
 import iconDark from "../assets/brand/icon-dark.svg";
 import { onTheme, setCaptureLight, setThemePref, themePref, type ThemePref } from "../theme";
 import { displayUnit, lenNum, setDisplayUnit } from "./lengths";
-import { ACCEPT, applyPlacement, applyProjectRoles, disposeSources, ImportError, importFile, objectCount, overrideCounts, type ImportedModel, type Role, type Units } from "../import/importer";
+import { ACCEPT, applyPlacement, applyProjectRoles, disposeSources, ImportError, importFile, objectCount, overrideCounts, type ImportedModel, type ParseOptions, type Role, type Units } from "../import/importer";
 import { AssignTool } from "../viewport/assign";
 import { DEFAULT_SITE, newProjectSite, SITES, type Site } from "../site";
 import { builtinRelease, hasBuiltinClimate } from "../climate/builtin";
@@ -90,6 +90,8 @@ export class App implements ProjectHost {
   private display: Display;
   private sunHours!: SunHoursTool;
   private assign!: AssignTool;
+  /** What the next import reads (IFC furniture and services); remembered, and saved in projects. */
+  private parseOpts: ParseOptions = { ifcIncludeServices: localStorage.getItem("shams.ifcServices") === "1" };
   /** Cancels the running model import (the worker is terminated). */
   private importAbort: AbortController | null = null;
   private climate!: ClimateTool;
@@ -439,6 +441,10 @@ export class App implements ProjectHost {
     if (r.skippedOther) warn.push(fmt(T.report.skippedOther, { n: r.skippedOther }));
     if (r.degenerateRemoved) warn.push(`${T.report.meshesFixed}: ${r.degenerateRemoved.toLocaleString()}`);
     if (r.normalsFixed) warn.push(fmt(T.report.normalsFixed, { n: r.normalsFixed.toLocaleString() }));
+    if (r.excluded && Object.keys(r.excluded).length) {
+      const list = Object.entries(r.excluded).sort((a, b) => b[1] - a[1]).map(([c, n]) => `${c} ${n.toLocaleString()}`).join(", ");
+      warn.push(fmt(T.report.excluded, { list }));
+    }
     if (r.edgesOff) warn.push(T.report.edgesOff);
     for (const w of r.warnings) {
       if (w === "mtlMissing") warn.push(T.report.mtlMissing);
@@ -446,6 +452,21 @@ export class App implements ProjectHost {
     }
     if (Math.hypot(...r.shift) > 1 || (r.sourceOrigin ?? [0, 0, 0]).some((v) => v !== 0)) warn.push(T.report.recentred);
     for (const w of warn) el.append(h("p", { class: "warn" }, w));
+    if (r.format === "ifc") {
+      // Envelope filter: one switch; re-reads the open file when changed.
+      el.append(
+        toggle(T.report.ifcServices, !!this.parseOpts.ifcIncludeServices, (v) => {
+          this.parseOpts = { ...this.parseOpts, ifcIncludeServices: v };
+          localStorage.setItem("shams.ifcServices", v ? "1" : "0");
+          this.renderPanel();
+        }),
+        h("p", { class: "muted small" }, T.report.ifcServicesHint),
+      );
+      if (!!this.parseOpts.ifcIncludeServices !== !!r.options?.ifcIncludeServices && this.lastModel) {
+        const lm = this.lastModel;
+        el.append(h("button", { class: "btn", onclick: () => void this.loadModel(lm.name, lm.bytes, lm.companions ?? []) }, T.report.reimport));
+      }
+    }
 
     // Layers: analysis (gets results) or context (only casts shadows).
     if (r.layers.length) {
@@ -804,7 +825,7 @@ export class App implements ProjectHost {
    * Imports a model. Optional companions are files opened together with it,
    * e.g. the .mtl of an .obj (its colours).
    */
-  async load(file: File, companions: File[] = []) {
+  async load(file: File, companions: File[] = [], parse: ParseOptions = this.parseOpts) {
     const T = t();
     const phaseLabel = { read: T.report.reading, parse: T.report.parsing, mesh: T.report.meshing, edges: T.report.edges, split: T.report.splitting, bvh: T.report.picking };
     this.importAbort?.abort();
@@ -819,6 +840,7 @@ export class App implements ProjectHost {
       const model = await importFile(file, {
         companions,
         signal: abort.signal,
+        parse,
         onProgress: (phase, fraction) => {
           this.s.busy = `${file.name} · ${phaseLabel[phase]}${fraction != null ? ` ${Math.round(fraction * 100)}%` : ""}…`;
           const now = performance.now();
@@ -909,6 +931,7 @@ export class App implements ProjectHost {
         ? { fileName: rep.fileName, format: rep.format, units: rep.units, upAxis: rep.upAxis, triangles: rep.triangles, objects: rep.objects, layers: rep.layers, size: rep.size }
         : undefined,
       climateRelease: s.site.climateRelease,
+      ...(rep?.options && Object.keys(rep.options).length ? { importOptions: { ...rep.options } } : {}),
     };
   }
 
@@ -973,8 +996,8 @@ export class App implements ProjectHost {
   }
 
   /** Imports model bytes the same way as a dropped file. Returns an error message, or null. */
-  async loadModel(name: string, bytes: Uint8Array, companions: CompanionFile[] = []): Promise<string | null> {
-    await this.load(new File([bytes as BlobPart], name), companions.map((c) => new File([c.bytes as BlobPart], c.name)));
+  async loadModel(name: string, bytes: Uint8Array, companions: CompanionFile[] = [], parse?: ParseOptions): Promise<string | null> {
+    await this.load(new File([bytes as BlobPart], name), companions.map((c) => new File([c.bytes as BlobPart], c.name)), parse ?? this.parseOpts);
     return this.s.error;
   }
 
