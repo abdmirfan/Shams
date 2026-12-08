@@ -24,6 +24,8 @@ def run(*args):
 def main():
     sites = sys.argv[1:] or sorted(SITES)
     version, _ = release()
+    # Terrain height for the elevation adjustment (one small file, downloaded once).
+    run(str(HERE / "era5_orography.py"), "--out", "data/era5")
     for s in sites:
         # Fast path: ERA5 point time series (one request per site, no MARS queue); skipped if already downloaded.
         run(str(HERE / "era5_timeseries.py"), s, "--out", "data/era5")

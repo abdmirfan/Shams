@@ -353,13 +353,19 @@ def monthly_summary(year):
     })
 
 
-def build(site_key, era5_dir, out_dir, point=None, suffix="", elevation=True, correction=None, release_suffix=""):
+def build(site_key, era5_dir, out_dir, point=None, suffix="", elevation=True, correction=None, release_suffix="", force=False):
     """correction: path of a bias_correct.py table (JSON) or None. release_suffix: letter added to
     the release name ("" = plain ERA5 as 2026.2; e.g. "c" = station-corrected), so files of
     different processing never share a name and old projects keep theirs."""
     site = dict(SITES[site_key])
     if point:
         site.update(point)
+    version0, _ = release()
+    existing = Path(out_dir) / f"IRQ_{site['name']}_ERA5-Shams_{version0}{release_suffix}{suffix}.epw"
+    if existing.exists() and not force:
+        # A published release is never rewritten: old projects must find the same numbers.
+        print(f"{existing.name} exists; not rebuilt (new processing needs --release-suffix, or --force)")
+        return existing
     df, model_z, source, grid = load_era5(site_key, era5_dir, site["lat"], site["lon"])
     if not elevation:
         model_z = None
@@ -435,10 +441,11 @@ def main():
                     help="apply a bias_correct.py table (licence: docs/climate-licences.md)")
     ap.add_argument("--release-suffix", default="",
                     help='letter appended to the release name, e.g. "c" for station-corrected files')
+    ap.add_argument("--force", action="store_true", help="overwrite an existing release file")
     a = ap.parse_args()
     if a.station_correction and not a.release_suffix:
         ap.error("--station-correction needs --release-suffix (e.g. c) so corrected files get their own release name")
-    kw = dict(elevation=not a.no_elevation, correction=a.station_correction, release_suffix=a.release_suffix)
+    kw = dict(elevation=not a.no_elevation, correction=a.station_correction, release_suffix=a.release_suffix, force=a.force)
     print("wrote", build(a.site, a.era5, a.out, **kw))
     if a.compare_point:
         cp = SITES[a.site]["compare_point"]

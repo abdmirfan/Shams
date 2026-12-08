@@ -320,6 +320,8 @@ def test_build_end_to_end(tmp_path):
     out = tmp_path / "epw"
     f0 = build_epw.build("baghdad", era5, out, elevation=True)
     rep0 = (out / f0.name.replace(".epw", "_report.json")).read_text()
+    mtime = f0.stat().st_mtime_ns
+    assert build_epw.build("baghdad", era5, out) == f0 and f0.stat().st_mtime_ns == mtime  # never rewritten
     assert '"elevation_adjustment": null' in rep0  # no orography file: nothing adjusted
     _write_orography(era5, 134.0)  # grid 100 m above the city (34 m)
     f1 = build_epw.build("baghdad", era5, out, elevation=True, release_suffix="b")
