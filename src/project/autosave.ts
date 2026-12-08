@@ -28,6 +28,8 @@ export interface AutosaveHost {
    * that crash recovery has stopped; told again only after an autosave has worked in between.
    */
   onError?(e: unknown): void;
+  /** True while a Save or Open runs: the autosave waits and tries again later (re-review R4). */
+  isBusy?(): boolean;
 }
 
 export class Autosaver {
@@ -65,11 +67,19 @@ export class Autosaver {
     this.timer = setTimeout(() => void this.flush(), this.debounceMs);
   }
 
-  /** Writes now if something changed since the last write. Returns true if it wrote. */
-  async flush(): Promise<boolean> {
+  /**
+   * Writes now if something changed since the last write. Returns true if it wrote.
+   * `evenIfHostBusy`: the host itself asks (e.g. Open keeps a copy before it replaces the project).
+   */
+  async flush(evenIfHostBusy = false): Promise<boolean> {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     if (this.busy || this.paused) return false;
+    if (!evenIfHostBusy && this.host.isBusy?.()) {
+      // Try again after the debounce: a change made just before Save or Open must not wait 2 minutes.
+      this.timer = setTimeout(() => void this.flush(), this.debounceMs);
+      return false;
+    }
     const fp = this.host.fingerprint();
     if (fp === this.last) return false;
     this.busy = true;
@@ -81,6 +91,12 @@ export class Autosaver {
       this.failing = false;
       return true;
     } catch (e) {
+      // Cancelled (the user cancelled something that ended this zip): not a failure, so no
+      // "autosave is not working" notice; the next tick writes it (re-review R4).
+      if ((e as Error)?.name === "AbortError") {
+        this.timer = setTimeout(() => void this.flush(), this.debounceMs);
+        return false;
+      }
       console.warn("autosave failed", e);
       if (!this.failing) {
         this.failing = true;

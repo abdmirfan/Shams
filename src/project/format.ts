@@ -6,7 +6,7 @@
  * Pure functions: no DOM, no storage, so they run the same in tests and the app.
  */
 import { unzipSync, zipSync, strFromU8, strToU8, type Zippable } from "fflate";
-import { unzipInWorker, zipInWorker } from "./zip";
+import { unzipInWorker, zipInWorker, type ZipLane } from "./zip";
 import type { ZipEntry } from "./zip-core";
 import { cleanProjectMaterials, type ProjectMaterials } from "../materials/project";
 
@@ -149,14 +149,14 @@ export interface BlobFile { name: string; data: Blob | Uint8Array }
  * freezing the UI (500k-triangle OBJ: 1.6 s of deflate on the UI thread before;
  * 300 MB OBJ: 1.1 s of CRC with fflate's own async zip). Same bytes as writeShams.
  */
-export function writeShamsAsync(state: ProjectState, model: Blob | Uint8Array | null, thumbnailPng: Uint8Array | null, companions: BlobFile[] = [], signal?: AbortSignal): Promise<Uint8Array> {
+export function writeShamsAsync(state: ProjectState, model: Blob | Uint8Array | null, thumbnailPng: Uint8Array | null, companions: BlobFile[] = [], signal?: AbortSignal, lane: ZipLane = "user"): Promise<Uint8Array> {
   const entries: ZipEntry[] = [{ path: "project.json", data: projectJson(state), level: 6 }];
   if (model && state.modelName) {
     entries.push({ path: `model/${safeEntry(state.modelName)}`, data: model, level: 6 });
     for (const c of companions) entries.push({ path: `companions/${safeEntry(c.name)}`, data: c.data, level: 6 });
   }
   if (thumbnailPng) entries.push({ path: "thumbnail.png", data: thumbnailPng, level: 0 });
-  return zipInWorker(entries, signal);
+  return zipInWorker(entries, signal, lane);
 }
 
 function projectJson(state: ProjectState): Uint8Array {

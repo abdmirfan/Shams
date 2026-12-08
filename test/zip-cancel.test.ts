@@ -62,4 +62,19 @@ describe("zip worker cancel and errors", () => {
     expect(err).not.toBeInstanceOf(ShamsFileError);
     expect(String(err.message)).toMatch(/Out of memory/);
   });
+
+  it("Cancel on a Save does not end an autosave zip running at the same time (re-review R4)", async () => {
+    const { writeShamsAsync } = await import("../src/project/format");
+    const auto = writeShamsAsync(state(), new Blob(["v 0 0 0\n"]), null, [], undefined, "autosave");
+    const ctrl = new AbortController();
+    const save = writeShamsAsync(state(), new Blob(["v 0 0 0\n"]), null, [], ctrl.signal);
+    expect(FakeZipWorker.all).toHaveLength(2); // one worker per lane
+    const [wAuto, wUser] = FakeZipWorker.all;
+    ctrl.abort();
+    await expect(save).rejects.toMatchObject({ name: "AbortError" });
+    expect(wUser.terminated).toBe(true);
+    expect(wAuto.terminated).toBe(false);
+    wAuto.onmessage!({ data: { id: wAuto.posted[0].id, ok: true, value: new Uint8Array([7]) } });
+    expect(Array.from(await auto)).toEqual([7]);
+  });
 });

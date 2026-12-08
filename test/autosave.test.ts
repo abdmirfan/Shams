@@ -45,6 +45,49 @@ describe("Autosaver", () => {
   });
 });
 
+describe("Autosaver and Save/Open (re-review R4)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("a cancelled autosave zip is not reported as a failure and is written later", async () => {
+    let fp = "a";
+    let abortNext = true;
+    const errors: unknown[] = [];
+    const writes: string[] = [];
+    const a = new Autosaver({
+      storage: { writeAutosave: async (n: string) => void writes.push(n) } as unknown as ProjectStorage,
+      fingerprint: () => fp,
+      snapshot: async () => {
+        if (abortNext) { abortNext = false; throw Object.assign(new Error("Cancelled"), { name: "AbortError" }); }
+        return { name: "House", bytes: new Uint8Array([1]), meta: { name: "House", city: "Baghdad", modified: "x" } };
+      },
+      onError: (e) => errors.push(e),
+    });
+    fp = "b";
+    expect(await a.flush()).toBe(false);
+    expect(errors).toEqual([]);
+    expect(a.failing).toBe(false);
+    await vi.advanceTimersByTimeAsync(5_100); // tried again after the debounce
+    expect(writes).toEqual(["House"]);
+  });
+
+  it("waits while the host is busy (Save or Open running), then writes", async () => {
+    let busy = true;
+    const h = host();
+    const a = new Autosaver({ ...h.host, isBusy: () => busy });
+    h.setFp("b");
+    expect(await a.flush()).toBe(false);
+    expect(h.writes).toEqual([]);
+    busy = false;
+    await vi.advanceTimersByTimeAsync(5_100);
+    expect(h.writes).toEqual(["House"]);
+    // the host itself may still ask for a copy while busy (Open, before it replaces the project)
+    busy = true;
+    h.setFp("c");
+    expect(await a.flush(true)).toBe(true);
+  });
+});
+
 describe("crash flag", () => {
   const mk = () => {
     const m = new Map<string, string>();
