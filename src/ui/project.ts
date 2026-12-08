@@ -182,13 +182,15 @@ export class ProjectController {
       const model = this.host.lastModel?.data ?? null;
       const companions = this.host.lastModel?.companions;
       let written: ProjectState = state;
+      const ctrl = new AbortController();
       const res = await this.storage.save(
         (name) => {
           written = { ...state, name };
           // Compressed in workers; the card shows while it runs (seconds with a big embedded model).
-          const task = startTask(T.tasks.saveProject);
+          // Cancel ends the zip worker; nothing is written (storage writes only the finished bytes).
+          const task = startTask(T.tasks.saveProject, { onCancel: () => ctrl.abort() });
           task.update(T.tasks.stageCompress, null);
-          return writeShamsAsync(written, model, thumb, companions).finally(() => task.done());
+          return writeShamsAsync(written, model, thumb, companions, ctrl.signal).finally(() => task.done());
         },
         safeFileName(state.name),
         { target: asNew ? null : this.ref?.id ?? null, dialogTitle: T.project.saveDialog, namePrompt: T.project.namePrompt },
@@ -206,7 +208,8 @@ export class ProjectController {
       });
       this.toast(T.project.saved);
     } catch (e) {
-      this.toast(fmt(T.project.saveFailed, { e: e instanceof Error ? e.message : String(e) }), true);
+      if ((e as Error)?.name === "AbortError") this.toast(T.project.saveCancelled);
+      else this.toast(fmt(T.project.saveFailed, { e: e instanceof Error ? e.message : String(e) }), true);
     } finally {
       this.busy = false;
     }
@@ -251,14 +254,18 @@ export class ProjectController {
   private async openBytes(bytes: Uint8Array, ref: SaveResult | null, keepDirty = false): Promise<ShamsFiles | null> {
     const T = t();
     let parsed;
-    const task = startTask(T.tasks.openProject);
+    const ctrl = new AbortController();
+    const task = startTask(T.tasks.openProject, { onCancel: () => ctrl.abort() });
     task.update(T.tasks.stageUnpack, null);
     try {
-      parsed = await readShamsAsync(bytes);
+      parsed = await readShamsAsync(bytes, ctrl.signal);
     } catch (e) {
       task.done();
-      const code = e instanceof ShamsFileError ? e.code : "notZip";
-      const msg = fmt(T.project.errors[code], { e: e instanceof Error ? e.message : String(e) });
+      if ((e as Error)?.name === "AbortError") return null; // the open project stays as it was
+      // A damaged file says so; anything else (out of memory, a crashed worker) is shown as it is.
+      const msg = e instanceof ShamsFileError
+        ? fmt(T.project.errors[e.code], { e: e.message })
+        : fmt(T.project.openError, { e: e instanceof Error ? e.message : String(e) });
       this.home.setNote(fmt(T.home.openFailed, { e: msg }));
       if (!this.home.isOpen) this.toast(msg, true);
       return null;

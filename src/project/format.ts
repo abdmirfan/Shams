@@ -149,14 +149,14 @@ export interface BlobFile { name: string; data: Blob | Uint8Array }
  * freezing the UI (500k-triangle OBJ: 1.6 s of deflate on the UI thread before;
  * 300 MB OBJ: 1.1 s of CRC with fflate's own async zip). Same bytes as writeShams.
  */
-export function writeShamsAsync(state: ProjectState, model: Blob | Uint8Array | null, thumbnailPng: Uint8Array | null, companions: BlobFile[] = []): Promise<Uint8Array> {
+export function writeShamsAsync(state: ProjectState, model: Blob | Uint8Array | null, thumbnailPng: Uint8Array | null, companions: BlobFile[] = [], signal?: AbortSignal): Promise<Uint8Array> {
   const entries: ZipEntry[] = [{ path: "project.json", data: projectJson(state), level: 6 }];
   if (model && state.modelName) {
     entries.push({ path: `model/${safeEntry(state.modelName)}`, data: model, level: 6 });
     for (const c of companions) entries.push({ path: `companions/${safeEntry(c.name)}`, data: c.data, level: 6 });
   }
   if (thumbnailPng) entries.push({ path: "thumbnail.png", data: thumbnailPng, level: 0 });
-  return zipInWorker(entries);
+  return zipInWorker(entries, signal);
 }
 
 function projectJson(state: ProjectState): Uint8Array {
@@ -202,12 +202,15 @@ export interface ShamsFiles {
 }
 
 /** readShams in a worker (project/zip-worker.ts); the model comes back as a Blob, never copied on the UI thread. */
-export async function readShamsAsync(bytes: Uint8Array): Promise<ShamsFiles> {
+export async function readShamsAsync(bytes: Uint8Array, signal?: AbortSignal): Promise<ShamsFiles> {
   let parts: Awaited<ReturnType<typeof unzipInWorker>>;
   try {
-    parts = await unzipInWorker(bytes);
-  } catch {
-    throw notZip();
+    parts = await unzipInWorker(bytes, signal);
+  } catch (e) {
+    // Only an unzip error says the file is damaged; a cancel, a crashed worker or running out of
+    // memory is reported as itself (review N4).
+    if ((e as { zipError?: boolean })?.zipError || !(e instanceof Error)) throw notZip();
+    throw e;
   }
   const names: Record<string, Uint8Array> = { ...parts.small };
   // Only the names matter to shamsContents for the large entries.

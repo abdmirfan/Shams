@@ -108,7 +108,7 @@ export const en = {
     noThumb: "No preview",
   },
   project: {
-    untitled: "Untitled", unsaved: "Unsaved changes", save: "Save", saveAs: "Save as…", saved: "Saved.", saveFailed: "Could not save: {e}", autosaveFailed: "Autosave is not working, so there is no recovery copy of your latest changes: {e}. Save the project (Ctrl+S) to keep your work.",
+    untitled: "Untitled", unsaved: "Unsaved changes", save: "Save", saveAs: "Save as…", saved: "Saved.", saveFailed: "Could not save: {e}", saveCancelled: "Saving cancelled. Nothing was written.", openError: "The project could not be read: {e}", autosaveFailed: "Autosave is not working, so there is no recovery copy of your latest changes: {e}. Save the project (Ctrl+S) to keep your work.",
     saveDialog: "Save Noor project", openDialog: "Open Noor project", namePrompt: "Project name",
     restoreTitle: "Noor did not close properly last time.", restoreText: "Restore the latest autosave, \"{name}\" ({d})?", restore: "Restore", discard: "No thanks",
     restored: "Restored from autosave.", opened: "Opened {name}.", modelMissing: "This project has no model stored. Settings were restored.",
