@@ -66,8 +66,14 @@ let nextId = 1;
 /** Jobs on the current worker; each can be told the worker is going away. */
 const activeJobs = new Map<number, (reason: "restart" | "failed", err?: unknown) => void>();
 
-function getWorker(): Worker | null {
-  if (workerBroken || typeof Worker === "undefined") return null;
+/**
+ * The import worker, or null to parse on the main thread. After a worker
+ * failure on a small file (workerBroken) small files stay on the main thread,
+ * but `force` (a big file) still gets a fresh worker: the main thread would
+ * only freeze on it.
+ */
+function getWorker(force = false): Worker | null {
+  if (typeof Worker === "undefined" || (workerBroken && !force)) return null;
   if (!worker) {
     try {
       worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module", name: "shams-import" });
@@ -155,9 +161,12 @@ export async function importFile(file: File, opts: ImportOptions = {}): Promise<
   checkSize(file.size);
   if (opts.signal?.aborted) throw new ImportError("aborted");
   let parsed: ParsedModel | null = null;
+  const small = canFallBackToMainThread(file.name, file.size);
   for (let attempt = 0; attempt < 3 && !parsed; attempt++) {
-    const w = getWorker();
+    const w = getWorker(!small);
     if (!w) {
+      // Workers exist but cannot be started: a big file is refused rather than run on the UI thread.
+      if (!small && typeof Worker !== "undefined") throw new ImportError("workerFailedLarge", { mb: Math.round(file.size / 1024 ** 2) });
       parsed = await runHere(file, opts);
       break;
     }
@@ -170,7 +179,7 @@ export async function importFile(file: File, opts: ImportOptions = {}): Promise<
       }
       if (!(e as { workerFailed?: boolean }).workerFailed) throw e;
       // Out of memory in the worker: the main thread would only freeze on a big model.
-      if (!canFallBackToMainThread(file.name, file.size)) throw new ImportError("workerFailedLarge", { mb: Math.round(file.size / 1024 ** 2) });
+      if (!small) throw new ImportError("workerFailedLarge", { mb: Math.round(file.size / 1024 ** 2) });
       workerBroken = true;
       console.warn("Import worker failed; parsing this small file on the main thread.", e);
       parsed = await runHere(file, opts);

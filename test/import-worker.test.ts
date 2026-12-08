@@ -75,4 +75,20 @@ describe("import worker", () => {
     const m = await second;
     expect(m.report.layers.length).toBeGreaterThan(0);
   });
+
+  it("after a worker failure on a small file, a big file still gets a worker, never the main thread", async () => {
+    const { importFile } = await import("../src/import/importer");
+    const small = importFile(new File([OBJ], "a.obj"));
+    await tick();
+    FakeWorker.all[0].emit("error", { message: "worker crashed" });
+    const m = await small; // parsed on the main thread
+    expect(m.report.layers.length).toBeGreaterThan(0);
+    const big = importFile(fileOf("big.obj", 80 * 1024 ** 2));
+    await tick();
+    const w2 = FakeWorker.all[1];
+    expect(w2).toBeTruthy();
+    expect(w2.posted.length).toBe(1);
+    w2.emit("error", { message: "out of memory" });
+    await expect(big).rejects.toMatchObject({ code: "workerFailedLarge" });
+  });
 });
