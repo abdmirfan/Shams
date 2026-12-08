@@ -205,8 +205,13 @@ pub async fn radiance_run(app: tauri::AppHandle, jobs: tauri::State<'_, Jobs>, r
 pub fn radiance_cancel(jobs: tauri::State<'_, Jobs>, job_id: String) -> Result<bool, String> {
     core::check_job_id(&job_id)?;
     let mut table = jobs.0.lock().map_err(|_| "job table poisoned")?;
-    // The table only holds running jobs and early cancels; keep a stray flood of cancels from growing it.
-    if table.len() > 256 && !table.contains_key(&job_id) { return Ok(false); }
+    // The table holds running jobs and early cancels. A cancel that arrives after its run has
+    // finished stays behind (job ids are never reused), so when the table grows, drop the flags
+    // that are already set: a running job holds its own copy of its flag, so nothing is lost.
+    if table.len() > 256 && !table.contains_key(&job_id) {
+        table.retain(|_, f| !f.load(Ordering::SeqCst));
+        if table.len() > 256 { return Ok(false); }
+    }
     let flag = table.entry(job_id).or_insert_with(|| Arc::new(AtomicBool::new(false)));
     flag.store(true, Ordering::SeqCst);
     Ok(true)
