@@ -28,7 +28,7 @@ import { sunHoursExport, type ResultExport } from "./results";
 import { ClimateTool } from "./climate";
 import { ExportTool } from "./export";
 import { classifyGpu, shortGpuName } from "./gpu";
-import type { CompanionFile, ProjectState } from "../project/format";
+import type { CompanionFile, ProjectState, RadiationSettings, SunHoursSettings } from "../project/format";
 import { ProjectController, type ProjectHost } from "./project";
 
 type RailId = "model" | "site" | "sun" | "sunHours" | "radiation" | "daylight" | "climate" | "ventilation" | "export";
@@ -94,6 +94,8 @@ export class App implements ProjectHost {
   private display: Display;
   private sunHours!: SunHoursTool;
   private radiation!: RadiationTool;
+  /** Panel settings of a fresh start: a project saved before settings were stored (or a new project) gets these, not the last project's. */
+  private defaultSettings!: { sun: SunHoursSettings; rad: RadiationSettings };
   /** Which analysis's results are on screen (and exported): the last of Sun Hours / Radiation opened. */
   private activeResult: "sunHours" | "radiation" = "sunHours";
   private assign!: AssignTool;
@@ -160,6 +162,7 @@ export class App implements ProjectHost {
       },
     );
     this.radiation.setSuppressed(true);
+    this.defaultSettings = { sun: this.sunHours.getSettings(), rad: this.radiation.getSettings() };
     this.sunPath = new SunPath({ ...this.siteOpts(), labels: t().compass });
     this.vp.overlayRoot.add(this.sunPath.group);
     this.exporter = new ExportTool({
@@ -1058,8 +1061,9 @@ export class App implements ProjectHost {
     if (rep && s.model) applyProjectGlass(s.model.root, p.objectGlass, p.objectCounts, p.glassTransmits);
     if (dropped.length) this.s.error = fmt(t().assign.dropped, { layers: dropped.join(", ") });
     this.climate?.reset(); // a project may use another city: its own climate file
-    if (p.radiationSettings) this.radiation?.applySettings(p.radiationSettings);
-    if (p.sunHoursSettings) this.sunHours?.applySettings(p.sunHoursSettings);
+    // Older project files have no panel settings: they open with the defaults, not with the previous project's.
+    this.radiation?.applySettings(p.radiationSettings ?? this.defaultSettings.rad);
+    this.sunHours?.applySettings(p.sunHoursSettings ?? this.defaultSettings.sun);
     this.radiation?.reset();
     this.rebuildSunPath();
     this.updateSun();
@@ -1082,6 +1086,8 @@ export class App implements ProjectHost {
     this.climate?.reset();
     this.sunHours?.reset();
     this.radiation?.reset();
+    this.sunHours?.applySettings(this.defaultSettings.sun);
+    this.radiation?.applySettings(this.defaultSettings.rad);
     s.north = 0;
     localStorage.setItem("shams.north", "0");
     s.moment = todayNoon(s.site.tz);
