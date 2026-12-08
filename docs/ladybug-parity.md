@@ -335,7 +335,7 @@ Goal: wherever a material changes a result, Noor uses the surface's real materia
 
 **Accuracy rules (Irfan, 2026-12-08)**
 - Every value has a primary source (standard, handbook table or peer-reviewed measurement) with table/page reference. No secondary blog or vendor values unless the product is named.
-- Where sources disagree (e.g. ISO 10456 vs CIBSE Guide A vs ASHRAE), the library stores the chosen value plus the range and the reason for the choice.
+- Users see ONE value per property (Irfan: no ranges shown). Where sources disagree (e.g. ISO 10456 vs CIBSE Guide A vs ASHRAE), the value chosen is the one most representative of typical Iraqi construction (not a blind midpoint), with a written justification. The range and reasoning are kept in the library's source notes, shown only on the Methods page / source detail, never in normal UI or results.
 - An independent Opus verification pass re-checks every number against its cited source and cross-checks between sources before the library ships; its discrepancy list is reported to Irfan.
 - Properties in scope: optical (reflectance, specularity, roughness, solar absorptance, emissivity, VT, SHGC), thermal (conductivity, density, specific heat, U-value), and water-vapour resistance factor μ (ISO 10456) for later condensation/moisture checks. Thermal expansion is out of scope.
 
