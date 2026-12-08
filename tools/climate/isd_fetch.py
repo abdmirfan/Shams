@@ -84,13 +84,14 @@ def parse_isd_lite(raw):
     return out[~out.index.duplicated()].sort_index()
 
 
-def quality_control(obs, spike_c=8.0, window=5):
+def quality_control(obs, spike_c=8.0, max_gap_h=3):
     """Plausibility checks on top of NCEI's own QC. Returns (clean frame, counts of removed values).
 
     - range: -25 <= T <= 55 C (Iraq record low/high about -18 / 53.9 C), dew point -40..35 C;
-    - isolated spikes: more than `spike_c` from the median of the `window` reports around it
-      (centred, reports not hours, so 3-hourly stations are handled too). This catches the
-      single bad minima seen in some station-based files;
+    - isolated spikes: a report more than `spike_c` above (or below) BOTH neighbouring reports,
+      each at most `max_gap_h` hours away. Up-and-back-down is required, so a real diurnal swing
+      between 3-hourly reports or a sudden change that persists (front, dust storm) is kept.
+      This catches the single bad minima seen in some station-based files;
     - dew point above air temperature by more than 0.5 K: dew point removed, the rest kept
       (0.5 K tolerates rounding to 0.1 C in both).
     """
@@ -102,8 +103,10 @@ def quality_control(obs, spike_c=8.0, window=5):
     n["td_range"] = int(bad.sum()); o.loc[bad, "td"] = np.nan
     for c in ("t", "td"):
         s = o[c].dropna()
-        med = s.rolling(window, center=True, min_periods=3).median()
-        bad = (s - med).abs() > spike_c
+        t = s.index.to_series()
+        d_prev, d_next = s - s.shift(1), s - s.shift(-1)
+        close = ((t - t.shift(1)) <= pd.Timedelta(hours=max_gap_h)) & ((t.shift(-1) - t) <= pd.Timedelta(hours=max_gap_h))
+        bad = close & (np.sign(d_prev) == np.sign(d_next)) & (np.minimum(d_prev.abs(), d_next.abs()) > spike_c)
         n[f"{c}_spike"] = int(bad.sum())
         o.loc[bad[bad].index, c] = np.nan
     bad = o.td > o.t + 0.5  # after the spike check, so a bad T does not also cost the dew point
