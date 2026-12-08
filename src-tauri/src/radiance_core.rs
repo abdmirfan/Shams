@@ -11,9 +11,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// The Radiance programs Noor may start. Nothing else in the bundle (or on
-/// the machine) can be run through the Radiance commands.
+/// the machine) can be run through the Radiance commands. Left out on
+/// purpose: rfluxmtx and genskyvec, which paste their arguments into shell
+/// command lines (an argument like `x;cmd` would run `cmd`).
 pub const PROGRAMS: &[&str] = &[
-    "gendaymtx", "gendaylit", "gensky", "genskyvec", "oconv", "rtrace", "rcontrib", "rfluxmtx", "rmtxop", "dctimestep",
+    "gendaymtx", "gendaylit", "gensky", "oconv", "rtrace", "rcontrib", "rmtxop", "dctimestep",
     "xform", "obj2rad", "getinfo", "total", "rcalc", "vwrays", "rpict", "pcomb", "pfilt", "ra_tiff",
 ];
 
@@ -52,6 +54,16 @@ pub fn check_args(args: &[String]) -> Result<(), String> {
         }
         // A leading '!' runs a shell command in several Radiance programs.
         if a.starts_with('!') { return Err(format!("Shell commands are not allowed: {a}")); }
+    }
+    Ok(())
+}
+
+/// Input text (files written into the job folder, stdin): no line may start
+/// with '!', which oconv, xform, rtrace and rcontrib run as a shell command
+/// when they read a scene. Noor writes its scenes out in full.
+pub fn check_text(name: &str, text: &str) -> Result<(), String> {
+    if text.lines().any(|l| l.trim_start().starts_with('!')) {
+        return Err(format!("Shell commands are not allowed in {name}"));
     }
     Ok(())
 }
@@ -177,6 +189,9 @@ mod tests {
         for bad in ["/etc/passwd", "..\\x", "../x", "C:\\Windows", "!rm -rf", "a/b"] {
             assert!(check_args(&[bad.to_string()]).is_err(), "{bad}");
         }
+        assert!(check_program("rfluxmtx").is_err());
+        assert!(check_text("scene.rad", "void plastic m\n0\n0\n5 .5 .5 .5 0 0\n").is_ok());
+        assert!(check_text("scene.rad", "void plastic m\n  !xform -t 1 0 0 x.rad\n").is_err());
         assert!(check_job_id("rad-12_a").is_ok());
         assert!(check_job_id("../x").is_err());
     }

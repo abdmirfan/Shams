@@ -44,10 +44,10 @@
  * surface gets the sum over visible patches of value x cos(angle between its
  * normal and the patch). Direct and diffuse are kept apart, like Ladybug.
  *
- * Differences from gendaymtx (measured, see tests): sun position from our
- * NOAA algorithm (gendaymtx uses Radiance's shorter formula, up to a few
- * tenths of a degree apart); gendaymtx's RGB sky tint (whose brightness is
- * 0.99975) is left out.
+ * Differences from gendaymtx (measured, see tests): none in the sun position
+ * by default (gendaymtx's short formula; options.sun = "noaa" uses Noor's
+ * NOAA sun instead, up to ~1.1 degrees apart); gendaymtx's RGB sky tint
+ * (whose brightness is 0.99975) is left out.
  */
 import { sunPosition } from "../solar/noaa";
 import { REF_YEAR } from "../solar/time";
@@ -243,8 +243,8 @@ export function periodHours(period: SkyPeriod): number[] {
 
 /**
  * Cumulative sky matrix of a period from hourly DNI / DHI (an EPW).
- * Sun position: NOAA, at the middle of each hour record, local standard time
- * of the file's time zone.
+ * Sun position: at the middle of each hour record, local standard time of
+ * the file's time zone (gendaymtx's short formula unless options.sun = "noaa").
  */
 export function cumulativeSky(weather: SkyWeather, period: SkyPeriod, options: SkyOptions = {}): SkyMatrix {
   const patches = skyPatches(options.density ?? 1);

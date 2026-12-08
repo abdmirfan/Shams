@@ -120,7 +120,8 @@ pub async fn radiance_run(app: tauri::AppHandle, jobs: tauri::State<'_, Jobs>, r
     core::check_job_id(&req.job_id)?;
     core::check_program(&req.program)?;
     core::check_args(&req.args)?;
-    for f in &req.files { core::check_file_name(&f.name)?; }
+    for f in &req.files { core::check_file_name(&f.name)?; core::check_text(&f.name, &f.text)?; }
+    if let Some(s) = &req.stdin { core::check_text("stdin", s)?; }
     for f in &req.read { core::check_file_name(f)?; }
     if let Some(f) = &req.stdout_file { core::check_file_name(f)?; }
 
