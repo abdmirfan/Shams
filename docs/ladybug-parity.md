@@ -305,12 +305,18 @@ Noor is a professional tool for **students, academic researchers and practising 
 - A full native UI rewrite (no WebView at all) is not planned: it would cost months and change nothing the user can measure, because drawing is already on the GPU.
 - Effort: about 15–25 agent-days.
 
+**Standing rule: the app never freezes (Irfan, 2026-12-08)**
+- Every task that can take more than about 0.2 s (import, splitting, BVH builds, sun hours, radiation, Radiance and EnergyPlus runs, exports, climate charts, file save/load) runs off the UI thread (Web Worker or Rust) or, where it must use the GPU, in small chunks that yield to the UI.
+- Each shows a progress indicator: percent or stage with estimated time left when it can be measured, otherwise an animated working state with a stage label. Each has Cancel. The 3D view stays navigable during runs.
+- This is an acceptance criterion in every milestone review and in the audit: a measured main-thread block over 100 ms during a run is a bug.
+
 **Audit criteria (added to the independent audit)**
 1. Accuracy vs Ladybug reference tables and published test cases.
 2. Reproducibility: can a result be re-created from its saved file and export alone?
 3. Robustness on large and messy real models.
 4. Professional output quality (exports, legends, labels, Arabic).
 5. Student clarity: defaults, plain-language help, no dead ends.
+6. No frozen UI: progress, Cancel and a navigable view on every long task.
 
 ## 12. Materials: one shared material system (Irfan, 2026-12-08)
 
