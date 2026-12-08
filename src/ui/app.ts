@@ -11,7 +11,8 @@ import { ACCEPT, applyPlacement, applyProjectRoles, disposeSources, ImportError,
 import { AssignTool } from "../viewport/assign";
 import { applyProjectGlass, applyProjectGroups, glassSummary, objectCountsForProject, setGlassTransmits } from "../import/objectroles";
 import { DEFAULT_SITE, newProjectSite, SITES, type Site } from "../site";
-import { builtinRelease, hasBuiltinClimate } from "../climate/builtin";
+import { builtinRelease, builtinReleases, hasBuiltinClimate } from "../climate/builtin";
+import { pickRelease } from "../project/climaterelease";
 import { cityPicker } from "./citypicker";
 import { sunTimes } from "../solar/noaa";
 import { dayOfYear, fromDayOfYear, hhmm, hhmm12, REF_YEAR, solarOffsetMinutes, sunAt, toModelAxes, type Moment, type SunState } from "../solar/time";
@@ -115,6 +116,17 @@ export class App implements ProjectHost {
   lastModel: { name: string; bytes: Uint8Array; companions?: CompanionFile[] } | null = null;
   private project: ProjectController;
   private thumbWaiters: (() => void)[] = [];
+  /**
+   * Climate release of the open project (project/climaterelease.ts): the saved one when installed,
+   * else the newest; `missing` = the saved release that is not installed (Site panel note).
+   */
+  private climatePin: { site: string; release: string | null; missing: string | null } | null = null;
+
+  /** Release of the built-in climate file the project uses (null if the site has none). */
+  climateRelease(): string | null {
+    const id = this.s.site.id;
+    return this.climatePin && this.climatePin.site === id ? this.climatePin.release : builtinRelease(id);
+  }
 
   constructor(root: HTMLElement) {
     root.classList.add("app");
@@ -154,7 +166,7 @@ export class App implements ProjectHost {
     this.radiation = new RadiationTool(
       this.vp,
       () => this.s.model?.root ?? null,
-      () => ({ site: this.s.site, north: this.s.north }),
+      () => ({ site: this.s.site, north: this.s.north, release: this.climateRelease() }),
       () => {
         if (this.s.rail !== "radiation") return;
         this.renderPanel();
@@ -176,7 +188,7 @@ export class App implements ProjectHost {
       momentLabel: () => `${this.s.moment.day} ${t().months[this.s.moment.month - 1]} · ${this.fmtTime(this.s.moment.minutes / 60)}${this.s.timeOpts.base === "solar" ? ` (${t().time.solar})` : ""}`,
       // Sun hours and shadows are geometric; radiation uses the climate file. Chart exports turn the ERA5 credit on themselves.
       climateUsed: () => this.activeResults()?.climateUsed ?? false,
-      climateRelease: () => builtinRelease(this.s.site.id),
+      climateRelease: () => this.climateRelease(),
       climate: () => this.climate,
       rerenderPanel: () => { if (this.s.rail === "export" || this.s.rail === "climate") this.renderPanel(); },
     });
@@ -196,7 +208,7 @@ export class App implements ProjectHost {
     new ResizeObserver(() => this.placeHeader()).observe(this.els.viewbar);
     new ResizeObserver(() => this.placeHeader()).observe(this.els.header);
     // Climate charts: overlay over the view while the "climate" rail item is active.
-    this.climate = new ClimateTool(this.els.view, () => this.s.site.id, () => { if (this.s.rail === "climate") this.renderPanel(); });
+    this.climate = new ClimateTool(this.els.view, () => this.s.site.id, () => { if (this.s.rail === "climate") this.renderPanel(); }, () => this.climateRelease());
     this.els.fileInput = h("input", { type: "file", accept: ACCEPT, multiple: true, hidden: true, onchange: (e: Event) => this.onFile(e) });
     root.append(this.els.fileInput);
 
@@ -602,6 +614,7 @@ export class App implements ProjectHost {
     const T = t();
     const city = cityPicker(this.s.site.id, (id) => {
         this.s.site = SITES.find((x) => x.id === id) ?? DEFAULT_SITE;
+        this.climatePin = null; // another city: its newest release
         this.sunHours.reset(); // results were for the old city
         this.radiation.reset(); // and for its climate file
         this.climate.reset(); // charts load the new city's climate file
@@ -630,8 +643,11 @@ export class App implements ProjectHost {
         [T.site.lat, `${s.lat.toFixed(4)}°`],
         [T.site.lon, `${s.lon.toFixed(4)}°`],
         [T.site.tz, `UTC+${s.tz}`],
-        [T.site.climate, hasBuiltinClimate(s.id) ? `ERA5 ${builtinRelease(s.id)}` : "—"],
+        [T.site.climate, hasBuiltinClimate(s.id) ? `ERA5 ${this.climateRelease()}` : "—"],
       ]),
+      ...(this.climatePin?.site === s.id && this.climatePin.missing && this.climatePin.release
+        ? [h("p", { class: "warn small", role: "note" }, fmt(T.site.releaseFallback, { old: this.climatePin.missing, now: this.climatePin.release }))]
+        : []),
       ...(hasBuiltinClimate(s.id) ? [] : [h("p", { class: "muted small" }, fmt(T.site.climateMissing, { c: s.name[lang()] }))]),
     );
   }
@@ -1025,7 +1041,7 @@ export class App implements ProjectHost {
       importReport: rep
         ? { fileName: rep.fileName, format: rep.format, units: rep.units, upAxis: rep.upAxis, triangles: rep.triangles, objects: rep.objects, layers: rep.layers, size: rep.size }
         : undefined,
-      ...(builtinRelease(s.site.id) ? { climateRelease: builtinRelease(s.site.id)! } : {}),
+      ...(this.climateRelease() ? { climateRelease: this.climateRelease()! } : {}),
       ...(rep?.sha256 ? { modelSha256: rep.sha256 } : {}),
       ...(this.radiation ? { radiationSettings: this.radiation.getSettings() } : {}),
       ...(this.sunHours ? { sunHoursSettings: this.sunHours.getSettings() } : {}),
@@ -1038,6 +1054,7 @@ export class App implements ProjectHost {
     s.site = SITES.find((x) => x.id === p.site.id) ?? { id: p.site.id, name: { en: p.site.id, ar: p.site.id }, lat: p.site.lat, lon: p.site.lon, tz: p.site.tz, elevation: p.site.elevation };
     s.north = p.north;
     localStorage.setItem("shams.north", String(p.north));
+    this.climatePin = { site: s.site.id, ...pickRelease(p.climateRelease, builtinReleases(s.site.id)) };
     Object.assign(s.moment, p.moment);
     Object.assign(s.timeOpts, p.timeOptions);
     this.saveTimeOpts();
@@ -1083,6 +1100,7 @@ export class App implements ProjectHost {
     s.error = null;
     this.lastModel = null;
     s.site = newProjectSite();
+    this.climatePin = null; // a new project uses (and records) the newest release
     this.climate?.reset();
     this.sunHours?.reset();
     this.radiation?.reset();

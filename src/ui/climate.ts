@@ -43,6 +43,8 @@ export class ClimateTool {
     host: HTMLElement,
     private getSiteId: () => string,
     private rerenderPanel: () => void,
+    /** Climate release of the open project (null/undefined = the newest installed). */
+    private getRelease: () => string | null | undefined = () => undefined,
   ) {
     try {
       const s = JSON.parse(localStorage.getItem(KEY) || "{}");
@@ -79,21 +81,27 @@ export class ClimateTool {
     } else this.ro?.disconnect();
   }
 
+  /** Which file the charts need now: site and release. */
+  private wantKey(): string {
+    return `${this.getSiteId()}@${this.getRelease() ?? ""}`;
+  }
+
   private async ensureData() {
     if (this.src || this.loading) return;
     const site = this.getSiteId();
+    const key = this.wantKey();
     this.loading = true;
     this.error = null;
     this.schedule();
     try {
-      const src = await loadBuiltinClimate(site);
-      // The site changed while loading: that file is no longer wanted.
-      if (site === this.getSiteId()) {
+      const src = await loadBuiltinClimate(site, this.getRelease() ?? undefined);
+      // The site (or release) changed while loading: that file is no longer wanted.
+      if (key === this.wantKey()) {
         this.src = src;
-        this.srcSite = site;
+        this.srcSite = key;
       }
     } catch (e) {
-      if (site === this.getSiteId()) {
+      if (key === this.wantKey()) {
         this.error = (e as Error)?.message ?? String(e);
         this.errorIsMissing = e instanceof ClimateMissingError;
       }
@@ -113,7 +121,7 @@ export class ClimateTool {
 
   /** The site changed: drop the data (a new site loads its own file). Nothing happens if the site is the same. */
   reset() {
-    if (this.src && this.srcSite === this.getSiteId()) return;
+    if (this.src && this.srcSite === this.wantKey()) return;
     this.src = null;
     this.srcSite = null;
     this.error = null;
@@ -126,12 +134,13 @@ export class ClimateTool {
 
   /** Climate data for an export: loads the file of the current site if needed. */
   async source(): Promise<ClimateSource> {
-    if (this.src && this.srcSite === this.getSiteId()) return this.src;
+    if (this.src && this.srcSite === this.wantKey()) return this.src;
     const site = this.getSiteId();
-    const src = await loadBuiltinClimate(site);
-    if (site === this.getSiteId()) {
+    const key = this.wantKey();
+    const src = await loadBuiltinClimate(site, this.getRelease() ?? undefined);
+    if (key === this.wantKey()) {
       this.src = src;
-      this.srcSite = site;
+      this.srcSite = key;
     }
     return src;
   }

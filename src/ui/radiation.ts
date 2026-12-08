@@ -116,7 +116,7 @@ export class RadiationTool {
   constructor(
     private vp: Viewport,
     private getModel: () => THREE.Object3D | null,
-    private getSite: () => { site: Site; north: number },
+    private getSite: () => { site: Site; north: number; release?: string | null },
     private rerenderPanel: () => void,
   ) {
     this.resultsRoot.name = "radiation-results";
@@ -412,12 +412,12 @@ export class RadiationTool {
     this.rerenderPanel();
     const t0 = performance.now();
     try {
-      const { site, north } = this.getSite();
+      const { site, north, release } = this.getSite();
       const spec = this.period();
       // Clamp days to the month (custom fields allow 31 everywhere).
       spec.startDay = Math.min(spec.startDay, MONTH_DAYS[spec.startMonth - 1]);
       spec.endDay = Math.min(spec.endDay, MONTH_DAYS[spec.endMonth - 1]);
-      const climate = await loadBuiltinClimate(site.id);
+      const climate = await loadBuiltinClimate(site.id, release ?? undefined);
       if (ctrl.signal.aborted) throw abortErr();
       this.setStage(T.stageSky, 0.02);
       await nextFrame();
