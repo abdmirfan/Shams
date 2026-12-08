@@ -6,7 +6,7 @@
  */
 import { niceTicks, paletteFor, paletteRgb } from "../../analysis/colors";
 import type { ClimateSource } from "../builtin";
-import { GIVONI_ZONES, givoniHours, givoniPolygons, type GivoniZoneId, type Pt } from "../givoni";
+import { GIVONI_ZONES, givoniHoursFromMask, givoniPolygons, givoniZoneMask, type GivoniHours, type GivoniZoneId, type Pt } from "../givoni";
 import { satW, wFromRh } from "../psychro";
 import { ALL_HOURS, hourMask, hourlyHumidityRatio, meanPressure } from "../stats";
 import { HOURS, type EpwData } from "../epw";
@@ -27,19 +27,32 @@ export const ZONE_STYLE: Record<GivoniZoneId, { hue: number; anchor: Pt; dash?: 
 };
 export const zoneRgb = (z: GivoniZoneId, dark: boolean): RGB => oklch(dark ? 0.74 : 0.56, 0.15, ZONE_STYLE[z].hue);
 
-const cache = new WeakMap<EpwData, { w: Float32Array; p: number }>();
+/**
+ * Per climate file, computed once: humidity ratio, mean pressure and the Givoni zones of every
+ * hour (givoniZoneMask, the expensive part), plus the hour counts already made for a filter and
+ * set of strategies. The panel table and the chart share them (review S9: was two full
+ * classifications per render, ~85-125 ms).
+ */
+const cache = new WeakMap<EpwData, { w: Float32Array; p: number; zones?: Uint8Array; hours: Map<string, GivoniHours> }>();
 function states(d: EpwData) {
   let s = cache.get(d);
-  if (!s) cache.set(d, (s = { w: hourlyHumidityRatio(d), p: meanPressure(d) }));
+  if (!s) cache.set(d, (s = { w: hourlyHumidityRatio(d), p: meanPressure(d), hours: new Map() }));
   return s;
 }
 
-export function psychroHours(src: ClimateSource, o: ChartOptions) {
-  const { w, p } = states(src.data);
-  const mask = hourMask(src.data, o.filter ?? ALL_HOURS);
-  const t: number[] = [], ww: number[] = [];
-  for (let i = 0; i < HOURS; i++) if (mask[i]) { t.push(src.data.dryBulb[i]); ww.push(w[i]); }
-  return givoniHours(t, ww, o.zones ?? GIVONI_ZONES, p);
+export function psychroHours(src: ClimateSource, o: ChartOptions): GivoniHours {
+  const s = states(src.data);
+  const filter = o.filter ?? ALL_HOURS;
+  const zones = o.zones ?? GIVONI_ZONES;
+  const key = JSON.stringify([filter, [...zones].sort()]);
+  let r = s.hours.get(key);
+  if (!r) {
+    s.zones ??= givoniZoneMask(src.data.dryBulb, s.w, s.p);
+    r = givoniHoursFromMask(s.zones, src.data.dryBulb, s.w, zones, hourMask(src.data, filter));
+    if (s.hours.size > 64) s.hours.clear();
+    s.hours.set(key, r);
+  }
+  return r;
 }
 
 function pointColor(by: ColorBy, d: EpwData, i: number, dark: boolean, range: [number, number]): RGB {

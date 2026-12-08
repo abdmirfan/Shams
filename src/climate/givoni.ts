@@ -167,34 +167,64 @@ export interface GivoniHours {
   outside: Record<GivoniOutside, number>;
 }
 
+/** Mask value of an hour with no valid state (skipped by the counts). */
+const NO_STATE = 0xff;
+
 /**
- * Count hours per zone. `points` are (dry bulb °C, humidity ratio kg/kg)
- * pairs; `enabled` the strategies that count towards "covered".
+ * The zones of every hour, once: bit k set when the hour lies in GIVONI_ZONES[k] (0 above
+ * saturation; NO_STATE when T or W is not a number). This is the expensive part (seven polygon
+ * tests per hour, ~40-60 ms a year); the counts below are a cheap loop over it, so the chart
+ * computes this once per climate file and pressure (psychro.ts) and reuses it (review S9).
  */
-export function givoniHours(t: ArrayLike<number>, w: ArrayLike<number>, enabled: Iterable<GivoniZoneId> = GIVONI_ZONES, p = P_STD): GivoniHours {
-  const on = new Set(enabled);
+export function givoniZoneMask(t: ArrayLike<number>, w: ArrayLike<number>, p = P_STD): Uint8Array {
+  const polys = givoniPolygons(p);
+  const out = new Uint8Array(t.length);
+  for (let i = 0; i < t.length; i++) {
+    const ti = t[i], wi = w[i];
+    if (!Number.isFinite(ti) || !Number.isFinite(wi)) { out[i] = NO_STATE; continue; }
+    const wg = wi * 1000;
+    if (wg > satW(ti, p) * 1000 * 1.0001 + 1e-9) continue;
+    let m = 0;
+    for (let k = 0; k < GIVONI_ZONES.length; k++) if (pointInPolygon(ti, wg, polys[GIVONI_ZONES[k]])) m |= 1 << k;
+    out[i] = m;
+  }
+  return out;
+}
+
+/**
+ * Count hours per zone from a zone mask (givoniZoneMask). `t`, `w` are the same hours (for the
+ * outside classification); `include` optionally selects hours (1 = counted). Under 1 ms a year.
+ */
+export function givoniHoursFromMask(mask: Uint8Array, t: ArrayLike<number>, w: ArrayLike<number>, enabled: Iterable<GivoniZoneId> = GIVONI_ZONES, include?: ArrayLike<number | boolean>): GivoniHours {
+  let onBits = 0;
+  for (const z of enabled) onBits |= 1 << GIVONI_ZONES.indexOf(z);
+  const comfortBit = 1 << GIVONI_ZONES.indexOf("comfort");
   const res: GivoniHours = {
     total: 0, comfort: 0, covered: 0,
     strategy: { ventilation: 0, mass: 0, massNight: 0, evapDirect: 0, evapIndirect: 0, passiveSolar: 0 },
     outside: { heating: 0, cooling: 0, dry: 0 },
   };
-  for (let i = 0; i < t.length; i++) {
-    if (!Number.isFinite(t[i]) || !Number.isFinite(w[i])) continue;
+  for (let i = 0; i < mask.length; i++) {
+    if (include && !include[i]) continue;
+    const m = mask[i];
+    if (m === NO_STATE) continue;
     res.total++;
-    const zs = givoniZonesAt(t[i], w[i], p);
-    const comfy = zs.includes("comfort");
-    if (comfy) { res.comfort++; res.covered++; continue; }
-    let cov = false;
-    for (const z of zs) {
-      if (z === "comfort") continue;
-      res.strategy[z]++;
-      if (on.has(z)) cov = true;
-    }
-    if (cov) { res.covered++; continue; }
+    if (m & comfortBit) { res.comfort++; res.covered++; continue; }
+    for (let k = 0; k < GIVONI_ZONES.length; k++) if (m & (1 << k)) res.strategy[GIVONI_ZONES[k] as Exclude<GivoniZoneId, "comfort">]++;
+    if (m & onBits) { res.covered++; continue; }
     const wg = w[i] * 1000;
     if (t[i] < L.comfortTmin) res.outside.heating++;
     else if (t[i] > L.comfortTmax - L.slope * Math.max(0, wg - L.comfortWbreak) || wg > L.comfortWmax) res.outside.cooling++;
     else res.outside.dry++;
   }
   return res;
+}
+
+/**
+ * Count hours per zone. `points` are (dry bulb °C, humidity ratio kg/kg)
+ * pairs; `enabled` the strategies that count towards "covered".
+ * (One pass; for repeated counts of the same hours use givoniZoneMask once + givoniHoursFromMask.)
+ */
+export function givoniHours(t: ArrayLike<number>, w: ArrayLike<number>, enabled: Iterable<GivoniZoneId> = GIVONI_ZONES, p = P_STD): GivoniHours {
+  return givoniHoursFromMask(givoniZoneMask(t, w, p), t, w, enabled);
 }

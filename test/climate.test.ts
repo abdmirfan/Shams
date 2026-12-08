@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { epwLabel, HOURS, meanOf, parseEpw, EpwError } from "../src/climate/epw";
 import { dewPoint, enthalpy, satPressure, satW, stateFromRh, wetBulb, wFromRh, rhFromW, pressureAtElevation } from "../src/climate/psychro";
 import { adaptiveAshrae55, monthlyAdaptive, pmv, prevailingMeans, givoniHours, givoniZonesAt, GIVONI_ZONES } from "../src/climate/comfort";
@@ -258,5 +258,42 @@ describe("Givoni zones (1992, hot developing countries)", () => {
     expect(r.strategy.evapDirect).toBeGreaterThan(r.strategy.mass);
     const none = givoniHours(epw.dryBulb, w, ["comfort"]);
     expect(none.covered).toBe(r.comfort);
+  });
+});
+
+describe("Givoni hours from a cached zone mask (review S9)", () => {
+  it("gives the same counts as the per-hour classification and is computed once per file", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { parseEpw } = await import("../src/climate/epw");
+    const G = await import("../src/climate/givoni");
+    const { hourlyHumidityRatio, meanPressure } = await import("../src/climate/stats");
+    const d = parseEpw(readFileSync("data/epw/2026.2/IRQ_Baghdad_ERA5-Shams_2026.2.epw", "utf8"));
+    const w = hourlyHumidityRatio(d), p = meanPressure(d);
+    // reference: the zones of each hour, one by one (givoniZonesAt)
+    const ref = { total: 0, comfort: 0, strategy: {} as Record<string, number> };
+    for (let i = 0; i < d.dryBulb.length; i++) {
+      ref.total++;
+      const zs = G.givoniZonesAt(d.dryBulb[i], w[i], p);
+      if (zs.includes("comfort")) { ref.comfort++; continue; } // strategies count hours outside comfort
+      for (const z of zs) ref.strategy[z] = (ref.strategy[z] ?? 0) + 1;
+    }
+    const mask = G.givoniZoneMask(d.dryBulb, w, p);
+    const r = G.givoniHoursFromMask(mask, d.dryBulb, w);
+    expect(r.total).toBe(ref.total);
+    expect(r.comfort).toBe(ref.comfort);
+    for (const [z, n] of Object.entries(r.strategy)) if (n || ref.strategy[z]) expect(n, z).toBe(ref.strategy[z] ?? 0);
+    expect(G.givoniHours(d.dryBulb, w, G.GIVONI_ZONES, p)).toEqual(r);
+    expect(r.covered + r.outside.heating + r.outside.cooling + r.outside.dry).toBe(r.total);
+    // counting again from the mask is cheap
+    const t0 = performance.now();
+    for (let k = 0; k < 20; k++) G.givoniHoursFromMask(mask, d.dryBulb, w, ["mass", "ventilation"]);
+    expect((performance.now() - t0) / 20).toBeLessThan(10);
+    // the chart and the panel share one result
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+    const { psychroHours } = await import("../src/climate/charts/psychro");
+    const src = { data: d, label: "", credit: "" };
+    const a = psychroHours(src, {} as never), b = psychroHours(src, {} as never);
+    expect(a).toBe(b);
+    expect(a).toEqual(G.givoniHours(d.dryBulb, w, G.GIVONI_ZONES, p));
   });
 });
