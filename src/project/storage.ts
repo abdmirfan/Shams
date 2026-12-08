@@ -5,6 +5,7 @@
  *  - Browser (dev and tests): IndexedDB holds projects and the recent list; Save also
  *    downloads a .noor file, and Open uses a file input.
  */
+import { writeFileAtomic, type InvokeFn } from "./atomic";
 import { EXTENSION, LEGACY_EXTENSIONS } from "./format";
 
 export interface RecentEntry {
@@ -108,28 +109,40 @@ class Mutex {
 
 // ------------------------------------------------------------------------ Tauri
 
-class TauriStorage implements ProjectStorage {
+/** What TauriStorage uses from the Tauri plugins (injected in tests). */
+export interface TauriDeps {
+  fs(): Promise<Pick<typeof import("@tauri-apps/plugin-fs"), "readFile" | "readTextFile" | "readDir" | "remove" | "stat" | "exists">>;
+  path(): Promise<Pick<typeof import("@tauri-apps/api/path"), "appDataDir" | "join" | "basename">>;
+  dialog(): Promise<Pick<typeof import("@tauri-apps/plugin-dialog"), "save" | "open">>;
+  invoke?: InvokeFn;
+}
+
+const tauriDeps: TauriDeps = {
+  fs: () => import("@tauri-apps/plugin-fs"),
+  path: () => import("@tauri-apps/api/path"),
+  dialog: () => import("@tauri-apps/plugin-dialog"),
+};
+
+/** Temporary files of interrupted atomic writes (savefile.rs: "<file>.<pid>-<n>.tmp"). */
+const STALE_TMP = /\.\d+-\d+\.tmp$/;
+
+export class TauriStorage implements ProjectStorage {
   readonly native = true;
   private lock = new Mutex();
-  private fs = () => import("@tauri-apps/plugin-fs");
-  private path = () => import("@tauri-apps/api/path");
+  constructor(private deps: TauriDeps = tauriDeps) {}
+  private fs = () => this.deps.fs();
+  private write = (kind: "project" | "appdata", path: string, bytes: Uint8Array) => writeFileAtomic(kind, path, bytes, this.deps.invoke);
 
   private async dirs() {
-    const p = await this.path();
+    const p = await this.deps.path();
     const base = await p.appDataDir();
     return { base, autosave: await p.join(base, "autosave"), recent: await p.join(base, "recent.json"), join: p.join, basename: p.basename };
   }
 
-  private async ensure(dir: string) {
-    const fs = await this.fs();
-    await fs.mkdir(dir, { recursive: true }).catch(() => undefined);
-  }
-
   async save(build: (name: string) => Uint8Array | Promise<Uint8Array>, suggestedName: string, opts: SaveOptions): Promise<SaveResult | null> {
-    const fs = await this.fs();
     let path = opts.target;
     if (!path) {
-      const dialog = await import("@tauri-apps/plugin-dialog");
+      const dialog = await this.deps.dialog();
       path = await dialog.save({ title: opts.dialogTitle, defaultPath: `${suggestedName}${EXTENSION}`, filters: [{ name: "Noor", extensions: ["noor"] }] });
       if (!path) return null;
       if (!path.toLowerCase().endsWith(EXTENSION)) path += EXTENSION;
@@ -137,33 +150,16 @@ class TauriStorage implements ProjectStorage {
     const { basename } = await this.dirs();
     const fileName = await basename(path);
     const name = opts.target ? suggestedName : fileName.replace(/\.(noor|shams)$/i, "");
-    // Write a temporary file next to it, then swap it in: a crash or full disk
-    // mid-write never leaves the user's project half-written.
-    // The fs scope allows the exact file picked in the dialog, not its folder,
-    // so outside Documents/Desktop/Downloads (e.g. D:\) the .tmp is refused:
-    // then write the file directly.
-    const tmp = `${path}.tmp`;
     const bytes = await build(name);
-    let tmpWritten = false;
-    try {
-      await fs.writeFile(tmp, bytes);
-      tmpWritten = true;
-    } catch {
-      await fs.writeFile(path, bytes);
-    }
-    if (tmpWritten) {
-      try {
-        await fs.rename(tmp, path);
-      } catch (e) {
-        await fs.remove(tmp).catch(() => undefined);
-        throw e;
-      }
-    }
+    // Atomic everywhere (D:\, a USB stick, a full disk): a temporary file next to it, flushed,
+    // then renamed over it (src-tauri/src/savefile.rs). On any failure the user's file is untouched;
+    // there is no direct write over it (re-review R1).
+    await this.write("project", path, bytes);
     return { id: path, path, fileName, name };
   }
 
   async pickAndRead(opts: OpenOptions) {
-    const dialog = await import("@tauri-apps/plugin-dialog");
+    const dialog = await this.deps.dialog();
     const picked = await dialog.open({ title: opts.dialogTitle, multiple: false, directory: false, filters: [{ name: "Noor", extensions: ["noor", "shams"] }] });
     if (!picked || Array.isArray(picked)) return null;
     const { basename } = await this.dirs();
@@ -184,11 +180,9 @@ class TauriStorage implements ProjectStorage {
       return [];
     }
   }
+  /** Atomic, so a crash mid-write never empties the list (re-review R6). */
   private async writeRecentFile(list: RecentEntry[]) {
-    const fs = await this.fs();
-    const d = await this.dirs();
-    await this.ensure(d.base);
-    await fs.writeTextFile(d.recent, JSON.stringify(tidyRecent(list)));
+    await this.write("appdata", "recent.json", new TextEncoder().encode(JSON.stringify(tidyRecent(list))));
   }
 
   listRecent() {
@@ -214,11 +208,15 @@ class TauriStorage implements ProjectStorage {
     return this.lock.run(async () => {
       const fs = await this.fs();
       const d = await this.dirs();
-      await this.ensure(d.autosave);
-      const file = await d.join(d.autosave, `${name}.autosave${EXTENSION}`);
-      await fs.writeFile(file, bytes);
-      // Prune: newest 10 files stay.
-      const entries = (await fs.readDir(d.autosave)).filter((e) => e.isFile && /\.autosave\.(noor|shams)$/i.test(e.name));
+      const fileName = `${name}.autosave${EXTENSION}`;
+      const file = await d.join(d.autosave, fileName);
+      // Atomic: a crash mid-write keeps the previous recovery copy (re-review R6).
+      await this.write("appdata", `autosave/${fileName}`, bytes);
+      // Prune: newest 10 files stay. Temporary files of a write a crash interrupted go too
+      // (every autosave write runs under this lock, so none is in progress now).
+      const all = await fs.readDir(d.autosave);
+      for (const e of all) if (e.isFile && STALE_TMP.test(e.name)) await fs.remove(await d.join(d.autosave, e.name)).catch(() => undefined);
+      const entries = all.filter((e) => e.isFile && /\.autosave\.(noor|shams)$/i.test(e.name));
       const withTime: { path: string; t: number }[] = [];
       for (const e of entries) {
         const p = await d.join(d.autosave, e.name);

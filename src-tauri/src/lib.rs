@@ -6,6 +6,7 @@
 mod core;
 mod radiance;
 mod radiance_core;
+mod savefile;
 
 use std::sync::Mutex;
 use tauri::Manager;
@@ -41,6 +42,7 @@ pub fn run() {
             app.manage(LaunchFile(Mutex::new(file)));
             app.manage(radiance::Jobs::default());
             app.manage(core::CoreState::default());
+            app.manage(savefile::SaveUploads::default());
             // IPC throughput measurement and core self-test (docs/native-core.md): run once the page has loaded.
             for (var, js) in [("NOOR_IPC_BENCH", core::IPC_BENCH_JS), ("NOOR_CORE_SELFTEST", core::CORE_SELFTEST_JS)] {
                 if std::env::var(var).as_deref() == Ok("1") {
@@ -56,6 +58,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             launch_file,
+            savefile::save_upload_piece,
+            savefile::save_upload_free,
+            savefile::save_file_atomic,
             radiance::radiance_info,
             radiance::radiance_run,
             radiance::radiance_cancel,
