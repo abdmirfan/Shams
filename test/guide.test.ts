@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { ACCEPTED_EXTENSIONS, guideContent, GUIDE_SECTION_IDS, type Block } from "../src/ui/guide-content";
 import { diagramSvg } from "../src/ui/guide-diagrams";
-import { GLASS_NAME, GLASS_OPACITY, GLASS_WORDS } from "../src/import/glass";
+import { GLASS_NAME, GLASS_OPACITY, GLASS_WORDS, isGlassMaterial } from "../src/import/glass";
 import { ACCEPT, FORMATS } from "../src/import/pipeline";
 import { CONTEXT_WORDS, defaultRole } from "../src/import/types";
 
@@ -94,10 +94,24 @@ describe("guide language toggle", () => {
     expect(otherGuideLang("en")).toBe("ar");
     expect(otherGuideLang(otherGuideLang("ar"))).toBe("ar");
   });
+  it("context and glass layer names drawn in the diagrams are ones the importer recognises", () => {
+    for (const l of ["en", "ar"] as const) {
+      expect(defaultRole(DIAGRAM_LABELS[l].ctx)).toBe("context");
+      expect(defaultRole(DIAGRAM_LABELS[l].terr)).toBe("context");
+      expect(defaultRole(DIAGRAM_LABELS[l].bA)).toBe("analysis");
+      expect(GLASS_NAME.test(DIAGRAM_LABELS[l].glass)).toBe(true);
+    }
+  });
+  it("names an opaque window part as not glass, as the guide says", () => {
+    const m = (name: string) => isGlassMaterial({ name, color: 0, opacity: 1 });
+    expect(m("Window_frames")).toBe(false);
+    expect(m("Window glass")).toBe(true);
+    expect(m("Fiberglass")).toBe(true);
+  });
   it("diagram labels switch language", () => {
     expect(Object.keys(DIAGRAM_LABELS.ar).sort()).toEqual(Object.keys(DIAGRAM_LABELS.en).sort());
     expect(diagramSvg("layers", "en")).toContain("Context");
-    expect(diagramSvg("layers", "ar")).toContain("سياق");
+    expect(diagramSvg("layers", "ar")).toContain("محيط");
     expect(diagramSvg("layers", "ar")).not.toContain("Context");
   });
 });

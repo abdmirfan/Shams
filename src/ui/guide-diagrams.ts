@@ -7,10 +7,10 @@
 import type { DiagramId } from "./guide-content";
 
 type L = "en" | "ar";
-/** Words drawn inside the diagrams, per language. */
+/** Words drawn inside the diagrams, per language. Layer names shown are ones the importer really reads as context (CONTEXT_WORDS) or glass (GLASS_WORDS). */
 export const DIAGRAM_LABELS: Record<L, Record<string, string>> = {
   en: { bA: "Building_A", bB: "Building_B", ctx: "Context", terr: "Terrain", walls: "Walls", glass: "Glass", closed: "closed", open: "open", party: "party walls", north: "N (+Y)", east: "E (+X)", up: "Z up" },
-  ar: { bA: "مبنى_أ", bB: "مبنى_ب", ctx: "سياق", terr: "أرض", walls: "جدران", glass: "زجاج", closed: "مغلق", open: "مفتوح", party: "جدار مشترك", north: "شمال (+Y)", east: "شرق (+X)", up: "Z لأعلى" },
+  ar: { bA: "مبنى_أ", bB: "مبنى_ب", ctx: "محيط", terr: "موقع", walls: "جدران", glass: "زجاج", closed: "مغلق", open: "مفتوح", party: "جدار مشترك", north: "شمال (+Y)", east: "شرق (+X)", up: "Z لأعلى" },
 };
 
 const row = (y: number, cls: string, label: string) =>
