@@ -180,7 +180,7 @@ export function meanOf(a: Float32Array, from = 0, to = a.length): number {
  * files (the release is written in COMMENTS 2), else "<city> <source>".
  */
 export function epwLabel(d: EpwData): string {
-  const rel = d.comments.join(" ").match(/climate data release\s+(\d{4}\.\d+)/i)?.[1];
+  const rel = d.comments.join(" ").match(/climate data release\s+(\d{4}\.\d+[a-z]?)/i)?.[1];
   const city = d.location.city || "EPW";
   if (rel && /ERA5/i.test(d.location.source)) return `${city} ERA5 ${rel}`;
   return `${city} ${d.location.source}`.trim();

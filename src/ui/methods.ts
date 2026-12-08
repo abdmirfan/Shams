@@ -35,6 +35,7 @@ function sectionEl(s: Section, L: (typeof methodsContent)["en"]) {
       ...(v.note ? [h("p", { class: "small m-note" }, ...rich(v.note))] : []),
     );
   }
+  if (s.extra?.length) el.append(...s.extra.map((x) => h("p", {}, ...rich(x))));
   if (s.id === "weather") {
     el.append(h("h4", {}, L.weather.creditTitle), h("p", { class: "small m-credit", dir: "ltr" }, L.weather.credit));
   }

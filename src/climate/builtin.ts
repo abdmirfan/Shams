@@ -34,23 +34,43 @@ export const ERA5_CREDIT_SHORT = "Contains modified Copernicus Climate Change Se
  */
 const FILES = import.meta.glob("../../data/epw/*/*.epw", { query: "?url", import: "default", eager: true }) as Record<string, string>;
 
-const BUILTIN = new Map<string, { url: string; release: string }>();
+/**
+ * Release names are "YYYY.N" (plain ERA5, e.g. 2026.2) with an optional letter for a different
+ * processing of the same record, e.g. "2026.2c" = station-corrected (tools/climate/bias_correct.py,
+ * shipped only after the licence check in docs/climate-licences.md). Every installed release of a
+ * city is kept, so a project can ask for the one it was made with.
+ */
+const RELEASE_RE = /\/IRQ_([A-Za-z]+)_ERA5-Shams_(\d{4}\.\d+[a-z]?)\.epw$/;
+
+/** Newer first: by year.half numerically, then a lettered variant before the plain release. */
+export function compareReleases(a: string, b: string): number {
+  const pa = /^(\d{4})\.(\d+)([a-z]?)$/.exec(a), pb = /^(\d{4})\.(\d+)([a-z]?)$/.exec(b);
+  if (!pa || !pb) return a.localeCompare(b);
+  return Number(pb[1]) - Number(pa[1]) || Number(pb[2]) - Number(pa[2]) || pb[3].localeCompare(pa[3]);
+}
+
+const BUILTIN = new Map<string, { url: string; release: string }[]>();
 for (const [path, url] of Object.entries(FILES)) {
-  const m = /\/IRQ_([A-Za-z]+)_ERA5-Shams_([\d.]+)\.epw$/.exec(path);
+  const m = RELEASE_RE.exec(path);
   if (!m) continue;
   const id = m[1].toLowerCase();
-  const cur = BUILTIN.get(id);
-  // Newest release wins when a city has more than one.
-  if (!cur || m[2].localeCompare(cur.release, undefined, { numeric: true }) > 0) BUILTIN.set(id, { url, release: m[2] });
+  const list = BUILTIN.get(id) ?? [];
+  list.push({ url, release: m[2] });
+  list.sort((x, y) => compareReleases(x.release, y.release));
+  BUILTIN.set(id, list);
 }
 
 /** True when the climate file of a site is part of this build. */
 export function hasBuiltinClimate(siteId: string): boolean {
   return BUILTIN.has(siteId);
 }
-/** Release name of a site's installed file (null if none). */
+/** Release name of a site's default (newest) installed file (null if none). */
 export function builtinRelease(siteId: string): string | null {
-  return BUILTIN.get(siteId)?.release ?? null;
+  return BUILTIN.get(siteId)?.[0].release ?? null;
+}
+/** Every installed release of a site, newest first. */
+export function builtinReleases(siteId: string): string[] {
+  return (BUILTIN.get(siteId) ?? []).map((e) => e.release);
 }
 
 /** Thrown when a city's file is not installed (sun and shadow features still work). */
@@ -66,11 +86,17 @@ export class ClimateMissingError extends Error {
 const loaded = new Map<string, Promise<ClimateSource>>();
 let last: ClimateSource | null = null;
 
-/** Load (once) and parse the built-in file of a site. Rejects with ClimateMissingError if it is not installed. */
-export function loadBuiltinClimate(siteId = "baghdad"): Promise<ClimateSource> {
-  let p = loaded.get(siteId);
+/**
+ * Load (once) and parse the built-in file of a site. `release` picks a specific installed release
+ * (e.g. the one a saved project was made with); if it is not installed, the default (newest) is used.
+ * Rejects with ClimateMissingError if the site has no file.
+ */
+export function loadBuiltinClimate(siteId = "baghdad", release?: string): Promise<ClimateSource> {
+  const list = BUILTIN.get(siteId);
+  const entry = list?.find((e) => e.release === release) ?? list?.[0];
+  const key = `${siteId}@${entry?.release ?? ""}`;
+  let p = loaded.get(key);
   if (!p) {
-    const entry = BUILTIN.get(siteId);
     if (!entry) return Promise.reject(new ClimateMissingError(siteId));
     p = fetch(entry.url)
       .then((r) => {
@@ -78,8 +104,8 @@ export function loadBuiltinClimate(siteId = "baghdad"): Promise<ClimateSource> {
         return r.text();
       })
       .then((text) => (last = sourceFromText(text)));
-    p.catch(() => loaded.delete(siteId));
-    loaded.set(siteId, p);
+    p.catch(() => loaded.delete(key));
+    loaded.set(key, p);
   }
   return p;
 }
