@@ -47,7 +47,14 @@ const CANCEL_MIN: usize = 32 * 1024;
 pub enum BuildError {
     Cancelled,
     OutOfMemory,
+    /// A leaf would hold more than 65,535 triangles (they cannot be split:
+    /// all centres in one place). three-mesh-bvh stores the count in 16 bits
+    /// and silently loses the rest; the app refuses instead (TS bvhcheck.ts).
+    LeafOverflow,
 }
+
+/// Most triangles one leaf can hold (16-bit count, three-mesh-bvh layout).
+pub const MAX_LEAF: usize = 0xFFFF;
 
 impl From<OutOfMemory> for BuildError {
     fn from(_: OutOfMemory) -> Self {
@@ -452,6 +459,8 @@ struct Ctx<'p> {
     /// Set when a subtree stopped early (cancelled or out of memory); the tree is then thrown away.
     stopped: AtomicBool,
     oom: AtomicBool,
+    /// A leaf over MAX_LEAF was written (its count truncated, as three-mesh-bvh does).
+    overflow: AtomicBool,
 }
 
 impl Ctx<'_> {
@@ -481,6 +490,9 @@ fn split_node(ctx: &Ctx, order: &mut [u32], pb: &mut [f32], base: usize, depth: 
         out[node_index + i] = node_b[i].to_bits();
     }
     let write_leaf = |out: &mut Vec<u32>| {
+        if count > MAX_LEAF {
+            ctx.overflow.store(true, Ordering::Relaxed);
+        }
         out[node_index + 6] = base as u32;
         out[node_index + 7] = (LEAF_FLAG << 16) | (count as u32 & 0xFFFF);
     };
@@ -535,19 +547,30 @@ fn estimate_nodes(count: usize, leaf: usize) -> usize {
     (2 * count / leaf.max(1) + 1) * UINT32_PER_NODE
 }
 
-/// Builds a BVH over all triangles (one root: no geometry groups).
-/// Aborts like any allocation when memory runs out: the app uses `try_build`.
+/// Builds a BVH over all triangles (one root: no geometry groups), byte for
+/// byte as three-mesh-bvh does, including a leaf over MAX_LEAF with its count
+/// truncated (the oracle tests). Aborts like any allocation when memory runs
+/// out: the app uses `try_build`.
 pub fn build(tris: &Triangles, opts: BuildOptions) -> Bvh {
-    match try_build(tris, opts, None) {
-        Ok(b) => b,
+    match build_tree(tris, opts, None) {
+        Ok((b, _)) => b,
         Err(_) => std::alloc::handle_alloc_error(std::alloc::Layout::new::<u32>()),
     }
 }
 
 /// `build` that stops when `progress` is cancelled (checked before every
-/// subtree of `CANCEL_MIN` primitives or more) and reports a failed
-/// allocation instead of aborting. The tree is the same as `build`'s.
+/// subtree of `CANCEL_MIN` primitives or more), reports a failed allocation
+/// instead of aborting, and refuses a tree with a leaf over MAX_LEAF
+/// (never drops triangles silently). Otherwise the tree is `build`'s.
 pub fn try_build(tris: &Triangles, opts: BuildOptions, progress: Option<&Progress>) -> Result<Bvh, BuildError> {
+    match build_tree(tris, opts, progress)? {
+        (_, true) => Err(BuildError::LeafOverflow),
+        (b, false) => Ok(b),
+    }
+}
+
+/// The tree, and whether a leaf overflowed.
+fn build_tree(tris: &Triangles, opts: BuildOptions, progress: Option<&Progress>) -> Result<(Bvh, bool), BuildError> {
     let n = tris.count();
     if n > u32::MAX as usize {
         return Err(BuildError::OutOfMemory);
@@ -562,7 +585,7 @@ pub fn try_build(tris: &Triangles, opts: BuildOptions, progress: Option<&Progres
             nodes[i + 3] = f32::NEG_INFINITY.to_bits();
         }
         nodes[7] = LEAF_FLAG << 16;
-        return Ok(Bvh { nodes, order });
+        return Ok((Bvh { nodes, order }, false));
     }
     let mut pb = mem::try_vec(6 * n, 0f32)?;
     if opts.parallel && n >= PARALLEL_MIN {
@@ -574,7 +597,7 @@ pub fn try_build(tris: &Triangles, opts: BuildOptions, progress: Option<&Progres
     if progress.is_some_and(|p| p.cancelled()) {
         return Err(BuildError::Cancelled);
     }
-    let ctx = Ctx { opts, progress, stopped: AtomicBool::new(false), oom: AtomicBool::new(false) };
+    let ctx = Ctx { opts, progress, stopped: AtomicBool::new(false), oom: AtomicBool::new(false), overflow: AtomicBool::new(false) };
     let mut nodes = mem::try_capacity(estimate_nodes(n, opts.target_leaf_size))?;
     split_node(&ctx, &mut order, &mut pb, 0, 0, &mut nodes);
     if ctx.oom.load(Ordering::Relaxed) {
@@ -585,7 +608,7 @@ pub fn try_build(tris: &Triangles, opts: BuildOptions, progress: Option<&Progres
     }
     drop(pb);
     nodes.shrink_to_fit();
-    Ok(Bvh { nodes, order })
+    Ok((Bvh { nodes, order }, ctx.overflow.load(Ordering::Relaxed)))
 }
 
 #[cfg(test)]
@@ -629,6 +652,22 @@ mod tests {
         let a = try_build(&tris, BuildOptions::default(), Some(&q)).unwrap();
         let b = build(&tris, BuildOptions::default());
         assert_eq!(a.nodes, b.nodes);
+    }
+
+    #[test]
+    fn leaf_overflow_is_refused() {
+        let one = [0f32, 0., 0., 1., 0., 0., 0., 1., 0.];
+        for (n, overflow) in [(MAX_LEAF, false), (MAX_LEAF + 1, true)] {
+            let pos: Vec<f32> = one.iter().copied().cycle().take(9 * n).collect();
+            let tris = Triangles { pos: &pos, index: None };
+            let r = try_build(&tris, BuildOptions::default(), None);
+            assert_eq!(r.is_err(), overflow);
+            if overflow {
+                assert_eq!(r.unwrap_err(), BuildError::LeafOverflow);
+                // `build` keeps three-mesh-bvh's bytes: the count truncated to 16 bits.
+                assert_eq!(build(&tris, BuildOptions::default()).nodes[7] & 0xFFFF, 0);
+            }
+        }
     }
 
     #[test]

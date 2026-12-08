@@ -5,7 +5,7 @@ import { sunTimes } from "../src/solar/noaa";
 import { DEFAULT_SITE } from "../src/site";
 import { sampleHours, periodDays, sunVectors } from "../src/analysis/sunvectors";
 import { groundGrid, gridArea, gridTriangles, surfaceGrid } from "../src/analysis/grid";
-import { buildContext } from "../src/analysis/context";
+import { buildContext, STACKED_FACES } from "../src/analysis/context";
 import { computeSunHours, makeAnyHit, packOccluder } from "../src/analysis/sunhours";
 
 const SITE = { lat: DEFAULT_SITE.lat, lon: DEFAULT_SITE.lon, tz: DEFAULT_SITE.tz };
@@ -172,6 +172,21 @@ describe("sun hours: non-finite input (review S3)", () => {
     expect(Number.isFinite(occ.maxAbsCoord)).toBe(true);
     const hours = computeSunHours(new Float32Array([-1, 0, 0, 1, 0, 0]), new Float32Array([0, 0, 1, 0, 0, 1]), overhead, occ);
     expect(Array.from(hours)).toEqual([0, 0]);
+  });
+});
+
+describe("shading context: more than 65,535 blockers in one place", () => {
+  it("is refused, not built with triangles missing (16-bit leaf count)", () => {
+    const tri = [0, 0, 0, 1, 0, 0, 0, 1, 0];
+    const stack = (n: number) => {
+      const g = new THREE.BufferGeometry();
+      const p = new Float32Array(9 * n);
+      for (let i = 0; i < n; i++) p.set(tri, 9 * i);
+      g.setAttribute("position", new THREE.BufferAttribute(p, 3));
+      return g;
+    };
+    expect(() => buildContext([stack(0xffff)])).not.toThrow();
+    expect(() => buildContext([stack(0x10000)])).toThrow(STACKED_FACES);
   });
 });
 

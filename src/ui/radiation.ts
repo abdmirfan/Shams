@@ -46,6 +46,7 @@ import { collectMeshInputs, drawGeometry } from "../analysis/prepare";
 import { periodWraps } from "./period";
 import type { ResultExport } from "./results";
 import type { RadiationSettings } from "../project/format";
+import { STACKED_FACES } from "../analysis/context";
 
 type PresetId = "year" | "summer" | "winter" | "month" | "custom";
 type Output = "total" | "average";
@@ -492,7 +493,7 @@ export class RadiationTool {
       this.setStage(TT.stageColours, null);
       await this.draw(ctrl.signal);
     } catch (e) {
-      if ((e as Error)?.name !== "AbortError") this.error = (e as Error)?.message ?? String(e);
+      if ((e as Error)?.name !== "AbortError") this.error = (e as Error)?.message === STACKED_FACES ? T.stackedFaces : (e as Error)?.message ?? String(e);
     } finally {
       this.task?.done();
       this.task = null;

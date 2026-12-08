@@ -80,6 +80,10 @@ impl ImportFail {
     pub fn out_of_memory() -> Self {
         ImportFail::new("tooBigMemory")
     }
+    /// More than 65,535 faces in one place: the picking BVH cannot hold them (bvh.rs MAX_LEAF).
+    pub fn stacked_faces() -> Self {
+        ImportFail::new("stackedFaces")
+    }
     pub fn aborted() -> Self {
         ImportFail::new("aborted")
     }

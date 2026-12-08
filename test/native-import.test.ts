@@ -259,6 +259,15 @@ describe.skipIf(!HAVE)("native import vs TypeScript", () => {
     expect(nativeImport("a.obj", enc.encode("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"), {}, { options: { ifcIncludeServices: true } }).result).toBeTruthy();
   });
 
+  it("more than 65,535 faces in one place: refused on both paths, never dropped (16-bit leaf count)", async () => {
+    const stack = (n: number) => enc.encode("v 0 0 0\nv 1 0 0\nv 0 1 0\n" + "f 1 2 3\n".repeat(n));
+    const ok = await expectSame("stack65535.obj", stack(0xffff));
+    expect(ok?.report.triangles).toBe(0xffff);
+    const { ts, nat } = await both("stack65536.obj", stack(0x10000));
+    expect(ts.error?.code).toBe("stackedFaces");
+    expect(nat.error?.code).toBe("stackedFaces");
+  }, 120_000);
+
   it("parsedFromWire gives the ParsedModel the worker sends", async () => {
     for (const [name, bytes, comp] of [
       ["house_mm_yup.obj", file("models/house_mm_yup.obj"), { "house_mm_yup.mtl": file("models/house_mm_yup.mtl") }],

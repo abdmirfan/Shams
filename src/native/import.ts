@@ -12,7 +12,7 @@ import type { Decoded } from "./wire";
 
 const NATIVE_FORMATS = /\.(obj|stl)$/i;
 const PHASES = new Set<ProgressPhase>(["read", "parse", "mesh", "edges", "split", "bvh"]);
-const ERROR_CODES = new Set<ImportErrorCode>(["unsupported", "skp", "dwg", "tooBig", "empty", "noGeometry", "noMesh", "badFile", "gltfExternal", "aborted", "workerFailedLarge", "tooBigMemory"]);
+const ERROR_CODES = new Set<ImportErrorCode>(["unsupported", "skp", "dwg", "tooBig", "empty", "noGeometry", "noMesh", "badFile", "gltfExternal", "aborted", "workerFailedLarge", "tooBigMemory", "stackedFaces"]);
 
 export interface NativeImportOptions {
   companions?: File[];

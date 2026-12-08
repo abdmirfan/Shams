@@ -152,7 +152,7 @@ export class ImportError extends Error {
 }
 export type ImportErrorCode =
   | "unsupported" | "skp" | "dwg" | "tooBig" | "empty" | "noGeometry" | "noMesh"
-  | "badFile" | "gltfExternal" | "aborted" | "workerFailedLarge" | "tooBigMemory";
+  | "badFile" | "gltfExternal" | "aborted" | "workerFailedLarge" | "tooBigMemory" | "stackedFaces";
 
 /** Files above this size are refused before reading (bytes). */
 export const MAX_FILE_BYTES = 1.5 * 1024 ** 3;

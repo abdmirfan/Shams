@@ -20,6 +20,8 @@ import { BufferAttribute, BufferGeometry } from "three";
 import { MeshBVH } from "three-mesh-bvh";
 import { connectedComponents, orderByComponent } from "./roles";
 import type { LayerBVH, LayerData, LayerParts, ParsedModel, ProgressFn } from "./types";
+import { ImportError } from "./types";
+import { dropsTriangles } from "./bvhcheck";
 
 export interface Reordered {
   index: Uint32Array;
@@ -80,6 +82,8 @@ export function buildLayerBVH(position: Float32Array, index: Uint32Array): Layer
   g.setIndex(new BufferAttribute(index, 1));
   const bvh = new MeshBVH(g, { indirect: true });
   const s = MeshBVH.serialize(bvh, { cloneBuffers: false });
+  // A leaf over 65,535 triangles would drop the rest from picking: refuse, as the core does.
+  if (dropsTriangles(s.roots, index.length / 3)) throw new ImportError("stackedFaces");
   return { roots: s.roots, indirectBuffer: s.indirectBuffer as Uint32Array | Uint16Array | null };
 }
 

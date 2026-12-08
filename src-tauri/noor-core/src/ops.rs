@@ -49,6 +49,8 @@ pub fn context_from(r: &Reader, progress: &Progress) -> Result<(Occluder, f64), 
             Ok(o) => o,
             Err(bvh::BuildError::Cancelled) => return Err("cancelled".into()),
             Err(bvh::BuildError::OutOfMemory) => return Err("out of memory building the shading context".into()),
+            // The workers' TS build refuses it too, with a translated message (context.ts).
+            Err(bvh::BuildError::LeafOverflow) => return Err("more than 65,535 blocker triangles in one place".into()),
         }
     };
     Ok((occ, t0.elapsed().as_secs_f64()))

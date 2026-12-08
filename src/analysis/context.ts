@@ -11,6 +11,7 @@
  */
 import * as THREE from "three";
 import { CENTER, MeshBVH, SAH } from "three-mesh-bvh";
+import { dropsTriangles } from "../import/bvhcheck";
 
 /**
  * World-space copies of every mesh's geometry under `root` (matrices applied).
@@ -79,8 +80,15 @@ export function buildContext(geometries: THREE.BufferGeometry[], options: { stra
   const merged = mergePositions(geometries);
   const tris = merged.getAttribute("position").count / 3;
   const strategy = options.strategy ?? (tris > SAH_TRIANGLE_LIMIT ? CENTER : SAH);
-  return new MeshBVH(merged, { strategy, targetLeafSize: 8, verbose: false });
+  const bvh = new MeshBVH(merged, { strategy, targetLeafSize: 8, verbose: false });
+  // A leaf over 65,535 triangles would let rays pass through the rest (bvhcheck.ts):
+  // refuse with a code the tools translate (STACKED_FACES), as the core does.
+  if (dropsTriangles(MeshBVH.serialize(bvh, { cloneBuffers: false }).roots, tris)) throw new Error(STACKED_FACES);
+  return bvh;
 }
+
+/** Error message of buildContext for more than 65,535 blockers in one place; the tools show their own text. */
+export const STACKED_FACES = "stackedFaces";
 
 /**
  * True for ground cells that lie inside a closed building volume (its

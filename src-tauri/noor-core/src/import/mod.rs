@@ -264,6 +264,7 @@ fn import_inner(name: &str, bytes: &[u8], companions: &[(String, Vec<u8>)], opti
         let b = crate::pool().install(|| bvh::try_build(&Triangles { pos: &l.position, index: Some(&l.index) }, BuildOptions::default(), Some(progress))).map_err(|e| match e {
             bvh::BuildError::Cancelled => ImportFail::aborted(),
             bvh::BuildError::OutOfMemory => ImportFail::out_of_memory(),
+            bvh::BuildError::LeafOverflow => ImportFail::stacked_faces(),
         })?;
         l.bvh = Some((b.nodes, b.order));
         done += (l.index.len() / 3) as u64;

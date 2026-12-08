@@ -32,6 +32,7 @@ import { startTask } from "./progress";
 import { collectMeshInputs, drawGeometry } from "../analysis/prepare";
 import { periodWraps } from "./period";
 import type { SunHoursSettings } from "../project/format";
+import { STACKED_FACES } from "../analysis/context";
 
 const COLORSET_LABELS: Record<string, string> = {
   ecotect: "Ecotect (default)", original: "Original", nuanced: "Nuanced", multi_colored: "Multi-colored", viridis: "Viridis", black_to_white: "Black to white",
@@ -370,7 +371,7 @@ export class SunHoursTool {
       task.update(TT.stageColours, null);
       await this.draw(ctrl.signal);
     } catch (e) {
-      if ((e as Error)?.name !== "AbortError") this.error = (e as Error)?.message ?? String(e);
+      if ((e as Error)?.name !== "AbortError") this.error = (e as Error)?.message === STACKED_FACES ? T.stackedFaces : (e as Error)?.message ?? String(e);
     } finally {
       task.done();
       this.running = null;
