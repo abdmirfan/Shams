@@ -141,8 +141,11 @@ describe("schema 3: groups, glass marks, import options", () => {
     expect(s.groupHintDismissed).toBe(true);
   });
   it("round-trips groups and import options through the file", () => {
-    const st = { ...state(), objectGroups: [[["L", 0], ["L", 4]]] as [string, number][][], importOptions: { ifcIncludeServices: true } };
+    const st = { ...state(), objectGroups: [[["L", 0], ["L", 4]]] as [string, number][][], importOptions: { ifcIncludeServices: true }, objectGlass: { L: { 3: true, 5: false } }, glassTransmits: true };
     const back = readShams(writeShams(st, new Uint8Array([1]), null));
+    expect(back.state.objectGlass).toEqual({ L: { 3: true, 5: false } });
+    expect(back.state.glassTransmits).toBe(true);
+    expect(migrate({ ...base, schemaVersion: 3, objectGlass: { A: { 0: true, 1: "yes", x: false }, B: 4 } }).objectGlass).toEqual({ A: { 0: true } });
     expect(back.state.objectGroups).toEqual(st.objectGroups);
     expect(back.state.importOptions).toEqual({ ifcIncludeServices: true });
   });

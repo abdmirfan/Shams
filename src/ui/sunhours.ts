@@ -278,7 +278,8 @@ export class SunHoursTool {
       const { site, north } = this.getSite();
       const size = this.cellSize || this.autoCell();
       // Geometry: everything blocks the sun; only non-context meshes get results.
-      const all = collectWorldGeometries(model);
+      // (Glass blocks the sun unless "Glass lets sunlight through" is on: userData.letsSunThrough, import/glass.ts.)
+      const all = collectWorldGeometries(model, (m) => !m.userData.letsSunThrough);
       if (!all.length) throw new Error(T.noGeometry);
       const analysis = collectWorldGeometries(model, (m) => m.userData.role !== "context");
       const bvh = buildContext(all);

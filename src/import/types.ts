@@ -18,6 +18,8 @@ export interface SourceMaterial {
   opacity: number;
   roughness?: number;
   metalness?: number;
+  /** Glass, found automatically (glass.ts rules: IFC class, material or layer name, opacity < 0.9). */
+  glass?: boolean;
 }
 
 export interface ImportReport {
@@ -40,6 +42,8 @@ export interface ImportReport {
   objectGroups?: [string, number][][];
   /** Glass marks set by clicking, where they differ from the automatic detection: layer -> object index -> glass. */
   objectGlass?: Record<string, Record<string, boolean>>;
+  /** "Glass lets sunlight through": glass casts no shadow and does not block sun hours (default off). */
+  glassTransmits?: boolean;
   /** The "stacked floors" grouping suggestion was dismissed. */
   groupHintDismissed?: boolean;
   /** Triangles per layer, for the layer list. */

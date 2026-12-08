@@ -5,6 +5,8 @@
  * While the mode is on, the object under the cursor is tinted (with the rest
  * of its group, if it is in one). What a click does depends on the target:
  *  - "context" / "analysis": the click flips the object's role (its whole group);
+ *  - "glass": the click marks the object as glass, or unmarks it when it is
+ *    glass already (automatic detection included); regions mark;
  *  - "select": the click selects the object (Shift+click adds or removes);
  *    the panel then offers "Group as one building" and "Split back".
  * Shift+drag a box or a lasso applies the target to the objects in it (or,
@@ -20,16 +22,16 @@
 import * as THREE from "three";
 import type { Viewport } from "./viewport";
 import {
-  clearObjectRoles, disposeBorrowed, expandToGroups, groupedCount, groupMembers, groupObjects, layerWorldMatrix, objectGeometry, objectInfo,
+  clearObjectGlass, clearObjectRoles, disposeBorrowed, glassState, setObjectGlass, expandToGroups, groupedCount, groupMembers, groupObjects, layerWorldMatrix, objectGeometry, objectInfo,
   objectsInRegion, pickObject, prepareAssignable, restoreGroups, setObjectRoles, snapshotGroups, suggestStackedGroups, ungroupObjects,
-  type ObjectInfo, type ObjectRef, type RoleChange,
+  type GlassChange, type ObjectInfo, type ObjectRef, type RoleChange,
 } from "../import/objectroles";
 import { setLayerRole } from "../import/importer";
 import type { ImportReport, Role } from "../import/types";
 
 const CLICK_SLOP = 4; // px of movement that still counts as a click
-export type AssignTarget = Role | "select";
-const TINT: Record<AssignTarget, number> = { context: 0xff8a3d, analysis: 0x1f9d8f, select: 0x3d7dff };
+export type AssignTarget = Role | "glass" | "select";
+const TINT: Record<AssignTarget, number> = { context: 0xff8a3d, analysis: 0x1f9d8f, glass: 0x2fa8f5, select: 0x3d7dff };
 const SELECTED = 0x3d7dff;
 
 interface UndoStep {
@@ -178,6 +180,16 @@ export class AssignTool {
     const m = this.host.model();
     if (!m) return;
     this.record(clearObjectRoles(m.root, layer));
+    this.setHover(null);
+    this.host.changed();
+  }
+
+  /** Clicked glass marks back to the automatic detection (all layers), undoable. */
+  clearGlassMarks() {
+    const m = this.host.model();
+    if (!m) return;
+    const undo = clearObjectGlass(m.root);
+    if (undo.length) this.push(() => { for (const u of undo) setObjectGlass(m.root, u.layer, u.changes); });
     this.setHover(null);
     this.host.changed();
   }
@@ -456,6 +468,21 @@ export class AssignTool {
         else for (const r of all) have.set(key(r), r);
         this.setSelection([...have.values()]);
       }
+      this.host.changed();
+      return;
+    }
+    if (this.role === "glass") {
+      // Click: unmark when the object is glass already (all or part), else mark. Regions mark.
+      let on = true;
+      if (toggleRole && all.length && glassState(m.root, all[0].layer, all[0].index).state !== "none") on = false;
+      const byLayer = new Map<string, GlassChange[]>();
+      for (const c of all) {
+        if (!byLayer.has(c.layer)) byLayer.set(c.layer, []);
+        byLayer.get(c.layer)!.push([c.index, on]);
+      }
+      const undo: { layer: string; changes: GlassChange[] }[] = [];
+      for (const [layer, changes] of byLayer) undo.push({ layer, changes: setObjectGlass(m.root, layer, changes) });
+      if (undo.length) this.push(() => { for (const u of undo.reverse()) setObjectGlass(m.root, u.layer, u.changes); });
       this.host.changed();
       return;
     }

@@ -9,7 +9,7 @@ import { onTheme, setCaptureLight, setThemePref, themePref, type ThemePref } fro
 import { displayUnit, lenNum, setDisplayUnit } from "./lengths";
 import { ACCEPT, applyPlacement, applyProjectRoles, disposeSources, ImportError, importFile, overrideCounts, type ImportedModel, type ParseOptions, type Role, type Units } from "../import/importer";
 import { AssignTool } from "../viewport/assign";
-import { applyProjectGroups, objectCountsForProject } from "../import/objectroles";
+import { applyProjectGlass, applyProjectGroups, glassSummary, objectCountsForProject, setGlassTransmits } from "../import/objectroles";
 import { DEFAULT_SITE, newProjectSite, SITES, type Site } from "../site";
 import { builtinRelease, hasBuiltinClimate } from "../climate/builtin";
 import { cityPicker } from "./citypicker";
@@ -124,7 +124,9 @@ export class App implements ProjectHost {
       model: () => this.s.model,
       tip: (info) => {
         const T = t();
-        return fmt(T.assign.tip, { name: info.name || fmt(T.assign.object, { n: info.index + 1 }), role: info.role === "context" ? T.report.context : T.report.analysis });
+        const role = info.role === "context" ? T.report.context : T.report.analysis;
+        const glass = info.glass === "all" ? ` · ${T.glass.tipAll}` : info.glass === "some" ? ` · ${T.glass.tipSome}` : "";
+        return fmt(T.assign.tip, { name: info.name || fmt(T.assign.object, { n: info.index + 1 }), role: role + glass });
       },
       changed: () => {
         if (this.s.rail === "model") this.renderPanel();
@@ -514,13 +516,14 @@ export class App implements ProjectHost {
           h("div", { class: "seg assign-seg" },
             h("button", { class: this.assign.target === "context" ? "on" : "", onclick: () => this.assign.setTarget("context") }, T.assign.markContext),
             h("button", { class: this.assign.target === "analysis" ? "on" : "", onclick: () => this.assign.setTarget("analysis") }, T.assign.markAnalysis),
+            h("button", { class: this.assign.target === "glass" ? "on" : "", onclick: () => this.assign.setTarget("glass") }, T.glass.mark),
             h("button", { class: this.assign.target === "select" ? "on" : "", onclick: () => this.assign.setTarget("select") }, T.assign.select),
           ),
           h("div", { class: "seg assign-seg" },
             h("button", { class: this.assign.shape === "box" ? "on" : "", onclick: () => this.assign.setShape("box") }, T.assign.shapeBox),
             h("button", { class: this.assign.shape === "lasso" ? "on" : "", onclick: () => this.assign.setShape("lasso") }, T.assign.shapeLasso),
           ),
-          h("p", { class: "muted small" }, this.assign.target === "select" ? T.assign.selectHelp : T.assign.help),
+          h("p", { class: "muted small" }, this.assign.target === "select" ? T.assign.selectHelp : this.assign.target === "glass" ? T.glass.help : T.assign.help),
         );
         if (this.assign.target === "select") {
           // Actions on the selection: one building, or back to separate pieces.
@@ -535,6 +538,22 @@ export class App implements ProjectHost {
             ),
           );
         }
+      }
+      // Glass: what was found, the clicked marks, and whether glass lets sunlight through.
+      {
+        const gs = glassSummary(m.root);
+        el.append(
+          h("h3", {}, T.glass.title),
+          h("p", { class: "muted small" }, gs.objects ? fmt(gs.objects === 1 ? T.glass.foundOne : T.glass.foundMany, { n: gs.objects }) : T.glass.foundNone),
+        );
+        if (gs.marked || gs.unmarked) {
+          el.append(h("p", { class: "muted small" }, fmt(T.glass.marks, { a: gs.marked, b: gs.unmarked }), " · ",
+            h("button", { class: "linklike", onclick: () => { this.assign.clearGlassMarks(); this.renderPanel(); } }, T.assign.reset)));
+        }
+        el.append(
+          toggle(T.glass.transmits, !!r.glassTransmits, (v) => { setGlassTransmits(m.root, v); this.renderPanel(); }),
+          h("p", { class: "muted small" }, T.glass.transmitsHint),
+        );
       }
       // Suggestion only: stacked objects that look like the floors of one building (never applied by itself).
       const stacks = r.format !== "ifc" ? this.assign.stackedSuggestion() : [];
@@ -957,6 +976,8 @@ export class App implements ProjectHost {
       objectCounts: s.model ? objectCountsForProject(s.model.root) : undefined,
       ...(rep?.objectGroups?.length ? { objectGroups: rep.objectGroups.map((g: [string, number][]) => g.map(([l, i]) => [l, i] as [string, number])) } : {}),
       ...(rep?.groupHintDismissed ? { groupHintDismissed: true } : {}),
+      ...(rep?.objectGlass && Object.keys(rep.objectGlass).length ? { objectGlass: JSON.parse(JSON.stringify(rep.objectGlass)) } : {}),
+      ...(rep?.glassTransmits ? { glassTransmits: true } : {}),
       importReport: rep
         ? { fileName: rep.fileName, format: rep.format, units: rep.units, upAxis: rep.upAxis, triangles: rep.triangles, objects: rep.objects, layers: rep.layers, size: rep.size }
         : undefined,
@@ -990,6 +1011,7 @@ export class App implements ProjectHost {
     // (layer roles, then the objects set by clicking; applyProjectRoles fires "rolechange")
     const dropped = rep && s.model ? applyProjectRoles(s.model.root, p.layerRoles, p.objectRoles, p.objectCounts) : [];
     if (rep && s.model) applyProjectGroups(s.model.root, p.objectGroups, p.objectCounts, p.groupHintDismissed);
+    if (rep && s.model) applyProjectGlass(s.model.root, p.objectGlass, p.objectCounts, p.glassTransmits);
     if (dropped.length) this.s.error = fmt(t().assign.dropped, { layers: dropped.join(", ") });
     this.climate?.reset(); // a project may use another city: its own climate file
     this.rebuildSunPath();

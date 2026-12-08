@@ -21,7 +21,7 @@ import { checkSize, formatOf, parseObjText } from "./pipeline";
 import type { FromImportWorker, ToImportWorker } from "./worker";
 import type { ImportReport, LayerData, ObjectRange, ParsedModel, ParseOptions, ProgressFn, Role } from "./types";
 import { ImportError, UNIT_SCALE } from "./types";
-import { layerRoleChanged, registerLayer } from "./objectroles";
+import { layerRoleChanged, refreshGlass, registerLayer } from "./objectroles";
 
 export type { ImportReport, ObjectRange, ParsedModel, ParseOptions, Role, SourceMaterial, Units } from "./types";
 export { ImportError, MAX_FILE_BYTES, UNIT_SCALE, defaultRole } from "./types";
@@ -179,6 +179,7 @@ export function buildModel(parsed: ParsedModel): ImportedModel {
   root.userData.holder = holder;
   root.userData.report = report; // setLayerRole writes role changes into report.layerRoles
   for (const [mesh, edges] of layers) registerLayer(root, mesh, edges); // click-to-assign swaps layer meshes for parts (objectroles.ts)
+  refreshGlass(root); // glass found at import gets its own parts (drawn as glass)
   applyPlacement(root, report);
   return { root, report };
 }

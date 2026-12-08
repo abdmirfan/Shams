@@ -24,6 +24,7 @@ import type { IfcAPI } from "web-ifc";
 import { DEFAULT_SOURCE_MATERIAL, PartCollector } from "./parts";
 import type { ImportReport, ParseOptions, ProgressFn, SourceMaterial, Units } from "./types";
 import { ImportError } from "./types";
+import { GLASS_OPACITY } from "./glass";
 
 // Type codes from web-ifc's schema (stable across versions; checked in tests).
 export const IFC = {
@@ -147,6 +148,10 @@ export function readIfc(
       if (!changed) break;
     }
 
+    // Glass (glass.ts): IfcWindow, and IfcPlate that is part of an IfcCurtainWall.
+    collector.glassByLayerName = false;
+    const parentOf = new Map<number, number>();
+    for (const rel of aggs) for (const e of (rel.RelatedObjects as unknown[]) ?? []) parentOf.set(val(e) as number, val(rel.RelatingObject) as number);
     const classNames = new Map<number, string>();
     const seen = new Set<number>();
     const excludedSeen = new Set<number>();
@@ -181,6 +186,15 @@ export function readIfc(
         report.objects++;
       }
       const geoms = mesh.geometries;
+      const upper = cls.toUpperCase();
+      let glassRule: "window" | "plate" | null = upper === "IFCWINDOW" ? "window" : null;
+      if (upper === "IFCPLATE") {
+        const parent = parentOf.get(eid);
+        if (parent != null && String(api.GetNameFromTypeCode(api.GetLineType(model, parent)) ?? "").toUpperCase() === "IFCCURTAINWALL") glassRule = "plate";
+      }
+      // A window with transparent parts: those parts are the glass (not the frame); without any, all of it.
+      let windowHasClear = false;
+      if (glassRule === "window") for (let i = 0; i < geoms.size(); i++) if ((geoms.get(i).color?.w ?? 1) < GLASS_OPACITY) windowHasClear = true;
       for (let i = 0; i < geoms.size(); i++) {
         const pg = geoms.get(i);
         if (pg.geomType !== undefined && pg.geomType !== 0) continue; // lines/points
@@ -200,9 +214,10 @@ export function readIfc(
             normal[k * 3 + 2] = v[k * 6 + 5];
           }
           const c = pg.color;
-          const material: SourceMaterial = c
+          let material: SourceMaterial = c
             ? { color: (to255(c.x) << 16) | (to255(c.y) << 8) | to255(c.z), opacity: c.w ?? 1 }
             : DEFAULT_SOURCE_MATERIAL;
+          if (glassRule === "plate" || (glassRule === "window" && (!windowHasClear || material.opacity < GLASS_OPACITY))) material = { ...material, glass: true };
           collector.add({
             layer, objectId, name, position, normal, index: Uint32Array.from(ix), // copies out of wasm memory
             matrix: yUpToZUp(pg.flatTransformation), material,

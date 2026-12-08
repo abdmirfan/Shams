@@ -53,6 +53,10 @@ export interface ProjectState {
   objectCounts?: Record<string, number>;
   /** v3: objects grouped as one building ("Group as one building"): lists of [layer, object index]. */
   objectGroups?: [string, number][][];
+  /** v3: glass marks set by clicking, where they differ from the automatic detection: layer -> object index -> glass. */
+  objectGlass?: Record<string, Record<string, boolean>>;
+  /** v3: "Glass lets sunlight through" (default off: glass blocks sun like Ladybug). */
+  glassTransmits?: boolean;
   /** v3: the "stacked floors look like one building" hint was dismissed. */
   groupHintDismissed?: boolean;
   /** File name of the embedded model (also the entry name under model/). */
@@ -157,6 +161,8 @@ export function migrate(input: unknown): ProjectState {
   // v2 -> v3: groups ("one building") and glass marks were added; older files have none.
   if (o.schemaVersion < 3) {
     delete o.objectGroups;
+    delete o.objectGlass;
+    delete o.glassTransmits;
     o.schemaVersion = 3;
   }
   return validate(o);
@@ -246,6 +252,17 @@ function validate(o: Record<string, any>): ProjectState {
     if (groups.length) state.objectGroups = groups;
   }
   if (o.groupHintDismissed === true) state.groupHintDismissed = true;
+  if (o.objectGlass && typeof o.objectGlass === "object") {
+    const clean: Record<string, Record<string, boolean>> = {};
+    for (const [layer, map] of Object.entries(o.objectGlass as Record<string, unknown>)) {
+      if (!map || typeof map !== "object") continue;
+      const marks: Record<string, boolean> = {};
+      for (const [k, v] of Object.entries(map as Record<string, unknown>)) if (Number.isInteger(Number(k)) && Number(k) >= 0 && typeof v === "boolean") marks[k] = v;
+      if (Object.keys(marks).length) clean[layer] = marks;
+    }
+    if (Object.keys(clean).length) state.objectGlass = clean;
+  }
+  if (o.glassTransmits === true) state.glassTransmits = true;
   if (typeof o.modelName === "string") state.modelName = o.modelName;
   if (o.importReport && typeof o.importReport === "object") state.importReport = o.importReport;
   if (typeof o.climateRelease === "string") state.climateRelease = o.climateRelease;

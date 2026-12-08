@@ -97,11 +97,25 @@ export function readRhino(rhino: any, bytes: Uint8Array, collector: PartCollecto
       report.units = "m";
     }
 
+    // Render materials: name and transparency (opacity = 1 - transparency), for glass detection and display.
+    const mats = new Map<number, { name: string; opacity: number }>();
+    try {
+      const table = top.own(doc.materials());
+      for (let i = 0; i < table.count; i++) {
+        const mt = top.own(table.get(i));
+        if (!mt) continue;
+        const t = Number(mt.transparency);
+        const idx = Number.isInteger(mt.index) ? mt.index : i;
+        mats.set(idx, { name: String(mt.name ?? ""), opacity: Number.isFinite(t) ? Math.max(0, Math.min(1, 1 - t)) : 1 });
+      }
+    } catch {
+      /* older files or builds without a material table: opaque */
+    }
     const layerTable = top.own(doc.layers());
-    const layers: { name: string; visible: boolean; color: number }[] = [];
+    const layers: { name: string; visible: boolean; color: number; material: number }[] = [];
     for (let i = 0; i < layerTable.count; i++) {
       const l = top.own(layerTable.get(i));
-      layers.push({ name: l.fullPath || l.name, visible: l.visible !== false, color: colorHex(l.color) });
+      layers.push({ name: l.fullPath || l.name, visible: l.visible !== false, color: colorHex(l.color), material: Number.isInteger(l.renderMaterialIndex) ? l.renderMaterialIndex : -1 });
     }
     const objects = top.own(doc.objects());
     const idefs = top.own(doc.instanceDefinitions());
@@ -178,11 +192,15 @@ export function readRhino(rhino: any, bytes: Uint8Array, collector: PartCollecto
         const layer = attr.layerIndex;
         const layerInfo = layers[layer];
         const colorFromObject = enumName(rhino.ObjectColorSource, attr.colorSource) === "ColorFromObject";
+        // Render material of the object or of its layer (Rhino: object, layer or parent block).
+        const fromObject = enumName(rhino.ObjectMaterialSource, attr.materialSource) === "MaterialFromObject";
+        const rm = mats.get(fromObject ? attr.materialIndex : (layerInfo?.material ?? -1));
         const material: SourceMaterial = {
           color: colorFromObject ? colorHex(attr.objectColor) : (layerInfo?.color ?? DEFAULT_SOURCE_MATERIAL.color),
-          opacity: 1,
+          opacity: rm ? rm.opacity : 1,
         };
-        if (layerInfo?.name) material.name = layerInfo.name;
+        if (rm?.name) material.name = rm.name;
+        else if (layerInfo?.name) material.name = layerInfo.name;
         const objectId = String(attr.id ?? `o${i}`);
         const name = String(attr.name ?? "");
         report.objects++;

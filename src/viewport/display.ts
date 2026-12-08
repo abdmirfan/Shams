@@ -76,6 +76,12 @@ const GHOSTED = {
   analysis: new THREE.MeshLambertMaterial({ ...flat, color: 0xd8dade, transparent: true, opacity: 0.32, depthWrite: false }),
   context: new THREE.MeshLambertMaterial({ ...flat, color: 0xc4c9d0, transparent: true, opacity: 0.18, depthWrite: false }),
 };
+/** Glass (userData.glass, import/glass.ts): pale blue and see-through, so a student sees what was detected as glass. */
+const GLASS: Record<string, THREE.Material> = {
+  shaded: new THREE.MeshLambertMaterial({ ...flat, color: 0x8fc3e3, transparent: true, opacity: 0.45, depthWrite: false }),
+  arctic: new THREE.MeshLambertMaterial({ ...flat, color: 0xd6e9f5, transparent: true, opacity: 0.6, depthWrite: false }),
+  ghosted: new THREE.MeshLambertMaterial({ ...flat, color: 0xa9d0ea, transparent: true, opacity: 0.22, depthWrite: false }),
+};
 /** Depth prepass for drawing overlays after the composer (same offset as the model surfaces). */
 const DEPTH_ONLY = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
 /** Wireframe: surfaces draw nothing but still cast shadows (depth pass ignores colorWrite). */
@@ -165,7 +171,8 @@ export class Display {
         : m === "wireframe" ? INVISIBLE
         : role === "context" && this.contextColours === "white" ? RENDERED_CONTEXT
         : this.renderedMaterial(mesh.userData.sourceMaterial as SourceMaterial | undefined);
-      mesh.castShadow = true;
+      if (mesh.userData.glass && GLASS[m]) mesh.material = GLASS[m];
+      mesh.castShadow = !mesh.userData.letsSunThrough; // "Glass lets sunlight through" (off by default: glass casts shadows)
       mesh.receiveShadow = m !== "wireframe" && m !== "ghosted";
     });
 

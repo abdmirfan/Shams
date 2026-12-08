@@ -12,6 +12,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { LayerData, ObjectRange, ProgressFn, SourceMaterial } from "./types";
 import { EDGE_TRIANGLE_LIMIT } from "./types";
 import { addAxisAreas, featureSize } from "./units";
+import { isGlassMaterial } from "./glass";
 
 export interface PartInput {
   layer: string;
@@ -45,6 +46,8 @@ export interface CollectResult {
 }
 
 export class PartCollector {
+  /** Glass by layer name too (off for IFC, whose layer names are storey / class and whose class rules decide). */
+  glassByLayerName = true;
   private parts: PartInput[] = [];
   private layerOrder: string[] = [];
   private layerSet = new Set<string>();
@@ -52,6 +55,7 @@ export class PartCollector {
   add(p: PartInput) {
     const n = p.index ? p.index.length : p.position.length / 3;
     if (n < 3) return;
+    if (p.material.glass === undefined && isGlassMaterial(p.material, this.glassByLayerName ? p.layer : undefined)) p = { ...p, material: { ...p.material, glass: true } };
     if (!this.layerSet.has(p.layer)) {
       if (this.layerSet.size >= MAX_LAYERS) p = { ...p, layer: "Other" };
       if (!this.layerSet.has(p.layer)) {
@@ -137,7 +141,7 @@ export class PartCollector {
 }
 
 function materialKey(m: SourceMaterial) {
-  return `${m.color}|${m.opacity}|${m.roughness ?? ""}|${m.metalness ?? ""}|${m.name ?? ""}`;
+  return `${m.color}|${m.opacity}|${m.roughness ?? ""}|${m.metalness ?? ""}|${m.name ?? ""}|${m.glass ? 1 : 0}`;
 }
 
 function mergeLayer(name: string, list: { geo: BufferGeometry; part: PartInput }[], withEdges: boolean): LayerData {

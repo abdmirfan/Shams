@@ -19,7 +19,8 @@
  */
 import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
-import type { ImportReport, LayerBVH, ObjectRange, Role } from "./types";
+import type { ImportReport, LayerBVH, ObjectRange, Role, SourceMaterial } from "./types";
+import { DEFAULT_GLASS_TRANSMITTANCE } from "./glass";
 import { cleanObjectRoles, resolveRole, Welder, weldScale } from "./roles";
 import { splitIntoPieces } from "./split";
 
@@ -178,6 +179,8 @@ export interface ObjectInfo {
   role: Role;
   /** True when the role comes from a click (differs from the layer's). */
   overridden: boolean;
+  /** Glass: all, part (a window with its frame) or none of the object. */
+  glass: GlassState;
 }
 
 export function objectCount(root: THREE.Object3D, layer: string): number {
@@ -194,7 +197,7 @@ export function objectInfo(root: THREE.Object3D, layer: string, index: number): 
   const layerRole = report.layerRoles[layer] ?? "analysis";
   const ov = report.objectRoles?.[layer];
   const role = resolveRole(layerRole, ov, index);
-  return { layer, index, name: objs[index].name, role, overridden: role !== layerRole };
+  return { layer, index, name: objs[index].name, role, overridden: role !== layerRole, glass: glassState(root, layer, index).state };
 }
 
 /** Number of objects on a layer whose role was set by clicking, by role. */
@@ -309,7 +312,8 @@ function rebuildLayer(root: THREE.Object3D, layer: string) {
   const layerRole = report.layerRoles[layer] ?? "analysis";
   const ov = report.objectRoles?.[layer];
   const hasOv = !!ov && Object.keys(ov).length > 0;
-  if (!hasOv && !s.parts.length) {
+  const glass = triangleGlass(root, s);
+  if (!hasOv && !glass && !s.parts.length) {
     // Never split: only the role changes, the scene objects stay where they are.
     s.mesh.userData.role = layerRole;
     if (s.edges) s.edges.userData.role = layerRole;
@@ -325,7 +329,7 @@ function rebuildLayer(root: THREE.Object3D, layer: string) {
   raw.remove(s.mesh);
   if (s.edges) raw.remove(s.edges);
 
-  if (!hasOv) {
+  if (!hasOv && !glass) {
     s.mesh.userData.role = layerRole;
     raw.add(s.mesh);
     if (s.edges) {
@@ -338,47 +342,67 @@ function rebuildLayer(root: THREE.Object3D, layer: string) {
   const objs = structure(s);
   const geo = s.mesh.geometry;
   const srcIndex = geo.getIndex()!.array as Uint32Array;
-  const groups = geo.groups.slice().sort((a, b) => a.start - b.start);
+  const nTri = srcIndex.length / 3;
+  const matOf = new Int32Array(nTri);
+  for (const gr of geo.groups) matOf.fill(gr.materialIndex ?? 0, gr.start / 3, (gr.start + gr.count) / 3);
   const roleOf = objs.map((_, i) => resolveRole(layerRole, ov, i));
+  const sourceMaterials = (s.mesh.userData.sourceMaterials ?? []) as SourceMaterial[];
+  const transmits = !!report.glassTransmits;
 
+  // Parts: analysis / context, each split into solid and glass triangles (one draw call each).
   for (const role of ["analysis", "context"] as Role[]) {
     const ranges: { start: number; count: number; obj: number }[] = [];
-    let total = 0;
     objs.forEach((o, i) => {
-      if (roleOf[i] !== role) return;
-      for (const r of o.ranges) {
-        ranges.push({ ...r, obj: i });
-        total += r.count;
-      }
+      if (roleOf[i] === role) for (const r of o.ranges) ranges.push({ ...r, obj: i });
     });
     if (!ranges.length) continue;
     ranges.sort((a, b) => a.start - b.start);
-    const idx = new Uint32Array(total);
-    const partObjects: ObjectRange[] = [];
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", geo.getAttribute("position"));
-    g.setAttribute("normal", geo.getAttribute("normal"));
-    let at = 0;
-    for (const r of ranges) {
-      idx.set(srcIndex.subarray(r.start, r.start + r.count), at);
-      partObjects.push({ id: objs[r.obj].id, name: objs[r.obj].name, start: at, count: r.count, index: r.obj });
-      // Material groups of this range, moved to its new place.
-      for (const gr of groups) {
-        const a = Math.max(gr.start, r.start), b = Math.min(gr.start + gr.count, r.start + r.count);
-        if (b > a) addGroup(g, at + (a - r.start), b - a, gr.materialIndex ?? 0);
+    for (const isGlass of [false, true]) {
+      let total = 0;
+      for (const r of ranges) {
+        if (!glass) { if (!isGlass) total += r.count; continue; }
+        for (let t = r.start / 3; t < (r.start + r.count) / 3; t++) if ((glass[t] === 1) === isGlass) total += 3;
       }
-      at += r.count;
+      if (!total) continue;
+      const idx = new Uint32Array(total);
+      const partObjects: ObjectRange[] = [];
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", geo.getAttribute("position"));
+      g.setAttribute("normal", geo.getAttribute("normal"));
+      let at = 0;
+      let firstMat = -1;
+      for (const r of ranges) {
+        for (let t = r.start / 3; t < (r.start + r.count) / 3; t++) {
+          if (glass && (glass[t] === 1) !== isGlass) continue;
+          idx[at] = srcIndex[3 * t]; idx[at + 1] = srcIndex[3 * t + 1]; idx[at + 2] = srcIndex[3 * t + 2];
+          const last = partObjects[partObjects.length - 1];
+          if (last && last.index === r.obj && last.start + last.count === at) last.count += 3;
+          else partObjects.push({ id: objs[r.obj].id, name: objs[r.obj].name, start: at, count: 3, index: r.obj });
+          addGroup(g, at, 3, matOf[t]);
+          if (firstMat < 0) firstMat = matOf[t];
+          at += 3;
+        }
+      }
+      if (geo.groups.length === 0) g.clearGroups();
+      g.setIndex(new THREE.BufferAttribute(idx, 1));
+      g.boundingBox = geo.boundingBox;
+      g.boundingSphere = geo.boundingSphere;
+      const mesh = new THREE.Mesh(g, s.mesh.material);
+      mesh.name = layer;
+      Object.assign(mesh.userData, s.mesh.userData, { role, objects: partObjects, triangles: total / 3, isPart: true });
+      if (isGlass) {
+        mesh.userData.glass = true;
+        mesh.userData.sourceMaterial = sourceMaterials[firstMat] ?? mesh.userData.sourceMaterial;
+        mesh.userData.letsSunThrough = transmits;
+      } else {
+        delete mesh.userData.glass;
+        delete mesh.userData.letsSunThrough;
+      }
+      mesh.castShadow = !(isGlass && transmits);
+      mesh.receiveShadow = true;
+      raw.add(mesh);
+      s.parts.push(mesh);
     }
-    g.setIndex(new THREE.BufferAttribute(idx, 1));
-    g.boundingBox = geo.boundingBox;
-    g.boundingSphere = geo.boundingSphere;
-    const mesh = new THREE.Mesh(g, s.mesh.material);
-    mesh.name = layer;
-    Object.assign(mesh.userData, s.mesh.userData, { role, objects: partObjects, triangles: total / 3, isPart: true });
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    raw.add(mesh);
-    s.parts.push(mesh);
   }
 
   if (s.edges) {
@@ -915,4 +939,231 @@ export function applyProjectGroups(root: THREE.Object3D, groups: unknown, object
   report.groupHintDismissed = hintDismissed || undefined;
   root.dispatchEvent({ type: "rolechange" } as never);
   return (Array.isArray(groups) ? groups.length : 0) - clean.length;
+}
+
+// ------------------------------------------------------------------ glass (glass.ts)
+
+/** Glass flag of every triangle of a layer (auto from its source materials, then the clicked marks), or null when none is glass. */
+function triangleGlass(root: THREE.Object3D, s: LayerSource): Uint8Array | null {
+  const mats = (s.mesh.userData.sourceMaterials ?? []) as SourceMaterial[];
+  const marks = reportOf(root)?.objectGlass?.[s.layer];
+  const anyAuto = mats.some((m) => m?.glass);
+  const hasMarks = !!marks && Object.keys(marks).length > 0;
+  if (!anyAuto && !(hasMarks && Object.values(marks!).some((v) => v))) return null;
+  const geo = s.mesh.geometry;
+  const nTri = geo.getIndex()!.count / 3;
+  const out = new Uint8Array(nTri);
+  if (geo.groups.length) {
+    for (const g of geo.groups) if (mats[g.materialIndex ?? 0]?.glass) out.fill(1, g.start / 3, (g.start + g.count) / 3);
+  } else if (mats[0]?.glass) out.fill(1);
+  if (hasMarks) {
+    const objs = structure(s);
+    for (const [k, v] of Object.entries(marks!)) {
+      const o = objs[Number(k)];
+      if (o) for (const r of o.ranges) out.fill(v ? 1 : 0, r.start / 3, (r.start + r.count) / 3);
+    }
+  }
+  return out.includes(1) ? out : null;
+}
+
+export type GlassState = "all" | "some" | "none";
+
+/** Automatic (material-based) glass state of an object, ignoring clicked marks. */
+function autoGlassState(s: LayerSource, index: number): GlassState {
+  const mats = (s.mesh.userData.sourceMaterials ?? []) as SourceMaterial[];
+  if (!mats.some((m) => m?.glass)) return "none";
+  const geo = s.mesh.geometry;
+  const o = structure(s)[index];
+  if (!o) return "none";
+  if (!geo.groups.length) return mats[0]?.glass ? "all" : "none";
+  let yes = 0, no = 0;
+  for (const r of o.ranges) {
+    for (const g of geo.groups) {
+      const a = Math.max(g.start, r.start), b = Math.min(g.start + g.count, r.start + r.count);
+      if (b > a) { if (mats[g.materialIndex ?? 0]?.glass) yes += b - a; else no += b - a; }
+    }
+  }
+  return yes && no ? "some" : yes ? "all" : "none";
+}
+
+/** Glass state of an object: its clicked mark if it has one, else the automatic one. */
+export function glassState(root: THREE.Object3D, layer: string, index: number): { state: GlassState; marked: boolean } {
+  const s = sourcesOf(root).get(layer);
+  if (!s) return { state: "none", marked: false };
+  const mark = reportOf(root)?.objectGlass?.[layer]?.[index];
+  if (mark !== undefined) return { state: mark ? "all" : "none", marked: true };
+  return { state: autoGlassState(s, index), marked: false };
+}
+
+export type GlassChange = [objectIndex: number, glass: boolean | null];
+
+/**
+ * Marks (true) or unmarks (false) objects as glass, or with null goes back to
+ * the automatic detection. A mark equal to the automatic state is not stored.
+ * Returns the previous marks for undo.
+ */
+export function setObjectGlass(root: THREE.Object3D, layer: string, changes: GlassChange[]): GlassChange[] {
+  const s = sourcesOf(root).get(layer);
+  const report = reportOf(root);
+  if (!s || !report) return [];
+  const count = structure(s).length;
+  const all = (report.objectGlass ??= {});
+  const map = (all[layer] ??= {});
+  const prev: GlassChange[] = [];
+  for (const [i, v] of changes) {
+    if (!Number.isInteger(i) || i < 0 || i >= count) continue;
+    prev.push([i, map[i] ?? null]);
+    const auto = autoGlassState(s, i);
+    if (v === null || (v && auto === "all") || (!v && auto === "none")) delete map[i];
+    else map[i] = v;
+  }
+  if (!Object.keys(map).length) delete all[layer];
+  if (!Object.keys(all).length) delete report.objectGlass;
+  rebuildLayer(root, layer);
+  root.dispatchEvent({ type: "rolechange", layer } as never);
+  return prev;
+}
+
+/** Clicked glass marks back to the automatic detection (one layer or all). Returns what was cleared, for undo. */
+export function clearObjectGlass(root: THREE.Object3D, layer?: string): { layer: string; changes: GlassChange[] }[] {
+  const report = reportOf(root);
+  const undo: { layer: string; changes: GlassChange[] }[] = [];
+  if (!report?.objectGlass) return undo;
+  for (const l of layer ? [layer] : Object.keys(report.objectGlass)) {
+    const map = report.objectGlass[l];
+    if (!map) continue;
+    undo.push({ layer: l, changes: Object.entries(map).map(([i, v]) => [Number(i), v] as GlassChange) });
+    delete report.objectGlass[l];
+    rebuildLayer(root, l);
+  }
+  if (!Object.keys(report.objectGlass).length) delete report.objectGlass;
+  if (undo.length) root.dispatchEvent({ type: "rolechange", layer } as never);
+  return undo;
+}
+
+/** Glass marks read from a project file (same checks as object roles). Returns the layers dropped. */
+export function applyProjectGlass(root: THREE.Object3D, marks: unknown, objectCounts?: Record<string, number>, transmits?: boolean): string[] {
+  const report = reportOf(root);
+  const dropped: string[] = [];
+  if (!report) return dropped;
+  const next: Record<string, Record<string, boolean>> = {};
+  const srcs = sourcesOf(root);
+  if (marks && typeof marks === "object") {
+    for (const [layer, map] of Object.entries(marks as Record<string, unknown>)) {
+      const s = srcs.get(layer);
+      if (!s || !map || typeof map !== "object") continue;
+      const n = structure(s).length;
+      if (objectCounts?.[layer] != null && objectCounts[layer] !== n) { dropped.push(layer); continue; }
+      const clean: Record<string, boolean> = {};
+      for (const [k, v] of Object.entries(map as Record<string, unknown>)) {
+        const i = Number(k);
+        if (Number.isInteger(i) && i >= 0 && i < n && typeof v === "boolean") clean[i] = v;
+      }
+      if (Object.keys(clean).length) next[layer] = clean;
+    }
+  }
+  report.objectGlass = Object.keys(next).length ? next : undefined;
+  report.glassTransmits = transmits || undefined;
+  for (const s of srcs.values()) rebuildLayer(root, s.layer);
+  root.dispatchEvent({ type: "rolechange" } as never);
+  return dropped;
+}
+
+/**
+ * "Glass lets sunlight through" (default off, as in Ladybug: glass is
+ * opaque to shadows and sun hours). On: glass meshes cast no shadow and are
+ * left out of the sun-hours blockers (userData.letsSunThrough).
+ */
+export function setGlassTransmits(root: THREE.Object3D, on: boolean) {
+  const report = reportOf(root);
+  if (!report) return;
+  report.glassTransmits = on || undefined;
+  for (const s of sourcesOf(root).values()) rebuildLayer(root, s.layer);
+  root.dispatchEvent({ type: "rolechange" } as never);
+}
+
+/** Builds glass parts for layers whose materials were detected as glass (called once after import). */
+export function refreshGlass(root: THREE.Object3D) {
+  for (const s of sourcesOf(root).values()) {
+    const mats = (s.mesh.userData.sourceMaterials ?? []) as SourceMaterial[];
+    if (mats.some((m) => m?.glass)) rebuildLayer(root, s.layer);
+  }
+}
+
+/** Number of objects that are glass (all or part), and how many of them were marked by clicking. */
+export function glassSummary(root: THREE.Object3D): { objects: number; marked: number; unmarked: number } {
+  const out = { objects: 0, marked: 0, unmarked: 0 };
+  const report = reportOf(root);
+  for (const s of sourcesOf(root).values()) {
+    const marks = report?.objectGlass?.[s.layer] ?? {};
+    const anyAuto = ((s.mesh.userData.sourceMaterials ?? []) as SourceMaterial[]).some((m) => m?.glass);
+    if (!anyAuto && !Object.keys(marks).length) continue;
+    const n = structure(s).length;
+    for (let i = 0; i < n; i++) {
+      const mark = marks[i];
+      if (mark === true) out.marked++;
+      else if (mark === false) out.unmarked++;
+      const st = mark !== undefined ? (mark ? "all" : "none") : anyAuto ? autoGlassState(s, i) : "none";
+      if (st !== "none") out.objects++;
+    }
+  }
+  return out;
+}
+
+export interface GlassTriangles {
+  /** World-space triangle corners (metres, Z up), 9 floats per triangle. */
+  positions: Float32Array;
+  /** Role of each triangle's object: 0 analysis, 1 context. */
+  role: Uint8Array;
+  count: number;
+  /** Visible transmittance to use (Honeybee "Generic Exterior Window", 0.6). */
+  transmittance: number;
+}
+
+/**
+ * Every glass triangle of the model in world space, for the Radiance
+ * daylight/radiation work: glass is written there as a `glass` material with
+ * this transmittance (instead of opaque).
+ */
+export function glassTriangles(root: THREE.Object3D, transmittance = DEFAULT_GLASS_TRANSMITTANCE): GlassTriangles {
+  const m = layerWorldMatrix(root);
+  const report = reportOf(root);
+  const chunks: { pos: Float32Array; role: Uint8Array }[] = [];
+  let count = 0;
+  const v = new THREE.Vector3();
+  for (const s of sourcesOf(root).values()) {
+    const glass = triangleGlass(root, s);
+    if (!glass) continue;
+    const objs = structure(s);
+    const layerRole = report?.layerRoles[s.layer] ?? "analysis";
+    const ov = report?.objectRoles?.[s.layer];
+    const pos = s.mesh.geometry.getAttribute("position").array as Float32Array;
+    const idx = s.mesh.geometry.getIndex()!.array as Uint32Array;
+    let n = 0;
+    for (let t = 0; t < glass.length; t++) n += glass[t];
+    const out = new Float32Array(n * 9), roles = new Uint8Array(n);
+    let k = 0;
+    for (let t = 0; t < glass.length; t++) {
+      if (!glass[t]) continue;
+      for (let c = 0; c < 3; c++) {
+        const p = idx[3 * t + c] * 3;
+        v.set(pos[p], pos[p + 1], pos[p + 2]).applyMatrix4(m);
+        out[9 * k + 3 * c] = v.x; out[9 * k + 3 * c + 1] = v.y; out[9 * k + 3 * c + 2] = v.z;
+      }
+      const o = ownerOfTriangle(s, t);
+      roles[k] = (o >= 0 ? resolveRole(layerRole, ov, o) : layerRole) === "context" ? 1 : 0;
+      k++;
+    }
+    void objs;
+    chunks.push({ pos: out, role: roles });
+    count += n;
+  }
+  const positions = new Float32Array(count * 9), role = new Uint8Array(count);
+  let at = 0;
+  for (const c of chunks) {
+    positions.set(c.pos, at * 9);
+    role.set(c.role, at);
+    at += c.role.length;
+  }
+  return { positions, role, count, transmittance };
 }
