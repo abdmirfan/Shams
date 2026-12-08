@@ -111,3 +111,40 @@ export function* resultRows(grids: SunHoursCsvGrid[], values: ArrayLike<number>[
     }
   }
 }
+
+/**
+ * The result CSV as a Blob, the same bytes as buildCsv(comments, columns, resultRows(...)), built
+ * for big results without long tasks (review S11): rows are written straight to text (no Cell[]
+ * array per row, so millions of short-lived objects never reach the garbage collector), each
+ * batch is encoded and appended to the Blob as it is made (no final `new Blob(parts)` over
+ * tens of MB of parts), and `between` is awaited after each batch (Cancel, progress, a UI turn).
+ */
+export async function resultCsvBlob(
+  comments: string[], columns: string[], grids: SunHoursCsvGrid[], values: ArrayLike<number>[], layers: (string | undefined)[], digits: number,
+  between: (rowsDone: number) => Promise<void>, batch = 5000, type = "text/csv;charset=utf-8",
+): Promise<Blob> {
+  const enc = new TextEncoder();
+  let blob = new Blob([enc.encode(BOM + [...comments.map(csvComment), csvLine(columns)].join("\r\n") + "\r\n")], { type });
+  const layerField = layers.map((l) => csvField(l ?? ""));
+  let text = "";
+  let inBatch = 0, done = 0;
+  const num = (v: number, d: number) => { const x = Number(v.toFixed(d)); return Number.isFinite(x) ? String(x) : ""; };
+  for (let g = 0; g < grids.length; g++) {
+    const grid = grids[g], v = values[g], c = grid.centroids, n = grid.normals;
+    const kind = csvField(grid.kind);
+    for (let i = 0; i < grid.count; i++) {
+      text += kind + "," + (grid.kind === "surface" ? layerField[grid.source[i]] ?? "" : "") + ","
+        + num(c[3 * i], 3) + "," + num(c[3 * i + 1], 3) + "," + num(c[3 * i + 2], 3) + ","
+        + num(n[3 * i], 4) + "," + num(n[3 * i + 1], 4) + "," + num(n[3 * i + 2], 4) + ","
+        + num(grid.areas[i], 4) + "," + num(v[i], digits) + "\r\n";
+      if (++inBatch === batch) {
+        blob = new Blob([blob, enc.encode(text)], { type });
+        text = "";
+        inBatch = 0;
+        await between((done += batch));
+      }
+    }
+  }
+  if (text) blob = new Blob([blob, enc.encode(text)], { type });
+  return blob;
+}

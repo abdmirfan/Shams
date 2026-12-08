@@ -21,7 +21,7 @@ import { flateRgb, PngSink } from "../export/encoder";
 import { buildPdfChunks, type PdfImage } from "../export/pdf";
 import { paperPt } from "../export/paper";
 import { safeFileName } from "../project/format";
-import { csvParts, resultRows } from "../export/csv";
+import { resultCsvBlob } from "../export/csv";
 import { APP_VERSION, ERA5_CITATION, ERA5_CREDIT } from "../export/credits";
 import { ARCTIC_GRADIENT, iso, LIGHT_GRADIENT, parseCssGradient, type GradientStops, type LegendSpec } from "../export/draw2d";
 import { exportImage } from "../export/image";
@@ -621,14 +621,14 @@ export class ExportTool {
       `Exported: ${new Date().toISOString()}`,
     ];
     if (host.climateUsed()) comments.push(ERA5_CREDIT, ERA5_CITATION);
-    // Rows in batches (text and UTF-8 per batch), yielding so a 200k-cell file never blocks the UI.
+    // Rows in batches straight to text, appended to the Blob as they come, yielding so a
+    // 5M-cell file never blocks the UI (csv.ts resultCsvBlob).
     const total = r.stats.cells;
-    const parts = await csvParts(comments, r.csv.columns, resultRows(r.grids, r.values, layers, r.csv.digits), async (done) => {
+    return resultCsvBlob(comments, r.csv.columns, r.grids, r.values, layers, r.csv.digits, async (done) => {
       if (signal.aborted) throw new DOMException("cancelled", "AbortError");
       this.setProgress(0.95 * (done / Math.max(1, total)));
       await nextTask();
     });
-    return new Blob(parts as BlobPart[], { type: "text/csv;charset=utf-8" });
   }
 }
 

@@ -388,6 +388,27 @@ describe("exports without UI-thread blocks", () => {
     expect(yields).toBe(12);
   });
 
+  it("the result CSV Blob (rows straight to text, Blob grown per batch) has exactly the bytes of buildCsv", async () => {
+    const { resultCsvBlob, resultRows } = await import("../src/export/csv");
+    const mk = (kind: "surface" | "ground", n: number, seed: number) => ({
+      kind, count: n,
+      centroids: Float32Array.from({ length: 3 * n }, (_, i) => Math.sin(i * seed) * 123.456789),
+      normals: Float32Array.from({ length: 3 * n }, (_, i) => Math.cos(i * seed)),
+      areas: Float32Array.from({ length: n }, (_, i) => 0.25 + (i % 5) * 0.0123456),
+      source: Uint32Array.from({ length: n }, (_, i) => i % 4),
+    });
+    const grids = [mk("surface", 7_001, 1.3), mk("ground", 3_210, 0.7)];
+    const values = [Float32Array.from({ length: 7_001 }, (_, i) => (i * 0.37) % 11), Float32Array.from({ length: 3_210 }, (_, i) => i % 9 === 0 ? NaN : i / 7)];
+    const layers = ["Walls", "=SUM(A1)", 'He said "hi", ok', undefined];
+    const comments = ["Noor test", "a, b"];
+    const ref = csvBytes(buildCsv(comments, SUN_HOURS_COLUMNS, resultRows(grids, values, layers, 2)));
+    let yields = 0;
+    const blob = await resultCsvBlob(comments, SUN_HOURS_COLUMNS, grids, values, layers, 2, async () => { yields++; }, 1000);
+    expect(Array.from(new Uint8Array(await blob.arrayBuffer()))).toEqual(Array.from(ref));
+    expect(yields).toBe(10);
+    expect(blob.type).toMatch(/text\/csv/);
+  });
+
   it("PNG and PDF bands made by the encoder (worker code) equal the direct ones", async () => {
     const W = 37, H = 23;
     const rgba = new Uint8Array(W * H * 4).map((_, i) => (i * 31) & 255);
