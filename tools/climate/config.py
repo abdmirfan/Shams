@@ -16,6 +16,109 @@ SITES = {
         # ERA5 request box (N, W, S, E) covering both points with margin.
         "area": [33.75, 44.0, 33.0, 44.75],
     },
+    # The other 17 governorate capitals (2026-12-08). Same pipeline and release window as Baghdad.
+    "basra": {
+        "name": "Basra", "country": "IRQ",
+        # Governorate capital, city centre (approximate). Elevation from public gazetteers (to check).
+        "lat": 30.5085, "lon": 47.7804, "elevation_m": 5.0, "tz": 3.0,
+        "area": [30.884, 47.405, 30.134, 48.155],
+    },
+    "mosul": {
+        "name": "Mosul", "country": "IRQ",
+        # Governorate capital, city centre (approximate). Elevation from public gazetteers (to check).
+        "lat": 36.345, "lon": 43.145, "elevation_m": 223.0, "tz": 3.0,
+        "area": [36.72, 42.77, 35.97, 43.52],
+    },
+    "erbil": {
+        "name": "Erbil", "country": "IRQ",
+        # Governorate capital, city centre (approximate). Elevation from public gazetteers (to check).
+        "lat": 36.1912, "lon": 44.0092, "elevation_m": 414.0, "tz": 3.0,
+        "area": [36.566, 43.634, 35.816, 44.384],
+    },
+    "sulaymaniyah": {
+        "name": "Sulaymaniyah", "country": "IRQ",
+        # Governorate capital, city centre (approximate). Elevation from public gazetteers (to check).
+        "lat": 35.5613, "lon": 45.4355, "elevation_m": 882.0, "tz": 3.0,
+        "area": [35.936, 45.06, 35.186, 45.81],
+    },
+    "duhok": {
+        "name": "Duhok", "country": "IRQ",
+        # Governorate capital, city centre (approximate). Elevation from public gazetteers (to check).
+        "lat": 36.8669, "lon": 42.9503, "elevation_m": 565.0, "tz": 3.0,
+        "area": [37.242, 42.575, 36.492, 43.325],
+    },
+    "kirkuk": {
+        "name": "Kirkuk", "country": "IRQ",
+        # Governorate capital, city centre (approximate). Elevation from public gazetteers (to check).
+        "lat": 35.4681, "lon": 44.3922, "elevation_m": 350.0, "tz": 3.0,
+        "area": [35.843, 44.017, 35.093, 44.767],
+    },
+    "baqubah": {
+        "name": "Baqubah", "country": "IRQ",
+        # Governorate capital, city centre (approximate). Elevation from public gazetteers (to check).
+        "lat": 33.7466, "lon": 44.6437, "elevation_m": 45.0, "tz": 3.0,
+        "area": [34.122, 44.269, 33.372, 45.019],
+    },
+    "ramadi": {
+        "name": "Ramadi", "country": "IRQ",
+        # Governorate capital, city centre (approximate). Elevation from public gazetteers (to check).
+        "lat": 33.4258, "lon": 43.2992, "elevation_m": 50.0, "tz": 3.0,
+        "area": [33.801, 42.924, 33.051, 43.674],
+    },
+    "tikrit": {
+        "name": "Tikrit", "country": "IRQ",
+        # Governorate capital, city centre (approximate). Elevation from public gazetteers (to check).
+        "lat": 34.6071, "lon": 43.6782, "elevation_m": 110.0, "tz": 3.0,
+        "area": [34.982, 43.303, 34.232, 44.053],
+    },
+    "hillah": {
+        "name": "Hillah", "country": "IRQ",
+        # Governorate capital, city centre (approximate). Elevation from public gazetteers (to check).
+        "lat": 32.4637, "lon": 44.4196, "elevation_m": 34.0, "tz": 3.0,
+        "area": [32.839, 44.045, 32.089, 44.795],
+    },
+    "karbala": {
+        "name": "Karbala", "country": "IRQ",
+        # Governorate capital, city centre (approximate). Elevation from public gazetteers (to check).
+        "lat": 32.616, "lon": 44.0249, "elevation_m": 35.0, "tz": 3.0,
+        "area": [32.991, 43.65, 32.241, 44.4],
+    },
+    "najaf": {
+        "name": "Najaf", "country": "IRQ",
+        # Governorate capital, city centre (approximate). Elevation from public gazetteers (to check).
+        "lat": 32.0259, "lon": 44.3462, "elevation_m": 60.0, "tz": 3.0,
+        "area": [32.401, 43.971, 31.651, 44.721],
+    },
+    "diwaniyah": {
+        "name": "Diwaniyah", "country": "IRQ",
+        # Governorate capital, city centre (approximate). Elevation from public gazetteers (to check).
+        "lat": 31.9929, "lon": 44.925, "elevation_m": 20.0, "tz": 3.0,
+        "area": [32.368, 44.55, 31.618, 45.3],
+    },
+    "kut": {
+        "name": "Kut", "country": "IRQ",
+        # Governorate capital, city centre (approximate). Elevation from public gazetteers (to check).
+        "lat": 32.5128, "lon": 45.8182, "elevation_m": 20.0, "tz": 3.0,
+        "area": [32.888, 45.443, 32.138, 46.193],
+    },
+    "amarah": {
+        "name": "Amarah", "country": "IRQ",
+        # Governorate capital, city centre (approximate). Elevation from public gazetteers (to check).
+        "lat": 31.8356, "lon": 47.1447, "elevation_m": 10.0, "tz": 3.0,
+        "area": [32.211, 46.77, 31.461, 47.52],
+    },
+    "nasiriyah": {
+        "name": "Nasiriyah", "country": "IRQ",
+        # Governorate capital, city centre (approximate). Elevation from public gazetteers (to check).
+        "lat": 31.0439, "lon": 46.2575, "elevation_m": 5.0, "tz": 3.0,
+        "area": [31.419, 45.883, 30.669, 46.633],
+    },
+    "samawah": {
+        "name": "Samawah", "country": "IRQ",
+        # Governorate capital, city centre (approximate). Elevation from public gazetteers (to check).
+        "lat": 31.3099, "lon": 45.2803, "elevation_m": 10.0, "tz": 3.0,
+        "area": [31.685, 44.905, 30.935, 45.655],
+    },
 }
 
 WINDOW_YEARS = 15   # length of the rolling record used for the typical year
