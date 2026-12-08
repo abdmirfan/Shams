@@ -1,15 +1,31 @@
 {
   "$comment": "The Radiance release Noor bundles. fetch.mjs refuses an archive whose SHA-256 differs from sha256. sha256 is null until the first download on a machine that can reach GitHub releases (run fetch.mjs --record there once, check the hash against the release page, and commit this file).",
-  "version": "6.1",
+  "version": "6.0.3",
   "source": "https://github.com/LBNL-ETA/Radiance/releases",
   "licence": "Radiance Software License, Version 2.0 (BSD-3 style), https://github.com/LBNL-ETA/Radiance/blob/master/License.txt",
   "windows": {
-    "url": null,
-    "file": null,
-    "sha256": null
+    "url": "https://github.com/LBNL-ETA/Radiance/releases/download/rad6R0P3/Radiance_84f888ec_Windows.zip",
+    "file": "Radiance_84f888ec_Windows.zip",
+    "sha256": "765bd4e19a09c9256d798963b0e6fd714628a2d8a6ea811978144c988515f110"
   },
   "programs": [
-    "gendaymtx", "gendaylit", "gensky", "genskyvec", "oconv", "rtrace", "rcontrib", "rfluxmtx", "rmtxop", "dctimestep",
-    "xform", "obj2rad", "getinfo", "total", "rcalc", "vwrays", "rpict", "pcomb", "pfilt", "ra_tiff"
+    "gendaymtx",
+    "gendaylit",
+    "gensky",
+    "oconv",
+    "rtrace",
+    "rcontrib",
+    "rmtxop",
+    "dctimestep",
+    "xform",
+    "obj2rad",
+    "getinfo",
+    "total",
+    "rcalc",
+    "vwrays",
+    "rpict",
+    "pcomb",
+    "pfilt",
+    "ra_tiff"
   ]
 }
