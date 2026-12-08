@@ -122,7 +122,10 @@ async function runHere(file: File, opts: ImportOptions): Promise<ParsedModel> {
   const companions: Record<string, string> = {};
   for (const c of opts.companions ?? []) companions[c.name] = await c.text();
   if (opts.signal?.aborted) throw new ImportError("aborted");
-  return parseModel({ name: file.name, bytes, companions }, browserEnv, opts.onProgress);
+  const parsed = await parseModel({ name: file.name, bytes, companions }, browserEnv, opts.onProgress);
+  const { prepareLayers } = await import("./split");
+  prepareLayers(parsed, opts.onProgress);
+  return parsed;
 }
 
 /** Reads any supported model file. Throws ImportError (with a code the UI translates) on known problems. */
@@ -199,6 +202,8 @@ function layerObjects(l: LayerData, role: Role) {
     sourceMaterials: l.materials,
     objects: l.objects,
     triangles: l.index.length / 3,
+    ...(l.pieces ? { pieces: true } : {}),
+    ...(l.bvh ? { bvh: l.bvh } : {}),
   });
   mesh.castShadow = true;
   mesh.receiveShadow = true;

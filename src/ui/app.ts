@@ -90,6 +90,8 @@ export class App implements ProjectHost {
   private display: Display;
   private sunHours!: SunHoursTool;
   private assign!: AssignTool;
+  /** Cancels the running model import (the worker is terminated). */
+  private importAbort: AbortController | null = null;
   private climate!: ClimateTool;
   private exporter!: ExportTool;
   private lastPanelUpdate = 0;
@@ -387,7 +389,10 @@ export class App implements ProjectHost {
   private panelModel(el: HTMLElement) {
     const T = t();
     el.append(h("button", { class: "btn primary wide", onclick: () => this.els.fileInput.click() }, T.open));
-    if (this.s.busy) el.append(h("p", { class: "muted", role: "status" }, this.s.busy));
+    if (this.s.busy) {
+      el.append(h("p", { class: "muted", role: "status" }, this.s.busy));
+      if (this.importAbort) el.append(h("button", { class: "btn", onclick: () => this.importAbort?.abort() }, T.report.cancelImport));
+    }
     if (this.s.error) el.append(h("p", { class: "error" }, this.s.error));
     const m = this.s.model;
     if (!m) {
@@ -800,7 +805,9 @@ export class App implements ProjectHost {
    */
   async load(file: File, companions: File[] = []) {
     const T = t();
-    const phaseLabel = { read: T.report.reading, parse: T.report.parsing, mesh: T.report.meshing, edges: T.report.edges };
+    const phaseLabel = { read: T.report.reading, parse: T.report.parsing, mesh: T.report.meshing, edges: T.report.edges, split: T.report.splitting, bvh: T.report.picking };
+    this.importAbort?.abort();
+    const abort = (this.importAbort = new AbortController());
     let lastRender = 0;
     this.s.busy = `${file.name}…`;
     this.s.error = null;
@@ -810,6 +817,7 @@ export class App implements ProjectHost {
     try {
       const model = await importFile(file, {
         companions,
+        signal: abort.signal,
         onProgress: (phase, fraction) => {
           this.s.busy = `${file.name} · ${phaseLabel[phase]}${fraction != null ? ` ${Math.round(fraction * 100)}%` : ""}…`;
           const now = performance.now();
@@ -838,6 +846,7 @@ export class App implements ProjectHost {
       } else this.s.error = err instanceof Error ? err.message : String(err);
       console.error(err);
     } finally {
+      if (this.importAbort === abort) this.importAbort = null;
       this.s.busy = null;
       this.renderPanel();
       this.renderHeader();

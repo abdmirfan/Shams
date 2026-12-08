@@ -51,6 +51,8 @@ export interface ImportReport {
   sourceOrigin: [number, number, number];
   /** Degenerate (zero-area) triangles removed. */
   degenerateRemoved: number;
+  /** Triangles whose winding was turned round so closed shells face outwards (split.ts). */
+  normalsFixed?: number;
   /** Edge lines were skipped because the model is very large. */
   edgesOff: boolean;
   warnings: string[];
@@ -79,6 +81,16 @@ export interface LayerData {
   objects: ObjectRange[];
   /** Edge line segments (pairs of points), or null if edges are off. */
   edges: Float32Array | null;
+  /** Set by split.ts (import worker): one-object layers were already split into pieces; never split again. */
+  pieces?: boolean;
+  /** Picking BVH built in the import worker (serialised three-mesh-bvh, indirect). */
+  bvh?: LayerBVH;
+}
+
+/** Serialised picking BVH of a layer (three-mesh-bvh SerializedBVH, indirect: the index order is kept). */
+export interface LayerBVH {
+  roots: ArrayBuffer[];
+  indirectBuffer: Uint32Array | Uint16Array | null;
 }
 
 export interface ParsedModel {
@@ -86,7 +98,7 @@ export interface ParsedModel {
   layers: LayerData[];
 }
 
-export type ProgressPhase = "read" | "parse" | "mesh" | "edges";
+export type ProgressPhase = "read" | "parse" | "mesh" | "edges" | "split" | "bvh";
 export type ProgressFn = (phase: ProgressPhase, fraction?: number) => void;
 
 /** Error with a code the UI can translate. */

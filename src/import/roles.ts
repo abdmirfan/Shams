@@ -117,10 +117,19 @@ export interface Components {
   /** Welder over the mesh's vertices (kept so edge lines can be matched to objects), and the vertex id of every corner. */
   welder: Welder;
   cornerVertex: Int32Array;
+  /** Triangles whose winding should be turned round (closed shells saved inside out), 1 = flip; null when none. */
+  flip: Uint8Array | null;
+  flipCount: number;
 }
 
-/** Above this many triangles, pieces are found by shared vertices only (closed shells need ~70 bytes per triangle of scratch memory). */
-export const SHELL_TRIANGLE_LIMIT = 1_000_000;
+/**
+ * No triangle limit any more: closed shells need about 70 bytes per triangle
+ * of scratch memory (350 MB at 5 million), which the import worker can afford.
+ * Kept for callers that want to bound it.
+ */
+export const SHELL_TRIANGLE_LIMIT = Infinity;
+/** Progress is reported every this many triangles. */
+const CHUNK = 1 << 18;
 
 /**
  * Pieces of a triangle mesh.
@@ -140,25 +149,28 @@ export const SHELL_TRIANGLE_LIMIT = 1_000_000;
  * Without `shells`, pieces are the sets of triangles connected through
  * shared (welded) vertices.
  */
-export function connectedComponents(position: Float32Array, index: Uint32Array, shells = true): Components {
+export function connectedComponents(position: Float32Array, index: Uint32Array, shells = true, onProgress?: (fraction: number) => void): Components {
   const nTri = Math.floor(index.length / 3);
-  const welder = new Welder(Math.max(index.length, 1), weldScale(position));
+  // Welded points <= vertices: size the table by vertices, not corners (3x less memory on indexed meshes).
+  const welder = new Welder(Math.max(Math.min(index.length, Math.floor(position.length / 3)), 1), weldScale(position));
   const cornerVertex = new Int32Array(nTri * 3);
   for (let c = 0; c < nTri * 3; c++) {
     const v = index[c] * 3;
     cornerVertex[c] = welder.weld(position[v], position[v + 1], position[v + 2]);
+    if (onProgress && c % (3 * CHUNK) === 0) onProgress(0.3 * (c / (3 * nTri)));
   }
   const ofTriangle = new Uint32Array(nTri);
   let count = 0;
   if (shells && nTri <= SHELL_TRIANGLE_LIMIT) {
-    const piece = shellPieces(position, index, cornerVertex, nTri, welder.count);
+    const { piece, flip, flipCount } = shellPieces(position, index, cornerVertex, nTri, welder.count, onProgress);
     const label = new Int32Array(nTri).fill(-1);
     for (let t = 0; t < nTri; t++) {
       const r = piece[t];
       if (label[r] < 0) label[r] = count++;
       ofTriangle[t] = label[r];
     }
-    return { ofTriangle, count, welder, cornerVertex };
+    onProgress?.(1);
+    return { ofTriangle, count, welder, cornerVertex, flip, flipCount };
   }
   const parent = new Int32Array(welder.count);
   for (let i = 0; i < parent.length; i++) parent[i] = i;
@@ -183,11 +195,14 @@ export function connectedComponents(position: Float32Array, index: Uint32Array, 
     if (label[r] < 0) label[r] = count++;
     ofTriangle[t] = label[r];
   }
-  return { ofTriangle, count, welder, cornerVertex };
+  onProgress?.(1);
+  return { ofTriangle, count, welder, cornerVertex, flip: null, flipCount: 0 };
 }
 
 /** Root triangle of the piece of every triangle (see connectedComponents, `shells`). */
-function shellPieces(position: Float32Array, index: Uint32Array, cv: Int32Array, nTri: number, nVert: number): Int32Array {
+function shellPieces(
+  position: Float32Array, index: Uint32Array, cv: Int32Array, nTri: number, nVert: number, onProgress?: (fraction: number) => void,
+): { piece: Int32Array; flip: Uint8Array | null; flipCount: number } {
   // Edges between welded vertices, in an open-addressing hash table.
   const maxEdges = nTri * 3;
   let size = 16;
@@ -214,6 +229,7 @@ function shellPieces(position: Float32Array, index: Uint32Array, cv: Int32Array,
       if (valence[e] < 3) valence[e]++;
       cornerEdge[3 * t + k] = e;
     }
+    if (onProgress && t % CHUNK === 0) onProgress(0.3 + 0.3 * (t / nTri));
   }
   const parent = new Int32Array(nTri);
   for (let i = 0; i < nTri; i++) parent[i] = i;
@@ -354,7 +370,7 @@ function shellPieces(position: Float32Array, index: Uint32Array, cv: Int32Array,
   }
   const out = new Int32Array(nTri);
   for (let t = 0; t < nTri; t++) out[t] = find(t);
-  return out;
+  return { piece: out, flip: null, flipCount: 0 };
 }
 
 /**

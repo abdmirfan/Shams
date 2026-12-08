@@ -19,11 +19,15 @@
  */
 import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
-import type { ImportReport, ObjectRange, Role } from "./types";
-import { cleanObjectRoles, connectedComponents, orderByComponent, resolveRole, Welder, weldScale } from "./roles";
+import type { ImportReport, LayerBVH, ObjectRange, Role } from "./types";
+import { cleanObjectRoles, resolveRole, Welder, weldScale } from "./roles";
+import { splitIntoPieces } from "./split";
 
-/** More triangles than this are not split into connected pieces (about 1 s of work). */
-export const COMPONENT_TRIANGLE_LIMIT = 2_000_000;
+/**
+ * No limit: splitting runs in the import worker (split.ts). The main-thread
+ * fallback here only runs without a worker (and in tests).
+ */
+export const COMPONENT_TRIANGLE_LIMIT = Infinity;
 
 interface LogicalObject {
   id: string;
@@ -46,6 +50,7 @@ interface LayerSource {
   bvh?: MeshBVH;
   centres?: Float32Array;
   edgeOwner?: Int32Array;
+  bvhData?: LayerBVH;
 }
 
 const sourcesOf = (root: THREE.Object3D): Map<string, LayerSource> => {
@@ -58,7 +63,9 @@ const reportOf = (root: THREE.Object3D) => root.userData.report as ImportReport 
 /** Called by buildModel for every layer. */
 export function registerLayer(root: THREE.Object3D, mesh: THREE.Mesh, edges: THREE.LineSegments | null) {
   const layer = String(mesh.userData.layer);
-  sourcesOf(root).set(layer, { layer, mesh, edges, parts: [] });
+  const bvhData = mesh.userData.bvh as LayerBVH | undefined; // built in the import worker
+  delete mesh.userData.bvh; // never copied into parts or clones
+  sourcesOf(root).set(layer, { layer, mesh, edges, parts: [], bvhData });
 }
 
 /** Free the GPU buffers of source meshes that are not in the scene right now. */
@@ -91,41 +98,29 @@ function structure(src: LayerSource): LogicalObject[] {
   const index = geo.getIndex()!.array as Uint32Array;
   const nTri = index.length / 3;
   let ranges = ((src.mesh.userData.objects ?? []) as ObjectRange[]).slice();
-  if (ranges.length <= 1 && nTri > 1 && nTri <= COMPONENT_TRIANGLE_LIMIT) {
+  // Normally done in the import worker (split.ts, userData.pieces); this is the fallback (tests, no worker).
+  if (ranges.length <= 1 && nTri > 1 && nTri <= COMPONENT_TRIANGLE_LIMIT && !src.mesh.userData.pieces) {
     const t0 = performance.now();
     const pos = geo.getAttribute("position").array as Float32Array;
-    const comp = connectedComponents(pos, index);
-    if (comp.count > 1) {
-      const { order, starts, counts } = orderByComponent(comp.ofTriangle, comp.count);
-      const out = new Uint32Array(index.length);
-      for (let k = 0; k < order.length; k++) {
-        const o = order[k] * 3;
-        out[3 * k] = index[o]; out[3 * k + 1] = index[o + 1]; out[3 * k + 2] = index[o + 2];
-      }
-      // Source material groups follow the triangles to their new place.
-      const oldGroups = geo.groups.slice();
-      if (oldGroups.length > 1) {
-        const mat = new Int32Array(nTri);
-        for (const g of oldGroups) mat.fill(g.materialIndex ?? 0, g.start / 3, (g.start + g.count) / 3);
+    const r = splitIntoPieces(pos, index, geo.groups.map((g) => ({ start: g.start, count: g.count, materialIndex: g.materialIndex ?? 0 })));
+    if (r) {
+      if (geo.groups.length > 1) {
         geo.clearGroups();
-        let runStart = 0;
-        for (let k = 1; k <= nTri; k++) {
-          if (k === nTri || mat[order[k]] !== mat[order[runStart]]) {
-            geo.addGroup(runStart * 3, (k - runStart) * 3, mat[order[runStart]]);
-            runStart = k;
-          }
-        }
+        for (const g of r.groups) geo.addGroup(g.start, g.count, g.materialIndex);
       }
       // In place: a new index attribute would leave the old one's GPU buffer behind.
       const attr = geo.getIndex()!;
-      (attr.array as Uint32Array).set(out);
+      (attr.array as Uint32Array).set(r.index);
       attr.needsUpdate = true;
-      ranges = Array.from({ length: comp.count }, (_, i) => ({ id: `part${i}`, name: "", start: starts[i], count: counts[i] }));
-      src.mesh.userData.objects = ranges;
-      src.fromComponents = true;
+      if (r.ranges.length > 1) {
+        ranges = r.ranges;
+        src.mesh.userData.objects = ranges;
+        src.fromComponents = true;
+      }
     }
-    console.info(`[Noor] ${src.layer}: ${comp.count} connected piece(s) in ${(performance.now() - t0).toFixed(0)} ms (${nTri.toLocaleString()} triangles)`);
-  }
+    src.mesh.userData.pieces = true;
+    console.info(`[Noor] ${src.layer}: ${ranges.length} connected piece(s) in ${(performance.now() - t0).toFixed(0)} ms (${nTri.toLocaleString()} triangles)`);
+  } else if (src.mesh.userData.pieces && ranges.length > 1 && ranges[0].id === "part0") src.fromComponents = true;
   // Ranges with the same id (one object in several materials) are one object.
   const byId = new Map<string, number>();
   const objs: LogicalObject[] = [];
@@ -470,7 +465,15 @@ export interface ObjectHit {
 /** BVH over the layer's triangles, after they were put in object order (structure() first). */
 function pickTree(s: LayerSource): MeshBVH {
   structure(s);
-  return (s.bvh ??= new MeshBVH(s.mesh.geometry, { indirect: true }));
+  if (!s.bvh) {
+    const data = s.bvhData;
+    // Built in the import worker (split.ts): only wrapped here, no rebuild on the main thread.
+    s.bvh = data
+      ? MeshBVH.deserialize({ version: 1, roots: data.roots, index: s.mesh.geometry.getIndex()!.array as Uint32Array, indirectBuffer: data.indirectBuffer } as never, s.mesh.geometry, { setIndex: false })
+      : new MeshBVH(s.mesh.geometry, { indirect: true });
+    s.bvhData = undefined;
+  }
+  return s.bvh;
 }
 
 /** First object hit by a world-space ray (both faces count), over all layers of the model. */

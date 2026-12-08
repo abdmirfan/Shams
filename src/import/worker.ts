@@ -5,6 +5,7 @@
  */
 import { browserEnv } from "./env-browser";
 import { parseModel } from "./parse";
+import { layerTransferables, prepareLayers } from "./split";
 import type { ParsedModel, ProgressPhase } from "./types";
 import { ImportError } from "./types";
 
@@ -35,11 +36,11 @@ scope.onmessage = async (ev) => {
     const comp: Record<string, string> = {};
     for (const c of companions) comp[c.name] = await c.text();
     const parsed = await parseModel({ name: file.name, bytes, companions: comp }, browserEnv, progress);
+    // Split one-object layers into pieces and build the picking BVHs here, off the UI thread.
+    const prep = prepareLayers(parsed, progress);
+    console.info(`[Noor] import worker: ${prep.split} layer(s) split into pieces, ${prep.flipped} triangle(s) turned outwards, BVH + split ${prep.ms} ms`);
     const transfer: Transferable[] = [];
-    for (const l of parsed.layers) {
-      transfer.push(l.position.buffer as ArrayBuffer, l.normal.buffer as ArrayBuffer, l.index.buffer as ArrayBuffer);
-      if (l.edges) transfer.push(l.edges.buffer as ArrayBuffer);
-    }
+    for (const l of parsed.layers) transfer.push(...layerTransferables(l));
     scope.postMessage({ id, type: "done", parsed }, [...new Set(transfer)]);
   } catch (e) {
     if (e instanceof ImportError) scope.postMessage({ id, type: "error", code: e.code, params: e.params, message: e.message });
