@@ -57,11 +57,12 @@ export function readStl(bytes: Uint8Array, fileName: string, collector: PartColl
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (const s of solids) for (let i = 0; i < s.v.length; i++) {
     const k = i % 3;
+    if (!Number.isFinite(s.v[i])) continue; // only finite values count (review S3)
     if (s.v[i] < lo[k]) lo[k] = s.v[i];
     if (s.v[i] > hi[k]) hi[k] = s.v[i];
   }
   const pre: [number, number, number] = [0, 0, 0];
-  if (lo[0] <= hi[0]) for (let k = 0; k < 3; k++) pre[k] = Math.round((lo[k] + hi[k]) / 2);
+  for (let k = 0; k < 3; k++) if (lo[k] <= hi[k]) pre[k] = Math.round((lo[k] + hi[k]) / 2);
   solids.forEach((s, i) => {
     const n = s.v.length - (s.v.length % 9);
     if (!n) return;

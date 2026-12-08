@@ -128,6 +128,13 @@ export interface Components {
  * Kept for callers that want to bound it.
  */
 export const SHELL_TRIANGLE_LIMIT = Infinity;
+/**
+ * An edge shared by more faces than this is not paired radially: its faces
+ * stay apart there (the pieces around it are then open). Sorting all faces of
+ * one edge is quadratic, and a file of 1M copies of one triangle ran for
+ * minutes (review S1). Same limit in noor-core split.rs.
+ */
+export const RADIAL_LIMIT = 64;
 /** Progress is reported every this many triangles. */
 const CHUNK = 1 << 18;
 
@@ -360,6 +367,7 @@ function shellPieces(
    */
   const pairAt = (e: number, doUnion: boolean): boolean => {
     const s0 = start[e], n = start[e + 1] - s0;
+    if (n > RADIAL_LIMIT) return false;
     if (n > ang.length) { ang = new Float64Array(n); side = new Int8Array(n); order = new Int32Array(n); }
     for (let i = 0; i < n; i++) {
       const sd = sideAll[s0 + i];
@@ -414,6 +422,8 @@ function shellPieces(
       fragFlip[f] = v;
       for (let i = fStart[f]; i < fStart[f + 1]; i++) queue.push(fEdges[i]);
     };
+    // An edge whose fragments are all decided stays so: it is scanned once (review S1).
+    const edgeDone = new Uint8Array(nEdges);
     for (let e0 = 0; e0 < nEdges; e0++) {
       if (valence[e0] !== 3) continue;
       const f0 = frag[tris[start[e0]]];
@@ -421,6 +431,13 @@ function shellPieces(
       setFrag(f0, 0);
       while (queue.length) {
         const e = queue.pop()!;
+        if (edgeDone[e]) continue;
+        edgeDone[e] = 1;
+        if (start[e + 1] - start[e] > RADIAL_LIMIT) {
+          // No radial pairing here (pairAt is false for every choice): undecided fragments keep their winding.
+          for (let i = start[e]; i < start[e + 1]; i++) if (fragFlip[frag[tris[i]]] < 0) setFrag(frag[tris[i]], 0);
+          continue;
+        }
         unknown.length = 0;
         for (let i = start[e]; i < start[e + 1]; i++) {
           const f = frag[tris[i]];

@@ -489,6 +489,7 @@ export class App implements ProjectHost {
     if (r.skippedNoMesh) warn.push(fmt(T.report.noMesh, { n: r.skippedNoMesh }));
     if (r.skippedOther) warn.push(fmt(T.report.skippedOther, { n: r.skippedOther }));
     if (r.degenerateRemoved) warn.push(`${T.report.meshesFixed}: ${r.degenerateRemoved.toLocaleString()}`);
+    if (r.nonFiniteRemoved) warn.push(`${T.report.nonFinite}: ${r.nonFiniteRemoved.toLocaleString()}`);
     if (r.normalsFixed) warn.push(fmt(T.report.normalsFixed, { n: r.normalsFixed.toLocaleString() }));
     if (r.excluded && Object.keys(r.excluded).length) {
       const list = Object.entries(r.excluded).sort((a, b) => b[1] - a[1]).map(([c, n]) => `${c} ${n.toLocaleString()}`).join(", ");

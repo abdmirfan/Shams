@@ -72,6 +72,8 @@ export interface ImportReport {
   sourceOrigin: [number, number, number];
   /** Degenerate (zero-area) triangles removed. */
   degenerateRemoved: number;
+  /** Triangles removed because a corner coordinate was NaN or infinite (parts.ts removeNonFinite). */
+  nonFiniteRemoved?: number;
   /** Triangles whose winding was turned round so closed shells face outwards (split.ts). */
   normalsFixed?: number;
   /** Elements left out by the IFC envelope filter, per IFC class (ifc.ts). */
@@ -150,7 +152,7 @@ export class ImportError extends Error {
 }
 export type ImportErrorCode =
   | "unsupported" | "skp" | "dwg" | "tooBig" | "empty" | "noGeometry" | "noMesh"
-  | "badFile" | "gltfExternal" | "aborted" | "workerFailedLarge";
+  | "badFile" | "gltfExternal" | "aborted" | "workerFailedLarge" | "tooBigMemory";
 
 /** Files above this size are refused before reading (bytes). */
 export const MAX_FILE_BYTES = 1.5 * 1024 ** 3;

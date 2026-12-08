@@ -42,6 +42,8 @@ export interface CollectResult {
   axisArea: [number, number, number];
   triangles: number;
   degenerate: number;
+  /** Triangles dropped because a corner coordinate is NaN or infinite (review S3). */
+  nonFinite: number;
   edgesOff: boolean;
 }
 
@@ -77,6 +79,8 @@ export class PartCollector {
       const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
       const pos = p.position;
       for (let i = 0; i < pos.length; i += 3) {
+        // A vertex with a NaN or infinite coordinate is dropped with its triangles (removeNonFinite).
+        if (!(Number.isFinite(pos[i]) && Number.isFinite(pos[i + 1]) && Number.isFinite(pos[i + 2]))) continue;
         for (let k = 0; k < 3; k++) {
           const v = pos[i + k];
           if (v < lo[k]) lo[k] = v;
@@ -89,6 +93,7 @@ export class PartCollector {
         const x = c & 1 ? hi[0] : lo[0], y = c & 2 ? hi[1] : lo[1], z = c & 4 ? hi[2] : lo[2];
         const w = m ? [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]] : [x, y, z];
         for (let k = 0; k < 3; k++) {
+          if (!Number.isFinite(w[k])) continue;
           if (w[k] < min[k]) min[k] = w[k];
           if (w[k] > max[k]) max[k] = w[k];
         }
@@ -103,6 +108,7 @@ export class PartCollector {
     const size: [number, number, number] = box ? [0, 1, 2].map((k) => box.max[k] - box.min[k]) as [number, number, number] : [0, 0, 0];
 
     let degenerate = 0;
+    let nonFinite = 0;
     const byLayer = new Map<string, { geo: BufferGeometry; part: PartInput }[]>();
     for (const l of this.layerOrder) byLayer.set(l, []);
     const baked: { position: Float32Array; index: ArrayLike<number> | null }[] = [];
@@ -111,6 +117,7 @@ export class PartCollector {
     for (let i = 0; i < total; i++) {
       const p = this.parts[i];
       const geo = bake(p, origin);
+      nonFinite += removeNonFinite(geo);
       degenerate += removeDegenerate(geo);
       if (geo.getIndex() ? geo.getIndex()!.count === 0 : geo.getAttribute("position").count === 0) continue;
       if (!geo.getAttribute("normal")) geo.computeVertexNormals();
@@ -136,7 +143,7 @@ export class PartCollector {
       onProgress?.("edges", li / byLayer.size);
     }
     this.parts = [];
-    return { layers, origin, size, feature, axisArea, triangles: Math.round(triangles), degenerate, edgesOff };
+    return { layers, origin, size, feature, axisArea, triangles: Math.round(triangles), degenerate, nonFinite, edgesOff };
   }
 }
 
@@ -273,7 +280,13 @@ export function removeDegenerate(g: BufferGeometry, minArea2 = 1e-20): number {
     bad[i] = 1;
     removed++;
   }
-  if (!removed) return 0;
+  if (removed) dropTriangles(g, bad, removed);
+  return removed;
+}
+
+/** Drops the triangles marked in `bad` from non-indexed geometry (every attribute). */
+function dropTriangles(g: BufferGeometry, bad: Uint8Array, removed: number) {
+  const n = bad.length;
   for (const name of Object.keys(g.attributes)) {
     const attr = g.getAttribute(name) as BufferAttribute;
     const size = attr.itemSize;
@@ -287,5 +300,47 @@ export function removeDegenerate(g: BufferGeometry, minArea2 = 1e-20): number {
     }
     g.setAttribute(name, new BufferAttribute(out, size, attr.normalized));
   }
+}
+
+/**
+ * Drops triangles with a NaN or infinite corner coordinate (review S3: one
+ * bad vertex from a DWG-to-OBJ export must not reach the shading context,
+ * where it changes the ray offset of every cell). On indexed geometry,
+ * unused corners without a number are set to 0 so they cannot reach the
+ * render bounds. Returns how many triangles were removed. Same rule as
+ * noor-core collector.rs remove_non_finite.
+ */
+export function removeNonFinite(g: BufferGeometry): number {
+  const pos = g.getAttribute("position");
+  const p = pos.array as Float32Array;
+  const badV = (v: number) => !(Number.isFinite(p[3 * v]) && Number.isFinite(p[3 * v + 1]) && Number.isFinite(p[3 * v + 2]));
+  const idx = g.getIndex();
+  if (idx) {
+    let all = true;
+    for (let i = 0; i < p.length; i++) if (!Number.isFinite(p[i])) { all = false; break; }
+    if (all) return 0;
+    const a = idx.array as ArrayLike<number>;
+    const keep = new Uint32Array(a.length);
+    let k = 0, removed = 0;
+    for (let i = 0; i + 2 < a.length; i += 3) {
+      if (badV(a[i]) || badV(a[i + 1]) || badV(a[i + 2])) removed++;
+      else {
+        keep[k++] = a[i];
+        keep[k++] = a[i + 1];
+        keep[k++] = a[i + 2];
+      }
+    }
+    if (removed) g.setIndex(new BufferAttribute(keep.slice(0, k), 1));
+    for (let i = 0; i < p.length; i++) if (!Number.isFinite(p[i])) p[i] = 0;
+    return removed;
+  }
+  const n = pos.count / 3;
+  const bad = new Uint8Array(n);
+  let removed = 0;
+  for (let i = 0; i < n; i++) if (badV(3 * i) || badV(3 * i + 1) || badV(3 * i + 2)) {
+    bad[i] = 1;
+    removed++;
+  }
+  if (removed) dropTriangles(g, bad, removed);
   return removed;
 }

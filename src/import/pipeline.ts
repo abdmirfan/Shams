@@ -96,6 +96,7 @@ export function finishParse(report: ImportReport, collector: PartCollector, res:
   report.sourceOrigin = [0, 1, 2].map((k) => res.preOffset[k] + out.origin[k]) as [number, number, number];
   report.triangles = out.triangles;
   report.degenerateRemoved = out.degenerate;
+  if (out.nonFinite) report.nonFiniteRemoved = out.nonFinite;
   report.edgesOff = out.edgesOff;
   report.layers = out.layers.map((l) => l.name || "default");
   out.layers.forEach((l) => (l.name ||= "default"));

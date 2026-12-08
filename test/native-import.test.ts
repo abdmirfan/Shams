@@ -8,7 +8,7 @@
  * (or NOOR_CORE_CLI=<path>). Skipped when it is missing.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -19,9 +19,10 @@ import { prepareLayers } from "../src/import/split";
 import { ImportError, type LayerData, type ParsedModel } from "../src/import/types";
 import { parsedFromWire } from "../src/native/import";
 import { partsToRanges } from "../src/import/pieces";
+import { CLI, HAVE_CLI, noteSkip } from "./core-cli";
 
-const CLI = process.env.NOOR_CORE_CLI ?? join(__dirname, "../src-tauri/target/release/noor-core-cli");
-const HAVE = existsSync(CLI);
+const HAVE = HAVE_CLI;
+noteSkip("native import");
 const dir = HAVE ? mkdtempSync(join(tmpdir(), "noor-import-")) : "";
 afterAll(() => { if (dir) rmSync(dir, { recursive: true, force: true }); });
 
@@ -30,13 +31,13 @@ const enc = new TextEncoder();
 
 let seq = 0;
 /** Native import through the CLI: the decoded container, or the error JSON. */
-function nativeImport(name: string, bytes: Uint8Array, companions: Record<string, Uint8Array> = {}) {
+function nativeImport(name: string, bytes: Uint8Array, companions: Record<string, Uint8Array> = {}, extra: Record<string, unknown> = {}) {
   const n = seq++;
   const inp = join(dir, `in${n}.ncb`), out = join(dir, `out${n}.ncb`);
   const names = Object.keys(companions);
   const arrays: Record<string, WireArray> = { file: bytes };
   names.forEach((c, i) => (arrays[`companion${i}`] = companions[c]));
-  writeFileSync(inp, encodeWire({ op: "import", name, companions: names }, arrays));
+  writeFileSync(inp, encodeWire({ op: "import", name, companions: names, ...extra }, arrays));
   try {
     execFileSync(CLI, ["run", inp, out], { stdio: ["ignore", "ignore", "pipe"] });
   } catch (e) {
@@ -61,6 +62,14 @@ async function tsImport(name: string, bytes: Uint8Array, companions: Record<stri
 
 const bytesOf = (a: ArrayBufferView) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
 function firstDiff(a: ArrayBufferView, b: ArrayBufferView): string | null {
+  // Floats: bit-identical, except that any NaN equals any NaN. Rust writes the canonical
+  // quiet NaN; V8 on Windows (x64 MSVC) writes another bit pattern for the same value.
+  if (a instanceof Float32Array && b instanceof Float32Array) {
+    if (a.length !== b.length) return `length ${a.length} vs ${b.length}`;
+    const x = new Uint32Array(a.buffer, a.byteOffset, a.length), y = new Uint32Array(b.buffer, b.byteOffset, b.length);
+    for (let i = 0; i < a.length; i++) if (x[i] !== y[i] && !(Number.isNaN(a[i]) && Number.isNaN(b[i]))) return `float ${i}: ${a[i]} vs ${b[i]}`;
+    return null;
+  }
   const x = bytesOf(a), y = bytesOf(b);
   if (x.length !== y.length) return `length ${x.length} vs ${y.length}`;
   for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return `byte ${i}`;
@@ -190,6 +199,64 @@ describe.skipIf(!HAVE)("native import vs TypeScript", () => {
       crlf: "solid w\r\nfacet normal 0 0 1\r\nouter loop\r\nvertex 0 0 0\r\nvertex 2 0 0\r\nvertex 2 2 0\r\nendloop\r\nendfacet\r\nendsolid w\r\n",
     };
     for (const [k, t] of Object.entries(stls)) await expectSame(`${k}.stl`, enc.encode(t));
+  });
+
+  it("hostile and broken input: NaN/Infinity, repeated vertices, many faces on one edge (review B1, S1, S3)", async () => {
+    const objs: Record<string, string> = {
+      nan: "v nan 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nv 0 0 1\nf 1 2 3\nf 2 4 3\nf 2 4 5\n",
+      inf: "v 1e309 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nv -1e309 5 5\nf 1 2 3\nf 2 4 3\nf 5 2 4\nf 2 3 4\n",
+      farNan: "v 500000.25 4000000.5 12\nv 500010.25 4000000.5 12\nv 500010.25 4000010.5 12\nv nan 4000000 1e309\nf 1 2 3\nf 1 2 4\n",
+      allNan: "v nan nan nan\nv nan 1 0\nv 0 nan 1\nf 1 2 3\n",
+      nanAxis: "v 0 nan 0\nv 1 nan 0\nv 0 nan 1\nv 20000 0 0\nf 1 2 3\nf 1 2 4\n",
+      // Repeated vertices: zero-area triangles that are counted, not stored; a corner used only by them still sets the bounds.
+      repeat: "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 100 -50 70\nf 1 2 1 2 1 2\nf 1 2 3\nf 4 4 1\nf 1 2 1 3 2 4\n",
+      repeatMaterials: "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 9 9 9\nv -7 3 2\nusemtl A\nf 4 4 1 2 4 4\nusemtl B\nf 1 2 3\nf 5 1 5\nusemtl A\nf 5 5 4\ng onlyDegenerate\nf 1 1 2\nf 2 3 3\ng after\nusemtl B\nf 1 3 2\nf 4 4 4\n",
+      repeatNormals: "v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 1\nf 1//1 1//1 2//1\nf 1//1 2//1 3//1\nf 3//1 3//1 3//1\n",
+      repeatNan: "v nan 0 0\nv 1 0 0\nv 0 1 0\nf 1 1 2\nf 2 3 2\nf 1 2 3\nf 2 3 1\n",
+      repeatFar: "v 3e38 0 0\nv -3e38 0 0\nv 0 1 0\nf 1 1 2\nf 1 2 3\n",
+      fanOfIdentical: "v 0 0 0\nv 1 0 0\nv 0 1 0\n" + "f 1 2 3\n".repeat(3000),
+    };
+    const got: Record<string, ParsedModel | null> = {};
+    for (const [k, t] of Object.entries(objs)) got[k] = await expectSame(`${k}.obj`, enc.encode(t));
+    expect(got.inf!.report.nonFiniteRemoved).toBe(2);
+    expect(got.inf!.report.sourceOrigin.every(Number.isFinite)).toBe(true);
+    expect(got.farNan!.report.sourceOrigin[0]).toBe(500005.25);
+    expect(got.repeat!.report.degenerateRemoved).toBe(7);
+    expect(got.repeat!.report.size).toEqual([0, 0, 0]); // filled in by the app; the box is in sourceOrigin
+    expect(got.repeat!.report.sourceOrigin).toEqual([50, -24.5, 35]);
+    expect(got.allNan).toBeNull();
+    // Faces around one edge (pages of a book): below, at and above RADIAL_LIMIT, closed boxes sharing it, and STL NaN/Infinity.
+    const pages = (n: number, closed: boolean) => {
+      const tris: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const a = (2 * Math.PI * i) / n, x = Math.cos(a), y = Math.sin(a);
+        tris.push(0, 0, 0, 0, 0, 1, x, y, 0.5);
+        if (closed) tris.push(0, 0, 0, x, y, 0.5, 0, 0, 1);
+      }
+      return new Float32Array(tris);
+    };
+    for (const n of [8, 63, 64, 65, 200]) {
+      await expectSame(`pages${n}.stl`, binaryStl(pages(n, false)));
+      await expectSame(`pagesClosed${n}.stl`, binaryStl(pages(n, true)));
+    }
+    const bad = pages(10, false);
+    bad[4] = NaN; bad[9 * 3 + 2] = Infinity; bad[9 * 5 + 7] = -Infinity;
+    await expectSame("nan.stl", binaryStl(bad));
+    await expectSame("nan-ascii.stl", enc.encode("solid s\nfacet normal 0 0 1\nvertex nan 0 0\nvertex 1 0 0\nvertex 0 1 0\nvertex 1e400 0 0\nvertex 1 1 0\nvertex 0 1 0\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendsolid s\n"));
+  }, 120_000);
+
+  it("memory budget: refused before parsing with tooBigMemory, never a crash (review B1)", () => {
+    const n = 2000;
+    const big = binaryStl(new Float32Array(9 * n).map((_, i) => (i * 7919) % 101));
+    const r = nativeImport("big.stl", big, {}, { memoryBudget: 100_000 });
+    expect(r.error?.code).toBe("tooBigMemory");
+    expect(r.error?.params).toEqual({ mtris: "0.1", gb: expect.any(String) });
+    // A hostile n-gon of repeated vertices: counted without being stored.
+    const degen = nativeImport("degen.obj", enc.encode("v 0 0 0\nv 1 0 0\nv 0 1 0\nf " + "1 2 ".repeat(200_000) + "\n"));
+    expect(degen.error?.code).toBe("noGeometry");
+    // Unknown parse options hand the file back (review N6); the IFC option is known.
+    expect(nativeImport("a.obj", enc.encode("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"), {}, { options: { someFutureOption: true } }).error?.code).toBe("fallback");
+    expect(nativeImport("a.obj", enc.encode("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"), {}, { options: { ifcIncludeServices: true } }).result).toBeTruthy();
   });
 
   it("parsedFromWire gives the ParsedModel the worker sends", async () => {

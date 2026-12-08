@@ -177,14 +177,18 @@ export function readObj(text: string, collector: PartCollector, report: ImportRe
   while ((m = re.exec(text))) {
     for (let k = 0; k < 3; k++) {
       const v = +m[k + 1];
+      // Only finite values count (review S3): one `v nan` or `v 1e309` must not decide the offset.
+      if (!Number.isFinite(v)) continue;
       if (v < lo[k]) lo[k] = v;
       if (v > hi[k]) hi[k] = v;
     }
     count++;
   }
   const pre: [number, number, number] = [0, 0, 0];
-  if (count && Math.max(...lo.map(Math.abs), ...hi.map(Math.abs)) > 1e4) {
-    for (let k = 0; k < 3; k++) pre[k] = Math.round((lo[k] + hi[k]) / 2);
+  let far = 0;
+  for (let k = 0; k < 3; k++) if (lo[k] <= hi[k]) far = Math.max(far, Math.abs(lo[k]), Math.abs(hi[k]));
+  if (count && far > 1e4) {
+    for (let k = 0; k < 3; k++) pre[k] = lo[k] <= hi[k] ? Math.round((lo[k] + hi[k]) / 2) : 0;
     text = text.replace(re, (_s, x: string, y: string, z: string) => `v ${+x - pre[0]} ${+y - pre[1]} ${+z - pre[2]}`);
   }
   const loaded = new OBJLoader().parse(text);
