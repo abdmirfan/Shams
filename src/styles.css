@@ -329,3 +329,6 @@ dialog.methods .m-credit { background: var(--hover); border-radius: 6px; padding
 .home-city { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
 .home-city .city-picker { flex-direction: row; align-items: center; }
 .home-city select { min-width: 140px; }
+
+/* Radiation panel: long option labels must not push selects out of the panel. */
+.field select.rad-select { min-width: 0; max-width: 66%; text-overflow: ellipsis; }

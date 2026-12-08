@@ -22,7 +22,7 @@ Dev mode: `npm run tauri dev`, or `npm run dev` for the browser only.
 | 1 | Sun engine + viewport + navigation + sun path + shadows + import | **code done** (incl. display modes, context/analysis roles, time bar options, GPU hint); Windows build paused |
 | 2 | Import formats, walk mode, saved views, sun-hours maps (BVH ray casting) | **in progress**: sun-hours engine done, UI next; import formats in progress |
 | 3 | Climate charts: wind rose, psychrometric, Givoni, PMV/adaptive; EPW loader | **code done** (`src/climate/`, `src/ui/climate.ts`, tests in `test/climate.test.ts`); SET elevated-air-speed PMV and Ladybug zone-hours comparison open |
-| 4 | Radiance: radiation + daylight (bundled engine, licence check first) | |
+| 4 | Radiance: radiation + daylight (bundled engine, licence check first) | **radiation code done** (see Radiation below; licence OK); daylight next; Radiance Windows binaries to fetch + pin on the laptop |
 | 5 | Exports PDF/PNG(transparent)/JPEG/CSV, .shams file, autosave, updater, GPU installer hook | **exports code done** (see Export below); Windows save-dialog write still to test |
 
 ## Stage 1 contents
@@ -60,6 +60,20 @@ Dev mode: `npm run tauri dev`, or `npm run dev` for the browser only.
 - PDF sheet: dark Noor icon in the title bar; Arabic sheet units ("ساعة", "م") and period follow the UI language at export time (Sun Hours keeps the period spec, not a label).
 - Small hooks outside src/export: `Viewport.setExportSize`, composer pixel ratio follows the renderer (display.ts), `SunHoursTool.exportData`.
 
+## Radiation (stage 4, 2026-12-08)
+- **Licence:** Radiance Software License 2.0 (LBNL, BSD-3 style; checked at the source, `License.txt` on LBNL-ETA/Radiance master, Radiance v6.1). Commercial closed-source bundling allowed; binary redistribution must reproduce the notice (now in `THIRD_PARTY_NOTICES.md` and `src-tauri/radiance/LICENSE-Radiance.txt`); no LBNL/UC/DOE endorsement. gendaymtx includes Ian Ashdown's byHeart code (BSD-style, commercial use allowed). Nothing blocks bundling.
+- **Sky (decision: our own TypeScript Perez, gendaymtx-compatible):** `src/analysis/sky.ts`. Tregenza 145 / Reinhart 577 patches as Radiance (row height 90/(7m+0.5)°, zenith cap), Perez 1990/1993 all-weather sky per hour normalised to DHI, direct sun shared into the 4 nearest patches with gendaymtx's 1/(1.002-cos) weights, ground radiance ρ·GHI/π, gendaymtx's own short sun formula by default (NOAA optional; south wall within 0.95 %). Year sky: ~90 ms (145) / ~200 ms (577).
+  - vs gendaymtx -m 1/-m 2 built from source, Baghdad ERA5 2026.2, patch by patch: worst patch 0.001 % direct, 0.025 % diffuse; sums within 0.2 %; ground within 0.2 % (`test/fixtures/radiance/`, `test/sky.test.ts`).
+  - Horizontal unobstructed plane vs EPW GHI: 2023.0 (145) / 2027.8 (577) vs 2035.6 kWh/m² (-0.61 % / -0.38 %); diffuse part = DHI exactly.
+  - Patch layout vs Ladybug's CSVs: same order and azimuths; altitudes within 2° (Ladybug uses its mesh-face centroids); Ladybug's Reinhart weights differ from true solid angles by up to 4.3 % below 70° (we use true solid angles, like gendaymtx).
+  - Why not gendaymtx itself: the browser build needs the sky too, ours already matches it to 0.2 %, and it avoids a process per run. gendaymtx stays available in the desktop app for cross-checks (`gendaymtxSky`).
+- **Rays (decision: our own BVH worker pool, not rcontrib):** `src/analysis/radiation.ts` + `pool.ts` (`runVisibility`, same workers as sun hours). One visibility bit per cell × (sky + mirrored ground) patch, from 0.1 m off the surface; then cosine-weighted sums, so period / output / reflectance changes reuse the rays (cached per model, cell size, ground, density, north). Two-sided surface cells take the brighter face. Speed (headless Chromium, 4 workers, example 02, 29,420 cells): 1.2-1.3 s for 145 patches, 3.5 s for 577, 0.2 s re-run with cached rays. Single core: 2.6-6.3 Mrays/s.
+- **Results UI:** rail "Radiation" (`src/ui/radiation.ts`): period (year, summer Jun-Aug, winter Dec-Feb, a month, custom dates + hours), sky detail, cell size, ground + reflectance, total kWh/m² or average W/m², sun + sky / direct / diffuse, stats (area-weighted mean, building surfaces vs ground, min/max, open-ground reference), smooth colours, colour sets (default `paletteFor("radiation")`), Ladybug-style legend, context layers block but get no results, "How is this calculated?" → Methods › Radiation (method, sources, assumptions, measured validation, EN + AR).
+- **Exports:** `src/ui/results.ts` (`ResultExport`) makes the Export panel generic: CSV (`radiation_kwh_m2` or `_w_m2`, period/sky/climate comments), PNG, PDF sheet (title "Radiation study", stats, method) all checked in the browser; ERA5 credit shows (climateUsed true).
+- **Radiance in the desktop app:** `src-tauri/src/radiance.rs` + `radiance_core.rs`: `radiance_info`, `radiance_run` (whitelisted programs, arguments limited to the job folder, no `!cmd`, temp folder `%TEMP%\noor-radiance\<job>`, RAYPATH, stderr progress events, cancel by kill, stderr tail as error), `radiance_cancel`, `radiance_cleanup`. Bundled as resources `src-tauri/radiance/` (bin/lib fetched, not committed). `tools/radiance/fetch.mjs` + `radiance-pin.json` (version 6.1; SHA-256 recorded on first download with `--record`, verified after). **The cloud could not reach GitHub releases: URL and hash still to pin on the laptop.** TS: `src/analysis/radiance.ts`. Linux: `tools/radiance/build-gendaymtx-linux.sh`; live check `NOOR_GENDAYMTX=… npx vitest run test/radiance-cli.test.ts` (cut periods within 0.2 %).
+- **Sky Dome:** not drawn yet; API ready: `RadiationTool.sky` (last SkyMatrix) + `skyPatches(density)` (vectors, solid angles, rows).
+- **Open:** Ladybug Incident Radiation comparison in Grasshopper on the example models (laptop); Windows Radiance fetch + pin + `radiance_info` check in the built app; daylight (rcontrib/rtrace via `runRadiance`); Sky Dome view; reflections between surfaces (Ladybug's default also ignores them).
+
 ## Bug: sun-hours gradient shows edges where there are none (reported 2026-12-06, fixed 2026-12-06)
 Report (Irfan): in the Direct Sun Hours map with Smooth colours on, the colour field shows lines and creases that are not geometry edges.
 Root causes (measured on a synthetic wall/roof model and examples 01-03):
@@ -81,7 +95,7 @@ Open: single test point per cell (as Ladybug) can miss shadows narrower than a c
 - Windows build paused until Irfan says go; development and testing run in the cloud with a headless browser. Sun-hours validation against Ladybug is still to do on Windows.
 - 3DM: objects without a stored display mesh are reported ("switch a viewport to Shaded or run RefreshShade, then save").
 - Per-app Windows GPU preference in the installer is stage 5.
-- Sun-hours UI not built yet; radiation rail item shows "coming in a later stage".
+- Daylight rail item still shows "coming in a later stage".
 - Arabic: time sliders stay left-to-right; to confirm with students (spec open item 7).
 - Test models: `test/models/` (courtyard OBJ in mm Y-up; block 3DM in mm; import fixtures from `make-fixtures.mjs`: OBJ+MTL, STL, PLY, glTF, DAE, 3DM with block instances, IFC) and `examples/` (three Baghdad houses, 3DM + OBJ).
 

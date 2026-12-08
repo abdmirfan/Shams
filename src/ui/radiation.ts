@@ -1,0 +1,544 @@
+/**
+ * Radiation tool: incident solar radiation on the model (kWh/m2 over a
+ * period, or the average W/m2), like Ladybug's "LB Incident Radiation".
+ *
+ * Steps of a run:
+ * 1. Load the site's climate file (built-in ERA5 EPW) and build the
+ *    cumulative sky for the period (src/analysis/sky.ts: Perez all-weather
+ *    sky on 145 or 577 patches, gendaymtx-compatible; ~0.1-0.2 s).
+ * 2. Grids as in Sun Hours (analysis surfaces + optional ground outside the
+ *    buildings); every mesh, context included, blocks the sky.
+ * 3. Visibility: one ray per cell and sky/ground patch on the worker pool
+ *    (src/analysis/radiation.ts). Kept between runs: changing only the
+ *    period, the output or the ground reflectance reuses the rays.
+ * 4. Radiation per cell = visible patches' energy x cosine.
+ */
+import * as THREE from "three";
+import {
+  buildContext,
+  collectWorldGeometries,
+  cumulativeSky,
+  directionValues,
+  filterGrid,
+  gridGeometry,
+  gridVertexValues,
+  groundGrid,
+  insideFootprint,
+  integrateRadiation,
+  isColorSetName,
+  niceRange,
+  paletteCss,
+  paletteFor,
+  radiationDirections,
+  SunHoursPool,
+  surfaceGrid,
+  USER_COLORSETS,
+  type AnalysisGrid,
+  type ColorSetName,
+  type Legend,
+  type RadiationDirections,
+  type SkyDensity,
+  type SkyMatrix,
+  type SkyPeriod,
+} from "../analysis";
+import { loadBuiltinClimate } from "../climate/builtin";
+import { fmt, t } from "../i18n";
+import type { Site } from "../site";
+import type { Viewport } from "../viewport/viewport";
+import { resultMaterial } from "../viewport/resultmaterial";
+import { displayUnit, fromMetres, len, lenNum, toMetres } from "./lengths";
+import { clear, h } from "./dom";
+import { methodsLink } from "./methods";
+import type { ResultExport } from "./results";
+
+type PresetId = "year" | "summer" | "winter" | "month" | "custom";
+type Output = "total" | "average";
+type Part = "total" | "direct" | "diffuse";
+
+const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+interface Result {
+  grids: AnalysisGrid[];
+  values: Float32Array[];
+  legend: Legend & { ticks: number[] };
+  stats: { min: number; max: number; mean: number; surfaceMean?: number; groundMean?: number; cells: number; seconds: number; size: number; coarsened: boolean; rays: number; reused: boolean };
+  spec: Required<SkyPeriod>;
+  density: SkyDensity;
+  output: Output;
+  part: Part;
+  reflectance: number;
+  sky: SkyMatrix;
+  climateLabel: string;
+}
+
+/** Rays of the last run, reusable while the geometry, grid, sky density and north angle stay the same. */
+interface Trace {
+  key: string;
+  grids: AnalysisGrid[];
+  bits: Uint32Array[];
+  dirs: RadiationDirections;
+  rays: number;
+}
+
+export class RadiationTool {
+  private preset: PresetId = "year";
+  private month = 7;
+  private custom: Required<SkyPeriod> = { startMonth: 6, startDay: 1, endMonth: 8, endDay: 31, startHour: 0, endHour: 23 };
+  private density: SkyDensity = 1;
+  private cellSize = 0; // 0 = automatic
+  private ground = true;
+  private reflectance = 0.2;
+  private output: Output = "total";
+  private part: Part = "total";
+  private showResults = true;
+  private suppressed = false;
+  private smooth = localStorage.getItem("shams.smoothResults") !== "0";
+  private colorSet: ColorSetName = (() => {
+    const s = localStorage.getItem("shams.radColours");
+    return s && isColorSetName(s) ? s : paletteFor("radiation");
+  })();
+  private running: AbortController | null = null;
+  private progress = 0;
+  private stage = "";
+  private error: string | null = null;
+  private result: Result | null = null;
+  private trace: Trace | null = null;
+  private pool: SunHoursPool | null = null;
+  private resultsRoot = new THREE.Group();
+  private legendEl: HTMLElement;
+
+  constructor(
+    private vp: Viewport,
+    private getModel: () => THREE.Object3D | null,
+    private getSite: () => { site: Site; north: number },
+    private rerenderPanel: () => void,
+  ) {
+    this.resultsRoot.name = "radiation-results";
+    this.resultsRoot.userData.directDraw = true;
+    vp.scene.add(this.resultsRoot);
+    this.legendEl = h("div", { class: "legend", hidden: true });
+    vp.container.parentElement?.append(this.legendEl);
+  }
+
+  // ---------------------------------------------------------------- public state
+
+  get hasResult(): boolean {
+    return !!this.result;
+  }
+
+  /** "Whole year · 145 patches" in the current language (null if no result). */
+  get resultLabel(): string | null {
+    return this.result ? this.resultText(this.result) : null;
+  }
+
+  /** The cumulative sky of the result on screen (for the Sky Dome view and checks); null if none. */
+  get sky(): SkyMatrix | null {
+    return this.result?.sky ?? null;
+  }
+
+  /** Another analysis is on screen: hide these results and their legend without clearing them. */
+  setSuppressed(on: boolean) {
+    this.suppressed = on;
+    this.resultsRoot.visible = this.showResults && !on;
+    this.legendEl.hidden = !this.result || !this.showResults || on;
+    this.vp.requestRender();
+  }
+
+  /** The model, roles, site or north changed: results and cached rays no longer match. */
+  reset() {
+    this.running?.abort();
+    this.trace = null;
+    this.clearResults();
+  }
+
+  /** Results in the common export form (src/ui/results.ts); null if none. */
+  exportData(sizeText: (m: number) => string): ResultExport | null {
+    const r = this.result;
+    if (!r) return null;
+    const T = t().radiation;
+    const S = T.sheet;
+    const unit = r.output === "average" ? "W/m²" : "kWh/m²";
+    const fx = (v: number) => Number(v.toFixed(3));
+    const partText = { total: "direct + diffuse + ground-reflected", direct: "direct sun only", diffuse: "diffuse sky + ground-reflected only" }[r.part];
+    return {
+      kind: "radiation",
+      grids: r.grids, values: r.values, legend: r.legend, stats: r.stats,
+      label: this.resultText(r), period: this.periodLabel(r.spec), root: this.resultsRoot, shown: this.showResults && !this.suppressed,
+      legendTitle: this.legendTitle(r), unit, decimals: r.output === "average" ? 1 : 0, climateUsed: true,
+      fileWord: T.fileWord,
+      sheet: {
+        title: S.title, map: S.map, stats: this.legendTitle(r), unitsValue: fmt(S.unitsValue, { r: unit, u: "{u}" }),
+        method: fmt(S.method, { n: r.sky.patches.count, g: r.reflectance, s: sizeText(r.stats.size), c: r.climateLabel }),
+      },
+      csv: {
+        title: `incident solar radiation (${r.output === "average" ? "average W/m2 over every hour of the period" : "kWh/m2 over the period"}), one row per grid cell`,
+        columns: ["kind", "layer", "x_m", "y_m", "z_m", "nx", "ny", "nz", "area_m2", r.output === "average" ? "radiation_avg_w_m2" : "radiation_kwh_m2"],
+        digits: 2,
+        comments: [
+          `Period: ${this.periodLabel(r.spec)} (${r.sky.hours} hours; hour h = h:00 to h+1:00 local standard time)`,
+          `Climate file: ${r.climateLabel}; period sums from the file: GHI ${fx(r.sky.ghi)} kWh/m2, DNI ${fx(r.sky.dni)} kWh/m2, DHI ${fx(r.sky.dhi)} kWh/m2`,
+          `Sky: Perez all-weather cumulative sky, ${r.sky.patches.count} patches (${r.density === 2 ? "Reinhart" : "Tregenza"}), sun shared into the 4 nearest patches (as Radiance gendaymtx / Ladybug); ground reflectance ${r.reflectance}`,
+          `Values: ${partText}; rays from 0.1 m off each surface to every sky and ground patch; no reflections between surfaces`,
+        ],
+        normals: "Normals: unit vectors; surface cells take the brighter of their two faces (closed buildings: the outer face), ground cells their upper side",
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------- labels
+
+  private legendTitle(r: Result): string {
+    const T = t().radiation;
+    const base = r.output === "average" ? T.legendAverage : T.legendTotal;
+    return r.part === "total" ? base : `${base} · ${r.part === "direct" ? T.partDirectShort : T.partDiffuseShort}`;
+  }
+
+  private resultText(r: Result): string {
+    const T = t().radiation;
+    return `${this.periodLabel(r.spec)} · ${fmt(T.patchesN, { n: r.sky.patches.count })}`;
+  }
+
+  private period(): Required<SkyPeriod> {
+    if (this.preset === "custom") return { ...this.custom };
+    if (this.preset === "month") return { startMonth: this.month, startDay: 1, endMonth: this.month, endDay: MONTH_DAYS[this.month - 1], startHour: 0, endHour: 23 };
+    if (this.preset === "summer") return { startMonth: 6, startDay: 1, endMonth: 8, endDay: 31, startHour: 0, endHour: 23 };
+    if (this.preset === "winter") return { startMonth: 12, startDay: 1, endMonth: 2, endDay: 28, startHour: 0, endHour: 23 };
+    return { startMonth: 1, startDay: 1, endMonth: 12, endDay: 31, startHour: 0, endHour: 23 };
+  }
+
+  private periodLabel(p: Required<SkyPeriod>): string {
+    const L = t();
+    const M = L.months;
+    const whole = p.startDay === 1 && p.endDay === MONTH_DAYS[p.endMonth - 1];
+    let dates: string;
+    if (p.startMonth === 1 && p.endMonth === 12 && whole) dates = L.radiation.presets.year;
+    else if (p.startMonth === p.endMonth && whole) dates = M[p.startMonth - 1];
+    else dates = `${p.startDay} ${M[p.startMonth - 1]} – ${p.endDay} ${M[p.endMonth - 1]}`;
+    const hours = p.startHour === 0 && p.endHour === 23 ? "" : ` · ${String(p.startHour).padStart(2, "0")}:00–${String(p.endHour).padStart(2, "0")}:59`;
+    return `${dates}${hours}`;
+  }
+
+  private autoCell(): number {
+    const r = this.vp.sceneRadius;
+    const raw = Math.min(Math.max(r / 80, 0.25), 2.5);
+    return Math.max(0.25, Math.round(raw * 4) / 4);
+  }
+
+  // ---------------------------------------------------------------- panel
+
+  renderPanel(el: HTMLElement) {
+    const T = t().radiation;
+    const model = this.getModel();
+    if (!model) {
+      el.append(h("p", { class: "muted" }, T.needModel));
+      return;
+    }
+    const busy = !!this.running;
+    const select = <V extends string | number>(value: V, choices: [V, string][], f: (v: V) => void, rerender = true) =>
+      h("select", {
+        class: "rad-select",
+        disabled: busy,
+        onchange: (e: Event) => {
+          const raw = (e.target as HTMLSelectElement).value;
+          f((typeof value === "number" ? Number(raw) : raw) as V);
+          if (rerender) this.rerenderPanel();
+        },
+      }, ...choices.map(([v, label]) => h("option", { value: String(v), selected: v === value }, label)));
+
+    el.append(h("label", { class: "field" }, T.period, select(this.preset, (["year", "summer", "winter", "month", "custom"] as PresetId[]).map((id) => [id, T.presets[id]] as [PresetId, string]), (v) => (this.preset = v))));
+    if (this.preset === "month") el.append(h("label", { class: "field" }, T.month, select(this.month, t().months.map((m, i) => [i + 1, m] as [number, string]), (v) => (this.month = v))));
+    if (this.preset === "custom") el.append(this.customFields(busy));
+
+    const cellIn = h("input", {
+      type: "number", min: "0", step: String(fromMetres(0.25)), value: this.cellSize ? lenNum(this.cellSize).replace(/,/g, "") : "", placeholder: `${T.auto} (${len(this.autoCell())})`, disabled: busy,
+      onchange: (e: Event) => {
+        const v = toMetres(Number((e.target as HTMLInputElement).value));
+        this.cellSize = Number.isFinite(v) && v > 0 ? v : 0;
+      },
+    });
+    const reflIn = h("input", {
+      type: "number", min: "0", max: "1", step: "0.05", value: String(this.reflectance), disabled: busy, class: "num",
+      onchange: (e: Event) => {
+        const v = Number((e.target as HTMLInputElement).value);
+        if (Number.isFinite(v)) this.reflectance = Math.min(1, Math.max(0, v));
+      },
+    });
+    el.append(
+      h("label", { class: "field" }, T.sky, select(this.density, [[1, T.skyStandard], [2, T.skyHigh]] as [SkyDensity, string][], (v) => (this.density = v))),
+      h("p", { class: "muted small" }, T.skyHint),
+      h("label", { class: "field" }, fmt(T.cell, { u: displayUnit() }), cellIn),
+      toggle(T.ground, this.ground, (v) => (this.ground = v), busy),
+      h("label", { class: "field" }, T.reflectance, reflIn),
+      h("label", { class: "field" }, T.output, select(this.output, [["total", T.outTotal], ["average", T.outAverage]] as [Output, string][], (v) => (this.output = v))),
+      h("label", { class: "field" }, T.part, select(this.part, [["total", T.partTotal], ["direct", T.partDirect], ["diffuse", T.partDiffuse]] as [Part, string][], (v) => (this.part = v))),
+      h("p", { class: "muted small" }, T.contextNote),
+      h("p", { class: "muted small" }, T.reflNote),
+      methodsLink("radiation"),
+    );
+
+    if (busy) {
+      el.append(
+        h("p", { class: "muted small rad-stage", role: "status" }, this.stage),
+        h("div", { class: "progress" }, h("div", { class: "bar", style: `width:${Math.round(this.progress * 100)}%` })),
+        h("button", { class: "btn wide", onclick: () => this.running?.abort() }, T.cancel),
+      );
+    } else {
+      el.append(h("button", { class: "btn primary wide", onclick: () => void this.run() }, this.result ? T.rerun : T.run));
+      if (this.trace) el.append(h("p", { class: "muted small" }, T.reuseHint));
+    }
+    if (this.error) el.append(h("p", { class: "error" }, this.error));
+
+    const r = this.result;
+    if (r) {
+      const unit = r.output === "average" ? "W/m²" : "kWh/m²";
+      const v = (x: number) => `${x.toLocaleString("en-US", { maximumFractionDigits: r.output === "average" ? 1 : 0 })} ${unit}`;
+      el.append(
+        h("h3", {}, T.results),
+        h("p", { class: "muted small" }, `${this.legendTitle(r)} · ${this.resultText(r)}`),
+        h("table", { class: "kv" },
+          row(T.mean, v(r.stats.mean)),
+          ...(r.stats.surfaceMean != null && r.stats.groundMean != null ? [row(T.meanSurface, v(r.stats.surfaceMean)), row(T.meanGround, v(r.stats.groundMean))] : []),
+          row(T.min, v(r.stats.min)),
+          row(T.max, v(r.stats.max)),
+          row(T.open, v(this.openGround(r))),
+          row(T.cells, `${r.stats.cells.toLocaleString()} · ${len(r.stats.size)}`),
+          row(T.time, `${r.stats.seconds.toFixed(1)} s${r.stats.reused ? ` · ${T.reused}` : ""}`),
+          row(T.climate, r.climateLabel),
+        ),
+        ...(r.stats.coarsened ? [h("p", { class: "warn" }, fmt(T.coarsened, { s: len(r.stats.size) }))] : []),
+        toggle(T.show, this.showResults, (on) => {
+          this.showResults = on;
+          this.resultsRoot.visible = on && !this.suppressed;
+          this.legendEl.hidden = !on || this.suppressed;
+          this.vp.requestRender();
+        }, false),
+        h("label", { class: "field" }, T.colours,
+          h("select", {
+            class: "rad-select",
+            onchange: (e: Event) => {
+              const c = (e.target as HTMLSelectElement).value;
+              if (isColorSetName(c)) { this.colorSet = c; localStorage.setItem("shams.radColours", c); r.legend.palette = c; this.draw(); }
+            },
+          }, ...USER_COLORSETS.map((n) => h("option", { value: n, selected: (r.legend.palette ?? "original") === n }, T.colourNames[n as keyof typeof T.colourNames] ?? n))),
+        ),
+        toggle(T.smooth, this.smooth, (on) => {
+          this.smooth = on;
+          localStorage.setItem("shams.smoothResults", on ? "1" : "0");
+          this.draw();
+        }, false),
+        h("p", { class: "muted small" }, T.smoothHint),
+        h("button", { class: "btn wide", onclick: () => { this.clearResults(); this.rerenderPanel(); } }, T.clear),
+      );
+    }
+  }
+
+  /** What an open horizontal surface gets in the same sky, part and output: the reference for the colours. */
+  private openGround(r: Result): number {
+    const p = r.sky.patches;
+    let s = 0;
+    for (let i = 0; i < p.count; i++) s += p.vectors[3 * i + 2] * ((r.part !== "diffuse" ? r.sky.direct[i] : 0) + (r.part !== "direct" ? r.sky.diffuse[i] : 0));
+    return r.output === "average" ? (s * 1000) / Math.max(1, r.sky.hours) : s;
+  }
+
+  private customFields(disabled: boolean) {
+    const L = t();
+    const c = this.custom;
+    const monthSel = (key: "startMonth" | "endMonth") => h("select", {
+      disabled, onchange: (e: Event) => (c[key] = Number((e.target as HTMLSelectElement).value)),
+    }, ...L.months.map((m, i) => h("option", { value: String(i + 1), selected: c[key] === i + 1 }, m)));
+    const num = (key: "startDay" | "endDay" | "startHour" | "endHour", min: number, max: number) => h("input", {
+      type: "number", min: String(min), max: String(max), value: String(c[key]), class: "num", disabled,
+      onchange: (e: Event) => {
+        const v = Math.round(Number((e.target as HTMLInputElement).value));
+        if (Number.isFinite(v)) c[key] = Math.min(Math.max(v, min), max);
+      },
+    });
+    const T = L.radiation;
+    return h("div", { class: "custom-period" },
+      h("div", { class: "field" }, h("span", {}, T.from), h("span", { class: "pair" }, num("startDay", 1, 31), monthSel("startMonth"))),
+      h("div", { class: "field" }, h("span", {}, T.to), h("span", { class: "pair" }, num("endDay", 1, 31), monthSel("endMonth"))),
+      h("div", { class: "field" }, h("span", {}, T.hours), h("span", { class: "pair" }, num("startHour", 0, 23), "–", num("endHour", 0, 23))),
+      h("p", { class: "muted small" }, T.hourNote),
+    );
+  }
+
+  // ---------------------------------------------------------------- run
+
+  private setStage(stage: string, progress: number) {
+    this.stage = stage;
+    this.progress = progress;
+    const bar = document.querySelector(".panel .progress .bar") as HTMLElement | null;
+    if (bar) bar.style.width = `${Math.round(progress * 100)}%`;
+    const st = document.querySelector(".panel .rad-stage");
+    if (st) st.textContent = stage;
+  }
+
+  async run() {
+    const model = this.getModel();
+    if (!model || this.running) return;
+    const T = t().radiation;
+    this.error = null;
+    const ctrl = new AbortController();
+    this.running = ctrl;
+    this.stage = T.stageClimate;
+    this.progress = 0;
+    this.rerenderPanel();
+    const t0 = performance.now();
+    try {
+      const { site, north } = this.getSite();
+      const spec = this.period();
+      // Clamp days to the month (custom fields allow 31 everywhere).
+      spec.startDay = Math.min(spec.startDay, MONTH_DAYS[spec.startMonth - 1]);
+      spec.endDay = Math.min(spec.endDay, MONTH_DAYS[spec.endMonth - 1]);
+      const climate = await loadBuiltinClimate(site.id);
+      if (ctrl.signal.aborted) throw abortErr();
+      this.setStage(T.stageSky, 0.02);
+      await nextFrame();
+      const sky = cumulativeSky(climate.data, spec, { density: this.density, groundReflectance: this.reflectance });
+
+      const size = this.cellSize || this.autoCell();
+      const key = `${model.uuid}|${size}|${this.ground}|${this.density}|${north}`;
+      let trace = this.trace && this.trace.key === key ? this.trace : null;
+      const reused = !!trace;
+      if (!trace) {
+        this.setStage(T.stageGrid, 0.04);
+        await nextFrame();
+        const all = collectWorldGeometries(model);
+        if (!all.length) throw new Error(T.noGeometry);
+        const analysis = collectWorldGeometries(model, (m) => m.userData.role !== "context");
+        const bvh = buildContext(all);
+        const grids: AnalysisGrid[] = [];
+        if (analysis.length) grids.push(surfaceGrid(analysis, size));
+        if (this.ground) {
+          const box = new THREE.Box3();
+          all.forEach((g) => { g.computeBoundingBox(); box.union(g.boundingBox!); });
+          const ground = groundGrid(box, size, { z: box.min.z });
+          const inside = insideFootprint(bvh, ground.centroids);
+          grids.push(filterGrid(ground, inside.map((x) => !x)));
+        }
+        if (!grids.length || grids.every((g) => g.count === 0)) throw new Error(T.noAnalysis);
+        const dirs = radiationDirections(sky.patches, north);
+        if (!this.pool) this.pool = new SunHoursPool();
+        this.pool.setContext(bvh);
+        const total = grids.reduce((n, g) => n + g.count, 0);
+        const bits: Uint32Array[] = [];
+        let done = 0, rays = 0;
+        for (const g of grids) {
+          const b = await this.pool.runVisibility(
+            { points: g.centroids, normals: g.normals, dirs, twoSided: g.kind !== "ground" },
+            { signal: ctrl.signal, onProgress: (f) => this.setStage(fmt(T.stageRays, { n: total.toLocaleString() }), 0.05 + 0.93 * ((done + f * g.count) / total)) },
+          );
+          rays += this.pool.lastStats?.rays ?? 0;
+          done += g.count;
+          bits.push(b);
+        }
+        trace = { key, grids, bits, dirs, rays };
+        this.trace = trace;
+      }
+      this.setStage(T.stageSum, 0.99);
+      const vals = directionValues(sky, this.part);
+      const scale = this.output === "average" ? 1000 / Math.max(1, sky.hours) : 1;
+      const values = trace.grids.map((g, i) => {
+        const v = integrateRadiation(trace!.bits[i], g.normals, trace!.dirs, vals, g.kind !== "ground");
+        if (scale !== 1) for (let k = 0; k < v.length; k++) v[k] *= scale;
+        return v;
+      });
+
+      let min = Infinity, max = -Infinity, sum = 0, area = 0;
+      const byKind: Partial<Record<AnalysisGrid["kind"], { mean: number }>> = {};
+      trace.grids.forEach((g, gi) => {
+        const v = values[gi];
+        let ks = 0, ka = 0;
+        for (let i = 0; i < g.count; i++) {
+          if (v[i] < min) min = v[i];
+          if (v[i] > max) max = v[i];
+          ks += v[i] * g.areas[i];
+          ka += g.areas[i];
+        }
+        sum += ks;
+        area += ka;
+        if (ka > 0) byKind[g.kind] = { mean: ks / ka };
+      });
+      const cells = trace.grids.reduce((n, g) => n + g.count, 0);
+      if (!Number.isFinite(min)) { min = 0; max = 0; }
+      const nr = niceRange(min, max > min ? max : min + 1, 6);
+      this.result = {
+        grids: trace.grids, values,
+        legend: { min: nr.min, max: nr.max, ticks: nr.ticks, palette: this.colorSet, zeroColor: null },
+        stats: { min, max, mean: area ? sum / area : 0, surfaceMean: byKind.surface?.mean, groundMean: byKind.ground?.mean, cells, seconds: (performance.now() - t0) / 1000, size: trace.grids[0].size, coarsened: trace.grids.some((g) => g.coarsened), rays: trace.rays, reused },
+        spec, density: this.density, output: this.output, part: this.part, reflectance: this.reflectance, sky, climateLabel: climate.label,
+      };
+      this.draw();
+    } catch (e) {
+      if ((e as Error)?.name !== "AbortError") this.error = (e as Error)?.message ?? String(e);
+    } finally {
+      this.running = null;
+      this.rerenderPanel();
+    }
+  }
+
+  // ---------------------------------------------------------------- drawing
+
+  private clearResults() {
+    this.result = null;
+    this.disposeMeshes();
+    this.legendEl.hidden = true;
+    this.vp.requestRender();
+  }
+
+  private disposeMeshes() {
+    this.resultsRoot.traverse((o) => {
+      (o as THREE.Mesh).geometry?.dispose();
+      ((o as THREE.Mesh).material as THREE.Material | undefined)?.dispose?.();
+    });
+    this.resultsRoot.clear();
+  }
+
+  private draw() {
+    const r = this.result;
+    if (!r) return;
+    this.disposeMeshes();
+    r.grids.forEach((g, i) => {
+      const geo = gridGeometry(g, this.smooth);
+      geo.setAttribute("value", new THREE.BufferAttribute(gridVertexValues(g, r.values[i], this.smooth), 1));
+      const mesh = new THREE.Mesh(geo, resultMaterial(r.legend));
+      mesh.userData.noAO = true;
+      if (g.kind === "ground") mesh.position.z = this.vp.sceneRadius * 2e-4;
+      this.resultsRoot.add(mesh);
+    });
+    this.resultsRoot.visible = this.showResults && !this.suppressed;
+    this.renderLegend();
+    this.vp.requestRender();
+  }
+
+  renderLegend() {
+    const r = this.result;
+    const el = this.legendEl;
+    clear(el);
+    if (!r) {
+      el.hidden = true;
+      return;
+    }
+    const L = r.legend;
+    el.hidden = !this.showResults || this.suppressed;
+    el.append(
+      h("div", { class: "legend-title" }, this.legendTitle(r)),
+      h("div", { class: "legend-sub" }, this.resultText(r)),
+      h("div", { class: "legend-body", dir: "ltr" },
+        h("div", { class: "legend-ramp", style: `background:${paletteCss(L.palette ?? "original", "to top")}` }),
+        h("div", { class: "legend-ticks" }, ...[...L.ticks].reverse().map((v) => h("span", {}, v.toLocaleString("en-US")))),
+      ),
+    );
+  }
+}
+
+function row(k: string, v: string) {
+  return h("tr", {}, h("th", {}, k), h("td", {}, h("bdi", { dir: "ltr" }, v)));
+}
+function toggle(label: string, value: boolean, set: (v: boolean) => void, disabled: boolean) {
+  return h("label", { class: "toggle" },
+    h("input", { type: "checkbox", checked: value, disabled, onchange: (e: Event) => set((e.target as HTMLInputElement).checked) }),
+    label);
+}
+const abortErr = () => new DOMException("Radiation run cancelled", "AbortError");
+const nextFrame = () => new Promise<void>((res) => setTimeout(res, 0));

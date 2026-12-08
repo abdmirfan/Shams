@@ -65,6 +65,14 @@ const r = (v: number, d: number) => Number(v.toFixed(d));
  * (grid.source); ground cells have no layer.
  */
 export function* sunHoursRows(grids: SunHoursCsvGrid[], values: ArrayLike<number>[], layers: (string | undefined)[] = []): Generator<Cell[]> {
+  yield* resultRows(grids, values, layers, 2);
+}
+
+/** Radiation CSV columns (kWh/m2 over the period; "radiation_avg_w_m2" when the average is shown). */
+export const RADIATION_COLUMNS = ["kind", "layer", "x_m", "y_m", "z_m", "nx", "ny", "nz", "area_m2", "radiation_kwh_m2"];
+
+/** One row per cell for any per-cell result (sun hours, radiation): the value last, rounded to `digits`. */
+export function* resultRows(grids: SunHoursCsvGrid[], values: ArrayLike<number>[], layers: (string | undefined)[] = [], digits = 2): Generator<Cell[]> {
   for (let g = 0; g < grids.length; g++) {
     const grid = grids[g];
     const v = values[g];
@@ -76,7 +84,7 @@ export function* sunHoursRows(grids: SunHoursCsvGrid[], values: ArrayLike<number
         r(c[3 * i], 3), r(c[3 * i + 1], 3), r(c[3 * i + 2], 3),
         r(n[3 * i], 4), r(n[3 * i + 1], 4), r(n[3 * i + 2], 4),
         r(grid.areas[i], 4),
-        r(v[i], 2),
+        r(v[i], digits),
       ];
     }
   }

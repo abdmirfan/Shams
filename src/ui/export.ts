@@ -1,7 +1,7 @@
 /**
  * Export tool: the panel on the "Export" rail item.
  * PNG / JPEG of the current view at any size, the PDF studio sheet, and the
- * Sun Hours results as CSV. The work is done in src/export/.
+ * results on screen (Sun Hours or Radiation) as CSV. The work is done in src/export/.
  */
 import * as THREE from "three";
 import { fmt, lang, t } from "../i18n";
@@ -10,7 +10,7 @@ import type { Moment } from "../solar/time";
 import { toModelAxes } from "../solar/time";
 import type { Viewport } from "../viewport/viewport";
 import type { Display } from "../viewport/display";
-import type { SunHoursTool } from "./sunhours";
+import type { ResultExport } from "./results";
 import type { ClimateTool } from "./climate";
 import { drawChartBand, type ChartOptions } from "../climate";
 import { PngStream } from "../export/png";
@@ -18,7 +18,7 @@ import { buildPdfChunks, type PdfImage } from "../export/pdf";
 import { paperPt } from "../export/paper";
 import { zlibSync } from "fflate";
 import { safeFileName } from "../project/format";
-import { buildCsv, csvBytes, SUN_HOURS_COLUMNS, sunHoursRows, type Cell } from "../export/csv";
+import { buildCsv, csvBytes, resultRows, type Cell } from "../export/csv";
 import { APP_VERSION, ERA5_CITATION, ERA5_CREDIT } from "../export/credits";
 import { ARCTIC_GRADIENT, iso, LIGHT_GRADIENT, parseCssGradient, type GradientStops, type LegendSpec } from "../export/draw2d";
 import { exportImage } from "../export/image";
@@ -48,7 +48,8 @@ export interface ExportHost {
   vp: Viewport;
   display: Display;
   sunPath: THREE.Object3D;
-  sunHours: SunHoursTool;
+  /** Results on screen (Sun Hours or Radiation), in the common export form; null if none. */
+  results(): ResultExport | null;
   projectName(): string;
   /** Imported model (file name, import shift) or null. */
   model(): { root: THREE.Object3D; report: { fileName: string; shift: [number, number, number]; sourceOrigin?: [number, number, number] } } | null;
@@ -57,7 +58,7 @@ export interface ExportHost {
   moment(): Moment;
   /** "21 Dec · 12:00" in the time bar's clock and time base. */
   momentLabel(): string;
-  /** True when the exported results use the climate file (ERA5 credit). Sun hours is geometric: false. */
+  /** True when the exported results use the climate file (ERA5 credit): radiation yes, sun hours (geometric) no. */
   climateUsed(): boolean;
   /** The climate charts tool (chart exports use its current chart and settings). */
   climate(): ClimateTool;
@@ -174,7 +175,7 @@ export class ExportTool {
     const busy = !!this.running;
     const src = this.sourceFor(forceChart);
     const format = this.formatFor(src);
-    const results = this.host.sunHours.exportData;
+    const results = this.host.results();
     const seg = <V extends string>(value: V, choices: [V, string][], f: (v: V) => void) =>
       h("div", { class: "seg" }, ...choices.map(([v, label]) => h("button", { class: v === value ? "on" : "", disabled: busy, onclick: () => f(v) }, label)));
     const select = <V extends string | number>(value: V, choices: [V, string][], f: (v: V) => void) =>
@@ -293,7 +294,7 @@ export class ExportTool {
   }
 
   private periodShort(): string {
-    const r = this.host.sunHours.exportData;
+    const r = this.host.results();
     if (r) return r.period;
     const m = this.host.moment();
     return `${m.day} ${t().months[m.month - 1]}`;
@@ -301,8 +302,8 @@ export class ExportTool {
 
   private fileName(ext: string): string {
     const T = t().export;
-    const r = this.host.sunHours.exportData;
-    const what = this.s.format === "csv" || r ? `${T.fileSunHours} ${this.periodShort()}` : this.s.format === "pdf" ? `${T.fileSheet} ${this.periodShort()}` : `${T.fileView} ${this.periodShort()}`;
+    const r = this.host.results();
+    const what = this.s.format === "csv" || r ? `${r?.fileWord ?? T.fileSunHours} ${this.periodShort()}` : this.s.format === "pdf" ? `${T.fileSheet} ${this.periodShort()}` : `${T.fileView} ${this.periodShort()}`;
     return `${safeFileName(`${this.host.projectName()} – ${what}`)}.${ext}`;
   }
 
@@ -310,17 +311,16 @@ export class ExportTool {
   private headerLine(): string {
     const T = t();
     const site = this.host.site();
-    const r = this.host.sunHours.exportData;
-    const parts = [T.appName, iso(this.host.projectName()), site.name[lang()], r ? `${T.sunHours.legendTitle} · ${iso(r.label)}` : iso(this.host.momentLabel())];
+    const r = this.host.results();
+    const parts = [T.appName, iso(this.host.projectName()), site.name[lang()], r ? `${r.legendTitle} · ${iso(r.label)}` : iso(this.host.momentLabel())];
     if (this.host.climateUsed() && site.climateRelease) parts.push(`ERA5 ${site.climateRelease}`);
     return parts.join(" · ");
   }
 
   private legendSpec(): LegendSpec | null {
-    const r = this.host.sunHours.exportData;
+    const r = this.host.results();
     if (!r) return null;
-    const T = t().sunHours;
-    return { legend: r.legend, title: T.legendTitle, sub: iso(r.label), zeroLabel: T.zero };
+    return { legend: r.legend, title: r.legendTitle, sub: iso(r.label), zeroLabel: r.legend.zeroColor ? r.zeroLabel : undefined };
   }
 
   private northDir() {
@@ -464,7 +464,7 @@ export class ExportTool {
   private async buildImage(signal: AbortSignal): Promise<Blob> {
     const s = this.s;
     const { w, h: hh } = this.size();
-    const r = this.host.sunHours.exportData;
+    const r = this.host.results();
     const vp = this.host.vp;
     return exportImage(this.env(), {
       format: s.format as "png" | "jpeg", width: w, height: hh,
@@ -487,7 +487,7 @@ export class ExportTool {
     const host = this.host;
     const vp = host.vp;
     const site = host.site();
-    const r = host.sunHours.exportData;
+    const r = host.results();
     const model = host.model();
     const now = new Date();
     const date = `${now.getDate()} ${L.months[now.getMonth()]} ${now.getFullYear()}`;
@@ -495,7 +495,7 @@ export class ExportTool {
     const siteLine = `${site.name[lang()]} · ${iso(`${site.lat.toFixed(4)}°, ${site.lon.toFixed(4)}° · UTC+${site.tz}`)} · ${fmt(T.north, { n: iso(`${host.north()}°`) })}${climate}`;
     const period = iso(r ? r.label : host.momentLabel());
     const SH = L.sunHours;
-    const hrs = (v: number) => `${v.toFixed(1)} ${T.hUnit}`;
+    const hrs = (v: number) => `${iso(v.toLocaleString("en-US", { minimumFractionDigits: r?.decimals ?? 1, maximumFractionDigits: r?.decimals ?? 1 }))} ${r?.unit ?? T.hUnit}`;
     const stats: [string, string][] = r ? [
       [SH.mean, hrs(r.stats.mean)],
       ...(r.stats.surfaceMean != null && r.stats.groundMean != null ? [[SH.meanSurface, hrs(r.stats.surfaceMean)], [SH.meanGround, hrs(r.stats.groundMean)]] as [string, string][] : []),
@@ -531,19 +531,19 @@ export class ExportTool {
       producer: `Noor ${APP_VERSION}`,
       brandIcon: await loadBrandIcon(),
       text: {
-        sheetTitle: T.title, projectName: iso(host.projectName()), topRight: `${site.name[lang()]} · ${date}`,
-        viewCaption: T.view, mapCaption: T.map,
+        sheetTitle: r?.sheet.title ?? T.title, projectName: iso(host.projectName()), topRight: `${site.name[lang()]} · ${date}`,
+        viewCaption: T.view, mapCaption: r?.sheet.map ?? T.map,
         titleBlock: [
           [T.project, iso(host.projectName())],
           [T.model, iso(model?.report.fileName ?? "—")],
           [T.site, siteLine],
           [T.date, date],
           [T.period, period],
-          [T.units, fmt(T.unitsValue, { u: unitName() })],
+          [T.units, fmt(r?.sheet.unitsValue ?? T.unitsValue, { u: unitName() })],
         ],
-        statsTitle: T.stats, stats,
+        statsTitle: r?.sheet.stats ?? T.stats, stats,
         methodTitle: T.method,
-        method: r ? fmt(T.methodSunHours, { n: r.timestep, s: iso(lenL(r.stats.size)) }) : T.methodView,
+        method: r ? r.sheet.method : T.methodView,
         creditsTitle: T.credits, credits, north: "N",
       },
       main: {
@@ -557,13 +557,13 @@ export class ExportTool {
   }
 
   private async buildCsv(signal: AbortSignal): Promise<Blob> {
-    const r = this.host.sunHours.exportData;
+    const r = this.host.results();
     if (!r) throw new Error(t().export.needResults);
     const host = this.host;
     const site = host.site();
     const model = host.model();
     // Layer of each analysis geometry, in the order the run collected them
-    // (same traversal and filter as SunHoursTool.run; results reset on any role change).
+    // (same traversal and filter as the Sun Hours and Radiation runs; results reset on any role change).
     const layers: (string | undefined)[] = [];
     model?.root.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -573,15 +573,14 @@ export class ExportTool {
     const shift = model?.report.shift ?? [0, 0, 0];
     const fx = (v: number) => Number(v.toFixed(3));
     const comments = [
-      `Noor ${APP_VERSION} - direct sun hours, one row per grid cell`,
+      `Noor ${APP_VERSION} - ${r.csv.title}`,
       `Project: ${host.projectName()}`,
       `Model file: ${model?.report.fileName ?? "-"}`,
       `Site: ${site.name.en}${site.name.ar !== site.name.en ? ` / ${site.name.ar}` : ""}, lat ${site.lat.toFixed(4)}, lon ${site.lon.toFixed(4)}, UTC+${site.tz}, north angle ${host.north()} deg`,
-      `Period: ${r.period}`,
-      `Timestep: ${r.timestep} per hour (each sample = ${fx(1 / r.timestep)} h)`,
+      ...r.csv.comments,
       `Cell size: ${fx(r.stats.size)} m${r.stats.coarsened ? " (raised to stay within the cell limit)" : ""}; cells: ${r.stats.cells}`,
       `Coordinates: metres, Noor model axes (x east, y north before the north angle, z up); the model was moved by (${shift.map(fx).join("; ")}) m for viewing`,
-      `Normals: unit vectors; surface cells count sun on both sides, ground cells on the upper side`,
+      r.csv.normals,
       `Exported: ${new Date().toISOString()}`,
     ];
     if (host.climateUsed()) comments.push(ERA5_CREDIT, ERA5_CITATION);
@@ -589,7 +588,7 @@ export class ExportTool {
     const rows: Cell[][] = [];
     const total = r.stats.cells;
     let i = 0;
-    for (const row of sunHoursRows(r.grids, r.values, layers)) {
+    for (const row of resultRows(r.grids, r.values, layers, r.csv.digits)) {
       rows.push(row);
       if (++i % 20000 === 0) {
         if (signal.aborted) throw new DOMException("cancelled", "AbortError");
@@ -597,7 +596,7 @@ export class ExportTool {
         await nextTask();
       }
     }
-    const text = buildCsv(comments, SUN_HOURS_COLUMNS, rows);
+    const text = buildCsv(comments, r.csv.columns, rows);
     return new Blob([csvBytes(text) as BlobPart], { type: "text/csv;charset=utf-8" });
   }
 }

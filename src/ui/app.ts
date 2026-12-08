@@ -22,6 +22,8 @@ import { Viewport, type ViewName } from "../viewport/viewport";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
 import { SunHoursTool } from "./sunhours";
+import { RadiationTool } from "./radiation";
+import { sunHoursExport, type ResultExport } from "./results";
 import { ClimateTool } from "./climate";
 import { ExportTool } from "./export";
 import { classifyGpu, shortGpuName } from "./gpu";
@@ -34,7 +36,7 @@ const RAIL: { id: RailId; icon: string; ready: boolean }[] = [
   { id: "site", icon: "⌖", ready: true },
   { id: "sun", icon: "☀", ready: true },
   { id: "sunHours", icon: "◷", ready: true },
-  { id: "radiation", icon: "▤", ready: false },
+  { id: "radiation", icon: "▤", ready: true },
   { id: "daylight", icon: "◐", ready: false },
   { id: "climate", icon: "◎", ready: true },
   { id: "ventilation", icon: "≋", ready: false },
@@ -90,6 +92,9 @@ export class App implements ProjectHost {
   private vp: Viewport;
   private display: Display;
   private sunHours!: SunHoursTool;
+  private radiation!: RadiationTool;
+  /** Which analysis's results are on screen (and exported): the last of Sun Hours / Radiation opened. */
+  private activeResult: "sunHours" | "radiation" = "sunHours";
   private assign!: AssignTool;
   /** What the next import reads (IFC furniture and services); remembered, and saved in projects. */
   private parseOpts: ParseOptions = { ifcIncludeServices: localStorage.getItem("shams.ifcServices") === "1" };
@@ -143,17 +148,30 @@ export class App implements ProjectHost {
         this.renderHeader();
       },
     );
+    this.radiation = new RadiationTool(
+      this.vp,
+      () => this.s.model?.root ?? null,
+      () => ({ site: this.s.site, north: this.s.north }),
+      () => {
+        if (this.s.rail !== "radiation") return;
+        this.renderPanel();
+        this.renderHeader();
+      },
+    );
+    this.radiation.setSuppressed(true);
     this.sunPath = new SunPath({ ...this.siteOpts(), labels: t().compass });
     this.vp.overlayRoot.add(this.sunPath.group);
     this.exporter = new ExportTool({
-      vp: this.vp, display: this.display, sunPath: this.sunPath.group, sunHours: this.sunHours,
+      vp: this.vp, display: this.display, sunPath: this.sunPath.group,
+      results: () => this.activeResults(),
       projectName: () => this.project.displayName,
       model: () => this.s.model,
       site: () => this.s.site,
       north: () => this.s.north,
       moment: () => this.s.moment,
       momentLabel: () => `${this.s.moment.day} ${t().months[this.s.moment.month - 1]} · ${this.fmtTime(this.s.moment.minutes / 60)}${this.s.timeOpts.base === "solar" ? ` (${t().time.solar})` : ""}`,
-      climateUsed: () => false, // sun hours and shadows are geometric; chart exports turn the ERA5 credit on themselves
+      // Sun hours and shadows are geometric; radiation uses the climate file. Chart exports turn the ERA5 credit on themselves.
+      climateUsed: () => this.activeResults()?.climateUsed ?? false,
       climate: () => this.climate,
       rerenderPanel: () => { if (this.s.rail === "export" || this.s.rail === "climate") this.renderPanel(); },
     });
@@ -192,6 +210,7 @@ export class App implements ProjectHost {
       this.sunPath.build(this.vp.sceneCentre, this.domeRadius(), { labels: t().compass });
       this.renderChrome();
       this.sunHours.renderLegend();
+      this.radiation.renderLegend();
       this.vp.requestRender();
     });
 
@@ -290,6 +309,7 @@ export class App implements ProjectHost {
             class: `rail-btn${this.s.rail === r.id ? " active" : ""}${r.ready ? "" : " later"}`,
             onclick: () => {
               this.s.rail = r.id;
+              if (r.id === "sunHours" || r.id === "radiation") this.showResultsOf(r.id);
               this.renderRail();
               this.renderPanel();
               this.renderHeader();
@@ -360,10 +380,10 @@ export class App implements ProjectHost {
     const m = this.s.moment;
     const name = this.s.site.name[lang()];
     clear(this.els.header);
-    // Sun Hours results are for their own period, not the time bar's moment.
-    const resultLabel = this.s.rail === "sunHours" ? this.sunHours?.resultLabel : null;
+    // Sun Hours and Radiation results are for their own period, not the time bar's moment.
+    const resultLabel = this.s.rail === "sunHours" ? this.sunHours?.resultLabel : this.s.rail === "radiation" ? this.radiation?.resultLabel : null;
     if (resultLabel) {
-      this.els.header.append(h("b", {}, T.rail.sunHours), ` · ${name} · ${resultLabel}`);
+      this.els.header.append(h("b", {}, T.rail[this.s.rail]), ` · ${name} · ${resultLabel}`);
       return;
     }
     this.els.header.append(
@@ -383,6 +403,7 @@ export class App implements ProjectHost {
     else if (this.s.rail === "site") this.panelSite(el);
     else if (this.s.rail === "sun") this.panelSun(el);
     else if (this.s.rail === "sunHours") this.sunHours.renderPanel(el);
+    else if (this.s.rail === "radiation") this.radiation.renderPanel(el);
     else if (this.s.rail === "climate") {
       this.climate.renderPanel(el);
       this.exporter.renderChartPanel(el);
@@ -576,6 +597,7 @@ export class App implements ProjectHost {
     const city = cityPicker(this.s.site.id, (id) => {
         this.s.site = SITES.find((x) => x.id === id) ?? DEFAULT_SITE;
         this.sunHours.reset(); // results were for the old city
+        this.radiation.reset(); // and for its climate file
         this.climate.reset(); // charts load the new city's climate file
         this.rebuildSunPath();
         this.updateSun();
@@ -588,6 +610,7 @@ export class App implements ProjectHost {
         if (!Number.isFinite(v)) return;
         this.s.north = v;
         this.sunHours.reset(); // results were for the old north angle
+        this.radiation.reset();
         localStorage.setItem("shams.north", String(v));
         this.sunPath.setNorth(v);
         this.updateSun();
@@ -933,8 +956,22 @@ export class App implements ProjectHost {
     this.renderPanel();
   }
 
+  /** Show one analysis's results and legend, hide the other's (they would overlap on the same surfaces). */
+  private showResultsOf(kind: "sunHours" | "radiation") {
+    this.activeResult = kind;
+    this.sunHours.setSuppressed(kind !== "sunHours");
+    this.radiation.setSuppressed(kind !== "radiation");
+  }
+
+  /** The results on screen, for Export (null if that analysis has none). */
+  private activeResults(): ResultExport | null {
+    const size = (m: number) => `${lenNum(m)} ${displayUnit()}`;
+    return this.activeResult === "radiation" ? this.radiation.exportData(size) : sunHoursExport(this.sunHours.exportData, size);
+  }
+
   private afterModelChange() {
     this.sunHours?.reset();
+    this.radiation?.reset();
     this.assign?.reset();
     const root = this.s.model?.root;
     if (root && !root.userData.roleHooked) {
@@ -942,6 +979,7 @@ export class App implements ProjectHost {
       root.addEventListener("rolechange" as never, () => {
         // Results were computed for the old split; never leave them on a context layer.
         this.sunHours?.reset();
+        this.radiation?.reset();
         this.renderHeader();
         this.display.refresh();
         this.vp.invalidateShadows();
@@ -1014,6 +1052,7 @@ export class App implements ProjectHost {
     if (rep && s.model) applyProjectGlass(s.model.root, p.objectGlass, p.objectCounts, p.glassTransmits);
     if (dropped.length) this.s.error = fmt(t().assign.dropped, { layers: dropped.join(", ") });
     this.climate?.reset(); // a project may use another city: its own climate file
+    this.radiation?.reset();
     this.rebuildSunPath();
     this.updateSun();
     this.renderChrome();
@@ -1033,6 +1072,8 @@ export class App implements ProjectHost {
     this.lastModel = null;
     s.site = newProjectSite();
     this.climate?.reset();
+    this.sunHours?.reset();
+    this.radiation?.reset();
     s.north = 0;
     localStorage.setItem("shams.north", "0");
     s.moment = todayNoon(s.site.tz);

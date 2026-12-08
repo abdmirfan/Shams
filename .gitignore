@@ -15,3 +15,9 @@ __pycache__/
 data/epw/**/*onebuilding*
 src-tauri/gen/
 .scratch/
+
+# Radiance programs are fetched and checksum-checked by tools/radiance/fetch.mjs, not committed.
+src-tauri/radiance/bin/
+src-tauri/radiance/lib/
+src-tauri/radiance/VERSION
+.cache/radiance/

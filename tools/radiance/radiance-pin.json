@@ -1,0 +1,15 @@
+{
+  "$comment": "The Radiance release Noor bundles. fetch.mjs refuses an archive whose SHA-256 differs from sha256. sha256 is null until the first download on a machine that can reach GitHub releases (run fetch.mjs --record there once, check the hash against the release page, and commit this file).",
+  "version": "6.1",
+  "source": "https://github.com/LBNL-ETA/Radiance/releases",
+  "licence": "Radiance Software License, Version 2.0 (BSD-3 style), https://github.com/LBNL-ETA/Radiance/blob/master/License.txt",
+  "windows": {
+    "url": null,
+    "file": null,
+    "sha256": null
+  },
+  "programs": [
+    "gendaymtx", "gendaylit", "gensky", "genskyvec", "oconv", "rtrace", "rcontrib", "rfluxmtx", "rmtxop", "dctimestep",
+    "xform", "obj2rad", "getinfo", "total", "rcalc", "vwrays", "rpict", "pcomb", "pfilt", "ra_tiff"
+  ]
+}

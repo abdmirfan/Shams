@@ -1,5 +1,6 @@
 /**
- * Messages between the sun-hours pool (main thread) and its workers.
+ * Messages between the analysis pool (main thread) and its workers: sun
+ * hours and radiation visibility share the workers and the context BVH.
  * Kept in one place so both sides agree.
  */
 import type { SerializedBVH } from "three-mesh-bvh";
@@ -25,6 +26,17 @@ export interface JobMessage {
   twoSided: boolean;
 }
 
+/** Main -> worker: settings of a radiation visibility run (radiation.ts). */
+export interface VisibilityJobMessage {
+  type: "visJob";
+  jobId: number;
+  /** Ray directions (sky then ground patches), model axes, xyz interleaved. */
+  dirs: Float32Array;
+  dirCount: number;
+  offset: number;
+  twoSided: boolean;
+}
+
 /** Main -> worker: one slice of cells to compute. */
 export interface ChunkMessage {
   type: "chunk";
@@ -34,9 +46,11 @@ export interface ChunkMessage {
   normals: Float32Array;
 }
 
-export type ToWorker = ContextMessage | JobMessage | ChunkMessage;
+export type ToWorker = ContextMessage | JobMessage | VisibilityJobMessage | ChunkMessage;
 
 export type FromWorker =
   | { type: "progress"; jobId: number; chunkId: number; done: number }
   | { type: "result"; jobId: number; chunkId: number; hours: Float32Array; rays: number }
+  /** Visibility bits of a chunk: wordsPerCell(dirCount) words per cell. */
+  | { type: "visResult"; jobId: number; chunkId: number; bits: Uint32Array; rays: number }
   | { type: "error"; jobId: number; message: string };

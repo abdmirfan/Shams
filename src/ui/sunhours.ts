@@ -66,6 +66,8 @@ export class SunHoursTool {
   private cellSize = 0; // 0 = automatic
   private ground = true;
   private showResults = true;
+  /** Hidden while another analysis's results are on screen (setSuppressed). */
+  private suppressed = false;
   /** Smooth colours between cells (display only; numbers are per cell). */
   private smooth = localStorage.getItem("shams.smoothResults") !== "0";
   /** Ladybug colour set for the result map (default ecotect, like LB Direct Sun Hours). */
@@ -109,6 +111,14 @@ export class SunHoursTool {
   get exportData() {
     const r = this.result;
     return r ? { grids: r.grids, values: r.values, legend: r.legend, stats: r.stats, label: this.resultText(r), period: this.periodLabel(r.spec), timestep: r.timestep, root: this.resultsRoot, shown: this.showResults } : null;
+  }
+
+  /** Another analysis (Radiation) is on screen: hide these results and their legend without clearing them. */
+  setSuppressed(on: boolean) {
+    this.suppressed = on;
+    this.resultsRoot.visible = this.showResults && !on;
+    this.legendEl.hidden = !this.result || !this.showResults || on;
+    this.vp.requestRender();
   }
 
   /** The model changed: old results no longer match it. */
@@ -372,7 +382,7 @@ export class SunHoursTool {
       if (g.kind === "ground") mesh.position.z = this.vp.sceneRadius * 2e-4;
       this.resultsRoot.add(mesh);
     });
-    this.resultsRoot.visible = this.showResults;
+    this.resultsRoot.visible = this.showResults && !this.suppressed;
     this.renderLegend();
     this.vp.requestRender();
   }
@@ -387,7 +397,7 @@ export class SunHoursTool {
     }
     const T = t().sunHours;
     const L = r.legend;
-    el.hidden = !this.showResults;
+    el.hidden = !this.showResults || this.suppressed;
     el.append(
       h("div", { class: "legend-title" }, T.legendTitle),
       h("div", { class: "legend-sub" }, this.resultText(r)),

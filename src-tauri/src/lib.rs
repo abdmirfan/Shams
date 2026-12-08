@@ -1,6 +1,9 @@
 //! Desktop shell for Noor. The app itself is the web UI in ../src; this
 //! wrapper adds the native window, file access and the .noor file type.
-//! Native engines (Radiance) come in a later stage.
+//! Native engines: the bundled Radiance programs (radiance.rs).
+
+mod radiance;
+mod radiance_core;
 
 use std::sync::Mutex;
 use tauri::Manager;
@@ -34,9 +37,16 @@ pub fn run() {
                 let _ = app.fs_scope().allow_file(f);
             }
             app.manage(LaunchFile(Mutex::new(file)));
+            app.manage(radiance::Jobs::default());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![launch_file])
+        .invoke_handler(tauri::generate_handler![
+            launch_file,
+            radiance::radiance_info,
+            radiance::radiance_run,
+            radiance::radiance_cancel,
+            radiance::radiance_cleanup
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Noor");
 }

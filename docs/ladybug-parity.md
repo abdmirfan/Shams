@@ -18,11 +18,11 @@ Component names follow Ladybug 1.x Grasshopper ("LB …"). The list was written 
 
 | Area | Done | WIP | v1 | v1.x | v2 | v3 | No |
 |---|---|---|---|---|---|---|---|
-| Weather and location | 4 | 2 | 1 | 5 | 2 | 0 | 1 |
+| Weather and location | 5 | 2 | 0 | 5 | 2 | 0 | 1 |
 | Sun | 3 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Climate charts | 0 | 5 | 0 | 7 | 1 | 0 | 0 |
 | Comfort | 0 | 2 | 0 | 9 | 5 | 0 | 0 |
-| Geometry studies | 2 | 0 | 5 | 7 | 3 | 0 | 0 |
+| Geometry studies | 4 | 0 | 3 | 7 | 3 | 0 | 0 |
 | Data tools | 0 | 3 | 0 | 6 | 0 | 0 | 1 |
 | Solar energy | 0 | 0 | 0 | 4 | 0 | 0 | 0 |
 | Energy simulation | 0 | 0 | 0 | 0 | 9 | 3 | 0 |
@@ -39,7 +39,7 @@ Component names follow Ladybug 1.x Grasshopper ("LB …"). The list was written 
 | Built-in Iraqi cities | (Noor only) | **v1.x**. Same ERA5 pipeline for Basra, Mosul, Erbil, Najaf and others. | 3 |
 | LB Import STAT | Climate zone, design data | **v1.x**. Noor computes the same values from the EPW instead. | 1 |
 | LB Import DDY / LB EPW to DDY | Design days | **v2**. Needed for energy loads. | 1 |
-| LB Wea From EPW | Hourly solar for the sky matrix | **v1** (Radiance stage). | 1 |
+| LB Wea From EPW | Hourly solar for the sky matrix | **Done (2026-12-08)**: the cumulative sky reads the EPW's direct normal and diffuse horizontal hours directly (`src/analysis/sky.ts`). | – |
 | LB Wea From Clear Sky (ASHRAE) | Clear-sky solar with no EPW | **v1.x** | 1 |
 | LB Wea From Tau Clear Sky (revised ASHRAE) | Clear-sky solar | **v1.x** | 1 |
 | LB Import Ground Temperature | Monthly ground temperatures | **v2** (energy) | 0.5 |
@@ -102,8 +102,8 @@ Component names follow Ladybug 1.x Grasshopper ("LB …"). The list was written 
 |---|---|---|
 | LB Direct Sun Hours | **Done**. Comparison with Ladybug on the laptop is still to run. | – |
 | LB Generate Point Grid | **Done** (automatic grid on analysis surfaces). | – |
-| LB Cumulative Sky Matrix (Radiance gendaymtx, 145/577 patches) | **v1** | 3 |
-| LB Incident Radiation | **v1** | 5 |
+| LB Cumulative Sky Matrix (Radiance gendaymtx, 145/577 patches) | **Done (2026-12-08)**: our own Perez all-weather sky, gendaymtx-compatible (`src/analysis/sky.ts`): vs gendaymtx built from source, worst patch 0.001 % direct / 0.025 % diffuse, sums within 0.2 %; horizontal plane = EPW GHI within 0.61 % (145) / 0.38 % (577). Periods: year, month, season, custom dates and hours. The bundled gendaymtx (desktop) can cross-check it. | – |
+| LB Incident Radiation | **Done (2026-12-08)**: Radiation rail (`src/ui/radiation.ts`, `src/analysis/radiation.ts`): kWh/m² or average W/m², sun + sky / direct / diffuse, ground reflection, context blocks, same grid as sun hours, CSV/PNG/PDF. Our own BVH rays (29,420 cells: 1.3 s at 145 patches, 3.5 s at 577). Like Ladybug, no reflections between surfaces. Comparison with Ladybug in Grasshopper on the laptop still to run. | – |
 | LB Real-Time Incident Radiation | **v1.x** (fast re-run while editing) | 3 |
 | LB Benefit Sky Matrix + LB Radiation Benefit | **v1.x** (good or bad radiation by temperature balance point) | 3 |
 | LB Shade Benefit (thermal shade benefit of a shade) | **v1.x** | 4 |
@@ -314,7 +314,7 @@ Noor is a professional tool for **students, academic researchers and practising 
 
 ## Totals and order
 
-- **v1 additions from this list:** sky matrix, incident radiation, view percent, sky mask, daylight factor, illuminance. About 19 agent-days. All of these sit on the Radiance stage already in the queue.
+- **v1 additions from this list:** sky matrix and incident radiation (done 2026-12-08), view percent, sky mask, daylight factor, illuminance. About 11 agent-days left. All of these sit on the Radiance stage already in the queue.
 - **v1.x (right after v1):** sky dome first, then solar energy, UTCI and the extra comfort indices, the remaining charts, and annual daylight. About 100 agent-days.
 - **v2:** energy core, PET and spatial comfort, shade designer. About 75 agent-days.
 - **v3:** detailed HVAC, airflow network, Dragonfly-type urban work.

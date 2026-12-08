@@ -11,8 +11,8 @@
  */
 import { ERA5_CITATION, ERA5_CREDIT } from "../export/credits";
 
-export type SectionId = "sun" | "sunHours" | "windrose" | "psychro" | "monthly" | "comfort" | "weather";
-export const SECTION_IDS: SectionId[] = ["sun", "sunHours", "windrose", "psychro", "monthly", "comfort", "weather"];
+export type SectionId = "sun" | "sunHours" | "radiation" | "windrose" | "psychro" | "monthly" | "comfort" | "weather";
+export const SECTION_IDS: SectionId[] = ["sun", "sunHours", "radiation", "windrose", "psychro", "monthly", "comfort", "weather"];
 
 export interface Validation {
   /** Four column titles: what, against what, cases, largest difference. */
@@ -48,6 +48,13 @@ export const SOURCES: Record<string, string> = {
   moller: "Möller, T., Trumbore, B. (1997). Fast, minimum storage ray-triangle intersection. Journal of Graphics Tools 2(1).",
   lbdsh: "Ladybug Tools (documentation read 2026-12-06). Direct Sun Hours component, Ladybug Primer (read for the method only; no Ladybug code is used).",
   epw: "U.S. Department of Energy (n.d.). EnergyPlus Auxiliary Programs: Weather file (EPW) data dictionary.",
+  perez90: "Perez, R., Ineichen, P., Seals, R., Michalsky, J., Stewart, R. (1990). Modeling daylight availability and irradiance components from direct and global irradiance. Solar Energy 44(5).",
+  perez93: "Perez, R., Seals, R., Michalsky, J. (1993). All-weather model for sky luminance distribution: preliminary configuration and validation. Solar Energy 50(3); erratum 51(5).",
+  tregenza87: "Tregenza, P.R. (1987). Subdivision of the sky hemisphere for luminance measurements. Lighting Research & Technology 19(1).",
+  bourgeois08: "Bourgeois, D., Reinhart, C.F., Ward, G. (2008). Standard daylight coefficient model for dynamic daylighting simulations. Building Research & Information 36(1).",
+  kasten66: "Kasten, F. (1966). A new table and approximation formula for the relative optical air mass. Archiv für Meteorologie, Geophysik und Bioklimatologie B14.",
+  gendaymtx: "Ward, G. et al. Radiance 6.1 (LBNL), gendaymtx: sky matrix generator (BSD-style Radiance Software License 2.0). Used as the reference our sky is tested against.",
+  lbrad: "Ladybug Tools (documentation read 2026-12-08). Incident Radiation and Cumulative Sky Matrix components (read for the method only; no Ladybug code is used).",
   ashrae1: "ASHRAE (2017). Handbook of Fundamentals, ch. 1 Psychrometrics.",
   hyland: "Hyland, R.W., Wexler, A. (1983). Formulations for the thermodynamic properties of the saturated phases of H2O. ASHRAE Transactions 89(2A).",
   psychrolib: "Meyer, D., Thevenard, D. (2019). PsychroLib. Journal of Open Source Software 4(33).",
@@ -115,6 +122,32 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
             ["Open ground on 21 June, south wall at the equinox, north wall in December", "Hand calculation (day length, 12 h, 0 h)", "[[3]] cases", "Test limits [[0.25 h]], [[0.5 h]], [[0 h]]; the actual values are not recorded"],
           ],
           note: "Not yet compared with the Ladybug Grasshopper component itself, nor on a real building or courtyard model. That check (planned tolerance 2 % of the period's hours) is still to be done on Windows. The Ladybug side of the box test was reproduced with ladybug-core in Python following the component's steps.",
+        },
+      },
+      {
+        id: "radiation",
+        title: "Radiation",
+        method:
+          "Radiation answers how much solar energy falls on each part of the building over a period, in kWh/m² (or as an average in W/m²). First a cumulative sky is made from the climate file: for every hour of the period, the hourly direct and diffuse radiation are spread over the sky with the Perez all-weather sky model (sky clearness and brightness from the two values, the sun's position and the air mass), on [[145]] sky patches (Tregenza) or [[577]] (Reinhart, \"high\"). The diffuse sky is scaled so a flat roof gets exactly the file's diffuse radiation; the direct sun is shared among the [[4]] patches nearest the sun; the ground below the horizon reflects [[20 %]] of the global horizontal radiation by default. This is the same sky Ladybug gets from Radiance's gendaymtx, rewritten here in our own code so it runs everywhere in a fraction of a second. Then, from every grid cell (the same grid as Sun Hours, moved [[0.1 m]] off the surface), one ray goes to the centre of every sky and ground patch. If nothing blocks it, the patch adds its energy times the cosine of its angle to the surface. Every mesh blocks, context buildings included. The rays are kept, so changing only the period or what is shown is quick.",
+        sources: ["perez90", "perez93", "tregenza87", "bourgeois08", "kasten66", "gendaymtx", "lbrad", "epw", "era5"],
+        limits: [
+          "No reflections between surfaces, as in Ladybug's Incident Radiation: light walls of a courtyard or a narrow street reflect sun onto each other, so the real values there are higher (published comparisons: about 10 to 30 % in deep, light courtyards).",
+          "The sun is moved to the centres of its [[4]] nearest sky patches (about [[12°]] apart, [[6°]] in high detail), so shadow edges are blurred over roughly a patch. A small shade can look a little larger or smaller than it is. The high-detail sky halves this.",
+          "The sky's sun position uses the short formula of Radiance's gendaymtx, so the sky matches Ladybug's; it is up to [[1.1°]] from Noor's NOAA sun (south wall in a year: [[0.95 %]] apart).",
+          "All geometry is opaque, glass too. Ground reflectance is one number for all the ground around the site.",
+          "Surfaces count the brighter of their two faces, so a flipped normal does no harm on closed buildings; a free-standing sheet (a canopy) shows its brighter face. The ground counts its upper face only.",
+          "The climate file is a typical year from ERA5 reanalysis, not a measured station year; its direct radiation is derived. See Climate data.",
+        ],
+        validation: {
+          head: ["What was compared", "Against", "Cases", "Largest difference"],
+          rows: [
+            ["Cumulative sky, Baghdad year, every patch, direct and diffuse", "Radiance 6.1a gendaymtx (built from LBNL source), the sky Ladybug uses", "[[145]] and [[577]] patches", "direct [[0.001 %]], diffuse [[0.025 %]] per patch; ground radiance identical"],
+            ["Flat open roof, Baghdad year", "Global horizontal radiation in the climate file ([[2,035.6]] kWh/m²)", "[[2]] sky densities", "[[−0.61 %]] (145 patches), [[−0.38 %]] (577)"],
+            ["Diffuse part on a flat roof", "Diffuse horizontal radiation in the file ([[498.8]] kWh/m²)", "[[2]]", "[[< 0.001 %]]"],
+            ["Unobstructed south wall: ground-reflected part", "ρ × GHI / 2 (a vertical wall sees half the ground)", "[[2]]", "[[−0.6 %]]"],
+            ["Sky patch layout (order, azimuths, solid angles)", "Ladybug's patch table (ladybug-core 0.44.36)", "[[145]] + [[577]]", "azimuth [[0°]]; Ladybug aims its rays up to [[1.8°]] lower (its top Tregenza row) at the centroids of its flat dome faces"],
+          ],
+          note: "Still to do on the laptop: the same model through Ladybug's Incident Radiation component (planned tolerance 2 % for open surfaces, 3 % for the average of a shaded grid).",
         },
       },
       {
@@ -228,7 +261,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
     planned: {
       title: "Planned analyses",
       items: [
-        "Solar radiation: coming in a later version.",
+        "Sky dome and radiation rose (they reuse the radiation sky): next.",
         "Daylight: coming in a later version.",
         "Ventilation: coming in a later version.",
       ],
@@ -287,6 +320,32 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
             ["أرض مكشوفة في 21 حزيران، والجدار الجنوبي عند الاعتدال، والجدار الشمالي في كانون الأول", "حساب يدوي (طول النهار، 12 ساعة، صفر)", "[[3]] حالات", "حدود الاختبار [[0.25 h]] و[[0.5 h]] و[[0 h]]؛ والقيم الفعلية غير مسجّلة"],
           ],
           note: "لم تُجرَ بعد مقارنة مع مكوّن Ladybug نفسه في Grasshopper، ولا على نموذج مبنى حقيقي أو بيت بفناء. وهذا الفحص (التفاوت المخطط له [[2 %]] من ساعات الفترة) ما زال مطلوباً على Windows. أُعيد إنتاج جانب Ladybug في اختبار الصندوق ببايثون وفق خطوات المكوّن.",
+        },
+      },
+      {
+        id: "radiation",
+        title: "الإشعاع",
+        method:
+          "يجيب الإشعاع عن سؤال: كم من طاقة الشمس يسقط على كل جزء من المبنى خلال فترة ما، بوحدة كيلوواط ساعة/م² (أو متوسطاً بالواط/م²). أولاً تُبنى سماء تراكمية من الملف المناخي: في كل ساعة من الفترة يُوزَّع الإشعاع المباشر والمنتشر على السماء بنموذج Perez للسماء في كل الأحوال الجوية (صفاء السماء وسطوعها من القيمتين، وموقع الشمس، وكتلة الهواء)، على [[145]] رقعة سماء (Tregenza) أو [[577]] (Reinhart، «عالية»). تُضبط السماء المنتشرة لكي يتلقى السطح الأفقي إشعاع الملف المنتشر بالضبط، وتُقسَّم الشمس المباشرة على أقرب [[4]] رقع إليها، وتعكس الأرض تحت الأفق [[20 %]] من الإشعاع الأفقي الكلي افتراضياً. هذه هي السماء نفسها التي يحصل عليها Ladybug من برنامج gendaymtx في Radiance، أعدنا كتابتها هنا بشيفرتنا لتعمل في كل مكان خلال جزء من الثانية. ثم من كل خلية في الشبكة (الشبكة نفسها في ساعات الشمس، مُزاحة [[0.1 m]] عن السطح) يُطلق شعاع نحو مركز كل رقعة في السماء والأرض؛ فإن لم يحجبه شيء أضافت الرقعة طاقتها مضروبة في جيب تمام زاويتها مع السطح. كل الهندسة تحجب، ومنها مباني السياق. تُحفظ الأشعة، فيكون تغيير الفترة أو طريقة العرض وحدها سريعاً.",
+        sources: ["perez90", "perez93", "tregenza87", "bourgeois08", "kasten66", "gendaymtx", "lbrad", "epw", "era5"],
+        limits: [
+          "لا انعكاسات بين الأسطح، كما في Incident Radiation في Ladybug: الجدران الفاتحة في الفناء أو الزقاق الضيق تعكس الشمس على بعضها، فالقيم الحقيقية هناك أعلى (تشير مقارنات منشورة إلى نحو [[10]] إلى [[30 %]] في الأفنية العميقة الفاتحة).",
+          "تُنقل الشمس إلى مراكز أقرب [[4]] رقع إليها (بينها نحو [[12°]]، و[[6°]] في الدقة العالية)، فتتّسع حواف الظل بقدر رقعة تقريباً، وقد يبدو المظلّل الصغير أكبر أو أصغر قليلاً مما هو. الدقة العالية تقلّل ذلك إلى النصف.",
+          "موقع الشمس في السماء محسوب بالمعادلة المختصرة في gendaymtx لتطابق السماء سماء Ladybug، ويبعد حتى [[1.1°]] عن شمس NOAA في نور (الفرق على جدار جنوبي في سنة: [[0.95 %]]).",
+          "كل الهندسة معتمة، والزجاج كذلك. وانعكاسية الأرض رقم واحد لكل الأرض حول الموقع.",
+          "تُحتسب للأسطح أكثر وجهيها إشعاعاً، فلا يضرّ عمودٌ مقلوب في المباني المغلقة؛ أما السطح المنفرد (كمظلة) فيظهر وجهه الأكثر إشعاعاً. والأرض تُحتسب من وجهها العلوي فقط.",
+          "الملف المناخي سنة نموذجية من إعادة تحليل ERA5، لا سنة مقيسة في محطة، وإشعاعه المباشر مشتق. انظر قسم البيانات المناخية.",
+        ],
+        validation: {
+          head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],
+          rows: [
+            ["السماء التراكمية، سنة بغداد، كل رقعة، مباشر ومنتشر", "gendaymtx من Radiance 6.1a (مبني من مصدر LBNL)، وهي السماء التي يستخدمها Ladybug", "[[145]] و[[577]] رقعة", "المباشر [[0.001 %]] والمنتشر [[0.025 %]] لكل رقعة؛ إشعاع الأرض مطابق"],
+            ["سطح أفقي مكشوف، سنة بغداد", "الإشعاع الأفقي الكلي في الملف المناخي ([[2,035.6]] كيلوواط ساعة/م²)", "[[2]] دقة سماء", "[[−0.61 %]] (145 رقعة)، [[−0.38 %]] (577)"],
+            ["الجزء المنتشر على سطح أفقي", "الإشعاع الأفقي المنتشر في الملف ([[498.8]] كيلوواط ساعة/م²)", "[[2]]", "[[< 0.001 %]]"],
+            ["جدار جنوبي مكشوف: الجزء المنعكس من الأرض", "ρ × GHI / 2 (الجدار الرأسي يرى نصف الأرض)", "[[2]]", "[[−0.6 %]]"],
+            ["ترتيب رقع السماء (الترتيب، السمت، الزوايا المجسمة)", "جدول رقع Ladybug (ladybug-core 0.44.36)", "[[145]] + [[577]]", "السمت [[0°]]؛ يوجّه Ladybug أشعته أخفض بما يصل إلى [[1.8°]] (صف Tregenza الأعلى) نحو مراكز أوجه قبّته المستوية"],
+          ],
+          note: "ما زال مطلوباً على الحاسوب المحمول: تمرير النموذج نفسه في مكوّن Incident Radiation في Ladybug (التفاوت المخطط له [[2 %]] للأسطح المكشوفة و[[3 %]] لمتوسط شبكة مظلّلة).",
         },
       },
       {
@@ -400,7 +459,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
     planned: {
       title: "تحليلات مخطط لها",
       items: [
-        "الإشعاع الشمسي: في إصدار لاحق.",
+        "قبة السماء ووردة الإشعاع (تعيدان استخدام سماء الإشعاع): قريباً.",
         "الإضاءة الطبيعية: في إصدار لاحق.",
         "التهوية: في إصدار لاحق.",
       ],

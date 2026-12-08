@@ -21,8 +21,9 @@
  *     { onProgress: (f) => bar.value = f, signal: abort.signal });
  */
 import { MeshBVH } from "three-mesh-bvh";
-import type { ChunkMessage, ContextMessage, FromWorker, JobMessage, ToWorker } from "./protocol";
+import type { ChunkMessage, ContextMessage, FromWorker, JobMessage, ToWorker, VisibilityJobMessage } from "./protocol";
 import type { SunVectorsInput } from "./sunhours";
+import { wordsPerCell } from "./radiation";
 
 /** The part of the Worker interface the pool uses (lets tests pass a fake). */
 export interface WorkerLike {
@@ -48,6 +49,18 @@ export interface SunHoursJob {
   /** Default true; pass false for ground grids. */
   twoSided?: boolean;
   /** Ray start offset (m), default 0.01. */
+  offset?: number;
+}
+
+/** A radiation visibility run (radiation.ts): one bit per cell and direction. */
+export interface VisibilityJob {
+  points: Float32Array;
+  normals: Float32Array;
+  /** Ray directions, model axes, xyz interleaved (radiationDirections()). */
+  dirs: { count: number; vectors: Float32Array };
+  /** Default true; pass false for ground grids. */
+  twoSided?: boolean;
+  /** Ray start offset (m), default 0.1. */
   offset?: number;
 }
 
@@ -107,7 +120,27 @@ export class SunHoursPool {
    * for the first to finish. Rejects with an AbortError when cancelled.
    */
   run(job: SunHoursJob, options: RunOptions = {}): Promise<Float32Array> {
-    const p = this.queue.then(() => this.runNow(job, options));
+    return this.enqueue(() => this.runNow(job, options));
+  }
+
+  /**
+   * Radiation visibility bits for every cell (wordsPerCell(dirs.count) words
+   * per cell, radiation.ts). Queued like run().
+   */
+  runVisibility(job: VisibilityJob, options: RunOptions = {}): Promise<Uint32Array> {
+    return this.enqueue(() => {
+      const W = wordsPerCell(job.dirs.count);
+      return this.runChunks<Uint32Array>(job.points, job.normals, options, W, (n) => new Uint32Array(n * W),
+        (jobId) => {
+          const dirs = job.dirs.vectors.slice(0, 3 * job.dirs.count);
+          const m: VisibilityJobMessage = { type: "visJob", jobId, dirs, dirCount: job.dirs.count, offset: job.offset ?? 0.1, twoSided: job.twoSided ?? true };
+          return [m, [dirs.buffer]];
+        });
+    });
+  }
+
+  private enqueue<T>(f: () => Promise<T>): Promise<T> {
+    const p = this.queue.then(f);
     this.queue = p.catch(() => undefined);
     return p;
   }
@@ -141,8 +174,33 @@ export class SunHoursPool {
   }
 
   private runNow(job: SunHoursJob, options: RunOptions): Promise<Float32Array> {
-    const total = Math.floor(job.points.length / 3);
-    const out = new Float32Array(total);
+    return this.runChunks<Float32Array>(job.points, job.normals, options, 1, (n) => new Float32Array(n), (jobId) => {
+      // Each worker gets its own copy of the sun vectors (small: 16 bytes each).
+      const sunVectors = job.sun.vectors.slice(0, 3 * job.sun.count);
+      const sunWeights = job.sun.weights.slice(0, job.sun.count);
+      const jm: JobMessage = {
+        type: "job", jobId, sunVectors, sunWeights, sunCount: job.sun.count,
+        offset: job.offset ?? 0.01, twoSided: job.twoSided ?? true,
+      };
+      return [jm, [sunVectors.buffer, sunWeights.buffer]];
+    });
+  }
+
+  /**
+   * Shares cells out in chunks. `perCell` = output values per cell;
+   * `jobMessage` makes the per-worker job settings (called once per worker,
+   * so its buffers can be transferred).
+   */
+  private runChunks<T extends Float32Array | Uint32Array>(
+    points: Float32Array,
+    normals: Float32Array,
+    options: RunOptions,
+    perCell: number,
+    alloc: (cells: number) => T,
+    jobMessage: (jobId: number) => [ToWorker, Transferable[]],
+  ): Promise<T> {
+    const total = Math.floor(points.length / 3);
+    const out = alloc(total);
     const signal = options.signal;
     if (signal?.aborted) return Promise.reject(abortError());
     if (total === 0) { options.onProgress?.(1); return Promise.resolve(out); }
@@ -158,7 +216,7 @@ export class SunHoursPool {
     let rays = 0;
     const t0 = Date.now();
 
-    return new Promise<Float32Array>((resolve, reject) => {
+    return new Promise<T>((resolve, reject) => {
       let settled = false;
       const cleanup = () => {
         settled = true;
@@ -185,10 +243,10 @@ export class SunHoursPool {
         if (next >= chunks.length) return;
         const id = next++;
         const { start, end } = chunks[id];
-        const points = job.points.slice(3 * start, 3 * end);
-        const normals = job.normals.slice(3 * start, 3 * end);
-        const msg: ChunkMessage = { type: "chunk", jobId, chunkId: id, points, normals };
-        slot.worker.postMessage(msg, [points.buffer, normals.buffer]);
+        const p = points.slice(3 * start, 3 * end);
+        const n = normals.slice(3 * start, 3 * end);
+        const msg: ChunkMessage = { type: "chunk", jobId, chunkId: id, points: p, normals: n };
+        slot.worker.postMessage(msg, [p.buffer, n.buffer]);
       };
 
       for (const slot of this.slots) {
@@ -196,11 +254,12 @@ export class SunHoursPool {
           if (settled) return;
           const m = ev.data;
           if (m.jobId !== jobId && m.type !== "error") return;
-          if (m.type === "error") { fail(new Error(`sun-hours worker: ${m.message}`)); return; }
+          if (m.type === "error") { fail(new Error(`analysis worker: ${m.message}`)); return; }
           if (m.type === "progress") { chunkDone[m.chunkId] = m.done; report(); return; }
           // result
           const { start, end } = chunks[m.chunkId];
-          out.set(m.hours.subarray(0, end - start), start);
+          const data = m.type === "visResult" ? m.bits : m.hours;
+          out.set(data.subarray(0, (end - start) * perCell) as never, start * perCell);
           chunkDone[m.chunkId] = end - start;
           rays += m.rays;
           finished++;
@@ -213,17 +272,11 @@ export class SunHoursPool {
             sendNext(slot);
           }
         };
-        slot.worker.onerror = (ev) => fail(new Error(`sun-hours worker crashed: ${ev.message ?? "unknown error"}`));
+        slot.worker.onerror = (ev) => fail(new Error(`analysis worker crashed: ${ev.message ?? "unknown error"}`));
 
         if (slot.contextVersion !== this.contextVersion) this.sendContext(slot);
-        // Each worker gets its own copy of the sun vectors (small: 16 bytes each).
-        const sunVectors = job.sun.vectors.slice(0, 3 * job.sun.count);
-        const sunWeights = job.sun.weights.slice(0, job.sun.count);
-        const jm: JobMessage = {
-          type: "job", jobId, sunVectors, sunWeights, sunCount: job.sun.count,
-          offset: job.offset ?? 0.01, twoSided: job.twoSided ?? true,
-        };
-        slot.worker.postMessage(jm, [sunVectors.buffer, sunWeights.buffer]);
+        const [jm, transfer] = jobMessage(jobId);
+        slot.worker.postMessage(jm, transfer);
         sendNext(slot);
       }
     });
@@ -231,8 +284,8 @@ export class SunHoursPool {
 }
 
 function abortError(): Error {
-  if (typeof DOMException !== "undefined") return new DOMException("Sun-hours run cancelled", "AbortError");
-  const e = new Error("Sun-hours run cancelled");
+  if (typeof DOMException !== "undefined") return new DOMException("Analysis run cancelled", "AbortError");
+  const e = new Error("Analysis run cancelled");
   e.name = "AbortError";
   return e;
 }
