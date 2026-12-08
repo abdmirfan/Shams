@@ -22,6 +22,7 @@ import { paintBackground, type GradientStops } from "./draw2d";
 import { planTiles } from "./tiles";
 import { FatLines, lineScale, MIN_LINE_SCALE } from "./lines";
 import { exportLabels } from "../viewport/sunpath";
+import { startReadback, type PendingReadback } from "./readback";
 
 export type ExportCamera = THREE.PerspectiveCamera | THREE.OrthographicCamera;
 
@@ -70,8 +71,8 @@ export function gpuMaxSize(r: THREE.WebGLRenderer): number {
  * with 4x MSAA cost ~32 bytes a pixel, so AO modes stop at 2048 px).
  */
 export function tileLimit(r: THREE.WebGLRenderer, usesComposer: boolean) {
-  // 2048 px in every mode since 2026-12-08: each tile is copied out of the GPU in one blocking
-  // step (drawImage), and a 4096 px tile (64 MB) could hold the UI thread past 100 ms.
+  // 2048 px in every mode: the copy out of the GPU is asynchronous (readback.ts), but the draw of
+  // one tile is still one step, and WebGL1 keeps the one-step copy (64 MB for a 4096 px tile).
   void usesComposer;
   return Math.min(gpuMaxSize(r), 2048);
 }
@@ -183,14 +184,17 @@ export async function renderView(env: RenderEnv, job: ViewJob): Promise<void> {
           r.setRenderTarget(null);
           r.clearStencil();
         }
+        let pending: PendingReadback;
         try {
           draw(r, vp.scene, cam);
-          // Copy in the same task as the draw (the WebGL canvas does not keep its pixels).
-          ctx.drawImage(r.domElement, t.cropX, t.cropY, t.w, t.h, t.x, t.y - strip.y, t.w, t.h);
+          // Start the copy in the same task as the draw (the WebGL canvas does not keep its
+          // pixels); the GPU-to-CPU transfer then finishes without blocking (readback.ts).
+          pending = startReadback(r, { x: t.cropX, y: t.cropY, w: t.w, h: t.h }, ctx, t.x, t.y - strip.y, nextTask);
         } finally {
           fat?.restore();
           labels.restore();
         }
+        await pending();
         job.onProgress?.(++done, plan.tiles.length);
         await nextTask();
       }
