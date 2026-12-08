@@ -28,19 +28,18 @@ export interface ClimateSource {
 export const ERA5_CREDIT_SHORT = "Contains modified Copernicus Climate Change Service information 2026 (ERA5, Hersbach et al., CC-BY-4.0)";
 
 /**
- * Every data/epw/<release>/IRQ_<Name>_ERA5-Shams_<release>.epw is found at build time, so a
- * city's file starts working as soon as it is committed, with no code change. Only URLs are
- * collected here; a file is fetched when its city's climate is first needed.
- */
-const FILES = import.meta.glob("../../data/epw/*/*.epw", { query: "?url", import: "default", eager: true }) as Record<string, string>;
-
-/**
+ * The shipped files: exactly those listed in data/epw/releases.json, provided by the Vite plugin in
+ * tools/climate/shipping.mjs (one `?url` asset per listed file). There is deliberately no glob over
+ * data/epw: a folder there that the manifest does not list (an internal build, a comparison file)
+ * is never bundled, and `npm run check:climate` stops any build that would include one. Only URLs
+ * are collected here; a file is fetched when its city's climate is first needed.
+ *
  * Release names are "YYYY.N" (plain ERA5, e.g. 2026.2) with an optional letter for a different
- * processing of the same record, e.g. "2026.2c" = station-corrected (tools/climate/bias_correct.py,
- * shipped only after the licence check in docs/climate-licences.md). Every installed release of a
- * city is kept, so a project can ask for the one it was made with.
+ * processing of the same record (2026.2b = elevation-adjusted). Station-corrected "c" releases can
+ * never be listed. Every shipped release of a city is kept, so a project can ask for the one it was
+ * made with.
  */
-const RELEASE_RE = /\/IRQ_([A-Za-z]+)_ERA5-Shams_(\d{4}\.\d+[a-z]?)\.epw$/;
+import { DEFAULT_RELEASE, FILES } from "virtual:noor-climate-releases";
 
 /** Newer first: by year.half numerically, then a lettered variant before the plain release. */
 export function compareReleases(a: string, b: string): number {
@@ -50,25 +49,30 @@ export function compareReleases(a: string, b: string): number {
 }
 
 const BUILTIN = new Map<string, { url: string; release: string }[]>();
-for (const [path, url] of Object.entries(FILES)) {
-  const m = RELEASE_RE.exec(path);
-  if (!m) continue;
-  const id = m[1].toLowerCase();
-  const list = BUILTIN.get(id) ?? [];
-  list.push({ url, release: m[2] });
+for (const f of FILES) {
+  const list = BUILTIN.get(f.site) ?? [];
+  list.push({ url: f.url, release: f.release });
   list.sort((x, y) => compareReleases(x.release, y.release));
-  BUILTIN.set(id, list);
+  BUILTIN.set(f.site, list);
 }
+
+/** The release new projects use (the manifest's explicit `default`, not simply the newest). */
+export const DEFAULT_CLIMATE_RELEASE: string = DEFAULT_RELEASE;
 
 /** True when the climate file of a site is part of this build. */
 export function hasBuiltinClimate(siteId: string): boolean {
   return BUILTIN.has(siteId);
 }
-/** Release name of a site's default (newest) installed file (null if none). */
+/**
+ * Release a new project uses for a site: the manifest default when that site has it, else the
+ * site's newest shipped release (null if the site has none).
+ */
 export function builtinRelease(siteId: string): string | null {
-  return BUILTIN.get(siteId)?.[0].release ?? null;
+  const list = BUILTIN.get(siteId);
+  if (!list) return null;
+  return list.find((e) => e.release === DEFAULT_RELEASE)?.release ?? list[0].release;
 }
-/** Every installed release of a site, newest first. */
+/** Every shipped release of a site, newest first. */
 export function builtinReleases(siteId: string): string[] {
   return (BUILTIN.get(siteId) ?? []).map((e) => e.release);
 }
@@ -88,12 +92,12 @@ let last: ClimateSource | null = null;
 
 /**
  * Load (once) and parse the built-in file of a site. `release` picks a specific installed release
- * (e.g. the one a saved project was made with); if it is not installed, the default (newest) is used.
+ * (e.g. the one a saved project was made with); if it is not installed, the site's default (builtinRelease).
  * Rejects with ClimateMissingError if the site has no file.
  */
 export function loadBuiltinClimate(siteId = "baghdad", release?: string): Promise<ClimateSource> {
   const list = BUILTIN.get(siteId);
-  const entry = list?.find((e) => e.release === release) ?? list?.[0];
+  const entry = list?.find((e) => e.release === release) ?? list?.find((e) => e.release === builtinRelease(siteId));
   const key = `${siteId}@${entry?.release ?? ""}`;
   let p = loaded.get(key);
   if (!p) {

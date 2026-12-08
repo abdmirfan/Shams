@@ -14,6 +14,13 @@ describe("project climate release", () => {
     expect(pickRelease(undefined, installed)).toEqual({ release: "2026.2c", missing: null });
     expect(pickRelease(null, installed)).toEqual({ release: "2026.2c", missing: null });
   });
+  it("uses the explicit default, not the newest, for new projects and missing releases", () => {
+    const shipped = ["2026.2b", "2026.2"];
+    expect(pickRelease(undefined, shipped, "2026.2")).toEqual({ release: "2026.2", missing: null });
+    expect(pickRelease("2025.1", shipped, "2026.2")).toEqual({ release: "2026.2", missing: "2025.1" });
+    expect(pickRelease("2026.2b", shipped, "2026.2")).toEqual({ release: "2026.2b", missing: null }); // saved release kept
+    expect(pickRelease(undefined, shipped, "2027.1")).toEqual({ release: "2026.2b", missing: null }); // default not installed
+  });
   it("no installed file: nothing to load, nothing to report", () => {
     expect(pickRelease("2026.2", [])).toEqual({ release: null, missing: null });
   });

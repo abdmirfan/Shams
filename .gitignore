@@ -14,9 +14,23 @@ data/corrections/
 research/reference-epw/
 __pycache__/
 
-# Built climate files ARE committed (our CC-BY output); comparisons with
-# third-party station files are internal only.
+# Built climate files ARE committed (our CC-BY output), but only data/epw/releases.json decides
+# what ships (tools/climate/shipping.mjs). Internal builds go to data/internal/ and never here:
+# station-corrected releases (WMO Res. 40 notice), comparison-point builds, comparisons with
+# third-party files (OneBuilding / TMYx, "All Rights Reserved") and comparison reports.
+data/internal/
+data/epw/*c/
+data/epw/2026.2c/
+data/epw/**/*c.epw
+data/epw/**/*c_monthly.csv
+data/epw/**/*c_report.json
+data/epw/**/*_airport*
 data/epw/**/*onebuilding*
+data/epw/**/*OneBuilding*
+data/epw/**/*TMYx*
+data/epw/**/*tmyx*
+data/epw/**/*TMYX*
+data/epw/**/*_vs_*
 src-tauri/gen/
 .scratch/
 

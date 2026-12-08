@@ -1,10 +1,13 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from "vite";
 import pkg from "./package.json" with { type: "json" };
+// Built-in climate files: only those listed in data/epw/releases.json are bundled.
+import { climateReleasesPlugin } from "./tools/climate/shipping.mjs";
 
 // Tauri expects a fixed dev port and relative asset paths in the bundled app.
 export default defineConfig({
   base: "./",
+  plugins: [climateReleasesPlugin()],
   // One version number for the whole app (semantic versioning, MAJOR.MINOR.PATCH): package.json.
   // tauri.conf.json reads it too, so the installer, About and saved files always agree.
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },

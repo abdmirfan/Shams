@@ -1,0 +1,3 @@
+# Climate files are published byte for byte (their SHA-256 can be compared): no line-ending
+# conversion on any checkout.
+data/epw/**/*.epw -text

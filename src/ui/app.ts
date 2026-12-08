@@ -122,7 +122,7 @@ export class App implements ProjectHost {
   private thumbWaiters: (() => void)[] = [];
   /**
    * Climate release of the open project (project/climaterelease.ts): the saved one when installed,
-   * else the newest; `missing` = the saved release that is not installed (Site panel note).
+   * else the default; `missing` = the saved release that is not installed (Site panel note).
    */
   private climatePin: { site: string; release: string | null; missing: string | null } | null = null;
 
@@ -624,7 +624,8 @@ export class App implements ProjectHost {
     const T = t();
     const city = cityPicker(this.s.site.id, (id) => {
         this.s.site = SITES.find((x) => x.id === id) ?? DEFAULT_SITE;
-        this.climatePin = null; // another city: its newest release
+        // Another city uses its default release; the open project's pin is kept for its own city,
+        // so choosing that city again gets the project's release back (climateRelease()).
         this.sunHours.reset(); // results were for the old city
         this.radiation.reset(); // and for its climate file
         this.climate.reset(); // charts load the new city's climate file
@@ -1058,6 +1059,8 @@ export class App implements ProjectHost {
         ? { fileName: rep.fileName, format: rep.format, units: rep.units, upAxis: rep.upAxis, triangles: rep.triangles, objects: rep.objects, layers: rep.layers, size: rep.size }
         : undefined,
       ...(this.climateRelease() ? { climateRelease: this.climateRelease()! } : {}),
+      // A saved release not installed here is kept, so the project gets it back where it is installed.
+      ...(this.climatePin?.site === s.site.id && this.climatePin.missing ? { climateReleaseRequested: this.climatePin.missing } : {}),
       ...(rep?.sha256 ? { modelSha256: rep.sha256 } : {}),
       ...(rep?.sha256Combined ? { modelSha256Combined: rep.sha256Combined } : {}),
       ...(this.radiation ? { radiationSettings: this.radiation.getSettings() } : {}),
@@ -1071,7 +1074,7 @@ export class App implements ProjectHost {
     s.site = SITES.find((x) => x.id === p.site.id) ?? { id: p.site.id, name: { en: p.site.id, ar: p.site.id }, lat: p.site.lat, lon: p.site.lon, tz: p.site.tz, elevation: p.site.elevation };
     s.north = p.north;
     localStorage.setItem("shams.north", String(p.north));
-    this.climatePin = { site: s.site.id, ...pickRelease(p.climateRelease, builtinReleases(s.site.id)) };
+    this.climatePin = { site: s.site.id, ...pickRelease(p.climateReleaseRequested ?? p.climateRelease, builtinReleases(s.site.id), builtinRelease(s.site.id)) };
     Object.assign(s.moment, p.moment);
     Object.assign(s.timeOpts, p.timeOptions);
     this.saveTimeOpts();
@@ -1121,7 +1124,7 @@ export class App implements ProjectHost {
     this.lastModel = null;
     applyProjectMaterials(null, undefined); // no custom materials from the previous project
     s.site = newProjectSite();
-    this.climatePin = null; // a new project uses (and records) the newest release
+    this.climatePin = null; // a new project uses (and records) the default release (data/epw/releases.json)
     this.climate?.reset();
     this.sunHours?.reset();
     this.radiation?.reset();

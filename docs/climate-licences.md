@@ -124,7 +124,12 @@ the TMYx comparison was), because that is use, not redistribution.
 
 ## Decision
 
-- Default build: no station correction (`station_correction: none` in the release manifest).
+- Default build: no station correction. What ships is only what `data/epw/releases.json` lists
+  (the release manifest; `npm run check:climate`, run by every build, rejects any `c` release,
+  TMYx/OneBuilding file or comparison-point build and any EPW in the build that is not listed).
+  Station-corrected test builds go to `data/internal/` (git-ignored, never bundled).
+- Publishing aggregate comparison statistics of ERA5 against the stations (biases, RMSE, as on the
+  Methods page) is fine: they are facts about the data, not the observations themselves.
 - `bias_correct.py` and the 2026.2c release name are ready; the owner switches them on after
   choosing route 1, 2 or 3 above.
 - Never commit ISD/GHCNh files (`data/isd/` is git-ignored), like ERA5 raw data and TMYx.

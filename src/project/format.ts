@@ -77,6 +77,11 @@ export interface ProjectState {
     size?: Vec3;
   };
   climateRelease?: string;
+  /**
+   * The release the project was first made with, when it is not installed on the machine that
+   * saved it (that machine used `climateRelease` instead). Opening prefers it when it is installed.
+   */
+  climateReleaseRequested?: string;
   /** SHA-256 (hex) of the imported model file, also printed in exports. */
   modelSha256?: string;
   /** Model + companion files (import/hash.ts combinedSha256); absent when the model was opened alone (and in older files). */
@@ -374,6 +379,7 @@ function validate(o: Record<string, any>): ProjectState {
   if (typeof o.modelName === "string") state.modelName = o.modelName;
   if (o.importReport && typeof o.importReport === "object") state.importReport = o.importReport;
   if (typeof o.climateRelease === "string") state.climateRelease = o.climateRelease;
+  if (typeof o.climateReleaseRequested === "string") state.climateReleaseRequested = o.climateReleaseRequested;
   if (typeof o.modelSha256 === "string" && /^[0-9a-f]{64}$/.test(o.modelSha256)) state.modelSha256 = o.modelSha256;
   if (typeof o.modelSha256Combined === "string" && /^[0-9a-f]{64}$/.test(o.modelSha256Combined)) state.modelSha256Combined = o.modelSha256Combined;
   const rad = cleanRadiation(o.radiationSettings);

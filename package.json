@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run check:climate && tsc --noEmit && vite build && node tools/climate/shipping.mjs --dist dist",
+    "check:climate": "node tools/climate/shipping.mjs",
     "test": "vitest run",
     "tauri": "tauri"
   },

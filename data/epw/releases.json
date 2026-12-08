@@ -1,0 +1,30 @@
+{
+  "about": "Built-in climate files that ship in the app. Only files listed here are bundled (tools/climate/shipping.mjs, checked by npm run check:climate before every build). default = the release new projects use; projects keep the release they were saved with. To ship a new release, commit data/epw/<release>/ and add an entry; to make it the default, change the default line. Station-corrected (c) releases, comparison-point (_airport) files and third-party files (TMYx, OneBuilding) can never be listed.",
+  "default": "2026.2",
+  "releases": [
+    {
+      "release": "2026.2",
+      "processing": "plain ERA5, nearest grid point, no elevation adjustment, no station correction",
+      "files": [
+        "IRQ_Amarah_ERA5-Shams_2026.2.epw",
+        "IRQ_Baghdad_ERA5-Shams_2026.2.epw",
+        "IRQ_Baqubah_ERA5-Shams_2026.2.epw",
+        "IRQ_Basra_ERA5-Shams_2026.2.epw",
+        "IRQ_Diwaniyah_ERA5-Shams_2026.2.epw",
+        "IRQ_Duhok_ERA5-Shams_2026.2.epw",
+        "IRQ_Erbil_ERA5-Shams_2026.2.epw",
+        "IRQ_Hillah_ERA5-Shams_2026.2.epw",
+        "IRQ_Karbala_ERA5-Shams_2026.2.epw",
+        "IRQ_Kirkuk_ERA5-Shams_2026.2.epw",
+        "IRQ_Kut_ERA5-Shams_2026.2.epw",
+        "IRQ_Mosul_ERA5-Shams_2026.2.epw",
+        "IRQ_Najaf_ERA5-Shams_2026.2.epw",
+        "IRQ_Nasiriyah_ERA5-Shams_2026.2.epw",
+        "IRQ_Ramadi_ERA5-Shams_2026.2.epw",
+        "IRQ_Samawah_ERA5-Shams_2026.2.epw",
+        "IRQ_Sulaymaniyah_ERA5-Shams_2026.2.epw",
+        "IRQ_Tikrit_ERA5-Shams_2026.2.epw"
+      ]
+    }
+  ]
+}
