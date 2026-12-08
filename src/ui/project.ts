@@ -5,7 +5,7 @@
  */
 import { fmt, lang, t } from "../i18n";
 import { Autosaver, endSession, newestAutosave, startSession } from "../project/autosave";
-import { readShamsAsync, safeFileName, ShamsFileError, writeShamsAsync, type CompanionFile, type ProjectState } from "../project/format";
+import { readShamsAsync, safeFileName, ShamsFileError, writeShamsAsync, type BlobFile, type ProjectState, type ShamsFiles } from "../project/format";
 import { startTask } from "./progress";
 import { bytesToDataUrl, getStorage, isTauri, type RecentEntry, type SaveResult } from "../project/storage";
 import { SITES } from "../site";
@@ -17,10 +17,10 @@ export interface ProjectHost {
   getProjectState(): ProjectState;
   applyProjectState(s: ProjectState): void;
   /** The model file from the last import. */
-  lastModel: { name: string; bytes: Uint8Array; companions?: CompanionFile[] } | null;
+  lastModel: { name: string; data: Blob; companions?: BlobFile[] } | null;
   captureThumbnail(): Promise<Uint8Array | null>;
   /** Imports model bytes like a dropped file. Resolves to an error message, or null on success. */
-  loadModel(name: string, bytes: Uint8Array, companions?: CompanionFile[], parse?: { ifcIncludeServices?: boolean }): Promise<string | null>;
+  loadModel(name: string, data: Blob | Uint8Array, companions?: BlobFile[], parse?: { ifcIncludeServices?: boolean }): Promise<string | null>;
   /** Back to an empty scene with default settings. */
   resetProject(): void;
   pickModelFile(): void;
@@ -83,8 +83,8 @@ export class ProjectController {
       const file = await invoke<string | null>("launch_file").catch(() => null);
       if (file) {
         const fileName = file.split(/[\\/]/).pop() ?? file;
-        await this.openEntry({ id: file, path: file, name: baseName(fileName), city: "", siteId: "", modified: new Date().toISOString(), autosave: false });
-        try { await this.rememberOpened(file, file, await this.storage.read(file)); } catch { /* reported by openEntry */ }
+        const parsed = await this.openEntry({ id: file, path: file, name: baseName(fileName), city: "", siteId: "", modified: new Date().toISOString(), autosave: false });
+        if (parsed) await this.rememberOpened(file, file, parsed);
         return;
       }
     }
@@ -135,7 +135,7 @@ export class ProjectController {
   private fingerprint(): string {
     const { camera: _c, modified: _m, created: _cr, name: _n, ...rest } = this.host.getProjectState();
     const m = this.host.lastModel;
-    return JSON.stringify([rest, m ? [m.name, m.bytes.length] : null]);
+    return JSON.stringify([rest, m ? [m.name, m.data.size] : null]);
   }
 
   private poll() {
@@ -159,7 +159,7 @@ export class ProjectController {
   private async snapshot() {
     const state = this.stateNow();
     const thumb = await this.host.captureThumbnail();
-    const bytes = await writeShamsAsync(state, this.host.lastModel?.bytes ?? null, thumb, this.host.lastModel?.companions);
+    const bytes = await writeShamsAsync(state, this.host.lastModel?.data ?? null, thumb, this.host.lastModel?.companions);
     return {
       name: safeFileName(state.name),
       bytes,
@@ -177,7 +177,7 @@ export class ProjectController {
       const fp = this.fingerprint();
       const state = this.stateNow();
       const thumb = await this.host.captureThumbnail();
-      const model = this.host.lastModel?.bytes ?? null;
+      const model = this.host.lastModel?.data ?? null;
       const companions = this.host.lastModel?.companions;
       let written: ProjectState = state;
       const res = await this.storage.save(
@@ -216,32 +216,37 @@ export class ProjectController {
     try {
       const picked = await this.storage.pickAndRead({ dialogTitle: t().project.openDialog });
       if (!picked) return;
-      const ok = await this.openBytes(picked.bytes, { id: picked.id, path: picked.path, fileName: picked.fileName, name: baseName(picked.fileName) });
-      if (ok) await this.rememberOpened(picked.id, picked.path, picked.bytes);
+      const parsed = await this.openBytes(picked.bytes, { id: picked.id, path: picked.path, fileName: picked.fileName, name: baseName(picked.fileName) });
+      if (parsed) await this.rememberOpened(picked.id, picked.path, parsed);
     } catch (e) {
       this.home.setNote(fmt(t().home.openFailed, { e: e instanceof Error ? e.message : String(e) }));
     }
   }
 
-  async openEntry(entry: RecentEntry) {
+  /** Opens a recent entry; returns what was opened (null if it failed). */
+  async openEntry(entry: RecentEntry): Promise<ShamsFiles | null> {
     try {
       const bytes = await this.storage.read(entry.id);
       // An autosave opens as an unsaved copy; a normal project keeps its file.
-      await this.openBytes(bytes, entry.autosave ? null : { id: entry.id, path: entry.path, fileName: entry.name, name: entry.name }, entry.autosave);
+      return await this.openBytes(bytes, entry.autosave ? null : { id: entry.id, path: entry.path, fileName: entry.name, name: entry.name }, entry.autosave);
     } catch (e) {
       this.home.setNote(fmt(t().home.openFailed, { e: e instanceof Error ? e.message : String(e) }));
+      return null;
     }
   }
 
-  private async rememberOpened(id: string, path: string | undefined, bytes: Uint8Array) {
+  /** Adds an opened project to the recent list (from the parts already read: no second unzip). */
+  private async rememberOpened(id: string, path: string | undefined, r: ShamsFiles) {
     try {
-      const r = await readShamsAsync(bytes);
       await this.storage.upsertRecent({ id, path, name: this.name, city: this.city(r.state), siteId: r.state.site.id, modified: r.state.modified, autosave: false, thumbnail: r.thumbnail ? bytesToDataUrl(r.thumbnail) : undefined });
     } catch { /* already reported */ }
   }
 
-  /** Loads a project file into the app. Returns false if it could not be opened. */
-  private async openBytes(bytes: Uint8Array, ref: SaveResult | null, keepDirty = false): Promise<boolean> {
+  /**
+   * Loads a project file into the app. Returns what was read, or null if it could
+   * not be opened. `bytes` is handed to the zip worker (detached afterwards).
+   */
+  private async openBytes(bytes: Uint8Array, ref: SaveResult | null, keepDirty = false): Promise<ShamsFiles | null> {
     const T = t();
     let parsed;
     const task = startTask(T.tasks.openProject);
@@ -254,7 +259,7 @@ export class ProjectController {
       const msg = fmt(T.project.errors[code], { e: e instanceof Error ? e.message : String(e) });
       this.home.setNote(fmt(T.home.openFailed, { e: msg }));
       if (!this.home.isOpen) this.toast(msg, true);
-      return false;
+      return null;
     }
     task.done(); // the model import shows its own card
     // Keep a recovery copy of unsaved changes before they are replaced, then stop
@@ -265,7 +270,7 @@ export class ProjectController {
     let problem: string | null = null;
     try {
       this.host.resetProject();
-      if (parsed.modelBytes && parsed.modelName) problem = await this.host.loadModel(parsed.modelName, parsed.modelBytes, parsed.companions, parsed.state.importOptions);
+      if (parsed.model && parsed.modelName) problem = await this.host.loadModel(parsed.modelName, parsed.model, parsed.companions, parsed.state.importOptions);
       this.host.applyProjectState(parsed.state);
     } finally {
       this.autosaver.paused = false;
@@ -280,9 +285,9 @@ export class ProjectController {
     this.refreshChip();
     this.home.hide();
     if (problem) this.toast(fmt(T.project.modelFailed, { e: problem }), true);
-    else if (!parsed.modelBytes) this.toast(T.project.modelMissing);
+    else if (!parsed.model) this.toast(T.project.modelMissing);
     else this.toast(keepDirty ? T.project.restored : fmt(T.project.opened, { name: this.name }));
-    return true;
+    return parsed;
   }
 
   async newProject() {

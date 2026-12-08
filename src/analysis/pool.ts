@@ -21,9 +21,9 @@
  *     { onProgress: (f) => bar.value = f, signal: abort.signal });
  */
 import { MeshBVH } from "three-mesh-bvh";
-import type { ChunkMessage, ContextCopy, ContextMessage, FromWorker, JobMessage, ToWorker, VisibilityJobMessage } from "./protocol";
+import type { ChunkMessage, ContextCopy, ContextMessage, FromWorker, JobMessage, PartRef, ToWorker, VisibilityJobMessage } from "./protocol";
 import type { AnalysisGrid } from "./grid";
-import type { PrepareInput, PrepareStage } from "./prepare";
+import { drawGrid, type DrawArrays, type PrepareInput, type PrepareStage } from "./prepare";
 import type { SunVectorsInput } from "./sunhours";
 import { wordsPerCell } from "./radiation";
 
@@ -40,6 +40,8 @@ export interface PoolOptions {
   workers?: number;
   /** Worker factory; default creates the Vite module worker in worker.ts. */
   createWorker?: () => WorkerLike;
+  /** prepare(): arrays above this size go to the worker in pieces of this size (default 4 MB). */
+  partBytes?: number;
 }
 
 export interface SunHoursJob {
@@ -88,16 +90,20 @@ function defaultCreateWorker(): WorkerLike {
   return new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }) as unknown as WorkerLike;
 }
 
-interface Slot { worker: WorkerLike; contextVersion: number }
+interface Slot { worker: WorkerLike; contextVersion: number; /** Key of the grids kept by the worker for draw(). */ drawKey?: number }
 
 export class SunHoursPool {
   readonly size: number;
   private readonly create: () => WorkerLike;
+  private readonly partBytes: number;
   private slots: Slot[] = [];
   private context: MeshBVH | null = null;
   /** Serialised context made by prepare() in a worker; kept to send to workers created later. */
   private contextCopy: ContextCopy | null = null;
   private contextVersion = 0;
+  private drawKeys = new WeakMap<object, number>();
+  private nextDrawKey = 1;
+  private nextPartKey = 1;
   private nextJobId = 1;
   private queue: Promise<unknown> = Promise.resolve();
   /** Stats of the last finished run. */
@@ -106,6 +112,7 @@ export class SunHoursPool {
   constructor(options: PoolOptions = {}) {
     this.size = Math.max(1, Math.floor(options.workers ?? defaultWorkerCount()));
     this.create = options.createWorker ?? defaultCreateWorker;
+    this.partBytes = options.partBytes ?? 4 << 20;
   }
 
   /**
@@ -126,13 +133,20 @@ export class SunHoursPool {
    * thread only copies the mesh arrays into the message. Queued like run().
    */
   prepare(input: PrepareInput, options: { signal?: AbortSignal; onStage?: (s: PrepareStage) => void } = {}): Promise<{ grids: AnalysisGrid[]; maxAbs: number }> {
-    return this.enqueue(() => {
+    return this.enqueue(async () => {
       this.ensureWorkers();
       const version = ++this.contextVersion;
       this.context = null;
       this.contextCopy = null;
       const [first, ...rest] = this.slots;
-      return this.request<{ grids: AnalysisGrid[]; maxAbs: number }>(first, (jobId) => [{ type: "prepare", jobId, version, copies: rest.length + 1, input }, []], options.signal, (m) => {
+      let sent: { input: PrepareInput; refs: PartRef[] };
+      try {
+        sent = await this.sendInParts(first.worker, input, options.signal);
+      } catch (e) {
+        this.dispose(); // parts already sent are dropped with the worker
+        throw e;
+      }
+      return this.request<{ grids: AnalysisGrid[]; maxAbs: number }>(first, (jobId) => [{ type: "prepare", jobId, version, copies: rest.length + 1, input: sent.input, refs: sent.refs }, []], options.signal, (m) => {
         if (m.type === "stage") { options.onStage?.(m.stage); return undefined; }
         if (m.type !== "prepared") return undefined;
         first.contextVersion = version;
@@ -214,6 +228,71 @@ export class SunHoursPool {
           const m: VisibilityJobMessage = { type: "visJob", jobId, dirs, dirCount: job.dirs.count, offset: job.offset ?? 0.1, twoSided: job.twoSided ?? true };
           return [m, [dirs.buffer]];
         });
+    });
+  }
+
+  /**
+   * Sends the large mesh arrays of a prepare in 4 MB pieces, giving the UI a turn
+   * every few pieces: one structured clone of a 5M-triangle model took ~0.4 s on
+   * the UI thread. Small arrays stay in the prepare message. Shared arrays go once.
+   */
+  private async sendInParts(worker: WorkerLike, input: PrepareInput, signal?: AbortSignal): Promise<{ input: PrepareInput; refs: PartRef[] }> {
+    const PIECE = this.partBytes, INLINE = this.partBytes;
+    const keys = new Map<ArrayBufferView, number>();
+    const refs: PartRef[] = [];
+    let t0 = performance.now();
+    const send = async (arr: Float32Array | Uint32Array | Uint16Array): Promise<number> => {
+      const known = keys.get(arr);
+      if (known) return known;
+      const key = this.nextPartKey++;
+      keys.set(arr, key);
+      const bytes = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
+      for (let off = 0; off < bytes.length; off += PIECE) {
+        const piece = bytes.slice(off, off + PIECE);
+        worker.postMessage({ type: "part", key, byteLength: bytes.length, offset: off, data: piece.buffer }, [piece.buffer]);
+        if (performance.now() - t0 > 8) {
+          await new Promise((r) => setTimeout(r, 0));
+          if (signal?.aborted) throw abortError();
+          t0 = performance.now();
+        }
+      }
+      return key;
+    };
+    const meshes = [];
+    for (let i = 0; i < input.meshes.length; i++) {
+      const m = { ...input.meshes[i] };
+      if (m.position.byteLength > INLINE) {
+        refs.push({ mesh: i, field: "position", key: await send(m.position), kind: "f32" });
+        m.position = new Float32Array(0);
+      }
+      if (m.index && m.index.byteLength > INLINE) {
+        refs.push({ mesh: i, field: "index", key: await send(m.index), kind: m.index instanceof Uint16Array ? "u16" : "u32" });
+        m.index = null;
+      }
+      meshes.push(m);
+    }
+    return { input: { ...input, meshes }, refs };
+  }
+
+  /**
+   * Result mesh arrays (worker-core draw). The grids go to the worker once per
+   * result and stay there, so a redraw (smooth on/off, a cached-rays rerun)
+   * sends only the values: the grids of a 500k-triangle model took ~90 ms to
+   * copy into each message.
+   */
+  draw(grids: AnalysisGrid[], values: Float32Array[], smooth: boolean, options: { signal?: AbortSignal } = {}): Promise<DrawArrays[]> {
+    let key = this.drawKeys.get(grids);
+    if (!key) { key = this.nextDrawKey++; this.drawKeys.set(grids, key); }
+    const k = key;
+    return this.enqueue(() => {
+      this.ensureWorkers();
+      const slot = this.slots[0];
+      const send = slot.drawKey !== k;
+      return this.request<DrawArrays[]>(slot, (jobId) => [{ type: "call", jobId, fn: "draw", args: { key: k, grids: send ? grids.map(drawGrid) : undefined, values, smooth } }, []], options.signal, (m) => {
+        if (m.type !== "callResult") return undefined;
+        slot.drawKey = k;
+        return { value: m.value as DrawArrays[] };
+      });
     });
   }
 

@@ -23,11 +23,19 @@ function buffersOf(v: unknown, set = new Set<ArrayBuffer>(), depth = 0): Set<Arr
  * Small pure jobs run in a worker so the UI thread stays free (pool.call).
  * Each returns a value whose typed arrays are transferred back.
  */
+/** Grids of the last drawn result (one worker per pool slot, so one entry is enough). */
+let drawCache: { key: number; grids: DrawGrid[] } | null = null;
+
 export const CALLS: Record<string, (args: any) => unknown> = {
   /** Cumulative sky of a period (sky.ts): ~90-200 ms for a year. */
   sky: (a: { weather: SkyWeather; period: SkyPeriod; options: SkyOptions }) => cumulativeSky(a.weather, a.period, a.options),
-  /** Result mesh arrays per grid (prepare.ts). */
-  draw: (a: { grids: DrawGrid[]; values: Float32Array[]; smooth: boolean }): DrawArrays[] => a.grids.map((g, i) => gridDrawArrays(g, a.values[i], a.smooth)),
+  /** Result mesh arrays per grid (prepare.ts). The grids are kept for redraws: pool.draw sends them only when they change. */
+  draw: (a: { key: number; grids?: DrawGrid[]; values: Float32Array[]; smooth: boolean }): DrawArrays[] => {
+    if (a.grids) drawCache = { key: a.key, grids: a.grids };
+    if (!drawCache || drawCache.key !== a.key) throw new Error("draw: grids not in this worker");
+    const grids = drawCache.grids;
+    return grids.map((g, i) => gridDrawArrays(g, a.values[i], a.smooth));
+  },
   /** Radiation per cell from visibility bits (radiation.ts), times `scale`. */
   integrate: (a: { bits: Uint32Array[]; normals: Float32Array[]; twoSided: boolean[]; dirs: { count: number; vectors: Float32Array }; vals: Float64Array; scale: number }) =>
     a.bits.map((b, i) => {
@@ -41,10 +49,27 @@ export const CALLS: Record<string, (args: any) => unknown> = {
 export function createWorkerHandler(post: Post): (msg: ToWorker) => void {
   let occluder: PackedOccluder = emptyOccluder();
   let job: JobMessage | VisibilityJobMessage | null = null;
+  /** Arrays arriving in parts for the next prepare (PartMessage). */
+  const parts = new Map<number, Uint8Array>();
 
   return (msg) => {
     try {
+      if (msg.type === "part") {
+        let b = parts.get(msg.key);
+        if (!b) parts.set(msg.key, (b = new Uint8Array(msg.byteLength)));
+        b.set(new Uint8Array(msg.data), msg.offset);
+        return;
+      }
       if (msg.type === "prepare") {
+        for (const r of msg.refs ?? []) {
+          const b = parts.get(r.key);
+          if (!b) throw new Error(`prepare: part ${r.key} missing`);
+          const arr = r.kind === "f32" ? new Float32Array(b.buffer) : r.kind === "u32" ? new Uint32Array(b.buffer) : new Uint16Array(b.buffer);
+          const m = msg.input.meshes[r.mesh];
+          if (r.field === "position") m.position = arr as Float32Array;
+          else m.index = arr as Uint32Array | Uint16Array;
+        }
+        parts.clear();
         const prep = prepareAnalysis(msg.input, (stage) => post({ type: "stage", jobId: msg.jobId, stage }));
         const contexts: ContextCopy[] = [];
         const transfer = new Set<ArrayBuffer>(gridBuffers(prep.grids));
@@ -114,7 +139,7 @@ export function createWorkerHandler(post: Post): (msg: ToWorker) => void {
         post({ type: "result", jobId: msg.jobId, chunkId: msg.chunkId, hours, rays: stats.rays }, [hours.buffer]);
       }
     } catch (e) {
-      post({ type: "error", jobId: msg.type === "context" ? -1 : msg.jobId, message: e instanceof Error ? e.message : String(e) });
+      post({ type: "error", jobId: msg.type === "context" || msg.type === "part" ? -1 : msg.jobId, message: e instanceof Error ? e.message : String(e) });
     }
   };
 }

@@ -45,9 +45,9 @@ interface LayerSource {
   parts: THREE.Object3D[];
   objs?: LogicalObject[];
   /** Index ranges sorted by start, with the object each belongs to. */
-  starts?: number[];
-  ends?: number[];
-  owner?: number[];
+  starts?: Uint32Array;
+  ends?: Uint32Array;
+  owner?: Uint32Array;
   fromComponents?: boolean;
   bvh?: MeshBVH;
   centres?: Float32Array;
@@ -124,23 +124,36 @@ function structure(src: LayerSource): LogicalObject[] {
     console.info(`[Noor] ${src.layer}: ${ranges.length} connected piece(s) in ${(performance.now() - t0).toFixed(0)} ms (${nTri.toLocaleString()} triangles)`);
   } else if (src.mesh.userData.pieces && ranges.length > 1 && ranges[0].id === "part0") src.fromComponents = true;
   // Ranges with the same id (one object in several materials) are one object.
+  // Typed arrays and no sort when the ranges come in order (always after split.ts):
+  // 416,667 pieces took 320 ms on the UI thread with an object per range and a sort.
+  const n = ranges.length;
   const byId = new Map<string, number>();
   const objs: LogicalObject[] = [];
-  const entries: { start: number; end: number; owner: number }[] = [];
-  for (const r of ranges) {
-    let i = byId.get(r.id);
-    if (i === undefined) {
-      i = objs.length;
-      byId.set(r.id, i);
+  const start = new Uint32Array(n), end = new Uint32Array(n), owner = new Uint32Array(n);
+  let sorted = true;
+  // Connected pieces (split.ts: part0, part1, ...) have unique ids: no lookup needed.
+  const unique = !!src.fromComponents;
+  for (let k = 0; k < n; k++) {
+    const r = ranges[k];
+    let i = unique ? k : byId.get(r.id);
+    if (i === undefined || unique) {
+      if (!unique) { i = objs.length; byId.set(r.id, i); }
       objs.push({ id: r.id, name: r.name, ranges: [] });
     }
-    objs[i].ranges.push({ start: r.start, count: r.count });
-    entries.push({ start: r.start, end: r.start + r.count, owner: i });
+    objs[i!].ranges.push({ start: r.start, count: r.count });
+    start[k] = r.start;
+    end[k] = r.start + r.count;
+    owner[k] = i!;
+    if (k > 0 && r.start < start[k - 1]) sorted = false;
   }
-  entries.sort((a, b) => a.start - b.start);
-  src.starts = entries.map((e) => e.start);
-  src.ends = entries.map((e) => e.end);
-  src.owner = entries.map((e) => e.owner);
+  if (!sorted) {
+    const order = Array.from({ length: n }, (_, k) => k).sort((a, b) => start[a] - start[b]);
+    const s0 = start.slice(), e0 = end.slice(), o0 = owner.slice();
+    order.forEach((from, k) => { start[k] = s0[from]; end[k] = e0[from]; owner[k] = o0[from]; });
+  }
+  src.starts = start;
+  src.ends = end;
+  src.owner = owner;
   return (src.objs = objs);
 }
 

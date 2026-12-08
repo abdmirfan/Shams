@@ -5,7 +5,9 @@
  *   thumbnail.png     512 x 320 preview for the project browser
  * Pure functions: no DOM, no storage, so they run the same in tests and the app.
  */
-import { unzip, unzipSync, zip, zipSync, strFromU8, strToU8, type AsyncZippable, type Zippable } from "fflate";
+import { unzipSync, zipSync, strFromU8, strToU8, type Zippable } from "fflate";
+import { unzipInWorker, zipInWorker } from "./zip";
+import type { ZipEntry } from "./zip-core";
 import { cleanProjectMaterials, type ProjectMaterials } from "../materials/project";
 
 export const SCHEMA_VERSION = 4;
@@ -133,20 +135,33 @@ export function writeShams(state: ProjectState, modelBytes: Uint8Array | null, t
   return zipSync(shamsEntries(state, modelBytes, thumbnailPng, companions));
 }
 
+/** A file kept as a Blob (the File the user opened, or a part of an opened project): never copied on the UI thread. */
+export interface BlobFile { name: string; data: Blob | Uint8Array }
+
 /**
- * writeShams with the compression in fflate's own Web Workers (one per entry),
- * so saving a project with a big embedded model never freezes the UI
- * (500k-triangle OBJ: 1.6 s of deflate on the UI thread before). Same bytes as writeShams.
+ * writeShams in a worker (project/zip-worker.ts): the model and companions go in
+ * as Blobs by reference, so a project with a big embedded model saves without
+ * freezing the UI (500k-triangle OBJ: 1.6 s of deflate on the UI thread before;
+ * 300 MB OBJ: 1.1 s of CRC with fflate's own async zip). Same bytes as writeShams.
  */
-export function writeShamsAsync(state: ProjectState, modelBytes: Uint8Array | null, thumbnailPng: Uint8Array | null, companions: CompanionFile[] = []): Promise<Uint8Array> {
-  const files = shamsEntries(state, modelBytes, thumbnailPng, companions);
-  return new Promise((resolve, reject) => zip(files as AsyncZippable, (err, data) => (err ? reject(err) : resolve(data))));
+export function writeShamsAsync(state: ProjectState, model: Blob | Uint8Array | null, thumbnailPng: Uint8Array | null, companions: BlobFile[] = []): Promise<Uint8Array> {
+  const entries: ZipEntry[] = [{ path: "project.json", data: projectJson(state), level: 6 }];
+  if (model && state.modelName) {
+    entries.push({ path: `model/${safeEntry(state.modelName)}`, data: model, level: 6 });
+    for (const c of companions) entries.push({ path: `companions/${safeEntry(c.name)}`, data: c.data, level: 6 });
+  }
+  if (thumbnailPng) entries.push({ path: "thumbnail.png", data: thumbnailPng, level: 0 });
+  return zipInWorker(entries);
+}
+
+function projectJson(state: ProjectState): Uint8Array {
+  const json: ProjectJson = { schemaVersion: SCHEMA_VERSION, appVersion: APP_VERSION, ...state };
+  return strToU8(JSON.stringify(json, null, 2));
 }
 
 function shamsEntries(state: ProjectState, modelBytes: Uint8Array | null, thumbnailPng: Uint8Array | null, companions: CompanionFile[]): Zippable {
-  const json: ProjectJson = { schemaVersion: SCHEMA_VERSION, appVersion: APP_VERSION, ...state };
   const files: Record<string, [Uint8Array, { level: 0 | 6 }]> = {
-    "project.json": [strToU8(JSON.stringify(json, null, 2)), { level: 6 }],
+    "project.json": [projectJson(state), { level: 6 }],
   };
   if (modelBytes && state.modelName) files[`model/${safeEntry(state.modelName)}`] = [modelBytes, { level: 6 }];
   if (modelBytes && state.modelName) for (const c of companions) files[`companions/${safeEntry(c.name)}`] = [c.bytes, { level: 6 }];
@@ -172,19 +187,36 @@ export function readShams(bytes: Uint8Array): ShamsContents {
   return shamsContents(files);
 }
 
-/** readShams with the decompression in fflate's Web Workers (the UI stays responsive on big projects). */
-export function readShamsAsync(bytes: Uint8Array): Promise<ShamsContents> {
-  return new Promise((resolve, reject) => {
-    try {
-      unzip(bytes, (err, files) => {
-        if (err) return reject(notZip());
-        try { resolve(shamsContents(files)); } catch (e) { reject(e); }
-      });
-    } catch {
-      reject(notZip());
-    }
-  });
+/** An opened project with the model and companions as Blobs (readShamsAsync). */
+export interface ShamsFiles {
+  state: ProjectState;
+  modelName: string | null;
+  model: Blob | null;
+  companions: { name: string; data: Blob }[];
+  thumbnail: Uint8Array | null;
 }
+
+/** readShams in a worker (project/zip-worker.ts); the model comes back as a Blob, never copied on the UI thread. */
+export async function readShamsAsync(bytes: Uint8Array): Promise<ShamsFiles> {
+  let parts: Awaited<ReturnType<typeof unzipInWorker>>;
+  try {
+    parts = await unzipInWorker(bytes);
+  } catch {
+    throw notZip();
+  }
+  const names: Record<string, Uint8Array> = { ...parts.small };
+  // Only the names matter to shamsContents for the large entries.
+  for (const k of Object.keys(parts.blobs)) names[k] = EMPTY;
+  const c = shamsContents(names);
+  return {
+    state: c.state,
+    modelName: c.modelName,
+    model: c.modelName != null ? parts.blobs[`model/${c.modelName}`] ?? null : null,
+    companions: c.companions.map((x) => ({ name: x.name, data: parts.blobs[`companions/${x.name}`] })),
+    thumbnail: parts.small["thumbnail.png"] ?? null,
+  };
+}
+const EMPTY = new Uint8Array(0);
 
 const notZip = () => new ShamsFileError("notZip", "This file is damaged or is not a Noor project (it could not be unzipped).");
 

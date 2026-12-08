@@ -6,7 +6,7 @@ import type { FromWorker, ToWorker } from "../src/analysis/protocol";
 import { buildContext, collectWorldGeometries, insideFootprint } from "../src/analysis/context";
 import { filterGrid, gridGeometry, groundGrid, surfaceGrid } from "../src/analysis/grid";
 import { gridVertexValues } from "../src/analysis/smooth";
-import { collectMeshInputs, drawGrid, type DrawArrays } from "../src/analysis/prepare";
+import { collectMeshInputs } from "../src/analysis/prepare";
 import { sunVectors } from "../src/analysis/sunvectors";
 import { computeSunHours } from "../src/analysis/sunhours";
 
@@ -135,11 +135,37 @@ describe("analysis set-up in a worker (prepare.ts)", () => {
     expect(Array.from(hours)).toEqual(Array.from(ref));
 
     // Drawing arrays come from the worker too and equal gridGeometry + gridVertexValues.
-    const [d] = await pool.call<DrawArrays[]>("draw", { grids: [drawGrid(prep.grids[1])], values: [hours], smooth: true });
+    const posted: ToWorker[] = [];
+    const orig = FakeWorker.prototype.postMessage;
+    FakeWorker.prototype.postMessage = function (this: FakeWorker, msg: ToWorker) { posted.push(msg); orig.call(this, msg); };
+    const drawn = [prep.grids[1]];
+    const [d] = await pool.draw(drawn, [hours], true);
     const g = gridGeometry(ground, true);
     expect(Array.from(d.position)).toEqual(Array.from(g.getAttribute("position").array));
     expect(Array.from(d.value)).toEqual(Array.from(gridVertexValues(ground, ref, true)));
+    // A redraw of the same result sends only the values (the worker kept the grids).
+    const [flat] = await pool.draw(drawn, [hours], false);
+    expect(Array.from(flat.value)).toEqual(Array.from(gridVertexValues(ground, ref, false)));
+    FakeWorker.prototype.postMessage = orig;
+    const draws = posted.filter((m) => m.type === "call") as { args: { grids?: unknown } }[];
+    expect(draws.map((m) => !!m.args.grids)).toEqual([true, false]);
     pool.dispose();
+  });
+
+  it("large mesh arrays go to the worker in pieces and give the same grids and hours", async () => {
+    const root = model();
+    const { sun } = scene();
+    const inline = new SunHoursPool({ workers: 1, createWorker: () => new FakeWorker() });
+    const posted: ToWorker[] = [];
+    const pieces = new SunHoursPool({ workers: 2, partBytes: 256, createWorker: () => { const w = new FakeWorker(); const p = w.postMessage.bind(w); w.postMessage = (m: ToWorker) => { posted.push(m); p(m); }; return w; } });
+    const a = await inline.prepare({ meshes: collectMeshInputs(root), cellSize: 1, ground: true });
+    const b = await pieces.prepare({ meshes: collectMeshInputs(root), cellSize: 1, ground: true });
+    expect(posted.filter((m) => m.type === "part").length).toBeGreaterThan(3);
+    expect(b.grids.map((g) => Array.from(g.centroids))).toEqual(a.grids.map((g) => Array.from(g.centroids)));
+    const job = { points: a.grids[1].centroids, normals: a.grids[1].normals, sun, twoSided: false };
+    expect(Array.from(await pieces.run(job))).toEqual(Array.from(await inline.run(job)));
+    inline.dispose();
+    pieces.dispose();
   });
 
   it("a worker made after a cancel still gets the prepared context", async () => {

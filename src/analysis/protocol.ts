@@ -59,7 +59,14 @@ export interface PrepareMessage {
   version: number;
   copies: number;
   input: PrepareInput;
+  /** Mesh arrays sent before in parts (PartMessage); their place in `input` holds an empty array. */
+  refs?: PartRef[];
 }
+
+/** A large mesh array of the next prepare, sent in pieces so no single copy blocks the UI thread. */
+export interface PartMessage { type: "part"; key: number; byteLength: number; offset: number; data: ArrayBuffer }
+
+export interface PartRef { mesh: number; field: "position" | "index"; key: number; kind: "f32" | "u32" | "u16" }
 
 /** Main -> worker: one of the small pure jobs of worker-core.ts CALLS (sky, draw arrays, integration). */
 export interface CallMessage {
@@ -75,7 +82,7 @@ export interface ContextCopy {
   positions: Float32Array;
 }
 
-export type ToWorker = ContextMessage | JobMessage | VisibilityJobMessage | ChunkMessage | PrepareMessage | CallMessage;
+export type ToWorker = ContextMessage | JobMessage | VisibilityJobMessage | ChunkMessage | PrepareMessage | PartMessage | CallMessage;
 
 export type FromWorker =
   | { type: "progress"; jobId: number; chunkId: number; done: number }

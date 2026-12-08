@@ -32,7 +32,7 @@ import { sunHoursExport, type ResultExport } from "./results";
 import { ClimateTool } from "./climate";
 import { ExportTool } from "./export";
 import { classifyGpu, shortGpuName } from "./gpu";
-import type { CompanionFile, ProjectState, RadiationSettings, SunHoursSettings } from "../project/format";
+import type { BlobFile, ProjectState, RadiationSettings, SunHoursSettings } from "../project/format";
 import { ProjectController, type ProjectHost } from "./project";
 import { setTaskHost, startTask } from "./progress";
 
@@ -117,7 +117,7 @@ export class App implements ProjectHost {
   private els: Record<string, HTMLElement> = {};
   private gpu = "";
   /** File name and bytes of the last imported model, stored inside saved projects. */
-  lastModel: { name: string; bytes: Uint8Array; companions?: CompanionFile[] } | null = null;
+  lastModel: { name: string; data: Blob; companions?: BlobFile[] } | null = null;
   private project: ProjectController;
   private thumbWaiters: (() => void)[] = [];
   /**
@@ -512,7 +512,7 @@ export class App implements ProjectHost {
       );
       if (!!this.parseOpts.ifcIncludeServices !== !!r.options?.ifcIncludeServices && this.lastModel) {
         const lm = this.lastModel;
-        el.append(h("button", { class: "btn", onclick: () => void this.loadModel(lm.name, lm.bytes, lm.companions ?? []) }, T.report.reimport));
+        el.append(h("button", { class: "btn", onclick: () => void this.loadModel(lm.name, lm.data, lm.companions ?? []) }, T.report.reimport));
       }
     }
 
@@ -959,8 +959,9 @@ export class App implements ProjectHost {
       });
       this.lastModel = {
         name: file.name,
-        bytes: new Uint8Array(await file.arrayBuffer()),
-        companions: await Promise.all(companions.map(async (c) => ({ name: c.name, bytes: new Uint8Array(await c.arrayBuffer()) }))),
+        // The File itself (no copy): saving reads it in the zip worker.
+        data: file,
+        companions: companions.map((c) => ({ name: c.name, data: c })),
       };
       if (this.s.model) disposeModel(this.s.model.root);
       this.vp.modelRoot.clear();
@@ -1142,8 +1143,8 @@ export class App implements ProjectHost {
   }
 
   /** Imports model bytes the same way as a dropped file. Returns an error message, or null. */
-  async loadModel(name: string, bytes: Uint8Array, companions: CompanionFile[] = [], parse?: ParseOptions): Promise<string | null> {
-    await this.load(new File([bytes as BlobPart], name), companions.map((c) => new File([c.bytes as BlobPart], c.name)), parse ?? this.parseOpts);
+  async loadModel(name: string, data: Blob | Uint8Array, companions: BlobFile[] = [], parse?: ParseOptions): Promise<string | null> {
+    await this.load(new File([data as BlobPart], name), companions.map((c) => new File([c.data as BlobPart], c.name)), parse ?? this.parseOpts);
     return this.s.error;
   }
 

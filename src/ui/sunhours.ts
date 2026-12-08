@@ -28,7 +28,7 @@ import { displayUnit, fromMetres, len, lenNum, toMetres } from "./lengths";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
 import { startTask } from "./progress";
-import { collectMeshInputs, drawGeometry, drawGrid, type DrawArrays } from "../analysis/prepare";
+import { collectMeshInputs, drawGeometry } from "../analysis/prepare";
 import { periodWraps } from "./period";
 import type { SunHoursSettings } from "../project/format";
 
@@ -381,7 +381,7 @@ export class SunHoursTool {
     const r = this.result;
     if (!r || !this.pool) return;
     const token = ++this.drawToken;
-    const arrays = await this.pool.call<DrawArrays[]>("draw", { grids: r.grids.map(drawGrid), values: r.values, smooth: this.smooth }, { signal });
+    const arrays = await this.pool.draw(r.grids, r.values, this.smooth, { signal });
     if (token !== this.drawToken || r !== this.result) return; // a newer draw or result came meanwhile
     this.resultsRoot.traverse((o) => {
       (o as THREE.Mesh).geometry?.dispose();

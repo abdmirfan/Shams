@@ -1,7 +1,7 @@
 /**
  * Standing rule "the app never freezes" (docs/ladybug-parity.md section 11):
  * the heavy functions below may only run in Web Workers (analysis pool,
- * import worker, export encoder, fflate's async zip). This test reads the
+ * import worker, export encoder, project zip worker). This test reads the
  * source of every module that runs on the UI thread and fails if one calls
  * them directly. The measured check in a real browser is test/e2e/longtasks.mjs.
  */
@@ -14,7 +14,7 @@ const ROOT = join(__dirname, "..", "src");
 const UI_THREAD = [
   ...["ui", "viewport", "project", "export"].flatMap((d) => readdirSync(join(ROOT, d)).filter((f) => f.endsWith(".ts")).map((f) => `${d}/${f}`)),
   "main.ts", "import/importer.ts", "import/objectroles.ts",
-].filter((f) => !["export/encode-core.ts", "export/encode-worker.ts"].includes(f)); // the encoder worker's own code
+].filter((f) => !["export/encode-core.ts", "export/encode-worker.ts", "project/zip-core.ts", "project/zip-worker.ts"].includes(f)); // the workers' own code
 
 /** Heavy calls and where (file:what) a UI-thread call is allowed on purpose. */
 const HEAVY = [

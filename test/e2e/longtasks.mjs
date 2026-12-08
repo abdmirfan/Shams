@@ -5,7 +5,7 @@
  *
  *   npx vite build
  *   node --experimental-strip-types test/e2e/make-perf-models.mjs /tmp/noor-models   # optional: big synthetic models
- *   node test/e2e/longtasks.mjs [--models /tmp/noor-models] [--only name,name] [--json out.json] [--strict]
+ *   node test/e2e/longtasks.mjs [--models /tmp/noor-models] [--only name,name] [--json out.json] [--strict] [--profile]
  *
  * Starts `vite preview` on port 4173 (or uses NOOR_URL), drives the app through
  * window.shams, and records every main-thread task over 50 ms (the browser's
@@ -14,12 +14,18 @@
  * the CPU (SwiftShader), so a single frame of a big model takes far longer
  * than on a real GPU. The verdict uses the block WITHOUT draw time.
  *
+ * --profile: CPU profile per step (CDP sampling): the top functions, and
+ * "script", our JavaScript and its garbage collection inside the worst long
+ * task (native time and blocking GPU read-backs left out; the clocks are lined
+ * up approximately, so +/- one 25 ms slice). The tasks left in SwiftShader runs
+ * are then frames, not our code.
+ *
  * --strict: exit code 1 if any measured step has a block (without draw time)
  * over 100 ms. Playwright is loaded from the project's node_modules, then from
  * PLAYWRIGHT_MODULE, then from the global install.
  */
 import { spawn } from "node:child_process";
-import { readFileSync, existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -107,11 +113,11 @@ async function main() {
   addDir(join(ROOT, "examples"), ["02_baghdad_courtyard_row_house.3dm", "02_baghdad_courtyard_row_house.obj", "02_baghdad_courtyard_row_house.mtl", "03_baghdad_contemporary_shanasheel.3dm"]);
   addDir(join(ROOT, "test/models"), ["tiny_mm.ifc", "tower_m.gltf"]);
   if (MODELS) addDir(MODELS, ["city_500k.obj", "hospital_5m.obj", "big.ifc", "big.3dm"]);
-  await page.route("**/__models/**", (route) => {
-    const name = decodeURIComponent(new URL(route.request().url()).pathname.split("/").pop());
-    const f = files.get(name);
-    return f ? route.fulfill({ body: readFileSync(f), contentType: "application/octet-stream" }) : route.fulfill({ status: 404 });
-  });
+  // Served by vite preview from dist/__models (symlinks; dist is build output, not in git). A route
+  // through Playwright would send the bytes over the DevTools protocol, which a 300 MB model crashes.
+  const served = join(ROOT, "dist", "__models");
+  mkdirSync(served, { recursive: true });
+  for (const [n, f] of files) { try { unlinkSync(join(served, n)); } catch { /* none */ } symlinkSync(f, join(served, n)); }
   await page.goto(server.url);
   await page.waitForFunction(() => !!window.shams);
   await page.getByRole("button", { name: "New project" }).click().catch(() => {});
@@ -131,12 +137,16 @@ async function main() {
     const base = t; // ~ t0 (performance.now) at Profiler.start
     const times = [];
     profile.samples.forEach((id, i) => { t += (profile.timeDeltas[i] ?? 0) / 1000; times.push([t - base + t0, (profile.timeDeltas[i + 1] ?? 0) / 1000, byId.get(id).callFrame.functionName]); });
-    let best = 0;
+    let best = 0, bestBy = new Map();
     for (const task of tasks) {
       let js = 0;
-      for (const [ts, d, fn] of times) if (ts >= task.s && ts < task.s + task.d && !NATIVE.test(fn)) js += d;
-      best = Math.max(best, js);
+      const by = new Map();
+      for (const [ts, d, fn] of times) if (ts >= task.s && ts < task.s + task.d && !NATIVE.test(fn)) { js += d; by.set(fn || "(anon)", (by.get(fn || "(anon)") ?? 0) + d); }
+      if (js > best) { best = js; bestBy = by; }
     }
+    // What ran in that task (top functions), printed with --profile.
+    const top = [...bestBy].sort((x, y) => y[1] - x[1]).slice(0, 4).filter(([, ms]) => ms >= 5);
+    if (top.length) console.log(`      worst task: ${top.map(([f, ms]) => `${f} ${ms.toFixed(0)}`).join(", ")}`);
     return best;
   }
   function printProfile(profile) {
@@ -220,6 +230,14 @@ async function main() {
       tick();
     })));
     if (/IFC tiny|glTF/.test(label)) continue;
+    if (/5M/.test(label)) {
+      // 2.5M separate faces exceed the 200k cell limit as analysis surfaces: measure the 5M-triangle
+      // blocker BVH with a ground grid only (every layer context, 4 m cells).
+      await page.evaluate(() => {
+        window.shams.s.model.root.traverse((o) => { if (o.isMesh && o.userData.layer !== undefined) o.userData.role = "context"; });
+        for (const t of [window.shams.sunHours, window.shams.radiation]) { t.ground = true; t.cellSize = 4; }
+      });
+    }
     await rail("sunHours");
     await step(label, "sun hours 21 Dec", () => runTool("sunHours"));
     await rail("radiation");

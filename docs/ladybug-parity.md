@@ -309,6 +309,7 @@ Noor is a professional tool for **students, academic researchers and practising 
 - Every task that can take more than about 0.2 s (import, splitting, BVH builds, sun hours, radiation, Radiance and EnergyPlus runs, exports, climate charts, file save/load) runs off the UI thread (Web Worker or Rust) or, where it must use the GPU, in small chunks that yield to the UI.
 - Each shows a progress indicator: percent or stage with estimated time left when it can be measured, otherwise an animated working state with a stage label. Each has Cancel. The 3D view stays navigable during runs.
 - This is an acceptance criterion in every milestone review and in the audit: a measured main-thread block over 100 ms during a run is a bug.
+- How it is checked: `npx vitest run test/main-thread.test.ts` (no heavy call on the UI thread) and `node test/e2e/longtasks.mjs --profile` (measured long tasks per path, big models with `--models`); see PROGRESS.md "No UI freezes" for the latest table and what still blocks.
 
 **Audit criteria (added to the independent audit)**
 1. Accuracy vs Ladybug reference tables and published test cases.

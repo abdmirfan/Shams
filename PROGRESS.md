@@ -96,7 +96,60 @@ Reference behaviour for the planned Rust core (src-tauri): the tests below are t
 - Import + split 500k: **~3.7 s** (target 10 s, met). 5M: well under 3 GB (met).
 - Sun hours, city, 103,115 cells, one thread: 21 Dec 15-min (39 vectors) 1.74 s; 21 Jun (57) 2.66 s (target 30 s met). Whole year hourly (4,435 vectors): 16.4 s per 10k cells, so ~164 s for 100k on one thread, ~55 s on 3 workers: **not met** for year runs at 100k cells.
 - BVH strategy: SAH builds 4x slower but rays are 25-40 % faster; `buildContext` now uses CENTER above 1M triangles (`SAH_TRIANGLE_LIMIT`).
-- **Still open:** blockers BVH is built on the main thread for each run (2.8 s freeze at 5M; moving it into the worker pool touches `pool.ts`); `collectWorldGeometries` copies positions per part; Radiation does not yet honour "Glass lets sunlight through"; a 300 MB OBJ and very large IFC (web-ifc) untested. A Rust import would mainly buy parse speed and no JS string/heap ceiling for big text files, plus BVH and rays off the JS main thread.
+- **Still open:** (blockers BVH: moved into the worker pool 2026-12-08, see "No UI freezes"); `collectWorldGeometries` copies positions per part; Radiation does not yet honour "Glass lets sunlight through"; a 300 MB OBJ and very large IFC (web-ifc) untested. A Rust import would mainly buy parse speed and no JS string/heap ceiling for big text files, plus BVH and rays off the JS main thread.
+
+## No UI freezes: audit and fixes (2026-12-08)
+Standing rule (docs/ladybug-parity.md section 11): a main-thread block over 100 ms during a run is a bug.
+
+**How a reviewer checks it**
+- Static: `npx vitest run test/main-thread.test.ts`. Fails if a UI-thread module (`src/ui`, `src/viewport`, `src/project`, `src/export`, `main.ts`, importer, objectroles) calls a heavy function directly: BVH/grid builds, sky, sun hours, radiation, parse, zip/deflate, CSV build. The allowlist in the test says why each exception is safe.
+- Measured: `npx vite build && node test/e2e/longtasks.mjs [--profile] [--strict]`. Add big models with `node --experimental-strip-types test/e2e/make-perf-models.mjs /tmp/noor-models` and then `--models /tmp/noor-models`. The harness drives every long path in headless Chromium and records long tasks (PerformanceObserver). Draw-call time is reported apart.
+  - With `--profile` it also prints "script": our JavaScript plus GC inside the worst long task. This excludes native time, which is mostly SwiftShader.
+  - The clocks are aligned only approximately, so read script figures as plus or minus one 25 ms slice.
+  - `--strict` exits 1 on any block over 100 ms. Don't use `--strict` headless: SwiftShader frames alone are 100 to 800 ms (see the orbit baseline). Use it on a machine with a real GPU.
+- Unit tests for the worker paths: `test/pool.test.ts`, `test/project.test.ts` (async zip), `test/export.test.ts` (encoder, CSV), `test/split.test.ts` (bounds).
+
+**Measured.** All runs are headless Chromium with SwiftShader on 4 cores. Each cell is the worst block without draw time, with our script inside it in brackets where profiled. The baseline is orbiting the view for 1 s: 110 ms for a small house, 500 ms at 500k, 770 ms at 5M, all of it frame rendering.
+| Path | before (main) | after |
+|---|---|---|
+| City 500k OBJ import | 6,996 ms | 816 ms (script 107) |
+| City 500k sun hours 21 Dec | 1,629 ms | 837 ms (33) |
+| City 500k radiation | 5,328 ms | 617 ms (20) |
+| City 500k radiation, cached rays | 889 ms | 588 ms (10) |
+| City 500k export PNG / CSV | 782 / 608 ms | 1,603 (33) / 660 (81) ms: GPU read-back |
+| City 500k project save / open | 1,789 / 6,925 ms | 611 (9) / 547 (109) ms |
+| Hospital 5M import | 1,345 ms (script 630) | 1,559 ms (373) |
+| Hospital 5M sun hours / radiation (ground grid, 5M-triangle blocker BVH) | 2.8 s BVH on main | 880 (32) / 1,468 (38) ms |
+| Hospital 5M project save / open | 1,364 (1,165) / 1,382 (1,184) ms | 785 (8) / 1,539 (416) ms |
+| 02 house 3DM: import, sun hours, radiation, cached | 371, 215, 182, 141 ms | 430 (59), 208 (28), 117 (9), 136 (7) |
+| 02 house: export PNG / CSV / PNG A3 / PDF A3 | 440 / 138 / 540 / 1,409 ms | 178 (47) / 137 (33) / 287 (49) / 499 (161) |
+| 02 house: project save / open | 115 / 125 ms | 154 (6) / 164 (57) |
+| Climate charts, chart tabs, Methods, Guide | 60–126 ms | 65–146 ms (chart tab 2 script 134) |
+
+In the hospital "before" row the BVH, grids and zip had already moved off the main thread, except the zip CRC (round 1). The un-fixed main thread froze 2.8 s on the BVH alone (see the Large models table).
+
+**What changed**
+- Analysis setup in a worker. The blocker BVH, surface grid and ground grid are built in `pool.prepare`, and the serialized BVH copies are moved to the other workers.
+  - Mesh arrays over 4 MB go to the worker in 4 MB pieces with a yield in between. One clone of the 5M arrays had blocked for 375 ms.
+  - Sky, integration and result-mesh arrays come from `pool.call` and `pool.draw`. The worker keeps the result grids, so a redraw sends only the values; this was 86 ms per redraw at 500k. Result bounds are computed in the worker.
+- Import
+  - Layer bounds come from the worker BVH root, so the main thread no longer walks the vertices (about 50 ms at 500k). Edges reuse the layer bounds.
+  - `structure()` uses typed arrays and no sort: 320 ms down to about 25 ms at 416k pieces.
+  - The stacked-floors suggestion is time-sliced (`src/sliced.ts`); it took 7.5 s before.
+- Project files
+  - Our own zip worker (`src/project/zip*.ts`). The model stays a Blob: the File the user opened is never copied on the UI thread.
+  - Opening transfers the bytes to the worker. The recent list reuses the parts already read.
+  - fflate's async zip still ran its CRC on the main thread (1.1 s at 5M).
+- Exports
+  - PNG/PDF compression runs in an encoder worker with backpressure. CSV is built in batches. Background noise is sliced. Tiles are 2048.
+- One shared progress card (`src/ui/progress.ts`: stage, %, time left, Cancel; EN + MSA) for import, sun hours, radiation, export, save, open and autosave.
+
+**Still over 100 ms (and why)**
+- GPU-bound: frames, image/PDF export tiles (`drawImage`/`getImageData` read-back, `WebGLRenderer.setSize` 136 ms for the A3 PDF), the thumbnail. On SwiftShader these are CPU time, and a real GPU is much faster. During an image export the view is covered and frozen, because the tiles use the on-screen canvas; this is by design, and the card stays live between tiles.
+- 5M import and open: 160 to 330 ms structured-clone of the import result, mainly 416,667 `ObjectRange` objects, plus GC. The fix is to send pieces as typed arrays (start/count) and build the object list lazily; this touches split.ts, the importer and objectroles.
+- 5M export: CSV 181 ms script in one batch (`resultRows`), PNG screen 127 ms. Smaller batches are the fix.
+- Climate chart tab 2: 134 ms (`pointInPolygon` in the Givoni/psychro hours). This is climate code owned by the climate track; it should move into a worker or be precomputed.
+- Rough edges in import and open at 500k: about 105 ms of script in one task (shader compile, the stacked-suggestion slice next to it, the sun path). This is at the noise level of the metric.
 
 ## Bug: sun-hours gradient shows edges where there are none (reported 2026-12-06, fixed 2026-12-06)
 Report (Irfan): in the Direct Sun Hours map with Smooth colours on, the colour field shows lines and creases that are not geometry edges.

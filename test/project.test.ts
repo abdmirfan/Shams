@@ -193,12 +193,17 @@ describe(".noor zip in workers (no UI freeze on big models)", () => {
   it("async write and read give the same project as the sync ones", async () => {
     const model = new Uint8Array(200_000).map((_, i) => (i * 7) & 255);
     const comps = [{ name: "a.mtl", bytes: strToU8("newmtl a\n") }];
-    const bytes = await writeShamsAsync(state(), model, new Uint8Array([9, 9]), comps);
+    // The app passes the opened File (a Blob); Uint8Array works too.
+    const bytes = await writeShamsAsync(state(), new Blob([model]), new Uint8Array([9, 9]), comps.map((c) => ({ name: c.name, data: new Blob([c.bytes]) })));
     const a = await readShamsAsync(bytes);
     const b = readShams(writeShams(state(), model, new Uint8Array([9, 9]), comps));
     expect(a.state).toEqual(b.state);
-    expect(Array.from(a.modelBytes!)).toEqual(Array.from(model));
+    expect(Array.from(new Uint8Array(await a.model!.arrayBuffer()))).toEqual(Array.from(model));
     expect(a.companions.map((c) => c.name)).toEqual(["a.mtl"]);
+    expect(await a.companions[0].data.text()).toBe("newmtl a\n");
+    expect(Array.from(a.thumbnail!)).toEqual([9, 9]);
+    const c = readShams(await writeShamsAsync(state(), model, null, comps.map((x) => ({ name: x.name, data: x.bytes }))));
+    expect(Array.from(c.modelBytes!)).toEqual(Array.from(model));
     expect(readShams(bytes).state).toEqual(b.state); // readable by the sync reader too
     await expect(readShamsAsync(new Uint8Array([1, 2, 3]))).rejects.toBeInstanceOf(ShamsFileError);
   });

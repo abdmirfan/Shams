@@ -224,14 +224,35 @@ export function buildModel(parsed: ParsedModel): ImportedModel {
   return { root, report };
 }
 
+/**
+ * Bounding box and sphere of a layer. With a picking BVH from the import worker
+ * the box is its root bounds (no pass over the vertices on the UI thread: ~50 ms
+ * at 500k triangles) and the sphere encloses that box (a little larger than
+ * three's own, which only culling and ray tests use).
+ */
+function setBounds(g: THREE.BufferGeometry, l: LayerData) {
+  const roots = l.bvh?.roots;
+  if (!roots?.length || l.index.length === 0) {
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+    return;
+  }
+  const box = new THREE.Box3();
+  for (const r of roots) {
+    const b = new Float32Array(r, 0, 6); // three-mesh-bvh node: min xyz, max xyz
+    box.expandByPoint(new THREE.Vector3(b[0], b[1], b[2])).expandByPoint(new THREE.Vector3(b[3], b[4], b[5]));
+  }
+  g.boundingBox = box;
+  g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+}
+
 function layerObjects(l: LayerData, role: Role) {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(l.position, 3));
   g.setAttribute("normal", new THREE.BufferAttribute(l.normal, 3));
   g.setIndex(new THREE.BufferAttribute(l.index, 1));
   if (l.materials.length > 1) for (const gr of l.groups) g.addGroup(gr.start, gr.count, gr.materialIndex);
-  g.computeBoundingBox();
-  g.computeBoundingSphere();
+  setBounds(g, l);
   const mesh = new THREE.Mesh(g, MODEL_MATERIAL);
   mesh.name = l.name;
   // Main material = the one covering the most triangles.
@@ -254,6 +275,9 @@ function layerObjects(l: LayerData, role: Role) {
   if (l.edges && l.edges.length) {
     const eg = new THREE.BufferGeometry();
     eg.setAttribute("position", new THREE.BufferAttribute(l.edges, 3));
+    // Edges lie on the layer's triangles: same bounds (three would otherwise walk every edge point at the first frame).
+    eg.boundingBox = g.boundingBox!.clone();
+    eg.boundingSphere = g.boundingSphere!.clone();
     edges = new THREE.LineSegments(eg, EDGE_MATERIAL);
     edges.name = `${l.name} edges`;
     Object.assign(edges.userData, { isEdges: true, layer: l.name, role });

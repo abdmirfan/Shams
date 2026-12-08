@@ -27,6 +27,24 @@ describe("worker-side preparation (split.ts)", () => {
     }
   });
 
+  it("layer bounds come from the worker BVH (no vertex pass on the UI thread) and match three's", () => {
+    const f = "02_baghdad_courtyard_row_house.obj";
+    const parsed = parseObjText(ex(f), f);
+    prepareLayers(parsed);
+    for (const m of layerMeshes(buildModel(parsed).root)) {
+      const g = m.geometry;
+      const box = g.boundingBox!.clone(), sphere = g.boundingSphere!.clone();
+      g.computeBoundingBox();
+      g.computeBoundingSphere();
+      for (const k of ["x", "y", "z"] as const) {
+        expect(box.min[k]).toBeCloseTo(g.boundingBox!.min[k], 4);
+        expect(box.max[k]).toBeCloseTo(g.boundingBox!.max[k], 4);
+      }
+      expect(sphere.containsPoint(g.boundingBox!.min) && sphere.containsPoint(g.boundingBox!.max)).toBe(true);
+      expect(sphere.radius).toBeGreaterThanOrEqual(g.boundingSphere!.radius - 1e-4);
+    }
+  });
+
   it("the BVH built in the worker picks the same objects", () => {
     const f = "01_baghdad_detached_villa.obj";
     const main = importObj(ex(f), f);

@@ -132,6 +132,8 @@ export interface DrawArrays {
   normal: Float32Array;
   index: Uint32Array | null;
   value: Float32Array;
+  /** Bounding box (min xyz, max xyz), computed in the worker so the UI thread never walks the vertices. */
+  bounds: [number, number, number, number, number, number];
 }
 
 /** The fields of a grid gridDrawArrays needs (sent to the worker for each redraw). */
@@ -145,11 +147,16 @@ export function drawGrid(g: AnalysisGrid): DrawGrid {
 export function gridDrawArrays(grid: DrawGrid, values: Float32Array, smooth: boolean): DrawArrays {
   const g = gridGeometry(grid as AnalysisGrid, smooth);
   const idx = g.getIndex();
+  g.computeBoundingBox();
+  const b = g.boundingBox!;
+  // Own arrays (smooth meshes use the grid's vertices and faces, which the worker keeps for redraws; these are transferred).
+  const own = <T extends Float32Array | Uint32Array>(a: T): T => (a.buffer === grid.vertices.buffer || a.buffer === grid.faces.buffer ? (a.slice() as T) : a);
   return {
-    position: g.getAttribute("position").array as Float32Array,
+    position: own(g.getAttribute("position").array as Float32Array),
     normal: g.getAttribute("normal").array as Float32Array,
-    index: idx ? (idx.array as Uint32Array) : null,
+    index: idx ? own(idx.array as Uint32Array) : null,
     value: gridVertexValues(grid as AnalysisGrid, values, smooth),
+    bounds: [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z],
   };
 }
 
@@ -160,5 +167,9 @@ export function drawGeometry(d: DrawArrays): THREE.BufferGeometry {
   g.setAttribute("normal", new THREE.BufferAttribute(d.normal, 3));
   if (d.index) g.setIndex(new THREE.BufferAttribute(d.index, 1));
   g.setAttribute("value", new THREE.BufferAttribute(d.value, 1));
+  if (d.bounds) {
+    g.boundingBox = new THREE.Box3(new THREE.Vector3(d.bounds[0], d.bounds[1], d.bounds[2]), new THREE.Vector3(d.bounds[3], d.bounds[4], d.bounds[5]));
+    g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
+  }
   return g;
 }
