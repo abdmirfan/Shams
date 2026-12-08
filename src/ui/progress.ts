@@ -26,7 +26,9 @@ let host: HTMLElement | null = null;
 
 /** Where the cards go (the 3D view element). Call once at start-up. */
 export function setTaskHost(el: HTMLElement) {
-  host = h("div", { class: "tasks", role: "status", "aria-live": "polite" });
+  // Not a live region itself: the percent changes many times a second. Each card's `say` line is
+  // the live part, updated on a new stage and every 10 % (review N5).
+  host = h("div", { class: "tasks" });
   el.append(host);
 }
 
@@ -45,12 +47,15 @@ export function leftText(seconds: number): string {
 
 export function startTask(title: string, opts: { onCancel?: () => void } = {}): TaskHandle {
   const stageEl = h("div", { class: "task-stage" }, t().tasks.working);
-  const pctEl = h("span", { class: "task-pct" });
+  const pctEl = h("span", { class: "task-pct", "aria-hidden": "true" });
+  const sayEl = h("span", { class: "sr-only", role: "status", "aria-live": "polite" });
+  let said = "";
+  const say = (text: string) => { if (text !== said) { said = text; sayEl.textContent = text; } };
   const etaEl = h("span", { class: "task-eta" });
   const bar = h("div", { class: "bar" });
   const track = h("div", { class: "progress indeterminate" }, bar);
   const card = h("div", { class: "task-card" },
-    h("div", { class: "task-head" }, h("strong", {}, title), pctEl),
+    h("div", { class: "task-head" }, h("strong", {}, title), pctEl, sayEl),
     stageEl,
     track,
     h("div", { class: "task-foot" }, etaEl,
@@ -62,6 +67,7 @@ export function startTask(title: string, opts: { onCancel?: () => void } = {}): 
     if (cancelled) return;
     cancelled = true;
     stageEl.textContent = t().tasks.cancelling;
+    say(t().tasks.cancelling);
     opts.onCancel?.();
   };
   host?.append(card);
@@ -73,6 +79,7 @@ export function startTask(title: string, opts: { onCancel?: () => void } = {}): 
       if (cancelled) return;
       if (stageEl.textContent !== stage) stageEl.textContent = stage;
       const known = fraction != null && Number.isFinite(fraction);
+      say(known ? `${stage} ${Math.floor(Math.min(1, Math.max(0, fraction!)) * 10) * 10}%` : stage);
       track.classList.toggle("indeterminate", !known);
       if (!known) { pctEl.textContent = ""; etaEl.textContent = ""; bar.style.width = ""; return; }
       const f = Math.min(1, Math.max(0, fraction!));

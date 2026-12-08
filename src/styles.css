@@ -383,3 +383,6 @@ dialog.material-detail { width: min(820px, 94vw); max-height: 88vh; overflow: au
 dialog.material-detail::backdrop { background: rgb(0 0 0 / 0.35); }
 dialog.material-detail form { margin-top: 14px; text-align: end; }
 .material-source + .material-source { margin-top: 3px; }
+
+/* Read by screen readers only. */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
