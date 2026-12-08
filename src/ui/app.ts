@@ -34,7 +34,7 @@ import { ClimateTool } from "./climate";
 import { ExportTool } from "./export";
 import { classifyGpu, shortGpuName } from "./gpu";
 import type { BlobFile, ProjectState, RadiationSettings, SunHoursSettings } from "../project/format";
-import { ProjectController, type ProjectHost } from "./project";
+import { ProjectController, type PreparedModel, type ProjectHost } from "./project";
 import { setTaskHost, startTask } from "./progress";
 
 type RailId = "model" | "site" | "sun" | "sunHours" | "radiation" | "daylight" | "climate" | "ventilation" | "export";
@@ -932,6 +932,19 @@ export class App implements ProjectHost {
    * e.g. the .mtl of an .obj (its colours).
    */
   async load(file: File, companions: File[] = [], parse: ParseOptions = this.parseOpts) {
+    const r = await this.importStaged(file, companions, parse);
+    if (r.ok) r.commit();
+    else this.s.error = r.error;
+    this.renderPanel();
+    this.renderHeader();
+  }
+
+  /**
+   * Imports a model without touching the scene: the current model, settings and project stay as
+   * they are until `commit()` puts the new model in. A cancelled or failed import changes nothing
+   * (project open relies on this, re-review R2).
+   */
+  async importStaged(file: File, companions: File[] = [], parse: ParseOptions = this.parseOpts): Promise<PreparedModel> {
     const T = t();
     const phaseLabel = { read: T.report.reading, parse: T.report.parsing, mesh: T.report.meshing, edges: T.report.edges, split: T.report.splitting, bvh: T.report.picking };
     this.importAbort?.abort();
@@ -959,23 +972,35 @@ export class App implements ProjectHost {
           }
         },
       });
-      // The in-memory copy the import worker read and hashed (never the disk-backed File, which
-      // cannot be read once the user changes, moves or deletes the file: save would then fail).
-      const src = model.source ?? (await memoryCopy(file, companions));
-      this.lastModel = { name: file.name, data: src.model, companions: src.companions };
-      if (this.s.model) disposeModel(this.s.model.root);
-      this.vp.modelRoot.clear();
-      this.vp.modelRoot.add(model.root);
-      this.s.model = model;
-      setDisplayUnit(model.report.units);
-      this.afterModelChange();
-      this.vp.setView("persp");
+      // The in-memory copy the import read and hashed (never the disk-backed File, which cannot be
+      // read once the user changes, moves or deletes the file, and whose bytes might no longer match
+      // report.sha256). Every import path returns one; if one ever does not, refuse (review N-g).
+      const src = model.source;
+      if (!src) {
+        console.error("import returned no in-memory copy of the model");
+        throw new ImportError("badFile");
+      }
+      return {
+        ok: true,
+        commit: () => {
+          this.lastModel = { name: file.name, data: src.model, companions: src.companions };
+          if (this.s.model) disposeModel(this.s.model.root);
+          this.vp.modelRoot.clear();
+          this.vp.modelRoot.add(model.root);
+          this.s.model = model;
+          setDisplayUnit(model.report.units);
+          this.afterModelChange();
+          this.vp.setView("persp");
+        },
+      };
     } catch (err) {
+      let error: string;
       if (err instanceof ImportError && err.code in T.importErr) {
-        this.s.error = fmt(T.importErr[err.code as keyof typeof T.importErr], err.params);
+        error = fmt(T.importErr[err.code as keyof typeof T.importErr], err.params);
         if (err.params.detail) console.warn(err.params.detail);
-      } else this.s.error = err instanceof Error ? err.message : String(err);
+      } else error = err instanceof Error ? err.message : String(err);
       console.error(err);
+      return { ok: false, cancelled: (err instanceof ImportError && err.code === "aborted") || abort.signal.aborted, error };
     } finally {
       task.done();
       if (this.importAbort === abort) this.importAbort = null;
@@ -1154,6 +1179,11 @@ export class App implements ProjectHost {
     return this.s.error;
   }
 
+  /** Imports a project's model without touching the scene (ProjectHost; see importStaged). */
+  prepareModel(name: string, data: Blob | Uint8Array, companions: BlobFile[] = [], parse?: ParseOptions): Promise<PreparedModel> {
+    return this.importStaged(new File([data as BlobPart], name), companions.map((c) => new File([c.data as BlobPart], c.name)), parse ?? this.parseOpts);
+  }
+
   /** 512 x 320 PNG of the viewport: renders one frame and copies it in the same frame. */
   captureThumbnail(): Promise<Uint8Array | null> {
     const canvas = this.vp.renderer.domElement;
@@ -1258,12 +1288,4 @@ function ditherCanvas(ctx: CanvasRenderingContext2D, w: number, h: number) {
     d[i] += n; d[i + 1] += n; d[i + 2] += n;
   }
   ctx.putImageData(img, 0, 0);
-}
-
-/** Fallback when an import returned no in-memory source (not expected): copy the files into memory now. */
-async function memoryCopy(file: File, companions: File[]): Promise<{ model: Blob; companions: BlobFile[] }> {
-  return {
-    model: new Blob([await file.arrayBuffer()]),
-    companions: await Promise.all(companions.map(async (c) => ({ name: c.name, data: new Blob([await c.arrayBuffer()]) }))),
-  };
 }

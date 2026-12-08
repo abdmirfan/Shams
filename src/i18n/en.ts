@@ -112,7 +112,8 @@ export const en = {
     saveDialog: "Save Noor project", openDialog: "Open Noor project", namePrompt: "Project name",
     restoreTitle: "Noor did not close properly last time.", restoreText: "Restore the latest autosave, \"{name}\" ({d})?", restore: "Restore", discard: "No thanks",
     restored: "Restored from autosave.", opened: "Opened {name}.", modelMissing: "This project has no model stored. Settings were restored.",
-    modelFailed: "The stored model could not be loaded: {e}",
+    openCancelled: "Opening cancelled. The open project was not changed.",
+    openModelFailed: "The project was not opened: its model could not be imported ({e}). The project file was not changed.",
     errors: {
       notZip: "This file is damaged or is not a Noor project.", missingProject: "This file has no project settings, so it is not a Noor project.",
       badProject: "The project settings in this file are damaged: {e}", newer: "This project was saved by a newer version of Noor. Update Noor to open it.",

@@ -19,12 +19,18 @@ export interface ProjectHost {
   /** The model file from the last import. */
   lastModel: { name: string; data: Blob; companions?: BlobFile[] } | null;
   captureThumbnail(): Promise<Uint8Array | null>;
-  /** Imports model bytes like a dropped file. Resolves to an error message, or null on success. */
-  loadModel(name: string, data: Blob | Uint8Array, companions?: BlobFile[], parse?: { ifcIncludeServices?: boolean }): Promise<string | null>;
+  /**
+   * Imports model bytes like a dropped file, without touching the scene: the current project stays
+   * as it is until `commit()` (a cancelled or failed import changes nothing).
+   */
+  prepareModel(name: string, data: Blob | Uint8Array, companions?: BlobFile[], parse?: { ifcIncludeServices?: boolean }): Promise<PreparedModel>;
   /** Back to an empty scene with default settings. */
   resetProject(): void;
   pickModelFile(): void;
 }
+
+/** A model imported for a project being opened, not yet in the scene. */
+export type PreparedModel = { ok: true; commit(): void } | { ok: false; cancelled: boolean; error: string };
 
 const baseName = (file: string) => file.replace(/\.[^.]+$/, "");
 
@@ -57,6 +63,9 @@ export class ProjectController {
       storage: this.storage,
       fingerprint: () => this.fingerprint(),
       snapshot: () => this.snapshot(),
+      // While Save or Open runs, wait: the autosave would zip the same big model a second time, or
+      // write the half-opened project (re-review R4).
+      isBusy: () => this.busy,
       // Non-blocking notice (EN + AR), once per run of failures: crash recovery has stopped.
       onError: (e) => this.toast(fmt(t().project.autosaveFailed, { e: e instanceof Error ? e.message : String(e) }), true),
     });
@@ -77,7 +86,7 @@ export class ProjectController {
     if (isTauri()) {
       const { getCurrentWindow } = await import("@tauri-apps/api/window");
       await getCurrentWindow().onCloseRequested(async () => {
-        await Promise.race([this.autosaver.flush().catch(() => false), new Promise((r) => setTimeout(r, 3000))]);
+        await Promise.race([this.autosaver.flush(true).catch(() => false), new Promise((r) => setTimeout(r, 3000))]);
         endSession();
       });
       // Opened by double-clicking a .noor file in Explorer: open that project.
@@ -161,7 +170,8 @@ export class ProjectController {
   private async snapshot() {
     const state = this.stateNow();
     const thumb = await this.host.captureThumbnail();
-    const bytes = await writeShamsAsync(state, this.host.lastModel?.data ?? null, thumb, this.host.lastModel?.companions);
+    // Its own zip worker: cancelling a Save or Open never ends an autosave (re-review R4).
+    const bytes = await writeShamsAsync(state, this.host.lastModel?.data ?? null, thumb, this.host.lastModel?.companions, undefined, "autosave");
     return {
       name: safeFileName(state.name),
       bytes,
@@ -248,10 +258,26 @@ export class ProjectController {
   }
 
   /**
-   * Loads a project file into the app. Returns what was read, or null if it could
-   * not be opened. `bytes` is handed to the zip worker (detached afterwards).
+   * Loads a project file into the app. Returns what was read, or null if it could not be opened.
+   * `bytes` is handed to the zip worker (detached afterwards).
+   *
+   * All or nothing (re-review R2): the file is unzipped and its model imported while the current
+   * project stays on screen and untouched. Only when both have worked is the current project
+   * replaced. A Cancel (on the unzip or on the model import card) or a model that cannot be imported
+   * abandons the whole open: the previous project, its model and the file it is saved in stay as
+   * they were, so a following Ctrl+S can never write a project without its model over the file.
    */
   private async openBytes(bytes: Uint8Array, ref: SaveResult | null, keepDirty = false): Promise<ShamsFiles | null> {
+    if (this.busy) return null; // a Save or another Open is running
+    this.busy = true;
+    try {
+      return await this.openBytesNow(bytes, ref, keepDirty);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async openBytesNow(bytes: Uint8Array, ref: SaveResult | null, keepDirty: boolean): Promise<ShamsFiles | null> {
     const T = t();
     let parsed;
     const ctrl = new AbortController();
@@ -261,7 +287,10 @@ export class ProjectController {
       parsed = await readShamsAsync(bytes, ctrl.signal);
     } catch (e) {
       task.done();
-      if ((e as Error)?.name === "AbortError") return null; // the open project stays as it was
+      if ((e as Error)?.name === "AbortError") {
+        this.toast(T.project.openCancelled); // the open project stays as it was
+        return null;
+      }
       // A damaged file says so; anything else (out of memory, a crashed worker) is shown as it is.
       const msg = e instanceof ShamsFileError
         ? fmt(T.project.errors[e.code], { e: e.message })
@@ -270,16 +299,27 @@ export class ProjectController {
       if (!this.home.isOpen) this.toast(msg, true);
       return null;
     }
-    task.done(); // the model import shows its own card
-    // Keep a recovery copy of unsaved changes before they are replaced, then stop
-    // autosaving until the new project is in: a slow model import must not write the
-    // half-loaded scene under the previous project's name.
-    await this.autosaver.flush();
+    task.done(); // the model import shows its own card (with Cancel)
+    let model: PreparedModel | null = null;
+    if (parsed.model && parsed.modelName) {
+      model = await this.host.prepareModel(parsed.modelName, parsed.model, parsed.companions, parsed.state.importOptions);
+      if (!model.ok) {
+        if (model.cancelled) this.toast(T.project.openCancelled);
+        else {
+          const msg = fmt(T.project.openModelFailed, { e: model.error });
+          this.home.setNote(fmt(T.home.openFailed, { e: msg }));
+          if (!this.home.isOpen) this.toast(msg, true);
+        }
+        return null;
+      }
+    }
+    // Keep a recovery copy of unsaved changes before they are replaced, then stop autosaving
+    // until the new project is in.
+    await this.autosaver.flush(true);
     this.autosaver.paused = true;
-    let problem: string | null = null;
     try {
       this.host.resetProject();
-      if (parsed.model && parsed.modelName) problem = await this.host.loadModel(parsed.modelName, parsed.model, parsed.companions, parsed.state.importOptions);
+      if (model?.ok) model.commit();
       this.host.applyProjectState(parsed.state);
     } finally {
       this.autosaver.paused = false;
@@ -293,8 +333,7 @@ export class ProjectController {
     this.autosaver.markClean();
     this.refreshChip();
     this.home.hide();
-    if (problem) this.toast(fmt(T.project.modelFailed, { e: problem }), true);
-    else if (!parsed.model) this.toast(T.project.modelMissing);
+    if (!parsed.model) this.toast(T.project.modelMissing);
     else this.toast(keepDirty ? T.project.restored : fmt(T.project.opened, { name: this.name }));
     return parsed;
   }
