@@ -375,7 +375,7 @@ Goal: Noor works as well for urban designers (streets, squares, blocks, district
 
 **Total new work ≈ 64 agent-days** (U7 and the CFD part of U8 are already counted in D1/D4). Proposed order: U2 → U5 → U1 → U3 → U4 → U6 → U10 → U9 → U8 stage 1 → U11, with U7 and CFD following the D-stages. U1 waits for materials M1 (surface temperatures).
 
-**Added by Irfan (2026-12-08, 11:55), to be researched before building** (research report extension first: methods, validation, standards, accuracy, engine/data licences):
+**Added by Irfan (2026-12-08, 11:55-11:56), all in V2, to be researched before building** (research report extension first: methods, validation, standards, accuracy, engine/data licences):
 
 | # | Feature | Candidate methods (to be confirmed by research) |
 |---|---|---|
@@ -387,6 +387,9 @@ Goal: Noor works as well for urban designers (streets, squares, blocks, district
 | U17 | Before/after design comparison (difference maps for any analysis) | Same grid, Δ maps, paired statistics |
 | U18 | Noise mapping (road/traffic, façade levels) | CNOSSOS-EU (Directive 2015/996), ISO 9613-2 |
 | U19 | Walkability and street-network analysis | Space syntax (integration, choice), network centrality, walk-shed/isochrones on OSM streets |
+| U20 | Reflected solar glare and solar convergence from glazed/curved facades onto streets and neighbours | Specular ray tracing (Radiance), glare criteria for pedestrians/drivers |
+| U21 | View analysis: what each window/space sees (sky, river, landmarks), view obstruction % | EN 17037 view criteria, view percent, isovists |
+| U22 | Shaded walking routes: draw a route, hourly shade share and heat exposure along it, shadier alternatives | Sun/shade engine + UTCI/MRT + street network |
 
 **Updated after the research report (2026-12-08, project files research/urban-analysis.md)**
 - Build order: U2 → U5 → U3 → U4 → U1 → U6 → U10 → U9 → U7 → U8 (indicators, then CFD) → U11. Trees and ground surface temperature come before comfort maps, because MRT (driven by shade and hot ground) decides outdoor comfort in Iraqi summer.
