@@ -97,6 +97,10 @@ pub struct RunOutput {
 /// killed). Each stderr line goes to `on_line` as it arrives (rcontrib -t and
 /// the other reporters print progress there).
 pub fn run(spec: RunSpec, cancel: Arc<AtomicBool>, mut on_line: impl FnMut(&str) + Send + 'static) -> Result<RunOutput, String> {
+    // Cancelled before the program starts (the cancel can arrive while the job is still being set up).
+    if cancel.load(Ordering::SeqCst) {
+        return Ok(RunOutput { code: None, stdout: Vec::new(), stderr: String::new(), cancelled: true });
+    }
     let mut cmd = Command::new(&spec.exe);
     cmd.args(&spec.args).current_dir(&spec.cwd).stdin(if spec.stdin.is_some() { Stdio::piped() } else { Stdio::null() }).stderr(Stdio::piped());
     match &spec.stdout_file {
@@ -171,6 +175,8 @@ pub fn run(spec: RunSpec, cancel: Arc<AtomicBool>, mut on_line: impl FnMut(&str)
         _ => Vec::new(),
     };
     let stderr = stderr_thread.and_then(|t| t.join().ok()).unwrap_or_default();
+    // A cancel that arrived while the program was finishing still counts: the caller gets "cancelled", not a result.
+    let cancelled = cancelled || cancel.load(Ordering::SeqCst);
     Ok(RunOutput { code: status.and_then(|s| s.code()), stdout, stderr, cancelled })
 }
 
@@ -218,6 +224,18 @@ mod tests {
         assert_eq!(out.stdout, b"hello sky");
         assert_eq!(*lines.lock().unwrap(), vec!["progress 50%".to_string(), "done".to_string()]);
         assert!(!out.cancelled);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancel_before_start_never_spawns() {
+        let out = run(
+            RunSpec { exe: "/definitely/not/a/program".into(), args: vec![], cwd: std::env::temp_dir(), env: vec![], stdin: None, stdout_file: None },
+            Arc::new(AtomicBool::new(true)),
+            |_| {},
+        )
+        .unwrap();
+        assert!(out.cancelled);
     }
 
     #[cfg(unix)]

@@ -136,8 +136,13 @@ pub async fn radiance_run(app: tauri::AppHandle, jobs: tauri::State<'_, Jobs>, r
         std::fs::write(work.join(&f.name), &f.text).map_err(|e| format!("Cannot write {}: {e}", f.name))?;
     }
 
-    let cancel = Arc::new(AtomicBool::new(false));
-    jobs.0.lock().map_err(|_| "job table poisoned")?.insert(req.job_id.clone(), cancel.clone());
+    // A cancel for this job may already have arrived (radiance_cancel leaves its flag in the table): reuse it.
+    let cancel = jobs.0.lock().map_err(|_| "job table poisoned")?.entry(req.job_id.clone()).or_insert_with(|| Arc::new(AtomicBool::new(false))).clone();
+    if cancel.load(Ordering::SeqCst) {
+        if let Ok(mut j) = jobs.0.lock() { j.remove(&req.job_id); }
+        let _ = std::fs::remove_dir_all(&work);
+        return Err("cancelled".into());
+    }
 
     let sep = if cfg!(windows) { ";" } else { ":" };
     let raypath = format!("{}{sep}{}", work.display(), dir.join("lib").display());
@@ -193,13 +198,18 @@ pub async fn radiance_run(app: tauri::AppHandle, jobs: tauri::State<'_, Jobs>, r
     }))
 }
 
-/// Stops a running job (the process is killed; its run returns "cancelled").
+/// Stops a job (a running process is killed; its run returns "cancelled").
+/// A cancel that arrives before the run registers is kept, so that run
+/// starts as cancelled instead of the cancel being lost.
 #[tauri::command]
-pub fn radiance_cancel(jobs: tauri::State<'_, Jobs>, job_id: String) -> bool {
-    match jobs.0.lock().ok().and_then(|j| j.get(&job_id).cloned()) {
-        Some(flag) => { flag.store(true, Ordering::Relaxed); true }
-        None => false,
-    }
+pub fn radiance_cancel(jobs: tauri::State<'_, Jobs>, job_id: String) -> Result<bool, String> {
+    core::check_job_id(&job_id)?;
+    let mut table = jobs.0.lock().map_err(|_| "job table poisoned")?;
+    // The table only holds running jobs and early cancels; keep a stray flood of cancels from growing it.
+    if table.len() > 256 && !table.contains_key(&job_id) { return Ok(false); }
+    let flag = table.entry(job_id).or_insert_with(|| Arc::new(AtomicBool::new(false)));
+    flag.store(true, Ordering::SeqCst);
+    Ok(true)
 }
 
 /// Removes a kept job folder.

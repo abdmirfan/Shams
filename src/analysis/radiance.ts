@@ -54,18 +54,32 @@ export const newJobId = (prefix = "job") => `${prefix}-${Date.now().toString(36)
  */
 export async function runRadiance(req: RadianceRequest, opts: { signal?: AbortSignal; onProgress?: (line: string) => void } = {}): Promise<RadianceResult> {
   if (!isTauri()) throw new Error("Radiance needs the desktop app");
-  const { invoke } = await import("@tauri-apps/api/core");
-  const { listen } = await import("@tauri-apps/api/event");
-  const unlisten = opts.onProgress
-    ? await listen<{ jobId: string; line: string }>("radiance-progress", (e) => { if (e.payload.jobId === req.jobId) opts.onProgress!(e.payload.line); })
-    : null;
-  const onAbort = () => void invoke("radiance_cancel", { jobId: req.jobId });
+  // Set by an abort at any moment, also while the imports below are still loading.
+  let cancelled = !!opts.signal?.aborted;
+  let invoked = false;
+  let cancelSent = false;
+  let invokeFn: typeof import("@tauri-apps/api/core").invoke | null = null;
+  const sendCancel = () => {
+    // The Rust side keeps a cancel that arrives before the run registers, so sending right after invoke is safe.
+    if (invoked && invokeFn && !cancelSent) { cancelSent = true; void invokeFn("radiance_cancel", { jobId: req.jobId }); }
+  };
+  const onAbort = () => { cancelled = true; sendCancel(); };
   opts.signal?.addEventListener("abort", onAbort);
+  let unlisten: (() => void) | null = null;
   try {
-    if (opts.signal?.aborted) throw abortError();
-    return await invoke<RadianceResult>("radiance_run", { req });
+    const { invoke } = await import("@tauri-apps/api/core");
+    const { listen } = await import("@tauri-apps/api/event");
+    invokeFn = invoke;
+    if (opts.onProgress) unlisten = await listen<{ jobId: string; line: string }>("radiance-progress", (e) => { if (e.payload.jobId === req.jobId) opts.onProgress!(e.payload.line); });
+    if (cancelled) throw abortError(); // aborted before the run was sent: nothing to cancel
+    const run = invoke<RadianceResult>("radiance_run", { req });
+    invoked = true;
+    if (cancelled) sendCancel(); // aborted between the check and the call
+    const result = await run;
+    if (cancelled) throw abortError(); // finished just as the user cancelled: the result is not wanted
+    return result;
   } catch (e) {
-    if (String(e) === "cancelled" || opts.signal?.aborted) throw abortError();
+    if (cancelled || String(e) === "cancelled") throw abortError();
     throw e instanceof Error ? e : new Error(String(e));
   } finally {
     opts.signal?.removeEventListener("abort", onAbort);
