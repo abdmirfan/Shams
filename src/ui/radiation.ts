@@ -403,7 +403,8 @@ export class RadiationTool {
       if (!trace) {
         this.setStage(T.stageGrid, 0.04);
         await nextFrame();
-        const all = collectWorldGeometries(model);
+        // Glass blocks the sky unless "Glass lets sunlight through" is on (userData.letsSunThrough, as in Sun Hours).
+        const all = collectWorldGeometries(model, (m) => !m.userData.letsSunThrough);
         if (!all.length) throw new Error(T.noGeometry);
         const analysis = collectWorldGeometries(model, (m) => m.userData.role !== "context");
         const bvh = buildContext(all);
