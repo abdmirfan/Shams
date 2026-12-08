@@ -255,7 +255,18 @@ async fn run_job<T: Send + 'static>(
         });
     }
     let p2 = progress.clone();
-    let out = tauri::async_runtime::spawn_blocking(move || f(&p2)).await.map_err(|e| e.to_string());
+    // A panic in the core (a bug; release builds unwind, Cargo.toml) becomes this job's
+    // error, and the caller falls back to the TS path; the app and the other jobs go on.
+    // Nothing shared is left half-changed: the job owns its data, and the state's
+    // mutexes are not held while it runs.
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&p2))).unwrap_or_else(|e| {
+            let what = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
+            Err(format!("internal error in the native core: {what}"))
+        })
+    })
+    .await
+    .map_err(|e| e.to_string());
     finished.store(true, Ordering::SeqCst);
     if let Ok(mut j) = state.jobs.lock() {
         j.remove(id);

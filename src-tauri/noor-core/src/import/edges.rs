@@ -99,14 +99,14 @@ pub fn edges_geometry(position: &[f32], index: &[u32], progress: &crate::progres
                 Some(s) => {
                     // edgeData.get(reverseHash) is null (already matched): JS still sets it to null again.
                     let _ = s;
-                    if !slot_of.contains_key(&hash) {
-                        slot_of.insert(hash, slots.len() as u32);
+                    if let std::collections::hash_map::Entry::Vacant(v) = slot_of.entry(hash) {
+                        v.insert(slots.len() as u32);
                         slots.push(Some(EdgeData { index0: idx[j], index1: idx[jn], normal }));
                     }
                 }
                 None => {
-                    if !slot_of.contains_key(&hash) {
-                        slot_of.insert(hash, slots.len() as u32);
+                    if let std::collections::hash_map::Entry::Vacant(v) = slot_of.entry(hash) {
+                        v.insert(slots.len() as u32);
                         slots.push(Some(EdgeData { index0: idx[j], index1: idx[jn], normal }));
                     }
                 }

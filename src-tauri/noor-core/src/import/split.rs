@@ -18,7 +18,7 @@ pub const RADIAL_LIMIT: usize = 64;
 /// Cancel check every CHUNK steps of a loop over triangles or edges.
 #[inline]
 fn stop(i: usize, progress: Option<&Progress>) -> Result<(), ImportFail> {
-    if i % CHUNK == 0 && progress.is_some_and(|p| p.cancelled()) {
+    if i.is_multiple_of(CHUNK) && progress.is_some_and(|p| p.cancelled()) {
         return Err(ImportFail::aborted());
     }
     Ok(())

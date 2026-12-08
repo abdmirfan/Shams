@@ -36,7 +36,7 @@ pub fn feature_size<'a>(list: impl Iterator<Item = (&'a [f32], &'a [u32])> + Clo
     let mut k = 0usize;
     for (pos, index) in list {
         for t in index.chunks_exact(3) {
-            if k % step != 0 {
+            if !k.is_multiple_of(step) {
                 k += 1;
                 continue;
             }
@@ -94,14 +94,14 @@ pub fn guess_units(size: [f64; 3], up: &str, feature: f64) -> &'static str {
     }
     let plan_ok = |u: &str| {
         let p = plan * unit_scale(u);
-        p >= 1.0 && p <= 20_000.0
+        (1.0..=20_000.0).contains(&p)
     };
     let mut cands: Vec<&'static str> = ORDER
         .iter()
         .copied()
         .filter(|u| {
             let h = height * unit_scale(u);
-            h >= 2.0 && h <= 600.0 && plan_ok(u)
+            (2.0..=600.0).contains(&h) && plan_ok(u)
         })
         .collect();
     if cands.is_empty() {

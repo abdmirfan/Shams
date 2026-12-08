@@ -9,6 +9,20 @@
 //! No Tauri types here: the app's commands (src-tauri/src/core.rs) and the
 //! test CLI (src/bin/noor-core-cli.rs) are thin layers over this crate.
 
+// Style lints left on purpose (review N9): the code mirrors the TS sources it
+// must match bit for bit. Negated comparisons and hand-written clamps keep
+// JavaScript's NaN behaviour (`!(a < b)` is not `a >= b` for NaN, and
+// `x.clamp()` panics or differs on NaN where Math.max/min do not); index loops
+// follow the TS loops line by line; long argument lists are the TS signatures.
+#![allow(
+    clippy::neg_cmp_op_on_partial_ord,
+    clippy::manual_clamp,
+    clippy::manual_range_contains,
+    clippy::needless_range_loop,
+    clippy::too_many_arguments,
+    clippy::type_complexity
+)]
+
 pub mod bvh;
 pub mod import;
 pub mod gen;

@@ -620,8 +620,8 @@ pub fn read_obj(text: &str, collector: &mut Collector, report: &mut Report, mtl:
                 st.start_object(&name, true);
             }
             _ => {
-                if line.starts_with("usemtl ") {
-                    let name = jsnum::trim(&line[7..]).to_string();
+                if let Some(rest) = line.strip_prefix("usemtl ") {
+                    let name = jsnum::trim(rest).to_string();
                     st.obj().start_material(&name);
                 }
                 // mtllib, usemap, s and anything else change nothing that reaches the collector.
@@ -710,7 +710,7 @@ pub fn read_obj(text: &str, collector: &mut Collector, report: &mut Report, mtl:
             let count = m.group_count.unwrap_or(0);
             let s = (m.group_start * 3).clamp(0, len);
             let e = ((m.group_start + count) * 3).min(len).max(0);
-            let (s, e) = (s as usize, (e.max(s as i64)) as usize);
+            let (s, e) = (s as usize, e.max(s) as usize);
             let (ps, pe) = (stored(s), stored(e));
             let (skipped, skipped_box) = skipped_in(&o.skips, s / 3, e / 3);
             collector.add(part(crate::mem::try_copy(&o.vertices[ps..pe])?, crate::mem::try_copy(&o.normals[ps..pe])?, mat_of(mi), skipped, skipped_box));

@@ -39,5 +39,10 @@ opt-level = 3
 codegen-units = 1
 lto = true
 opt-level = "s"
-panic = "abort"
+# unwind, not abort (review of N1, item 6): the native core runs inside the app
+# process, and core.rs run_job turns a panic in a core command into an error,
+# so the WebView falls back to the TypeScript path instead of the app closing
+# with the user's unsaved work. Out-of-memory still aborts in Rust whatever
+# this says: the core allocates large buffers with try_reserve (mem.rs).
+panic = "unwind"
 strip = true
