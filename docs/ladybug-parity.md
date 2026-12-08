@@ -312,6 +312,37 @@ Noor is a professional tool for **students, academic researchers and practising 
 4. Professional output quality (exports, legends, labels, Arabic).
 5. Student clarity: defaults, plain-language help, no dead ends.
 
+## 12. Materials: one shared material system (Irfan, 2026-12-08)
+
+Goal: wherever a material changes a result, Noor uses the surface's real material, from one library, and says which one it used. Stage **M1**, built **before R2 daylight** (daylight is meaningless without reflectances).
+
+**Where materials matter (and where they don't)**
+
+| Analysis | Uses material? | How |
+|---|---|---|
+| Sun hours, shadows, sun path | Only glass (passes sun or not) | Geometry only; same as Ladybug |
+| Incident radiation | Optional | Default = Ladybug-compatible (black sky, no reflections, context opaque). New option: "include reflections" via Radiance (rcontrib, -ab ≥ 1) using reflectances and glass transmittance |
+| Daylight (DF, illuminance, annual, glare) | Essential | Radiance plastic/metal/glass/trans materials from reflectance, specularity, roughness, VT |
+| Energy (EnergyPlus) | Essential | Constructions as layers (thickness, conductivity, density, specific heat, absorptance, emissivity); glazing by U-value, SHGC, VT |
+| Surface temperature, MRT, comfort maps | Essential | Emissivity, absorptance, thermal mass |
+| Solar/PV | Panel and ground albedo | Albedo + module data |
+
+**Library**
+- Every entry has optical properties (visible reflectance, specularity, roughness, solar absorptance, emissivity; for glass: visible transmittance VT, SHGC, U-value) and thermal properties (conductivity, density, specific heat), plus a source citation per value.
+- Iraqi set first: fired brick (tabouk), concrete block, poured concrete, juss/gypsum plaster, cement plaster, limestone/marble (Mosul marble), stone cladding, wooden shanasheel screens (as a perforated layer with openness factor), mashrabiya, timber, steel, aluminium, typical single and double clear glazing, tinted and low-e glazing, roof build-ups (concrete slab + soil/bitumen/tiles), common ground covers (soil, sand, asphalt, grass, water).
+- Sources to cite: ASHRAE Handbook Fundamentals (2021) ch. 26 and 33, CIBSE Guide A (2015), ISO 10456, the Iraqi thermal insulation code, the LBNL IGDB/WINDOW data for glazing, and the OpenStudio Standards data (BSD-licensed data, cited). Measured Iraqi values from published papers where available. No Honeybee code.
+- Users can add their own materials and save them in the project or in a personal library.
+
+**Mapping**
+- Auto-map on import by material name, layer name, IFC material (IfcMaterial / layer sets), colour and transparency; each object shows its material and how it was chosen (by name / by IFC / default).
+- Per-object override by click (same Assign tool as roles and glass) and per-layer.
+- Unmapped surfaces get a stated default (e.g. 35 % reflectance generic wall, as Honeybee), never silently.
+
+**Reproducibility**
+- Materials and every value used are saved in the .noor project and stamped on results and exports (CSV comments, PDF settings box), with the library version.
+
+**Effort:** about 15–20 agent-days (library + citations ~6, mapping + UI ~6, Radiance/energy wiring and tests ~6).
+
 ## Totals and order
 
 - **v1 additions from this list:** sky matrix and incident radiation (done 2026-12-08), view percent, sky mask, daylight factor, illuminance. About 11 agent-days left. All of these sit on the Radiance stage already in the queue.
