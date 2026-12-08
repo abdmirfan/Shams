@@ -7,7 +7,7 @@
  * be identical, which is checked too.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -20,9 +20,10 @@ import { prepareLayers } from "../../src/import/split";
 import { groundGrid } from "../../src/analysis/grid";
 import { sunVectors } from "../../src/analysis/sunvectors";
 import { computeSunHours, packOccluder } from "../../src/analysis/sunhours";
+import { CLI, HAVE_CLI, noteSkip } from "../core-cli";
 
-const CLI = process.env.NOOR_CORE_CLI ?? join(__dirname, "../../src-tauri/target/release/noor-core-cli");
-const ON = process.env.NOOR_PERF === "1" && existsSync(CLI);
+const ON = process.env.NOOR_PERF === "1" && HAVE_CLI;
+if (process.env.NOOR_PERF === "1") noteSkip("native perf");
 const SITE = { lat: 33.3152, lon: 44.3661, tz: 3 };
 const dir = ON ? mkdtempSync(join(tmpdir(), "noor-perf-")) : "";
 afterAll(() => { if (dir) rmSync(dir, { recursive: true, force: true }); });
