@@ -12,7 +12,7 @@
 import { IGDB } from "./glazing";
 import type { Construction, Material, PropertyKey, PropertyValue, SourceRef, ValueStatus } from "./types";
 
-export const LIBRARY_VERSION = "2026.12-m1";
+export const LIBRARY_VERSION = "2026.12-m1.1";
 
 const v = (value: number, status: ValueStatus, sources: [string, string][], note?: string): PropertyValue => ({
   value, status, sources: sources.map(([id, where]): SourceRef => ({ id, where })), ...(note ? { note } : {}),
@@ -26,35 +26,41 @@ const MATTE = {
 
 // ---------------------------------------------------------------- shared optical values
 
-const BRICK_SOLABS = v(0.65, "checked", [["oke1987", "urban materials table: brick albedo 0.20–0.40"]],
-  "Oke: brick albedo 0.20–0.40, i.e. solar absorptance 0.60–0.80. Iraqi tabouk is a light buff brick (upper end of the albedo range when clean), but walls weather and collect dust; albedo 0.35 is chosen (absorptance 0.65). No measurement of Iraqi brick reflectance was found.");
-const BRICK_EMIS = v(0.93, "checked", [["kaloush2008", "Table 3, p. 19: brick, published 0.93, measured 0.94"], ["oke1987", "urban materials table: brick 0.90–0.92"]],
-  "Range 0.90–0.94 (Oke 0.90–0.92; Kaloush et al. published 0.93, one field measurement 0.94). The published value used by Kaloush et al. is kept.");
-const CONCRETE_SOLABS = v(0.65, "checked", [["levinson2002", "Section 3.2 / Fig. 10: grey-cement concrete, mature, unexposed, all mixes mean albedo 0.35"]],
-  "Grey-cement concrete albedo: 0.35 (Levinson & Akbari, mean of mature unexposed mixes; 0.19–0.52 across mixes and exposure); Oke 0.10–0.35 for concrete walls. Walls are not abraded like pavements, so the unexposed grey-cement mean is used (absorptance 0.65).");
-const CONCRETE_EMIS = v(0.93, "checked", [["kaloush2008", "Table 3, p. 19: concrete, published 0.93–0.97, measured 0.90–0.98"], ["oke1987", "urban materials table: concrete 0.71–0.90"]],
-  "Range 0.71–0.98 across sources (Oke's lower values include smooth and painted finishes). 0.93 is the lowest published value in Kaloush et al. and inside their measured range for ordinary grey concrete.");
-const STONE_SOLABS = v(0.65, "checked", [["oke1987", "urban materials table: stone albedo 0.20–0.35"]],
-  "Oke: stone albedo 0.20–0.35. Iraqi limestone and marble cladding is light (cream to grey), so the top of the range (0.35) is used: absorptance 0.65. No measurement of Iraqi stone reflectance was found.");
-const STONE_EMIS = v(0.90, "checked", [["oke1987", "urban materials table: stone 0.85–0.95"]],
-  "Oke: 0.85–0.95. No measured value for limestone or marble was found that would favour either end, so 0.90 (centre) is used and flagged for the verification pass.");
+const BRICK_SOLABS = v(0.57, "checked", [["kotthaus2014", "Table C.1, B014: ceramic (clay) brick, yellow/grey, weathered, dusty, albedo 0.43"], ["oke1987", "urban materials table: brick albedo 0.20–0.40"]],
+  "Measured clay bricks (Kotthaus et al. Table C.1): red 0.31–0.35, light red new 0.43, yellow/grey weathered and dusty 0.43; Oke's handbook range 0.20–0.40 is dominated by red brick. Iraqi tabouk is a light buff (yellow) brick that weathers and collects dust, so the measured yellow, weathered, dusty brick is the closest analogue: albedo 0.43, absorptance 0.57 (verification m1.1; was 0.65 from the Oke range). No measurement of Iraqi brick reflectance was found.");
+const BRICK_EMIS = v(0.93, "checked", [["cibseC", "Table 3.7: brick 0.93 (normal)"], ["kaloush2008", "Table 3, p. 19: brick, field measurement 0.94"], ["kotthaus2014", "Table C.1: unpainted clay bricks 0.91–0.96"]],
+  "Near-normal values: CIBSE 0.93, Kaloush et al. field 0.94, Kotthaus et al. 0.91–0.96, Oke 0.90–0.92; Barreira et al. (emissometer, hemispherical) 0.88. The handbook value 0.93 sits inside the measured range. (m1.1: the earlier citation of Kaloush's 'published 0.93' was a camera maker's list, now replaced by primary sources; value unchanged.)");
+const CONCRETE_SOLABS = v(0.65, "checked", [["levinson2002", "Fig. 10: grey-cement concrete, mature, unexposed, all mixes mean albedo 0.35"]],
+  "Grey-cement concrete albedo: 0.35 (Levinson & Akbari, mean of mature unexposed grey mixes; all mixes of both cements 0.19–0.77); Kotthaus et al. measured grey concrete 0.21–0.42; Oke 0.10–0.35. Walls are not abraded like pavements, so the unexposed grey-cement mean is used (absorptance 0.65).");
+const CONCRETE_EMIS = v(0.93, "checked", [["kotthaus2014", "Table C.1: concrete 0.92 (new) to 0.95 (weathered); cement 0.91–0.95"], ["kaloush2008", "Table 3, p. 19: concrete, field measurements 0.90–0.98"]],
+  "Measured: Kotthaus et al. 0.91–0.95, Kaloush et al. 0.90–0.98; Oke's handbook range 0.71–0.90 includes smooth and painted finishes. 0.93 lies inside both measured ranges for plain grey concrete. (m1.1: re-sourced to measurements; value unchanged.)");
+const STONE_SOLABS = v(0.52, "checked", [["kotthaus2014", "Table C.1: light-coloured stones on buildings, albedo 0.40–0.68 (median 0.48)"], ["oke1987", "urban materials table: stone albedo 0.20–0.35"]],
+  "Measured light stones (Kotthaus et al.): beige sandstone 0.40, light grey sandstone 0.46, white/black granite 0.48, weathered granite 0.54, beige limestone 0.68; dark stones 0.20–0.26. Oke's older handbook range 0.20–0.35 mixes dark stones. Iraqi limestone and marble cladding is light (cream to grey) but dusty, so the median of the measured light stones (0.48) is used, not the single clean beige limestone: absorptance 0.52 (verification m1.1; was 0.65). No measurement of Iraqi stone reflectance was found.");
+const STONE_EMIS = v(0.93, "checked", [["kotthaus2014", "Table C.1, S004: limestone, beige, used, 0.93"]],
+  "Measured: limestones 0.93 (beige) and 0.94 (grey), sandstones 0.90–0.93, granites 0.89–0.93 (Kotthaus et al., 8–14 µm); Barreira et al. limestone 0.87 by emissometer (hemispherical; their brick reads 0.88 on the same instrument, so stone ≈ brick); Oke 0.85–0.95. The beige limestone, the closest analogue of Iraqi cream limestone and measured on the same basis as the library's brick and concrete values, is used. Marble is the same mineral (calcite). (m1.1: was 0.90, the centre of Oke's range.)");
+const CEMENT_OPTICS = {
+  solAbs: v(0.71, "checked", [["kotthaus2014", "Table C.1, C001/C003/C005: cement, grey, weathered, albedo 0.29 / 0.23 / 0.41"]],
+    "Median of the three weathered grey cement surfaces (albedo 0.29, absorptance 0.71); grey-cement concrete is 0.35 (Levinson & Akbari). Unpainted grey cement render and mortar as laid in Iraq. A painted render takes the paint's value (enter a custom material)."),
+  emissivity: v(0.93, "checked", [["cibseC", "Table 3.7: mortar 0.93"], ["barreira2021", "Table 7: mortar 0.93 (emissometer)"], ["kotthaus2014", "Table C.1: cement 0.91–0.95"]],
+    "All three sources agree (0.91–0.95)."),
+};
 const VAPOUR_TIGHT = "Metals and glass are vapour-tight (μ practically infinite in ISO 10456); no number is stored.";
 
 // ---------------------------------------------------------------- thermal building blocks
 
 const CEMENT_SAND = {
   conductivity: v(1.0, "cited", [["iso10456", "Table 3, plasters: cement, sand, 1800 kg/m³"]],
-    "Iraqi measurements (Al-Doury et al. 2021, Table 1): 1.2 W/m·K for a rich 1:1 mix at 2070 kg/m³, falling to 0.75 for lean mixes. ASHRAE 2005 cement/lime mortar and stucco: 0.97 at 1600, 1.4 at 1920 kg/m³. The ISO design value is used: it sits inside the Iraqi range for the usual lean site mixes."),
+    "Iraqi measurements (Al-Doury et al. 2021, Table 1): 1.2 W/m·K for a rich 1:1 mix at 2070 kg/m³, falling to 0.75 for the leanest mix; the 3:1 mix reads 0.99 in Table 1 but 1.14 in Table 2 of the same paper. ASHRAE 2005 cement/lime mortar and stucco: 0.97 at 1600, 1.4 at 1920 kg/m³. The ISO design value is used: it sits inside the Iraqi range for the usual site mixes."),
   density: v(1800, "cited", [["iso10456", "Table 3, plasters: cement, sand"]]),
   specificHeat: v(1000, "cited", [["iso10456", "Table 3, plasters"]]),
   mu: v(10, "cited", [["iso10456", "Table 3, plasters: μ 10 (dry cup) / 6 (wet cup)"]], "Dry-cup value: Iraqi indoor and outdoor air is dry most of the year."),
 };
 const BRICK_CP = v(790, "checked", [["ashrae2005", "ch. 25 Table 4: brick, fired clay (790 J/kg·K at every density)"]],
   "ISO 10456 does not tabulate clay masonry (EN 1745 uses 1000 J/kg·K for clay units). ASHRAE's 790 is the value read directly.");
-const BRICK_MU = v(10, "cited", [["en1745", "Table A.1: clay masonry units, μ 5/10"]], "EN 1745 gives 5–10; the higher value is kept, as is usual for design.");
+const BRICK_MU = v(10, "checked", [["din4108", "Tabelle 1, row 4.1.2: Vollziegel (solid clay brick) μ 5/10"], ["en1745", "Table A.1: clay masonry units, μ 5/10"]], "5–10 in both standards; the higher value is kept, as is usual for design.");
 const PLAIN_CONCRETE = {
   conductivity: v(1.95, "checked", [["ashrae2005", "ch. 25 Table 4: concrete, sand and gravel or stone aggregate, 2240 kg/m³"]],
-    "ISO 10456 (unreinforced): 1.65 at 2200, 2.0 at 2400 kg/m³. Iraqi measurement (Al-Doury et al. 2021, Table 1, 4:2:1 mix, hot plate): 1.49 at 2300 kg/m³, but the authors' hot-wire reading for the same concrete was 2.78 and was rejected, so the Iraqi figure is uncertain. ASHRAE's sand-and-gravel row is chosen: Iraqi concrete uses river sand and gravel, and the value lies between the ISO rows for this density."),
+    "ISO 10456 (unreinforced): 1.65 at 2200, 2.0 at 2400 kg/m³. Iraqi measurements disagree: Al-Doury et al. (2021, Table 1, 4:2:1 mix) adopted 1.49 at 2300 kg/m³ from a hot plate after their hot-wire reading (2.78) came out about 80 % above published values; the earlier Iraqi studies they list (Table 2) give 2.0 at 2250 (Naser) and 2.03 at 2300 kg/m³ (Al-Taie). ASHRAE's sand-and-gravel row is chosen: Iraqi concrete uses river sand and gravel, it agrees with two of the three Iraqi studies, and in-service moisture raises λ above a dry laboratory sample."),
   density: v(2240, "checked", [["ashrae2005", "ch. 25 Table 4: concrete, sand and gravel aggregate"]]),
   specificHeat: v(900, "checked", [["ashrae2005", "ch. 25 Table 4: concrete, sand and gravel aggregate"]], "ISO 10456 uses 1000 J/kg·K for all concretes."),
   mu: v(120, "cited", [["iso10456", "Table 3, concrete 2200 kg/m³: μ 120 (dry) / 70 (wet)"]]),
@@ -112,8 +118,8 @@ const OPAQUE: Material[] = [
   {
     id: "mortar-cement", category: "masonry",
     names: { en: "Cement–sand mortar / screed", ar: "مونة إسمنتية / سكريد" },
-    props: { ...CEMENT_SAND },
-    unsourced: ["visRefl", "solAbs", "emissivity"],
+    props: { ...CEMENT_SAND, ...CEMENT_OPTICS, ...MATTE },
+    unsourced: ["visRefl"],
   },
   {
     id: "block-hollow-200", category: "masonry",
@@ -121,23 +127,24 @@ const OPAQUE: Material[] = [
     note: "Equivalent conductivity of the hollow unit (cores included); use it only with its own thickness.",
     props: {
       conductivity: v(0.81, "checked", [["maltaTDF", "App. B, walls: hollow concrete block 230 mm single thickness, 1164 kg/m³, λ 0.81 (source SBEM-mt)"]],
-        "Sources disagree strongly. Al-Doury et al. (Table 1) give 1.4 W/m²K for a 200 mm Iraqi hollow block (λeq 0.28, R 0.71 m²K/W), about three times the resistance of comparable dense hollow blocks elsewhere: ORNL (2001) finds about 0.27 m²K/W for an uninsulated 300 mm two-core unit, Malta's table 0.22 m²K/W (150 mm) and 0.28 m²K/W (230 mm). The Malta 230 mm row (R 0.25 m²K/W at 200 mm) is used as the closest tabulated dense hollow block; the Iraqi figure needs a second Iraqi measurement before it can be preferred."),
+        "Sources disagree strongly. Al-Doury et al. (Table 1) give 1.4 W/m²K for a 200 mm Iraqi hollow block (λeq 0.28, R 0.71–0.72 m²K/W), about three times the resistance of comparable dense hollow blocks elsewhere: ASHRAE 2005 200 mm concrete block (sand and gravel, 2–3 cores) about 0.18 m²K/W, ORNL (2001) about 0.27 m²K/W for an uninsulated 300 mm two-core unit, Malta's table 0.22 m²K/W (150 mm) and 0.28 m²K/W (230 mm). The Malta 230 mm single-web row (R 0.25 m²K/W at 200 mm) is used as the closest tabulated dense hollow block; it lies between ASHRAE and ORNL (about 35 % more resistance than ASHRAE). The double-web row (λ 0.86 at 1345 kg/m³, nearer the Iraqi 1440 kg/m³) differs by 6 %. The Iraqi figure needs a second Iraqi measurement before it can be preferred."),
       density: v(1164, "checked", [["maltaTDF", "App. B: hollow concrete block 230 mm (gross density)"]], "Al-Doury et al.: 1440 kg/m³ for the Iraqi 200 mm block."),
       specificHeat: v(1000, "checked", [["maltaTDF", "App. B: hollow concrete block"]]),
-      ...MATTE,
+      solAbs: CONCRETE_SOLABS, emissivity: CONCRETE_EMIS, ...MATTE,
     },
-    unsourced: ["visRefl", "solAbs", "emissivity", "mu"],
+    unsourced: ["visRefl", "mu"],
   },
   {
     id: "block-solid", category: "masonry",
     names: { en: "Solid concrete block", ar: "بلوك كونكريتي مصمت" },
     props: {
-      conductivity: v(1.2, "checked", [["aldoury2021", "Table 2: solid concrete block, hot wire, 1520 kg/m³"]]),
-      density: v(1520, "checked", [["aldoury2021", "Table 2: solid concrete block"]]),
+      conductivity: v(1.2, "checked", [["aldoury2021", "Table 2, 'this study': concrete blocks (كتل خرسانية), 1520 kg/m³, 1.2 W/m·K"]],
+        "The paper does not say whether the blocks were solid or hollow. For the same 'concrete blocks' row it lists CIBSE 0.51 at 1400 and ASHRAE 0.53 at 1490 kg/m³; 1.2 W/m·K is typical of the dense block concrete itself (ISO 10456: 1.35 at 2000 kg/m³), so the 1520 kg/m³ may be a gross density of hollow units. Kept as the only Iraqi value; to be confirmed by a measurement of a solid Iraqi block."),
+      density: v(1520, "checked", [["aldoury2021", "Table 2, 'this study': concrete blocks"]], "See the conductivity note: a solid dense-aggregate block is more likely 1900–2100 kg/m³."),
       specificHeat: v(920, "checked", [["ashrae2005", "ch. 25 Table 4: concrete block, sand and gravel aggregate"]]),
-      ...MATTE,
+      solAbs: CONCRETE_SOLABS, emissivity: CONCRETE_EMIS, ...MATTE,
     },
-    unsourced: ["visRefl", "solAbs", "emissivity", "mu"],
+    unsourced: ["visRefl", "mu"],
   },
   {
     id: "concrete-plain", category: "concrete",
@@ -175,8 +182,8 @@ const OPAQUE: Material[] = [
   {
     id: "plaster-cement", category: "plaster",
     names: { en: "Cement plaster / render", ar: "لبخ إسمنتي" },
-    props: { ...CEMENT_SAND, ...MATTE },
-    unsourced: ["visRefl", "solAbs", "emissivity"],
+    props: { ...CEMENT_SAND, ...CEMENT_OPTICS, ...MATTE },
+    unsourced: ["visRefl"],
   },
   {
     id: "limestone-helan", category: "stone",
@@ -218,20 +225,26 @@ const OPAQUE: Material[] = [
   {
     id: "marble-mosul", category: "stone",
     names: { en: "Mosul marble (gypsum alabaster)", ar: "مرمر موصلي (فرش)" },
-    note: "Mosul marble is a gypsum alabaster, not a true marble (identification to be confirmed with an Iraqi geological source). Only its conductivity could be sourced.",
+    note: "Mosul marble is a gypsum alabaster, not a true marble (identification to be confirmed with an Iraqi geological source). Conductivity and density are those of dense gypsum; specific heat and μ could not be sourced.",
     props: {
       conductivity: v(1.32, "checked", [["robertson1988", "Fig. 14, p. 30: gypsum, zero porosity, air in pores"]],
         "No measurement of the building stone itself was found. ISO 10456 'gypsum' rows (0.18–0.56 W/m·K) are for gypsum products, not the dense stone."),
-      solAbs: STONE_SOLABS, emissivity: STONE_EMIS, ...MATTE,
+      density: v(2320, "checked", [["hom", "Gypsum: D(meas.) 2.317 g/cm³"]],
+        "Mineral density of gypsum; alabaster is a dense, nearly pure gypsum rock, and the conductivity above is likewise the zero-porosity value."),
+      solAbs: STONE_SOLABS,
+      emissivity: v(0.90, "checked", [["oke1987", "urban materials table: stone 0.85–0.95"]],
+        "No emissivity measurement of gypsum rock was found. Gypsum's sulphate band lowers the 8–14 µm emissivity compared with calcite stones (Barreira et al. measured a gypsum product at 0.79, hemispherical), so the limestone value (0.93) is not used; Oke's generic stone value 0.90 is kept and flagged."),
+      ...MATTE,
     },
-    unsourced: ["visRefl", "density", "specificHeat", "mu"],
+    unsourced: ["visRefl", "specificHeat", "mu"],
   },
   {
     id: "terrazzo", category: "finish",
     names: { en: "Terrazzo / mosaic tile", ar: "كاشي موزائيك (ترازو)" },
     props: {
-      conductivity: v(0.93, "checked", [["aldoury2021", "Table 1: mosaic (terrazzo) tile"]], "ASHRAE 2005 ch. 30 Table 19 terrazzo: 1.8 W/m·K at 2560 kg/m³. The Iraqi measured tile is used."),
-      density: v(2230, "checked", [["aldoury2021", "Table 1: mosaic tile"]]),
+      conductivity: v(2.02, "checked", [["aldoury2021", "Table 2, 'this study': mosaic tile (كاشي موزائيك), 2230 kg/m³, 2.02 W/m·K"], ["maltaTDF", "App. B, tiles: terrazzo TZ01 (DOE-2/ASHRAE), λ 2.0 at 2243 kg/m³"]],
+        "The Iraqi paper gives two values for the same 2230 kg/m³ tile: 0.93 (Table 1) and 2.02 W/m·K (Table 2). 0.93 is below the paper's own cement mortar (0.99–1.2), which a cement tile full of marble chips (marble 2.5) cannot be, so the Table 2 value is used; it agrees with DOE-2/ASHRAE terrazzo (2.0 at 2243; ASHRAE 2005 F18: 1.8 at 2560 kg/m³). CIBSE (in the same Table 2): 1.1 at 2100 kg/m³. (m1.1: was 0.93.)"),
+      density: v(2230, "checked", [["aldoury2021", "Tables 1 and 2: mosaic tile"]]),
       specificHeat: v(790, "checked", [["ashrae2005", "ch. 30 Table 19: F18 terrazzo"]]),
       ...MATTE,
     },
@@ -241,11 +254,15 @@ const OPAQUE: Material[] = [
     id: "tile-ceramic", category: "finish",
     names: { en: "Ceramic tile", ar: "كاشي سيراميك" },
     props: {
-      conductivity: v(1.56, "checked", [["aldoury2021", "Table 1: ordinary ceramic tile"]], "ISO 10456 ceramic/porcelain 2300 kg/m³: 1.3 W/m·K. The Iraqi measured tile is used."),
-      density: v(2030, "checked", [["aldoury2021", "Table 1: ordinary ceramic tile"]]),
-      specificHeat: v(840, "cited", [["iso10456", "Table 3, ceramic/porcelain"]]),
+      conductivity: v(1.3, "checked", [["maltaTDF", "App. B, tiles: ceramic tiles, λ 1.3, 2300 kg/m³ (SBEM-mt)"], ["iso10456", "Table 3, tiles: ceramic/porcelain 2300 kg/m³, λ 1.3"]],
+        "m1.1: was 1.56 at 2030 kg/m³ from Al-Doury et al. Table 1, whose row 'الكاشي العادي' means ordinary (cement) floor tile in Iraqi usage, not ceramic; that value belongs to a cement tile. The ceramic/porcelain design value is used."),
+      density: v(2300, "checked", [["maltaTDF", "App. B, tiles: ceramic tiles"], ["iso10456", "Table 3, ceramic/porcelain"]]),
+      specificHeat: v(840, "cited", [["iso10456", "Table 3, ceramic/porcelain"]], "Malta's SBEM-mt row uses 1000 J/kg·K."),
+      emissivity: v(0.92, "checked", [["kotthaus2014", "Table C.1, R001/R002/R004/R007: ceramic roof tiles, new, 0.92–0.93"]],
+        "Measured new ceramic tiles 0.92–0.93 (Kotthaus et al.); weathered 0.95; Barreira et al. 0.87 by emissometer (hemispherical); Oke tile 0.90. Glazed and unglazed ceramics read alike in the thermal infrared."),
     },
-    unsourced: ["visRefl", "solAbs", "emissivity", "mu", "specularity", "roughness"],
+    note: "Vapour-tight (ISO 10456 gives no finite μ for ceramic/porcelain). Solar absorptance and visible reflectance depend on the glaze colour.",
+    unsourced: ["visRefl", "solAbs", "mu", "specularity", "roughness"],
   },
   {
     id: "timber-hard", category: "wood",
@@ -349,7 +366,7 @@ const GROUND: Material[] = [
       ...DRY_SOIL,
       solAbs: v(0.70, "cited", [["oke1987", "Table 1.1: soils, dark and wet 0.05 to light and dry 0.40"]],
         "Oke: soil albedo 0.05 (dark, wet) to 0.40 (light, dry). Iraqi alluvial ground is light brown and dry but rarely as bright as the lightest soils; albedo 0.30 (absorptance 0.70) is used. No measurement of Iraqi soil albedo was found."),
-      emissivity: v(0.92, "cited", [["oke1987", "Table 1.1: soils 0.90–0.98; desert 0.84–0.91"]], "Dry, light soils sit at the low end of Oke's soil range."),
+      emissivity: v(0.92, "cited", [["oke1987", "Table 1.1: soils 0.98 (dark, wet) to 0.90 (light, dry); desert 0.84–0.91"]], "Oke pairs 0.90 with light, dry soil and 0.98 with dark, wet soil. Iraqi alluvial ground is a silty clay, darker and less sandy than the light desert soils at the low end, so 0.92 is used. No measurement of Iraqi soil emissivity was found."),
     },
     unsourced: ["visRefl"],
   },
@@ -362,15 +379,16 @@ const GROUND: Material[] = [
       specificHeat: v(800, "checked", [["heisler2010", "Table 2-3: sand (dry) 0.80 kJ/kg·K"]]),
       solAbs: v(0.65, "cited", [["oke1987", "Table 1.1: desert 0.20–0.45"]], "Oke: desert albedo 0.20–0.45; dry sand is in the upper part; 0.35 (absorptance 0.65) is used."),
       emissivity: v(0.90, "cited", [["oke1987", "Table 1.1: desert 0.84–0.91"]]),
+      mu: v(50, "cited", [["iso10456", "Table 3, soils: sand and gravel, μ 50/50"]]),
     },
-    unsourced: ["visRefl", "mu"],
+    unsourced: ["visRefl"],
   },
   {
     id: "asphalt-new", category: "ground",
     names: { en: "Asphalt, new", ar: "إسفلت جديد" },
     props: {
-      solAbs: v(0.95, "checked", [["pomerantz", "p. 2: fresh asphalt concrete, albedo 0.05"]], "Oke: asphalt 0.05–0.20."),
-      emissivity: v(0.95, "checked", [["kaloush2008", "Table 3, p. 19: asphalt published 0.967–0.970, measured 0.95–0.971"], ["oke1987", "urban materials table: asphalt 0.95"]]),
+      solAbs: v(0.95, "checked", [["pomerantz", "'Fresh AC has an albedo of 0.05'"]], "Oke: asphalt 0.05–0.20."),
+      emissivity: v(0.95, "checked", [["kaloush2008", "Table 3, p. 19: asphalt, field measurements 0.95–0.971"], ["kotthaus2014", "Table C.1: road asphalt 0.91–0.96"], ["oke1987", "urban materials table: asphalt 0.95"]]),
       conductivity: v(0.70, "checked", [["iso10456", "Table 3, asphalt 2100 kg/m³ (read in BCA Malta TD-F App. B, EN 12524 row)"]], "Goward (1981): 0.745 W/m·K at 2114 kg/m³."),
       density: v(2100, "checked", [["iso10456", "Table 3, asphalt"]]),
       specificHeat: v(1000, "checked", [["iso10456", "Table 3, asphalt"]]),
@@ -382,8 +400,8 @@ const GROUND: Material[] = [
     id: "asphalt-aged", category: "ground",
     names: { en: "Asphalt, aged (over 5 years)", ar: "إسفلت قديم (أكثر من ٥ سنوات)" },
     props: {
-      solAbs: v(0.88, "checked", [["pomerantz", "p. 11: asphalt pavements more than 5 years old averaged albedo 0.12"]], "Oke: asphalt 0.05–0.20. Most Iraqi streets are older than five years."),
-      emissivity: v(0.95, "checked", [["kaloush2008", "Table 3, p. 19"], ["oke1987", "urban materials table: asphalt 0.95"]]),
+      solAbs: v(0.88, "checked", [["pomerantz", "AC pavements more than 5 years old averaged albedo 0.12"]], "Oke: asphalt 0.05–0.20; Kotthaus et al. weathered road asphalt 0.08–0.21. Most Iraqi streets are older than five years."),
+      emissivity: v(0.95, "checked", [["kaloush2008", "Table 3, p. 19: asphalt, field measurements 0.95–0.971"], ["kotthaus2014", "Table C.1: road asphalt 0.91–0.96"], ["oke1987", "urban materials table: asphalt 0.95"]]),
       conductivity: v(0.70, "checked", [["iso10456", "Table 3, asphalt"]]),
       density: v(2100, "checked", [["iso10456", "Table 3, asphalt"]]),
       specificHeat: v(1000, "checked", [["iso10456", "Table 3, asphalt"]]),
@@ -396,8 +414,8 @@ const GROUND: Material[] = [
     names: { en: "Concrete paving, grey", ar: "تبليط كونكريتي رمادي" },
     props: {
       ...PLAIN_CONCRETE,
-      solAbs: v(0.74, "checked", [["pomerantz", "p. 6 and Fig. 1: field-measured concrete pavements 0.18–0.35, average 0.26"]],
-        "New hardened concrete averaged 0.36 (Pomerantz, p. 6); mature unexposed grey-cement mixes 0.35 and about 70 % of that after weathering, soiling and abrasion (Levinson & Akbari 2002). The in-service field average (0.26) is used: pavements in use are abraded and soiled."),
+      solAbs: v(0.74, "checked", [["pomerantz", "field-measured concrete pavements 0.18–0.35, average 0.26"]],
+        "New hardened concrete averaged 0.36 (Pomerantz et al.); mature unexposed grey-cement mixes 0.35, and the most reflective mixes keep about 70 % of their albedo after weathering, soiling and abrasion combined (Levinson & Akbari 2002, Section 4.2). The in-service field average (0.26) is used: pavements in use are abraded and soiled."),
       emissivity: CONCRETE_EMIS, ...MATTE,
     },
     unsourced: ["visRefl"],
@@ -408,7 +426,7 @@ const GROUND: Material[] = [
     props: {
       ...PLAIN_CONCRETE,
       solAbs: v(0.46, "checked", [["levinson2002", "Fig. 10: white-cement concrete, all mixes, mature unexposed mean albedo 0.54"]],
-        "Smooth white-cement mixes: 0.73 unexposed, 0.70 weathered, 0.47 abraded (Levinson & Akbari); a white concrete sample 0.75 (Pomerantz). The all-mix mean (0.54) is used: pavers expose their aggregate and Iraqi dust soils them."),
+        "Smooth white-cement mixes: 0.73 unexposed, 0.70 weathered, 0.64 soiled, 0.47 abraded (Levinson & Akbari, Fig. 10 and App. B); a Lehigh white concrete sample 0.75 (Pomerantz et al.). The all-mix mean (0.54) is used: pavers expose their aggregate and Iraqi dust soils them."),
       emissivity: CONCRETE_EMIS, ...MATTE,
     },
     unsourced: ["visRefl"],
@@ -420,13 +438,14 @@ const GROUND: Material[] = [
     props: {
       solAbs: v(0.74, "checked", [["oke1987", "urban materials table (reproduction): grass albedo 0.26"]], "Oke Table 1.1: grass 0.16 (long) to 0.26 (short); a mown lawn is short."),
       emissivity: v(0.95, "checked", [["oke1987", "urban materials table (reproduction): grass 0.95"]], "Oke Table 1.1: grass 0.90–0.95."),
-      conductivity: v(1.5, "cited", [["iso10456", "Table 3, soils: clay or silt, λ 1.5"]], "Moist (irrigated) silty-clay soil under the turf; dry soil is about 0.25 W/m·K."),
+      visRefl: v(0.11, "checked", [["jakubiec2022", "Table 3: green plants, n 45, median photopic reflectance 11.3 %"]],
+        "Measured green foliage (median of 45 samples, interquartile range 4 %); no lawn-specific photopic measurement was found. Honeybee's generic ground is 0.20."),
+      conductivity: v(1.5, "checked", [["maltaTDF", "App. B, infills: soil, clay or silt, λ 1.5 (EN 12524)"], ["iso10456", "Table 3, soils: clay or silt, λ 1.5"]], "Moist (irrigated) silty-clay soil under the turf; dry soil is about 0.25 W/m·K."),
       density: v(1800, "cited", [["iso10456", "Table 3, soils: clay or silt 1200–1800 kg/m³, cp 1670–2500 J/kg·K"]],
         "ISO gives ranges; the pair 1800 kg/m³ × 1670 J/kg·K = 3.0 MJ/m³K matches ISO 13370's heat capacity for clay or silt."),
       specificHeat: v(1670, "cited", [["iso10456", "Table 3, soils: clay or silt"]]),
       mu: v(50, "cited", [["iso10456", "Table 3, soils: μ 50/50"]]),
     },
-    unsourced: ["visRefl"],
   },
   {
     id: "water", category: "ground",
@@ -468,8 +487,8 @@ const GENERIC: Material[] = [
   { id: "generic-ceiling", category: "generic", names: { en: "Generic ceiling (default)", ar: "سقف داخلي عام (افتراضي)" },
     props: { visRefl: v(0.8, "convention", [["hbrad", "generic_ceiling_0.80"]]), ...GENERIC_OPTICS } },
   { id: "generic-window", category: "generic", names: { en: "Generic window (default)", ar: "نافذة عامة (افتراضي)" },
-    note: "Glass found on import but not identified: Honeybee's generic exterior window (visible transmittance 0.60, Radiance transmissivity 0.64).",
-    props: { vt: v(0.6, "convention", [["hbrad", "generic_exterior_window_vis_0.64 (transmittance 0.60)"]]) } },
+    note: "Glass found on import but not identified: Honeybee's generic exterior window (visible transmittance 0.64, Radiance transmissivity 0.698).",
+    props: { vt: v(0.64, "convention", [["hbrad", "generic_exterior_window_vis_0.64 (transmittance 0.64, transmissivity 0.698)"]], "m1.1: was 0.60; the 0.64 in Honeybee's modifier name is the visible transmittance.") } },
 ];
 
 /** Glazing units: VT, SHGC, U and outside reflectances are derived from the panes in library.ts. */

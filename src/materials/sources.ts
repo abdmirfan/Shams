@@ -22,9 +22,9 @@ export const MATERIAL_SOURCES: Record<string, SourceEntry> = {
     access: "Read in the EnergyPlus dataset ASHRAE_2005_HOF_Materials.idf (U.S. DOE, BSD-3), which transcribes these two tables in SI units; the handbook itself was not opened.",
   },
   aldoury2021: {
-    citation: "Al-Doury, M.A., Hasan, A.A., Mohammed, R.K., Al-Jawad, R.H. (2021). Thermal conductivity of building materials in Iraq. Tikrit Journal of Engineering Sciences 28(4): 37–49. doi:10.25130/tjes.28.4.4 (hot-wire measurements of Iraqi materials; hot-plate check for concrete, brick, marble and tile).",
+    citation: "Al-Doury, M.A., Hasan, A.A., Mohammed, R.K., Al-Jawad, R.H. (2021). Thermal conductivity of building materials in Iraq. Tikrit Journal of Engineering Sciences 28(4): 37–49. doi:10.25130/tjes.28.4.4 (hot-wire measurements of Iraqi materials; concrete re-measured and adopted by hot plate; brick, marble and Thermostone re-checked by a second method).",
     url: "https://pdfs.semanticscholar.org/7f9d/ff6da17cb6f33fc439bae16d26124b8aff96.pdf",
-    access: "Read online (Tables 1, 3 and 4).",
+    access: "Read online (Tables 1–4). Verification pass m1.1: Tables 1 and 2 disagree for two rows (mosaic tile 0.93 vs 2.02 W/m·K; 3:1 mortar 0.99 vs 1.14 W/m·K); the row 'الكاشي العادي' (ordinary tile) is not identified as ceramic.",
   },
   ornl2001: {
     citation: "Oak Ridge National Laboratory (2001). Steady state thermal performance of concrete masonry walls (whole-wall R-value analysis of 12-inch two-core units).",
@@ -55,17 +55,17 @@ export const MATERIAL_SOURCES: Record<string, SourceEntry> = {
   pomerantz: {
     citation: "Pomerantz, M., Akbari, H., Chang, S.-C., Levinson, R., Pon, B. Examples of cooler reflective streets for urban heat-island mitigation: Portland cement concrete and chip seals. Lawrence Berkeley National Laboratory report LBNL-49283.",
     url: "https://eta-publications.lbl.gov/sites/default/files/lbnl-49283.pdf",
-    access: "Read online (p. 2, p. 6, p. 11).",
+    access: "Read online (quoted sentences: 'Fresh AC has an albedo of 0.05'; new hardened PCC average 0.36; field PCC pavements 0.18–0.35, average 0.26; AC pavements more than 5 years old averaged 0.12).",
   },
   levinson2002: {
     citation: "Levinson, R., Akbari, H. (2002). Effects of composition and exposure on the solar reflectance of portland cement concrete. Cement and Concrete Research 32: 1679–1698. doi:10.1016/S0008-8846(02)00835-9",
     url: "https://digital.library.unt.edu/ark:/67531/metadc737346/m2/1/high_res_d/820773.pdf",
-    access: "Read online (report version: Section 3.2, Figure 10, Appendix B).",
+    access: "Read online (report version LBNL-48334, Dec. 2001: Section 3.2, Section 4.2, Figure 10, Appendix B).",
   },
   kaloush2008: {
     citation: "Kaloush, K.E., Carlson, J.D., Golden, J.S., Phelan, P.E. (2008). The thermal and radiative characteristics of concrete pavements in mitigating urban heat island effects. Portland Cement Association, R&D Serial No. 2969.",
     url: "https://www.greenconcrete.info/downloads/7_ConcreteHIRISN2969.pdf",
-    access: "Read online (Table 3, p. 19: published and measured emissivity).",
+    access: "Read online (Table 3, p. 19). Only the authors' field-measured emissivities are used; the 'published' column of that table is a camera maker's list (FLIR ThermaCAM 2003), not a primary source.",
   },
   oke1987: {
     citation: "Oke, T.R. (1987). Boundary Layer Climates, 2nd ed. Methuen / Routledge. Table 1.1 (radiative properties of natural materials) and the table of radiative properties of typical urban materials.",
@@ -82,13 +82,42 @@ export const MATERIAL_SOURCES: Record<string, SourceEntry> = {
     access: "Read online (Figure 14).",
   },
   hbrad: {
-    citation: "Ladybug Tools. honeybee-radiance default modifier library (honeybee_radiance/lib/modifiers.py): generic_wall_exterior_side_0.35, generic_ceiling_exterior_side_0.35, generic_floor_0.20, generic_wall_0.50, generic_ceiling_0.80, generic_context_0.20, generic_exterior_window_vis_0.64 (plastic modifiers with specularity 0 and roughness 0). Values read as data only; no code is used.",
+    citation: "Ladybug Tools. honeybee-radiance default modifier library (honeybee_radiance/lib/modifiers.py): generic_wall_exterior_side_0.35, generic_ceiling_exterior_side_0.35, generic_floor_0.20, generic_wall_0.50, generic_ceiling_0.80, generic_context_0.20 (plastic modifiers with specularity 0 and roughness 0), generic_exterior_window_vis_0.64 (glass, visible transmittance 0.64 = Radiance transmissivity 0.698). Values read as data only; no code is used.",
     url: "https://github.com/ladybug-tools/honeybee-radiance/blob/master/honeybee_radiance/lib/modifiers.py",
-    access: "Read in the source file.",
+    access: "Read in the source file and in the defaults it loads (honeybee-standards radiance_default.json).",
   },
   eplusIO: {
     citation: "U.S. Department of Energy. EnergyPlus Input Output Reference, Material object: defaults Thermal Absorptance 0.9, Solar Absorptance 0.7, Visible Absorptance 0.7.",
     access: "Cited (well-known defaults, also present in OpenStudio Standards generic materials).",
+  },
+  kotthaus2014: {
+    citation: "Kotthaus, S., Smith, T.E.L., Wooster, M.J., Grimmond, C.S.B. (2014). Derivation of an urban materials spectral library through emittance and reflectance spectroscopy. ISPRS Journal of Photogrammetry and Remote Sensing 94: 194–212. doi:10.1016/j.isprsjprs.2014.05.005. Table C.1 (broadband albedo 0.3–2.5 µm and emissivity 8–14 µm of samples taken from London buildings).",
+    url: "https://centaur.reading.ac.uk/36997/",
+    access: "Read online (Table C.1, author's accepted manuscript).",
+  },
+  barreira2021: {
+    citation: "Barreira, E., Almeida, R.M.S.F., Simões, M.L. (2021). Emissivity of building materials for infrared measurements. Sensors 21(6): 1961. doi:10.3390/s21061961. Table 7 (emissometer and infrared-camera measurements).",
+    url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC8002048",
+    access: "Read online (Table 7). Emissometer values are total hemispherical and run about 0.05 below the near-normal 8–14 µm values of the other sources for the same materials (brick 0.88).",
+  },
+  cibseC: {
+    citation: "CIBSE (2007). Guide C: Reference data, Table 3.7 (normal emissivities of various materials; hemispherical/normal ratio 0.98 for rough and 0.95 for smooth non-metallic surfaces).",
+    url: "https://help.iesve.com/ve2026/table_23_emissivities_of_various_materials__table_c3_7_cibse_guide_.htm",
+    access: "Read in the reproduction of the table in the IES VE documentation (Table 23, 'Table C3.7 CIBSE Guide'); the printed Guide was not opened.",
+  },
+  jakubiec2022: {
+    citation: "Jakubiec, J.A. (2022). Data-driven selection of typical opaque material reflectances for lighting simulation. LEUKOS 19(2). doi:10.1080/15502724.2022.2100788. Table 3 (median photopic reflectance by surface category).",
+    url: "https://jakubiec.net/papers/Jakubiec_2022_Data-DrivenSelectionofTypicalOpaqueMaterialReflectancesforLightingSimulation.pdf",
+    access: "Read online (Table 3, p. 6). Categories are by object and colour, not by material, so only 'Green plants' is used.",
+  },
+  din4108: {
+    citation: "DIN 4108-4:2020-11. Wärmeschutz und Energie-Einsparung in Gebäuden — Teil 4: Wärme- und feuchteschutztechnische Bemessungswerte. Tabelle 1 (design values incl. water vapour diffusion resistance factor μ).",
+    access: "Read online (Tabelle 1, row 4.1.2: Vollziegel μ 5/10).",
+  },
+  hom: {
+    citation: "Anthony, J.W., Bideaux, R.A., Bladh, K.W., Nichols, M.C. (2003). Handbook of Mineralogy, Vol. V (Borates, Carbonates, Sulfates). Mineral Data Publishing. Gypsum: D(meas.) 2.317, D(calc.) 2.31 g/cm³.",
+    url: "https://www.handbookofmineralogy.org/pdfs/gypsum.pdf",
+    access: "Read online (gypsum data sheet).",
   },
   mosulGeology: {
     citation: "Geological description of 'Mosul marble' (Iraqi farsh / marmar): a gypsum alabaster (calcium sulphate dihydrate) of the Fatha (Lower Fars) Formation.",

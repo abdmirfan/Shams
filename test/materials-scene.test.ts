@@ -88,7 +88,7 @@ describe("materials on a model", () => {
     const i = tris.material.indexOf(tris.palette.indexOf("brick-solid"));
     expect(refl[i]).toBeCloseTo(0.35, 6); // brick has no sourced visible reflectance: generic wall default
     expect(objectReflectance(m.root, "Wall", 0)).toEqual({ value: 0.35, fromDefault: true });
-    expect(vt[tris.material.indexOf(tris.palette.indexOf("generic-window"))]).toBeCloseTo(0.6, 6);
+    expect(vt[tris.material.indexOf(tris.palette.indexOf("generic-window"))]).toBeCloseTo(0.64, 6);
     const use = materialsInUse(m.root);
     expect(use.find((u) => u.id === "grass")!.byMethod.colour).toBeCloseTo(40, 6); // the 40 x 1 m top of the site slab
     expect(use.find((u) => u.id === "brick-solid")!.byMethod.name).toBeGreaterThan(0);

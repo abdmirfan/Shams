@@ -67,6 +67,25 @@ describe("material library: schema", () => {
     expect(prop("plaster-juss", "conductivity")).toBe(0.36);
     expect(prop("limestone-helan", "density")).toBe(1680);
   });
+  it("verification pass m1.1: corrected values", () => {
+    expect(LIBRARY_VERSION).toBe("2026.12-m1.1");
+    expect(prop("brick-solid", "solAbs")).toBe(0.57); // Kotthaus et al. 2014, yellow weathered dusty clay brick, albedo 0.43
+    expect(prop("limestone-helan", "solAbs")).toBe(0.52); // median of measured light stones, albedo 0.48
+    expect(prop("limestone-helan", "emissivity")).toBe(0.93); // beige limestone, not the centre of Oke's range
+    expect(prop("marble", "emissivity")).toBe(0.93);
+    expect(prop("marble-mosul", "emissivity")).toBe(0.9); // gypsum, kept apart from calcite stones
+    expect(prop("marble-mosul", "density")).toBe(2320);
+    expect(prop("terrazzo", "conductivity")).toBe(2.02); // Al-Doury Table 2, not the inconsistent Table 1 0.93
+    expect(prop("tile-ceramic", "conductivity")).toBe(1.3);
+    expect(prop("tile-ceramic", "density")).toBe(2300);
+    expect(prop("plaster-cement", "emissivity")).toBe(0.93);
+    expect(prop("mortar-cement", "solAbs")).toBe(0.71);
+    expect(prop("block-hollow-200", "solAbs")).toBe(prop("concrete-plain", "solAbs"));
+    expect(prop("grass", "visRefl")).toBe(0.11);
+    expect(prop("ground-sand", "mu")).toBe(50);
+    // No emissivity value may rest on the camera maker's list that Kaloush et al. call "published".
+    for (const m of builtinMaterials()) for (const s of m.props.emissivity?.sources ?? []) expect(s.where, m.id).not.toMatch(/published/);
+  });
   it("screens have no shipped openness (no primary source)", () => {
     expect(getMaterial("shanasheel")!.unsourced).toContain("openness");
     expect(prop("shanasheel", "openness")).toBeUndefined();
@@ -76,7 +95,7 @@ describe("material library: schema", () => {
     for (const id of ["generic-wall", "generic-roof", "generic-soffit", "generic-ground", "generic-context", "generic-window"]) expect(getMaterial(id), id).toBeDefined();
     expect(prop("generic-wall", "visRefl")).toBe(0.35);
     expect(prop("generic-ground", "visRefl")).toBe(0.2);
-    expect(prop("generic-window", "vt")).toBe(0.6);
+    expect(prop("generic-window", "vt")).toBe(0.64); // Honeybee generic_exterior_window_vis_0.64: transmittance 0.64 (transmissivity 0.698)
   });
 });
 
@@ -146,10 +165,11 @@ describe("U-value (ISO 6946) against hand calculations", () => {
     expect(r.uValue).toBeCloseTo(1.552, 3);
   });
   it("concrete slab roof by hand", () => {
-    // 0.10 + 0.03/0.93 + 0.03/1.0 + 0.10/0.25 + 0.004/0.23 + 0.15/2.3 + 0.02/0.36 + 0.04
+    // 0.10 + 0.03/2.02 + 0.03/1.0 + 0.10/0.25 + 0.004/0.23 + 0.15/2.3 + 0.02/0.36 + 0.04
     const r = constructionU(getConstruction("roof-slab")!);
-    const R = 0.1 + 0.03 / 0.93 + 0.03 + 0.4 + 0.004 / 0.23 + 0.15 / 2.3 + 0.02 / 0.36 + 0.04;
+    const R = 0.1 + 0.03 / 2.02 + 0.03 + 0.4 + 0.004 / 0.23 + 0.15 / 2.3 + 0.02 / 0.36 + 0.04;
     expect(r.rTotal).toBeCloseTo(R, 9);
+    expect(r.uValue).toBeCloseTo(1.3831, 3); // = 1 / 0.72302
     expect(r.uValue).toBeCloseTo(1 / R, 9);
   });
   it("insulation lowers the roof U value; every construction computes", () => {
