@@ -6,13 +6,35 @@
  * needs no extra permission in src-tauri, and follows the app's language and theme.
  * The text lives in guide-content.ts (English and Arabic).
  */
-import { lang, onLang } from "../i18n";
+import { lang as appLang, onLang } from "../i18n";
+import { GUIDE_LANG_KEY, guideToggleLabel, otherGuideLang, resolveGuideLang, type GuideLang } from "./guide-lang";
 import { h } from "./dom";
 import { diagramSvg } from "./guide-diagrams";
 import { guideContent, GUIDE_SECTION_IDS, type Block, type GuideSectionId } from "./guide-content";
 import { rich, showMethods } from "./methods";
 
 let dlg: HTMLDialogElement | null = null;
+
+/** The guide's own language: the last choice made with its toggle, else the app language. */
+const lang = (): GuideLang => resolveGuideLang(localStorage.getItem(GUIDE_LANG_KEY), appLang());
+
+/** Switches the guide's language in place, keeping the reader at the same section. */
+function toggleLang() {
+  const body = dlg?.querySelector<HTMLElement>(".m-body");
+  let id: string | null = null, frac = 0;
+  if (body) {
+    const top = body.getBoundingClientRect().top;
+    for (const sec of body.querySelectorAll<HTMLElement>(".m-sec")) {
+      const r = sec.getBoundingClientRect();
+      if (r.bottom > top + 8) { id = sec.id; frac = Math.max(0, (top - r.top) / Math.max(1, r.height)); break; }
+    }
+  }
+  localStorage.setItem(GUIDE_LANG_KEY, otherGuideLang(lang()));
+  render();
+  const nb = dlg?.querySelector<HTMLElement>(".m-body");
+  const sec = id ? dlg?.querySelector<HTMLElement>(`#${id}`) : null;
+  if (nb && sec) nb.scrollTop += sec.getBoundingClientRect().top - nb.getBoundingClientRect().top + frac * sec.offsetHeight;
+}
 
 function blockEl(b: Block): HTMLElement {
   switch (b.k) {
@@ -27,7 +49,7 @@ function blockEl(b: Block): HTMLElement {
     ));
     case "svg": {
       const fig = h("figure", { class: "g-fig" }, h("div", { class: "g-svg", dir: "ltr" }), h("figcaption", {}, ...rich(b.cap)));
-      (fig.firstChild as HTMLElement).innerHTML = diagramSvg(b.id); // static markup drawn in guide-diagrams.ts
+      (fig.firstChild as HTMLElement).innerHTML = diagramSvg(b.id, lang()); // static markup drawn in guide-diagrams.ts
       fig.setAttribute("role", "img");
       fig.setAttribute("aria-label", b.cap.replace(/\[\[|\]\]/g, ""));
       return fig;
@@ -51,6 +73,7 @@ function build(): HTMLElement[] {
     h("header", { class: "m-head" },
       h("h2", {}, L.title),
       h("div", { class: "spacer" }),
+      h("button", { class: "btn g-lang", type: "button", lang: otherGuideLang(lang()), onclick: toggleLang }, guideToggleLabel(lang())),
       h("button", { class: "btn", onclick: () => window.print() }, L.print),
       h("button", { class: "btn primary", onclick: () => dlg?.close() }, L.close),
     ),
@@ -67,10 +90,11 @@ function render() {
   dlg.replaceChildren(...build());
   dlg.setAttribute("aria-label", guideContent[lang()].title);
   dlg.dir = lang() === "ar" ? "rtl" : "ltr";
+  dlg.lang = lang();
 }
 
 onLang(() => {
-  if (!dlg?.open) return;
+  if (!dlg?.open || localStorage.getItem(GUIDE_LANG_KEY)) return; // once chosen, the guide keeps its own language
   const top = dlg.querySelector(".m-body")?.scrollTop ?? 0;
   render();
   const nb = dlg.querySelector(".m-body");
@@ -89,5 +113,5 @@ export function showGuide(section?: GuideSectionId) {
 }
 
 /** Label of the button that opens the guide, in the current language. */
-export const guideButtonLabel = () => guideContent[lang()].button;
+export const guideButtonLabel = () => guideContent[appLang()].button;
 export { GUIDE_SECTION_IDS };

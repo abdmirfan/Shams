@@ -77,3 +77,27 @@ describe("guide matches the code", () => {
     expect(defaultRole("IfcSite")).toBe("context"); // the Revit hint in the guide
   });
 });
+
+import { guideToggleLabel, otherGuideLang, resolveGuideLang } from "../src/ui/guide-lang";
+import { DIAGRAM_LABELS } from "../src/ui/guide-diagrams";
+describe("guide language toggle", () => {
+  it("defaults to the app language and remembers a stored choice", () => {
+    expect(resolveGuideLang(null, "en")).toBe("en");
+    expect(resolveGuideLang(undefined, "ar")).toBe("ar");
+    expect(resolveGuideLang("ar", "en")).toBe("ar");
+    expect(resolveGuideLang("en", "ar")).toBe("en");
+    expect(resolveGuideLang("fr", "ar")).toBe("ar");
+  });
+  it("the button names the other language", () => {
+    expect(guideToggleLabel("en")).toBe("عربي");
+    expect(guideToggleLabel("ar")).toBe("English");
+    expect(otherGuideLang("en")).toBe("ar");
+    expect(otherGuideLang(otherGuideLang("ar"))).toBe("ar");
+  });
+  it("diagram labels switch language", () => {
+    expect(Object.keys(DIAGRAM_LABELS.ar).sort()).toEqual(Object.keys(DIAGRAM_LABELS.en).sort());
+    expect(diagramSvg("layers", "en")).toContain("Context");
+    expect(diagramSvg("layers", "ar")).toContain("سياق");
+    expect(diagramSvg("layers", "ar")).not.toContain("Context");
+  });
+});
