@@ -133,6 +133,13 @@ describe("connected components", () => {
     // Consistent models are left exactly as they are.
     const [cp, ci] = soup(specs);
     expect(connectedComponents(cp, ci).flip).toBeNull();
+    // Far from the origin (georeferenced metres): same answer.
+    const far = specs.map((s) => [s[0] + 512000, s[1] + 3700000, s[2] + 40, s[3] + 512000, s[4] + 3700000, s[5] + 40]);
+    const [gp, gi] = soup(far, [1, 3]);
+    const g = connectedComponents(gp, gi);
+    expect(g.count).toBe(5);
+    expect(g.flipCount).toBe(24);
+    expect(connectedComponents(...soup(far)).flip).toBeNull();
   });
   it("welds duplicated (unindexed) vertices by position", () => {
     const a = box(0, 0, 0, 1, 1, 1), b = box(3, 0, 0, 4, 1, 1);

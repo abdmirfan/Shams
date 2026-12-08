@@ -469,10 +469,14 @@ function shellPieces(
   for (let t = 0; t < nTri; t++) {
     const r = find(t);
     if (open[r]) continue;
+    // Relative to a corner of the piece's root triangle: the volume of a closed
+    // shell does not depend on the origin, but far from it (georeferenced
+    // coordinates) the triple products cancel badly and could flip the sign.
+    const o = index[3 * r] * 3, ox = position[o], oy = position[o + 1], oz = position[o + 2];
     const a = index[3 * t] * 3, b = index[3 * t + 1] * 3, c = index[3 * t + 2] * 3;
-    const ax = position[a], ay = position[a + 1], az = position[a + 2];
-    const bx = position[b], by = position[b + 1], bz = position[b + 2];
-    const cx = position[c], cy = position[c + 1], cz = position[c + 2];
+    const ax = position[a] - ox, ay = position[a + 1] - oy, az = position[a + 2] - oz;
+    const bx = position[b] - ox, by = position[b + 1] - oy, bz = position[b + 2] - oz;
+    const cx = position[c] - ox, cy = position[c + 1] - oy, cz = position[c + 2] - oz;
     const v = ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
     vol[r] += effFlip(t) ? -v : v;
   }
