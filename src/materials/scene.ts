@@ -111,7 +111,7 @@ function resolveLayer(root: THREE.Object3D, layer: string): LayerMaterials | nul
   const pos = geo.getAttribute("position").array as ArrayLike<number>;
   const nTri = index.length / 3;
   const owner = new Int32Array(nTri).fill(-1);
-  s.objects.forEach((ranges, o) => { for (const r of ranges) owner.fill(o, r.start / 3, (r.start + r.count) / 3); });
+  s.fillOwner(owner);
   const matOfTri = new Uint16Array(nTri);
   for (const g of geo.groups) matOfTri.fill(g.materialIndex ?? 0, g.start / 3, (g.start + g.count) / 3);
   const mats = (s.mesh.userData.sourceMaterials ?? (s.mesh.userData.sourceMaterial ? [s.mesh.userData.sourceMaterial] : [])) as SourceMaterial[];
@@ -183,10 +183,11 @@ export interface ObjectMaterial extends Assigned {
 export function objectMaterial(root: THREE.Object3D, layer: string, index: number): ObjectMaterial | null {
   const r = resolveLayer(root, layer);
   const s = layerStructure(root, layer);
-  if (!r || !s || !s.objects[index]) return null;
+  const ranges = s?.ranges(index);
+  if (!r || !s || !ranges) return null;
   const count = new Map<number, number>();
   const methodOf = new Map<number, number>();
-  for (const range of s.objects[index]) {
+  for (const range of ranges) {
     for (let t = range.start / 3; t < (range.start + range.count) / 3; t++) {
       count.set(r.tri[t], (count.get(r.tri[t]) ?? 0) + 1);
       if (!methodOf.has(r.tri[t])) methodOf.set(r.tri[t], r.method[t]);
@@ -214,7 +215,7 @@ export function setObjectMaterials(root: THREE.Object3D, layer: string, changes:
   const map = (all[layer] ??= {});
   const prev: MaterialChange[] = [];
   for (const [i, id] of changes) {
-    if (!Number.isInteger(i) || i < 0 || i >= s.objects.length) continue;
+    if (!Number.isInteger(i) || i < 0 || i >= s.count) continue;
     prev.push([i, map[i] ?? null]);
     if (id === null || !getMaterial(id)) delete map[i];
     else map[i] = id;
@@ -266,7 +267,7 @@ export function projectMaterialsState(root: THREE.Object3D | null): ProjectMater
   if (report?.objectMaterials && Object.keys(report.objectMaterials).length) {
     out.objects = JSON.parse(JSON.stringify(report.objectMaterials));
     out.objectCounts = {};
-    for (const l of Object.keys(report.objectMaterials)) out.objectCounts[l] = layerStructure(root!, l)?.objects.length ?? 0;
+    for (const l of Object.keys(report.objectMaterials)) out.objectCounts[l] = layerStructure(root!, l)?.count ?? 0;
   }
   const custom = projectMaterials();
   if (custom.length) out.custom = custom;
@@ -293,7 +294,7 @@ export function applyProjectMaterials(root: THREE.Object3D | null, saved: Projec
   for (const [l, map] of Object.entries(saved?.objects ?? {})) {
     const s = layerStructure(root, l);
     if (!s) continue;
-    const n = s.objects.length;
+    const n = s.count;
     if (saved?.objectCounts?.[l] != null && saved.objectCounts[l] !== n) { res.dropped.push(l); continue; }
     const m: Record<string, string> = {};
     for (const [k, id] of Object.entries(map)) if (Number(k) < n && known(id)) m[k] = id;

@@ -5,7 +5,7 @@
  * the format is not handled natively or the core hands the file back
  * ("fallback"); importer.ts then uses the worker as before.
  */
-import type { LayerBVH, LayerData, ModelSource, ObjectRange, ParsedModel, ParseOptions, ProgressFn, ProgressPhase, SourceMaterial } from "../import/types";
+import type { LayerBVH, LayerData, LayerParts, ModelSource, ObjectRange, ParsedModel, ParseOptions, ProgressFn, ProgressPhase, SourceMaterial } from "../import/types";
 import { ImportError, type ImportErrorCode } from "../import/types";
 import { callCore, CoreError, nativeCore, own } from "./core";
 import type { Decoded } from "./wire";
@@ -36,11 +36,11 @@ export function parsedFromWire(d: Decoded): ParsedModel {
   const layers: LayerData[] = meta.layers.map((m, i) => {
     const a = (k: string) => d.arrays[`l${i}.${k}`];
     const index = own(a("index") as Uint32Array);
-    let objects: ObjectRange[];
-    if (typeof m.parts === "number") {
-      const s = a("partStart") as Uint32Array, c = a("partCount") as Uint32Array;
-      objects = Array.from(s, (start, k) => ({ id: `part${k}`, name: "", start, count: c[k] }));
-    } else objects = m.objects as ObjectRange[];
+    let objects: ObjectRange[] = [];
+    let parts: LayerParts | undefined;
+    // Connected pieces stay typed arrays (pieces.ts, review S8).
+    if (typeof m.parts === "number") parts = { start: own(a("partStart") as Uint32Array), count: own(a("partCount") as Uint32Array) };
+    else objects = m.objects as ObjectRange[];
     let bvh: LayerBVH | undefined;
     const nodes = a("bvh"), order = a("order") as Uint32Array | undefined;
     if (nodes && order) {
@@ -57,6 +57,7 @@ export function parsedFromWire(d: Decoded): ParsedModel {
       groups: m.groups as LayerData["groups"],
       materials: (m.materials as Record<string, unknown>[]).map(material),
       objects,
+      ...(parts ? { parts } : {}),
       edges: edges ? own(edges as Float32Array) : null,
       ...(m.pieces ? { pieces: true } : {}),
       ...(bvh ? { bvh } : {}),

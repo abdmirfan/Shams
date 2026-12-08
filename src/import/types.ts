@@ -84,6 +84,12 @@ export interface ImportReport {
 }
 
 /** One drawable range of a layer that came from one source object. */
+/** Connected pieces of a split layer: index ranges in index order; piece i has id `part${i}`, no name. */
+export interface LayerParts {
+  start: Uint32Array;
+  count: Uint32Array;
+}
+
 export interface ObjectRange {
   id: string;
   name: string;
@@ -103,7 +109,10 @@ export interface LayerData {
   /** Index ranges per source material (materialIndex into `materials`). */
   groups: { start: number; count: number; materialIndex: number }[];
   materials: SourceMaterial[];
+  /** Source objects. Empty when `parts` is set. */
   objects: ObjectRange[];
+  /** Connected pieces of a split layer (pieces.ts): typed arrays instead of one object each. */
+  parts?: LayerParts;
   /** Edge line segments (pairs of points), or null if edges are off. */
   edges: Float32Array | null;
   /** Set by split.ts (import worker): one-object layers were already split into pieces; never split again. */

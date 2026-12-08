@@ -19,12 +19,13 @@
 import { BufferAttribute, BufferGeometry } from "three";
 import { MeshBVH } from "three-mesh-bvh";
 import { connectedComponents, orderByComponent } from "./roles";
-import type { LayerBVH, LayerData, ObjectRange, ParsedModel, ProgressFn } from "./types";
+import type { LayerBVH, LayerData, LayerParts, ParsedModel, ProgressFn } from "./types";
 
 export interface Reordered {
   index: Uint32Array;
   groups: { start: number; count: number; materialIndex: number }[];
-  ranges: ObjectRange[];
+  /** The pieces (pieces.ts), or null when there is one piece only (only windings were turned). */
+  parts: LayerParts | null;
   /** Triangles whose winding was turned round (closed shells saved inside out). */
   flipped: number;
 }
@@ -68,10 +69,9 @@ export function splitIntoPieces(
       }
     }
   }
-  const ranges: ObjectRange[] = comp.count > 1
-    ? Array.from({ length: comp.count }, (_, i) => ({ id: `part${i}`, name: "", start: starts[i], count: counts[i] }))
-    : [{ id: "part0", name: "", start: 0, count: nTri * 3 }];
-  return { index: out, groups: newGroups, ranges, flipped };
+  // Typed arrays, not an object per piece (review S8: 416k objects were cloned to the UI thread).
+  const parts = comp.count > 1 ? { start: starts, count: counts } : null;
+  return { index: out, groups: newGroups, parts, flipped };
 }
 
 export function buildLayerBVH(position: Float32Array, index: Uint32Array): LayerBVH {
@@ -104,8 +104,9 @@ export function prepareLayers(parsed: ParsedModel, onProgress?: ProgressFn, opts
       if (r) {
         l.index = r.index;
         l.groups = r.groups;
-        if (r.ranges.length > 1) {
-          l.objects = r.ranges;
+        if (r.parts) {
+          l.parts = r.parts;
+          l.objects = [];
           split++;
         }
         flipped += r.flipped;
@@ -131,6 +132,7 @@ export function prepareLayers(parsed: ParsedModel, onProgress?: ProgressFn, opts
 export function layerTransferables(l: LayerData): ArrayBuffer[] {
   const out: ArrayBuffer[] = [l.position.buffer as ArrayBuffer, l.normal.buffer as ArrayBuffer, l.index.buffer as ArrayBuffer];
   if (l.edges) out.push(l.edges.buffer as ArrayBuffer);
+  if (l.parts) out.push(l.parts.start.buffer as ArrayBuffer, l.parts.count.buffer as ArrayBuffer);
   if (l.bvh) {
     out.push(...l.bvh.roots);
     if (l.bvh.indirectBuffer) out.push(l.bvh.indirectBuffer.buffer as ArrayBuffer);

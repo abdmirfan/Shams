@@ -20,7 +20,8 @@
 import * as THREE from "three";
 import { runSliced, runToEnd } from "../sliced";
 import { MeshBVH } from "three-mesh-bvh";
-import type { ImportReport, LayerBVH, ObjectRange, Role, SourceMaterial } from "./types";
+import type { ImportReport, LayerBVH, LayerParts, ObjectRange, Role, SourceMaterial } from "./types";
+import { partId, setPartsOn } from "./pieces";
 import { DEFAULT_GLASS_TRANSMITTANCE } from "./glass";
 import { cleanObjectRoles, resolveRole, Welder, weldScale } from "./roles";
 import { splitIntoPieces } from "./split";
@@ -99,9 +100,10 @@ function structure(src: LayerSource): LogicalObject[] {
   const geo = src.mesh.geometry;
   const index = geo.getIndex()!.array as Uint32Array;
   const nTri = index.length / 3;
-  let ranges = ((src.mesh.userData.objects ?? []) as ObjectRange[]).slice();
+  let parts = src.mesh.userData.parts as LayerParts | undefined;
+  let ranges = parts ? [] : ((src.mesh.userData.objects ?? []) as ObjectRange[]).slice();
   // Normally done in the import worker (split.ts, userData.pieces); this is the fallback (tests, no worker).
-  if (ranges.length <= 1 && nTri > 1 && nTri <= COMPONENT_TRIANGLE_LIMIT && !src.mesh.userData.pieces) {
+  if (!parts && ranges.length <= 1 && nTri > 1 && nTri <= COMPONENT_TRIANGLE_LIMIT && !src.mesh.userData.pieces) {
     const t0 = performance.now();
     const pos = geo.getAttribute("position").array as Float32Array;
     const r = splitIntoPieces(pos, index, geo.groups.map((g) => ({ start: g.start, count: g.count, materialIndex: g.materialIndex ?? 0 })));
@@ -114,15 +116,15 @@ function structure(src: LayerSource): LogicalObject[] {
       const attr = geo.getIndex()!;
       (attr.array as Uint32Array).set(r.index);
       attr.needsUpdate = true;
-      if (r.ranges.length > 1) {
-        ranges = r.ranges;
-        src.mesh.userData.objects = ranges;
-        src.fromComponents = true;
+      if (r.parts) {
+        parts = r.parts;
+        setPartsOn(src.mesh.userData, parts);
       }
     }
     src.mesh.userData.pieces = true;
-    console.info(`[Noor] ${src.layer}: ${ranges.length} connected piece(s) in ${(performance.now() - t0).toFixed(0)} ms (${nTri.toLocaleString()} triangles)`);
+    console.info(`[Noor] ${src.layer}: ${parts ? parts.start.length : 1} connected piece(s) in ${(performance.now() - t0).toFixed(0)} ms (${nTri.toLocaleString()} triangles)`);
   } else if (src.mesh.userData.pieces && ranges.length > 1 && ranges[0].id === "part0") src.fromComponents = true;
+  if (parts) return structureOfParts(src, parts);
   // Ranges with the same id (one object in several materials) are one object.
   // Typed arrays and no sort when the ranges come in order (always after split.ts):
   // 416,667 pieces took 320 ms on the UI thread with an object per range and a sort.
@@ -152,6 +154,35 @@ function structure(src: LayerSource): LogicalObject[] {
     order.forEach((from, k) => { start[k] = s0[from]; end[k] = e0[from]; owner[k] = o0[from]; });
   }
   src.starts = start;
+  src.ends = end;
+  src.owner = owner;
+  return (src.objs = objs);
+}
+
+/** A connected piece as a LogicalObject: no list of its own, read from the typed arrays when asked. */
+class PartObject implements LogicalObject {
+  constructor(private readonly p: LayerParts, private readonly k: number) {}
+  get id() { return partId(this.k); }
+  get name() { return ""; }
+  get ranges() { return [{ start: this.p.start[this.k], count: this.p.count[this.k] }]; }
+}
+
+/**
+ * Structure of a layer split into connected pieces (review S8): the typed arrays are used as
+ * they are (in index order, one range per piece, owner = piece), and the object list holds
+ * one small object per piece instead of an object, a list and a range each.
+ */
+function structureOfParts(src: LayerSource, p: LayerParts): LogicalObject[] {
+  const n = p.start.length;
+  const end = new Uint32Array(n), owner = new Uint32Array(n);
+  const objs: LogicalObject[] = new Array(n);
+  for (let k = 0; k < n; k++) {
+    end[k] = p.start[k] + p.count[k];
+    owner[k] = k;
+    objs[k] = new PartObject(p, k);
+  }
+  src.fromComponents = true;
+  src.starts = p.start;
   src.ends = end;
   src.owner = owner;
   return (src.objs = objs);
@@ -1242,12 +1273,27 @@ export function sourceLayers(root: THREE.Object3D): string[] {
 }
 
 /**
- * The merged source mesh of a layer (all its triangles, geometry groups per
- * source material, userData.sourceMaterials) and its objects' index ranges
- * (index-buffer units), as the click tools number them.
+ * A layer's object structure for the materials code: the source mesh, the number of objects,
+ * the index ranges of one object (index-buffer units, as the click tools number them), and a
+ * per-triangle owner fill. Made from the typed arrays, never as one list per object (review S8).
  */
-export function layerStructure(root: THREE.Object3D, layer: string): { mesh: THREE.Mesh; objects: { start: number; count: number }[][] } | null {
+export interface LayerObjects {
+  mesh: THREE.Mesh;
+  count: number;
+  ranges(index: number): { start: number; count: number }[] | null;
+  /** owner[t] = object of triangle t (left as it is where no object covers it). */
+  fillOwner(owner: Int32Array): void;
+}
+
+export function layerStructure(root: THREE.Object3D, layer: string): LayerObjects | null {
   const s = sourcesOf(root).get(layer);
   if (!s) return null;
-  return { mesh: s.mesh, objects: structure(s).map((o) => o.ranges) };
+  const objs = structure(s);
+  const starts = s.starts!, ends = s.ends!, own = s.owner!;
+  return {
+    mesh: s.mesh,
+    count: objs.length,
+    ranges: (i) => (Number.isInteger(i) && i >= 0 && i < objs.length ? objs[i].ranges : null),
+    fillOwner: (owner) => { for (let k = 0; k < starts.length; k++) owner.fill(own[k], starts[k] / 3, ends[k] / 3); },
+  };
 }

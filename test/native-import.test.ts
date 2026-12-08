@@ -18,6 +18,7 @@ import { parseModel, type ParseEnv } from "../src/import/parse";
 import { prepareLayers } from "../src/import/split";
 import { ImportError, type LayerData, type ParsedModel } from "../src/import/types";
 import { parsedFromWire } from "../src/native/import";
+import { partsToRanges } from "../src/import/pieces";
 
 const CLI = process.env.NOOR_CORE_CLI ?? join(__dirname, "../src-tauri/target/release/noor-core-cli");
 const HAVE = existsSync(CLI);
@@ -96,7 +97,7 @@ function compare(ts: ParsedModel, nat: ReturnType<typeof decodeWire>): string[] 
     const objects = m.parts
       ? Array.from(a("partStart") as Uint32Array, (s, k) => ({ id: `part${k}`, name: "", start: s, count: (a("partCount") as Uint32Array)[k] }))
       : m.objects;
-    try { expect(objects).toEqual(l.objects); } catch { diffs.push(`${l.name} objects`); }
+    try { expect(objects).toEqual(l.parts ? partsToRanges(l.parts) : l.objects); } catch { diffs.push(`${l.name} objects`); }
     if (m.pieces !== l.pieces) diffs.push(`${l.name} pieces`);
   });
   return diffs;
@@ -154,7 +155,7 @@ describe.skipIf(!HAVE)("native import vs TypeScript", () => {
 
   it("generated city as OBJ and hospital as binary STL", async () => {
     const city = await expectSame("city.obj", enc.encode(soupToObj(blockCity(60_000, 3))));
-    expect(city!.layers[0].objects.length).toBeGreaterThan(10);
+    expect(city!.layers[0].parts!.start.length).toBeGreaterThan(10);
     const h = hospital(120_000, 4);
     const soup = new Float32Array(h.index.length * 3);
     for (let i = 0; i < h.index.length; i++) for (let k = 0; k < 3; k++) soup[3 * i + k] = h.position[3 * h.index[i] + k];

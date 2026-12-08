@@ -14,6 +14,8 @@
  *   userData.sourceMaterials all source materials; geometry.groups index into them
  *   userData.objects         ranges of the index buffer per source object ({id, name, start, count});
  *                            use objectAtFace() to find the object under a picked triangle
+ *   userData.parts           instead, for a layer split into connected pieces: typed arrays (pieces.ts);
+ *                            userData.objects is then made from them on first read
  * Edges objects carry userData.isEdges = true plus the same layer and role.
  */
 import * as THREE from "three";
@@ -24,6 +26,7 @@ import { ImportError, UNIT_SCALE } from "./types";
 import { canFallBackToMainThread } from "./fallback";
 import { layerRoleChanged, refreshGlass, registerLayer } from "./objectroles";
 import { nativeImport } from "../native/import";
+import { partAt, partRange, setPartsOn } from "./pieces";
 
 export type { ImportReport, ObjectRange, ParsedModel, ParseOptions, Role, SourceMaterial, Units } from "./types";
 export { ImportError, MAX_FILE_BYTES, UNIT_SCALE, defaultRole } from "./types";
@@ -281,11 +284,12 @@ function layerObjects(l: LayerData, role: Role) {
     role,
     sourceMaterial: l.materials[main] ?? null,
     sourceMaterials: l.materials,
-    objects: l.objects,
+    ...(l.parts ? {} : { objects: l.objects }),
     triangles: l.index.length / 3,
     ...(l.pieces ? { pieces: true } : {}),
     ...(l.bvh ? { bvh: l.bvh } : {}),
   });
+  if (l.parts) setPartsOn(mesh.userData, l.parts);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   let edges: THREE.LineSegments | null = null;
@@ -365,6 +369,11 @@ export function setLayerRole(root: THREE.Object3D, layer: string, role: Role) {
 
 /** Source object under triangle `faceIndex` of a layer mesh (e.g. from a raycast hit). */
 export function objectAtFace(mesh: THREE.Mesh, faceIndex: number): ObjectRange | null {
+  const parts = mesh.userData.parts as LayerData["parts"];
+  if (parts) {
+    const k = partAt(parts, faceIndex * 3);
+    return k < 0 ? null : partRange(parts, k);
+  }
   const list = mesh.userData.objects as ObjectRange[] | undefined;
   if (!list) return null;
   const i = faceIndex * 3;
