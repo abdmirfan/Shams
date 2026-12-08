@@ -18,6 +18,7 @@
 import * as THREE from "three";
 import type { MeshBVH } from "three-mesh-bvh";
 import { buildContext, insideFootprint } from "./context";
+import { maxFiniteAbs } from "./sunhours";
 import { filterGrid, gridGeometry, groundGrid, surfaceGrid, type AnalysisGrid } from "./grid";
 import { gridVertexValues } from "./smooth";
 
@@ -101,7 +102,7 @@ export function prepareAnalysis(input: PrepareInput, onStage?: (s: PrepareStage)
     g.computeBoundingBox();
     const b = g.boundingBox!;
     box.union(b);
-    maxAbs = Math.max(maxAbs, Math.abs(b.min.x), Math.abs(b.min.y), Math.abs(b.min.z), Math.abs(b.max.x), Math.abs(b.max.y), Math.abs(b.max.z));
+    for (const v of [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z]) maxAbs = maxFiniteAbs(maxAbs, v); // NaN-safe (review S3)
   }
   const grids: AnalysisGrid[] = [];
   onStage?.("grid");

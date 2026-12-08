@@ -26,6 +26,8 @@ export interface JobMessage {
   sunCount: number;
   offset: number;
   twoSided: boolean;
+  /** Largest finite |coordinate| of all cells of the run (same ray offset in every chunk). */
+  maxAbs?: number;
 }
 
 /** Main -> worker: settings of a radiation visibility run (radiation.ts). */
@@ -37,6 +39,8 @@ export interface VisibilityJobMessage {
   dirCount: number;
   offset: number;
   twoSided: boolean;
+  /** Largest finite |coordinate| of all cells of the run. */
+  maxAbs?: number;
 }
 
 /** Main -> worker: one slice of cells to compute. */
@@ -91,9 +95,9 @@ export type ToWorker = ContextMessage | JobMessage | VisibilityJobMessage | Chun
 
 export type FromWorker =
   | { type: "progress"; jobId: number; chunkId: number; done: number }
-  | { type: "result"; jobId: number; chunkId: number; hours: Float32Array; rays: number }
+  | { type: "result"; jobId: number; chunkId: number; hours: Float32Array; rays: number; offset?: number }
   /** Visibility bits of a chunk: wordsPerCell(dirCount) words per cell. */
-  | { type: "visResult"; jobId: number; chunkId: number; bits: Uint32Array; rays: number }
+  | { type: "visResult"; jobId: number; chunkId: number; bits: Uint32Array; rays: number; offset?: number }
   | { type: "error"; jobId: number; message: string }
   | { type: "stage"; jobId: number; stage: PrepareStage }
   | { type: "prepared"; jobId: number; grids: AnalysisGrid[]; contexts: ContextCopy[]; maxAbs: number }

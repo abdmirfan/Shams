@@ -321,9 +321,11 @@ export class SunHoursTool {
       const total = grids.reduce((n, g) => n + g.count, 0);
       const values: Float32Array[] = [];
       let done = 0;
+      // The offset the runs used (the same for every grid: they share maxAbs).
+      let rayOffset = effectiveRayOffset(0.01, maxAbs);
       for (const g of grids) {
         const v = await this.pool.run(
-          { points: g.centroids, normals: g.normals, sun, twoSided: g.kind !== "ground" },
+          { points: g.centroids, normals: g.normals, sun, twoSided: g.kind !== "ground", maxAbs },
           {
             signal: ctrl.signal,
             onProgress: (f) => {
@@ -336,6 +338,7 @@ export class SunHoursTool {
         );
         done += g.count;
         values.push(v);
+        rayOffset = Math.max(rayOffset, this.pool.lastStats?.offset ?? 0);
       }
       // Area-weighted statistics over all cells, and per kind (building surfaces / ground).
       let min = Infinity, max = -Infinity, sum = 0, area = 0;
@@ -362,7 +365,7 @@ export class SunHoursTool {
         stats: { min, max, mean: area ? sum / area : 0, surfaceMean: byKind.surface?.mean, groundMean: byKind.ground?.mean, cells: total, seconds: (performance.now() - t0) / 1000, size: grids[0].size, coarsened: grids.some((g) => g.coarsened) },
         spec: this.period(),
         timestep: this.timestep,
-        rayOffset: effectiveRayOffset(0.01, maxAbs),
+        rayOffset,
       };
       task.update(TT.stageColours, null);
       await this.draw(ctrl.signal);

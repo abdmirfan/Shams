@@ -154,6 +154,27 @@ describe("sun hours: obstructions", () => {
   });
 });
 
+describe("sun hours: non-finite input (review S3)", () => {
+  /** A 4 x 4 m roof 3 m up, over the origin; the sun straight overhead for one hour. */
+  const roof = () => new THREE.PlaneGeometry(4, 4).translate(0, 0, 3);
+  const overhead = { count: 1, vectors: new Float32Array([0, 0, 1]), weights: new Float32Array([1]) };
+  const cells = { points: new Float32Array([-1, 0, 0, NaN, 0, 0, 1, 0, 0]), normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]) };
+
+  it("a NaN cell does not poison the other cells' ray offset (native core gives [0, 1, 0])", () => {
+    const hours = computeSunHours(cells.points, cells.normals, overhead, buildContext([roof()]));
+    expect(Array.from(hours)).toEqual([0, 1, 0]);
+  });
+
+  it("a NaN blocker vertex does not poison the ray offset", () => {
+    const bad = new THREE.BufferGeometry();
+    bad.setAttribute("position", new THREE.Float32BufferAttribute([50, 50, 0, NaN, 51, 0, 50, 51, 0], 3));
+    const occ = packOccluder(buildContext([roof(), bad]));
+    expect(Number.isFinite(occ.maxAbsCoord)).toBe(true);
+    const hours = computeSunHours(new Float32Array([-1, 0, 0, 1, 0, 0]), new Float32Array([0, 0, 1, 0, 0, 1]), overhead, occ);
+    expect(Array.from(hours)).toEqual([0, 0]);
+  });
+});
+
 describe("BVH walker", () => {
   function city(n: number, seed = 1) {
     let s = seed;

@@ -442,16 +442,19 @@ export class RadiationTool {
         const total = grids.reduce((n, g) => n + g.count, 0);
         const bits: Uint32Array[] = [];
         let done = 0, rays = 0;
+        // The offset the runs used (the same for every grid: they share maxAbs).
+        let rayOffset = effectiveRayOffset(0.1, prep.maxAbs);
         for (const g of grids) {
           const b = await this.pool.runVisibility(
-            { points: g.centroids, normals: g.normals, dirs, twoSided: g.kind !== "ground" },
+            { points: g.centroids, normals: g.normals, dirs, twoSided: g.kind !== "ground", maxAbs: prep.maxAbs },
             { signal: ctrl.signal, onProgress: (f) => this.setStage(fmt(T.stageRays, { n: total.toLocaleString() }), 0.05 + 0.93 * ((done + f * g.count) / total)) },
           );
           rays += this.pool.lastStats?.rays ?? 0;
+          rayOffset = Math.max(rayOffset, this.pool.lastStats?.offset ?? 0);
           done += g.count;
           bits.push(b);
         }
-        trace = { key, grids, bits, dirs, rays, rayOffset: effectiveRayOffset(0.1, prep.maxAbs) };
+        trace = { key, grids, bits, dirs, rays, rayOffset };
         this.trace = trace;
       }
       this.setStage(T.stageSum, 0.99);

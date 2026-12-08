@@ -8,7 +8,7 @@
  * (or NOOR_CORE_CLI=<path>). Skipped when it is missing.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -27,9 +27,10 @@ import { computeSunHours, packOccluder } from "../src/analysis/sunhours";
 import { computeVisibility, radiationDirections } from "../src/analysis/radiation";
 import { skyPatches } from "../src/analysis/sky";
 import { DEFAULT_SITE } from "../src/site";
+import { CLI, HAVE_CLI, noteSkip } from "./core-cli";
 
-const CLI = process.env.NOOR_CORE_CLI ?? join(__dirname, "../src-tauri/target/release/noor-core-cli");
-const HAVE = existsSync(CLI);
+const HAVE = HAVE_CLI;
+noteSkip("native core vs TypeScript");
 const SITE = { lat: DEFAULT_SITE.lat, lon: DEFAULT_SITE.lon, tz: DEFAULT_SITE.tz };
 const dir = HAVE ? mkdtempSync(join(tmpdir(), "noor-core-")) : "";
 afterAll(() => { if (dir) rmSync(dir, { recursive: true, force: true }); });
@@ -158,6 +159,34 @@ describe.skipIf(!HAVE)("native core vs TypeScript", () => {
       expect(Array.from(rf.arrays.inside, (v) => v === 1)).toEqual(tf);
     }, 120_000);
   }
+
+  it("non-finite cells and a shared maxAbs: same sun hours, visibility and ray offset (review S3, N1)", () => {
+    // A 4 x 4 m roof 3 m up; three cells under it, the middle one NaN; the sun overhead.
+    const roof = new THREE.PlaneGeometry(4, 4).translate(0, 0, 3).toNonIndexed();
+    const positions = roof.getAttribute("position").array as Float32Array;
+    const bvh = new MeshBVH(roof, { strategy: SAH, targetLeafSize: 8, verbose: false });
+    const points = new Float32Array([-1, 0, 0, NaN, 0, 0, 1, 0, 0]);
+    const normals = new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]);
+    const sun = { count: 1, vectors: new Float32Array([0, 0, 1]), weights: new Float32Array([1]) };
+    for (const maxAbs of [undefined, 3e5]) {
+      const stats: { rays: number; offset?: number } = { rays: 0 };
+      const ts = computeSunHours(points, normals, sun, packOccluder(bvh), { maxAbs, stats });
+      expect(Array.from(ts)).toEqual([0, 1, 0]);
+      const r = core({ op: "sunHours", ...(maxAbs ? { maxAbs } : {}) }, { positions, points, normals, sun: sun.vectors, weights: sun.weights });
+      expect(Array.from(r.arrays.hours)).toEqual(Array.from(ts));
+      expect(r.meta.offset).toBe(stats.offset);
+      const dirs = { count: 1, vectors: sun.vectors };
+      const vstats: { rays: number; offset?: number } = { rays: 0 };
+      const tv = computeVisibility(points, normals, dirs, packOccluder(bvh), { maxAbs, stats: vstats });
+      const rv = core({ op: "visibility", ...(maxAbs ? { maxAbs } : {}) }, { positions, points, normals, dirs: dirs.vectors });
+      expect(Array.from(rv.arrays.bits)).toEqual(Array.from(tv));
+      expect(rv.meta.offset).toBe(vstats.offset);
+    }
+    // The core refuses a context with a non-finite blocker (the pool then uses its workers).
+    const bad = positions.slice();
+    bad[0] = NaN;
+    expect(() => core({ op: "sunHours" }, { positions: bad, points, normals, sun: sun.vectors, weights: sun.weights })).toThrow();
+  });
 
   it("block city 60k: sun hours identical on a 20k-cell ground grid", () => {
     const soup = blockCity(60_000, 1);

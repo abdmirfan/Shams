@@ -54,7 +54,22 @@ import { MeshBVH } from "three-mesh-bvh";
  * ray never starts inside its own surface far from the origin. Exports print this value.
  */
 export function effectiveRayOffset(nominal: number, maxAbsCoord: number): number {
-  return Math.max(nominal, maxAbsCoord * 4e-6);
+  // NaN-safe (review S3): a NaN coordinate must not make every ray start nowhere.
+  const floor = maxAbsCoord * 4e-6;
+  return Number.isFinite(floor) && floor > nominal ? floor : nominal;
+}
+
+/** `Math.max(m, |v|)` that skips NaN and infinities (noor-core ray.rs max_finite_abs). */
+export function maxFiniteAbs(m: number, v: number): number {
+  const a = Math.abs(v);
+  return Number.isFinite(a) && a > m ? a : m;
+}
+
+/** Largest finite |coordinate| of cells [start, end) of `points`, at least `from`. */
+export function cellsMaxAbs(points: Float32Array, from = 0, start = 0, end = Math.floor(points.length / 3)): number {
+  let m = from;
+  for (let i = 3 * start; i < 3 * end; i++) m = maxFiniteAbs(m, points[i]);
+  return m;
 }
 
 export interface PackedOccluder {
@@ -90,8 +105,14 @@ export interface SunHoursOptions {
   onProgress?: (done: number, total: number) => void;
   /** Polled with each progress call; return true to stop (the result is then partial). */
   shouldCancel?: () => boolean;
-  /** If given, receives the number of rays cast (for throughput measurement). */
-  stats?: { rays: number };
+  /**
+   * Largest finite |coordinate| of all cells of the run (the pool passes it
+   * so every chunk uses the same ray offset, as the native core does over
+   * the whole call; review N1). The cells of this call count too.
+   */
+  maxAbs?: number;
+  /** If given, receives the number of rays cast (for throughput measurement) and the ray offset used. */
+  stats?: { rays: number; offset?: number };
 }
 
 // three-mesh-bvh 0.10 node layout (32 bytes per node):
@@ -127,7 +148,7 @@ export function packOccluder(bvh: MeshBVH | null): PackedOccluder {
       const v = index ? index[3 * t + c] : 3 * t + c;
       const x = pos.getX(v), y = pos.getY(v), z = pos.getZ(v);
       tris[9 * slot + 3 * c] = x; tris[9 * slot + 3 * c + 1] = y; tris[9 * slot + 3 * c + 2] = z;
-      maxAbs = Math.max(maxAbs, Math.abs(x), Math.abs(y), Math.abs(z));
+      maxAbs = maxFiniteAbs(maxFiniteAbs(maxFiniteAbs(maxAbs, x), y), z);
     }
   }
   return { roots: data.roots.slice(), tris, maxAbsCoord: maxAbs };
@@ -237,9 +258,9 @@ export function computeSunHours(
   const out = new Float32Array(n);
 
   // Automatic offset: at least ~32 float32 steps at the largest coordinate.
-  let maxAbs = occ.maxAbsCoord;
-  for (let i = 3 * start; i < 3 * end; i++) maxAbs = Math.max(maxAbs, Math.abs(points[i]));
+  const maxAbs = cellsMaxAbs(points, Math.max(occ.maxAbsCoord, options.maxAbs ?? 0), start, end);
   const offset = effectiveRayOffset(options.offset ?? 0.01, maxAbs);
+  if (options.stats) options.stats.offset = offset;
 
   // Copy the sun vectors to doubles once, outside the hot loop.
   const ns = sun.count;

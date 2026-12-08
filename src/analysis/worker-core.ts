@@ -122,7 +122,7 @@ export function createWorkerHandler(post: Post): (msg: ToWorker) => void {
       } else if (msg.type === "chunk") {
         if (!job || job.jobId !== msg.jobId) throw new Error("chunk received before its job settings");
         let last = 0;
-        const stats = { rays: 0 };
+        const stats: { rays: number; offset?: number } = { rays: 0 };
         const progress = (done: number) => {
           // Throttled: at most ~10 progress messages a second per worker.
           const now = Date.now();
@@ -130,8 +130,8 @@ export function createWorkerHandler(post: Post): (msg: ToWorker) => void {
         };
         if (job.type === "visJob") {
           const bits = computeVisibility(msg.points, msg.normals, { count: job.dirCount, vectors: job.dirs }, occluder,
-            { offset: job.offset, twoSided: job.twoSided, stats, onProgress: progress });
-          post({ type: "visResult", jobId: msg.jobId, chunkId: msg.chunkId, bits, rays: stats.rays }, [bits.buffer]);
+            { offset: job.offset, twoSided: job.twoSided, maxAbs: job.maxAbs, stats, onProgress: progress });
+          post({ type: "visResult", jobId: msg.jobId, chunkId: msg.chunkId, bits, rays: stats.rays, offset: stats.offset }, [bits.buffer]);
           return;
         }
         const j = job;
@@ -142,11 +142,12 @@ export function createWorkerHandler(post: Post): (msg: ToWorker) => void {
           {
             offset: j.offset,
             twoSided: j.twoSided,
+            maxAbs: j.maxAbs,
             stats,
             onProgress: progress,
           },
         );
-        post({ type: "result", jobId: msg.jobId, chunkId: msg.chunkId, hours, rays: stats.rays }, [hours.buffer]);
+        post({ type: "result", jobId: msg.jobId, chunkId: msg.chunkId, hours, rays: stats.rays, offset: stats.offset }, [hours.buffer]);
       }
     } catch (e) {
       post({ type: "error", jobId: msg.type === "context" || msg.type === "part" ? -1 : msg.jobId, message: e instanceof Error ? e.message : String(e) });

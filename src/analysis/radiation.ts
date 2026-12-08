@@ -32,7 +32,7 @@
 import { MeshBVH } from "three-mesh-bvh";
 import { toModelAxes } from "../solar/time";
 import type { SkyMatrix, SkyPatches } from "./sky";
-import { effectiveRayOffset, emptyOccluder, makeAnyHit, packOccluder, type PackedOccluder } from "./sunhours";
+import { cellsMaxAbs, effectiveRayOffset, emptyOccluder, makeAnyHit, packOccluder, type PackedOccluder } from "./sunhours";
 
 /** Ray directions of a sky: the sky patches, then the same patches mirrored below the horizon (ground). */
 export interface RadiationDirections {
@@ -72,7 +72,9 @@ export interface VisibilityOptions {
   end?: number;
   onProgress?: (done: number, total: number) => void;
   shouldCancel?: () => boolean;
-  stats?: { rays: number };
+  /** Largest finite |coordinate| of all cells of the run (sunhours.ts SunHoursOptions.maxAbs). */
+  maxAbs?: number;
+  stats?: { rays: number; offset?: number };
 }
 
 /**
@@ -98,9 +100,9 @@ export function computeVisibility(
   const W = wordsPerCell(nd);
   const out = new Uint32Array(n * W);
 
-  let maxAbs = occ.maxAbsCoord;
-  for (let i = 3 * start; i < 3 * end; i++) maxAbs = Math.max(maxAbs, Math.abs(points[i]));
+  const maxAbs = cellsMaxAbs(points, Math.max(occ.maxAbsCoord, options.maxAbs ?? 0), start, end);
   const offset = effectiveRayOffset(options.offset ?? 0.1, maxAbs);
+  if (options.stats) options.stats.offset = offset;
 
   const dv = new Float64Array(3 * nd);
   for (let j = 0; j < nd; j++) {

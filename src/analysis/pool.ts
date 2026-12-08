@@ -33,7 +33,7 @@ import { MeshBVH } from "three-mesh-bvh";
 import type { ChunkMessage, ContextCopy, ContextMessage, FromWorker, JobMessage, PartRef, ToWorker, VisibilityJobMessage } from "./protocol";
 import type { AnalysisGrid } from "./grid";
 import { drawGrid, type DrawArrays, type PrepareInput, type PrepareStage } from "./prepare";
-import type { SunVectorsInput } from "./sunhours";
+import { cellsMaxAbs, type SunVectorsInput } from "./sunhours";
 import { wordsPerCell } from "./radiation";
 import { NativeRays } from "../native/analysis";
 
@@ -66,6 +66,11 @@ export interface SunHoursJob {
   twoSided?: boolean;
   /** Ray start offset (m), default 0.01. */
   offset?: number;
+  /**
+   * Largest |coordinate| the ray offset must cover beyond these cells (prepare's maxAbs):
+   * every grid of a tool then uses the same offset, the one the tool reports (review N1).
+   */
+  maxAbs?: number;
 }
 
 /** A radiation visibility run (radiation.ts): one bit per cell and direction. */
@@ -78,6 +83,8 @@ export interface VisibilityJob {
   twoSided?: boolean;
   /** Ray start offset (m), default 0.1. */
   offset?: number;
+  /** As SunHoursJob.maxAbs. */
+  maxAbs?: number;
 }
 
 export interface RunOptions {
@@ -91,6 +98,8 @@ export interface RunOptions {
 export interface RunStats {
   rays: number;
   seconds: number;
+  /** Ray start offset used (m): the nominal one, or the precision floor far from the origin. */
+  offset?: number;
 }
 
 /** All workers' copies of the context together stay under this (16 GB laptops; renderer heap). */
@@ -240,7 +249,7 @@ export class SunHoursPool {
       if (drawKey) { first.drawKey = drawKey; this.drawKeys.set(m.grids, drawKey); }
       if (nativeOn) {
         // The core keeps its own copy; nothing stays on this thread.
-        this.native.setContext(version, m.contexts[0]?.positions ?? null);
+        this.native.setContext(version, m.contexts[0]?.positions ?? null, options.signal);
         return { value: { grids: m.grids, maxAbs: m.maxAbs } };
       }
       // One copy per other worker, moved (not copied) on this thread; none kept here.
@@ -321,12 +330,14 @@ export class SunHoursPool {
   run(job: SunHoursJob, options: RunOptions = {}): Promise<Float32Array> {
     return this.enqueue(async () => {
       const t0 = Date.now();
-      const n = await this.native.sunHours(this.contextVersion, job, options);
+      // One ray offset for the whole run, however it is split (review N1).
+      const maxAbs = cellsMaxAbs(job.points, finiteOr0(job.maxAbs));
+      const n = await this.native.sunHours(this.contextVersion, { ...job, maxAbs }, options);
       if (!n) {
         await this.ensureContexts(options.signal);
-        return this.runNow(job, options);
+        return this.runNow(job, maxAbs, options);
       }
-      this.lastStats = { rays: n.stats.rays, seconds: (Date.now() - t0) / 1000 };
+      this.lastStats = { rays: n.stats.rays, seconds: (Date.now() - t0) / 1000, offset: n.stats.offset };
       return n.hours;
     });
   }
@@ -338,9 +349,10 @@ export class SunHoursPool {
   runVisibility(job: VisibilityJob, options: RunOptions = {}): Promise<Uint32Array> {
     return this.enqueue(async () => {
       const t0 = Date.now();
-      const n = await this.native.visibility(this.contextVersion, job, options);
+      const maxAbs = cellsMaxAbs(job.points, finiteOr0(job.maxAbs));
+      const n = await this.native.visibility(this.contextVersion, { ...job, maxAbs }, options);
       if (n) {
-        this.lastStats = { rays: n.stats.rays, seconds: (Date.now() - t0) / 1000 };
+        this.lastStats = { rays: n.stats.rays, seconds: (Date.now() - t0) / 1000, offset: n.stats.offset };
         return n.bits;
       }
       await this.ensureContexts(options.signal);
@@ -348,7 +360,7 @@ export class SunHoursPool {
       return this.runChunks<Uint32Array>(job.points, job.normals, options, W, (n) => new Uint32Array(n * W),
         (jobId) => {
           const dirs = job.dirs.vectors.slice(0, 3 * job.dirs.count);
-          const m: VisibilityJobMessage = { type: "visJob", jobId, dirs, dirCount: job.dirs.count, offset: job.offset ?? 0.1, twoSided: job.twoSided ?? true };
+          const m: VisibilityJobMessage = { type: "visJob", jobId, dirs, dirCount: job.dirs.count, offset: job.offset ?? 0.1, twoSided: job.twoSided ?? true, maxAbs };
           return [m, [dirs.buffer]];
         });
     });
@@ -468,14 +480,14 @@ export class SunHoursPool {
     slot.contextVersion = this.contextVersion;
   }
 
-  private runNow(job: SunHoursJob, options: RunOptions): Promise<Float32Array> {
+  private runNow(job: SunHoursJob, maxAbs: number, options: RunOptions): Promise<Float32Array> {
     return this.runChunks<Float32Array>(job.points, job.normals, options, 1, (n) => new Float32Array(n), (jobId) => {
       // Each worker gets its own copy of the sun vectors (small: 16 bytes each).
       const sunVectors = job.sun.vectors.slice(0, 3 * job.sun.count);
       const sunWeights = job.sun.weights.slice(0, job.sun.count);
       const jm: JobMessage = {
         type: "job", jobId, sunVectors, sunWeights, sunCount: job.sun.count,
-        offset: job.offset ?? 0.01, twoSided: job.twoSided ?? true,
+        offset: job.offset ?? 0.01, twoSided: job.twoSided ?? true, maxAbs,
       };
       return [jm, [sunVectors.buffer, sunWeights.buffer]];
     });
@@ -509,6 +521,7 @@ export class SunHoursPool {
     let next = 0;
     let finished = 0;
     let rays = 0;
+    let offset: number | undefined;
     const t0 = Date.now();
 
     return new Promise<T>((resolve, reject) => {
@@ -558,11 +571,12 @@ export class SunHoursPool {
           out.set(data.subarray(0, (end - start) * perCell) as never, start * perCell);
           chunkDone[m.chunkId] = end - start;
           rays += m.rays;
+          if (m.offset !== undefined) offset = Math.max(offset ?? 0, m.offset);
           finished++;
           report();
           if (finished === chunks.length) {
             cleanup();
-            this.lastStats = { rays, seconds: (Date.now() - t0) / 1000 };
+            this.lastStats = { rays, seconds: (Date.now() - t0) / 1000, offset };
             resolve(out);
           } else {
             sendNext(slot);
@@ -578,6 +592,8 @@ export class SunHoursPool {
     });
   }
 }
+
+const finiteOr0 = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? Math.abs(v) : 0);
 
 function contextTransfer(c: ContextCopy): Transferable[] {
   const t: Transferable[] = [...c.bvh.roots, c.positions.buffer];
