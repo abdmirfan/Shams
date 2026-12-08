@@ -2,6 +2,11 @@
 declare module "virtual:noor-climate-releases" {
   /** Release new projects use (manifest "default"). */
   export const DEFAULT_RELEASE: string;
+  /**
+   * Per listed release, for the Methods page: the manifest's processing line and, from the
+   * release's Baghdad build report, the data window and the typical months (null if missing).
+   */
+  export const RELEASE_INFO: Readonly<Record<string, { processing: string | null; period: string | null; typicalMonths: Record<string, number> | null }>>;
   /** Every shipped city file: site id (lower case), release name, bundled asset URL. */
   export const FILES: readonly { site: string; release: string; url: string }[];
 }

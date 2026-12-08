@@ -126,6 +126,28 @@ export function preBuildErrors(root = ROOT) {
   return errors;
 }
 
+/**
+ * What the Methods page says about each listed release, from the manifest and the release's own
+ * build report (Baghdad, the example city of the text): { release: { processing, period,
+ * typicalMonths } }. Fields the files do not provide are null (the vitest suite requires them for
+ * every listed release, so a release cannot ship with a Methods text that describes another one).
+ */
+export function releaseInfo(m, root = ROOT) {
+  const out = {};
+  for (const r of m.releases ?? []) {
+    const rel = String(r?.release ?? "");
+    const report = join(root, "data/epw", rel, `IRQ_Baghdad_ERA5-Shams_${rel}_report.json`);
+    let period = null, typicalMonths = null;
+    if (existsSync(report)) {
+      const j = JSON.parse(readFileSync(report, "utf8"));
+      period = typeof j.period === "string" ? j.period : null;
+      typicalMonths = j.typical_months && typeof j.typical_months === "object" ? j.typical_months : null;
+    }
+    out[rel] = { processing: typeof r.processing === "string" ? r.processing : null, period, typicalMonths };
+  }
+  return out;
+}
+
 /** Source of the virtual module that builtin.ts imports: one ?url import per listed file, nothing else. */
 export function virtualModuleSource(root = ROOT) {
   const m = readManifest(root);
@@ -133,7 +155,12 @@ export function virtualModuleSource(root = ROOT) {
   if (errors.length) throw new Error(`${MANIFEST}:\n  ${errors.join("\n  ")}`);
   const imports = files.map((f, i) => `import u${i} from ${JSON.stringify("/" + f.path + "?url")};`);
   const list = files.map((f, i) => `  { site: ${JSON.stringify(f.site)}, release: ${JSON.stringify(f.release)}, url: u${i} },`);
-  return [...imports, `export const DEFAULT_RELEASE = ${JSON.stringify(m.default)};`, "export const FILES = [", ...list, "];", ""].join("\n");
+  return [
+    ...imports,
+    `export const DEFAULT_RELEASE = ${JSON.stringify(m.default)};`,
+    `export const RELEASE_INFO = ${JSON.stringify(releaseInfo(m, root))};`,
+    "export const FILES = [", ...list, "];", "",
+  ].join("\n");
 }
 
 /** Vite plugin: provides the virtual module; in a production build, stops on any pre-build error. */

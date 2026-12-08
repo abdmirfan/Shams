@@ -32,9 +32,8 @@ describe("climate files that ship (data/epw/releases.json)", () => {
     expect(files.length).toBeGreaterThan(0);
     expect(S.scanForbidden()).toEqual([]);
     expect(S.preBuildErrors()).toEqual([]);
-    // default for new projects is explicit and listed; it stays 2026.2 until 2026.2b is committed
+    // default for new projects is explicit and listed (which one is the manifest's choice, not the test's)
     expect(manifest.releases.map((r: { release: string }) => r.release)).toContain(manifest.default);
-    expect(manifest.default).toBe("2026.2");
   });
 
   it("the app bundles exactly the listed files, no 2026.2c, TMYx or comparison file", () => {
@@ -118,5 +117,62 @@ describe("climate files that ship (data/epw/releases.json)", () => {
     const errs = S.checkDist(dist, files).join("\n");
     expect(errs).toMatch(/2026\.2c.*station-corrected/);
     expect(errs).toMatch(/Basra.*not listed/);
+  });
+
+  // Re-review R5: switching the default is one line in the manifest. Every listed release must
+  // bring its own Methods text (EN and AR) and build report, so Methods never describes another release.
+  describe("Methods weather text follows the default release", () => {
+    let W: typeof import("../src/ui/methods-weather");
+    beforeAll(async () => {
+      W = await import("../src/ui/methods-weather");
+    });
+    const OLD_2026_2 = {"en": "The built-in climate files are ERA5 2026.2. All 18 governorate capitals of Iraq are built the same way, with the same ERA5 pipeline. Baghdad, for example, is hourly data from ERA5, the European reanalysis (Copernicus Climate Change Service), for 2011-07 to 2026-06, taken at the ERA5 grid point nearest the city (the grid is 0.25°, about 25 to 30 km). A typical year is selected month by month with the method of ISO 15927-4, and direct normal irradiance is derived from the ERA5 direct radiation. The twelve months are joined with a straight-line blend over the 6 hours either side of each join (in 2026.2 temperature, dew point, humidity, pressure and longwave radiation are each blended on their own, so at a few join hours the humidity does not quite match the temperature and dew point; later releases blend temperature, dew point, pressure and longwave between each month's own continuation and recompute the humidity, so the three always agree). The CC-BY change notice in each file's header lists exactly these steps. The result is a standard EPW file. The typical months are Jan 2015, Feb 2015, Mar 2016, Apr 2017, May 2015, Jun 2017, Jul 2011, Aug 2012, Sep 2019, Oct 2017, Nov 2022 and Dec 2012. Release 2026.2 is plain ERA5: no elevation adjustment and no station correction (see below).", "ar": "ملفات المناخ المدمجة هي ERA5 2026.2. وتُبنى مراكز المحافظات العراقية الثماني عشرة كلها بالمسار نفسه من ERA5. فمثلاً بغداد: بيانات ساعية من ERA5، إعادة التحليل الأوروبية (خدمة كوبرنيكوس لتغيّر المناخ)، للفترة [[2011-07]] إلى [[2026-06]]، مأخوذة عند أقرب نقطة من شبكة ERA5 إلى المدينة (الشبكة [[0.25°]]، أي نحو [[25]] إلى [[30 km]]). تُختار سنة نموذجية شهراً بشهر بطريقة ISO 15927-4، ويُشتق الإشعاع المباشر العمودي من الإشعاع المباشر في ERA5. وتُوصل الأشهر الاثنا عشر بمزج خطي على مدى [[6]] ساعات قبل كل وصلة وبعدها (في الإصدار [[2026.2]] تُمزج درجة الحرارة ونقطة الندى والرطوبة والضغط والإشعاع طويل الموجة كلٌّ على حدة، فلا تطابق الرطوبة تماماً درجة الحرارة ونقطة الندى في بضع ساعات عند الوصلات؛ أما الإصدارات اللاحقة فتمزج درجة الحرارة ونقطة الندى والضغط والإشعاع طويل الموجة بين امتداد كل شهر نفسه ثم تعيد حساب الرطوبة، فتتطابق الثلاثة دائماً). ويذكر إشعار التعديلات (CC-BY) في ترويسة كل ملف هذه الخطوات بالضبط. والناتج ملف EPW قياسي. الأشهر النموذجية هي: كانون الثاني [[2015]]، شباط [[2015]]، آذار [[2016]]، نيسان [[2017]]، أيار [[2015]]، حزيران [[2017]]، تموز [[2011]]، آب [[2012]]، أيلول [[2019]]، تشرين الأول [[2017]]، تشرين الثاني [[2022]]، كانون الأول [[2012]]. والإصدار [[2026.2]] هو ERA5 كما هو: بلا تصحيح للارتفاع وبلا تصحيح بالمحطات (انظر أدناه)."};
+
+    it("every listed release has a Methods text in both languages and a build report with window and typical months", () => {
+      const info = S.releaseInfo(manifest);
+      for (const r of manifest.releases as { release: string }[]) {
+        expect(W.RELEASE_TEXT[r.release]?.en, r.release).toBeTruthy();
+        expect(W.RELEASE_TEXT[r.release]?.ar, r.release).toBeTruthy();
+        expect(info[r.release].period, r.release).toMatch(/^\d{4}-\d{2} to \d{4}-\d{2}$/);
+        expect(Object.keys(info[r.release].typicalMonths ?? {}), r.release).toHaveLength(12);
+      }
+    });
+
+    it("the Methods page describes the manifest default, with that release's own window and months", () => {
+      const def = manifest.default as string;
+      const info = S.releaseInfo(manifest)[def];
+      expect(W.METHODS_RELEASE).toBe(def);
+      for (const l of ["en", "ar"] as const) {
+        const m = W.weatherMethod(l);
+        expect(m).toContain(`ERA5 ${def}.`);
+        expect(m).toContain(W.RELEASE_TEXT[def][l].summary);
+        for (const y of Object.values(info.typicalMonths as Record<string, number>)) expect(m).toContain(String(y));
+        for (const d of info.period.split(" to ")) expect(m).toContain(d);
+      }
+    });
+
+    it("release 2026.2 reads exactly as before (its text is unchanged by the switch to generated text)", () => {
+      expect(W.weatherMethod("en", "2026.2")).toBe(OLD_2026_2.en);
+      expect(W.weatherMethod("ar", "2026.2")).toBe(OLD_2026_2.ar);
+    });
+
+    it("2026.2b already has its text, so making it the default needs only the manifest line", () => {
+      for (const l of ["en", "ar"] as const) {
+        const m = W.weatherMethod(l, "2026.2b");
+        expect(m).toContain("2026.2b");
+        expect(m).not.toContain(W.RELEASE_TEXT["2026.2"][l].summary);
+        expect(W.weatherElevationLimit(l, "2026.2b")).toMatch(/6\.5 K/);
+      }
+      expect(() => W.weatherMethod("en", "2099.1")).toThrow(/no text for climate release 2099\.1/);
+    });
+
+    it("releaseInfo reads the processing line and the Baghdad report of each release", () => {
+      const root = fakeRepo(["data/epw/2026.2b/IRQ_Baghdad_ERA5-Shams_2026.2b.epw"], {});
+      writeFileSync(join(root, "data/epw/2026.2b/IRQ_Baghdad_ERA5-Shams_2026.2b_report.json"),
+        JSON.stringify({ period: "2011-07 to 2026-06", typical_months: { 1: 2015 } }));
+      const info = S.releaseInfo({ default: "2026.2b", releases: [{ release: "2026.2b", processing: "elevation-adjusted", files: [] }, { release: "2027.1", files: [] }] }, root);
+      expect(info["2026.2b"]).toEqual({ processing: "elevation-adjusted", period: "2011-07 to 2026-06", typicalMonths: { 1: 2015 } });
+      expect(info["2027.1"]).toEqual({ processing: null, period: null, typicalMonths: null });
+    });
   });
 });
