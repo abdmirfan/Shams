@@ -121,6 +121,36 @@ SITES = {
     },
 }
 
+# Reference stations for the optional station correction (bias_correct.py). NOAA ISD-Lite ids
+# (USAF-WBAN) and coordinates/elevations as listed in NOAA's isd-history.csv (2026-12-08).
+# Distances to the city point are all <= 14 km. "reports": what ISD-Lite holds 2015-2025
+# (most Iraqi stations send 3-hourly SYNOP only). Licence: docs/climate-licences.md; the files are
+# never committed or shipped.
+STATIONS = {
+    "baghdad": {"usaf": "406500", "wban": "99999", "name": "Baghdad Intl Airport", "lat": 33.267, "lon": 44.233, "elevation_m": 34.7, "reports": "hourly"},
+    "basra": {"usaf": "406890", "wban": "99999", "name": "Basrah Intl", "lat": 30.549, "lon": 47.662, "elevation_m": 3.4, "reports": "hourly"},
+    "mosul": {"usaf": "406080", "wban": "99999", "name": "Mosul", "lat": 36.306, "lon": 43.147, "elevation_m": 216.1, "reports": "3-hourly, gap 2015-2016"},
+    "erbil": {"usaf": "406356", "wban": "99999", "name": "Erbil Intl", "lat": 36.233, "lon": 43.967, "elevation_m": 408.7, "reports": "hourly"},
+    "sulaymaniyah": {"usaf": "406230", "wban": "99999", "name": "Sulaymaniyah", "lat": 35.55, "lon": 45.45, "elevation_m": 853.0, "reports": "hourly from 2013"},
+    # ISD lists 276 m, far below the town (~565 m): check in WMO OSCAR before use. Sparse, ends 2023-07.
+    "duhok": {"usaf": "406060", "wban": "99999", "name": "Duhok", "lat": 36.867, "lon": 43.0, "elevation_m": 276.0, "reports": "sparse 3-hourly 2015-2023"},
+    "kirkuk": {"usaf": "406210", "wban": "99999", "name": "Kirkuk AB", "lat": 35.469, "lon": 44.349, "elevation_m": 323.4, "reports": "3-hourly"},
+    # Owner's choice (not FOB War Horse).
+    "baqubah": {"usaf": "406380", "wban": "99999", "name": "Al Khalis", "lat": 33.833, "lon": 44.533, "elevation_m": 44.0, "reports": "partial 3-hourly from 2015"},
+    "ramadi": {"usaf": "406450", "wban": "99999", "name": "Ramadi", "lat": 33.45, "lon": 43.317, "elevation_m": 48.0, "reports": "partial 3-hourly from 2017"},
+    "tikrit": {"usaf": "406330", "wban": "99999", "name": "Tikrit", "lat": 34.567, "lon": 43.7, "elevation_m": 107.0, "reports": "sparse"},
+    "hillah": {"usaf": "406570", "wban": "99999", "name": "Hillah", "lat": 32.45, "lon": 44.45, "elevation_m": 27.0, "reports": "3-hourly from 2015"},
+    "karbala": {"usaf": "406560", "wban": "99999", "name": "Karbala", "lat": 32.567, "lon": 44.05, "elevation_m": 29.0, "reports": "3-hourly"},
+    "najaf": {"usaf": "406700", "wban": "99999", "name": "Najaf", "lat": 31.95, "lon": 44.317, "elevation_m": 32.0, "reports": "hourly from 2013"},
+    "diwaniyah": {"usaf": "406720", "wban": "99999", "name": "Diwaniyah", "lat": 31.95, "lon": 44.95, "elevation_m": 20.0, "reports": "3-hourly from 2014"},
+    "kut": {"usaf": "406640", "wban": "99999", "name": "Kut", "lat": 32.5, "lon": 45.817, "elevation_m": 19.0, "reports": "3-hourly from 2015"},
+    "amarah": {"usaf": "406800", "wban": "99999", "name": "Amarah", "lat": 31.85, "lon": 47.167, "elevation_m": 9.0, "reports": "3-hourly"},
+    "nasiriyah": {"usaf": "406760", "wban": "99999", "name": "Nasiriyah", "lat": 31.017, "lon": 46.233, "elevation_m": 3.0, "reports": "3-hourly"},
+    "samawah": {"usaf": "406740", "wban": "99999", "name": "Samawah", "lat": 31.267, "lon": 45.267, "elevation_m": 6.0, "reports": "3-hourly from 2012"},
+}
+for _k, _st in STATIONS.items():
+    SITES[_k]["station"] = _st
+
 WINDOW_YEARS = 15   # length of the rolling record used for the typical year
 ERA5_LAG_MONTHS = 6  # skip the newest months: ERA5T (preliminary) data can still be revised
 
@@ -176,3 +206,13 @@ def timeseries_name(site_key, months):
     """File name era5_timeseries.py saves for a release's download months."""
     (y0, m0), (y1, m1) = months[0], months[-1]
     return f"{site_key}_timeseries_{y0}{m0:02d}-{y1}{m1:02d}.nc"
+
+
+def station_timeseries_name(site_key, months):
+    """File name era5_timeseries.py --station saves (ERA5 at the reference station's grid point)."""
+    (y0, m0), (y1, m1) = months[0], months[-1]
+    return f"{site_key}_station_timeseries_{y0}{m0:02d}-{y1}{m1:02d}.nc"
+
+
+# Variables needed at a reference station (bias_correct.py): temperature, dew point, pressure.
+STATION_VARIABLES = ["2m_temperature", "2m_dewpoint_temperature", "surface_pressure"]

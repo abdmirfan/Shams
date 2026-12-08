@@ -2,6 +2,7 @@
 (ARCO, single grid point, served without the MARS queue).
 
 Usage:  python era5_timeseries.py baghdad [--out data/era5]
+        python era5_timeseries.py baghdad --station   # ERA5 T, Td, p at the reference station
 
 Same ERA5 data (CC-BY), but the nearest 0.25-degree grid point is used instead
 of bilinear interpolation, and terrain height is not included (build_epw.py
@@ -12,7 +13,7 @@ from pathlib import Path
 
 import cdsapi
 
-from config import SITES, VARIABLES, download_months, release, timeseries_name
+from config import SITES, STATION_VARIABLES, VARIABLES, download_months, release, station_timeseries_name, timeseries_name
 
 DATASET = "reanalysis-era5-single-levels-timeseries"
 
@@ -48,8 +49,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("site", choices=sorted(SITES))
     ap.add_argument("--out", default="data/era5")
+    ap.add_argument("--station", action="store_true",
+                    help="fetch T, Td and pressure at the site's reference station (config.STATIONS) for bias_correct.py")
     a = ap.parse_args()
     site = SITES[a.site]
+    if a.station:
+        if "station" not in site:
+            raise SystemExit(f"{a.site} has no reference station in config.py")
+        site = site["station"]
     version, window = release()
     months = download_months(window)
     (y0, m0), (y1, m1) = months[0], months[-1]
@@ -57,13 +64,13 @@ def main():
     last_day = calendar.monthrange(y1, m1)[1]
     out = Path(a.out) / a.site
     out.mkdir(parents=True, exist_ok=True)
-    target = out / timeseries_name(a.site, months)
+    target = out / (station_timeseries_name if a.station else timeseries_name)(a.site, months)
     if target.exists() and target.stat().st_size > 1000:
         print("already have", target.name)
         return
     print(f"release {version}: requesting {y0}-{m0:02d}-01 to {y1}-{m1:02d}-{last_day} at {site['lat']}, {site['lon']}", flush=True)
     req = {
-        "variable": VARIABLES,
+        "variable": STATION_VARIABLES if a.station else VARIABLES,
         "location": {"latitude": site["lat"], "longitude": site["lon"]},
         "date": [f"{y0}-{m0:02d}-01/{y1}-{m1:02d}-{last_day:02d}"],
         "data_format": "netcdf",

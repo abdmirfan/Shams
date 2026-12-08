@@ -7,6 +7,10 @@ src-tauri/target/
 .env
 .env.*
 data/era5/
+# Station observations (NOAA ISD, WMO Res. 40 notice) and the correction tables fitted on them:
+# internal only, never committed (docs/climate-licences.md).
+data/isd/
+data/corrections/
 research/reference-epw/
 __pycache__/
 
