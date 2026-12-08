@@ -15,6 +15,7 @@ import { readIfc } from "./ifc";
 import { readRhino } from "./rhino";
 import { checkSize, findMtl, finishParse, start, type ParseInput } from "./pipeline";
 import { readObj, type ReadResult } from "./scene";
+import { sha256Hex } from "./hash";
 import type { ParsedModel, ParseOptions, ProgressFn } from "./types";
 import { ImportError } from "./types";
 
@@ -31,6 +32,9 @@ export interface ParseEnv {
 export async function parseModel(input: ParseInput, env: ParseEnv, onProgress?: ProgressFn, opts: ParseOptions = {}): Promise<ParsedModel> {
   checkSize(input.bytes.length);
   const { format, report, collector } = start(input.name);
+  // SHA-256 of the source file, printed in exports so a result can be tied to the exact model.
+  const sha256 = await sha256Hex(input.bytes);
+  if (sha256) report.sha256 = sha256;
   const text = () => new TextDecoder().decode(input.bytes);
   onProgress?.("parse");
   let res: ReadResult;

@@ -21,6 +21,7 @@ import { checkSize, formatOf, parseObjText } from "./pipeline";
 import type { FromImportWorker, ToImportWorker } from "./worker";
 import type { ImportReport, LayerData, ObjectRange, ParsedModel, ParseOptions, ProgressFn, Role } from "./types";
 import { ImportError, UNIT_SCALE } from "./types";
+import { canFallBackToMainThread } from "./fallback";
 import { layerRoleChanged, refreshGlass, registerLayer } from "./objectroles";
 
 export type { ImportReport, ObjectRange, ParsedModel, ParseOptions, Role, SourceMaterial, Units } from "./types";
@@ -62,6 +63,8 @@ export interface ImportOptions {
 let worker: Worker | null = null;
 let workerBroken = false;
 let nextId = 1;
+/** Jobs on the current worker; each can be told the worker is going away. */
+const activeJobs = new Map<number, (reason: "restart" | "failed", err?: unknown) => void>();
 
 function getWorker(): Worker | null {
   if (workerBroken || typeof Worker === "undefined") return null;
@@ -76,15 +79,27 @@ function getWorker(): Worker | null {
   return worker;
 }
 
-function killWorker() {
+/**
+ * Ends the worker (a fresh one also drops the cached wasm modules). Other
+ * imports still running on it are not cancelled: they are told to restart
+ * on the new worker, so cancelling one import never leaves a queued one waiting.
+ */
+function killWorker(exceptId?: number) {
   worker?.terminate();
-  worker = null; // a fresh worker also drops the cached wasm modules
+  worker = null;
+  for (const [id, notify] of [...activeJobs]) {
+    if (id !== exceptId) notify("restart");
+  }
 }
+
+/** A job whose worker was ended by someone else's cancel; importFile starts it again. */
+class WorkerRestart extends Error {}
 
 function runInWorker(w: Worker, file: File, opts: ImportOptions): Promise<ParsedModel> {
   const id = nextId++;
   return new Promise<ParsedModel>((resolve, reject) => {
     const cleanup = () => {
+      activeJobs.delete(id);
       w.removeEventListener("message", onMessage);
       w.removeEventListener("error", onError);
       opts.signal?.removeEventListener("abort", onAbort);
@@ -101,14 +116,18 @@ function runInWorker(w: Worker, file: File, opts: ImportOptions): Promise<Parsed
     };
     const onError = (ev: ErrorEvent) => {
       cleanup();
-      killWorker();
+      if (worker === w) killWorker(id);
       reject(Object.assign(new Error(ev.message || "Import worker failed"), { workerFailed: true }));
     };
     const onAbort = () => {
       cleanup();
-      killWorker();
+      if (worker === w) killWorker(id);
       reject(new ImportError("aborted"));
     };
+    activeJobs.set(id, (reason, err) => {
+      cleanup();
+      reject(reason === "restart" ? new WorkerRestart() : err);
+    });
     w.addEventListener("message", onMessage);
     w.addEventListener("error", onError);
     opts.signal?.addEventListener("abort", onAbort);
@@ -135,18 +154,29 @@ export async function importFile(file: File, opts: ImportOptions = {}): Promise<
   formatOf(file.name); // unsupported, .skp, .dwg: fail fast
   checkSize(file.size);
   if (opts.signal?.aborted) throw new ImportError("aborted");
-  const w = getWorker();
-  let parsed: ParsedModel;
-  if (w) {
+  let parsed: ParsedModel | null = null;
+  for (let attempt = 0; attempt < 3 && !parsed; attempt++) {
+    const w = getWorker();
+    if (!w) {
+      parsed = await runHere(file, opts);
+      break;
+    }
     try {
       parsed = await runInWorker(w, file, opts);
     } catch (e) {
+      if (e instanceof WorkerRestart) {
+        if (opts.signal?.aborted) throw new ImportError("aborted");
+        continue; // another import was cancelled and took the worker down with it
+      }
       if (!(e as { workerFailed?: boolean }).workerFailed) throw e;
-      console.warn("Import worker failed; parsing on the main thread.", e);
+      // Out of memory in the worker: the main thread would only freeze on a big model.
+      if (!canFallBackToMainThread(file.name, file.size)) throw new ImportError("workerFailedLarge", { mb: Math.round(file.size / 1024 ** 2) });
       workerBroken = true;
+      console.warn("Import worker failed; parsing this small file on the main thread.", e);
       parsed = await runHere(file, opts);
     }
-  } else parsed = await runHere(file, opts);
+  }
+  if (!parsed) throw new ImportError("badFile");
   if (opts.signal?.aborted) throw new ImportError("aborted");
   return buildModel(parsed);
 }

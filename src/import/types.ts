@@ -24,6 +24,8 @@ export interface SourceMaterial {
 
 export interface ImportReport {
   fileName: string;
+  /** SHA-256 of the source file (hex), computed at import. */
+  sha256?: string;
   format: Format;
   /** Units the file is read in. Files without units (OBJ, STL, PLY, 3DS) are guessed and can be changed. */
   units: Units;
@@ -130,7 +132,7 @@ export class ImportError extends Error {
 }
 export type ImportErrorCode =
   | "unsupported" | "skp" | "dwg" | "tooBig" | "empty" | "noGeometry" | "noMesh"
-  | "badFile" | "gltfExternal" | "aborted";
+  | "badFile" | "gltfExternal" | "aborted" | "workerFailedLarge";
 
 /** Files above this size are refused before reading (bytes). */
 export const MAX_FILE_BYTES = 1.5 * 1024 ** 3;
