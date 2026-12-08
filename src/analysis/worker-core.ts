@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
 import type { ContextCopy, FromWorker, JobMessage, ToWorker, VisibilityJobMessage } from "./protocol";
 import { computeVisibility, integrateRadiation } from "./radiation";
-import { gridBuffers, gridDrawArrays, prepareAnalysis, type DrawArrays, type DrawGrid } from "./prepare";
+import { drawGrid, gridBuffers, gridDrawArrays, prepareAnalysis, type DrawArrays, type DrawGrid } from "./prepare";
 import { cumulativeSky, type SkyOptions, type SkyPeriod, type SkyWeather } from "./sky";
 import { computeSunHours, emptyOccluder, packOccluder, type PackedOccluder } from "./sunhours";
 
@@ -17,6 +17,13 @@ function buffersOf(v: unknown, set = new Set<ArrayBuffer>(), depth = 0): Set<Arr
   if (ArrayBuffer.isView(v)) set.add(v.buffer as ArrayBuffer);
   else if (v && typeof v === "object" && depth < 4) for (const x of Object.values(v)) buffersOf(x, set, depth + 1);
   return set;
+}
+
+/** A DrawGrid whose typed arrays are this worker's own copies (the originals are transferred away). */
+function copyDrawGrid(g: DrawGrid): DrawGrid {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(g)) out[k] = ArrayBuffer.isView(v) ? (v as unknown as { slice(): unknown }).slice() : v;
+  return out as unknown as DrawGrid;
 }
 
 /**
@@ -73,6 +80,9 @@ export function createWorkerHandler(post: Post): (msg: ToWorker) => void {
         const prep = prepareAnalysis(msg.input, (stage) => post({ type: "stage", jobId: msg.jobId, stage }));
         const contexts: ContextCopy[] = [];
         const transfer = new Set<ArrayBuffer>(gridBuffers(prep.grids));
+        // Keep this worker's own copies of the draw fields (the grids themselves are moved to the
+        // pool), so the first draw of this result does not send the grids back (review S10).
+        if (msg.drawKey) drawCache = { key: msg.drawKey, grids: prep.grids.map((g) => copyDrawGrid(drawGrid(g))) };
         if (prep.bvh) {
           occluder = packOccluder(prep.bvh);
           const pos = prep.bvh.geometry.getAttribute("position").array as Float32Array;

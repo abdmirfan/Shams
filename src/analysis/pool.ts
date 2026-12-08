@@ -1,7 +1,11 @@
 /**
  * A pool of Web Workers that share out a sun-hours run.
  *
- * - One worker per logical core, minus one for the UI (at least one).
+ * - One worker per logical core, minus one for the UI (at least one), capped by
+ *   the size of the shadow-casting geometry (workerLimit): each worker holds its
+ *   own copy, ~90 bytes per blocker triangle, and all copies together stay under
+ *   CONTEXT_BUDGET_BYTES (a 5M-triangle model gets 4 workers, not 15 on a
+ *   16-thread laptop).
  * - The shadow-casting geometry (the "context") is sent to each worker once,
  *   as a serialised MeshBVH plus its positions, in transferable buffers
  *   (moved, not copied, across the thread boundary; each worker gets its
@@ -11,7 +15,12 @@
  *   come free, so a slow chunk (e.g. a shaded courtyard) does not hold up
  *   the rest.
  * - Cancel with an AbortSignal: busy workers are terminated (the only way to
- *   stop a worker mid-calculation) and quietly recreated on the next run.
+ *   stop a worker mid-calculation) and quietly recreated on the next run. No
+ *   copy of the context is kept on the UI thread: workers made after a cancel
+ *   get it from a fresh prepare in a worker (the pool keeps only references to
+ *   the model's own arrays for that).
+ * - release() frees every worker and the references when the model changes or
+ *   is closed.
  *
  * Usage:
  *   const pool = new SunHoursPool();
@@ -41,8 +50,10 @@ export interface PoolOptions {
   workers?: number;
   /** Worker factory; default creates the Vite module worker in worker.ts. */
   createWorker?: () => WorkerLike;
-  /** prepare(): arrays above this size go to the worker in pieces of this size (default 4 MB). */
+  /** prepare(): inline arrays stay under this in total; the rest goes in pieces of this size (default 4 MB). */
   partBytes?: number;
+  /** Memory budget of all workers' context copies (default CONTEXT_BUDGET_BYTES). */
+  contextBudget?: number;
 }
 
 export interface SunHoursJob {
@@ -82,6 +93,26 @@ export interface RunStats {
   seconds: number;
 }
 
+/** All workers' copies of the context together stay under this (16 GB laptops; renderer heap). */
+export const CONTEXT_BUDGET_BYTES = 2 * 1024 ** 3;
+/** Memory of one worker's context per blocker triangle: non-indexed positions (36 B), packed triangles (36 B), BVH (~18 B). */
+export const CONTEXT_BYTES_PER_TRIANGLE = 90;
+/** prepare(): inline arrays in the prepare message stay under this in total (larger: sent in parts). */
+export const INLINE_BUDGET_BYTES = 4 << 20;
+
+/** Blocker triangles of a prepare input. */
+export function blockerTriangles(input: PrepareInput): number {
+  let n = 0;
+  for (const m of input.meshes) if (m.blocker) n += m.index ? m.index.length / 3 : m.position.length / 9;
+  return Math.floor(n);
+}
+
+/** Workers for a context of `triangles` blocker triangles: at most `cores`, all copies within the budget. */
+export function workerLimit(cores: number, triangles: number, budget = CONTEXT_BUDGET_BYTES): number {
+  const per = Math.max(1, triangles) * CONTEXT_BYTES_PER_TRIANGLE;
+  return Math.max(1, Math.min(cores, Math.floor(budget / per)));
+}
+
 export function defaultWorkerCount(): number {
   const n = typeof navigator !== "undefined" && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 4;
   return Math.max(1, n - 1);
@@ -97,10 +128,16 @@ export class SunHoursPool {
   readonly size: number;
   private readonly create: () => WorkerLike;
   private readonly partBytes: number;
+  private readonly contextBudget: number;
   private slots: Slot[] = [];
+  /** Workers used now: `size`, or fewer for a big context (workerLimit). */
+  private limit: number;
   private context: MeshBVH | null = null;
-  /** Serialised context made by prepare() in a worker; kept to send to workers created later. */
-  private contextCopy: ContextCopy | null = null;
+  /**
+   * The last prepare's input (references to the model's own arrays, no copy). A worker made
+   * after a cancel or crash gets the context by preparing again from it, in a worker.
+   */
+  private lastInput: PrepareInput | null = null;
   private contextVersion = 0;
   private drawKeys = new WeakMap<object, number>();
   private nextDrawKey = 1;
@@ -115,7 +152,19 @@ export class SunHoursPool {
   constructor(options: PoolOptions = {}) {
     this.size = Math.max(1, Math.floor(options.workers ?? defaultWorkerCount()));
     this.create = options.createWorker ?? defaultCreateWorker;
-    this.partBytes = options.partBytes ?? 4 << 20;
+    this.partBytes = options.partBytes ?? INLINE_BUDGET_BYTES;
+    this.contextBudget = options.contextBudget ?? CONTEXT_BUDGET_BYTES;
+    this.limit = this.size;
+  }
+
+  /** Workers alive now (tests and measurements). */
+  get workerCount(): number {
+    return this.slots.length;
+  }
+
+  /** Workers a run uses now (size, or fewer for a big context). */
+  get activeLimit(): number {
+    return this.limit;
   }
 
   /**
@@ -126,9 +175,32 @@ export class SunHoursPool {
    */
   setContext(bvh: MeshBVH | null): void {
     this.context = bvh;
-    this.contextCopy = null;
+    this.lastInput = null;
     this.contextVersion++;
     this.native.clear();
+    const tris = bvh ? (bvh.geometry.index ? bvh.geometry.index.count / 3 : bvh.geometry.getAttribute("position").count / 3) : 0;
+    this.setLimit(workerLimit(this.size, tris, this.contextBudget));
+  }
+
+  /**
+   * Frees every worker (and so every copy of the context, the kept draw grids and the
+   * sent mesh parts) and the references to the model's arrays. Call when the model
+   * changes or is closed. Queued after the work already asked for; the pool stays usable.
+   */
+  release(): Promise<void> {
+    return this.enqueue(async () => {
+      this.dispose();
+      this.context = null;
+      this.lastInput = null;
+      this.contextVersion++;
+      this.native.clear();
+      this.limit = this.size;
+    });
+  }
+
+  private setLimit(n: number) {
+    this.limit = Math.max(1, Math.min(this.size, n));
+    while (this.slots.length > this.limit) this.slots.pop()!.worker.terminate(); // frees their context copies
   }
 
   /**
@@ -137,42 +209,65 @@ export class SunHoursPool {
    * thread only copies the mesh arrays into the message. Queued like run().
    */
   prepare(input: PrepareInput, options: { signal?: AbortSignal; onStage?: (s: PrepareStage) => void } = {}): Promise<{ grids: AnalysisGrid[]; maxAbs: number }> {
-    return this.enqueue(async () => {
-      this.ensureWorkers();
-      const version = ++this.contextVersion;
-      this.context = null;
-      this.contextCopy = null;
-      this.native.clear();
-      // With the native core the other workers get the context only if a run falls back to them (sendContext).
-      const nativeOn = await NativeRays.available();
-      const [first, ...rest] = this.slots;
-      let sent: { input: PrepareInput; refs: PartRef[] };
-      try {
-        sent = await this.sendInParts(first.worker, input, options.signal);
-      } catch (e) {
-        this.dispose(); // parts already sent are dropped with the worker
-        throw e;
-      }
-      return this.request<{ grids: AnalysisGrid[]; maxAbs: number }>(first, (jobId) => [{ type: "prepare", jobId, version, copies: nativeOn ? 1 : rest.length + 1, input: sent.input, refs: sent.refs }, []], options.signal, (m) => {
-        if (m.type === "stage") { options.onStage?.(m.stage); return undefined; }
-        if (m.type !== "prepared") return undefined;
-        first.contextVersion = version;
-        if (nativeOn) {
-          this.contextCopy = m.contexts[0] ?? null;
-          this.native.setContext(version, this.contextCopy?.positions ?? null);
-          return { value: { grids: m.grids, maxAbs: m.maxAbs } };
-        }
-        // One copy per other worker (moved, not copied, on this thread) and one kept for workers made later.
-        rest.forEach((slot, i) => {
-          const c = m.contexts[i];
-          const msg: ContextMessage = { type: "context", version, bvh: c?.bvh ?? null, positions: c?.positions ?? null };
-          slot.worker.postMessage(msg, c ? contextTransfer(c) : []);
-          slot.contextVersion = version;
-        });
-        this.contextCopy = m.contexts[rest.length] ?? null;
+    return this.enqueue(() => this.prepareNow(input, options, true, false));
+  }
+
+  /** `workersOnly`: the context goes to every worker even with the native core (a run fell back to the workers). */
+  private async prepareNow(input: PrepareInput, options: { signal?: AbortSignal; onStage?: (s: PrepareStage) => void }, forDraw: boolean, workersOnly: boolean): Promise<{ grids: AnalysisGrid[]; maxAbs: number }> {
+    const version = ++this.contextVersion;
+    this.context = null;
+    this.lastInput = input;
+    this.native.clear();
+    // With the native core the other workers get the context only if a run falls back to them (ensureContexts).
+    const nativeOn = !workersOnly && (await NativeRays.available());
+    // Each worker holds a full copy of the context: no more workers than the memory budget allows.
+    this.setLimit(nativeOn ? this.size : workerLimit(this.size, blockerTriangles(input), this.contextBudget));
+    this.ensureWorkers();
+    const [first, ...rest] = this.slots;
+    let sent: { input: PrepareInput; refs: PartRef[] };
+    try {
+      sent = await this.sendInParts(first.worker, input, options.signal);
+    } catch (e) {
+      this.dispose(); // parts already sent are dropped with the worker
+      throw e;
+    }
+    const drawKey = forDraw ? this.nextDrawKey++ : 0;
+    const msg = (jobId: number): [ToWorker, Transferable[]] => [{ type: "prepare", jobId, version, copies: nativeOn ? 1 : rest.length, drawKey, input: sent.input, refs: sent.refs }, []];
+    return this.request<{ grids: AnalysisGrid[]; maxAbs: number }>(first, msg, options.signal, (m) => {
+      if (m.type === "stage") { options.onStage?.(m.stage); return undefined; }
+      if (m.type !== "prepared") return undefined;
+      first.contextVersion = version;
+      if (drawKey) { first.drawKey = drawKey; this.drawKeys.set(m.grids, drawKey); }
+      if (nativeOn) {
+        // The core keeps its own copy; nothing stays on this thread.
+        this.native.setContext(version, m.contexts[0]?.positions ?? null);
         return { value: { grids: m.grids, maxAbs: m.maxAbs } };
+      }
+      // One copy per other worker, moved (not copied) on this thread; none kept here.
+      rest.forEach((slot, i) => {
+        const c = m.contexts[i];
+        const cm: ContextMessage = { type: "context", version, bvh: c?.bvh ?? null, positions: c?.positions ?? null };
+        slot.worker.postMessage(cm, c ? contextTransfer(c) : []);
+        slot.contextVersion = version;
       });
+      return { value: { grids: m.grids, maxAbs: m.maxAbs } };
     });
+  }
+
+  /**
+   * Before a run on the workers: every worker must hold the current context. Workers made
+   * after a cancel or a crash get it from a fresh prepare in a worker (from the kept
+   * references to the model's arrays), never from a copy kept on this thread.
+   */
+  private async ensureContexts(signal?: AbortSignal): Promise<void> {
+    this.ensureWorkers();
+    if (this.context || this.slots.every((s) => s.contextVersion === this.contextVersion)) return;
+    if (!this.lastInput) {
+      // Nothing was prepared (or it was released): nothing casts shade.
+      for (const s of this.slots) if (s.contextVersion !== this.contextVersion) this.sendContext(s);
+      return;
+    }
+    await this.prepareNow(this.lastInput, { signal }, false, true);
   }
 
   /** Runs one of worker-core.ts CALLS (sky, draw, integrate) in a worker. Queued like run(). */
@@ -227,7 +322,10 @@ export class SunHoursPool {
     return this.enqueue(async () => {
       const t0 = Date.now();
       const n = await this.native.sunHours(this.contextVersion, job, options);
-      if (!n) return this.runNow(job, options);
+      if (!n) {
+        await this.ensureContexts(options.signal);
+        return this.runNow(job, options);
+      }
       this.lastStats = { rays: n.stats.rays, seconds: (Date.now() - t0) / 1000 };
       return n.hours;
     });
@@ -245,6 +343,7 @@ export class SunHoursPool {
         this.lastStats = { rays: n.stats.rays, seconds: (Date.now() - t0) / 1000 };
         return n.bits;
       }
+      await this.ensureContexts(options.signal);
       const W = wordsPerCell(job.dirs.count);
       return this.runChunks<Uint32Array>(job.points, job.normals, options, W, (n) => new Uint32Array(n * W),
         (jobId) => {
@@ -256,44 +355,59 @@ export class SunHoursPool {
   }
 
   /**
-   * Sends the large mesh arrays of a prepare in 4 MB pieces, giving the UI a turn
-   * every few pieces: one structured clone of a 5M-triangle model took ~0.4 s on
-   * the UI thread. Small arrays stay in the prepare message. Shared arrays go once.
+   * Sends the mesh arrays of a prepare in pieces of `partBytes` (4 MB), giving the UI a turn
+   * every ~8 ms: one structured clone of a 5M-triangle model took ~0.4 s on the UI thread.
+   * The decision is on the TOTAL: arrays stay inline in the prepare message only while all inline
+   * arrays together stay under the same 4 MB, so a model in 100 layers of 1 MB each is sent in
+   * pieces too (review S2). Shared arrays go once.
    */
   private async sendInParts(worker: WorkerLike, input: PrepareInput, signal?: AbortSignal): Promise<{ input: PrepareInput; refs: PartRef[] }> {
-    const PIECE = this.partBytes, INLINE = this.partBytes;
+    const PIECE = this.partBytes;
+    let inlineLeft = this.partBytes;
     const keys = new Map<ArrayBufferView, number>();
     const refs: PartRef[] = [];
     let t0 = performance.now();
+    const breathe = async () => {
+      if (performance.now() - t0 > 8) {
+        await new Promise((r) => setTimeout(r, 0));
+        if (signal?.aborted) throw abortError();
+        t0 = performance.now();
+      }
+    };
     const send = async (arr: Float32Array | Uint32Array | Uint16Array): Promise<number> => {
       const known = keys.get(arr);
       if (known) return known;
       const key = this.nextPartKey++;
       keys.set(arr, key);
       const bytes = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
-      for (let off = 0; off < bytes.length; off += PIECE) {
+      for (let off = 0; off < bytes.length || off === 0; off += PIECE) {
         const piece = bytes.slice(off, off + PIECE);
         worker.postMessage({ type: "part", key, byteLength: bytes.length, offset: off, data: piece.buffer }, [piece.buffer]);
-        if (performance.now() - t0 > 8) {
-          await new Promise((r) => setTimeout(r, 0));
-          if (signal?.aborted) throw abortError();
-          t0 = performance.now();
-        }
+        await breathe();
+        if (bytes.length === 0) break;
       }
       return key;
+    };
+    /** Inline when it still fits the inline budget (an array already sent is a reference). */
+    const fitsInline = (arr: ArrayBufferView) => {
+      if (keys.has(arr)) return false;
+      if (arr.byteLength > inlineLeft) return false;
+      inlineLeft -= arr.byteLength;
+      return true;
     };
     const meshes = [];
     for (let i = 0; i < input.meshes.length; i++) {
       const m = { ...input.meshes[i] };
-      if (m.position.byteLength > INLINE) {
+      if (!fitsInline(m.position)) {
         refs.push({ mesh: i, field: "position", key: await send(m.position), kind: "f32" });
         m.position = new Float32Array(0);
       }
-      if (m.index && m.index.byteLength > INLINE) {
+      if (m.index && !fitsInline(m.index)) {
         refs.push({ mesh: i, field: "index", key: await send(m.index), kind: m.index instanceof Uint16Array ? "u16" : "u32" });
         m.index = null;
       }
       meshes.push(m);
+      if (signal?.aborted) throw abortError();
     }
     return { input: { ...input, meshes }, refs };
   }
@@ -333,16 +447,13 @@ export class SunHoursPool {
   }
 
   private ensureWorkers(): void {
-    while (this.slots.length < this.size) this.slots.push({ worker: this.create(), contextVersion: -1 });
+    while (this.slots.length < this.limit) this.slots.push({ worker: this.create(), contextVersion: -1 });
   }
 
   private sendContext(slot: Slot): void {
     let msg: ContextMessage;
     const transfer: Transferable[] = [];
-    if (this.contextCopy) {
-      // A worker made after prepare() (e.g. after a Cancel): structured-cloned from the kept copy.
-      msg = { type: "context", version: this.contextVersion, bvh: this.contextCopy.bvh, positions: this.contextCopy.positions };
-    } else if (this.context) {
+    if (this.context) {
       // Fresh copies for each worker, so they can be transferred (moved).
       const bvh = MeshBVH.serialize(this.context, { cloneBuffers: true });
       const positions = (this.context.geometry.getAttribute("position").array as Float32Array).slice();
@@ -391,7 +502,7 @@ export class SunHoursPool {
 
     this.ensureWorkers();
     const jobId = this.nextJobId++;
-    const chunkSize = Math.max(1, Math.floor(options.chunkSize ?? Math.max(64, Math.ceil(total / (this.size * 8)))));
+    const chunkSize = Math.max(1, Math.floor(options.chunkSize ?? Math.max(64, Math.ceil(total / (this.slots.length * 8)))));
     const chunks: { start: number; end: number }[] = [];
     for (let s = 0; s < total; s += chunkSize) chunks.push({ start: s, end: Math.min(total, s + chunkSize) });
     const chunkDone = new Float64Array(chunks.length); // cells done per chunk, for progress
@@ -480,4 +591,19 @@ function abortError(): Error {
   const e = new Error("Analysis run cancelled");
   e.name = "AbortError";
   return e;
+}
+
+let shared: SunHoursPool | null = null;
+
+/**
+ * The one analysis pool of the app, shared by Sun hours and Radiation (review S3): one set of
+ * workers, one copy of the context per worker, instead of one pool per tool.
+ */
+export function analysisPool(): SunHoursPool {
+  return (shared ??= new SunHoursPool());
+}
+
+/** Frees the shared pool's workers and context (model changed or closed). Safe when none exists. */
+export function releaseAnalysisPool(): Promise<void> {
+  return shared ? shared.release() : Promise.resolve();
 }

@@ -16,6 +16,7 @@ import { applyProjectGlass, applyProjectGroups, glassSummary, objectCountsForPro
 import { DEFAULT_SITE, newProjectSite, SITES, type Site } from "../site";
 import { builtinRelease, builtinReleases, hasBuiltinClimate } from "../climate/builtin";
 import { pickRelease } from "../project/climaterelease";
+import { releaseAnalysisPool } from "../analysis/pool";
 import { cityPicker } from "./citypicker";
 import { sunTimes } from "../solar/noaa";
 import { dayOfYear, fromDayOfYear, hhmm, hhmm12, REF_YEAR, solarOffsetMinutes, sunAt, toModelAxes, type Moment, type SunState } from "../solar/time";
@@ -1008,6 +1009,9 @@ export class App implements ProjectHost {
   private afterModelChange() {
     this.sunHours?.reset();
     this.radiation?.reset();
+    // The workers' copies of the old shadow geometry (hundreds of MB each at millions of
+    // triangles) and the kept draw grids go now, not at the next run (review S3).
+    void releaseAnalysisPool();
     this.assign?.reset();
     const root = this.s.model?.root;
     if (root && !root.userData.roleHooked) {
@@ -1126,6 +1130,7 @@ export class App implements ProjectHost {
     this.climate?.reset();
     this.sunHours?.reset();
     this.radiation?.reset();
+    void releaseAnalysisPool(); // the closed model's geometry leaves the workers
     this.sunHours?.applySettings(this.defaultSettings.sun);
     this.radiation?.applySettings(this.defaultSettings.rad);
     s.north = 0;

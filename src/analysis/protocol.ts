@@ -58,6 +58,11 @@ export interface PrepareMessage {
   jobId: number;
   version: number;
   copies: number;
+  /**
+   * Key under which the worker keeps draw copies of the grids it sends back (worker-core
+   * drawCache), so the first pool.draw of this result sends only the values. 0 = do not keep.
+   */
+  drawKey?: number;
   input: PrepareInput;
   /** Mesh arrays sent before in parts (PartMessage); their place in `input` holds an empty array. */
   refs?: PartRef[];

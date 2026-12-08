@@ -185,3 +185,143 @@ describe("analysis set-up in a worker (prepare.ts)", () => {
     pool.dispose();
   });
 });
+
+describe("pool memory and transfer limits (review S2, S3, S10, S12)", () => {
+  /** Many small layers: every array is under the piece size, together far over it. */
+  function layers(n: number, trisEach: number) {
+    const meshes = [];
+    for (let l = 0; l < n; l++) {
+      const position = new Float32Array(trisEach * 9);
+      for (let t = 0; t < trisEach; t++) {
+        const x = (l % 10) * 3 + (t % 7) * 0.3, y = Math.floor(l / 10) * 3 + Math.floor(t / 7) * 0.3;
+        position.set([x, y, 0, x + 0.2, y, 0, x, y + 0.2, 1], t * 9);
+      }
+      meshes.push({ position, index: null, matrix: new THREE.Matrix4().elements, blocker: true, analysis: l % 2 === 0 });
+    }
+    return meshes;
+  }
+  const inlineBytes = (m: any) => m.input.meshes.reduce((n: number, x: any) => n + x.position.byteLength + (x.index?.byteLength ?? 0), 0);
+
+  it("a model in 100 layers never puts more than the inline budget into one message", async () => {
+    const posted: any[] = [];
+    const mk = () => { const w = new FakeWorker(); const p = w.postMessage.bind(w); w.postMessage = (m: ToWorker) => { posted.push(m); p(m); }; return w; };
+    const partBytes = 64 * 1024;
+    const pool = new SunHoursPool({ workers: 2, partBytes, createWorker: mk });
+    const meshes = layers(100, 100); // 100 arrays of 3.6 kB: each far under the piece size
+    const prep = await pool.prepare({ meshes, cellSize: 1, ground: false });
+    const msg = posted.find((m) => m.type === "prepare");
+    expect(inlineBytes(msg)).toBeLessThanOrEqual(partBytes);
+    expect(msg.refs.length).toBeGreaterThan(50);
+    for (const m of posted) if (m.type === "part") expect(m.data.byteLength).toBeLessThanOrEqual(partBytes);
+    // same grids as one big inline message
+    const ref = await new SunHoursPool({ workers: 1, partBytes: 1 << 30, createWorker: () => new FakeWorker() }).prepare({ meshes: layers(100, 100), cellSize: 1, ground: false });
+    expect(prep.grids.map((g) => Array.from(g.centroids))).toEqual(ref.grids.map((g) => Array.from(g.centroids)));
+    pool.dispose();
+  });
+
+  it("5M triangles in 100 layers: the inline part of the prepare message stays at 4 MB", async () => {
+    // Real sizes, without running the prepare: only the message is checked.
+    const posted: any[] = [];
+    const w = { onmessage: null, onerror: null, terminate() {}, postMessage(m: any) { posted.push(m); } } as unknown as WorkerLike;
+    const pool = new SunHoursPool({ workers: 1, createWorker: () => w });
+    const meshes = [];
+    for (let l = 0; l < 100; l++) meshes.push({ position: new Float32Array(50_000 * 9 / 2), index: new Uint32Array(50_000 * 3), matrix: new THREE.Matrix4().elements, blocker: true, analysis: true });
+    void pool.prepare({ meshes, cellSize: 1, ground: false });
+    for (let i = 0; i < 200 && !posted.some((m) => m.type === "prepare"); i++) await new Promise((r) => setTimeout(r, 0));
+    const msg = posted.find((m) => m.type === "prepare");
+    expect(msg).toBeTruthy();
+    expect(inlineBytes(msg)).toBeLessThanOrEqual(4 << 20);
+    const total = meshes.reduce((n, m) => n + m.position.byteLength + m.index.byteLength, 0);
+    expect(posted.filter((m) => m.type === "part").reduce((n, m) => n + m.data.byteLength, 0)).toBeGreaterThanOrEqual(total - (4 << 20));
+    pool.dispose();
+  });
+
+  it("cancel during the piece upload ends the worker; the next prepare gives correct grids", async () => {
+    const made: FakeWorker[] = [];
+    const partBytes = 4096;
+    const ac = new AbortController();
+    let parts = 0;
+    const mk = () => {
+      const w = new FakeWorker(); made.push(w);
+      const p = w.postMessage.bind(w);
+      w.postMessage = (m: ToWorker) => { if (m.type === "part" && ++parts === 1) ac.abort(); p(m); };
+      return w;
+    };
+    const pool = new SunHoursPool({ workers: 2, partBytes, createWorker: mk });
+    // big enough that sending it takes several yields
+    const slow = performance.now;
+    let fake = 0;
+    performance.now = () => (fake += 10); // every piece looks like 10 ms: the upload yields after each
+    try {
+      await expect(pool.prepare({ meshes: layers(40, 200), cellSize: 1, ground: false }, { signal: ac.signal })).rejects.toMatchObject({ name: "AbortError" });
+    } finally {
+      performance.now = slow;
+    }
+    expect(made[0].terminated).toBe(true);
+    const prep = await pool.prepare({ meshes: layers(40, 200), cellSize: 1, ground: false });
+    const ref = await new SunHoursPool({ workers: 1, partBytes: 1 << 30, createWorker: () => new FakeWorker() }).prepare({ meshes: layers(40, 200), cellSize: 1, ground: false });
+    expect(prep.grids.map((g) => Array.from(g.centroids))).toEqual(ref.grids.map((g) => Array.from(g.centroids)));
+    pool.dispose();
+  });
+
+  it("the first draw of a prepared result sends only the values, not the grids", async () => {
+    const posted: ToWorker[] = [];
+    const mk = () => { const w = new FakeWorker(); const p = w.postMessage.bind(w); w.postMessage = (m: ToWorker) => { posted.push(m); p(m); }; return w; };
+    const pool = new SunHoursPool({ workers: 2, createWorker: mk });
+    const root = new THREE.Group();
+    root.add(new THREE.Mesh(new THREE.BoxGeometry(10, 10, 12).translate(0, 0, 6)));
+    const prep = await pool.prepare({ meshes: collectMeshInputs(root), cellSize: 1, ground: true });
+    const { sun } = scene();
+    const values = [];
+    for (const g of prep.grids) values.push(await pool.run({ points: g.centroids, normals: g.normals, sun, twoSided: g.kind !== "ground" }));
+    const drawn = await pool.draw(prep.grids, values, true);
+    const draws = posted.filter((m) => m.type === "call") as { args: { grids?: unknown } }[];
+    expect(draws.map((m) => !!m.args.grids)).toEqual([false]);
+    for (let i = 0; i < prep.grids.length; i++) {
+      expect(Array.from(drawn[i].value)).toEqual(Array.from(gridVertexValues(prep.grids[i], values[i], true)));
+      expect(Array.from(drawn[i].position)).toEqual(Array.from(gridGeometry(prep.grids[i], true).getAttribute("position").array));
+    }
+    pool.dispose();
+  });
+
+  it("caps the workers by context size and frees them on release()", async () => {
+    const { workerLimit } = await import("../src/analysis/pool");
+    expect(workerLimit(15, 5_000_000)).toBe(4); // 5M triangles x 90 B = 450 MB per worker, 2 GB in all
+    expect(workerLimit(15, 500_000)).toBe(15);
+    expect(workerLimit(15, 50_000_000)).toBe(1);
+    const made: FakeWorker[] = [];
+    const meshes = layers(10, 100); // 1000 blocker triangles
+    const pool = new SunHoursPool({ workers: 6, contextBudget: 2 * 1000 * 90, createWorker: () => { const w = new FakeWorker(); made.push(w); return w; } });
+    const prep = await pool.prepare({ meshes, cellSize: 1, ground: false });
+    expect(pool.workerCount).toBe(2);
+    const { sun } = scene();
+    const g = prep.grids[0];
+    const hours = await pool.run({ points: g.centroids, normals: g.normals, sun });
+    const one = new SunHoursPool({ workers: 1, createWorker: () => new FakeWorker() });
+    await one.prepare({ meshes: layers(10, 100), cellSize: 1, ground: false });
+    expect(Array.from(hours)).toEqual(Array.from(await one.run({ points: g.centroids, normals: g.normals, sun })));
+    await pool.release();
+    expect(pool.workerCount).toBe(0);
+    expect(made.every((w) => w.terminated)).toBe(true);
+    one.dispose();
+  });
+
+  it("keeps no copy of the context on the UI thread; a worker made after a cancel gets it from a new prepare", async () => {
+    const posted: ToWorker[] = [];
+    const mk = () => { const w = new FakeWorker(); const p = w.postMessage.bind(w); w.postMessage = (m: ToWorker) => { posted.push(m); p(m); }; return w; };
+    const pool = new SunHoursPool({ workers: 2, createWorker: mk });
+    const meshes = layers(10, 50);
+    const prep = await pool.prepare({ meshes, cellSize: 1, ground: false });
+    expect((pool as unknown as Record<string, unknown>).contextCopy).toBeUndefined();
+    const { sun } = scene();
+    const g = prep.grids[0];
+    const first = await pool.run({ points: g.centroids, normals: g.normals, sun });
+    const ac = new AbortController();
+    await expect(pool.run({ points: g.centroids, normals: g.normals, sun }, { signal: ac.signal, chunkSize: 5, onProgress: () => ac.abort() })).rejects.toThrow();
+    const n = posted.filter((m) => m.type === "prepare").length;
+    const again = await pool.run({ points: g.centroids, normals: g.normals, sun });
+    expect(posted.filter((m) => m.type === "prepare").length).toBe(n + 1);
+    expect(Array.from(again)).toEqual(Array.from(first));
+    pool.dispose();
+  });
+});

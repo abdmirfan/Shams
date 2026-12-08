@@ -23,6 +23,7 @@ import {
   paletteFor,
   radiationDirections,
   SunHoursPool,
+  analysisPool,
   USER_COLORSETS,
   type AnalysisGrid,
   type ColorSetName,
@@ -334,14 +335,14 @@ export class RadiationTool {
             class: "rad-select",
             onchange: (e: Event) => {
               const c = (e.target as HTMLSelectElement).value;
-              if (isColorSetName(c)) { this.colorSet = c; localStorage.setItem("shams.radColours", c); r.legend.palette = c; void this.draw(); }
+              if (isColorSetName(c)) { this.colorSet = c; localStorage.setItem("shams.radColours", c); r.legend.palette = c; this.redraw(); }
             },
           }, ...USER_COLORSETS.map((n) => h("option", { value: n, selected: (r.legend.palette ?? "original") === n }, T.colourNames[n as keyof typeof T.colourNames] ?? n))),
         ),
         toggle(T.smooth, this.smooth, (on) => {
           this.smooth = on;
           localStorage.setItem("shams.smoothResults", on ? "1" : "0");
-          void this.draw();
+          this.redraw();
         }, false),
         h("p", { class: "muted small" }, T.smoothHint),
         h("button", { class: "btn wide", onclick: () => { this.clearResults(); this.rerenderPanel(); } }, T.clear),
@@ -419,7 +420,7 @@ export class RadiationTool {
       const climate = await loadBuiltinClimate(site.id, release ?? undefined);
       if (ctrl.signal.aborted) throw abortErr();
       this.setStage(T.stageSky, 0.02);
-      if (!this.pool) this.pool = new SunHoursPool();
+      if (!this.pool) this.pool = analysisPool(); // shared with the other tool
       // The sky (~0.1-0.2 s for a year) is made in a worker.
       const sky = await this.pool.call<SkyMatrix>("sky", { weather: climate.data, period: spec, options: { density: this.density, groundReflectance: this.reflectance } }, { signal: ctrl.signal });
 
@@ -515,6 +516,15 @@ export class RadiationTool {
   }
 
   private drawToken = 0;
+
+  /** A redraw from a toggle: a worker failure is shown in the panel, never an unhandled rejection. */
+  private redraw() {
+    this.draw().catch((e) => {
+      if ((e as Error)?.name === "AbortError") return;
+      this.error = (e as Error)?.message ?? String(e);
+      this.rerenderPanel();
+    });
+  }
 
   /** Result meshes; their arrays (and the smooth colours) are made in a worker. */
   private async draw(signal?: AbortSignal) {

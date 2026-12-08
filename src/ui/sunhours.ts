@@ -15,6 +15,7 @@ import {
   type ColorSetName,
   sunHoursLegend,
   SunHoursPool,
+  analysisPool,
   sunVectors,
   type AnalysisGrid,
   type Legend,
@@ -251,14 +252,14 @@ export class SunHoursTool {
           h("select", {
             onchange: (e: Event) => {
               const v = (e.target as HTMLSelectElement).value;
-              if (isColorSetName(v)) { this.colorSet = v; localStorage.setItem("shams.sunColours", v); r.legend.palette = v; void this.draw(); }
+              if (isColorSetName(v)) { this.colorSet = v; localStorage.setItem("shams.sunColours", v); r.legend.palette = v; this.redraw(); }
             },
           }, ...USER_COLORSETS.map((n) => h("option", { value: n, selected: (r.legend.palette ?? "ecotect") === n }, COLORSET_LABELS[n] ?? n))),
         ),
         toggle(T.smooth, this.smooth, (v) => {
           this.smooth = v;
           localStorage.setItem("shams.smoothResults", v ? "1" : "0");
-          void this.draw();
+          this.redraw();
         }, false),
         h("p", { class: "muted small" }, T.smoothHint),
         h("button", { class: "btn wide", onclick: () => { this.clearResults(); this.rerenderPanel(); } }, T.clear),
@@ -309,7 +310,7 @@ export class SunHoursTool {
       // The blocker BVH and the grids are built in a worker (analysis/prepare.ts).
       const meshes = collectMeshInputs(model);
       if (!meshes.some((m) => m.blocker)) throw new Error(T.noGeometry);
-      if (!this.pool) this.pool = new SunHoursPool();
+      if (!this.pool) this.pool = analysisPool(); // shared with the other tool
       task.update(TT.stagePrepare, null);
       const stageLabel = { blockers: TT.stageBlockers, grid: TT.stageGrid, ground: TT.stageGrid };
       const prep = await this.pool.prepare({ meshes, cellSize: size, ground: this.ground }, { signal: ctrl.signal, onStage: (st) => task.update(stageLabel[st], null) });
@@ -375,6 +376,15 @@ export class SunHoursTool {
   }
 
   private drawToken = 0;
+
+  /** A redraw from a toggle: a worker failure is shown in the panel, never an unhandled rejection. */
+  private redraw() {
+    this.draw().catch((e) => {
+      if ((e as Error)?.name === "AbortError") return;
+      this.error = (e as Error)?.message ?? String(e);
+      this.rerenderPanel();
+    });
+  }
 
   /** Result meshes; their arrays (and the smooth colours) are made in a worker. */
   private async draw(signal?: AbortSignal) {
