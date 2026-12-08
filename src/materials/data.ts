@@ -70,7 +70,7 @@ const HARDWOOD = {
   density: v(700, "checked", [["iso10456", "Table 3, timber 700 kg/m³"]], "Typical of the hardwoods used for Iraqi joinery and shanasheel; ASHRAE 2005 hardwoods 640–700 kg/m³ at 0.16–0.17 W/m·K agree."),
   specificHeat: v(1600, "checked", [["iso10456", "Table 3, timber"]]),
   mu: v(200, "cited", [["iso10456", "Table 3, timber 700 kg/m³: μ 200 (dry) / 50 (wet)"]]),
-  emissivity: v(0.94, "checked", [["cibseC", "Table 3.7: timber 0.94 (normal)"]], "Same basis as the rest of the library: CIBSE Guide C normal emissivity."),
+  emissivity: v(0.94, "checked", [["cibseC", "Table C3.7: wood (beech) 0.94, normal emissivity (read in the IES VE reproduction of the table, Table 23; the printed Guide was not opened)"]], "The table's row is 'Wood (beech)'; it is used for hardwood and softwood alike. Normal emissivity, the basis of the whole library; for long-wave exchange the table's hemispherical/normal ratio (0.98 rough, 0.95 smooth) gives about 0.89–0.92."),
 };
 const DRY_SOIL = {
   conductivity: v(0.25, "checked", [["aldoury2021", "Table 1: soil (fill, 'tahwir'), 0.05–0.15 m"]], "Goward (1981) via Heisler & Brazel Table 2-3: dry soil 0.25 W/m·K at 1600 kg/m³ (agrees). Moist soil conducts several times more (ISO 10456 clay/silt 1.5)."),
@@ -279,7 +279,7 @@ const OPAQUE: Material[] = [
       density: v(500, "checked", [["iso10456", "Table 3, timber 500 kg/m³"]]),
       specificHeat: v(1600, "checked", [["iso10456", "Table 3, timber"]]),
       mu: v(50, "cited", [["iso10456", "Table 3, timber 500 kg/m³: μ 50 (dry) / 20 (wet)"]]),
-      emissivity: v(0.94, "checked", [["cibseC", "Table 3.7: timber 0.94 (normal)"]], "Same basis as the rest of the library: CIBSE Guide C normal emissivity."),
+      emissivity: v(0.94, "checked", [["cibseC", "Table C3.7: wood (beech) 0.94, normal emissivity (read in the IES VE reproduction of the table, Table 23; the printed Guide was not opened)"]], "The table's row is 'Wood (beech)'; it is used for hardwood and softwood alike. Normal emissivity, the basis of the whole library; for long-wave exchange the table's hemispherical/normal ratio (0.98 rough, 0.95 smooth) gives about 0.89–0.92."),
     },
     unsourced: ["visRefl", "solAbs", "specularity", "roughness"],
   },

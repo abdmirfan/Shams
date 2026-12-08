@@ -49,8 +49,12 @@ export function startTask(title: string, opts: { onCancel?: () => void } = {}): 
   const stageEl = h("div", { class: "task-stage" }, t().tasks.working);
   const pctEl = h("span", { class: "task-pct", "aria-hidden": "true" });
   const sayEl = h("span", { class: "sr-only", role: "status", "aria-live": "polite" });
+  // The live region goes into the page empty; its first text is set a moment later, so screen
+  // readers that only announce changes to a region they already know hear the first stage too (N-f).
   let said = "";
-  const say = (text: string) => { if (text !== said) { said = text; sayEl.textContent = text; } };
+  let live = false;
+  const say = (text: string) => { if (text !== said) { said = text; if (live) sayEl.textContent = text; } };
+  setTimeout(() => { live = true; sayEl.textContent = said; }, 50);
   const etaEl = h("span", { class: "task-eta" });
   const bar = h("div", { class: "bar" });
   const track = h("div", { class: "progress indeterminate" }, bar);
