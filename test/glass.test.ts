@@ -35,6 +35,11 @@ describe("glass detection", () => {
     expect(isGlassMaterial({ color: 0, opacity: 0.95, name: "Concrete" })).toBe(false);
     expect(isGlassMaterial({ color: 0, opacity: 1 }, "A-Windows")).toBe(true);
     expect(isGlassMaterial({ color: 0, opacity: 1 }, "شباك")).toBe(true);
+    // Opaque window parts are not glass by name; glass in the name still is.
+    expect(isGlassMaterial({ color: 0, opacity: 1 }, "A-Window-Frames")).toBe(false);
+    expect(isGlassMaterial({ color: 0, opacity: 1, name: "Window sill stone" })).toBe(false);
+    expect(isGlassMaterial({ color: 0, opacity: 1, name: "Window frame glass" })).toBe(true);
+    expect(isGlassMaterial({ color: 0, opacity: 0.5, name: "Window frame" })).toBe(true); // transparent wins
   });
 
   it("an OBJ glazing material becomes its own glass part; walls stay solid; glass triangles in world space", () => {
