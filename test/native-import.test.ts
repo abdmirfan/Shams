@@ -31,12 +31,14 @@ const enc = new TextEncoder();
 
 let seq = 0;
 /** Native import through the CLI: the decoded container, or the error JSON. */
-function nativeImport(name: string, bytes: Uint8Array, companions: Record<string, Uint8Array> = {}, extra: Record<string, unknown> = {}) {
+function nativeImport(name: string, bytes: Uint8Array, companions: Record<string, Uint8Array> | [string, Uint8Array][] = {}, extra: Record<string, unknown> = {}) {
   const n = seq++;
   const inp = join(dir, `in${n}.ncb`), out = join(dir, `out${n}.ncb`);
-  const names = Object.keys(companions);
+  // A list may repeat a name (two files of the same name), as the app's File list can.
+  const list = Array.isArray(companions) ? companions : Object.entries(companions);
+  const names = list.map(([c]) => c);
   const arrays: Record<string, WireArray> = { file: bytes };
-  names.forEach((c, i) => (arrays[`companion${i}`] = companions[c]));
+  list.forEach(([, b], i) => (arrays[`companion${i}`] = b));
   writeFileSync(inp, encodeWire({ op: "import", name, companions: names, ...extra }, arrays));
   try {
     execFileSync(CLI, ["run", inp, out], { stdio: ["ignore", "ignore", "pipe"] });
@@ -267,6 +269,43 @@ describe.skipIf(!HAVE)("native import vs TypeScript", () => {
     expect(ts.error?.code).toBe("stackedFaces");
     expect(nat.error?.code).toBe("stackedFaces");
   }, 120_000);
+
+  it("unit guess samples triangles in part order, not layer by layer (Windows review item 4)", async () => {
+    // Parts of two layers alternate; 140k triangles, so every second one is sampled. In part
+    // order only layer A's 150-unit edges are sampled (mm); layer by layer, half are B's 15 (cm).
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const lines: string[] = [];
+    let v = 0;
+    for (let i = 0; i < 70_000; i++) {
+      for (const [g, e] of [["A", 150], ["B", 15]] as const) {
+        const x = (rnd() * 1e5).toFixed(3), y = (rnd() * 1e5).toFixed(3), z = (rnd() * 5e4).toFixed(3);
+        lines.push(`g ${g}\nv ${x} ${y} ${z}\nv ${+x + e} ${y} ${z}\nv ${x} ${+y + e} ${z}\nf ${v + 1} ${v + 2} ${v + 3}\n`);
+        v += 3;
+      }
+    }
+    const parsed = await expectSame("order.obj", enc.encode(lines.join("")));
+    expect(parsed?.report.units).toBe("mm");
+  }, 120_000);
+
+  it("companions with the same name: as the TS Record (first place, last bytes; integer names first)", async () => {
+    const obj = enc.encode("mtllib house.mtl\nusemtl red\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+    const mtl = (r: number) => enc.encode(`newmtl red\nKd ${r} 0 0\n`);
+    const list: [string, Uint8Array][] = [["house.mtl", mtl(0.1)], ["other.txt", enc.encode("x")], ["7", enc.encode("seven")], ["house.mtl", mtl(0.9)]];
+    const record: Record<string, Uint8Array> = {};
+    for (const [n, b] of list) record[n] = b;
+    const ts = await tsImport("house.obj", obj, record);
+    const nat = nativeImport("house.obj", obj, list);
+    expect(nat.error).toBeUndefined();
+    expect(compare(ts.parsed!, nat.result!)).toEqual([]);
+    expect((nat.result!.meta as { report: { companionFiles: string[] } }).report.companionFiles).toEqual(["7", "house.mtl", "other.txt"]);
+    // No mtllib: the first .mtl in key order is used.
+    const bare = enc.encode("usemtl red\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+    const list2: [string, Uint8Array][] = [["b.mtl", mtl(0.2)], ["5", enc.encode("x")], ["a.mtl", mtl(0.3)], ["b.mtl", mtl(0.4)]];
+    const record2: Record<string, Uint8Array> = {};
+    for (const [n, b] of list2) record2[n] = b;
+    expect(compare((await tsImport("bare.obj", bare, record2)).parsed!, nativeImport("bare.obj", bare, list2).result!)).toEqual([]);
+  });
 
   it("parsedFromWire gives the ParsedModel the worker sends", async () => {
     for (const [name, bytes, comp] of [

@@ -373,16 +373,45 @@ pub fn encode(mut imp: Imported, seconds: f64) -> Result<Vec<u8>, crate::mem::Ou
     w.try_finish()
 }
 
+/// The companions as the TS importer sees them (importer.ts builds a
+/// `Record<string, ...>` by name): one entry per name, at the place of its
+/// first file and with the bytes of its last; integer-like names first, in
+/// ascending order (ECMAScript own-key order). Decides the .mtl found, the
+/// combined hash and the names reported.
+pub fn as_record(list: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
+    let mut out: Vec<(String, Vec<u8>)> = Vec::with_capacity(list.len());
+    for (n, b) in list {
+        match out.iter_mut().find(|(m, _)| *m == n) {
+            Some(e) => e.1 = b,
+            None => out.push((n, b)),
+        }
+    }
+    // ECMAScript array index: "0" or no leading zero, at most 2^32 - 2.
+    let index = |s: &str| -> Option<u64> {
+        if s.is_empty() || s.len() > 10 || !s.bytes().all(|c| c.is_ascii_digit()) || (s.len() > 1 && s.starts_with('0')) {
+            return None;
+        }
+        s.parse::<u64>().ok().filter(|&v| v < u32::MAX as u64)
+    };
+    // Stable: string keys keep their insertion order.
+    out.sort_by_key(|(n, _)| match index(n) {
+        Some(v) => (0, v),
+        None => (1, 0),
+    });
+    out
+}
+
 /// Import job (ops.rs "import").
 pub fn run(r: &Reader, progress: &Progress) -> Result<Vec<u8>, String> {
     let name = r.meta.get("name").and_then(|v| v.as_str()).ok_or("import: meta.name missing")?.to_string();
     let bytes = r.u8_slice("file")?.ok_or("import: array file missing")?;
     let names: Vec<String> = r.meta.get("companions").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-    let mut companions = Vec::new();
+    let mut companions: Vec<(String, Vec<u8>)> = Vec::new();
     for (i, n) in names.into_iter().enumerate() {
         let b = r.u8_slice(&format!("companion{i}"))?.ok_or_else(|| format!("import: array companion{i} missing"))?;
         companions.push((n, b.to_vec()));
     }
+    let companions = as_record(companions);
     let options = r.meta.get("options").cloned().unwrap_or(json!({}));
     let t0 = std::time::Instant::now();
     // A caller may lower the budget (tests), never raise it.

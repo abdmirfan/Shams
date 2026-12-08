@@ -13,10 +13,12 @@ pub fn round(x: f64) -> f64 {
     }
     let f = x.floor();
     // x - floor(x) is exact for every finite double.
-    if x - f >= 0.5 {
-        f + 1.0
+    let r = if x - f >= 0.5 { f + 1.0 } else { f };
+    // Math.round keeps the sign of zero: -0.5 <= x <= -0 rounds to -0, not +0.
+    if r == 0.0 && x.is_sign_negative() {
+        -0.0
     } else {
-        f
+        r
     }
 }
 
@@ -201,20 +203,60 @@ pub fn to_number(s: &str) -> f64 {
     }
     let b = t.as_bytes();
     if b.len() > 2 && b[0] == b'0' && matches!(b[1], b'x' | b'X' | b'o' | b'O' | b'b' | b'B') {
-        let radix = match b[1] {
-            b'x' | b'X' => 16,
-            b'o' | b'O' => 8,
-            _ => 2,
+        let bits = match b[1] {
+            b'x' | b'X' => 4,
+            b'o' | b'O' => 3,
+            _ => 1,
         };
-        return match u128::from_str_radix(&t[2..], radix) {
-            Ok(v) => v as f64,
-            Err(_) => f64::NAN,
-        };
+        return non_decimal(&b[2..], bits);
     }
     if decimal_prefix(b) != b.len() {
         return f64::NAN;
     }
     parse_float(t)
+}
+
+/// A 0x / 0o / 0b literal's digits (no sign, at least one digit; review N5),
+/// correctly rounded to the nearest double as `Number("0x...")` is, however
+/// many digits (overflow gives Infinity).
+fn non_decimal(digits: &[u8], bits: u32) -> f64 {
+    let radix = 1u32 << bits;
+    let mut vals = Vec::with_capacity(digits.len());
+    for &c in digits {
+        match (c as char).to_digit(radix) {
+            Some(d) => vals.push(d as u64),
+            None => return f64::NAN,
+        }
+    }
+    if vals.is_empty() {
+        return f64::NAN;
+    }
+    // The top 64 bits, then whether any bit below them is set (a sticky bit is enough
+    // for round-to-nearest-even: 64 bits leave 11 below the 53 kept).
+    let mut hi = 0u64;
+    let mut used = 0u32; // significant bits in `hi`
+    let mut shift = 0i32; // bits dropped below `hi`
+    let mut sticky = false;
+    for d in vals {
+        for k in (0..bits).rev() {
+            let bit = (d >> k) & 1;
+            if used == 0 && bit == 0 {
+                continue; // leading zeros
+            }
+            if used < 64 {
+                hi = (hi << 1) | bit;
+                used += 1;
+            } else {
+                sticky |= bit == 1;
+                shift += 1;
+            }
+        }
+    }
+    if sticky {
+        hi |= 1;
+    }
+    // u64 -> f64 rounds to nearest, ties to even; the scaling by 2^shift is exact (or Infinity).
+    (hi as f64) * 2f64.powi(shift)
 }
 
 /// `parseInt(s, 10)` as an f64 (NaN when there are no digits).
@@ -262,7 +304,31 @@ mod tests {
         assert_eq!(round(2.5), 3.0);
         assert_eq!(round(-2.5), -2.0);
         assert_eq!(round(-0.5), 0.0);
+        // The sign of zero as in V8: Math.round(-0.5), Math.round(-0.2), Math.round(-0) are -0.
+        for x in [-0.5, -0.2, -0.0, -4.9e-324] {
+            assert!(round(x) == 0.0 && round(x).is_sign_negative(), "{x}");
+        }
+        for x in [0.0, 0.2, 0.49999999999999994] {
+            assert!(round(x) == 0.0 && round(x).is_sign_positive(), "{x}");
+        }
         assert_eq!(round(4503599627370497.0), 4503599627370497.0);
+    }
+
+    #[test]
+    fn non_decimal_literals_as_number() {
+        // Values from V8: Number("0x+1"), Number("0x"), long hex, rounding ties.
+        assert!(to_number("0x+1").is_nan());
+        assert!(to_number("0x").is_nan());
+        assert!(to_number("0b2").is_nan());
+        assert_eq!(to_number("0xff"), 255.0);
+        assert_eq!(to_number("0o17"), 15.0);
+        assert_eq!(to_number("0B101"), 5.0);
+        assert_eq!(to_number(&format!("0x1{}", "0".repeat(40))), 2f64.powi(160));
+        assert_eq!(to_number(&format!("0x{}", "f".repeat(300))), f64::INFINITY);
+        // 2^53 + 1 ties to even (2^53); 2^53 + 3 ties up to 2^53 + 4; a far sticky bit rounds up.
+        assert_eq!(to_number("0x20000000000001"), 9007199254740992.0);
+        assert_eq!(to_number("0x20000000000003"), 9007199254740996.0);
+        assert_eq!(to_number(&format!("0x20000000000001{}1", "0".repeat(30))), (9007199254740994.0) * 2f64.powi(124));
     }
 
     #[test]

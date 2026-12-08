@@ -178,6 +178,9 @@ impl Collector {
         let mut by_layer: Vec<(String, Vec<Baked>)> = self.layer_order.iter().map(|l| (l.clone(), Vec::new())).collect();
         let layer_pos: HashMap<String, usize> = self.layer_order.iter().enumerate().map(|(i, l)| (l.clone(), i)).collect();
         let mut axis_area = [0f64; 3];
+        // (layer, slot) of each kept part in part order: the unit guess samples in
+        // that order, as TS parts.ts `baked` does (not layer by layer).
+        let mut baked_order: Vec<(usize, usize)> = Vec::new();
         let total = self.parts.len();
         progress.stage("mesh", total as u64);
         let parts = std::mem::take(&mut self.parts);
@@ -209,12 +212,18 @@ impl Collector {
             units::add_axis_areas(&g.position, &index, &mut axis_area);
             let li = layer_pos[&p.layer];
             mem::grow(&mut by_layer[li].1, 1)?;
+            mem::grow(&mut baked_order, 1)?;
+            baked_order.push((li, by_layer[li].1.len()));
             by_layer[li].1.push(Baked { position: g.position, normal: g.normal.unwrap_or_default(), index, part: PartMeta { object_id: p.object_id, name: p.name, material: p.material } });
             if i % 256 == 0 {
                 progress.set_done(i as u64);
             }
         }
-        let feature = units::feature_size(by_layer.iter().flat_map(|(_, l)| l.iter().map(|b| (&b.position[..], &b.index[..]))));
+        let feature = units::feature_size(baked_order.iter().map(|&(li, k)| {
+            let b = &by_layer[li].1[k];
+            (&b.position[..], &b.index[..])
+        }));
+        drop(baked_order);
         let triangles: usize = by_layer.iter().map(|(_, l)| l.iter().map(|b| b.index.len() / 3).sum::<usize>()).sum();
         let edges_off = triangles > EDGE_TRIANGLE_LIMIT;
         progress.stage("edges", by_layer.len() as u64);
