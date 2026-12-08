@@ -1,6 +1,6 @@
 # Noor ↔ Ladybug Tools feature parity
 
-Goal (Irfan, 2026-12-06): Noor should be able to do everything Ladybug can, plus energy and solar-energy analysis. All code is our own. Ladybug and Honeybee serve only as references to validate against. The bundled engines are Radiance (Radiance licence, BSD-style) and, later, EnergyPlus (BSD-3 with a naming clause: a modified build may not be called "EnergyPlus").
+Goal (Irfan, 2026-12-06, widened 2026-12-08): Noor should do everything Ladybug, Honeybee and Dragonfly can, including full district energy modelling (section 10). Until the licence question in section 10 is settled, all code is our own. Ladybug and Honeybee serve only as references to validate against. The bundled engines are Radiance (Radiance licence, BSD-style) and, later, EnergyPlus (BSD-3 with a naming clause: a modified build may not be called "EnergyPlus").
 
 Status key:
 - **Done**: shipped in the current build.
@@ -183,10 +183,91 @@ Already partly in v1 through Radiance.
 | Electric lighting / daylight dimming savings | **v2** (with energy) | 3 |
 | LEED / WELL daylight credit reports | **v2** | 3 |
 
-## 10. Other Ladybug Tools plugins (named, so nothing is forgotten)
+## 10. Scope change, 2026-12-08: Honeybee and Dragonfly parity, district energy
 
-- **Dragonfly** (urban scale, urban heat island): **v3** candidate. It needs urban weather morphing. Not planned yet.
-- **Butterfly** (OpenFOAM CFD): **No** for now. OpenFOAM is GPL-3, so it can only ever run as a separate program the user installs. Noor's simplified cross-ventilation (CIBSE) covers v1. Wind-tunnel-grade CFD is a separate product decision for Irfan.
+Irfan (2026-12-08): "Make sure our app has all features that Ladybug, Honeybee, Dragonfly do. I don't mind licensing now. Just do it. And I do want full district energy modeling implemented."
+
+**Licence fork, waiting on Irfan's confirmation.** Ladybug, Honeybee and Dragonfly are AGPL-3.0. Reusing their code makes Noor AGPL-3.0 too. Noor can still be sold, but every user must be able to get the full source, and anyone may pass it on for free. Until he confirms, we keep writing our own code but design the backend so that reuse can drop in.
+
+**Recommended architecture if reuse is confirmed.** Bundle the Ladybug Tools Python SDK (ladybug-core, honeybee-core/-energy/-radiance, dragonfly-core/-energy/-uwg) as a sidecar process: an embedded Python, driven by Noor's TypeScript UI through HBJSON/DFJSON files. The engines are bundled next to it:
+- Radiance (BSD-style)
+- EnergyPlus + OpenStudio SDK (BSD-3)
+- URBANopt CLI (BSD-3; needs Ruby + OpenStudio)
+- UWG (GPL-3, separate program)
+- OpenDSS (BSD) for district electrical networks
+- REopt (REopt.jl BSD; the hosted REopt API needs a free NREL key)
+
+This is how Pollination and the Grasshopper plugins themselves work, and it is the only realistic way to reach full parity. Our UI, import, grid, viewport and exports stay as they are.
+
+The installer grows to roughly 1.5–2.5 GB (OpenStudio and URBANopt dominate). A modular installer, with district energy as an optional download, keeps the base app small.
+
+Without reuse, Honeybee and Dragonfly parity means re-implementing what NREL and Ladybug Tools built over about ten years. That is not achievable on any useful timescale, so the estimates below assume reuse. Rows marked "own" stay our own code either way.
+
+### 10a. Honeybee: model
+
+| Feature | Noor | Effort with reuse |
+|---|---|---|
+| Rooms from imported closed volumes (solid detection, one room per volume), Honeybee Model JSON export/import | E1 | 6 |
+| Apertures from the glazing layer, by ratio, by WWR per orientation; doors; shades (louvres, fins, overhangs) | E1 | 5 |
+| Adjacency solving, intersecting/matching, plenum and floor/roof boundary conditions | E1 | 3 |
+| Model validation (Honeybee's checks) with readable EN/AR messages | E1 | 3 |
+| Properties UI: constructions, construction sets, materials, programs, schedules, loads (people, lighting, equipment, infiltration, ventilation, setpoints, service hot water), with an Iraqi construction and program library | E1 | 10 |
+
+### 10b. Honeybee-Energy (EnergyPlus / OpenStudio)
+
+| Feature | Noor | Effort with reuse |
+|---|---|---|
+| Simulation parameters, run EnergyPlus via OpenStudio, progress and errors | E1 | 4 |
+| Results: EUI, end uses, monthly and hourly loads, peak loads, zone temperatures, thermal comfort maps from E+ results | E1 | 6 |
+| Ideal air loads; HVAC templates (all-air, DOAS, heat-cool: split, VRF, PTAC, fan coils…); detailed HVAC import from IronBug/OpenStudio | E2 | 8 |
+| Natural ventilation: window opening, Airflow Network | E2 | 5 |
+| Ground temperature, Kiva foundations, internal mass, PV (EnergyPlus PVWatts generator), electric load centre, batteries | E2 | 5 |
+| Design days and sizing, ASHRAE 90.1 / ECBC-style baseline models, LEED/ASHRAE energy cost budget comparison | E3 | 6 |
+| Orientation and parametric studies (batch runs), measures (OpenStudio measures) | E3 | 6 |
+| Validation: ASHRAE 140 BESTEST + Honeybee comparison | E1–E2 | 6 |
+
+### 10c. Honeybee-Radiance (daylight, beyond section 9)
+
+| Feature | Noor | Effort with reuse |
+|---|---|---|
+| Point-in-time grid and view (illuminance, luminance, DF, sky view) | R2 (after radiation) | 4 |
+| Annual daylight 2-phase, 3-phase, 5-phase; aperture groups and dynamic shading states | E3 | 10 |
+| DA, cDA, UDI, sDA, ASE, LEED v4.1 daylight option 1 and 2, WELL | E3 | 4 |
+| Glare: DGP images, annual glare autonomy (imageless) | E3 | 5 |
+| Annual irradiance, cumulative radiation with reflections; electric lighting schedules from daylight | E3 | 4 |
+| Radiance materials, modifiers and BSDFs (incl. from the Iraqi construction library) | E3 | 4 |
+
+### 10d. Dragonfly: urban and district
+
+| Feature | Noor | Effort with reuse |
+|---|---|---|
+| Building footprints to multi-storey buildings (stories, floor-to-floor, core/perimeter zoning), DFJSON | D1 | 6 |
+| Context shades, site terrain, roads (as context) | D1 | 3 |
+| UWG urban heat island: urban weather file from a rural EPW + urban morphology (building density, vegetation, traffic) | D1 | 6 |
+| Dragonfly → Honeybee: building energy for many buildings (multi-run), results per building and district totals | D1 | 6 |
+| **URBANopt district energy:** GeoJSON export, scenarios, reopt, district results (EUI, peak, hourly per building) | D2 | 10 |
+| **District thermal systems (DES):** 4th/5th-generation district heating and cooling loops, ground heat exchangers, water-to-water heat pumps (URBANopt DES / Modelica) | D3 | 12 |
+| **District electrical networks:** OpenDSS power flow, transformer sizing, PV/battery hosting capacity | D3 | 8 |
+| REopt: cost-optimal PV, storage, generators per building or district | D2 | 4 |
+| Validation against URBANopt example projects and the Dragonfly sample files | D1–D3 | 8 |
+
+### 10e. Butterfly (CFD)
+
+OpenFOAM is GPL-3. With licensing relaxed, it can run as a separate bundled program (an OpenFOAM build for Windows). It is still the heaviest engine (about 1 GB, long runs), so it comes last: **D4**, effort about 25 agent-days for outdoor wind comfort and indoor airflow. Noor's simplified cross-ventilation stays for v1.
+
+### Staged order (after the current Radiance work)
+
+1. **R1** radiation (now), **R2** daylight point-in-time, sky dome.
+2. **E0** backend sidecar: embedded Python + SDK + engines, packaging, about 8 agent-days. Waits for the licence confirmation.
+3. **E1** Honeybee model + EnergyPlus core + validation.
+4. **E2** HVAC, airflow and PV.
+5. **E3** annual daylight, glare, baselines and parametrics.
+6. **D1** Dragonfly buildings + UWG + multi-building energy.
+7. **D2** URBANopt district energy + REopt.
+8. **D3** district thermal and electrical systems.
+9. **D4** CFD.
+
+**Honest size.** About 220 agent-days with reuse, which at two agents is roughly **6–10 months** for E0–D3. That is on top of the Ladybug items above, some of which become cheaper with reuse. Two things make it possible at all: the backend reuse, and validation against the original tools on the laptop. Without reuse, add years.
 
 ## Totals and order
 
