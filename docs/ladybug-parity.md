@@ -276,6 +276,31 @@ OpenFOAM is GPL-3. With licensing relaxed, it can run as a separate bundled prog
 
 The main ways to go faster are more agents at once (cost) or narrowing what V2 must contain.
 
+## 11. Audience and pro requirements (Irfan, 2026-12-08)
+
+Noor is a professional tool for **students, academic researchers and practising architects**. Simple defaults stay first. Pro depth sits one click behind them, never in the way. These requirements apply to every V2 stage and are part of each milestone review and of the app-wide audit.
+
+**Researchers: reproducibility**
+- Every result carries its full inputs: model file hash, analysis settings, grid size, sky/weather source, climate data version (e.g. ERA5 2026.2), engine name + version (Radiance, EnergyPlus…), Noor version. Saved in the .noor file and printed on every export.
+- Re-opening a project and re-running gives the same numbers (deterministic seeds; Radiance -ab/-ad etc. stored).
+- Raw result export: per-point / per-hour values as CSV (and later HDF5/Parquet for large annual runs), with units and point coordinates, not only pictures.
+- Methods page cites the source of every equation and default (paper, standard, clause) and lists the known limits.
+- A published **validation report** (PDF in-app + in repo docs/validation/) comparing Noor against Ladybug/Honeybee/Dragonfly and, where they exist, standard test cases (ASHRAE 140 BESTEST for energy, CIE 171 for daylight). Updated per release, with the tolerances used.
+- Climate data: bias-correction method, stations and licence shown; raw vs corrected switch for sensitivity studies.
+
+**Architects: production use**
+- Speed on real-size models: target an analysis-ready 500k-triangle model in under 10 s to import, sun hours on 100k cells in under 30 s on a mid laptop; progress + cancel on every long run; never freeze the UI.
+- Robust import: Rhino 3DM (layers, blocks, units), IFC 2x3/4 (storeys, element types, Psets), Revit via IFC with a documented export setting, SketchUp via OBJ/DAE. Unit detection and a clear warning when the model looks wrong (scale, flipped normals, open shells).
+- Report-ready exports: PDF sheet with title block, legend, north arrow, scale, settings box and data credits; PNG/JPEG at print DPI; CSV.
+- Code-signed installer and app (needs a certificate; cost decision with Irfan), quiet auto-update, .noor files that open across versions.
+
+**Audit criteria (added to the independent audit)**
+1. Accuracy vs Ladybug reference tables and published test cases.
+2. Reproducibility: can a result be re-created from its saved file and export alone?
+3. Robustness on large and messy real models.
+4. Professional output quality (exports, legends, labels, Arabic).
+5. Student clarity: defaults, plain-language help, no dead ends.
+
 ## Totals and order
 
 - **v1 additions from this list:** sky matrix, incident radiation, view percent, sky mask, daylight factor, illuminance. About 19 agent-days. All of these sit on the Radiance stage already in the queue.
