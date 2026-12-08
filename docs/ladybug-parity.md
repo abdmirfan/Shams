@@ -380,6 +380,11 @@ Goal: Noor works as well for urban designers (streets, squares, blocks, district
 - **Copernicus DEM GLO-30:** free licence allowing commercial use and redistribution with attribution (verify the current licence text before shipping). SRTM is public domain as a fallback.
 - **OpenFOAM (GPL-3):** running it as a separate, unmodified program that Noor launches and exchanges files with is generally treated as "mere aggregation", so Noor can stay closed. Caveats: ship its source offer and licence, don't link it into Noor, and get a lawyer's confirmation before selling. Already planned as D4.
 
+**Decided (Irfan, 2026-12-08): OpenFOAM and OSM will be used**, on these conditions:
+- OpenFOAM: separate executable only, launched by Noor and exchanging files; never linked or modified-and-hidden; GPL-3 text shipped; source code or a written offer provided; lawyer check before sale.
+- OSM: "© OpenStreetMap contributors" shown in the UI wherever OSM data appears and on every export; fetched on demand per project; no OSM database shipped; the data source is behind one interface so it can switch from the public Overpass API (fair use, fine for development and early users) to a paid provider or Noor's own server later.
+- Both are recorded in THIRD_PARTY_NOTICES.md when they ship.
+
 **Frank notes**
 - Simplified wind indicators are estimates, not a substitute for CFD or a wind tunnel; the UI will say so on every wind map.
 - OSM coverage of Iraqi cities is uneven (heights often missing). Noor will fill missing heights from storeys or a default and show which buildings were guessed.
