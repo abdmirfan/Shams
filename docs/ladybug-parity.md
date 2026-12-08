@@ -415,6 +415,18 @@ Goal: Noor works as well for urban designers (streets, squares, blocks, district
 - Simplified wind indicators are estimates, not a substitute for CFD or a wind tunnel; the UI will say so on every wind map.
 - OSM coverage of Iraqi cities is uneven (heights often missing). Noor will fill missing heights from storeys or a default and show which buildings were guessed.
 
+## 14. Architect tools added for V2 (Irfan, 2026-12-08)
+
+To be researched (urban research part 2 covers them) before building.
+
+| # | Feature | Method (to be confirmed) |
+|---|---|---|
+| A1 | Shading device designer: overhangs, fins, louvres, egg-crate, mashrabiya/shanasheel screens sized for cut-off dates or performance targets; export back to Rhino (3DM) and Revit (IFC) | Shading masks (Olgyay), shade-benefit analysis, parametric sizing |
+| A2 | Overheating risk check | CIBSE TM52 (free-running) and TM59 (homes); needs hourly operative temperature from the energy engine (E-stages) |
+| A3 | Green building compliance **pre-checks** (not certification) | LEED v4.1 EQ Daylight sDA/ASE per IES LM-83 (Radiance annual), quality views; EDGE energy/water/materials pre-estimates per its published methodology; Iraqi energy code envelope limits. Labelled clearly as pre-checks; trademarks used only descriptively, per each owner's rules |
+
+Live links with Rhino and Revit: under discussion with Irfan, not planned yet.
+
 ## Totals and order
 
 - **v1 additions from this list:** sky matrix and incident radiation (done 2026-12-08), view percent, sky mask, daylight factor, illuminance. About 11 agent-days left. All of these sit on the Radiance stage already in the queue.
