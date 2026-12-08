@@ -349,6 +349,35 @@ Goal: wherever a material changes a result, Noor uses the surface's real materia
 
 **Effort:** about 15–20 agent-days (library + citations ~6, mapping + UI ~6, Radiance/energy wiring and tests ~6).
 
+## 13. Urban design track (Irfan, 2026-12-08)
+
+Goal: Noor works as well for urban designers (streets, squares, blocks, districts) as for single buildings. Two parts: the existing analyses scaled to district size, and urban-specific analyses. Ordered by value for Iraqi practice, where summer heat stress outdoors is the dominant problem.
+
+| # | Feature | What it gives an urban designer | Builds on | Effort (agent-days) |
+|---|---|---|---|---|
+| U1 | **Outdoor thermal comfort maps: UTCI (and PET) with shaded MRT** on a ground grid, hourly / typical summer day / hours-of-heat-stress | Where people can and cannot stand in July; effect of trees, arcades, canopies, street orientation | UTCI formula (done), radiation engine, MRT from sky view + surface temps (materials M1) | 12 |
+| U2 | **Sky view factor + street canyon H/W and orientation** maps | Classic urban-climate indicators; night cooling potential | Ray engine (cheap) | 3 |
+| U3 | **Trees and vegetation**: tree objects (crown shape, seasonal transmittance), palms, simple placement tool | Shade design; Iraq relies on palms and street trees | Glass-style transmittance in shadows/radiation/MRT | 6 |
+| U4 | **Ground and paving albedo** from the material library; surface temperature of pavements (simplified energy balance) | Cool-pavement and material choices for squares | M1 materials, radiation | 5 |
+| U5 | **Solar access / rights to light**: hours of sun on facades/windows/open spaces at a date; envelope that keeps a given access (solar envelope) | Planning rules, courtyard and alley design | Sun hours (done) | 6 |
+| U6 | **Context import**: buildings and roads from OpenStreetMap; terrain from Copernicus DEM GLO-30 | Real surroundings in minutes, not hours of modelling | Online fetch on user request only | 8 |
+| U7 | **Urban heat island**: own UWG-style model (Bueno et al. 2013/2014) producing an urban EPW from the rural ERA5 file | Realistic in-city air temperature for comfort and energy | Already planned as D1 item | (6, in D1) |
+| U8 | **Pedestrian wind comfort**: stage 1 simplified (wind-rose based exposure, channelling/sheltering indicators by street orientation and H/W, Lawson criteria classes as estimates, clearly labelled); stage 2 CFD with OpenFOAM | Breeze in summer, dust/wind discomfort | Wind rose (done); CFD = D4 | 6 + (25, in D4) |
+| U9 | **Rooftop and facade PV potential** per building/district | Energy planning | Radiation (done) + PV model (solar energy item) | 5 |
+| U10 | **District-scale performance**: 1–5 km² sites, level-of-detail context, tiled grids, results per block/street | Make all of the above usable on real masterplans | Native core N1 | 8 |
+| U11 | **Urban reports**: per-street / per-square summaries, comparison of design options side by side | Design reviews, competitions | Exports | 5 |
+
+**Total new work ≈ 64 agent-days** (U7 and the CFD part of U8 are already counted in D1/D4). Proposed order: U2 → U5 → U1 → U3 → U4 → U6 → U10 → U9 → U8 stage 1 → U11, with U7 and CFD following the D-stages. U1 waits for materials M1 (surface temperatures).
+
+**Licences**
+- **OpenStreetMap (ODbL 1.0):** analysis images, numbers and reports made using OSM data are "Produced Works": allowed commercially with the attribution "© OpenStreetMap contributors". Share-alike applies only if a modified *database* derived from OSM is distributed publicly (e.g. if Noor shipped a cleaned Iraqi building database). Plan: never bundle OSM data; fetch on the user's request (Overpass API or an extract service, respecting their usage policies), keep it in the user's project, and stamp the attribution on every view/export that shows it.
+- **Copernicus DEM GLO-30:** free licence allowing commercial use and redistribution with attribution (verify the current licence text before shipping). SRTM is public domain as a fallback.
+- **OpenFOAM (GPL-3):** running it as a separate, unmodified program that Noor launches and exchanges files with is generally treated as "mere aggregation", so Noor can stay closed. Caveats: ship its source offer and licence, don't link it into Noor, and get a lawyer's confirmation before selling. Already planned as D4.
+
+**Frank notes**
+- Simplified wind indicators are estimates, not a substitute for CFD or a wind tunnel; the UI will say so on every wind map.
+- OSM coverage of Iraqi cities is uneven (heights often missing). Noor will fill missing heights from storeys or a default and show which buildings were guessed.
+
 ## Totals and order
 
 - **v1 additions from this list:** sky matrix and incident radiation (done 2026-12-08), view percent, sky mask, daylight factor, illuminance. About 11 agent-days left. All of these sit on the Radiance stage already in the queue.
