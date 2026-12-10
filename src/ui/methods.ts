@@ -114,7 +114,7 @@ function build(): HTMLElement[] {
   );
   const body = h("div", { class: "m-content" },
     h("p", {}, L.intro),
-    h("p", {}, FORMULA_LABELS[lang() === "ar" ? "ar" : "en"].intro),
+    h("p", {}, ...rich(FORMULA_LABELS[lang() === "ar" ? "ar" : "en"].intro)),
     ...SECTION_IDS.map((id) => sectionEl(byId.get(id)!, L)),
     h("section", { class: "m-sec", id: "methods-planned" },
       h("h3", {}, L.planned.title),

@@ -37,7 +37,7 @@ export interface SectionFormulas {
 export const FORMULA_LABELS = {
   en: {
     equations: "Equations",
-    intro: "The formulas below are the ones Noor evaluates, with the constants of the code. Symbols are listed under each equation the first time they appear.",
+    intro: "The formulas below are the ones Noor evaluates, with the constants of the code. Symbols are listed under each equation the first time they appear. A condition in square brackets, such as [x > 0], is 1 when it holds and 0 when it does not.",
     symbol: "Symbol", meaning: "Meaning", unit: "Unit",
     figures: {
       sunAngles: "Sun altitude α above the horizon and azimuth A clockwise from north; s is the unit vector towards the sun.",
@@ -47,7 +47,7 @@ export const FORMULA_LABELS = {
   },
   ar: {
     equations: "المعادلات",
-    intro: "المعادلات أدناه هي التي يحسبها نور فعلاً، بثوابت الشيفرة نفسها. وتُشرح الرموز تحت كل معادلة عند أول ظهور لها.",
+    intro: "المعادلات أدناه هي التي يحسبها نور فعلاً، بثوابت الشيفرة نفسها. وتُشرح الرموز تحت كل معادلة عند أول ظهور لها. والشرط بين قوسين مربعين، مثل [[ [x > 0] ]]، يساوي 1 إذا تحقق و0 إذا لم يتحقق.",
     symbol: "الرمز", meaning: "المعنى", unit: "الوحدة",
     figures: {
       sunAngles: "ارتفاع الشمس α فوق الأفق، والسمت A باتجاه عقارب الساعة من الشمال؛ وs متجه الوحدة نحو الشمس.",
