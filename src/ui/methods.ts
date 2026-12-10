@@ -8,6 +8,9 @@ import { lang, onLang, t } from "../i18n";
 import { h } from "./dom";
 import { methodsContent, SECTION_IDS, SOURCES, type Section, type SectionId } from "./methods-content";
 import { materialSourceItems, materialsMethodsExtra } from "./methods-materials";
+import { FORMULAS, FORMULA_LABELS, type Eq, type Sym } from "./methods-formulas";
+import { MATHML } from "./methods-formulas.mathml";
+import { diagram } from "./methods-diagrams";
 
 let dlg: HTMLDialogElement | null = null;
 let target: SectionId | null = null;
@@ -17,11 +20,64 @@ export function rich(s: string): (Node | string)[] {
   return s.split(/\[\[(.+?)\]\]/).map((part, i) => (i % 2 ? h("bdi", { dir: "ltr" }, part) : part));
 }
 
+/** MathML of a TeX string, rendered ahead of time (tools/methods/render-math.mjs); the TeX itself if missing. */
+function math(tex: string, display: boolean): Node {
+  const m = MATHML[(display ? "D" : "I") + tex];
+  if (!m) return h("code", { dir: "ltr" }, tex);
+  const tpl = document.createElement("template");
+  tpl.innerHTML = m;
+  return tpl.content.firstChild ?? h("code", { dir: "ltr" }, tex);
+}
+
+function symbolRow(w: Sym, ar: boolean): HTMLElement {
+  return h("tr", {},
+    h("td", { class: "m-sym", dir: "ltr" }, math(w.tex, false)),
+    h("td", {}, ...rich(ar ? w.ar : w.en)),
+    h("td", { class: "m-unit", dir: "ltr" }, w.unit ?? ""),
+  );
+}
+
+function equationEl(e: Eq, no: string, ar: boolean, F: (typeof FORMULA_LABELS)["en" | "ar"]): HTMLElement {
+  const card = h("div", { class: "m-eq" },
+    h("div", { class: "m-eq-head" }, h("span", { class: "m-eq-title" }, ar ? e.ar : e.en), h("span", { class: "m-eq-no", dir: "ltr" }, `(${no})`)),
+    h("div", { class: "m-eq-math", dir: "ltr" }, math(e.tex, true)),
+  );
+  if (e.where?.length) {
+    card.append(h("table", { class: "m-where" },
+      h("thead", {}, h("tr", {}, h("th", { scope: "col" }, F.symbol), h("th", { scope: "col" }, F.meaning), h("th", { scope: "col" }, F.unit))),
+      h("tbody", {}, ...e.where.map((w) => symbolRow(w, ar))),
+    ));
+  }
+  const note = ar ? e.noteAr : e.noteEn;
+  if (note) card.append(h("p", { class: "m-eq-note" }, ...rich(note)));
+  return card;
+}
+
+/** The "Equations" block of a section: optional diagram, then numbered equation cards in groups. */
+function formulasEl(id: SectionId): HTMLElement[] {
+  const f = FORMULAS[id];
+  if (!f) return [];
+  const ar = lang() === "ar";
+  const F = FORMULA_LABELS[ar ? "ar" : "en"];
+  const secNo = SECTION_IDS.indexOf(id) + 1;
+  let n = 0;
+  const out: HTMLElement[] = [h("h4", {}, F.equations)];
+  if (f.diagram) {
+    const cap = F.figures[f.diagram];
+    out.push(h("figure", { class: "m-fig" }, diagram(f.diagram, cap.replace(/\[\[|\]\]/g, "")), h("figcaption", {}, ...rich(cap))));
+  }
+  for (const g of f.groups) {
+    out.push(h("div", { class: "m-eqgroup" }, h("h5", {}, ar ? g.ar : g.en), ...g.eqs.map((e) => equationEl(e, `${secNo}.${++n}`, ar, F))));
+  }
+  return out;
+}
+
 function sectionEl(s: Section, L: (typeof methodsContent)["en"]) {
   const lab = L.labels;
   const el = h("section", { class: "m-sec", id: `methods-${s.id}`, "aria-labelledby": `methods-${s.id}-h` },
     h("h3", { id: `methods-${s.id}-h` }, s.title),
     h("h4", {}, lab.method), h("p", {}, ...rich(s.method)),
+    ...formulasEl(s.id),
     h("h4", {}, lab.sources), h("ul", { class: "m-src" }, ...(s.id === "materials" ? materialSourceItems() : s.sources.map((k) => h("li", { dir: "ltr" }, SOURCES[k])))),
     h("h4", {}, lab.limits), h("ul", {}, ...s.limits.map((x) => h("li", {}, ...rich(x)))),
   );
@@ -58,6 +114,7 @@ function build(): HTMLElement[] {
   );
   const body = h("div", { class: "m-content" },
     h("p", {}, L.intro),
+    h("p", {}, FORMULA_LABELS[lang() === "ar" ? "ar" : "en"].intro),
     ...SECTION_IDS.map((id) => sectionEl(byId.get(id)!, L)),
     h("section", { class: "m-sec", id: "methods-planned" },
       h("h3", {}, L.planned.title),

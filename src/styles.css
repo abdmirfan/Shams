@@ -302,6 +302,58 @@ dialog.methods .m-table th, dialog.methods .m-table td { border: 1px solid var(-
 dialog.methods .m-table th { background: var(--hover); font-weight: 600; }
 dialog.methods .m-note { color: var(--muted); }
 dialog.methods .m-credit { background: var(--hover); border-radius: 6px; padding: 6px 8px; text-align: left; }
+/* Methods: equations (methods-formulas.ts), rendered as MathML ahead of time; drawings (methods-diagrams.ts). */
+dialog.methods math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math; font-style: normal; font-weight: normal; line-height: normal; letter-spacing: normal; text-transform: none; direction: ltr; }
+/* Helper classes of the MathML that Temml writes (after Temml's own stylesheet, MIT): column alignment, italic corrections, overline. */
+dialog.methods mtd.tml-right { text-align: right; }
+dialog.methods mtd.tml-left { text-align: left; }
+dialog.methods mtable.tml-jot > mtr > mtd { padding-top: 0.45ex; padding-bottom: 0.45ex; }
+dialog.methods .tml-sml-pad { padding-left: 0.05em; }
+dialog.methods .tml-med-pad { padding-left: 0.10em; }
+dialog.methods .tml-lrg-pad { padding-left: 0.15em; }
+dialog.methods .chr-sml { transform: translate(0.07em, 0); }
+dialog.methods .chr-med { transform: translate(0.14em, 0); }
+dialog.methods .tml-overline { padding: 0.1em 0 0 0; border-top: 0.065em solid; }
+dialog.methods .m-eqgroup h5 { margin: 18px 0 6px; font-size: 13.5px; font-weight: 600; color: var(--ink); }
+dialog.methods .m-eq { margin: 8px 0; padding: 10px 14px 10px; border: 1px solid var(--line); border-inline-start: 3px solid var(--accent); border-radius: 8px; background: var(--panel); break-inside: avoid; }
+dialog.methods .m-eq-head { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
+dialog.methods .m-eq-title { font-weight: 600; }
+dialog.methods .m-eq-no { margin-inline-start: auto; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+dialog.methods .m-eq-math { overflow-x: auto; overflow-y: hidden; padding: 8px 2px 10px; font-size: 1.1em; text-align: center; }
+dialog.methods .m-eq-math math[display="block"] { margin: 0 auto; }
+dialog.methods table.m-where { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 2px; }
+dialog.methods .m-where th { text-align: start; font-weight: 600; color: var(--muted); font-size: 11.5px; padding: 3px 8px; border-bottom: 1px solid var(--line); }
+dialog.methods .m-where td { padding: 4px 8px; vertical-align: top; border-bottom: 1px solid var(--hover2); line-height: 1.45; }
+dialog.methods .m-where tr:last-child td { border-bottom: 0; }
+dialog.methods .m-where td.m-sym { white-space: nowrap; width: 1%; text-align: left; font-size: 1.05em; }
+dialog.methods .m-where td.m-unit { white-space: nowrap; width: 1%; color: var(--muted); text-align: left; }
+dialog.methods .m-eq-note { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+dialog.methods figure.m-fig { margin: 8px 0 4px; padding: 10px 12px; border-radius: 8px; background: var(--hover); display: flex; flex-direction: column; align-items: center; gap: 6px; break-inside: avoid; }
+dialog.methods figure.m-fig figcaption { font-size: 12.5px; color: var(--muted); max-width: 560px; text-align: center; }
+dialog.methods .m-fig-svg { width: 100%; max-width: 360px; height: auto; overflow: visible; }
+dialog.methods .m-fig-svg .m-fig-lab { font: 600 12px var(--font); fill: var(--muted); }
+dialog.methods .m-fig-svg .m-fig-small { font: 11px var(--font); fill: var(--muted); }
+dialog.methods .m-fig-svg .m-fig-sym, dialog.methods .m-fig-svg .m-fig-sym-b { font: italic 15px "Cambria Math", "STIX Two Math", "Times New Roman", serif; fill: var(--ink); }
+dialog.methods .m-fig-svg .m-fig-sym-b { font-weight: 700; font-style: normal; }
+dialog.methods .m-fig-svg .m-fig-thin { fill: none; stroke: var(--line-strong); stroke-width: 1; }
+dialog.methods .m-fig-svg .m-fig-faint { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 3; }
+dialog.methods .m-fig-svg .m-fig-ground { fill: color-mix(in srgb, var(--line) 45%, transparent); stroke: var(--line-strong); stroke-width: 1.2; }
+dialog.methods .m-fig-svg .m-fig-ground-line { stroke: var(--ink); stroke-width: 1.6; }
+dialog.methods .m-fig-svg .m-fig-dash { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 3; fill: none; }
+dialog.methods .m-fig-svg .m-fig-angle { fill: none; stroke: var(--active-ink); stroke-width: 1.6; }
+dialog.methods .m-fig-svg .m-fig-ray { stroke: #2f6fb3; stroke-width: 2; }
+dialog.methods .m-fig-svg .m-fig-ray-blocked { stroke: #2f6fb3; stroke-width: 2; opacity: .55; }
+dialog.methods .m-fig-svg .m-fig-arrowhead { fill: var(--active-ink); }
+dialog.methods .m-fig-svg .m-fig-arrowhead-ray { fill: #2f6fb3; }
+dialog.methods .m-fig-svg .m-fig-normal { stroke: var(--active-ink); stroke-width: 1.8; }
+dialog.methods .m-fig-svg .m-fig-sun { fill: var(--accent); stroke: color-mix(in srgb, var(--accent) 60%, var(--ink)); stroke-width: 1; }
+dialog.methods .m-fig-svg .m-fig-sun-off { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 2; }
+dialog.methods .m-fig-svg .m-fig-dot { fill: var(--ink); }
+dialog.methods .m-fig-svg .m-fig-cell { fill: var(--accent); opacity: .8; }
+dialog.methods .m-fig-svg .m-fig-block { fill: color-mix(in srgb, var(--line-strong) 55%, transparent); stroke: var(--line-strong); }
+dialog.methods .m-fig-svg .m-fig-x { stroke: var(--err); stroke-width: 2; }
+dialog.methods .m-fig-svg .m-fig-patch { fill: var(--panel); stroke: var(--line-strong); stroke-width: .7; }
+dialog.methods .m-fig-svg .m-fig-patch-hit { fill: color-mix(in srgb, var(--accent) 35%, var(--panel)); stroke: var(--active-ink); stroke-width: .9; }
 @media (max-width: 760px) {
   dialog.methods .m-body { grid-template-columns: 1fr; }
   dialog.methods .m-toc { position: static; flex-direction: row; flex-wrap: wrap; }

@@ -195,7 +195,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         id: "windrose",
         title: "Climate charts: wind rose",
         method:
-          "The hourly wind direction and speed in the climate file are sorted into equal sectors centred on north (8, 16 or 36; 16 by default) and into speed bands. Direction is where the wind comes from, in degrees clockwise from north. Hours with zero speed are calm and are counted separately. The chart can be filtered by month, season and hours of the day, and the prevailing direction is the sector with the most hours.",
+          "The hourly wind direction and speed in the climate file are sorted into equal sectors centred on north (8, 16 or 36; 16 by default) and into speed bands. Direction is where the wind comes from, in degrees clockwise from north. Hours with a speed below 0.5 m/s are calm and are counted separately (Ladybug counts only 0 m/s as calm, so Noor's calm share is larger). The speed bands are 0.5–2, 2–4, 4–6, 6–8 and above 8 m/s. The chart can be filtered by month, season and hours of the day, and the prevailing direction is the sector with the most hours.",
         sources: ["epw"],
         limits: [
           "ERA5 wind is an average over a grid of about 30 km, at 10 m height in open terrain. It misses local effects such as the Tigris valley, the street layout and the roughness of the city.",
@@ -220,7 +220,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         sources: ["ashrae1", "hyland", "psychrolib", "givoni92", "lamberts"],
         limits: [
           "Givoni's 1992 paper states some zone boundaries in words and draws others only in figures. Where the paper gives no number, Noor follows Lamberts et al. (2014), who tabulate the same chart. Other versions of the chart (Givoni 1969, Milne and Givoni 1979) differ.",
-          "The zones are drawn at standard pressure (101,325 Pa). The hourly points use the station pressure of the file.",
+          "The zones and the saturation curve are drawn at the mean station pressure of the climate file, and the hours are sorted into zones at that pressure. Each hourly point uses its own hour's station pressure.",
           "Zones overlap: one hour can be covered by several strategies, so the hours in the table do not add up.",
           "The zones show which strategies can bring indoor conditions into comfort; they do not predict the temperature of a particular building.",
         ],
@@ -435,7 +435,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         id: "windrose",
         title: "المخططات المناخية: وردة الرياح",
         method:
-          "تُرتَّب قراءات اتجاه الرياح وسرعتها في ملف المناخ في قطاعات متساوية متمركزة على الشمال ([[8]] أو [[16]] أو [[36]]؛ الافتراضي [[16]]) وفي فئات للسرعة. الاتجاه هو الجهة التي تأتي منها الريح بالدرجات مع عقارب الساعة من الشمال. الساعات ذات السرعة صفر ساعات سكون وتُحصى منفصلة. يمكن ترشيح المخطط بالشهر أو الفصل أو ساعات اليوم، والاتجاه السائد هو القطاع الذي يضم أكبر عدد من الساعات.",
+          "تُرتَّب قراءات اتجاه الرياح وسرعتها في ملف المناخ في قطاعات متساوية متمركزة على الشمال ([[8]] أو [[16]] أو [[36]]؛ الافتراضي [[16]]) وفي فئات للسرعة. الاتجاه هو الجهة التي تأتي منها الريح بالدرجات مع عقارب الساعة من الشمال. الساعات التي تقل سرعتها عن [[0.5 m/s]] ساعات سكون وتُحصى منفصلة (يعدّ Ladybug السرعة [[0 m/s]] وحدها سكوناً، فنسبة السكون في نور أكبر). وفئات السرعة: [[0.5–2]] و[[2–4]] و[[4–6]] و[[6–8]] وأكثر من [[8 m/s]]. يمكن ترشيح المخطط بالشهر أو الفصل أو ساعات اليوم، والاتجاه السائد هو القطاع الذي يضم أكبر عدد من الساعات.",
         sources: ["epw"],
         limits: [
           "رياح ERA5 متوسط على شبكة بطول نحو [[30 km]] وعلى ارتفاع [[10 m]] في أرض مكشوفة. فلا تلتقط المؤثرات المحلية كوادي دجلة وتخطيط الشوارع وخشونة المدينة.",
@@ -460,7 +460,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         sources: ["ashrae1", "hyland", "psychrolib", "givoni92", "lamberts"],
         limits: [
           "يذكر بحث جيفوني [[1992]] بعض حدود النطاقات بالكلمات ويرسم غيرها في الأشكال فقط. وحيث لا يعطي البحث رقماً يتبع نور Lamberts وآخرين ([[2014]])، الذين وضعوا المخطط نفسه في جداول. وتختلف نسخ أخرى من المخطط (جيفوني [[1969]]، وMilne وGivoni [[1979]]).",
-          "تُرسم النطاقات عند الضغط القياسي ([[101,325 Pa]])، أما نقاط الساعات فتستخدم ضغط المحطة في الملف.",
+          "تُرسم النطاقات ومنحنى التشبّع عند متوسط ضغط المحطة في ملف المناخ، وتُصنَّف الساعات في النطاقات عند هذا الضغط. أما كل نقطة ساعية فتستخدم ضغط المحطة في ساعتها.",
           "النطاقات متداخلة: قد تغطي عدة استراتيجيات الساعة الواحدة، فلا يكون مجموع ساعات الجدول مساوياً لعدد الساعات.",
           "تبيّن النطاقات الاستراتيجيات القادرة على إيصال الظروف الداخلية إلى الراحة، ولا تتنبأ بحرارة مبنى بعينه.",
         ],
