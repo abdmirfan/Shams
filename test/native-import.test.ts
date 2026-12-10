@@ -254,7 +254,7 @@ describe.skipIf(!HAVE)("native import vs TypeScript", () => {
     expect(r.error?.code).toBe("tooBigMemory");
     expect(r.error?.params).toEqual({ mtris: "0.1", gb: expect.any(String) });
     // Re-review R-B1: files whose cost is not in their triangles are counted too.
-    // A group per face (2.8 KB of core memory each, whatever the triangle count):
+    // A group per face (about 1 KB of core memory each, whatever the triangle count):
     const groups = enc.encode("v 0 0 0\nv 1 0 0\nv 0 1 0\n" + "g a\nf 1 2 3\n".repeat(20_000));
     expect(nativeImport("groups.obj", groups, {}, { memoryBudget: 20 << 20 }).error?.code).toBe("tooBigMemory");
     expect(nativeImport("groups.obj", groups, {}, { memoryBudget: 200 << 20 }).result).toBeTruthy();

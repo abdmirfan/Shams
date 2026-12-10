@@ -132,15 +132,18 @@ pub const RESERVE: u64 = 2 << 30;
 /// The smallest budget handed out: below it every import is refused anyway.
 pub const MIN_BUDGET: u64 = 256 << 20;
 
-/// What a job may add to the core's heap, from installed and available memory.
+/// What a job may add to the core's heap, from installed and available memory:
+/// 40 % of RAM, but no more than what is free minus the 2 GB reserve, or half
+/// of what is free when that is larger (a busy machine with 2.5 GB free still
+/// imports a 170 MB model; Windows triage), and never below the floor.
 pub fn budget_from(total: u64, avail: u64) -> u64 {
-    (total / 10 * 4).min(avail.saturating_sub(RESERVE)).max(MIN_BUDGET)
+    (total / 10 * 4).min(avail.saturating_sub(RESERVE).max(avail / 2)).max(MIN_BUDGET)
 }
 
 /// Peak bytes one job may add to the core's heap: 40 % of physical memory
 /// (6.4 GB on the 16 GB minimum machine), but never more than what is
-/// available now minus a 2 GB reserve (re-review S-6: a model already
-/// loaded, a running job or other apps lower it), or `DEFAULT_BUDGET` when
+/// available now minus a 2 GB reserve or half of it (re-review S-6: a model
+/// already loaded, a running job or other apps lower it), or `DEFAULT_BUDGET` when
 /// unknown. `NOOR_CORE_MEMORY_MB` overrides (tests).
 pub fn import_budget() -> u64 {
     if let Some(mb) = std::env::var("NOOR_CORE_MEMORY_MB").ok().and_then(|v| v.trim().parse::<u64>().ok()) {
@@ -251,11 +254,13 @@ mod tests {
         assert_eq!(z.len(), 1 << 30);
         assert!(z[0] == 0 && z[(1 << 30) - 1] == 0);
         drop(z);
-        // Budget: 40 % of RAM, capped by what is free minus the reserve, never below the floor.
+        // Budget: 40 % of RAM, capped by what is free minus the reserve (or half of it), never below the floor.
         let g = 1u64 << 30;
         assert_eq!(budget_from(16 * g, 15 * g), 16 * g / 10 * 4);
         assert_eq!(budget_from(16 * g, 5 * g), 3 * g);
-        assert_eq!(budget_from(16 * g, g), MIN_BUDGET);
+        assert_eq!(budget_from(16 * g, 3 * g), 3 * g / 2);
+        assert_eq!(budget_from(16 * g, g), g / 2);
+        assert_eq!(budget_from(16 * g, 256 << 20), MIN_BUDGET);
         // The heap counter follows allocations (absolute: other tests run in parallel and free memory).
         let v: Vec<u8> = try_vec(64 << 20, 1u8).unwrap();
         assert!(live_bytes() >= 64 << 20);

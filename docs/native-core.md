@@ -177,15 +177,26 @@ heavy commit charge pages the whole machine first. So the import:
 
 - **estimates before parsing**: OBJ: a line scan counts `v` and the triangles of `f` lines;
   binary STL: the facet count (capped by the file size); ASCII STL: the `vertex` lines. Peak
-  bytes = 4x file + 56 B per OBJ vertex + 320 B per triangle (OBJ), 2x file + 320 B per
-  triangle (STL), plus 2x the companions. Above the budget it answers `tooBigMemory`
-  {mtris, gb} at once, with an EN + AR message (`importErr.tooBigMemory`, which shows {gb}).
-  Re-review R-B1 added the costs that are not triangles: 3,072 B per OBJ `o`/`g` (measured
-  2.8 KB), 1,024 B per `usemtl`, 384 B per `.mtl` material, 3 bytes per invalid UTF-8 byte
-  (each becomes U+FFFD), and only the `.mtl` the OBJ names is decoded (other companions are
-  borrowed, never copied). The scan tokenises lines as the parser does (NBSP etc.).
-- **budget** = min(40% of physical memory, available memory - 2 GiB), never below 256 MB
-  (6.4 GB on an idle 16 GB machine; Windows `GlobalMemoryStatusEx` with available = min(free
+  bytes = the file when it is on the heap (an upload; a mapped file costs none) + 4x the
+  longest OBJ line (one segment decoded and rewritten) or the ASCII STL text + 56 B per OBJ
+  vertex + 352 B per triangle + 64 B per vertex position while feature edges are drawn
+  (up to 1.5M triangles; STL counts 3 positions per triangle) + 1,280 B per `o`/`g` and per
+  `usemtl` + 2x the text of those lines + 384 B per `.mtl` material + 3 bytes per invalid
+  UTF-8 byte (each becomes U+FFFD); only the `.mtl` the OBJ names is decoded (other
+  companions are borrowed, never copied). The scan tokenises lines as the parser does (NBSP
+  etc.). Above the budget it answers `tooBigMemory` {mtris, gb} at once, with an EN + AR
+  message (`importErr.tooBigMemory`, which shows {gb}, rounded up to a tenth).
+- **calibration** (`noor-core/tests/estimate_calibration.rs`, its own test binary so nothing
+  else allocates while it measures): ten model shapes (triangle soup, a group or material per
+  triangle, long names, empty groups, boxes in objects of 1, 50 and all, binary and ASCII
+  STL); the estimate must cover the measured heap peak and stay within 3x of it.
+  `NOOR_CALIBRATION_SCALE=100` runs them at 2-4M triangles. Measured 2026-12-10: estimate /
+  peak 1.12-2.74 at 20k-200k triangles, 1.21-2.68 at 2-4M. The old constants (320 B per
+  triangle, 3,072 B per group) were 0.5x for STL soup under the edge limit and 3-6x for
+  group-heavy OBJ (an 11 MB file of 140k groups was refused on a busy Windows machine).
+- **budget** = min(40% of physical memory, max(available memory - 2 GiB, available / 2)),
+  never below 256 MB (the half keeps a busy machine with 2.5 GB free able to import a 170 MB
+  model); 6.4 GB on an idle 16 GB machine (Windows `GlobalMemoryStatusEx` with available = min(free
   physical, free commit), Linux `/proc/meminfo`), 6 GiB when unknown, `NOOR_CORE_MEMORY_MB`
   overrides; a job may lower it (tests), never raise it. `core_info` reports it.
 - **safety net** (re-review R-B1): a counting global allocator (`mem::Counting`) tracks live
@@ -270,7 +281,8 @@ and the footprint test.
 rules, including the far-coordinate `v`-line rewrite), `stl.rs` (formats.ts readStl: binary via
 the STLLoader rules, ASCII with our scanner), `collector.rs` (parts.ts: double-precision centre,
 bake, degenerate faces, vertex normals, merge by material, edges), `edges.rs` (EdgesGeometry 30
-degrees), `units.rs` (up axis, unit guess), `split.rs` (roles.ts connected components, closed
+degrees; an open edge is a 4-byte `3 * triangle + corner` slot, its face normal recomputed
+when matched, 42% less peak at 1.5M triangles than storing the normal, same segments), `units.rs` (up axis, unit guess), `split.rs` (roles.ts connected components, closed
 shells turned outwards, party-wall pairing; split.ts splitIntoPieces), then the per-layer
 picking BVH (indirect, CENTER, leaf 10) so the main thread only wraps it.
 

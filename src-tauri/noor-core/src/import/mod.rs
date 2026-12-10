@@ -33,22 +33,36 @@ pub const MAX_FILE_BYTES: u64 = 1_610_612_736;
 /// beyond 2 GB models (task 2) the memory estimate decides, this only bounds the offsets.
 pub const MAX_MAPPED_FILE_BYTES: u64 = 4 << 30;
 
-/// Peak core memory per triangle of an import (parse, merge, split, picking
-/// BVH and the encoded result together), measured with the CLI on the
-/// generated city (OBJ) and hospital (binary STL) plus headroom; see
-/// docs/native-core.md section 5.
-pub const CORE_BYTES_PER_TRIANGLE: u64 = 320;
+/// Peak core memory per triangle of an import (parse, merge, split and
+/// picking BVH), feature edges off. Measured by tests/estimate_calibration.rs
+/// at 2-4M triangles: 283 B for a triangle soup (binary/ASCII STL, OBJ with
+/// unshared vertices), 278 B for one large object of shared-vertex boxes,
+/// 166 B when the boxes come in objects of 50; plus headroom for hash-table
+/// rounding at other sizes (300 B seen at 3M). See docs/native-core.md section 5.
+pub const CORE_BYTES_PER_TRIANGLE: u64 = 352;
+/// Extra peak per vertex position while feature edges are drawn (models up
+/// to `collector::EDGE_TRIANGLE_LIMIT` triangles): the vertex and edge hash
+/// tables of edges.rs grow with the distinct corners and edges. Measured
+/// 146 B per triangle of soup (3 positions, 3 edges each) up to 1.5M
+/// triangles; 64 B per position with headroom. STL counts 3 per triangle;
+/// OBJ its `v` lines (shared corners cost once).
+pub const CORE_BYTES_PER_EDGE_POSITION: u64 = 64;
 /// Peak core memory per `v` line of an OBJ (f64 xyz with growth headroom).
 pub const CORE_BYTES_PER_OBJ_VERTEX: u64 = 56;
 /// Peak core memory per `vn` line (f64 xyz with growth headroom).
 pub const CORE_BYTES_PER_OBJ_NORMAL: u64 = 56;
-/// Peak core memory per `o`/`g` line: the loader's object, its part, its
-/// layer in the collector and the layer's arrays and JSON in the result.
-/// Measured with the CLI (one degenerate face per group, re-review R-B1),
-/// with headroom; see docs/native-core.md section 5.
-pub const CORE_BYTES_PER_OBJ_GROUP: u64 = 3072;
-/// Peak core memory per `usemtl` line (material record, part, group, JSON).
-pub const CORE_BYTES_PER_OBJ_MATERIAL: u64 = 1024;
+/// Peak core memory per `o`/`g` line: the loader's object, its part and its
+/// object range, names excluded (counted by `CORE_NAME_COPIES`). Measured
+/// 490-1060 B (empty groups; a group per triangle at 140k and 2M), plus
+/// headroom. Was 3072, which refused an 11 MB file of 140k groups that
+/// needs 170 MB (Windows triage).
+pub const CORE_BYTES_PER_OBJ_GROUP: u64 = 1280;
+/// Peak core memory per `usemtl` line (material record, part, group):
+/// measured 470-990 B, plus headroom.
+pub const CORE_BYTES_PER_OBJ_MATERIAL: u64 = 1280;
+/// Copies of an `o`/`g`/`usemtl` line's text held at the peak (object name,
+/// part id, object range): measured 1x, counted twice.
+pub const CORE_NAME_COPIES: u64 = 2;
 /// Peak core memory per `newmtl` line of an .mtl companion (map entry, clones).
 pub const CORE_BYTES_PER_MTL_MATERIAL: u64 = 384;
 
@@ -84,7 +98,7 @@ pub fn decoded_len(bytes: &[u8]) -> u64 {
 /// (form feed, NBSP, ...) between tokens, any line starting with `f` is a
 /// face, `o`/`g`/`usemtl` lines cost an object or material each.
 fn estimate_obj(bytes: &[u8], in_heap: bool, progress: Option<&Progress>) -> Result<Estimate, ImportFail> {
-    let (mut tris, mut verts, mut normals, mut groups, mut mats) = (0u64, 0u64, 0u64, 0u64, 0u64);
+    let (mut tris, mut verts, mut normals, mut groups, mut mats, mut names) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
     let mut longest = 0u64;
     for (k, raw) in bytes.split(|&b| b == b'\n').enumerate() {
         longest = longest.max(raw.len() as u64);
@@ -104,8 +118,14 @@ fn estimate_obj(bytes: &[u8], in_heap: bool, progress: Option<&Progress>) -> Res
                 "vn" => normals += 1,
                 _ => {}
             },
-            'o' | 'g' => groups += 1,
-            'u' if line.starts_with("usemtl ") => mats += 1,
+            'o' | 'g' => {
+                groups += 1;
+                names += raw.len() as u64;
+            }
+            'u' if line.starts_with("usemtl ") => {
+                mats += 1;
+                names += raw.len() as u64;
+            }
             _ => {}
         }
     }
@@ -118,8 +138,16 @@ fn estimate_obj(bytes: &[u8], in_heap: bool, progress: Option<&Progress>) -> Res
         + normals * CORE_BYTES_PER_OBJ_NORMAL
         + groups * CORE_BYTES_PER_OBJ_GROUP
         + mats * CORE_BYTES_PER_OBJ_MATERIAL
-        + tris * CORE_BYTES_PER_TRIANGLE;
+        + names * CORE_NAME_COPIES
+        + triangle_bytes(tris, verts);
     Ok(Estimate { triangles: tris, bytes })
+}
+
+/// Peak for the triangles, with the feature-edge tables when the model is
+/// small enough for edges to be drawn (`positions`: distinct corners at most).
+fn triangle_bytes(tris: u64, positions: u64) -> u64 {
+    let edges = if tris <= collector::EDGE_TRIANGLE_LIMIT as u64 { positions.min(3 * tris) * CORE_BYTES_PER_EDGE_POSITION } else { 0 };
+    tris * CORE_BYTES_PER_TRIANGLE + edges
 }
 
 /// What a companion costs: an .mtl is decoded and parsed (decoded text, map
@@ -159,15 +187,21 @@ pub fn estimate_with(format: &str, bytes: &[u8], in_heap: bool, progress: Option
             };
             // ASCII text may be decoded into a copy (invalid UTF-8).
             let text = heap + if binary { 0 } else { len };
-            Ok(Estimate { triangles: tris, bytes: text + tris * CORE_BYTES_PER_TRIANGLE })
+            Ok(Estimate { triangles: tris, bytes: text + triangle_bytes(tris, 3 * tris) })
         }
     }
+}
+
+/// Gigabytes for a message, rounded up to a tenth: a model that needs 26 MB
+/// reads "0.1 GB", never "0.0 GB".
+fn gb_up(bytes: u64) -> String {
+    format!("{:.1}", (bytes as f64 / (1u64 << 30) as f64 * 10.0).ceil() / 10.0)
 }
 
 /// The `tooBigMemory` error with the model's size for the message.
 fn too_big(e: &Estimate) -> ImportFail {
     let m = (e.triangles as f64 / 1e5).round() / 10.0;
-    ImportFail::out_of_memory().with("mtris", if m >= 0.1 { format!("{m}") } else { "0.1".into() }).with("gb", format!("{:.1}", e.bytes as f64 / (1u64 << 30) as f64))
+    ImportFail::out_of_memory().with("mtris", if m >= 0.1 { format!("{m}") } else { "0.1".into() }).with("gb", gb_up(e.bytes))
 }
 
 /// ParseOptions keys the native importer knows (only IFC uses any today).
