@@ -90,13 +90,17 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           },
           {
             en: "Stacked objects (suggestion only)", ar: "الأجسام المتراصة (اقتراح فقط)",
-            tex: r`A_{i\cap j} \ge 0.6\,\min(A_i, A_j) \quad\text{and}\quad |z^{\text{bottom}}_j - z^{\text{top}}_i| \le \max(0.05\ \text{m},\ 0.002\,L)`,
+            tex: r`A_{i\cap j} \ge 0.6\,\min(A_i, A_j) \ \ \wedge\ \ \big|z^{\text{bottom}}_j - z^{\text{top}}_i\big| \le \max(0.05\ \text{m},\ 0.002\,L)`,
             where: [s(r`A_{i\cap j}`, "overlap of the two plan rectangles", "تداخل المستطيلين في المسقط", "m²"), s(r`A_i, A_j`, "plan areas of the two objects", "مساحتا الجسمين في المسقط", "m²")],
           },
           {
             en: "Glass from transparency", ar: "الزجاج من الشفافية",
-            tex: r`\text{glass if}\ \ o < 0.9, \qquad o_{\text{Rhino}} = 1 - \text{transparency}`,
-            where: [s(r`o`, "opacity of the source material, 0 to 1", "عتامة مادة المصدر، من 0 إلى 1")],
+            tex: r`G = \big[\,o < 0.9\,\big], \qquad o_{\text{Rhino}} = 1 - \tau_{\text{Rhino}}`,
+            where: [
+              s(r`G`, "1: the surface is classed as glass", "‏1: يُصنَّف السطح زجاجاً", "–"),
+              s(r`o`, "opacity of the source material, 0 to 1", "عتامة مادة المصدر، من 0 إلى 1", "–"),
+              s(r`\tau_{\text{Rhino}}`, "transparency of a Rhino material", "شفافية مادة Rhino", "–"),
+            ],
             noteEn: "Name rules (glass, window, زجاج ...) and the IFC classes are checked first; see the Method text above.",
             noteAr: "تُفحص قواعد الأسماء (glass وwindow وزجاج ...) وأصناف IFC أولاً؛ انظر نص الطريقة أعلاه.",
           },
@@ -123,8 +127,11 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           },
           {
             en: "Upper limit: parallel heat-flow paths", ar: "الحد الأعلى: مسارات جريان حراري متوازية",
-            tex: r`\frac{1}{R'_T} = \sum_{q} \frac{F_q}{R_{T,q}}, \qquad F_q = \prod_{j\ \text{bridged}} \begin{cases} f_j & \text{path through the bridge}\\ 1 - f_j & \text{otherwise}\end{cases}`,
-            where: [s(r`R_{T,q}`, "total resistance (with R_si and R_se) along path q, every layer in series", "المقاومة الكلية (مع [[R_si]] و[[R_se]]) على المسار q، الطبقات على التوالي", "m²K/W")],
+            tex: r`\frac{1}{R'_T} = \sum_{q} \frac{F_q}{R_{T,q}}, \qquad F_q = \prod_{j} \tilde f_{q,j}, \qquad \tilde f_{q,j} \in \{f_j,\ 1 - f_j\}`,
+            where: [
+              s(r`R_{T,q}`, "total resistance (with R_si and R_se) along path q, every layer in series", "المقاومة الكلية (مع [[R_si]] و[[R_se]]) على المسار q، الطبقات على التوالي", "m²K/W"),
+              s(r`\tilde f_{q,j}`, "f_j where path q crosses the bridge of layer j, 1 − f_j where it does not (1 for a plain layer)", "f_j حيث يعبر المسار q الجسر الحراري في الطبقة j، و[[1 − f_j]] حيث لا يعبره ([[1]] للطبقة المتجانسة)", "–"),
+            ],
             noteEn: "With several bridged layers every combination is a path; the bridging patterns are taken as independent.",
             noteAr: "عند وجود أكثر من طبقة فيها جسور حرارية يُعدّ كل اجتماع ممكن مساراً؛ وتُعامل أنماط الجسور على أنها مستقلة.",
           },
@@ -313,8 +320,8 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
         eqs: [
           {
             en: "Time samples", ar: "عينات الزمن",
-            tex: r`t_{d,h,j} = h + \frac{j}{n} \;\Big(+\frac{1}{2n}\ \text{mid-step}\Big), \qquad j = 0, \dots, n-1, \qquad n \in \{1, 2, 4, 6\}`,
-            where: [s(r`h`, "each whole hour of the chosen range, inclusive (local standard time)", "كل ساعة كاملة ضمن المدى المختار، شاملةً الحدّين (الوقت المحلي القياسي)", "h"), s(r`n`, "samples per hour (4 by default)", "عدد العينات في الساعة (4 افتراضياً)", "1/h")],
+            tex: r`t_{h,j} = h + \frac{j}{n} + \frac{\mu}{2n}, \qquad j = 0, \dots, n-1, \qquad n \in \{1, 2, 4, 6\}`,
+            where: [s(r`h`, "each whole hour of the chosen range, inclusive (local standard time)", "كل ساعة كاملة ضمن المدى المختار، شاملةً الحدّين (الوقت المحلي القياسي)", "h"), s(r`n`, "samples per hour (4 by default)", "عدد العينات في الساعة (4 افتراضياً)", "1/h"), s(r`\mu`, "0: on the step (default, Ladybug); 1: mid-step", "‏0: على الخطوة (الافتراضي، كما في Ladybug)؛ 1: منتصف الخطوة", "–")],
             noteEn: "By default a sample sits on the step (hh:00, hh:15, ...) and stands for the interval centred on it, as in Ladybug.",
             noteAr: "افتراضياً تقع العينة على الخطوة (hh:00 وhh:15 ...) وتمثّل الفترة المتمركزة حولها، كما في Ladybug.",
           },
@@ -325,18 +332,20 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           },
           {
             en: "Visibility of the sun from a cell", ar: "رؤية الشمس من الخلية",
-            tex: r`V_c(\mathbf{s}) = \begin{cases} 1 & \mathbf{n}_c\cdot\mathbf{s} > 0\ \text{and the ray}\ \mathbf{p}_c + \delta\,\mathbf{n}_c + t\,\mathbf{s},\ t > 0,\ \text{hits nothing} \\ 1 & \mathbf{n}_c\cdot\mathbf{s} < 0,\ \text{two-sided cell, and the ray}\ \mathbf{p}_c - \delta\,\mathbf{n}_c + t\,\mathbf{s}\ \text{hits nothing} \\ 0 & \text{otherwise} \end{cases}`,
+            tex: r`V_c(\mathbf{s}) = \big[\mathbf{n}_c\cdot\mathbf{s} > 0\big]\; F\big(\mathbf{p}_c + \delta\,\mathbf{n}_c,\ \mathbf{s}\big) \;+\; \sigma_c\,\big[\mathbf{n}_c\cdot\mathbf{s} < 0\big]\; F\big(\mathbf{p}_c - \delta\,\mathbf{n}_c,\ \mathbf{s}\big)`,
             where: [
               s(r`\mathbf{p}_c, \mathbf{n}_c`, "centroid and unit normal of the cell", "مركز الخلية ومتجه الوحدة العمودي عليها", "m, –"),
               s(r`\delta`, "ray start offset off the surface", "إزاحة بداية الشعاع عن السطح", "m"),
+              s(r`F(\mathbf{o}, \mathbf{s})`, "1 if the ray o + t s, t > 0, hits no triangle; else 0", "يساوي 1 إذا لم يصطدم الشعاع [[o + t s]] (حيث [[t > 0]]) بأي مثلث، وإلا 0", "–"),
+              s(r`\sigma_c`, "1 for a two-sided cell (building surfaces), 0 for the ground", "‏1 للخلية ثنائية الوجه (أسطح المباني)، و0 للأرض", "–"),
             ],
             noteEn: "Building surfaces are two-sided (a flipped face does no harm); the ground is tested on its upper side only. Every mesh can block, context included.",
             noteAr: "أسطح المباني ثنائية الوجه (فلا يضر الوجه المقلوب)؛ وتُختبر الأرض من وجهها العلوي فقط. وكل الأجسام تحجب، ومنها أجسام السياق.",
           },
           {
             en: "Ray start offset", ar: "إزاحة بداية الشعاع",
-            tex: r`\delta = \max\!\big(\delta_0,\ 4\times10^{-6}\,\max_i |x_i|\big), \qquad \delta_0 = 0.01\ \text{m (sun hours)},\ \ 0.1\ \text{m (radiation)}`,
-            where: [s(r`\max_i |x_i|`, "largest coordinate of the geometry and the cells", "أكبر إحداثي في الهندسة والخلايا", "m")],
+            tex: r`\delta = \max\!\big(\delta_0,\ 4\times10^{-6}\,\max_i |x_i|\big)`,
+            where: [s(r`\delta_0`, "0.01 m for sun hours, 0.1 m for radiation", "‏0.01 m لساعات الشمس، و0.1 m للإشعاع", "m"), s(r`\max_i |x_i|`, "largest coordinate of the geometry and the cells", "أكبر إحداثي في الهندسة والخلايا", "m")],
             noteEn: "The second term keeps the start clear of 32-bit rounding when a model sits far from the origin (about 32 float steps).",
             noteAr: "يُبعد الحدّ الثاني بداية الشعاع عن خطأ التقريب بدقة 32 بت عندما يكون النموذج بعيداً عن نقطة الأصل (نحو 32 خطوة عشرية).",
           },
@@ -354,7 +363,7 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           },
           {
             en: "Ray against a triangle (Möller–Trumbore)", ar: "الشعاع مقابل مثلث (Möller–Trumbore)",
-            tex: r`\begin{aligned} &\mathbf{e}_1 = \mathbf{v}_1 - \mathbf{v}_0, \quad \mathbf{e}_2 = \mathbf{v}_2 - \mathbf{v}_0, \quad \mathbf{P} = \mathbf{d}\times\mathbf{e}_2, \quad D = \mathbf{e}_1\cdot\mathbf{P}, \quad \mathbf{S} = \mathbf{o} - \mathbf{v}_0, \quad \mathbf{Q} = \mathbf{S}\times\mathbf{e}_1 \\ &u = \frac{\mathbf{S}\cdot\mathbf{P}}{D}, \qquad v = \frac{\mathbf{d}\cdot\mathbf{Q}}{D}, \qquad t = \frac{\mathbf{e}_2\cdot\mathbf{Q}}{D}, \qquad \text{hit} \iff D \ne 0,\ u \ge 0,\ v \ge 0,\ u + v \le 1,\ t > 10^{-9} \end{aligned}`,
+            tex: r`\begin{aligned} &\mathbf{e}_1 = \mathbf{v}_1 - \mathbf{v}_0, \quad \mathbf{e}_2 = \mathbf{v}_2 - \mathbf{v}_0, \quad \mathbf{P} = \mathbf{d}\times\mathbf{e}_2, \quad D = \mathbf{e}_1\cdot\mathbf{P}, \quad \mathbf{S} = \mathbf{o} - \mathbf{v}_0, \quad \mathbf{Q} = \mathbf{S}\times\mathbf{e}_1 \\ &u = \frac{\mathbf{S}\cdot\mathbf{P}}{D}, \qquad v = \frac{\mathbf{d}\cdot\mathbf{Q}}{D}, \qquad t = \frac{\mathbf{e}_2\cdot\mathbf{Q}}{D}, \\ &F = 0 \iff D \ne 0,\ \ u \ge 0,\ \ v \ge 0,\ \ u + v \le 1,\ \ t > 10^{-9}\ \  \end{aligned}`,
             where: [s(r`\mathbf{v}_0, \mathbf{v}_1, \mathbf{v}_2`, "triangle corners (both faces block)", "رؤوس المثلث (يحجب كلا الوجهين)", "m"), s(r`u, v, t`, "position inside the triangle and distance along the ray", "الموقع داخل المثلث والمسافة على طول الشعاع", "–, –, m")],
             noteEn: "Any hit means shade, so the search stops at the first triangle found.",
             noteAr: "أي تقاطع يعني ظلاً، فيتوقف البحث عند أول مثلث يُعثر عليه.",
@@ -385,7 +394,7 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
         eqs: [
           {
             en: "Value to legend position", ar: "من القيمة إلى موضع المفتاح",
-            tex: r`\tau = \operatorname{clamp}\!\left(\frac{v - v_{\min}}{v_{\max} - v_{\min}},\ 0,\ 1\right), \qquad \tau_{\text{stepped}} = \frac{\min\!\big(N-1,\ \lfloor N\tau \rfloor\big)}{N - 1}`,
+            tex: r`\tau = \operatorname{clamp}\!\left(\frac{v - v_{\min}}{v_{\max} - v_{\min}},\ 0,\ 1\right), \qquad \tau_N = \frac{\min\!\big(N-1,\ \lfloor N\tau \rfloor\big)}{N - 1}`,
             where: [s(r`v_{\min}, v_{\max}`, "legend range (sun hours: 0 to a round number above the largest value)", "مدى المفتاح (ساعات الشمس: من 0 إلى عدد مدوّر فوق أكبر قيمة)", ""), s(r`N`, "number of colour steps when the legend is stepped", "عدد درجات الألوان عند تقسيم المفتاح", "–")],
             noteEn: "Sun hours of exactly 0 are drawn grey.",
             noteAr: "تُرسم قيمة الصفر تماماً من ساعات الشمس باللون الرمادي.",
@@ -462,11 +471,11 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           },
           {
             en: "Sky brightness", ar: "سطوع السماء",
-            tex: r`\Delta = \frac{I_{dh}\, m_a}{I_{sc}\,E_0}, \qquad I_{sc} = 1367\ \text{W/m}^2, \qquad 0.01 \le \Delta \le 0.6\ \ (\Delta \ge 0.2\ \text{when}\ 1.065 < \varepsilon < 2.8)`,
+            tex: r`\Delta = \frac{I_{dh}\, m_a}{I_{sc}\,E_0}, \qquad I_{sc} = 1367\ \text{W/m}^2, \qquad 0.01 \le \Delta \le 0.6, \qquad 1.065 < \varepsilon < 2.8 \ \Rightarrow\ \Delta \ge 0.2`,
           },
           {
             en: "Shape coefficients", ar: "معاملات الشكل",
-            tex: r`x = x_1 + x_2 Z + \Delta\,(x_3 + x_4 Z), \quad x \in \{a, b, c, d, e\}; \qquad \text{first bin } (\varepsilon < 1.065):\ \ c = e^{[\Delta(c_1 + c_2 Z)]^{c_3}} - c_4, \quad d = -e^{\Delta(d_1 + d_2 Z)} + d_3 + \Delta\,d_4`,
+            tex: r`x = x_1 + x_2 Z + \Delta\,(x_3 + x_4 Z), \quad x \in \{a, b, c, d, e\}; \qquad \varepsilon < 1.065:\ \ c = e^{[\Delta(c_1 + c_2 Z)]^{c_3}} - c_4, \quad d = -e^{\Delta(d_1 + d_2 Z)} + d_3 + \Delta\,d_4`,
             where: [s(r`x_1 \dots x_4`, "coefficients of the clearness bin (8 bins, edges 1.065, 1.23, 1.5, 1.95, 2.8, 4.5, 6.2), Perez et al. 1993 Table 1", "معاملات فئة الصفاء (8 فئات، حدودها 1.065 و1.23 و1.5 و1.95 و2.8 و4.5 و6.2)، جدول 1 في Perez et al. 1993", "–")],
           },
           {
@@ -476,8 +485,8 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           },
           {
             en: "Scaled to the file's diffuse radiation", ar: "معايرة على الإشعاع المنتشر في الملف",
-            tex: r`D_i = \frac{1}{1000}\sum_{\text{hours}} \frac{\ell_i\,\omega_i}{\sum_k \ell_k\,\omega_k\cos\zeta_k}\; I_{dh} \times 1\ \text{h}`,
-            where: [s(r`D_i`, "diffuse energy from patch i on a surface facing it, over the period", "طاقة الإشعاع المنتشر من الرقعة i على سطح مواجه لها خلال الفترة", "kWh/m²")],
+            tex: r`D_i = \frac{1}{1000}\sum_{k \in \mathcal{P}} \frac{\ell_i\,\omega_i}{\sum_j \ell_j\,\omega_j\cos\zeta_j}\; I_{dh} \times 1\ \text{h}`,
+            where: [s(r`\mathcal{P}`, "hour records k of the period; ℓ, I_dh, I_bn and the sun change every hour", "سجلات الساعات k في الفترة؛ وتتغير ℓ و[[I_dh]] و[[I_bn]] والشمس كل ساعة", "–"), s(r`D_i`, "diffuse energy from patch i on a surface facing it, over the period", "طاقة الإشعاع المنتشر من الرقعة i على سطح مواجه لها خلال الفترة", "kWh/m²")],
             noteEn: "So a horizontal surface open to the whole sky receives exactly the file's diffuse horizontal total.",
             noteAr: "فيتلقى السطح الأفقي المكشوف للسماء كلها مجموع الإشعاع المنتشر الأفقي في الملف بالضبط.",
           },
@@ -488,14 +497,14 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
         eqs: [
           {
             en: "Sun shared among the 4 nearest patches", ar: "توزيع الشمس على أقرب 4 رقع",
-            tex: r`S_i = \frac{1}{1000}\sum_{\text{hours}} I_{bn}\;\frac{1/(1.002 - \cos\psi_i)}{\sum_{k \in \mathcal{N}_4} 1/(1.002 - \cos\psi_k)} \times 1\ \text{h}, \qquad i \in \mathcal{N}_4`,
+            tex: r`S_i = \frac{1}{1000}\sum_{k \in \mathcal{P}} I_{bn}\;\frac{1/(1.002 - \cos\psi_i)}{\sum_{j \in \mathcal{N}_4} 1/(1.002 - \cos\psi_j)} \times 1\ \text{h}, \qquad i \in \mathcal{N}_4`,
             where: [s(r`\mathcal{N}_4`, "the 4 patches whose centres are nearest the sun that hour", "الرقع الأربع التي تكون مراكزها الأقرب إلى الشمس في تلك الساعة", "–"), s(r`\psi_i`, "angle between patch centre i and the sun", "الزاوية بين مركز الرقعة i والشمس", "rad")],
             noteEn: "The energy is exact, but the sun is moved to patch centres: shadow edges blur over about a patch.",
             noteAr: "الطاقة دقيقة، لكن الشمس تُنقل إلى مراكز الرقع، فتتشوش حواف الظل على مسافة رقعة تقريباً.",
           },
           {
             en: "Ground below the horizon", ar: "الأرض تحت الأفق",
-            tex: r`L_g = \frac{1}{1000}\sum_{\text{hours}} \frac{\rho\,\big(I_{dh} + I_{bn}\sin\alpha\big)}{\pi} \times 1\ \text{h}, \qquad G_i = L_g\,\omega_i`,
+            tex: r`L_g = \frac{1}{1000}\sum_{k \in \mathcal{P}} \frac{\rho\,\big(I_{dh} + I_{bn}\sin\alpha\big)}{\pi} \times 1\ \text{h}, \qquad G_i = L_g\,\omega_i`,
             where: [s(r`\rho`, "ground reflectance, 0.2 by default", "انعكاسية الأرض، 0.2 افتراضياً", "–"), s(r`L_g`, "uniform ground radiance, cumulative", "إشعاعية الأرض المنتظمة، تراكمية", "kWh/(m²·sr)"), s(r`G_i`, "energy from the ground patch mirrored from sky patch i", "الطاقة من رقعة الأرض المقابلة للرقعة السماوية i", "kWh/m²")],
             noteEn: "The direct term counts only when the sun is above the horizon.",
             noteAr: "لا يُحسب الحد المباشر إلا والشمس فوق الأفق.",
@@ -524,7 +533,7 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           },
           {
             en: "Check: an open horizontal surface", ar: "تحقق: سطح أفقي مكشوف",
-            tex: r`R_{\text{roof}} = \sum_i \sin\theta_i\,(S_i + D_i) \;\approx\; \frac{1}{1000}\sum_{\text{hours}} I_{gh}`,
+            tex: r`R_{\text{roof}} = \sum_i \sin\theta_i\,(S_i + D_i) \;\approx\; \frac{1}{1000}\sum_{k \in \mathcal{P}} I_{gh}`,
             noteEn: "Equal for the diffuse part by construction; the direct part differs by under 1 % because the sun sits at patch centres (see Validation).",
             noteAr: "يتساوى الجزء المنتشر بحكم البناء؛ ويختلف الجزء المباشر بأقل من 1 % لأن الشمس توضع في مراكز الرقع (انظر التحقق).",
           },
@@ -546,8 +555,8 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           },
           {
             en: "Calm and speed bands", ar: "السكون وفئات السرعة",
-            tex: r`\text{calm if } U < 0.5\ \text{m/s}; \qquad \text{bands } [0.5, 2),\ [2, 4),\ [4, 6),\ [6, 8),\ [8, \infty)\ \text{m/s}`,
-            where: [s(r`U`, "hourly wind speed at 10 m", "سرعة الريح الساعية على ارتفاع 10 m", "m/s")],
+            tex: r`U < U_c = 0.5\ \text{m/s}; \qquad [U_c, 2),\ [2, 4),\ [4, 6),\ [6, 8),\ [8, \infty)\ \text{m/s}`,
+            where: [s(r`U`, "hourly wind speed at 10 m", "سرعة الريح الساعية على ارتفاع [[10 m]]", "m/s"), s(r`U_c`, "calm threshold: slower hours are calm; the five speed bands follow", "عتبة السكون: الساعات الأبطأ منها ساعات سكون؛ وتليها فئات السرعة الخمس", "m/s")],
             noteEn: "Ladybug counts only 0 m/s as calm, so Noor's calm share is larger and its lowest band starts at 0.5 m/s. A calm hour needs no direction.",
             noteAr: "يعدّ Ladybug السرعة 0 m/s وحدها سكوناً، فتكون نسبة السكون في نور أكبر وتبدأ أدنى فئة عند 0.5 m/s. ولا تحتاج ساعة السكون إلى اتجاه.",
           },
@@ -628,8 +637,8 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           },
           {
             en: "Hours in a zone", ar: "الساعات داخل منطقة",
-            tex: r`\text{hour } i \in Z \iff (t_i, W_i) \text{ is inside polygon } Z \ \text{(even–odd rule)} \ \ \text{and}\ \ W_i \le 1.0001\,W_s(t_i, \bar p)`,
-            where: [s(r`\bar p`, "mean station pressure of the climate file, used for the zones and the saturation curve", "متوسط ضغط المحطة في ملف المناخ، ويُستعمل للمناطق ومنحنى التشبع", "Pa")],
+            tex: r`i \in Z \iff (t_i, W_i) \in P_Z\ \ \wedge\ \ W_i \le 1.0001\,W_s(t_i, \bar p)`,
+            where: [s(r`P_Z`, "the polygon of zone Z in (°C, g/kg); inside is tested by the even–odd rule", "مضلع المنطقة Z في المستوى (°C، g/kg)؛ ويُختبر الوقوع داخله بقاعدة الزوجي–الفردي", "–"), s(r`\bar p`, "mean station pressure of the climate file, used for the zones and the saturation curve", "متوسط ضغط المحطة في ملف المناخ، ويُستعمل للمناطق ومنحنى التشبع", "Pa")],
           },
         ],
       },
@@ -730,7 +739,7 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           },
           {
             en: "Direct normal and diffuse", ar: "المباشر العمودي والمنتشر",
-            tex: r`I_{bn} = \begin{cases} \min\!\Big(\dfrac{I_{bh}}{\overline{\cos\theta_z}},\ I_{sc}\,E_r\Big) & \overline{\cos\theta_z} > 0.035 \\ 0 & \text{otherwise} \end{cases}, \qquad I_{dh} = \max\!\big(0,\ I_{gh} - I_{bn}\,\overline{\cos\theta_z}\big)`,
+            tex: r`I_{bn} = \big[\,\overline{\cos\theta_z} > 0.035\,\big]\; \min\!\Big(\frac{I_{bh}}{\overline{\cos\theta_z}},\ I_{sc}\,E_r\Big), \qquad I_{dh} = \max\!\big(0,\ I_{gh} - I_{bn}\,\overline{\cos\theta_z}\big)`,
             where: [s(r`I_{sc}`, "solar constant, 1361 (Kopp and Lean 2011)", "الثابت الشمسي، 1361 (Kopp وLean 2011)", "W/m²"), s(r`E_r = 1/r^2`, "Earth–sun distance correction at mid-hour", "تصحيح المسافة بين الأرض والشمس في منتصف الساعة", "–")],
             noteEn: "cos θz > 0.035 means the sun is above about 2°. Extraterrestrial radiation in the file: I_sc·E_r (normal) and I_sc·E_r·cos θz (horizontal). The Perez sky in Radiation uses 1367 W/m², the value of its own paper and of gendaymtx.",
             noteAr: "الشرط [[cos θz > 0.035]] يعني أن الشمس أعلى من نحو 2°. والإشعاع خارج الغلاف الجوي في الملف: [[I_sc·E_r]] (عمودي) و[[I_sc·E_r·cos θz]] (أفقي). أما سماء بيريز في الإشعاع فتستعمل 1367 W/m²، وهي قيمة بحثها وقيمة gendaymtx.",
@@ -780,8 +789,8 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           },
           {
             en: "Choice of each month", ar: "اختيار كل شهر",
-            tex: r`\text{rank } y \text{ by } \sum_p \operatorname{rank}(FS_{p,y}); \qquad y^{*} = \arg\min_{y \in \text{best 3}} \big|\bar U_{m,y} - \bar U_m\big|`,
-            where: [s(r`\bar U_{m,y}, \bar U_m`, "mean wind speed of month m in year y, and over all years", "متوسط سرعة الريح للشهر m في السنة y، وعلى كل السنوات", "m/s")],
+            tex: r`S_y = \sum_p \operatorname{rank}_y\!\big(FS_{p,y}\big), \qquad y^{*} = \arg\min_{y \in Y_3} \big|\bar U_{m,y} - \bar U_m\big|`,
+            where: [s(r`Y_3`, "the three years with the lowest S_y", "السنوات الثلاث ذات أدنى قيم S_y", "–"), s(r`\bar U_{m,y}, \bar U_m`, "mean wind speed of month m in year y, and over all years", "متوسط سرعة الريح للشهر m في السنة y، وعلى كل السنوات", "m/s")],
             noteEn: "Only years with at least 27 days of the month take part; 29 February is dropped.",
             noteAr: "لا تدخل إلا السنوات التي فيها 27 يوماً على الأقل من الشهر؛ ويُحذف 29 شباط.",
           },

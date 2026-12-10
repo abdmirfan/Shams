@@ -98,7 +98,7 @@ function rayCell(title: string): SVGSVGElement {
   s.append(el("path", { d: `M${hit[0] - 6},${hit[1] - 6} l12,12 m0,-12 l-12,12`, class: "m-fig-x" }));
   // Labels.
   s.append(label(p[0] + 12, p[1] + 14, "p", "m-fig-sym-b"), label(p[0] + 12, p[1] - 52, "n", "m-fig-sym-b"), label(p[0] - 10, p[1] - 8, "δ", "m-fig-sym"));
-  s.append(label(250, 52, "s₁", "m-fig-sym-b"), label(250, 75, "V = 1", "m-fig-small", "start"));
+  s.append(label(238, 70, "s₁", "m-fig-sym-b"), label(262, 108, "V = 1", "m-fig-small", "start"));
   s.append(label(112, 74, "s₂", "m-fig-sym-b"), label(112, 52, "V = 0", "m-fig-small", "middle"));
   return s;
 }
@@ -137,7 +137,7 @@ function skyDome(title: string): SVGSVGElement {
   const [sx, sy] = xy(sl, sa);
   s.append(el("circle", { cx: sx, cy: sy, r: 6, class: "m-fig-sun" }));
   s.append(label(cx, cy - R - 11, "N"), label(cx + R + 11, cy, "E"), label(cx, cy + R + 11, "S"), label(cx - R - 11, cy, "W"));
-  s.append(label(sx + 20, sy + 4, "s", "m-fig-sym-b"));
+  s.append(label(sx - 14, sy - 14, "s", "m-fig-sym-b"));
   return s;
 }
 
