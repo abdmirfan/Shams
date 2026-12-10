@@ -86,7 +86,7 @@ async function longestBusy<T>(work: () => Promise<T>): Promise<{ value: T; worst
 }
 
 describe("native import keeps the UI thread free (review B2)", () => {
-  it(`${FILE_MB} MB in, ~${Math.round((RESULT_TRIS * 84) / 2 ** 20)} MB out: no stretch over ${BUDGET_MS} ms`, async () => {
+  it(`${FILE_MB} MB in, ~${Math.round((RESULT_TRIS * 84) / 2 ** 20)} MB out: no stretch over ${BUDGET_MS} ms`, { timeout: 120_000, retry: 2 }, async () => {
     const { nativeImport } = await import("../src/native/import");
     const data = new Uint8Array(FILE_MB * 2 ** 20);
     for (let i = 0; i < data.length; i += 4096) data[i] = i & 255;
@@ -111,7 +111,7 @@ describe("native import keeps the UI thread free (review B2)", () => {
     expect(worst).toBeLessThan(BUDGET_MS);
     // A busy machine (the whole suite in parallel) can stretch one turn past the budget
     // (Windows triage 2026-12-11: 117 ms once, ~20 ms alone): retried, a real block fails every time.
-  }, { timeout: 120_000, retry: 2 });
+  });
 
   it("an abort rejects at once, during the upload", async () => {
     const { callCore } = await import("../src/native/core");
