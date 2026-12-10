@@ -8,7 +8,8 @@ export const UNIT_SCALE: Record<Units, number> = { mm: 0.001, cm: 0.01, m: 1, in
 
 export type Role = "analysis" | "context";
 
-export type Format = "obj" | "3dm" | "gltf" | "glb" | "fbx" | "stl" | "dae" | "3ds" | "ply" | "ifc";
+/** "noorlink": a live-link snapshot from Rhino or Revit (src/link/format.ts). */
+export type Format = "obj" | "3dm" | "gltf" | "glb" | "fbx" | "stl" | "dae" | "3ds" | "ply" | "ifc" | "noorlink";
 
 /** Colour and finish of the source material, kept for a "Rendered" display mode. */
 export interface SourceMaterial {

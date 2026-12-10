@@ -233,6 +233,18 @@ export function objectCount(root: THREE.Object3D, layer: string): number {
   return s ? structure(s).length : 0;
 }
 
+/**
+ * Source ids of a layer's objects in index order (the live link keeps clicked roles, glass marks
+ * and materials across updates by id, src/link/carry.ts), or null for a layer split into
+ * connected pieces, whose ids ("part<k>") say nothing about the source.
+ */
+export function objectIds(root: THREE.Object3D, layer: string): string[] | null {
+  const s = sourcesOf(root).get(layer);
+  if (!s) return null;
+  const objs = structure(s);
+  return s.fromComponents ? null : objs.map((o) => o.id);
+}
+
 export function objectInfo(root: THREE.Object3D, layer: string, index: number): ObjectInfo | null {
   const s = sourcesOf(root).get(layer);
   const report = reportOf(root);

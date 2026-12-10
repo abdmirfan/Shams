@@ -6,12 +6,14 @@
 import { BufferGeometry, Material, Mesh, Object3D, Texture, TextureLoader } from "three";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { DEFAULT_SOURCE_MATERIAL, PartCollector } from "./parts";
-import type { ImportReport, SourceMaterial, Units } from "./types";
+import type { ImportReport, Role, SourceMaterial, Units } from "./types";
 
 /** What a reader returns besides the parts it added. */
 export interface ReadResult {
   /** Offset already subtracted from the coordinates, in double precision (file units). */
   preOffset: [number, number, number];
+  /** Layer roles the source names itself (live link: Revit site categories are context); others get defaultRole. */
+  layerRoles?: Record<string, Role>;
 }
 
 export const NO_OFFSET = (): ReadResult => ({ preOffset: [0, 0, 0] });
