@@ -28,6 +28,7 @@ pub mod import;
 pub mod gen;
 pub mod jsnum;
 pub mod mem;
+pub mod modelfile;
 pub mod ops;
 pub mod progress;
 pub mod ray;
