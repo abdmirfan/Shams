@@ -466,7 +466,7 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           },
           {
             en: "Air mass and Earth–sun distance", ar: "الكتلة الهوائية والمسافة بين الأرض والشمس",
-            tex: r`m_a = \frac{1}{\cos Z + 0.15\,(93.885 - Z^\circ)^{-1.253}}, \qquad E_0 = 1.00011 + 0.034221\cos\Gamma + 0.00128\sin\Gamma + 0.000719\cos 2\Gamma + 0.000077\sin 2\Gamma, \quad \Gamma = \frac{2\pi(J - 1)}{365}`,
+            tex: r`\begin{aligned} m_a &= \frac{1}{\cos Z + 0.15\,(93.885 - Z^\circ)^{-1.253}} \\ E_0 &= 1.00011 + 0.034221\cos\Gamma + 0.00128\sin\Gamma \\ &\quad + 0.000719\cos 2\Gamma + 0.000077\sin 2\Gamma \\ \Gamma &= \frac{2\pi(J - 1)}{365} \end{aligned}`,
             where: [s(r`m_a`, "relative optical air mass (Kasten 1966)", "الكتلة الهوائية البصرية النسبية (Kasten 1966)", "–"), s(r`E_0`, "eccentricity correction (Spencer)", "تصحيح اللامركزية (Spencer)", "–")],
           },
           {
