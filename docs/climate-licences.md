@@ -11,7 +11,9 @@ may be sold. Are we allowed to redistribute files derived from those observation
 
 - **ERA5: yes.** CC-BY-4.0: commercial use and redistribution of modified data allowed, with
   attribution and a statement that the data were changed (already in every EPW header).
-  Elevation adjustment uses ERA5 orography only, so it stays under the same licence.
+  Elevation adjustment uses ERA5 orography only, so it stays under the same licence. The
+  terrain field for 2026.2b came from ARCO-ERA5 (Google's public copy of the same ERA5 data,
+  same CC-BY-4.0 terms); each report's `terrain_source` names the copy used.
 - **NOAA ISD / ISD-Lite for Iraqi stations: not clearly.** NCEI still publishes the WMO
   Resolution 40 notice for ISD: non-U.S. data may be used within the U.S. or for
   non-commercial international activities without restriction, but *cannot be redistributed

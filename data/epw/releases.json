@@ -25,6 +25,30 @@
         "IRQ_Sulaymaniyah_ERA5-Shams_2026.2.epw",
         "IRQ_Tikrit_ERA5-Shams_2026.2.epw"
       ]
+    },
+    {
+      "release": "2026.2b",
+      "processing": "ERA5, nearest grid point, adjusted from the ERA5 terrain height to each city's elevation (6.5 K/km, relative humidity held constant, hypsometric pressure; terrain: ERA5 surface geopotential via ARCO-ERA5, Copernicus C3S/ECMWF, CC-BY-4.0), no station correction",
+      "files": [
+        "IRQ_Amarah_ERA5-Shams_2026.2b.epw",
+        "IRQ_Baghdad_ERA5-Shams_2026.2b.epw",
+        "IRQ_Baqubah_ERA5-Shams_2026.2b.epw",
+        "IRQ_Basra_ERA5-Shams_2026.2b.epw",
+        "IRQ_Diwaniyah_ERA5-Shams_2026.2b.epw",
+        "IRQ_Duhok_ERA5-Shams_2026.2b.epw",
+        "IRQ_Erbil_ERA5-Shams_2026.2b.epw",
+        "IRQ_Hillah_ERA5-Shams_2026.2b.epw",
+        "IRQ_Karbala_ERA5-Shams_2026.2b.epw",
+        "IRQ_Kirkuk_ERA5-Shams_2026.2b.epw",
+        "IRQ_Kut_ERA5-Shams_2026.2b.epw",
+        "IRQ_Mosul_ERA5-Shams_2026.2b.epw",
+        "IRQ_Najaf_ERA5-Shams_2026.2b.epw",
+        "IRQ_Nasiriyah_ERA5-Shams_2026.2b.epw",
+        "IRQ_Ramadi_ERA5-Shams_2026.2b.epw",
+        "IRQ_Samawah_ERA5-Shams_2026.2b.epw",
+        "IRQ_Sulaymaniyah_ERA5-Shams_2026.2b.epw",
+        "IRQ_Tikrit_ERA5-Shams_2026.2b.epw"
+      ]
     }
   ]
 }

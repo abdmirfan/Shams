@@ -30,7 +30,7 @@ def synthetic(years=range(2011, 2021), seed=1):
     copy: too warm at night, too cool by day, too smooth, too humid, plus its own noise."""
     rng = np.random.default_rng(seed)
     idx = pd.date_range(f"{years[0]}-01-01", f"{years[-1]}-12-31 23:00", freq="h")
-    doy = idx.dayofyear.to_numpy()
+    doy = idx.day_of_year.to_numpy()
     hr = idx.hour.to_numpy()
     season = -np.cos(2 * np.pi * (doy - 15) / 365)
     diurnal = -np.cos(2 * np.pi * (hr - 3) / 24)  # UTC; max ~12 UTC (15 local)
@@ -257,7 +257,7 @@ def test_release_window_is_fixed_by_the_name():
 def _repeating_record(years=range(2011, 2016)):
     """Every year identical (values depend on day of year and hour only), with a daily cycle."""
     idx = pd.date_range(f"{years[0]}-01-01", f"{years[-1]}-12-31 23:00", freq="h")
-    doy = np.minimum(idx.dayofyear.to_numpy(), 365) - (idx.is_leap_year & (idx.dayofyear > 59)).astype(int)
+    doy = np.minimum(idx.day_of_year.to_numpy(), 365) - (idx.is_leap_year & (idx.day_of_year > 59)).astype(int)
     hr = idx.hour.to_numpy()
     t = 22 + 12 * -np.cos(2 * np.pi * (doy - 15) / 365) + 8 * np.sin(2 * np.pi * (hr - 9) / 24)
     td = t - 12 - 4 * np.sin(2 * np.pi * (hr - 9) / 24)
@@ -391,7 +391,7 @@ def _write_synthetic_era5(d, site_key, name_fn, lat, lon, full=True, seed=3):
     idx = pd.date_range(f"{dm[0][0]}-{dm[0][1]:02d}-01", f"{dm[-1][0]}-{dm[-1][1]:02d}-01", freq="h")
     idx = idx[:-1].append(pd.date_range(idx[-1] + pd.Timedelta(hours=1), periods=24 * 30, freq="h"))
     rng = np.random.default_rng(seed)
-    doy, hr = idx.dayofyear.to_numpy(), idx.hour.to_numpy()
+    doy, hr = idx.day_of_year.to_numpy(), idx.hour.to_numpy()
     t = 296 + 12 * -np.cos(2 * np.pi * (doy - 15) / 365) + 6 * -np.cos(2 * np.pi * (hr - 3) / 24) + rng.normal(0, 1, len(idx))
     data = {"t2m": t, "d2m": t - 15 - rng.uniform(0, 5, len(idx)), "sp": np.full(len(idx), 100500.0)}
     if full:
@@ -427,6 +427,9 @@ def test_build_end_to_end(tmp_path):
     mtime = f0.stat().st_mtime_ns
     assert build_epw.build("baghdad", era5, out, release_name="2026.2") == f0 and f0.stat().st_mtime_ns == mtime  # never rewritten
     assert '"elevation_adjustment": null' in rep0  # no orography file: nothing adjusted
+    with pytest.raises(SystemExit, match="terrain"):  # a "b" file without the terrain file would be mislabelled
+        build_epw.build("baghdad", era5, out, elevation=True, release_name="2026.2b")
+    assert not (out / "IRQ_Baghdad_ERA5-Shams_2026.2b.epw").exists()
     _write_orography(era5, 134.0)  # grid 100 m above the city (34 m)
     f1 = build_epw.build("baghdad", era5, out, elevation=True, release_name="2026.2b")
     assert f1.name == "IRQ_Baghdad_ERA5-Shams_2026.2b.epw"
@@ -538,3 +541,47 @@ def test_download_and_correction_tools_need_an_explicit_release(module, argv, mo
         _main(mod, argv, monkeypatch)
     assert ex.value.code == 2  # argparse usage error, before any download or fit
     assert "--release" in capsys.readouterr().err
+
+
+def _fake_terrain(height_m, nan=False, lat_top=38.0):
+    """A source function that writes an ERA5-like terrain file (as ARCO or CDS would)."""
+    def write(dest, *args):
+        import xarray as xr
+        lats = np.arange(lat_top, 28.99, -0.25)
+        lons = np.arange(38.0, 49.01, 0.25)
+        z = np.full((1, len(lats), len(lons)), height_m * build_epw.G)
+        if nan:
+            z[0, 3, 4] = np.nan
+        xr.Dataset({"z": (("valid_time", "latitude", "longitude"), z)},
+                   coords={"valid_time": [np.datetime64("2020-01-01T00:00", "s")], "latitude": lats, "longitude": lons}) \
+            .to_netcdf(dest)
+    return write
+
+
+def _fail(*args):
+    raise TimeoutError("queued")
+
+
+def test_orography_falls_back_and_never_keeps_a_bad_file(tmp_path):
+    import era5_orography as eo
+    target = tmp_path / "era5" / "era5_orography.nc"
+    # ARCO works: CDS is never asked
+    called = []
+    name, (n, lo, hi) = eo.fetch(target, "auto", arco=_fake_terrain(50.0), cds=lambda *a: called.append(a))
+    assert name == "arco" and not called and abs(lo - 50) < 1e-6 and n == 37 * 45
+    # ARCO down -> CDS
+    target.unlink()
+    assert eo.fetch(target, "auto", arco=_fail, cds=_fake_terrain(60.0))[0] == "cds"
+    # a source that writes a bad field is refused and the next one tried; nothing half-written stays
+    target.unlink()
+    assert eo.fetch(target, "auto", arco=_fake_terrain(50.0, nan=True), cds=_fake_terrain(70.0))[0] == "cds"
+    assert not list(target.parent.glob("*.part"))
+    for bad in (_fake_terrain(50.0, lat_top=36.0), _fake_terrain(500000.0)):  # misses northern sites / wrong units
+        with pytest.raises(SystemExit, match="no terrain file"):
+            eo.fetch(tmp_path / "x" / "era5_orography.nc", "arco", arco=bad)
+        assert not (tmp_path / "x" / "era5_orography.nc").exists()
+    # both sources fail: a clear error naming each, and the good file from before is untouched
+    before = target.read_bytes()
+    with pytest.raises(SystemExit, match="arco: TimeoutError.*\n.*cds: TimeoutError"):
+        eo.fetch(target, "auto", arco=_fail, cds=_fail)
+    assert target.read_bytes() == before

@@ -1,0 +1,217 @@
+{
+  "release": "2026.2b",
+  "period": "2011-07 to 2026-06",
+  "site": {
+    "name": "Diwaniyah",
+    "country": "IRQ",
+    "lat": 31.9929,
+    "lon": 44.925,
+    "elevation_m": 20.0,
+    "tz": 3.0,
+    "area": [
+      32.368,
+      44.55,
+      31.618,
+      45.3
+    ],
+    "station": {
+      "usaf": "406720",
+      "wban": "99999",
+      "name": "Diwaniyah",
+      "lat": 31.95,
+      "lon": 44.95,
+      "elevation_m": 20.0,
+      "reports": "3-hourly from 2014"
+    }
+  },
+  "source": "ERA5 time-series (nearest grid point): diwaniyah_timeseries_201106-202606.nc",
+  "era5_model_height_m": 21.2,
+  "hours_loaded": 132216,
+  "processing": {
+    "grid": "nearest ERA5 grid point",
+    "era5_grid_point": [
+      32.0,
+      45.0
+    ],
+    "month_joins": "months joined over 6 hours either side (temperature/dew point/pressure/longwave blended with a cosine weight between each month's own continuation; dew point capped at dry bulb and relative humidity recomputed)",
+    "elevation_adjustment": {
+      "model_height_m": 21.2,
+      "site_m": 20.0,
+      "dz_m": -1.2,
+      "lapse_K_per_km": 6.5,
+      "humidity": "relative humidity held constant",
+      "pressure": "hypsometric",
+      "terrain_source": "ERA5 (Copernicus C3S/ECMWF, CC-BY-4.0) surface geopotential, 2020-01-01T00 UTC, via ARCO-ERA5 public Zarr https://storage.googleapis.com/gcp-public-data-arco-era5/ar/full_37-1h-0p25deg-chunk-1.zarr-v3 (geopotential_at_surface, time index 1051896); cropped to N38 W38 S29 E49 like era5_orography.py"
+    },
+    "station_correction": null
+  },
+  "first": "2011-06-01 00:00:00",
+  "last": "2026-06-30 23:00:00",
+  "typical_months": {
+    "1": 2019,
+    "2": 2015,
+    "3": 2016,
+    "4": 2017,
+    "5": 2023,
+    "6": 2017,
+    "7": 2024,
+    "8": 2015,
+    "9": 2018,
+    "10": 2021,
+    "11": 2023,
+    "12": 2012
+  },
+  "selection_detail": {
+    "1": {
+      "top3": [
+        2015,
+        2020,
+        2019
+      ],
+      "wind_dev": {
+        "2015": 0.065,
+        "2020": 0.104,
+        "2019": 0.042
+      }
+    },
+    "2": {
+      "top3": [
+        2015,
+        2020,
+        2021
+      ],
+      "wind_dev": {
+        "2015": 0.005,
+        "2020": 0.206,
+        "2021": 0.405
+      }
+    },
+    "3": {
+      "top3": [
+        2024,
+        2015,
+        2016
+      ],
+      "wind_dev": {
+        "2024": 0.128,
+        "2015": 0.422,
+        "2016": 0.094
+      }
+    },
+    "4": {
+      "top3": [
+        2016,
+        2017,
+        2023
+      ],
+      "wind_dev": {
+        "2016": 0.752,
+        "2017": 0.157,
+        "2023": 0.265
+      }
+    },
+    "5": {
+      "top3": [
+        2015,
+        2017,
+        2023
+      ],
+      "wind_dev": {
+        "2015": 0.108,
+        "2017": 0.057,
+        "2023": 0.026
+      }
+    },
+    "6": {
+      "top3": [
+        2017,
+        2020,
+        2022
+      ],
+      "wind_dev": {
+        "2017": 0.154,
+        "2020": 0.236,
+        "2022": 0.368
+      }
+    },
+    "7": {
+      "top3": [
+        2011,
+        2024,
+        2021
+      ],
+      "wind_dev": {
+        "2011": 0.335,
+        "2024": 0.068,
+        "2021": 0.555
+      }
+    },
+    "8": {
+      "top3": [
+        2019,
+        2012,
+        2015
+      ],
+      "wind_dev": {
+        "2019": 0.302,
+        "2012": 0.19,
+        "2015": 0.178
+      }
+    },
+    "9": {
+      "top3": [
+        2024,
+        2018,
+        2019
+      ],
+      "wind_dev": {
+        "2024": 0.435,
+        "2018": 0.065,
+        "2019": 0.066
+      }
+    },
+    "10": {
+      "top3": [
+        2023,
+        2017,
+        2021
+      ],
+      "wind_dev": {
+        "2023": 0.289,
+        "2017": 0.207,
+        "2021": 0.132
+      }
+    },
+    "11": {
+      "top3": [
+        2017,
+        2019,
+        2023
+      ],
+      "wind_dev": {
+        "2017": 0.124,
+        "2019": 0.232,
+        "2023": 0.063
+      }
+    },
+    "12": {
+      "top3": [
+        2020,
+        2012,
+        2021
+      ],
+      "wind_dev": {
+        "2020": 0.543,
+        "2012": 0.061,
+        "2021": 0.194
+      }
+    }
+  },
+  "annual": {
+    "dry_bulb_mean_C": 26.95,
+    "ghi_kWh_m2": 2072.6,
+    "dni_kWh_m2": 2536.2,
+    "dhi_kWh_m2": 516.8,
+    "wind_mean_ms": 4.12
+  }
+}
