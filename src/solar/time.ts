@@ -1,7 +1,7 @@
 /** Date/time handling for the shared time bar. Iraq uses UTC+3 all year. */
 import { sunPosition, sunVector, type SunPosition } from "./noaa";
 
-/** A non-leap reference year: sun positions change by far less than 0.01 deg between years. */
+/** A non-leap reference year. Same date and clock time in other years: sun position differs by up to ~0.1 deg (~0.2 deg near leap years). */
 export const REF_YEAR = 2026;
 const DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 

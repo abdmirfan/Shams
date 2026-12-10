@@ -76,7 +76,7 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           {
             en: "Joining vertices", ar: "دمج الرؤوس",
             tex: r`\epsilon_{\text{weld}} = 10^{-6}\,L`,
-            where: [s(r`L`, "size of the model (largest extent)", "حجم النموذج (أكبر امتداد)", "m"), s(r`\epsilon_{\text{weld}}`, "two vertices closer than this are one vertex", "رأسان أقرب من هذه المسافة يُعدّان رأساً واحداً", "m")],
+            where: [s(r`L`, "range of all coordinates (largest minus smallest, x, y and z pooled)", "مدى جميع الإحداثيات (الأكبر ناقص الأصغر، x وy وz معاً)", "m"), s(r`\epsilon_{\text{weld}}`, "coordinates are rounded to multiples of this; vertices that round to the same point are one vertex", "تُقرَّب الإحداثيات إلى مضاعفات هذه القيمة؛ والرؤوس التي تقع على النقطة نفسها بعد التقريب تُعدّ رأساً واحداً", "m")],
           },
           {
             en: "Signed volume of a closed shell", ar: "الحجم ذو الإشارة لغلاف مغلق",
@@ -133,7 +133,7 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
               s(r`\tilde f_{q,j}`, "f_j where path q crosses the bridge of layer j, 1 − f_j where it does not (1 for a plain layer)", "f_j حيث يعبر المسار q الجسر الحراري في الطبقة j، و[[1 − f_j]] حيث لا يعبره ([[1]] للطبقة المتجانسة)", "–"),
             ],
             noteEn: "With several bridged layers every combination is a path; the bridging patterns are taken as independent.",
-            noteAr: "عند وجود أكثر من طبقة فيها جسور حرارية يُعدّ كل اجتماع ممكن مساراً؛ وتُعامل أنماط الجسور على أنها مستقلة.",
+            noteAr: "عند وجود أكثر من طبقة فيها جسور حرارية تُعدّ كل تركيبة ممكنة مساراً؛ وتُعامل أنماط الجسور على أنها مستقلة.",
           },
           {
             en: "Combined method", ar: "الطريقة المجمّعة",
@@ -143,8 +143,8 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
               s(r`\kappa`, "areal heat capacity", "السعة الحرارية لكل متر مربع", "J/(m²K)"),
               s(r`\rho, c`, "density and specific heat", "الكثافة والحرارة النوعية", "kg/m³, J/(kg·K)"),
             ],
-            noteEn: "Roofs use the standard's upward heat flow (R_si = 0.10) even though in an Iraqi summer the flow through a roof is downward.",
-            noteAr: "تُحسب السقوف بجريان حراري صاعد كما في المعيار ([[R_si = 0.10]]) مع أن الجريان عبر السقف في صيف العراق هابط.",
+            noteEn: "Roofs use the standard's upward heat flow (R_si = 0.10) even though in an Iraqi summer the flow through a roof is downward. Noor does not check the standard's condition R'_T/R''_T ≤ 1.5 or report its maximum relative error (R'_T − R''_T)/(2R_T), and applies no corrections for air gaps or fasteners.",
+            noteAr: "تُحسب السقوف بجريان حراري صاعد كما في المعيار ([[R_si = 0.10]]) مع أن الجريان عبر السقف في صيف العراق هابط. ولا يتحقق نور من شرط المعيار [[R'_T/R''_T ≤ 1.5]] ولا يعرض أقصى خطأ نسبي [[(R'_T − R''_T)/(2R_T)]]، ولا يطبق تصحيحات للفجوات الهوائية أو المثبتات.",
           },
         ],
       },
@@ -180,7 +180,7 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           },
           {
             en: "Solar factor g (SHGC), single pane", ar: "معامل الكسب الشمسي g (SHGC)، لوح واحد",
-            tex: r`g = \tau_e + q_i, \qquad q_i = \alpha_e\,\frac{h_i}{h_i + h_e}, \qquad \alpha_e = 1 - \tau_e - \rho_e, \qquad h_e = 23,\ h_i = 8`,
+            tex: r`g = \tau_e + q_i, \qquad q_i = \alpha_e\,\frac{h_i}{h_i + h_e}, \qquad \alpha_e = 1 - \tau_e - \rho_e, \qquad \alpha_1 = 1 - \tau_1 - \rho_1, \qquad h_e = 23,\ h_i = 8\ \text{(EN 410)}`,
             where: [s(r`\tau_e, \rho_e, \alpha_e`, "solar transmittance, reflectance, absorptance (spectral averages of the pane)", "النفاذية والانعكاسية والامتصاصية الشمسية (متوسطات طيفية للوح)", "–"), s(r`q_i`, "secondary heat transfer to the inside", "انتقال الحرارة الثانوي إلى الداخل", "–")],
           },
           {
@@ -192,7 +192,7 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           },
           {
             en: "Double glazing: heat to the inside", ar: "الزجاج المزدوج: الحرارة إلى الداخل",
-            tex: r`q_i = \frac{\dfrac{\alpha_{e1} + \alpha_{e2}}{h_e} + \dfrac{\alpha_{e2}}{\Lambda}}{\dfrac{1}{h_i} + \dfrac{1}{h_e} + \dfrac{1}{\Lambda}}, \qquad \Lambda = \left(\frac{1}{h_s} + \sum\frac{d_g}{\lambda_g}\right)^{-1}, \qquad g = \tau_e + q_i`,
+            tex: r`q_i = \frac{\dfrac{\alpha_{e1} + \alpha_{e2}}{h_e} + \dfrac{\alpha_{e2}}{\Lambda}}{\dfrac{1}{h_i} + \dfrac{1}{h_e} + \dfrac{1}{\Lambda}}, \qquad \Lambda = \left(\frac{1}{h_s} + \sum\frac{d_g}{\lambda_g}\right)^{-1}, \qquad g = \tau_e + q_i, \qquad h_e = 23,\ h_i = 8\ \text{(EN 410)}`,
             where: [s(r`\Lambda`, "conductance between the outer and the inner pane", "الموصلية بين اللوح الخارجي والداخلي", "W/(m²K)")],
           },
         ],
@@ -214,8 +214,8 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
               s(r`t_{\mathrm{UTC}}`, "the instant, milliseconds since 1 January 1970 00:00 UTC (clock time minus the time zone)", "اللحظة، بالمللي ثانية منذ 1 كانون الثاني 1970 الساعة 00:00 UTC (الوقت المحلي ناقص المنطقة الزمنية)", "ms"),
               s(r`T`, "Julian centuries since 1 January 2000, 12:00", "قرون يوليانية منذ 1 كانون الثاني 2000 الساعة 12:00", "–"),
             ],
-            noteEn: "Dates are placed in the non-leap year 2026; the sun's position changes by far less than 0.01° from year to year.",
-            noteAr: "توضع التواريخ في السنة غير الكبيسة 2026؛ إذ يتغير موقع الشمس بأقل بكثير من 0.01° بين سنة وأخرى.",
+            noteEn: "Dates are placed in the non-leap year 2026. For the same date and clock time, the sun's position in other years differs by up to about 0.1° (0.2° around leap years).",
+            noteAr: "توضع التواريخ في السنة غير الكبيسة 2026. ولنفس التاريخ والوقت، يختلف موقع الشمس في السنوات الأخرى بما يصل إلى نحو 0.1° (و0.2° حول السنوات الكبيسة).",
           },
         ],
       },
@@ -253,9 +253,9 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
             where: [s(r`m_{\mathrm{UTC}}`, "minutes since midnight UTC", "الدقائق منذ منتصف الليل بتوقيت UTC", "min"), LON, s(r`h`, "hour angle, 0 at solar noon, negative in the morning", "زاوية الساعة، صفر عند الظهر الشمسي وسالبة صباحاً", "°")],
           },
           {
-            en: "Zenith angle and altitude", ar: "الزاوية السمتية والارتفاع",
+            en: "Zenith angle and altitude", ar: "زاوية سمت الرأس والارتفاع",
             tex: r`\cos\theta_z = \sin\varphi\sin\delta + \cos\varphi\cos\delta\cos h, \qquad \alpha_0 = 90^\circ - \theta_z`,
-            where: [PHI, s(r`\theta_z, \alpha_0`, "zenith angle and true (geometric) altitude of the sun's centre", "الزاوية السمتية والارتفاع الحقيقي (الهندسي) لمركز الشمس", "°")],
+            where: [PHI, s(r`\theta_z, \alpha_0`, "zenith angle and true (geometric) altitude of the sun's centre", "زاوية سمت الرأس والارتفاع الحقيقي (الهندسي) لمركز الشمس", "°")],
           },
           {
             en: "Azimuth", ar: "السمت",
@@ -347,7 +347,7 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
             tex: r`\delta = \max\!\big(\delta_0,\ 4\times10^{-6}\,\max_i |x_i|\big)`,
             where: [s(r`\delta_0`, "0.01 m for sun hours, 0.1 m for radiation", "‏0.01 m لساعات الشمس، و0.1 m للإشعاع", "m"), s(r`\max_i |x_i|`, "largest coordinate of the geometry and the cells", "أكبر إحداثي في الهندسة والخلايا", "m")],
             noteEn: "The second term keeps the start clear of 32-bit rounding when a model sits far from the origin (about 32 float steps).",
-            noteAr: "يُبعد الحدّ الثاني بداية الشعاع عن خطأ التقريب بدقة 32 بت عندما يكون النموذج بعيداً عن نقطة الأصل (نحو 32 خطوة عشرية).",
+            noteAr: "يُبعد الحدّ الثاني بداية الشعاع عن خطأ التقريب بدقة 32 بت عندما يكون النموذج بعيداً عن نقطة الأصل (نحو 32 خطوة من خطوات الفاصلة العائمة).",
           },
         ],
       },
@@ -363,7 +363,7 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           },
           {
             en: "Ray against a triangle (Möller–Trumbore)", ar: "الشعاع مقابل مثلث (Möller–Trumbore)",
-            tex: r`\begin{aligned} &\mathbf{e}_1 = \mathbf{v}_1 - \mathbf{v}_0, \quad \mathbf{e}_2 = \mathbf{v}_2 - \mathbf{v}_0, \quad \mathbf{P} = \mathbf{d}\times\mathbf{e}_2, \quad D = \mathbf{e}_1\cdot\mathbf{P}, \quad \mathbf{S} = \mathbf{o} - \mathbf{v}_0, \quad \mathbf{Q} = \mathbf{S}\times\mathbf{e}_1 \\ &u = \frac{\mathbf{S}\cdot\mathbf{P}}{D}, \qquad v = \frac{\mathbf{d}\cdot\mathbf{Q}}{D}, \qquad t = \frac{\mathbf{e}_2\cdot\mathbf{Q}}{D}, \\ &F = 0 \iff D \ne 0,\ \ u \ge 0,\ \ v \ge 0,\ \ u + v \le 1,\ \ t > 10^{-9}\ \  \end{aligned}`,
+            tex: r`\begin{aligned} &\mathbf{e}_1 = \mathbf{v}_1 - \mathbf{v}_0, \quad \mathbf{e}_2 = \mathbf{v}_2 - \mathbf{v}_0, \quad \mathbf{P} = \mathbf{d}\times\mathbf{e}_2, \quad D = \mathbf{e}_1\cdot\mathbf{P}, \quad \mathbf{S} = \mathbf{o} - \mathbf{v}_0, \quad \mathbf{Q} = \mathbf{S}\times\mathbf{e}_1 \\ &u = \frac{\mathbf{S}\cdot\mathbf{P}}{D}, \qquad v = \frac{\mathbf{d}\cdot\mathbf{Q}}{D}, \qquad t = \frac{\mathbf{e}_2\cdot\mathbf{Q}}{D}, \\ &F = 0 \iff \exists\,\triangle:\ D \ne 0,\ \ u \ge 0,\ \ v \ge 0,\ \ u + v \le 1,\ \ t > 10^{-9}\ \  \end{aligned}`,
             where: [s(r`\mathbf{v}_0, \mathbf{v}_1, \mathbf{v}_2`, "triangle corners (both faces block)", "رؤوس المثلث (يحجب كلا الوجهين)", "m"), s(r`u, v, t`, "position inside the triangle and distance along the ray", "الموقع داخل المثلث والمسافة على طول الشعاع", "–, –, m")],
             noteEn: "Any hit means shade, so the search stops at the first triangle found.",
             noteAr: "أي تقاطع يعني ظلاً، فيتوقف البحث عند أول مثلث يُعثر عليه.",
@@ -375,10 +375,10 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
         eqs: [
           {
             en: "Cells of a flat face", ar: "خلايا الوجه المستوي",
-            tex: r`n_u = \left\lceil \frac{W}{s} - 10^{-3} \right\rceil, \quad n_v = \left\lceil \frac{H}{s} - 10^{-3} \right\rceil, \qquad \Delta u = \frac{W}{n_u} \le s, \quad \Delta v = \frac{H}{n_v} \le s`,
+            tex: r`n_u = \left\lceil \frac{W}{s} - 10^{-3} \right\rceil, \quad n_v = \left\lceil \frac{H}{s} - 10^{-3} \right\rceil, \qquad \Delta u = \frac{W}{n_u} \lesssim s, \quad \Delta v = \frac{H}{n_v} \lesssim s`,
             where: [s(r`W, H`, "width and height of the face's bounding rectangle, lined up with its main edge", "عرض المستطيل المحيط بالوجه وارتفاعه، موازياً لحافته الرئيسية", "m"), s(r`s`, "cell size asked for", "حجم الخلية المطلوب", "m")],
-            noteEn: "Cells at the outline are cut to the face and keep their true area a_c. Above 200,000 cells the size is raised (by bisection) until the count fits.",
-            noteAr: "تُقصّ الخلايا عند الحافة على شكل الوجه وتحتفظ بمساحتها الحقيقية [[a_c]]. وإذا زاد العدد على 200,000 خلية يُكبَّر الحجم (بالتنصيف) حتى يتسع العدد.",
+            noteEn: "Cells at the outline are cut to the face and keep their true area a_c. Δu and Δv stay within 0.1 % of s. Above 200,000 cells the size is raised (by bisection) until the count fits. The ground grid instead uses square cells of exactly s over the model's footprint plus a margin of max(5 m, model height); above 200,000 cells it starts from √(area/200,000) and grows in 1 % steps.",
+            noteAr: "تُقصّ الخلايا عند الحافة على شكل الوجه وتحتفظ بمساحتها الحقيقية [[a_c]]. ويبقى [[Δu]] و[[Δv]] ضمن 0.1 % من s. وإذا زاد العدد على 200,000 خلية يُكبَّر الحجم (بالتنصيف) حتى يتسع العدد. أما شبكة الأرض فخلاياها مربعة حجمها s تماماً، تغطي مسقط النموذج مع هامش [[max(5 m, ارتفاع النموذج)]]؛ وإذا زاد العدد على 200,000 خلية تبدأ من [[√(المساحة/200,000)]] وتكبر بخطوات 1 %.",
           },
           {
             en: "Averages shown in the results", ar: "المتوسطات المعروضة في النتائج",
@@ -427,11 +427,11 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
         eqs: [
           {
             en: "Rows and patches", ar: "الصفوف والرقع",
-            tex: r`\Delta\theta = \frac{90^\circ}{7m + 0.5}, \qquad \theta_r = \big(r + \tfrac{1}{2}\big)\Delta\theta, \qquad N_r = m\cdot\{30, 30, 24, 24, 18, 12, 6\}_{\lfloor r/m \rfloor}, \qquad \phi_{r,j} = \frac{360^\circ\, j}{N_r}`,
+            tex: r`\Delta\theta = \frac{90^\circ}{7m + 0.5}, \qquad \theta_r = \big(r + \tfrac{1}{2}\big)\Delta\theta, \qquad N_r = m\cdot\{30, 30, 24, 24, 18, 12, 6\}_{\lfloor r/m \rfloor}, \qquad A_{r,j} = \frac{360^\circ\, j}{N_r}`,
             where: [
               s(r`m`, "sky density: 1 = Tregenza, 145 patches; 2 = Reinhart, 577 patches", "كثافة السماء: [[1]] لسماء تريغنزا ([[145]] رقعة) و[[2]] لسماء راينهارت ([[577]] رقعة)", "–"),
               s(r`r = 0, \dots, 7m-1`, "row, from the horizon up; a zenith cap of half a row's height sits on top", "الصف، من الأفق إلى الأعلى؛ وفوقها قبة سمتية بارتفاع نصف صف", "–"),
-              s(r`\theta_r, \phi_{r,j}`, "altitude and azimuth of the patch centre (azimuth clockwise from north)", "ارتفاع مركز الرقعة وسمته (السمت باتجاه عقارب الساعة من الشمال)", "°"),
+              s(r`\theta_r, A_{r,j}`, "altitude and azimuth of the patch centre (azimuth clockwise from north)", "ارتفاع مركز الرقعة وسمته (السمت باتجاه عقارب الساعة من الشمال)", "°"),
             ],
           },
           {
@@ -448,8 +448,8 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
             en: "Declination, solar time, altitude", ar: "الميل والوقت الشمسي والارتفاع",
             tex: r`\begin{aligned} \delta &= 0.4093\,\sin\frac{2\pi(J - 81)}{365}, \qquad t_s = t + 0.170\sin\frac{4\pi(J - 80)}{373} - 0.129\sin\frac{2\pi(J - 8)}{355} + \frac{\lambda - 15z}{15} \\ \sin\alpha &= \sin\varphi\sin\delta - \cos\varphi\cos\delta\cos\frac{\pi t_s}{12} \end{aligned}`,
             where: [s(r`J`, "day of the year, 1 to 365", "رقم اليوم في السنة، من 1 إلى 365", "–"), s(r`t`, "middle of the hour record, local standard time (record h ⇒ t = h + 0.5)", "منتصف سجل الساعة، بالوقت المحلي القياسي (السجل [[h ⇒ t = h + 0.5]])", "h"), s(r`\delta`, "declination (radians here)", "الميل (بالراديان هنا)", "rad")],
-            noteEn: "Used so the sky matches Ladybug's (which comes from gendaymtx) patch by patch. Noor's NOAA sun can be chosen instead; the two are up to 1.1° apart.",
-            noteAr: "تُستعمل كي تطابق السماء سماء Ladybug (المأخوذة من gendaymtx) رقعةً رقعة. ويمكن اختيار شمس NOAA في نور بدلاً منها؛ والفرق بينهما يصل إلى 1.1°.",
+            noteEn: "Used so the sky matches Ladybug's (which comes from gendaymtx) patch by patch. It differs from Noor's NOAA sun (Sun section) by up to 1.1°.",
+            noteAr: "تُستعمل كي تطابق السماء سماء Ladybug (المأخوذة من gendaymtx) رقعةً رقعة. ويختلف عن شمس NOAA في نور (قسم الشمس) بما يصل إلى 1.1°.",
           },
         ],
       },
@@ -461,7 +461,7 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
             tex: r`\varepsilon = \frac{\dfrac{I_{dh} + I_{bn}}{I_{dh}} + \kappa Z^3}{1 + \kappa Z^3}, \qquad \kappa = 1.041, \qquad 1 \le \varepsilon \le 11.9`,
             where: [
               s(r`I_{dh}, I_{bn}`, "diffuse horizontal and direct normal irradiance of the hour (climate file)", "الإشعاع المنتشر الأفقي والمباشر العمودي للساعة (ملف المناخ)", "W/m²"),
-              s(r`Z`, "solar zenith angle, held between 3° and 90°", "الزاوية السمتية للشمس، محصورة بين 3° و90°", "rad"),
+              s(r`Z`, "solar zenith angle, held between 3° and 90°", "زاوية سمت الرأس للشمس، محصورة بين 3° و90°", "rad"),
             ],
           },
           {
@@ -475,13 +475,13 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           },
           {
             en: "Shape coefficients", ar: "معاملات الشكل",
-            tex: r`x = x_1 + x_2 Z + \Delta\,(x_3 + x_4 Z), \quad x \in \{a, b, c, d, e\}; \qquad \varepsilon < 1.065:\ \ c = e^{[\Delta(c_1 + c_2 Z)]^{c_3}} - c_4, \quad d = -e^{\Delta(d_1 + d_2 Z)} + d_3 + \Delta\,d_4`,
+            tex: r`x = x_1 + x_2 Z + \Delta\,(x_3 + x_4 Z), \quad x \in \{a, b, c, d, e\}; \qquad \varepsilon < 1.065:\ \ c = \exp\!\big([\Delta(c_1 + c_2 Z)]^{c_3}\big) - c_4, \quad d = -\exp\!\big(\Delta(d_1 + d_2 Z)\big) + d_3 + \Delta\,d_4`,
             where: [s(r`x_1 \dots x_4`, "coefficients of the clearness bin (8 bins, edges 1.065, 1.23, 1.5, 1.95, 2.8, 4.5, 6.2), Perez et al. 1993 Table 1", "معاملات فئة الصفاء (8 فئات، حدودها 1.065 و1.23 و1.5 و1.95 و2.8 و4.5 و6.2)، جدول 1 في Perez et al. 1993", "–")],
           },
           {
             en: "Relative radiance of a patch", ar: "الإشعاعية النسبية لرقعة",
-            tex: r`\ell_i = \max\!\Big(0,\ \big[1 + a\,e^{\,b/\cos\zeta_i}\big]\big[1 + c\,e^{\,d\,\gamma_i} + e\cos^2\gamma_i\big]\Big), \qquad \cos\gamma_i = \cos Z\cos\zeta_i + \sin Z\sin\zeta_i\cos(\phi_i - A)`,
-            where: [s(r`\zeta_i`, "zenith angle of the patch centre", "الزاوية السمتية لمركز الرقعة", "rad"), s(r`\gamma_i`, "angle between the patch centre and the sun", "الزاوية بين مركز الرقعة والشمس", "rad")],
+            tex: r`\ell_i = \max\!\Big(0,\ \big[1 + a\exp(b/\cos\zeta_i)\big]\big[1 + c\exp(d\,\gamma_i) + e\cos^2\gamma_i\big]\Big), \qquad \cos\gamma_i = \cos Z\cos\zeta_i + \sin Z\sin\zeta_i\cos(A_i - A)`,
+            where: [s(r`\zeta_i`, "zenith angle of the patch centre", "زاوية سمت الرأس لمركز الرقعة", "rad"), s(r`\gamma_i`, "angle between the patch centre and the sun", "الزاوية بين مركز الرقعة والشمس", "rad"), s(r`A_i, A`, "azimuth of the patch centre and of the sun", "سمت مركز الرقعة وسمت الشمس", "rad")],
           },
           {
             en: "Scaled to the file's diffuse radiation", ar: "معايرة على الإشعاع المنتشر في الملف",
@@ -523,8 +523,8 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
               s(r`(x)^{+}`, "max(x, 0): only patches in front of the face count", "[[max(x, 0)]]: لا تُحسب إلا الرقع أمام الوجه", "–"),
               s(r`R_c`, "radiation on cell c over the period", "الإشعاع على الخلية c خلال الفترة", "kWh/m²"),
             ],
-            noteEn: "For a two-sided cell the same sum is made for the back face (from p − δn) and the larger of the two is kept. Choosing direct only or diffuse only drops the other terms; ground light counts as diffuse.",
-            noteAr: "في الخلية ثنائية الوجه يُحسب المجموع نفسه للوجه الخلفي (من [[p − δn]]) وتؤخذ القيمة الأكبر. واختيار المباشر وحده أو المنتشر وحده يحذف الحدود الأخرى؛ ويُعدّ الضوء المنعكس من الأرض منتشراً.",
+            noteEn: "For a two-sided cell the same sum is made for the back face (from p − δ_r n, δ_r = 0.1 m, raised for large coordinates as in Sun hours) and the larger of the two is kept. Choosing direct only or diffuse only drops the other terms; ground light counts as diffuse.",
+            noteAr: "في الخلية ثنائية الوجه يُحسب المجموع نفسه للوجه الخلفي (من [[p − δ_r n]]، حيث [[δ_r = 0.1 m]] ويُكبَّر للإحداثيات الكبيرة كما في ساعات الشمس) وتؤخذ القيمة الأكبر. واختيار المباشر وحده أو المنتشر وحده يحذف الحدود الأخرى؛ ويُعدّ الضوء المنعكس من الأرض منتشراً.",
           },
           {
             en: "Average irradiance", ar: "متوسط شدة الإشعاع",
@@ -534,8 +534,9 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           {
             en: "Check: an open horizontal surface", ar: "تحقق: سطح أفقي مكشوف",
             tex: r`R_{\text{roof}} = \sum_i \sin\theta_i\,(S_i + D_i) \;\approx\; \frac{1}{1000}\sum_{k \in \mathcal{P}} I_{gh}`,
-            noteEn: "Equal for the diffuse part by construction; the direct part differs by under 1 % because the sun sits at patch centres (see Validation).",
-            noteAr: "يتساوى الجزء المنتشر بحكم البناء؛ ويختلف الجزء المباشر بأقل من 1 % لأن الشمس توضع في مراكز الرقع (انظر التحقق).",
+            where: [s(r`I_{gh}`, "global horizontal irradiance of hour k (climate file)", "الإشعاع الكلي الأفقي للساعة k (ملف المناخ)", "W/m²")],
+            noteEn: "Equal for the diffuse part by construction; the direct part differs by under 1 %: about half because the sun sits at patch centres, half because the file's DNI was derived with the hour-mean sun height while the sky uses the mid-hour sun (see Validation).",
+            noteAr: "يتساوى الجزء المنتشر بحكم البناء؛ ويختلف الجزء المباشر بأقل من 1 %: نحو نصفه لأن الشمس توضع في مراكز الرقع، ونصفه لأن الإشعاع المباشر في الملف اشتُق بمتوسط ارتفاع الشمس خلال الساعة بينما تستعمل السماء الشمس في منتصف الساعة (انظر التحقق).",
           },
         ],
       },
@@ -563,7 +564,9 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           {
             en: "Frequencies, mean and prevailing direction", ar: "التكرارات والمتوسط والاتجاه السائد",
             tex: r`f_{k,b} = 100\,\frac{n_{k,b}}{N_{\text{tot}}}\ \%, \qquad f_{\text{calm}} = 100\,\frac{n_{\text{calm}}}{N_{\text{tot}}}\ \%, \qquad \bar U = \frac{1}{N_{\text{tot}}}\sum U, \qquad k^{*} = \arg\max_k \sum_b n_{k,b}`,
-            where: [s(r`n_{k,b}`, "hours in sector k and band b", "عدد الساعات في القطاع k والفئة b", "h"), s(r`N_{\text{tot}}`, "hours that pass the month/season and hour filter, calm included", "الساعات التي تجتاز مرشح الشهر/الفصل والساعة، ومنها ساعات السكون", "h")],
+            where: [s(r`n_{k,b}`, "hours in sector k and band b", "عدد الساعات في القطاع k والفئة b", "h"), s(r`N_{\text{tot}}`, "hours that pass the month/season and hour filter, calm included (hours with a missing speed, or a missing direction when not calm, are left out)", "الساعات التي تجتاز مرشح الشهر/الفصل والساعة، ومنها ساعات السكون (تُستبعد الساعات التي تنقصها السرعة، أو ينقصها الاتجاه وهي غير ساكنة)", "h")],
+            noteEn: "The wedge radius is linear in percent, measured outward from the calm circle (not proportional to area).",
+            noteAr: "نصف قطر الإسفين خطي مع النسبة المئوية، ويُقاس إلى الخارج من دائرة السكون (وليس متناسباً مع المساحة).",
           },
         ],
       },
@@ -619,8 +622,8 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
             en: "Comfort zone", ar: "منطقة الراحة",
             tex: r`18 \le t \le t_{\max}(W), \qquad 4 \le W \le 17\ \text{g/kg}, \qquad t_{\max}(W) = 29 - 0.4\,\max(0,\ W - 12)`,
             where: [s(r`W`, "humidity ratio in g/kg", "نسبة الرطوبة بوحدة g/kg", "g/kg")],
-            noteEn: "Givoni gives 29 °C below 12 g/kg and says only that the limit falls above it; the straight fall to 27 °C at 17 g/kg is Noor's assumption. The same slope bounds the ventilation (32 °C, up to 20.5 g/kg) and thermal-mass zones.",
-            noteAr: "يعطي جيفوني 29 °C تحت 12 g/kg ويكتفي بالقول إن الحد ينخفض فوقها؛ والانخفاض المستقيم إلى 27 °C عند 17 g/kg افتراض من نور. ويحدّ الميل نفسه منطقتي التهوية (32 °C، حتى 20.5 g/kg) والكتلة الحرارية.",
+            noteEn: "Givoni gives 29 °C below 12 g/kg and says only that the limit falls above it; the straight fall to 27 °C at 17 g/kg is Noor's assumption. The same slope bounds the hot side of the ventilation zone (32 °C; 4 to 20.5 g/kg, reaching left to 20 °C above 17 g/kg) and of the thermal-mass zones (from 0 g/kg).",
+            noteAr: "يعطي جيفوني 29 °C تحت 12 g/kg ويكتفي بالقول إن الحد ينخفض فوقها؛ والانخفاض المستقيم إلى 27 °C عند 17 g/kg افتراض من نور. ويحدّ الميل نفسه الجانب الحار من منطقة التهوية ([[32 °C]]؛ من 4 إلى [[20.5 g/kg]]، وتمتد يساراً حتى [[20 °C]] فوق [[17 g/kg]]) ومنطقتي الكتلة الحرارية (ابتداءً من [[0 g/kg]]).",
           },
           {
             en: "High thermal mass: upper limit", ar: "الكتلة الحرارية العالية: الحد الأعلى",
@@ -631,7 +634,8 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           },
           {
             en: "Evaporative cooling: upper boundary", ar: "التبريد التبخيري: الحد الأعلى",
-            tex: r`W \le W\big(t,\ t^* = 24\ {}^\circ\text{C}\big), \qquad t \le 44\ {}^\circ\text{C}`,
+            tex: r`W \le W\big(t,\ t^* = 24\ {}^\circ\text{C}\big), \qquad 0 \le W \le 17\ \text{g/kg}, \qquad t \le 44\ {}^\circ\text{C}, \qquad t \ge t_L`,
+            where: [s(r`t_L`, "left edge: 18 °C for direct evaporative cooling, t_max(W) of the comfort zone for indirect", "الحد الأيسر: [[18 °C]] للتبريد التبخيري المباشر، و[[t_max(W)]] لمنطقة الراحة في غير المباشر", "°C")],
             noteEn: "The 24 °C wet-bulb line is drawn with the wet-bulb equation above.",
             noteAr: "يُرسم خط البصيلة الرطبة 24 °C بمعادلة البصيلة الرطبة أعلاه.",
           },
@@ -741,15 +745,15 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
             en: "Direct normal and diffuse", ar: "المباشر العمودي والمنتشر",
             tex: r`I_{bn} = \big[\,\overline{\cos\theta_z} > 0.035\,\big]\; \min\!\Big(\frac{I_{bh}}{\overline{\cos\theta_z}},\ I_{sc}\,E_r\Big), \qquad I_{dh} = \max\!\big(0,\ I_{gh} - I_{bn}\,\overline{\cos\theta_z}\big)`,
             where: [s(r`I_{sc}`, "solar constant, 1361 (Kopp and Lean 2011)", "الثابت الشمسي، 1361 (Kopp وLean 2011)", "W/m²"), s(r`E_r = 1/r^2`, "Earth–sun distance correction at mid-hour", "تصحيح المسافة بين الأرض والشمس في منتصف الساعة", "–")],
-            noteEn: "cos θz > 0.035 means the sun is above about 2°. Extraterrestrial radiation in the file: I_sc·E_r (normal) and I_sc·E_r·cos θz (horizontal). The Perez sky in Radiation uses 1367 W/m², the value of its own paper and of gendaymtx.",
-            noteAr: "الشرط [[cos θz > 0.035]] يعني أن الشمس أعلى من نحو 2°. والإشعاع خارج الغلاف الجوي في الملف: [[I_sc·E_r]] (عمودي) و[[I_sc·E_r·cos θz]] (أفقي). أما سماء بيريز في الإشعاع فتستعمل 1367 W/m²، وهي قيمة بحثها وقيمة gendaymtx.",
+            noteEn: "cos θz > 0.035 means the sun is above about 2°. Extraterrestrial radiation in the file: I_sc·E_r (normal, 0 when the hour-mean cos θz is 0) and I_sc·E_r times the hour-mean cos θz (horizontal). The Perez sky in Radiation uses 1367 W/m², the value of its own paper and of gendaymtx.",
+            noteAr: "الشرط [[cos θz > 0.035]] يعني أن الشمس أعلى من نحو 2°. والإشعاع خارج الغلاف الجوي في الملف: [[I_sc·E_r]] (عمودي، ويساوي 0 إذا كان متوسط [[cos θz]] للساعة 0) و[[I_sc·E_r]] مضروباً في متوسط [[cos θz]] للساعة (أفقي). أما سماء بيريز في الإشعاع فتستعمل 1367 W/m²، وهي قيمة بحثها وقيمة gendaymtx.",
           },
           {
             en: "Humidity from dew point (Magnus)", ar: "الرطوبة من نقطة الندى (ماغنوس)",
             tex: r`\phi = 100\,\exp\!\left(\frac{a\,t_d}{b + t_d} - \frac{a\,t}{b + t}\right), \qquad a = 17.625, \quad b = 243.04\ {}^\circ\text{C}, \qquad 1 \le \phi \le 100`,
             where: [s(r`t, t_d`, "2 m temperature and dew point (t_d capped at t)", "درجة الحرارة ونقطة الندى على ارتفاع 2 m (تُحدّ [[t_d]] بـ [[t]])", "°C")],
-            noteEn: "Alduchov and Eskridge (1996). The charts then recompute humidity ratio and dew point from t and φ with the ASHRAE equations; the two forms differ by a few hundredths of a kelvin in dew point.",
-            noteAr: "Alduchov وEskridge (1996). ثم تعيد المخططات حساب نسبة الرطوبة ونقطة الندى من t وφ بمعادلات ASHRAE؛ والفرق بين الصيغتين بضعة أجزاء من مئة من الكلفن في نقطة الندى.",
+            noteEn: "Alduchov and Eskridge (1996). The charts then recompute humidity ratio and dew point from t and φ with the ASHRAE equations; the file stores relative humidity in whole percent, so the chart dew point can differ from the file's dew-point column by several tenths of a kelvin in dry hours (more at the month joins of release 2026.2).",
+            noteAr: "Alduchov وEskridge (1996). ثم تعيد المخططات حساب نسبة الرطوبة ونقطة الندى من t وφ بمعادلات ASHRAE؛ ولأن الملف يخزن الرطوبة النسبية بأعداد صحيحة، قد تختلف نقطة الندى في المخططات عن عمود نقطة الندى في الملف ببضعة أعشار من الكلفن في الساعات الجافة (وأكثر عند وصل الأشهر في الإصدار 2026.2).",
           },
           {
             en: "Wind, cloud and rain", ar: "الريح والغيوم والمطر",
@@ -798,8 +802,8 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
             en: "Joining the months", ar: "وصل الأشهر",
             tex: r`x_{j+k} = (1 - w_k)\,A(j + k) + w_k\,B(j + k), \qquad w_k = \frac{1 - \cos\big(\pi\,(k + 6.5)/12\big)}{2}, \qquad k = -6, \dots, 5`,
             where: [s(r`j`, "first hour of the later month B", "أول ساعة من الشهر اللاحق B", "–"), s(r`A, B`, "month A's own year carried on past its end, and month B's own year before its start", "سنة الشهر A ممتدة بعد نهايته، وسنة الشهر B قبل بدايته", "")],
-            noteEn: "This cosine join is used from release 2026.2b on, for temperature, dew point, pressure and longwave radiation; the dew point is then capped at the temperature and the humidity recomputed (Magnus, above). Release 2026.2 used a straight-line blend of each value on its own (see the Method text).",
-            noteAr: "يُستعمل هذا الوصل الجيبي ابتداءً من الإصدار 2026.2b لدرجة الحرارة ونقطة الندى والضغط والإشعاع طويل الموجة؛ ثم تُحدّ نقطة الندى بدرجة الحرارة وتُعاد حساب الرطوبة (ماغنوس، أعلاه). أما الإصدار 2026.2 فاستعمل مزجاً خطياً لكل قيمة على حدة (انظر نص الطريقة).",
+            noteEn: "This cosine join is Noor's own method, not the smoothing of ISO 15927-4. It is used from release 2026.2b on, for temperature, dew point, pressure and longwave radiation; the dew point is then capped at the temperature and the humidity recomputed (Magnus, above). Release 2026.2 used a straight-line blend of each value on its own (see the Method text).",
+            noteAr: "هذا الوصل بوزن جيب التمام طريقة خاصة بنور، وليس التنعيم الوارد في ISO 15927-4. ويُستعمل ابتداءً من الإصدار 2026.2b لدرجة الحرارة ونقطة الندى والضغط والإشعاع طويل الموجة؛ ثم تُحدّ نقطة الندى بدرجة الحرارة وتُعاد حساب الرطوبة (ماغنوس، أعلاه). أما الإصدار 2026.2 فاستعمل مزجاً خطياً لكل قيمة على حدة (انظر نص الطريقة).",
           },
         ],
       },
