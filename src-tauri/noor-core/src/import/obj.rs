@@ -86,6 +86,7 @@ fn js_num_text(x: f64) -> String {
 
 /// scene.ts readObj pre-scan: far-away models (any |coord| > 1e4) get their `v`
 /// lines rewritten relative to the rounded centre before the f32 rounding.
+#[cfg(test)]
 fn pre_offset(text: &str) -> Result<([f64; 3], Cow<'_, str>), OutOfMemory> {
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
@@ -143,6 +144,7 @@ fn pre_offset(text: &str) -> Result<([f64; 3], Cow<'_, str>), OutOfMemory> {
 }
 
 /// `s.replace(from, to)` that reports failure instead of aborting (S-4).
+#[cfg(test)]
 fn try_replace(s: &str, from: &str, to: &str) -> Result<String, OutOfMemory> {
     let mut out = String::new();
     out.try_reserve(s.len()).map_err(|_| OutOfMemory)?;
@@ -157,6 +159,7 @@ fn try_replace(s: &str, from: &str, to: &str) -> Result<String, OutOfMemory> {
 }
 
 /// `/^mtllib\s/m.test(text)`.
+#[cfg(test)]
 fn has_mtllib(text: &str) -> bool {
     line_starts(text).any(|p| text[p..].starts_with("mtllib") && text[p + 6..].chars().next().is_some_and(is_js_space))
 }
@@ -170,6 +173,13 @@ pub fn find_mtl<'a>(obj_text: &str, companions: &'a [(String, String)]) -> Optio
 /// `find_mtl` by name only: which companion holds the materials (so only
 /// that one is decoded, not every companion: re-review R-B1/S-4).
 pub fn find_mtl_index(obj_text: &str, names: &[&str]) -> Option<usize> {
+    let lib = scan_obj(obj_text.as_bytes(), &Progress::new()).ok().and_then(|s| s.mtllib);
+    mtl_index(lib.as_deref(), names)
+}
+
+/// The pre-task-2 findMtl over the whole decoded text (parity oracle).
+#[cfg(test)]
+fn find_mtl_index_legacy(obj_text: &str, names: &[&str]) -> Option<usize> {
     // /^mtllib[ \t]+(.+?)\s*$/m
     let mut lib: Option<&str> = None;
     for p in line_starts(obj_text) {
@@ -571,7 +581,491 @@ fn add_loose_vertex(st: &mut State, kind: Kind, n: usize) {
 }
 
 /// OBJLoader.parse + collectScene + readObj. Returns the pre-offset.
+/// What the reader needs to know before reading (pass 1 over the bytes; task 2: no copy of the text).
+pub struct ObjScan {
+    /// scene.ts pre-offset: the rounded centre subtracted from far-away models (zero otherwise).
+    pre: [f64; 3],
+    far: bool,
+    /// `/^mtllib\s/m` matches.
+    has_mtllib: bool,
+    /// The first `mtllib` capture (pipeline.ts findMtl).
+    pub mtllib: Option<String>,
+    /// The text is more than JS whitespace.
+    pub non_empty: bool,
+    /// `v` and `vn` lines (capacity of the shared arrays).
+    vertices: usize,
+    normals: usize,
+    /// Fan triangles per run of lines between `o`/`g` lines (capacity of each object's arrays).
+    runs: Vec<usize>,
+}
+
+/// The file in `\n`-separated segments, each decoded on its own (invalid UTF-8 -> U+FFFD, as
+/// TextDecoder: a maximal invalid subpart never contains the ASCII `\n`, so decoding piece by piece
+/// gives the same text), with whether a `\n` follows. The BOM is the caller's to strip.
+fn segments(bytes: &[u8]) -> impl Iterator<Item = (usize, Cow<'_, str>, bool)> {
+    let mut at = 0usize;
+    let mut done = false;
+    std::iter::from_fn(move || {
+        if done {
+            return None;
+        }
+        let rest = &bytes[at..];
+        let (seg, followed) = match rest.iter().position(|&b| b == b'\n') {
+            Some(i) => (&rest[..i], true),
+            None => {
+                done = true;
+                (rest, false)
+            }
+        };
+        let start = at;
+        at += seg.len() + 1;
+        let text = match std::str::from_utf8(seg) {
+            Ok(t) => Cow::Borrowed(t),
+            Err(_) => {
+                let mut o = String::with_capacity(seg.len() + 8);
+                for chunk in seg.utf8_chunks() {
+                    o.push_str(chunk.valid());
+                    if !chunk.invalid().is_empty() {
+                        o.push('\u{FFFD}');
+                    }
+                }
+                Cow::Owned(o)
+            }
+        };
+        Some((start, text, followed))
+    })
+}
+
+/// The `(.+?)` of `/^mtllib[ \t]+(.+?)\s*$/m` at line start `p` of `seg`, if it matches.
+fn mtllib_capture(seg: &str, p: usize) -> Option<&str> {
+    let rest = &seg[p..];
+    if !rest.starts_with("mtllib") {
+        return None;
+    }
+    let after = &rest[6..];
+    let sp = after.len() - after.trim_start_matches([' ', '\t']).len();
+    if sp == 0 {
+        return None;
+    }
+    let body = &after[sp..];
+    let line_end = body.find(is_line_term).unwrap_or(body.len());
+    let line = &body[..line_end];
+    // (.+?)\s*$ : at least one char, then trailing whitespace dropped.
+    let trimmed = line.trim_end_matches(is_js_space);
+    if !trimmed.is_empty() {
+        Some(trimmed)
+    } else if !line.is_empty() {
+        Some(&line[..line.chars().next().unwrap().len_utf8()])
+    } else if sp >= 2 {
+        // [ \t]+ gives its last character back to (.+?).
+        Some(&after[sp - 1..sp])
+    } else {
+        None
+    }
+}
+
+/// OBJLoader.parse's text normalisation ("\r\n" -> "\n", then "\\\n" -> "") and
+/// split('\n'), one segment at a time: a logical line is copied only when a
+/// backslash-newline joins segments.
+struct Joiner {
+    buf: String,
+    joining: bool,
+}
+
+impl Joiner {
+    fn new() -> Self {
+        Joiner { buf: String::new(), joining: false }
+    }
+
+    /// Feeds one segment (already rewritten, if far); calls `f` with every complete line.
+    fn feed(&mut self, piece: &str, followed: bool, f: &mut impl FnMut(&str) -> Result<(), ImportFail>) -> Result<(), ImportFail> {
+        let mut s = piece;
+        if followed {
+            if let Some(t) = s.strip_suffix('\r') {
+                s = t;
+            }
+            if let Some(t) = s.strip_suffix('\\') {
+                self.buf.try_reserve(t.len()).map_err(|_| OutOfMemory)?;
+                self.buf.push_str(t);
+                self.joining = true;
+                return Ok(());
+            }
+        }
+        if self.joining {
+            self.buf.try_reserve(s.len()).map_err(|_| OutOfMemory)?;
+            self.buf.push_str(s);
+            let r = f(&self.buf);
+            self.buf.clear();
+            self.joining = false;
+            r
+        } else {
+            f(s)
+        }
+    }
+}
+
+/// The token count of `tokens(&line[1..])` for an `f` line, as fan triangles.
+#[inline]
+fn fan_triangles(line: &str) -> usize {
+    tokens(&line[1..]).count().saturating_sub(2)
+}
+
+/// Pass 1: what pre_offset, has_mtllib, findMtl and the empty check read from the
+/// whole text, plus capacities, without holding a copy of it.
+pub fn scan_obj(bytes: &[u8], progress: &Progress) -> Result<ObjScan, ImportFail> {
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    let mut count = 0usize;
+    let mut sc = ObjScan { pre: [0.0; 3], far: false, has_mtllib: false, mtllib: None, non_empty: false, vertices: 0, normals: 0, runs: vec![0] };
+    let mut joiner = Joiner::new();
+    let total = bytes.len().max(1) as u64;
+    progress.stage("parse", total);
+    for (k, (at, seg, followed)) in segments(bytes).enumerate() {
+        if k & 0x3FFF == 0x3FFF {
+            if progress.cancelled() {
+                return Err(ImportFail::aborted());
+            }
+            progress.set_done(at as u64 / 4);
+        }
+        let seg: &str = &seg;
+        if !sc.non_empty && seg.chars().any(|c| !is_js_space(c)) {
+            sc.non_empty = true;
+        }
+        for p in line_starts(seg) {
+            if let Some((_, t)) = match_v(seg, p) {
+                let v = [jsnum::to_number(t[0]), jsnum::to_number(t[1]), jsnum::to_number(t[2])];
+                for k in 0..3 {
+                    // Only finite values count (review S3): one `v nan` or `v 1e309` must not decide the offset.
+                    if v[k].is_finite() {
+                        lo[k] = lo[k].min(v[k]);
+                        hi[k] = hi[k].max(v[k]);
+                    }
+                }
+                count += 1;
+            } else if seg.as_bytes().get(p) == Some(&b'm') {
+                // /^mtllib\s/m: the character after "mtllib" may be the \n that ends the segment.
+                if seg[p..].starts_with("mtllib") && (seg[p + 6..].chars().next().map_or(followed, is_js_space)) {
+                    sc.has_mtllib = true;
+                }
+                if sc.mtllib.is_none() {
+                    sc.mtllib = mtllib_capture(seg, p).map(String::from);
+                }
+            }
+        }
+        // Capacities from the lines as the reader will see them (unrewritten: only `v` values change).
+        joiner.feed(seg, followed, &mut |line: &str| {
+            let line = jsnum::trim_start(line);
+            match line.as_bytes().first() {
+                Some(b'v') => match tokens(line).next() {
+                    Some("v") => sc.vertices += 1,
+                    Some("vn") => sc.normals += 1,
+                    _ => {}
+                },
+                Some(b'f') => *sc.runs.last_mut().unwrap() += fan_triangles(line),
+                Some(b'o' | b'g') => {
+                    crate::mem::grow(&mut sc.runs, 1)?;
+                    sc.runs.push(0);
+                }
+                _ => {}
+            }
+            Ok(())
+        })?;
+    }
+    let mut far = 0f64;
+    for k in 0..3 {
+        if lo[k] <= hi[k] {
+            far = far.max(lo[k].abs()).max(hi[k].abs());
+        }
+    }
+    if count > 0 && far > 1e4 {
+        sc.far = true;
+        for k in 0..3 {
+            sc.pre[k] = if lo[k] <= hi[k] { jsnum::round((lo[k] + hi[k]) / 2.0) } else { 0.0 };
+        }
+    }
+    Ok(sc)
+}
+
+/// pre_offset's rewrite of one segment: every `v x y z` at a line start becomes `v x' y' z'`
+/// (x' = String(x - pre)), the rest of the line kept.
+fn rewrite_far<'a>(seg: &'a str, pre: &[f64; 3]) -> Result<Cow<'a, str>, OutOfMemory> {
+    let mut out: Option<String> = None;
+    let mut at = 0usize;
+    for p in line_starts(seg) {
+        let Some((end, t)) = match_v(seg, p) else { continue };
+        let o = out.get_or_insert_with(String::new);
+        o.try_reserve(p - at + 80).map_err(|_| OutOfMemory)?;
+        o.push_str(&seg[at..p]);
+        o.push_str("v ");
+        for k in 0..3 {
+            if k > 0 {
+                o.push(' ');
+            }
+            o.push_str(&js_num_text(jsnum::to_number(t[k]) - pre[k]));
+        }
+        at = end;
+    }
+    Ok(match out {
+        Some(mut o) => {
+            o.try_reserve(seg.len() - at).map_err(|_| OutOfMemory)?;
+            o.push_str(&seg[at..]);
+            Cow::Owned(o)
+        }
+        None => Cow::Borrowed(seg),
+    })
+}
+
+/// `mtl` index among `names` (pipeline.ts findMtl) from the scan's mtllib capture.
+pub fn mtl_index(lib: Option<&str>, names: &[&str]) -> Option<usize> {
+    let get = |n: &str| names.iter().position(|k| *k == n);
+    if let Some(l) = lib {
+        let base = l.rsplit(['\\', '/']).next().unwrap_or(l);
+        if let Some(t) = get(l).or_else(|| get(base)) {
+            return Some(t);
+        }
+    }
+    names.iter().position(|n| n.to_lowercase().ends_with(".mtl"))
+}
+
+/// One line of OBJLoader.parse's loop; true when it was an `o`/`g` line.
+fn obj_line(st: &mut State, raw: &str, progress: &Progress) -> Result<bool, ImportFail> {
+    let line = jsnum::trim_start(raw);
+    let Some(first) = line.chars().next() else { return Ok(false) };
+    match first {
+        '#' => {}
+        'v' => {
+            let mut it = tokens(line);
+            let key = it.next().unwrap_or("");
+            match key {
+                "v" => {
+                    let x = it.next().map(jsnum::parse_float).unwrap_or(f64::NAN);
+                    let y = it.next().map(jsnum::parse_float).unwrap_or(f64::NAN);
+                    let z = it.next().map(jsnum::parse_float).unwrap_or(f64::NAN);
+                    crate::mem::grow(&mut st.vertices, 3)?;
+                    st.vertices.extend([x, y, z]);
+                }
+                "vn" => {
+                    let x = it.next().map(jsnum::parse_float).unwrap_or(f64::NAN);
+                    let y = it.next().map(jsnum::parse_float).unwrap_or(f64::NAN);
+                    let z = it.next().map(jsnum::parse_float).unwrap_or(f64::NAN);
+                    crate::mem::grow(&mut st.normals, 3)?;
+                    st.normals.extend([x, y, z]);
+                }
+                _ => {}
+            }
+        }
+        'f' => {
+            // A fan over the vertices, without collecting them (an n-gon line can be huge).
+            let mut it = tokens(&line[1..]).map(face_vertex);
+            if let (Some(first), Some(mut prev)) = (it.next(), it.next()) {
+                for (j, cur) in it.enumerate() {
+                    add_face(st, [first, prev, cur])?;
+                    prev = cur;
+                    if j & 0xFFFF == 0xFFFF && progress.cancelled() {
+                        return Err(ImportFail::aborted());
+                    }
+                }
+            }
+        }
+        'l' => {
+            // addLineGeometry: 2 vertices per segment.
+            let rest = jsnum::trim(&line[1..]);
+            let n = if line.contains('/') {
+                tokens(rest).filter(|p| !p.split('/').next().unwrap_or("").is_empty()).count()
+            } else if rest.is_empty() {
+                1 // "".split(/\s+/) is [""]
+            } else {
+                tokens(rest).count()
+            };
+            add_loose_vertex(st, Kind::Line, 2 * n.saturating_sub(1));
+        }
+        'p' => {
+            let rest = jsnum::trim(&line[1..]);
+            let n = if rest.is_empty() { 1 } else { tokens(rest).count() };
+            add_loose_vertex(st, Kind::Points, n);
+        }
+        'o' | 'g' => {
+            // /^[og]\s*(.+)?/ then name = result[0].slice(1).trim()
+            let s = &line[1..];
+            let ws = s.len() - s.trim_start_matches(is_js_space).len();
+            let body = &s[ws..];
+            let end = body.find(is_line_term).unwrap_or(body.len());
+            let name = jsnum::trim(&s[..ws + end]).to_string();
+            st.start_object(&name, true)?;
+                return Ok(true);
+        }
+        _ => {
+            if let Some(rest) = line.strip_prefix("usemtl ") {
+                let name = jsnum::trim(rest).to_string();
+                st.obj().start_material(&name)?;
+            }
+            // mtllib, usemap, s and anything else change nothing that reaches the collector.
+        }
+    }
+    Ok(false)
+}
+
+/// read_obj on decoded text (tests and small inputs).
 pub fn read_obj(text: &str, collector: &mut Collector, report: &mut Report, mtl: Option<&str>, progress: &Progress) -> Result<[f64; 3], ImportFail> {
+    let scan = scan_obj(text.as_bytes(), progress)?;
+    read_obj_bytes(text.as_bytes(), &scan, collector, report, mtl, progress)
+}
+
+/// scene.ts readObj + OBJLoader.parse over the file's bytes (BOM already
+/// stripped), without a decoded, rewritten or normalised copy of the text:
+/// the same lines as decode -> pre_offset -> "\r\n"->"\n" -> "\\\n"->"" -> split('\n').
+pub fn read_obj_bytes(bytes: &[u8], scan: &ObjScan, collector: &mut Collector, report: &mut Report, mtl: Option<&str>, progress: &Progress) -> Result<[f64; 3], ImportFail> {
+    // An empty .mtl is no .mtl (TS `!mtl`: "" is falsy), re-review S-3.
+    let mtl = mtl.filter(|m| !m.is_empty());
+    let pre = scan.pre;
+    let materials = match mtl {
+        Some(m) => Some(try_parse_mtl(m)?),
+        None => None,
+    };
+    if scan.has_mtllib && mtl.is_none() {
+        report.warnings.push("mtlMissing".into());
+    }
+    let total = bytes.len().max(1) as u64;
+    progress.stage("parse", total);
+    let mut st = State { vertices: crate::mem::try_capacity(3 * scan.vertices)?, normals: crate::mem::try_capacity(3 * scan.normals)?, objects: Vec::new() };
+    st.start_object("", false)?;
+    // Each run's arrays are sized from pass 1 (no doubling of a 2 GB model's largest object).
+    let mut run = 0usize;
+    let reserve = |st: &mut State, run: usize| -> Result<(), OutOfMemory> {
+        let n = 9 * scan.runs.get(run).copied().unwrap_or(0);
+        let o = st.obj();
+        o.vertices.try_reserve(n).map_err(|_| OutOfMemory)?;
+        o.normals.try_reserve(n).map_err(|_| OutOfMemory)
+    };
+    reserve(&mut st, 0)?;
+    let mut joiner = Joiner::new();
+    let mut lines = 0usize;
+    for (at, seg, followed) in segments(bytes) {
+        lines += 1;
+        if lines & 0x3FFF == 0 {
+            if progress.cancelled() {
+                return Err(ImportFail::aborted());
+            }
+            progress.set_done(at as u64);
+        }
+        let piece = if scan.far { rewrite_far(&seg, &pre)? } else { Cow::Borrowed(&*seg) };
+        joiner.feed(&piece, followed, &mut |raw: &str| {
+            let new_object = obj_line(&mut st, raw, progress)?;
+            if new_object {
+                run += 1;
+                reserve(&mut st, run)?;
+            }
+            Ok(())
+        })?;
+    }
+    if let Some(o) = st.objects.last_mut() {
+        o.finalize(true);
+    }
+    progress.set_done(total);
+    finish_objects(st, collector, report, &materials, pre, progress)
+}
+
+/// The loader's objects as collector parts (OBJLoader result -> scene.ts collectScene).
+fn finish_objects(mut st: State, collector: &mut Collector, report: &mut Report, materials: &Option<HashMap<String, SourceMaterial>>, pre: [f64; 3], progress: &Progress) -> Result<[f64; 3], ImportFail> {
+    let has_primitives = !(st.objects.len() == 1 && st.objects[0].nverts == 0);
+    if !has_primitives {
+        if !st.vertices.is_empty() {
+            report.skipped_other += 1; // the loader's Points cloud
+        }
+        return Ok(pre);
+    }
+    let mut n = 0usize;
+    let objects = std::mem::take(&mut st.objects);
+    for o in objects {
+        if progress.cancelled() {
+            return Err(ImportFail::aborted());
+        }
+        if o.nverts == 0 {
+            continue;
+        }
+        if o.kind != Kind::Mesh {
+            report.skipped_other += 1;
+            continue;
+        }
+        let layer = if o.name.is_empty() { "default".to_string() } else { o.name.clone() };
+        report.objects += 1;
+        let id = format!("o{n}");
+        n += 1;
+        // createdMaterials: one three.js material per source material (name decides ours).
+        let mat_of = |i: usize| -> SourceMaterial {
+            let m = o.materials.get(i).or_else(|| o.materials.first());
+            let name = m.map(|m| m.name.as_str()).unwrap_or("");
+            if !name.is_empty() {
+                if let Some(sm) = materials.as_ref().and_then(|ms| ms.get(name)) {
+                    return sm.clone();
+                }
+            }
+            // sourceMaterial(MeshPhongMaterial): white, opaque, name if any.
+            SourceMaterial { name: if name.is_empty() { None } else { Some(name.to_string()) }, color: 0xffffff, opacity: 1.0, roughness: None, metalness: None, glass: None }
+        };
+        let part = |position: Vec<f32>, normal: Vec<f32>, material: SourceMaterial, skipped: usize, skipped_box: Option<([f64; 3], [f64; 3])>| Part {
+            layer: layer.clone(),
+            object_id: id.clone(),
+            name: Some(o.name.clone()),
+            position,
+            normal: Some(normal),
+            index: None,
+            matrix: Some(IDENTITY),
+            material,
+            skipped,
+            skipped_box,
+        };
+        if o.materials.len() <= 1 {
+            let mat = mat_of(0);
+            let (skipped, skipped_box) = skipped_in(&o.skips, 0, usize::MAX);
+            let Obj { vertices, normals, .. } = o;
+            collector.add(part(vertices, normals, mat, skipped, skipped_box));
+            continue;
+        }
+        // Logical float offsets (what the loader's arrays would hold) -> stored ones.
+        let prefix: Vec<usize> = std::iter::once(0).chain(o.skips.iter().scan(0usize, |acc, s| {
+            *acc += s.tris;
+            Some(*acc)
+        })).collect();
+        let stored = |x: usize| -> usize {
+            // Skipped triangles that start before logical float x (boundaries fall between faces).
+            let k = o.skips.partition_point(|s| 3 * s.at < x);
+            let mut n = prefix[k];
+            if k > 0 {
+                let s = &o.skips[k - 1];
+                let end = 3 * (s.at + 3 * s.tris);
+                if end > x {
+                    // x inside a run: only the triangles that start before it.
+                    n -= s.tris - (x - 3 * s.at).div_ceil(9);
+                }
+            }
+            x - 9 * n
+        };
+        let len = (3 * o.nverts) as i64;
+        for (mi, m) in o.materials.iter().enumerate() {
+            if mi & 0xFFF == 0xFFF && progress.cancelled() {
+                return Err(ImportFail::aborted());
+            }
+            // subarray(start * 3, min(len, (start + count) * 3)), clamped like JS.
+            let count = m.group_count.unwrap_or(0);
+            let s = (m.group_start * 3).clamp(0, len);
+            let e = ((m.group_start + count) * 3).min(len).max(0);
+            let (s, e) = (s as usize, e.max(s) as usize);
+            let (ps, pe) = (stored(s), stored(e));
+            let (skipped, skipped_box) = skipped_in(&o.skips, s / 3, e / 3);
+            collector.add(part(crate::mem::try_copy(&o.vertices[ps..pe])?, crate::mem::try_copy(&o.normals[ps..pe])?, mat_of(mi), skipped, skipped_box));
+        }
+    }
+    Ok(pre)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The pre-task-2 reader (decode -> pre_offset -> CRLF -> backslash-newline -> split), kept as the parity oracle.
+    #[allow(dead_code)]
+fn read_obj_legacy(text: &str, collector: &mut Collector, report: &mut Report, mtl: Option<&str>, progress: &Progress) -> Result<[f64; 3], ImportFail> {
     // An empty .mtl is no .mtl (TS `!mtl`: "" is falsy), re-review S-3.
     let mtl = mtl.filter(|m| !m.is_empty());
     let (pre, text) = pre_offset(text)?;
@@ -678,106 +1172,84 @@ pub fn read_obj(text: &str, collector: &mut Collector, report: &mut Report, mtl:
             }
         }
     }
-    if let Some(o) = st.objects.last_mut() {
-        o.finalize(true);
+        if let Some(o) = st.objects.last_mut() {
+            o.finalize(true);
+        }
+        progress.set_done(total);
+        finish_objects(st, collector, report, &materials, pre, progress)
     }
-    progress.set_done(total);
 
-    let has_primitives = !(st.objects.len() == 1 && st.objects[0].nverts == 0);
-    if !has_primitives {
-        if !st.vertices.is_empty() {
-            report.skipped_other += 1; // the loader's Points cloud
+    /// Everything the collector and report hold after a read, as text (parity comparisons).
+    fn digest(c: Collector, r: &Report, pre: [f64; 3]) -> String {
+        let out = match c.finish(&Progress::new()) {
+            Ok(o) => o,
+            Err(e) => return format!("finish error {}", e.code),
+        };
+        let mut d = format!("pre {:?} objects {} noMesh {} other {} warn {:?} tris {} degen {} nonfinite {} origin {:?}\n", pre.map(f64::to_bits), r.objects, r.skipped_no_mesh, r.skipped_other, r.warnings, out.triangles, out.degenerate, out.non_finite, out.origin.map(f64::to_bits));
+        for l in &out.layers {
+            let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            d += &format!("{} {:?} {:?} {:?} {:?} {:?} {:?}\n", l.name, bits(&l.position), bits(&l.normal), l.index, l.groups, l.materials, l.objects);
         }
-        return Ok(pre);
+        d
     }
-    let mut n = 0usize;
-    let objects = std::mem::take(&mut st.objects);
-    for o in objects {
-        if progress.cancelled() {
-            return Err(ImportFail::aborted());
-        }
-        if o.nverts == 0 {
-            continue;
-        }
-        if o.kind != Kind::Mesh {
-            report.skipped_other += 1;
-            continue;
-        }
-        let layer = if o.name.is_empty() { "default".to_string() } else { o.name.clone() };
-        report.objects += 1;
-        let id = format!("o{n}");
-        n += 1;
-        // createdMaterials: one three.js material per source material (name decides ours).
-        let mat_of = |i: usize| -> SourceMaterial {
-            let m = o.materials.get(i).or_else(|| o.materials.first());
-            let name = m.map(|m| m.name.as_str()).unwrap_or("");
-            if !name.is_empty() {
-                if let Some(sm) = materials.as_ref().and_then(|ms| ms.get(name)) {
-                    return sm.clone();
-                }
-            }
-            // sourceMaterial(MeshPhongMaterial): white, opaque, name if any.
-            SourceMaterial { name: if name.is_empty() { None } else { Some(name.to_string()) }, color: 0xffffff, opacity: 1.0, roughness: None, metalness: None, glass: None }
-        };
-        let part = |position: Vec<f32>, normal: Vec<f32>, material: SourceMaterial, skipped: usize, skipped_box: Option<([f64; 3], [f64; 3])>| Part {
-            layer: layer.clone(),
-            object_id: id.clone(),
-            name: Some(o.name.clone()),
-            position,
-            normal: Some(normal),
-            index: None,
-            matrix: Some(IDENTITY),
-            material,
-            skipped,
-            skipped_box,
-        };
-        if o.materials.len() <= 1 {
-            let mat = mat_of(0);
-            let (skipped, skipped_box) = skipped_in(&o.skips, 0, usize::MAX);
-            let Obj { vertices, normals, .. } = o;
-            collector.add(part(vertices, normals, mat, skipped, skipped_box));
-            continue;
-        }
-        // Logical float offsets (what the loader's arrays would hold) -> stored ones.
-        let prefix: Vec<usize> = std::iter::once(0).chain(o.skips.iter().scan(0usize, |acc, s| {
-            *acc += s.tris;
-            Some(*acc)
-        })).collect();
-        let stored = |x: usize| -> usize {
-            // Skipped triangles that start before logical float x (boundaries fall between faces).
-            let k = o.skips.partition_point(|s| 3 * s.at < x);
-            let mut n = prefix[k];
-            if k > 0 {
-                let s = &o.skips[k - 1];
-                let end = 3 * (s.at + 3 * s.tris);
-                if end > x {
-                    // x inside a run: only the triangles that start before it.
-                    n -= s.tris - (x - 3 * s.at).div_ceil(9);
-                }
-            }
-            x - 9 * n
-        };
-        let len = (3 * o.nverts) as i64;
-        for (mi, m) in o.materials.iter().enumerate() {
-            if mi & 0xFFF == 0xFFF && progress.cancelled() {
-                return Err(ImportFail::aborted());
-            }
-            // subarray(start * 3, min(len, (start + count) * 3)), clamped like JS.
-            let count = m.group_count.unwrap_or(0);
-            let s = (m.group_start * 3).clamp(0, len);
-            let e = ((m.group_start + count) * 3).min(len).max(0);
-            let (s, e) = (s as usize, e.max(s) as usize);
-            let (ps, pe) = (stored(s), stored(e));
-            let (skipped, skipped_box) = skipped_in(&o.skips, s / 3, e / 3);
-            collector.add(part(crate::mem::try_copy(&o.vertices[ps..pe])?, crate::mem::try_copy(&o.normals[ps..pe])?, mat_of(mi), skipped, skipped_box));
-        }
-    }
-    Ok(pre)
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+    fn lossy(b: &[u8]) -> String {
+        let mut o = String::new();
+        for chunk in b.utf8_chunks() {
+            o.push_str(chunk.valid());
+            if !chunk.invalid().is_empty() {
+                o.push('\u{FFFD}');
+            }
+        }
+        o
+    }
+
+    /// Task 2: reading the bytes in segments gives exactly what decode -> pre_offset -> CRLF ->
+    /// backslash-newline -> split gave, on files built from the awkward cases (far models, CR,
+    /// CRLF, U+2028, backslash continuations, a backslash ending a v token, invalid UTF-8, NaN
+    /// tokens, n-gons, o/g/usemtl/mtllib, l and p lines).
+    #[test]
+    fn byte_reader_matches_the_text_pipeline() {
+        let pieces: &[&[u8]] = &[
+            b"v 1 2 3", b"v 20000.5 -3 7", b"v 1e5abc 2 3", b"v nan 1 2", b"v 99999.25 1 2 0.5 0.5 0.5", b"v 1 2", b"v\t3\t4\t5",
+            b"vn 0 0 1", b"vn 1 0 0", b"vt 0 0",
+            b"f 1 2 3", b"f -1 -2 -3", b"f 1/1/1 2/2/2 3/3/3", b"f 1//1 2//2 3//1 4//2", b"f 1 2 3 4 5 6", b"f 1 1 2", b"f 2 x 3",
+            b"o box", b"g", b"g  wall \\", b"o", b"usemtl Glass", b"usemtl ", b"mtllib a.mtl", b"mtllib  ", b"mtllib\tdir\\b.mtl  ",
+            b"l 1 2 3", b"l 1/1 2/2", b"p 1 2", b"# comment", b"", b"   ", b"s off",
+            b"v 1 2 3\\", b"f 1 2 \\", b"v 30000 1 2\r", b"\r", b"v 1 2 3\rv 50000 2 3", b"v 1 2 3\xe2\x80\xa8v 4 5 60000",
+            b"\xff\xfe", b"v 1 \xc3 3", b"\xef\xbb\xbfv 1 2 3", b"\xc2\xa0v 1 2 3", b"f 1 2 3\x0c",
+        ];
+        let seps: &[&[u8]] = &[b"\n", b"\r\n", b"\\\n", b"\\\r\n", b"\n\n", b"\r\r\n", b"\\\\\n"];
+        let names = ["a.mtl", "b.mtl", "x.MTL", "c.txt"];
+        let mut seed = 12345u64;
+        let mut rnd = |n: usize| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((seed >> 33) as usize) % n
+        };
+        for case in 0..20000 {
+            let mut b: Vec<u8> = Vec::new();
+            for _ in 0..(1 + rnd(40)) {
+                b.extend_from_slice(pieces[rnd(pieces.len())]);
+                b.extend_from_slice(seps[if rnd(3) == 0 { rnd(seps.len()) } else { 0 }]);
+            }
+            if rnd(4) == 0 {
+                b.pop();
+            }
+            let text = lossy(&b);
+            let (mut c1, mut r1) = (Collector::new(), Report::default());
+            let old = read_obj_legacy(&text, &mut c1, &mut r1, None, &Progress::new());
+            let (mut c2, mut r2) = (Collector::new(), Report::default());
+            let scan = scan_obj(&b, &Progress::new()).unwrap();
+            let new = read_obj_bytes(&b, &scan, &mut c2, &mut r2, None, &Progress::new());
+            match (old, new) {
+                (Ok(p1), Ok(p2)) => assert_eq!(digest(c1, &r1, p1), digest(c2, &r2, p2), "case {case}: {:?}", String::from_utf8_lossy(&b)),
+                (Err(e1), Err(e2)) => assert_eq!(e1.code, e2.code, "case {case}"),
+                (o, n) => panic!("case {case}: old {:?} new {:?} for {:?}", o.map(|_| ()), n.map(|_| ()), String::from_utf8_lossy(&b)),
+            }
+            assert_eq!(crate::jsnum::trim(&text).is_empty(), !scan.non_empty, "case {case}");
+            assert_eq!(find_mtl_index_legacy(&text, &names), mtl_index(scan.mtllib.as_deref(), &names), "case {case}: {:?}", text);
+        }
+    }
 
     #[test]
     fn memory_safety_net_stops_a_misjudged_file() {

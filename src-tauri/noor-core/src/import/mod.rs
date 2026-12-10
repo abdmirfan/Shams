@@ -282,8 +282,17 @@ fn import_inner(name: &str, bytes: &[u8], companions: &[(String, &[u8])], option
     let default_up = if format == "obj" { "y" } else { "z" };
     let mut timings = Vec::new();
     let mut t0 = std::time::Instant::now();
+    // NOOR_CORE_MEMTRACE=1: heap high-water mark per stage on stderr (perf work, docs/native-core.md).
+    let trace = std::env::var_os("NOOR_CORE_MEMTRACE").is_some();
+    if trace {
+        crate::mem::track_peak(true);
+    }
     let mut lap = |label: &'static str| {
         timings.push((label, t0.elapsed().as_secs_f64()));
+        if trace {
+            eprintln!("memtrace {label}: {:.2} s, peak {} MB, live {} MB", t0.elapsed().as_secs_f64(), crate::mem::peak_bytes() >> 20, crate::mem::live_bytes() >> 20);
+            crate::mem::reset_peak();
+        }
         t0 = std::time::Instant::now();
     };
     progress.stage("read", 0);
@@ -294,17 +303,19 @@ fn import_inner(name: &str, bytes: &[u8], companions: &[(String, &[u8])], option
     lap("hash");
     progress.stage("parse", 0);
     let pre = if format == "obj" {
-        let text = decode(bytes)?;
-        if crate::jsnum::trim(&text).is_empty() {
+        // Read straight from the bytes (task 2: no decoded, rewritten or normalised copy of the text).
+        let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+        let scan = obj::scan_obj(body, progress)?;
+        if !scan.non_empty {
             return Err(ImportFail::new("empty"));
         }
         // Only the companion that holds the materials is decoded.
         let names: Vec<&str> = companions.iter().map(|(n, _)| n.as_str()).collect();
-        let mtl = match obj::find_mtl_index(&text, &names) {
+        let mtl = match obj::mtl_index(scan.mtllib.as_deref(), &names) {
             Some(i) => Some(decode(companions[i].1)?),
             None => None,
         };
-        obj::read_obj(&text, &mut collector, &mut report, mtl.as_deref(), progress)?
+        obj::read_obj_bytes(body, &scan, &mut collector, &mut report, mtl.as_deref(), progress)?
     } else {
         stl::read_stl(bytes, name, &mut collector, &mut report)?
     };

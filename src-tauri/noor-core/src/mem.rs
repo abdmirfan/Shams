@@ -161,6 +161,34 @@ pub fn import_budget() -> u64 {
 pub struct Counting;
 
 static LIVE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static PEAK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static TRACK_PEAK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[inline]
+fn grew(n: u64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let now = LIVE.fetch_add(n, Relaxed) + n;
+    // High-water mark only while measuring (perf tests, NOOR_CORE_MEMTRACE): one extra atomic.
+    if TRACK_PEAK.load(Relaxed) {
+        PEAK.fetch_max(now, Relaxed);
+    }
+}
+
+/// Starts (or stops) recording the heap's high-water mark, from the current size.
+pub fn track_peak(on: bool) {
+    PEAK.store(live_bytes(), std::sync::atomic::Ordering::Relaxed);
+    TRACK_PEAK.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Highest heap size since `track_peak(true)` or the last `reset_peak`.
+pub fn peak_bytes() -> u64 {
+    PEAK.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Restarts the high-water mark from the current size.
+pub fn reset_peak() {
+    PEAK.store(live_bytes(), std::sync::atomic::Ordering::Relaxed);
+}
 
 /// Bytes the process holds on the heap now.
 #[inline]
@@ -174,14 +202,14 @@ unsafe impl std::alloc::GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
         let p = std::alloc::System.alloc(l);
         if !p.is_null() {
-            LIVE.fetch_add(l.size() as u64, std::sync::atomic::Ordering::Relaxed);
+            grew(l.size() as u64);
         }
         p
     }
     unsafe fn alloc_zeroed(&self, l: std::alloc::Layout) -> *mut u8 {
         let p = std::alloc::System.alloc_zeroed(l);
         if !p.is_null() {
-            LIVE.fetch_add(l.size() as u64, std::sync::atomic::Ordering::Relaxed);
+            grew(l.size() as u64);
         }
         p
     }
@@ -193,7 +221,7 @@ unsafe impl std::alloc::GlobalAlloc for Counting {
         let q = std::alloc::System.realloc(p, l, new);
         if !q.is_null() {
             if new >= l.size() {
-                LIVE.fetch_add((new - l.size()) as u64, std::sync::atomic::Ordering::Relaxed);
+                grew((new - l.size()) as u64);
             } else {
                 LIVE.fetch_sub((l.size() - new) as u64, std::sync::atomic::Ordering::Relaxed);
             }
