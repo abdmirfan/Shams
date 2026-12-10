@@ -8,6 +8,7 @@ import { parseModel, type ParseEnv } from "../src/import/parse";
 import { isGlassMaterial } from "../src/import/glass";
 import { applyProjectGlass, glassState, glassSummary, glassTriangles, prepareAssignable, setGlassTransmits, setObjectGlass } from "../src/import/objectroles";
 import { collectWorldGeometries } from "../src/analysis/context";
+import { tinyIfcWith } from "./ifc-fixture";
 
 const require = createRequire(import.meta.url);
 let rhinoP: Promise<unknown> | null = null, ifcP: Promise<unknown> | null = null;
@@ -99,7 +100,7 @@ describe("glass detection", () => {
       "#124=IFCPLATE('KYvctVUKr0kugbFTf53O9L',$,'Steel plate',$,$,#71,#82,$,$);",
       "#125=IFCRELCONTAINEDINSPATIALSTRUCTURE('LYvctVUKr0kugbFTf53O9L',$,$,$,(#120,#121,#124),#50);",
     ].join("\n");
-    const text = readFileSync(join(__dirname, "models", "tiny_mm.ifc"), "utf8").replace("ENDSEC;\nEND-ISO", `${extra}\nENDSEC;\nEND-ISO`);
+    const text = tinyIfcWith(extra);
     const parsed = await parseModel({ name: "glass.ifc", bytes: new TextEncoder().encode(text) }, env);
     const glassOf = (id: string) => parsed.layers.flatMap((l) => l.objects.filter((o) => o.id === id).map((o) => {
       const g = l.groups.find((gr) => gr.start <= o.start && o.start < gr.start + gr.count) ?? { materialIndex: 0 };

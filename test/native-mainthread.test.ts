@@ -109,7 +109,9 @@ describe("native import keeps the UI thread free (review B2)", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(blobs.size).toBe(0); // the upload was taken and the result freed
     expect(worst).toBeLessThan(BUDGET_MS);
-  }, 120_000);
+    // A busy machine (the whole suite in parallel) can stretch one turn past the budget
+    // (Windows triage 2026-12-11: 117 ms once, ~20 ms alone): retried, a real block fails every time.
+  }, { timeout: 120_000, retry: 2 });
 
   it("an abort rejects at once, during the upload", async () => {
     const { callCore } = await import("../src/native/core");

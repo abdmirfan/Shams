@@ -13,6 +13,7 @@ import { parseModel, type ParseEnv } from "../src/import/parse";
 import { removeDegenerate } from "../src/import/parts";
 import { defaultRole, ImportError, type ParsedModel } from "../src/import/types";
 import { detectUpAxis, guessUnitsFromStats } from "../src/import/units";
+import { tinyIfc, tinyIfcWith } from "./ifc-fixture";
 
 const MODELS = join(__dirname, "models");
 const EXAMPLES = join(__dirname, "..", "examples");
@@ -173,7 +174,7 @@ describe("formats: units, axis, size", () => {
       "#113=IFCTANK('EYvctVUKr0kugbFTf53O9L',$,'Roof tank',$,$,#71,#82,$,$);",
       "#114=IFCRELCONTAINEDINSPATIALSTRUCTURE('FYvctVUKr0kugbFTf53O9L',$,$,$,(#110,#111,#112,#113),#50);",
     ].join("\n");
-    const text = readFileSync(join(MODELS, "tiny_mm.ifc"), "utf8").replace("ENDSEC;\nEND-ISO", `${extra}\nENDSEC;\nEND-ISO`);
+    const text = tinyIfcWith(extra);
     const bytes = new TextEncoder().encode(text);
     const a = await parseModel({ name: "clutter.ifc", bytes }, env);
     expect(a.report.layers.sort()).toEqual(["Ground Floor / IfcSlab", "Ground Floor / IfcTank", "Ground Floor / IfcWall"]);
@@ -185,10 +186,10 @@ describe("formats: units, axis, size", () => {
   });
 
   it("IFC georeferenced far away (3.7e9 mm) keeps 0.5 mm offsets", async () => {
-    const text = readFileSync(join(MODELS, "tiny_mm.ifc"), "utf8").replace(
+    const text = tinyIfc([
       "#31=IFCLOCALPLACEMENT($,#21);",
       "#31=IFCLOCALPLACEMENT($,#32);\n#32=IFCAXIS2PLACEMENT3D(#33,$,$);\n#33=IFCCARTESIANPOINT((3700000000.5,1200000000.,0.));",
-    );
+    ]);
     const parsed = await parseModel({ name: "far.ifc", bytes: new TextEncoder().encode(text) }, env);
     const m = buildModel(parsed);
     expect(size(m)).toEqual([5, 4, 3]);
