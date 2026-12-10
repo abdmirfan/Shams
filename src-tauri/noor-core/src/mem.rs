@@ -25,14 +25,37 @@ pub fn try_capacity<T>(n: usize) -> Result<Vec<T>, OutOfMemory> {
     Ok(out)
 }
 
-/// Room for `extra` more elements, growing by doubling (amortised like `push`), fallibly.
+/// Room for `extra` more elements, fallibly. `try_reserve` already grows
+/// amortised (at least doubling, as `push` does), so small vectors stay small:
+/// no fixed minimum, which cost about 2.5 KB per OBJ group (re-review R-B1).
 #[inline]
 pub fn grow<T>(v: &mut Vec<T>, extra: usize) -> Result<(), OutOfMemory> {
     if v.capacity() - v.len() < extra {
-        let want = extra.max(v.len()).max(64);
-        v.try_reserve(want).map_err(|_| OutOfMemory)?;
+        v.try_reserve(extra).map_err(|_| OutOfMemory)?;
     }
     Ok(())
+}
+
+/// `vec![0u8; n]` that reports failure instead of aborting, without touching
+/// the pages: the allocator hands out zeroed memory lazily (calloc /
+/// VirtualAlloc), so a 1.4 GB upload buffer costs microseconds, not the
+/// 0.8 s a memset took on the UI thread (re-review R-B2).
+pub fn try_zeroed_bytes(n: usize) -> Result<Vec<u8>, OutOfMemory> {
+    if n == 0 {
+        return Ok(Vec::new());
+    }
+    let layout = std::alloc::Layout::array::<u8>(n).map_err(|_| OutOfMemory)?;
+    // SAFETY: the layout has a non-zero size; a null result is checked; the
+    // pointer came from the global allocator with exactly this layout (u8,
+    // align 1), so Vec may own and free it with capacity n; alloc_zeroed
+    // initialised all n bytes.
+    unsafe {
+        let p = std::alloc::alloc_zeroed(layout);
+        if p.is_null() {
+            return Err(OutOfMemory);
+        }
+        Ok(Vec::from_raw_parts(p, n, n))
+    }
 }
 
 /// A copy of a slice, fallibly.
@@ -42,8 +65,8 @@ pub fn try_copy<T: Clone>(s: &[T]) -> Result<Vec<T>, OutOfMemory> {
     Ok(out)
 }
 
-/// Installed physical memory in bytes, if the system says.
-pub fn physical_memory() -> Option<u64> {
+/// (installed, available) physical memory in bytes, if the system says.
+pub fn memory_status() -> Option<(u64, u64)> {
     #[cfg(windows)]
     {
         #[repr(C)]
@@ -76,36 +99,111 @@ pub fn physical_memory() -> Option<u64> {
         // SAFETY: `s` is a properly sized and initialised MEMORYSTATUSEX with dwLength set.
         let ok = unsafe { GlobalMemoryStatusEx(&mut s) };
         if ok != 0 && s.total_phys > 0 {
-            return Some(s.total_phys);
+            // What can still be committed matters too: the smaller of free RAM and free commit charge.
+            return Some((s.total_phys, s.avail_phys.min(s.avail_page_file)));
         }
         None
     }
     #[cfg(not(windows))]
     {
         let text = std::fs::read_to_string("/proc/meminfo").ok()?;
-        let line = text.lines().find(|l| l.starts_with("MemTotal:"))?;
-        let kb: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
-        Some(kb * 1024)
+        let field = |name: &str| -> Option<u64> {
+            let line = text.lines().find(|l| l.starts_with(name))?;
+            let kb: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+            Some(kb * 1024)
+        };
+        let total = field("MemTotal:")?;
+        Some((total, field("MemAvailable:").unwrap_or(total)))
     }
+}
+
+/// Installed physical memory in bytes, if the system says.
+pub fn physical_memory() -> Option<u64> {
+    memory_status().map(|(t, _)| t)
 }
 
 /// Budget for one import's peak in the core when the system does not say
 /// how much memory it has: what a 16 GB machine allows (see `import_budget`).
 pub const DEFAULT_BUDGET: u64 = 6 << 30;
 
-/// Peak bytes one import may use in the core: 40 % of physical memory
-/// (6.4 GB on the 16 GB minimum machine, which leaves room for Windows, the
-/// WebView with the model's render buffers and the browser heap), or
-/// `DEFAULT_BUDGET` when unknown. `NOOR_CORE_MEMORY_MB` overrides (tests).
+/// Memory kept free for Windows, the WebView and the rest of the app.
+pub const RESERVE: u64 = 2 << 30;
+
+/// The smallest budget handed out: below it every import is refused anyway.
+pub const MIN_BUDGET: u64 = 256 << 20;
+
+/// What a job may add to the core's heap, from installed and available memory.
+pub fn budget_from(total: u64, avail: u64) -> u64 {
+    (total / 10 * 4).min(avail.saturating_sub(RESERVE)).max(MIN_BUDGET)
+}
+
+/// Peak bytes one job may add to the core's heap: 40 % of physical memory
+/// (6.4 GB on the 16 GB minimum machine), but never more than what is
+/// available now minus a 2 GB reserve (re-review S-6: a model already
+/// loaded, a running job or other apps lower it), or `DEFAULT_BUDGET` when
+/// unknown. `NOOR_CORE_MEMORY_MB` overrides (tests).
 pub fn import_budget() -> u64 {
     if let Some(mb) = std::env::var("NOOR_CORE_MEMORY_MB").ok().and_then(|v| v.trim().parse::<u64>().ok()) {
         return mb << 20;
     }
-    match physical_memory() {
-        Some(b) => b / 10 * 4,
+    match memory_status() {
+        Some((t, a)) => budget_from(t, a),
         None => DEFAULT_BUDGET,
     }
 }
+
+/// Heap accounting: every allocation of the process goes through this
+/// allocator, which keeps a running count of live bytes. A job compares the
+/// count with its cap at each progress check (Progress::cancelled), so a
+/// file the pre-parse estimate misjudges is still stopped near its budget
+/// with `tooBigMemory` instead of growing until Windows aborts the app
+/// (re-review R-B1, step 4).
+pub struct Counting;
+
+static LIVE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Bytes the process holds on the heap now.
+#[inline]
+pub fn live_bytes() -> u64 {
+    LIVE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+// SAFETY: every call forwards to the system allocator with the same layout;
+// the counter is only bookkeeping.
+unsafe impl std::alloc::GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
+        let p = std::alloc::System.alloc(l);
+        if !p.is_null() {
+            LIVE.fetch_add(l.size() as u64, std::sync::atomic::Ordering::Relaxed);
+        }
+        p
+    }
+    unsafe fn alloc_zeroed(&self, l: std::alloc::Layout) -> *mut u8 {
+        let p = std::alloc::System.alloc_zeroed(l);
+        if !p.is_null() {
+            LIVE.fetch_add(l.size() as u64, std::sync::atomic::Ordering::Relaxed);
+        }
+        p
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: std::alloc::Layout) {
+        std::alloc::System.dealloc(p, l);
+        LIVE.fetch_sub(l.size() as u64, std::sync::atomic::Ordering::Relaxed);
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: std::alloc::Layout, new: usize) -> *mut u8 {
+        let q = std::alloc::System.realloc(p, l, new);
+        if !q.is_null() {
+            if new >= l.size() {
+                LIVE.fetch_add((new - l.size()) as u64, std::sync::atomic::Ordering::Relaxed);
+            } else {
+                LIVE.fetch_sub((l.size() - new) as u64, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        q
+    }
+}
+
+#[global_allocator]
+static GLOBAL: Counting = Counting;
 
 #[cfg(test)]
 mod tests {
@@ -118,5 +216,21 @@ mod tests {
         grow(&mut v, 10).unwrap();
         assert!(v.capacity() >= 10);
         assert!(import_budget() > 0);
+        // Lazy zeroed buffers: zero, right length, and cheap (no memset over 1 GiB).
+        let t = std::time::Instant::now();
+        let z = try_zeroed_bytes(1 << 30).unwrap();
+        assert!(t.elapsed().as_millis() < 50, "alloc_zeroed took {:?}", t.elapsed());
+        assert_eq!(z.len(), 1 << 30);
+        assert!(z[0] == 0 && z[(1 << 30) - 1] == 0);
+        drop(z);
+        // Budget: 40 % of RAM, capped by what is free minus the reserve, never below the floor.
+        let g = 1u64 << 30;
+        assert_eq!(budget_from(16 * g, 15 * g), 16 * g / 10 * 4);
+        assert_eq!(budget_from(16 * g, 5 * g), 3 * g);
+        assert_eq!(budget_from(16 * g, g), MIN_BUDGET);
+        // The heap counter follows allocations (absolute: other tests run in parallel and free memory).
+        let v: Vec<u8> = try_vec(64 << 20, 1u8).unwrap();
+        assert!(live_bytes() >= 64 << 20);
+        drop(v);
     }
 }

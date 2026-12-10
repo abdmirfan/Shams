@@ -179,10 +179,22 @@ heavy commit charge pages the whole machine first. So the import:
   binary STL: the facet count (capped by the file size); ASCII STL: the `vertex` lines. Peak
   bytes = 4x file + 56 B per OBJ vertex + 320 B per triangle (OBJ), 2x file + 320 B per
   triangle (STL), plus 2x the companions. Above the budget it answers `tooBigMemory`
-  {mtris, gb} at once, with an EN + AR message (`importErr.tooBigMemory`).
-- **budget** = 40% of physical memory (6.4 GB on the 16 GB minimum; Windows
-  `GlobalMemoryStatusEx`, Linux `/proc/meminfo`), 6 GiB when unknown, `NOOR_CORE_MEMORY_MB`
+  {mtris, gb} at once, with an EN + AR message (`importErr.tooBigMemory`, which shows {gb}).
+  Re-review R-B1 added the costs that are not triangles: 3,072 B per OBJ `o`/`g` (measured
+  2.8 KB), 1,024 B per `usemtl`, 384 B per `.mtl` material, 3 bytes per invalid UTF-8 byte
+  (each becomes U+FFFD), and only the `.mtl` the OBJ names is decoded (other companions are
+  borrowed, never copied). The scan tokenises lines as the parser does (NBSP etc.).
+- **budget** = min(40% of physical memory, available memory - 2 GiB), never below 256 MB
+  (6.4 GB on an idle 16 GB machine; Windows `GlobalMemoryStatusEx` with available = min(free
+  physical, free commit), Linux `/proc/meminfo`), 6 GiB when unknown, `NOOR_CORE_MEMORY_MB`
   overrides; a job may lower it (tests), never raise it. `core_info` reports it.
+- **safety net** (re-review R-B1): a counting global allocator (`mem::Counting`) tracks live
+  heap bytes; `Progress::cancelled()` also trips once the heap passes the job's start + budget,
+  so a misjudged file stops at its budget with `tooBigMemory` (its {gb} never below the
+  budget) instead of paging the machine. No measurable cost on the benchmarks.
+- **no main-thread allocation** (re-review R-B2): `core_blob_write/read` and
+  `save_upload_piece` are async commands, and upload buffers are allocated zeroed and lazily
+  (`mem::try_zeroed_bytes`), so a 1.4 GB upload no longer blocks the UI thread for 0.8 s.
 - **allocates fallibly**: every buffer that grows with the model goes through `mem.rs`
   (`try_reserve`), so a wrong estimate still ends in `tooBigMemory`, not an abort.
 - **counts degenerate faces without storing them**: a 40 MB n-gon of repeated vertices

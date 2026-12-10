@@ -50,6 +50,9 @@ struct ContextSlot {
     installed: Option<(u64, Arc<Occluder>)>,
     /// Id of the newest build asked for: an older build that finishes later is dropped.
     latest: u64,
+    /// Job id of the build in progress: a newer build cancels it (re-review N-b: it kept
+    /// running to the end at 5M triangles for nothing).
+    building: Option<String>,
 }
 
 #[derive(Default)]
@@ -61,6 +64,9 @@ pub struct CoreState {
     /// Context ids are issued here, so two tools (or two pools) can never cast against each other's context.
     context_seq: AtomicU64,
     blobs: Mutex<HashMap<String, Blob>>,
+    /// Blobs freed recently, with the time: a piece that lands after its free (a cancel during a
+    /// write) must not re-create the upload (re-review N-d).
+    freed: Mutex<HashMap<String, Instant>>,
     blob_seq: AtomicU64,
     /// NOOR_IPC_BENCH / NOOR_CORE_SELFTEST was set when the app started (review S6).
     pub diagnostics: bool,
@@ -160,54 +166,78 @@ fn body(state: &CoreState, request: &Request<'_>) -> Result<Vec<u8>, String> {
 /// Writes one piece of an upload (headers noor-blob, noor-offset, noor-total).
 /// Pieces may come in any order and need not be PIECE-sized; bytes never
 /// written stay zero (the padding between arrays).
-#[tauri::command]
+///
+/// Async, so Tauri runs it off the main thread (on Windows the WebView2 host
+/// UI thread): the 8 MB copy and the first piece's allocation never stall
+/// the window. The buffer is allocated zeroed and lazily (re-review R-B2:
+/// a memset of 1.4 GB took 0.8 s on the UI thread).
+#[tauri::command(async)]
 pub fn core_blob_write(state: State<'_, CoreState>, request: Request<'_>) -> Result<(), String> {
-    let id = header(&request, "noor-blob").ok_or("noor-blob header missing")?;
-    if !id_ok(id) {
-        return Err("bad blob id".into());
-    }
-    let offset: usize = header(&request, "noor-offset").and_then(|v| v.parse().ok()).ok_or("noor-offset header missing")?;
-    let total: usize = header(&request, "noor-total").and_then(|v| v.parse().ok()).ok_or("noor-total header missing")?;
-    if total > MAX_BLOB {
-        return Err("upload too large".into());
-    }
-    let InvokeBody::Raw(piece) = request.body() else { return Err("expected a binary body".into()) };
-    let end = offset.checked_add(piece.len()).filter(|&e| e <= total).ok_or("piece runs past the upload size")?;
-    let mut blobs = state.blobs.lock().map_err(|_| "blob table poisoned")?;
-    if !blobs.contains_key(id) {
-        evict(&mut blobs);
-        let (n, bytes) = blobs.values().filter(|b| b.upload).fold((0, 0), |(n, s), b| (n + 1, s + b.data.len()));
-        if n >= MAX_UPLOADS || bytes + total > MAX_UPLOAD_BYTES {
-            return Err("too many uploads at once".into());
+    crate::guard::sync(|| {
+        let id = header(&request, "noor-blob").ok_or("noor-blob header missing")?;
+        if !id_ok(id) {
+            return Err("bad blob id".into());
         }
-        let data = noor_core::mem::try_vec(total, 0u8).map_err(|_| "out of memory for the upload".to_string())?;
-        blobs.insert(id.to_string(), Blob { data, touched: Instant::now(), upload: true });
-    }
-    let buf = blobs.get_mut(id).ok_or("upload vanished")?;
-    if !buf.upload || buf.data.len() != total {
-        return Err("upload size changed".into());
-    }
-    buf.data[offset..end].copy_from_slice(piece);
-    buf.touched = Instant::now();
-    Ok(())
+        let offset: usize = header(&request, "noor-offset").and_then(|v| v.parse().ok()).ok_or("noor-offset header missing")?;
+        let total: usize = header(&request, "noor-total").and_then(|v| v.parse().ok()).ok_or("noor-total header missing")?;
+        if total > MAX_BLOB {
+            return Err("upload too large".into());
+        }
+        let InvokeBody::Raw(piece) = request.body() else { return Err("expected a binary body".into()) };
+        let end = offset.checked_add(piece.len()).filter(|&e| e <= total).ok_or("piece runs past the upload size")?;
+        if let Ok(mut f) = state.freed.lock() {
+            let now = Instant::now();
+            f.retain(|_, t| now.duration_since(*t) < BLOB_TTL);
+            if f.contains_key(id) {
+                return Err("upload was freed".into());
+            }
+        }
+        let mut blobs = state.blobs.lock().map_err(|_| "blob table poisoned")?;
+        if !blobs.contains_key(id) {
+            evict(&mut blobs);
+            let (n, bytes) = blobs.values().filter(|b| b.upload).fold((0, 0), |(n, s), b| (n + 1, s + b.data.len()));
+            if n >= MAX_UPLOADS || bytes + total > MAX_UPLOAD_BYTES {
+                return Err("too many uploads at once".into());
+            }
+            let data = noor_core::mem::try_zeroed_bytes(total).map_err(|_| "out of memory for the upload".to_string())?;
+            blobs.insert(id.to_string(), Blob { data, touched: Instant::now(), upload: true });
+        }
+        let buf = blobs.get_mut(id).ok_or("upload vanished")?;
+        if !buf.upload || buf.data.len() != total {
+            return Err("upload size changed".into());
+        }
+        buf.data[offset..end].copy_from_slice(piece);
+        buf.touched = Instant::now();
+        Ok(())
+    })
 }
 
-/// Reads a piece of a kept result.
-#[tauri::command]
+/// Reads a piece of a kept result (async: off the main thread, as core_blob_write).
+#[tauri::command(async)]
 pub fn core_blob_read(state: State<'_, CoreState>, blob_id: String, offset: usize, length: usize) -> Result<Response, String> {
-    let mut blobs = state.blobs.lock().map_err(|_| "blob table poisoned")?;
-    let b = blobs.get_mut(&blob_id).filter(|b| !b.upload).ok_or_else(|| format!("no result {blob_id}"))?;
-    b.touched = Instant::now();
-    let s = offset.min(b.data.len());
-    let e = s.saturating_add(length.min(PIECE)).min(b.data.len());
-    Ok(Response::new(b.data[s..e].to_vec()))
+    crate::guard::sync(|| {
+        let mut blobs = state.blobs.lock().map_err(|_| "blob table poisoned")?;
+        let b = blobs.get_mut(&blob_id).filter(|b| !b.upload).ok_or_else(|| format!("no result {blob_id}"))?;
+        b.touched = Instant::now();
+        let s = offset.min(b.data.len());
+        let e = s.saturating_add(length.min(PIECE)).min(b.data.len());
+        Ok(Response::new(b.data[s..e].to_vec()))
+    })
 }
 
-/// Frees a kept result or an abandoned upload (idempotent).
+/// Frees a kept result or an abandoned upload (idempotent). The id is
+/// remembered for BLOB_TTL, so a late piece cannot bring the upload back.
 #[tauri::command]
 pub fn core_blob_free(state: State<'_, CoreState>, blob_id: String) {
     if let Ok(mut b) = state.blobs.lock() {
         b.remove(&blob_id);
+    }
+    if id_ok(&blob_id) {
+        if let Ok(mut f) = state.freed.lock() {
+            if f.len() < 4096 {
+                f.insert(blob_id, Instant::now());
+            }
+        }
     }
 }
 
@@ -328,30 +358,48 @@ pub fn core_cancel(state: State<'_, CoreState>, job_id: String) {
 /// build that finishes after a newer one was asked for is not installed.
 #[tauri::command]
 pub async fn core_set_context(app: AppHandle, state: State<'_, CoreState>, request: Request<'_>) -> Result<Response, String> {
-    let bytes = body(&state, &request)?;
-    let id = job_id(&Reader::parse(&bytes)?)?;
-    let context_id = state.context_seq.fetch_add(1, Ordering::SeqCst) + 1;
-    {
-        // Drop the old context first (at 5M triangles it holds ~300 MB); this build is now the newest.
-        let mut c = state.context.lock().map_err(|_| "context poisoned")?;
-        c.installed = None;
-        c.latest = context_id;
-    }
-    let (occ, secs) = run_job(&app, &state, &id, move |p| {
-        let r = Reader::parse(&bytes)?;
-        noor_core::pool().install(|| noor_core::ops::context_from(&r, p))
-    })
-    .await?;
-    let (triangles, max_abs) = (occ.tris.len() / 9, occ.max_abs_coord);
-    {
-        let mut c = state.context.lock().map_err(|_| "context poisoned")?;
-        if c.latest != context_id {
-            return Err("superseded by a newer context".into());
+    crate::guard::guarded(async move {
+        let bytes = body(&state, &request)?;
+        let id = job_id(&Reader::parse(&bytes)?)?;
+        let context_id = {
+            // The id is taken under the lock, so ids and "latest" can never be set out of order (re-review N-b).
+            // Drop the old context first (at 5M triangles it holds ~300 MB); this build is now the newest.
+            let mut c = state.context.lock().map_err(|_| "context poisoned")?;
+            let context_id = state.context_seq.fetch_add(1, Ordering::SeqCst) + 1;
+            c.installed = None;
+            c.latest = context_id;
+            if let Some(old) = c.building.replace(id.clone()) {
+                if let Ok(j) = state.jobs.lock() {
+                    if let Some(flag) = j.get(&old) {
+                        flag.store(true, Ordering::SeqCst);
+                    }
+                }
+            }
+            context_id
+        };
+        let built = run_job(&app, &state, &id, move |p| {
+            let r = Reader::parse(&bytes)?;
+            noor_core::pool().install(|| noor_core::ops::context_from(&r, p))
+        })
+        .await;
+        if let Ok(mut c) = state.context.lock() {
+            if c.building.as_deref() == Some(id.as_str()) {
+                c.building = None;
+            }
         }
-        c.installed = Some((context_id, Arc::new(occ)));
-    }
-    let w = Writer::new(serde_json::json!({ "contextId": context_id, "triangles": triangles, "maxAbs": max_abs, "seconds": secs }));
-    Ok(Response::new(w.finish()))
+        let (occ, secs) = built?;
+        let (triangles, max_abs) = (occ.tris.len() / 9, occ.max_abs_coord);
+        {
+            let mut c = state.context.lock().map_err(|_| "context poisoned")?;
+            if c.latest != context_id {
+                return Err("superseded by a newer context".into());
+            }
+            c.installed = Some((context_id, Arc::new(occ)));
+        }
+        let w = Writer::new(serde_json::json!({ "contextId": context_id, "triangles": triangles, "maxAbs": max_abs, "seconds": secs }));
+        Ok(Response::new(w.finish()))
+    })
+    .await
 }
 
 fn current_context(state: &CoreState, context_id: Option<u64>) -> Result<Arc<Occluder>, String> {
@@ -369,18 +417,21 @@ async fn cell_job(
     request: Request<'_>,
     op: fn(&Occluder, &Reader, &Progress) -> Result<Vec<u8>, String>,
 ) -> Result<Response, String> {
-    let bytes = body(&state, &request)?;
-    let (id, context_id) = {
-        let r = Reader::parse(&bytes)?;
-        (job_id(&r)?, r.meta.get("contextId").and_then(|v| v.as_u64()))
-    };
-    let occ = current_context(&state, context_id)?;
-    let out = run_job(&app, &state, &id, move |p| {
-        let r = Reader::parse(&bytes)?;
-        noor_core::pool().install(|| op(&occ, &r, p))
+    crate::guard::guarded(async move {
+        let bytes = body(&state, &request)?;
+        let (id, context_id) = {
+            let r = Reader::parse(&bytes)?;
+            (job_id(&r)?, r.meta.get("contextId").and_then(|v| v.as_u64()))
+        };
+        let occ = current_context(&state, context_id)?;
+        let out = run_job(&app, &state, &id, move |p| {
+            let r = Reader::parse(&bytes)?;
+            noor_core::pool().install(|| op(&occ, &r, p))
+        })
+        .await?;
+        respond(&state, out)
     })
-    .await?;
-    respond(&state, out)
+    .await
 }
 
 /// Model import (OBJ + MTL, STL; noor-core import/mod.rs). Body: meta
@@ -390,14 +441,17 @@ async fn cell_job(
 /// model does not fit this machine's memory budget (refused before parsing).
 #[tauri::command]
 pub async fn core_import(app: AppHandle, state: State<'_, CoreState>, request: Request<'_>) -> Result<Response, String> {
-    let bytes = body(&state, &request)?;
-    let id = job_id(&Reader::parse(&bytes)?)?;
-    let out = run_job(&app, &state, &id, move |p| {
-        let r = Reader::parse(&bytes)?;
-        noor_core::import::run(&r, p)
+    crate::guard::guarded(async move {
+        let bytes = body(&state, &request)?;
+        let id = job_id(&Reader::parse(&bytes)?)?;
+        let out = run_job(&app, &state, &id, move |p| {
+            let r = Reader::parse(&bytes)?;
+            noor_core::import::run(&r, p)
+        })
+        .await?;
+        respond(&state, out)
     })
-    .await?;
-    respond(&state, out)
+    .await
 }
 
 /// Sun hours per cell on the current context. Body: points, normals, sun,

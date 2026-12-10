@@ -11,6 +11,10 @@ pub struct Progress {
     total: AtomicU64,
     done: AtomicU64,
     stage: Mutex<String>,
+    /// Heap size (mem::live_bytes) at which the job stops; 0 = no cap.
+    mem_cap: AtomicU64,
+    /// The job was stopped because the heap passed `mem_cap`.
+    over_memory: AtomicBool,
 }
 
 impl Progress {
@@ -27,9 +31,29 @@ impl Progress {
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::SeqCst);
     }
+    /// True when the job must stop: cancelled by the user, or the process
+    /// heap grew past this job's memory cap (then `over_memory()` is true).
+    /// Every long loop already polls this, so the memory safety net needs no
+    /// extra checks (re-review R-B1 step 4).
     #[inline]
     pub fn cancelled(&self) -> bool {
-        self.cancel.load(Ordering::Relaxed)
+        if self.cancel.load(Ordering::Relaxed) {
+            return true;
+        }
+        let cap = self.mem_cap.load(Ordering::Relaxed);
+        if cap > 0 && crate::mem::live_bytes() > cap {
+            self.over_memory.store(true, Ordering::Relaxed);
+            return true;
+        }
+        false
+    }
+    /// Lets the job add at most `budget` bytes to the heap from now on.
+    pub fn set_memory_budget(&self, budget: u64) {
+        self.mem_cap.store(crate::mem::live_bytes().saturating_add(budget).max(1), Ordering::Relaxed);
+    }
+    /// The job stopped because it passed its memory budget (not a user cancel).
+    pub fn over_memory(&self) -> bool {
+        self.over_memory.load(Ordering::Relaxed)
     }
     /// Starts a stage: label, amount of work (0 = unknown), nothing done yet.
     pub fn stage(&self, label: &str, total: u64) {

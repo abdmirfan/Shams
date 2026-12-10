@@ -397,7 +397,8 @@ fn remove_non_finite(g: &mut Geo) -> Result<usize, OutOfMemory> {
         return Ok(removed);
     }
     let n = p.len() / 9;
-    let bad: Vec<bool> = (0..n).map(|i| bad_v(3 * i) || bad_v(3 * i + 1) || bad_v(3 * i + 2)).collect();
+    let mut bad: Vec<bool> = mem::try_capacity(n)?;
+    bad.extend((0..n).map(|i| bad_v(3 * i) || bad_v(3 * i + 1) || bad_v(3 * i + 2)));
     let removed = bad.iter().filter(|&&b| b).count();
     if removed > 0 {
         drop_triangles(g, &bad, removed)?;
@@ -437,7 +438,8 @@ fn remove_degenerate(g: &mut Geo, min_area2: f64) -> Result<usize, OutOfMemory> 
         return Ok(removed);
     }
     let n = p.len() / 9;
-    let bad: Vec<bool> = (0..n).map(|i| is_bad(3 * i, 3 * i + 1, 3 * i + 2)).collect();
+    let mut bad: Vec<bool> = mem::try_capacity(n)?;
+    bad.extend((0..n).map(|i| is_bad(3 * i, 3 * i + 1, 3 * i + 2)));
     let removed = bad.iter().filter(|&&b| b).count();
     if removed > 0 {
         drop_triangles(g, &bad, removed)?;
@@ -529,7 +531,7 @@ fn merge_layer(name: String, list: Vec<Baked>, with_edges: bool, progress: &Prog
     let mut position = mem::try_capacity(nv)?;
     let mut normal = mem::try_capacity(nv)?;
     let mut index = mem::try_capacity(ni)?;
-    let mut objects = Vec::with_capacity(items.len());
+    let mut objects = mem::try_capacity(items.len())?;
     let mut groups: Vec<Group> = Vec::new();
     let mut start = 0u32;
     for (mi, _, b) in items {

@@ -7,7 +7,13 @@ use crate::progress::Progress;
 use crate::ray::{self, CellOptions, Occluder};
 use crate::wire::{Reader, Writer};
 use serde_json::{json, Value};
+use std::borrow::Cow;
 use std::time::Instant;
+
+/// Peak bytes per blocker triangle of a shading context (packed occluder,
+/// BVH nodes and the build's scratch), with headroom; checked against the
+/// memory budget before building (re-review S-4).
+pub const CONTEXT_BYTES_PER_TRIANGLE: u64 = 160;
 
 fn strategy_of(meta: &Value) -> Option<Strategy> {
     match meta.get("strategy").and_then(|s| s.as_str()) {
@@ -17,10 +23,11 @@ fn strategy_of(meta: &Value) -> Option<Strategy> {
     }
 }
 
-/// Triangles from `positions` (+ optional `index`), validated.
-pub fn read_triangles(r: &Reader) -> Result<(Vec<f32>, Option<Vec<u32>>), String> {
-    let pos = r.need_f32("positions")?;
-    let index = r.u32s("index")?;
+/// Triangles from `positions` (+ optional `index`), validated; borrowed from
+/// the request when aligned (no copy, re-review S-4).
+pub fn read_triangles<'a>(r: &Reader<'a>) -> Result<(Cow<'a, [f32]>, Option<Cow<'a, [u32]>>), String> {
+    let pos = r.f32_view("positions")?.ok_or("missing array positions")?;
+    let index = r.u32_view("index")?;
     if pos.len() % 3 != 0 {
         return Err("positions length is not a multiple of 3".into());
     }
@@ -39,6 +46,12 @@ pub fn context_from(r: &Reader, progress: &Progress) -> Result<(Occluder, f64), 
     if pos.iter().any(|v| !v.is_finite()) {
         return Err("context positions are not all finite numbers".into());
     }
+    let count = index.as_ref().map_or(pos.len() / 9, |i| i.len() / 3) as u64;
+    let budget = crate::mem::import_budget();
+    if count.saturating_mul(CONTEXT_BYTES_PER_TRIANGLE) > budget {
+        return Err("out of memory building the shading context".into());
+    }
+    progress.set_memory_budget(budget);
     let t0 = Instant::now();
     progress.stage("blockers", 0);
     let tris = Triangles { pos: &pos, index: index.as_deref() };
@@ -47,6 +60,7 @@ pub fn context_from(r: &Reader, progress: &Progress) -> Result<(Occluder, f64), 
     } else {
         match Occluder::try_build_context(&tris, strategy_of(&r.meta), progress) {
             Ok(o) => o,
+            Err(bvh::BuildError::Cancelled) if progress.over_memory() => return Err("out of memory building the shading context".into()),
             Err(bvh::BuildError::Cancelled) => return Err("cancelled".into()),
             Err(bvh::BuildError::OutOfMemory) => return Err("out of memory building the shading context".into()),
             // The workers' TS build refuses it too, with a translated message (context.ts).

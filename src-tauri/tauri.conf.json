@@ -30,7 +30,8 @@
   "bundle": {
     "active": true,
     "resources": {
-      "radiance/": "radiance/"
+      "radiance/": "radiance/",
+      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
     },
     "targets": [
       "nsis"

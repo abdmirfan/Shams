@@ -4,6 +4,7 @@
 //! geometry core noor-core (core.rs: BVH, sun hours/radiation rays, import).
 
 mod core;
+mod guard;
 mod radiance;
 mod radiance_core;
 mod savefile;
@@ -23,6 +24,8 @@ fn launch_file(state: tauri::State<LaunchFile>) -> Option<String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Panics outside a core job are logged to %TEMP%\Noor\noor-panic.log (guard.rs).
+    guard::install_hook();
     tauri::Builder::default()
         .plugin(tauri_plugin_fs::init())
         // Remembers folders the user picked in a dialog (e.g. D:\Projects), so

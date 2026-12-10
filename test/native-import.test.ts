@@ -253,6 +253,21 @@ describe.skipIf(!HAVE)("native import vs TypeScript", () => {
     const r = nativeImport("big.stl", big, {}, { memoryBudget: 100_000 });
     expect(r.error?.code).toBe("tooBigMemory");
     expect(r.error?.params).toEqual({ mtris: "0.1", gb: expect.any(String) });
+    // Re-review R-B1: files whose cost is not in their triangles are counted too.
+    // A group per face (2.8 KB of core memory each, whatever the triangle count):
+    const groups = enc.encode("v 0 0 0\nv 1 0 0\nv 0 1 0\n" + "g a\nf 1 2 3\n".repeat(20_000));
+    expect(nativeImport("groups.obj", groups, {}, { memoryBudget: 20 << 20 }).error?.code).toBe("tooBigMemory");
+    expect(nativeImport("groups.obj", groups, {}, { memoryBudget: 200 << 20 }).result).toBeTruthy();
+    // A .mtl with many materials is counted with the OBJ (only the .mtl it names is decoded):
+    const mtl = enc.encode("newmtl m\nKd 1 1 1\n".repeat(60_000));
+    const tri = enc.encode("mtllib a.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl m\nf 1 2 3\n");
+    expect(nativeImport("a.obj", tri, { "a.mtl": mtl }, { memoryBudget: 20 << 20 }).error?.code).toBe("tooBigMemory");
+    // Invalid UTF-8 grows threefold when decoded (U+FFFD): counted, never a crash.
+    const junk = new Uint8Array(4 << 20).fill(0xff);
+    expect(nativeImport("junk.obj", junk, {}, { memoryBudget: 16 << 20 }).error?.code).toBe("tooBigMemory");
+    // The message says how much memory the model needs, never less than the budget it ran out of.
+    const gb = Number(nativeImport("groups.obj", groups, {}, { memoryBudget: 20 << 20 }).error?.params.gb);
+    expect(gb).toBeGreaterThan(0);
     // A hostile n-gon of repeated vertices: counted without being stored.
     const degen = nativeImport("degen.obj", enc.encode("v 0 0 0\nv 1 0 0\nv 0 1 0\nf " + "1 2 ".repeat(200_000) + "\n"));
     expect(degen.error?.code).toBe("noGeometry");

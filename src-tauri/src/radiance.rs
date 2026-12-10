@@ -117,85 +117,88 @@ struct Progress {
 /// returns its stderr as the error, a cancelled one the error "cancelled".
 #[tauri::command]
 pub async fn radiance_run(app: tauri::AppHandle, jobs: tauri::State<'_, Jobs>, req: RunRequest) -> Result<RunResult, String> {
-    core::check_job_id(&req.job_id)?;
-    core::check_program(&req.program)?;
-    core::check_args(&req.args)?;
-    for f in &req.files { core::check_file_name(&f.name)?; core::check_text(&f.name, &f.text)?; }
-    if let Some(s) = &req.stdin { core::check_text("stdin", s)?; }
-    for f in &req.read { core::check_file_name(f)?; }
-    if let Some(f) = &req.stdout_file { core::check_file_name(f)?; }
+    crate::guard::guarded(async move {
+        core::check_job_id(&req.job_id)?;
+        core::check_program(&req.program)?;
+        core::check_args(&req.args)?;
+        for f in &req.files { core::check_file_name(&f.name)?; core::check_text(&f.name, &f.text)?; }
+        if let Some(s) = &req.stdin { core::check_text("stdin", s)?; }
+        for f in &req.read { core::check_file_name(f)?; }
+        if let Some(f) = &req.stdout_file { core::check_file_name(f)?; }
 
-    let dir = radiance_dir(&app).ok_or("Radiance is not installed")?;
-    let exe = dir.join("bin").join(core::exe_name(&req.program));
-    if !exe.is_file() {
-        return Err(format!("Radiance program missing: {}", exe.display()));
-    }
-    let work = job_root().join(&req.job_id);
-    std::fs::create_dir_all(&work).map_err(|e| format!("Cannot create {}: {e}", work.display()))?;
-    for f in &req.files {
-        std::fs::write(work.join(&f.name), &f.text).map_err(|e| format!("Cannot write {}: {e}", f.name))?;
-    }
+        let dir = radiance_dir(&app).ok_or("Radiance is not installed")?;
+        let exe = dir.join("bin").join(core::exe_name(&req.program));
+        if !exe.is_file() {
+            return Err(format!("Radiance program missing: {}", exe.display()));
+        }
+        let work = job_root().join(&req.job_id);
+        std::fs::create_dir_all(&work).map_err(|e| format!("Cannot create {}: {e}", work.display()))?;
+        for f in &req.files {
+            std::fs::write(work.join(&f.name), &f.text).map_err(|e| format!("Cannot write {}: {e}", f.name))?;
+        }
 
-    // A cancel for this job may already have arrived (radiance_cancel leaves its flag in the table): reuse it.
-    let cancel = jobs.0.lock().map_err(|_| "job table poisoned")?.entry(req.job_id.clone()).or_insert_with(|| Arc::new(AtomicBool::new(false))).clone();
-    if cancel.load(Ordering::SeqCst) {
+        // A cancel for this job may already have arrived (radiance_cancel leaves its flag in the table): reuse it.
+        let cancel = jobs.0.lock().map_err(|_| "job table poisoned")?.entry(req.job_id.clone()).or_insert_with(|| Arc::new(AtomicBool::new(false))).clone();
+        if cancel.load(Ordering::SeqCst) {
+            if let Ok(mut j) = jobs.0.lock() { j.remove(&req.job_id); }
+            let _ = std::fs::remove_dir_all(&work);
+            return Err("cancelled".into());
+        }
+
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        let raypath = format!("{}{sep}{}", work.display(), dir.join("lib").display());
+        let spec = RunSpec {
+            exe,
+            args: req.args.clone(),
+            cwd: work.clone(),
+            env: vec![("RAYPATH".into(), raypath)],
+            stdin: req.stdin.map(String::into_bytes),
+            stdout_file: req.stdout_file.as_ref().map(|f| work.join(f)),
+        };
+        let (app2, id2) = (app.clone(), req.job_id.clone());
+        let mut last = Instant::now() - Duration::from_secs(1);
+        let on_line = move |line: &str| {
+            // At most ~10 events a second; the last line is in the result anyway.
+            if last.elapsed() >= Duration::from_millis(100) {
+                last = Instant::now();
+                let _ = app2.emit("radiance-progress", Progress { job_id: id2.clone(), line: line.to_string() });
+            }
+        };
+        let t0 = Instant::now();
+        let out = tauri::async_runtime::spawn_blocking(move || core::run(spec, cancel, on_line)).await.map_err(|e| e.to_string());
         if let Ok(mut j) = jobs.0.lock() { j.remove(&req.job_id); }
-        let _ = std::fs::remove_dir_all(&work);
-        return Err("cancelled".into());
-    }
 
-    let sep = if cfg!(windows) { ";" } else { ":" };
-    let raypath = format!("{}{sep}{}", work.display(), dir.join("lib").display());
-    let spec = RunSpec {
-        exe,
-        args: req.args.clone(),
-        cwd: work.clone(),
-        env: vec![("RAYPATH".into(), raypath)],
-        stdin: req.stdin.map(String::into_bytes),
-        stdout_file: req.stdout_file.as_ref().map(|f| work.join(f)),
-    };
-    let (app2, id2) = (app.clone(), req.job_id.clone());
-    let mut last = Instant::now() - Duration::from_secs(1);
-    let on_line = move |line: &str| {
-        // At most ~10 events a second; the last line is in the result anyway.
-        if last.elapsed() >= Duration::from_millis(100) {
-            last = Instant::now();
-            let _ = app2.emit("radiance-progress", Progress { job_id: id2.clone(), line: line.to_string() });
+        let finish = |r: Result<RunResult, String>| {
+            if !req.keep { let _ = std::fs::remove_dir_all(&work); }
+            r
+        };
+        let out = match out.and_then(|r| r) {
+            Ok(o) => o,
+            Err(e) => return finish(Err(e)),
+        };
+        if out.cancelled {
+            return finish(Err("cancelled".into()));
         }
-    };
-    let t0 = Instant::now();
-    let out = tauri::async_runtime::spawn_blocking(move || core::run(spec, cancel, on_line)).await.map_err(|e| e.to_string());
-    if let Ok(mut j) = jobs.0.lock() { j.remove(&req.job_id); }
-
-    let finish = |r: Result<RunResult, String>| {
-        if !req.keep { let _ = std::fs::remove_dir_all(&work); }
-        r
-    };
-    let out = match out.and_then(|r| r) {
-        Ok(o) => o,
-        Err(e) => return finish(Err(e)),
-    };
-    if out.cancelled {
-        return finish(Err("cancelled".into()));
-    }
-    if out.code != Some(0) {
-        let tail: String = out.stderr.lines().rev().take(12).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
-        return finish(Err(format!("{} failed (exit {:?}): {tail}", req.program, out.code)));
-    }
-    let mut files = Vec::new();
-    for name in &req.read {
-        match std::fs::read_to_string(work.join(name)) {
-            Ok(text) => files.push(OutFile { name: name.clone(), text }),
-            Err(e) => return finish(Err(format!("Cannot read {name}: {e}"))),
+        if out.code != Some(0) {
+            let tail: String = out.stderr.lines().rev().take(12).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
+            return finish(Err(format!("{} failed (exit {:?}): {tail}", req.program, out.code)));
         }
-    }
-    finish(Ok(RunResult {
-        code: out.code,
-        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-        stderr: out.stderr,
-        files,
-        seconds: t0.elapsed().as_secs_f64(),
-    }))
+        let mut files = Vec::new();
+        for name in &req.read {
+            match std::fs::read_to_string(work.join(name)) {
+                Ok(text) => files.push(OutFile { name: name.clone(), text }),
+                Err(e) => return finish(Err(format!("Cannot read {name}: {e}"))),
+            }
+        }
+        finish(Ok(RunResult {
+            code: out.code,
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: out.stderr,
+            files,
+            seconds: t0.elapsed().as_secs_f64(),
+        }))
+    })
+    .await
 }
 
 /// Stops a job (a running process is killed; its run returns "cancelled").

@@ -30,17 +30,35 @@ use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_fs::FsExt;
 
+/// One upload being written.
+pub struct SaveUpload {
+    data: Vec<u8>,
+    touched: Instant,
+}
+
 /// Uploads being written for `save_file_atomic`, by upload id.
 #[derive(Default)]
-pub struct SaveUploads(Mutex<HashMap<String, Vec<u8>>>);
+pub struct SaveUploads(Mutex<HashMap<String, SaveUpload>>);
 
 /// Largest file written at once (the 1.5 GB import limit inside a project, plus headroom).
 const MAX_UPLOAD: usize = 3_000_000_000;
+/// Uploads being written together (a save, an autosave, recent.json), and their total size
+/// (re-review S-5: the same limits as the core's uploads).
+const MAX_UPLOADS: usize = 4;
+const MAX_UPLOAD_BYTES: usize = 2 * MAX_UPLOAD;
+/// An upload nobody wrote for this long is dropped (a page reload during a save).
+const UPLOAD_TTL: Duration = Duration::from_secs(300);
+
+fn evict(uploads: &mut HashMap<String, SaveUpload>) {
+    let now = Instant::now();
+    uploads.retain(|_, u| now.duration_since(u.touched) < UPLOAD_TTL);
+}
 
 fn upload_id_ok(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
@@ -51,26 +69,39 @@ fn header<'a>(request: &'a Request<'_>, name: &str) -> Option<&'a str> {
 }
 
 /// Writes one piece of an upload (headers noor-save, noor-offset, noor-total; raw body).
-#[tauri::command]
+/// Async (off the main thread) with a lazily zeroed, fallible buffer, as the core's uploads.
+#[tauri::command(async)]
 pub fn save_upload_piece(state: State<'_, SaveUploads>, request: Request<'_>) -> Result<(), String> {
-    let id = header(&request, "noor-save").ok_or("noor-save header missing")?;
-    if !upload_id_ok(id) {
-        return Err("bad upload id".into());
-    }
-    let offset: usize = header(&request, "noor-offset").and_then(|v| v.parse().ok()).ok_or("noor-offset header missing")?;
-    let total: usize = header(&request, "noor-total").and_then(|v| v.parse().ok()).ok_or("noor-total header missing")?;
-    if total > MAX_UPLOAD {
-        return Err("file too large".into());
-    }
-    let InvokeBody::Raw(piece) = request.body() else { return Err("expected a binary body".into()) };
-    let end = offset.checked_add(piece.len()).filter(|&e| e <= total).ok_or("piece runs past the upload size")?;
-    let mut uploads = state.0.lock().map_err(|_| "upload table poisoned")?;
-    let buf = uploads.entry(id.to_string()).or_insert_with(|| vec![0u8; total]);
-    if buf.len() != total {
-        return Err("upload size changed".into());
-    }
-    buf[offset..end].copy_from_slice(piece);
-    Ok(())
+    crate::guard::sync(|| {
+        let id = header(&request, "noor-save").ok_or("noor-save header missing")?;
+        if !upload_id_ok(id) {
+            return Err("bad upload id".into());
+        }
+        let offset: usize = header(&request, "noor-offset").and_then(|v| v.parse().ok()).ok_or("noor-offset header missing")?;
+        let total: usize = header(&request, "noor-total").and_then(|v| v.parse().ok()).ok_or("noor-total header missing")?;
+        if total > MAX_UPLOAD {
+            return Err("file too large".into());
+        }
+        let InvokeBody::Raw(piece) = request.body() else { return Err("expected a binary body".into()) };
+        let end = offset.checked_add(piece.len()).filter(|&e| e <= total).ok_or("piece runs past the upload size")?;
+        let mut uploads = state.0.lock().map_err(|_| "upload table poisoned")?;
+        if !uploads.contains_key(id) {
+            evict(&mut uploads);
+            let (n, bytes) = uploads.values().fold((0, 0), |(n, b), u| (n + 1, b + u.data.len()));
+            if n >= MAX_UPLOADS || bytes + total > MAX_UPLOAD_BYTES {
+                return Err("too many saves at once".into());
+            }
+            let data = noor_core::mem::try_zeroed_bytes(total).map_err(|_| "out of memory for the save".to_string())?;
+            uploads.insert(id.to_string(), SaveUpload { data, touched: Instant::now() });
+        }
+        let buf = uploads.get_mut(id).ok_or("upload vanished")?;
+        if buf.data.len() != total {
+            return Err("upload size changed".into());
+        }
+        buf.data[offset..end].copy_from_slice(piece);
+        buf.touched = Instant::now();
+        Ok(())
+    })
 }
 
 /// Frees an abandoned upload.
@@ -216,12 +247,35 @@ pub fn project_target(path: &str, allowed: impl Fn(&Path) -> bool) -> Result<Pat
     if !path.is_char_boundary(cut) {
         return Err("only .noor project files can be saved here".into());
     }
+    if has_odd_name(&p) {
+        return Err("not a usable file name".into());
+    }
     let stem = PathBuf::from(&path[..cut]);
     if allowed(&p) || allowed(&stem) {
         Ok(p)
     } else {
         Err("this file was not chosen in the Save dialog".into())
     }
+}
+
+/// A file name Windows treats specially (re-review N-j): an alternate data
+/// stream (`x:y.noor`, a colon after the drive) or a reserved device name
+/// (`NUL.noor`, `COM1.noor`, ...). Refused on every system, so a project
+/// path behaves the same everywhere.
+fn has_odd_name(p: &Path) -> bool {
+    let s = p.to_string_lossy();
+    // A drive prefix `C:` is the only colon allowed.
+    let rest = if s.len() >= 2 && s.as_bytes()[1] == b':' && s.as_bytes()[0].is_ascii_alphabetic() { &s[2..] } else { &s[..] };
+    if rest.contains(':') {
+        return true;
+    }
+    let stem = p.file_name().and_then(|n| n.to_str()).map(|n| n.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase()).unwrap_or_default();
+    let reserved = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"];
+    if reserved.contains(&stem.as_str()) {
+        return true;
+    }
+    let numbered = (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit();
+    numbered
 }
 
 /// A file in the app data folder: `recent.json` or `autosave/<name>.autosave.noor`.
@@ -254,25 +308,28 @@ fn in_user_folders(app: &AppHandle, p: &Path) -> bool {
 /// `kind` "project": `path` is the project file. `kind` "appdata": `path` is relative to the app data folder.
 #[tauri::command]
 pub async fn save_file_atomic(app: AppHandle, state: State<'_, SaveUploads>, kind: String, path: String, upload_id: String) -> Result<(), String> {
-    // Take the upload first, so it is freed whatever happens below.
-    let bytes = state.0.lock().map_err(|_| "upload table poisoned")?.remove(&upload_id).ok_or_else(|| format!("no upload {upload_id}"))?;
-    let target = match kind.as_str() {
-        "project" => {
-            let scope = app.fs_scope();
-            project_target(&path, |p| (scope.is_allowed(p) && !scope.is_forbidden(p)) || in_user_folders(&app, p))?
-        }
-        "appdata" => {
-            let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
-            let t = appdata_target(&base, &path)?;
-            fs::create_dir_all(parent_dir(&t).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-            t
-        }
-        _ => return Err("unknown kind".into()),
-    };
-    tauri::async_runtime::spawn_blocking(move || write_atomic(&target, &bytes))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+    crate::guard::guarded(async move {
+        // Take the upload first, so it is freed whatever happens below.
+        let bytes = state.0.lock().map_err(|_| "upload table poisoned")?.remove(&upload_id).ok_or_else(|| format!("no upload {upload_id}"))?.data;
+        let target = match kind.as_str() {
+            "project" => {
+                let scope = app.fs_scope();
+                project_target(&path, |p| (scope.is_allowed(p) && !scope.is_forbidden(p)) || in_user_folders(&app, p))?
+            }
+            "appdata" => {
+                let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
+                let t = appdata_target(&base, &path)?;
+                fs::create_dir_all(parent_dir(&t).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+                t
+            }
+            _ => return Err("unknown kind".into()),
+        };
+        tauri::async_runtime::spawn_blocking(move || write_atomic(&target, &bytes))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -288,6 +345,19 @@ mod tests {
 
     fn leftovers(d: &Path) -> Vec<String> {
         fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".tmp")).collect()
+    }
+
+    #[test]
+    fn odd_windows_names_refused() {
+        let yes = |_: &Path| true;
+        #[cfg(windows)]
+        let (ads, nul, com, ok) = ("C:\\p\\x:y.noor", "C:\\p\\NUL.noor", "C:\\p\\com1.noor", "C:\\p\\console.noor");
+        #[cfg(not(windows))]
+        let (ads, nul, com, ok) = ("/p/x:y.noor", "/p/NUL.noor", "/p/com1.noor", "/p/console.noor");
+        assert!(project_target(ads, yes).is_err());
+        assert!(project_target(nul, yes).is_err());
+        assert!(project_target(com, yes).is_err());
+        assert!(project_target(ok, yes).is_ok());
     }
 
     #[test]

@@ -201,7 +201,37 @@ macro_rules! get_fn {
             }
             const S: usize = std::mem::size_of::<$t>();
             let b = &self.bytes[a.offset..a.offset + a.length * S];
-            Ok(Some(b.chunks_exact(S).map(|c| <$t>::from_le_bytes(c.try_into().unwrap())).collect()))
+            // Fallible: a large array must not abort the app when memory is short (re-review S-4).
+            let mut out = crate::mem::try_capacity(a.length).map_err(|_| format!("out of memory reading array {name}"))?;
+            out.extend(b.chunks_exact(S).map(|c| <$t>::from_le_bytes(c.try_into().unwrap())));
+            Ok(Some(out))
+        }
+    };
+}
+
+macro_rules! view_fn {
+    ($name:ident, $copy:ident, $t:ty, $tag:literal) => {
+        /// The named array without a copy when the buffer allows it (little-endian
+        /// machine, element-aligned offset: the writer pads every array to 8
+        /// bytes); otherwise a fallible copy. Re-review S-4: the shading context
+        /// held the request, a copy and the packed BVH at once.
+        pub fn $name(&self, name: &str) -> Result<Option<std::borrow::Cow<'a, [$t]>>, String> {
+            let Some(a) = self.arrays.iter().find(|a| a.name == name) else { return Ok(None) };
+            if a.ty != $tag {
+                return Err(format!("array {name}: type {} expected {}", a.ty, $tag));
+            }
+            const S: usize = std::mem::size_of::<$t>();
+            let b: &'a [u8] = &self.bytes[a.offset..a.offset + a.length * S];
+            #[cfg(target_endian = "little")]
+            {
+                // SAFETY: $t is a plain number type for which every bit pattern is valid;
+                // align_to only returns a non-empty middle at a correctly aligned address.
+                let (head, mid, tail) = unsafe { b.align_to::<$t>() };
+                if head.is_empty() && tail.is_empty() && mid.len() == a.length {
+                    return Ok(Some(std::borrow::Cow::Borrowed(mid)));
+                }
+            }
+            Ok(self.$copy(name)?.map(std::borrow::Cow::Owned))
         }
     };
 }
@@ -236,12 +266,14 @@ impl<'a> Reader<'a> {
     get_fn!(u32s, u32, "u32");
     get_fn!(i32s, i32, "i32");
     get_fn!(u16s, u16, "u16");
+    view_fn!(f32_view, f32s, f32, "f32");
+    view_fn!(u32_view, u32s, u32, "u32");
     pub fn u8s(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
         let Some(a) = self.arrays.iter().find(|a| a.name == name) else { return Ok(None) };
         if a.ty != "u8" {
             return Err(format!("array {name}: type {} expected u8", a.ty));
         }
-        Ok(Some(self.bytes[a.offset..a.offset + a.length].to_vec()))
+        Ok(Some(crate::mem::try_copy(&self.bytes[a.offset..a.offset + a.length]).map_err(|_| format!("out of memory reading array {name}"))?))
     }
     /// The named u8 array without a copy.
     pub fn u8_slice(&self, name: &str) -> Result<Option<&'a [u8]>, String> {

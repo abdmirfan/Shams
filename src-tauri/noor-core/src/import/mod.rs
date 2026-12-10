@@ -37,6 +37,17 @@ pub const MAX_FILE_BYTES: u64 = 1_610_612_736;
 pub const CORE_BYTES_PER_TRIANGLE: u64 = 320;
 /// Peak core memory per `v` line of an OBJ (f64 xyz with growth headroom).
 pub const CORE_BYTES_PER_OBJ_VERTEX: u64 = 56;
+/// Peak core memory per `vn` line (f64 xyz with growth headroom).
+pub const CORE_BYTES_PER_OBJ_NORMAL: u64 = 56;
+/// Peak core memory per `o`/`g` line: the loader's object, its part, its
+/// layer in the collector and the layer's arrays and JSON in the result.
+/// Measured with the CLI (one degenerate face per group, re-review R-B1),
+/// with headroom; see docs/native-core.md section 5.
+pub const CORE_BYTES_PER_OBJ_GROUP: u64 = 3072;
+/// Peak core memory per `usemtl` line (material record, part, group, JSON).
+pub const CORE_BYTES_PER_OBJ_MATERIAL: u64 = 1024;
+/// Peak core memory per `newmtl` line of an .mtl companion (map entry, clones).
+pub const CORE_BYTES_PER_MTL_MATERIAL: u64 = 384;
 
 /// What an import will need, from a quick scan before parsing (review B1).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -47,29 +58,88 @@ pub struct Estimate {
     pub bytes: u64,
 }
 
+/// Length of `TextDecoder("utf-8").decode(bytes)`: every invalid sequence
+/// becomes U+FFFD (3 bytes), so broken text can grow up to 3x when decoded.
+pub fn decoded_len(bytes: &[u8]) -> u64 {
+    let mut len = 0u64;
+    let mut rest = bytes;
+    loop {
+        match std::str::from_utf8(rest) {
+            Ok(_) => return len + rest.len() as u64,
+            Err(e) => {
+                let ok = e.valid_up_to();
+                let bad = e.error_len().unwrap_or(rest.len() - ok);
+                len += ok as u64 + 3;
+                rest = &rest[ok + bad..];
+            }
+        }
+    }
+}
+
+/// Counts what an OBJ holds without parsing it, line by line with the
+/// reader's own rules (re-review R-B1): split on `\n`, JS whitespace
+/// (form feed, NBSP, ...) between tokens, any line starting with `f` is a
+/// face, `o`/`g`/`usemtl` lines cost an object or material each.
+fn estimate_obj(bytes: &[u8], progress: Option<&Progress>) -> Result<Estimate, ImportFail> {
+    let (mut tris, mut verts, mut normals, mut groups, mut mats) = (0u64, 0u64, 0u64, 0u64, 0u64);
+    for (k, raw) in bytes.split(|&b| b == b'\n').enumerate() {
+        if k & 0x3FFF == 0x3FFF && progress.is_some_and(|p| p.cancelled()) {
+            return Err(ImportFail::aborted());
+        }
+        let text = String::from_utf8_lossy(raw);
+        let line = crate::jsnum::trim_start(&text);
+        let Some(first) = line.chars().next() else { continue };
+        match first {
+            'f' => {
+                let n = line[1..].split(crate::jsnum::is_js_space).filter(|t| !t.is_empty()).count() as u64;
+                tris += n.saturating_sub(2);
+            }
+            'v' => match line.split(crate::jsnum::is_js_space).next().unwrap_or("") {
+                "v" => verts += 1,
+                "vn" => normals += 1,
+                _ => {}
+            },
+            'o' | 'g' => groups += 1,
+            'u' if line.starts_with("usemtl ") => mats += 1,
+            _ => {}
+        }
+    }
+    let len = bytes.len() as u64;
+    // The text: the body, its decoded copy, and up to two rewritten copies (far coordinates, CRLF).
+    let text = len + 3 * decoded_len(bytes);
+    let bytes = text
+        + verts * CORE_BYTES_PER_OBJ_VERTEX
+        + normals * CORE_BYTES_PER_OBJ_NORMAL
+        + groups * CORE_BYTES_PER_OBJ_GROUP
+        + mats * CORE_BYTES_PER_OBJ_MATERIAL
+        + tris * CORE_BYTES_PER_TRIANGLE;
+    Ok(Estimate { triangles: tris, bytes })
+}
+
+/// What a companion costs: an .mtl is decoded and parsed (decoded text, map
+/// entries); other companions are only hashed (the bytes themselves).
+pub fn estimate_companion(name: &str, bytes: &[u8]) -> u64 {
+    let len = bytes.len() as u64;
+    if !name.to_lowercase().ends_with(".mtl") {
+        return len;
+    }
+    let newmtl = bytes.split(|&b| b == b'\n').filter(|l| {
+        let t = String::from_utf8_lossy(l);
+        crate::jsnum::trim_start(&t).starts_with("newmtl")
+    }).count() as u64;
+    len + decoded_len(bytes) + newmtl * CORE_BYTES_PER_MTL_MATERIAL
+}
+
 /// Counts what the file holds without parsing it.
 pub fn estimate(format: &str, bytes: &[u8]) -> Estimate {
+    estimate_with(format, bytes, None).unwrap_or_default()
+}
+
+/// `estimate` with cancel checks (a 1.5 GB scan takes seconds).
+pub fn estimate_with(format: &str, bytes: &[u8], progress: Option<&Progress>) -> Result<Estimate, ImportFail> {
     let len = bytes.len() as u64;
     match format {
-        "obj" => {
-            let (mut tris, mut verts) = (0u64, 0u64);
-            for line in bytes.split(|&b| b == b'\n' || b == b'\r') {
-                let mut i = 0;
-                while i < line.len() && (line[i] == b' ' || line[i] == b'\t') {
-                    i += 1;
-                }
-                let Some(&c) = line.get(i) else { continue };
-                let sep = line.get(i + 1).is_some_and(|&b| b == b' ' || b == b'\t');
-                if c == b'v' && sep {
-                    verts += 1;
-                } else if c == b'f' && sep {
-                    let n = line[i + 1..].split(|&b| b == b' ' || b == b'\t').filter(|t| !t.is_empty()).count() as u64;
-                    tris += n.saturating_sub(2);
-                }
-            }
-            // The text: the body, its decoded copy, and up to two rewritten copies (far coordinates, CRLF).
-            Estimate { triangles: tris, bytes: 4 * len + verts * CORE_BYTES_PER_OBJ_VERTEX + tris * CORE_BYTES_PER_TRIANGLE }
-        }
+        "obj" => estimate_obj(bytes, progress),
         _ => {
             let tris = if stl::is_binary_stl(bytes) {
                 // The facet count, but never more facets than the file holds (a short file falls back).
@@ -79,7 +149,7 @@ pub fn estimate(format: &str, bytes: &[u8]) -> Estimate {
                 let n = bytes.windows(6).filter(|w| w == b"vertex").count() as u64;
                 n / 3 + 1
             };
-            Estimate { triangles: tris, bytes: 2 * len + tris * CORE_BYTES_PER_TRIANGLE }
+            Ok(Estimate { triangles: tris, bytes: 2 * len + tris * CORE_BYTES_PER_TRIANGLE })
         }
     }
 }
@@ -111,12 +181,24 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
 
+/// sha256_hex in 64 MB steps with a cancel check between them (re-review N-a: 4 s at 1.5 GB).
+pub fn sha256_hex_cancellable(bytes: &[u8], progress: &Progress) -> Result<String, ImportFail> {
+    let mut h = Sha256::new();
+    for c in bytes.chunks(64 << 20) {
+        if progress.cancelled() {
+            return Err(ImportFail::aborted());
+        }
+        h.update(c);
+    }
+    Ok(hex(&h.finalize()))
+}
+
 /// hash.ts combinedSha256 (names sorted as JS sorts strings: by UTF-16 code units).
-pub fn combined_sha256(main_name: &str, main_sha: &str, companions: &[(String, Vec<u8>)]) -> Option<String> {
+pub fn combined_sha256(main_name: &str, main_sha: &str, companions: &[(String, &[u8])]) -> Option<String> {
     if companions.is_empty() {
         return None;
     }
-    let mut names: Vec<&(String, Vec<u8>)> = companions.iter().collect();
+    let mut names: Vec<&(String, &[u8])> = companions.iter().collect();
     names.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
     let mut text = format!("{main_name}\t{main_sha}\n");
     for (n, b) in names {
@@ -125,13 +207,20 @@ pub fn combined_sha256(main_name: &str, main_sha: &str, companions: &[(String, V
     Some(sha256_hex(text.as_bytes()))
 }
 
-/// TextDecoder("utf-8").decode: lossy, BOM dropped.
-fn decode(bytes: &[u8]) -> String {
-    let s = String::from_utf8_lossy(bytes).into_owned();
-    match s.strip_prefix('\u{FEFF}') {
-        Some(t) => t.to_string(),
-        None => s,
+/// TextDecoder("utf-8").decode: lossy (U+FFFD per invalid sequence, as
+/// String::from_utf8_lossy), BOM dropped; the buffer reserved fallibly with
+/// its exact final size (re-review S-4: invalid text grows up to 3x).
+fn decode(bytes: &[u8]) -> Result<String, crate::mem::OutOfMemory> {
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    let mut out = String::new();
+    out.try_reserve_exact(decoded_len(bytes) as usize).map_err(|_| crate::mem::OutOfMemory)?;
+    for chunk in bytes.utf8_chunks() {
+        out.push_str(chunk.valid());
+        if !chunk.invalid().is_empty() {
+            out.push('\u{FFFD}');
+        }
     }
+    Ok(out)
 }
 
 /// Everything the import produces before encoding.
@@ -144,17 +233,28 @@ pub struct Imported {
 
 /// parse.ts parseModel + finishParse + split.ts prepareLayers, for OBJ and
 /// STL, within `budget` bytes of peak memory (mem::import_budget).
-pub fn import(name: &str, bytes: &[u8], companions: &[(String, Vec<u8>)], options: Value, progress: &Progress) -> Result<Imported, ImportFail> {
+pub fn import(name: &str, bytes: &[u8], companions: &[(String, &[u8])], options: Value, progress: &Progress) -> Result<Imported, ImportFail> {
     import_within(name, bytes, companions, options, progress, crate::mem::import_budget())
 }
 
 /// `import` with an explicit memory budget (tests).
-pub fn import_within(name: &str, bytes: &[u8], companions: &[(String, Vec<u8>)], options: Value, progress: &Progress, budget: u64) -> Result<Imported, ImportFail> {
+pub fn import_within(name: &str, bytes: &[u8], companions: &[(String, &[u8])], options: Value, progress: &Progress, budget: u64) -> Result<Imported, ImportFail> {
     let mut est = Estimate::default();
-    import_inner(name, bytes, companions, options, progress, budget, &mut est).map_err(|e| if e.code == "tooBigMemory" { too_big(&est) } else { e })
+    // The safety net: whatever the estimate said, the job stops near its budget (Progress::cancelled).
+    progress.set_memory_budget(budget);
+    import_inner(name, bytes, companions, options, progress, budget, &mut est).map_err(|e| {
+        if e.code == "tooBigMemory" || (e.code == "aborted" && progress.over_memory()) {
+            // A job stopped at run time needed more than its budget, whatever the estimate said:
+            // the message's "{gb}" is never below the budget it ran out of (review N-f).
+            est.bytes = est.bytes.max(budget);
+            too_big(&est)
+        } else {
+            e
+        }
+    })
 }
 
-fn import_inner(name: &str, bytes: &[u8], companions: &[(String, Vec<u8>)], options: Value, progress: &Progress, budget: u64, est: &mut Estimate) -> Result<Imported, ImportFail> {
+fn import_inner(name: &str, bytes: &[u8], companions: &[(String, &[u8])], options: Value, progress: &Progress, budget: u64, est: &mut Estimate) -> Result<Imported, ImportFail> {
     if bytes.is_empty() {
         return Err(ImportFail::new("empty"));
     }
@@ -173,8 +273,9 @@ fn import_inner(name: &str, bytes: &[u8], companions: &[(String, Vec<u8>)], opti
             return Err(ImportFail::fallback(&format!("unknown parse option {k}")));
         }
     }
-    *est = estimate(format, bytes);
-    est.bytes += companions.iter().map(|(_, b)| 2 * b.len() as u64).sum::<u64>();
+    *est = estimate_with(format, bytes, Some(progress))?;
+    // Companions: held as the upload and a copy, plus an .mtl's decoded text and materials.
+    est.bytes += companions.iter().map(|(n, b)| b.len() as u64 + estimate_companion(n, b)).sum::<u64>();
     if est.bytes > budget {
         return Err(ImportFail::out_of_memory());
     }
@@ -186,20 +287,24 @@ fn import_inner(name: &str, bytes: &[u8], companions: &[(String, Vec<u8>)], opti
         t0 = std::time::Instant::now();
     };
     progress.stage("read", 0);
-    let sha = sha256_hex(bytes);
+    let sha = sha256_hex_cancellable(bytes, progress)?;
     let combined = combined_sha256(name, &sha, companions);
     let mut report = Report::default();
     let mut collector = Collector::new();
     lap("hash");
     progress.stage("parse", 0);
     let pre = if format == "obj" {
-        let text = decode(bytes);
+        let text = decode(bytes)?;
         if crate::jsnum::trim(&text).is_empty() {
             return Err(ImportFail::new("empty"));
         }
-        let comp: Vec<(String, String)> = companions.iter().map(|(n, b)| (n.clone(), decode(b))).collect();
-        let mtl = obj::find_mtl(&text, &comp);
-        obj::read_obj(&text, &mut collector, &mut report, mtl, progress)?
+        // Only the companion that holds the materials is decoded.
+        let names: Vec<&str> = companions.iter().map(|(n, _)| n.as_str()).collect();
+        let mtl = match obj::find_mtl_index(&text, &names) {
+            Some(i) => Some(decode(companions[i].1)?),
+            None => None,
+        };
+        obj::read_obj(&text, &mut collector, &mut report, mtl.as_deref(), progress)?
     } else {
         stl::read_stl(bytes, name, &mut collector, &mut report)?
     };
@@ -378,8 +483,8 @@ pub fn encode(mut imp: Imported, seconds: f64) -> Result<Vec<u8>, crate::mem::Ou
 /// first file and with the bytes of its last; integer-like names first, in
 /// ascending order (ECMAScript own-key order). Decides the .mtl found, the
 /// combined hash and the names reported.
-pub fn as_record(list: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
-    let mut out: Vec<(String, Vec<u8>)> = Vec::with_capacity(list.len());
+pub fn as_record<B>(list: Vec<(String, B)>) -> Vec<(String, B)> {
+    let mut out: Vec<(String, B)> = Vec::with_capacity(list.len());
     for (n, b) in list {
         match out.iter_mut().find(|(m, _)| *m == n) {
             Some(e) => e.1 = b,
@@ -406,10 +511,11 @@ pub fn run(r: &Reader, progress: &Progress) -> Result<Vec<u8>, String> {
     let name = r.meta.get("name").and_then(|v| v.as_str()).ok_or("import: meta.name missing")?.to_string();
     let bytes = r.u8_slice("file")?.ok_or("import: array file missing")?;
     let names: Vec<String> = r.meta.get("companions").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-    let mut companions: Vec<(String, Vec<u8>)> = Vec::new();
+    // Borrowed from the request: no copy of the companions (re-review S-4).
+    let mut companions: Vec<(String, &[u8])> = Vec::new();
     for (i, n) in names.into_iter().enumerate() {
         let b = r.u8_slice(&format!("companion{i}"))?.ok_or_else(|| format!("import: array companion{i} missing"))?;
-        companions.push((n, b.to_vec()));
+        companions.push((n, b));
     }
     let companions = as_record(companions);
     let options = r.meta.get("options").cloned().unwrap_or(json!({}));

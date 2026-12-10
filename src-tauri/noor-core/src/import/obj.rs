@@ -11,6 +11,7 @@ use super::collector::{Collector, Part, IDENTITY};
 use super::types::{ImportFail, SourceMaterial};
 use super::Report;
 use crate::jsnum::{self, is_js_space};
+use crate::mem::OutOfMemory;
 use crate::progress::Progress;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -85,7 +86,7 @@ fn js_num_text(x: f64) -> String {
 
 /// scene.ts readObj pre-scan: far-away models (any |coord| > 1e4) get their `v`
 /// lines rewritten relative to the rounded centre before the f32 rounding.
-fn pre_offset(text: &str) -> ([f64; 3], Cow<'_, str>) {
+fn pre_offset(text: &str) -> Result<([f64; 3], Cow<'_, str>), OutOfMemory> {
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
     let mut count = 0usize;
@@ -114,16 +115,19 @@ fn pre_offset(text: &str) -> ([f64; 3], Cow<'_, str>) {
         }
     }
     if count == 0 || !(far > 1e4) {
-        return (pre, Cow::Borrowed(text));
+        return Ok((pre, Cow::Borrowed(text)));
     }
     for k in 0..3 {
         pre[k] = if lo[k] <= hi[k] { jsnum::round((lo[k] + hi[k]) / 2.0) } else { 0.0 };
     }
-    let mut out = String::with_capacity(text.len() + text.len() / 8);
+    let mut out = String::new();
+    out.try_reserve(text.len() + text.len() / 8).map_err(|_| OutOfMemory)?;
     let mut at = 0usize;
     for p in line_starts(text) {
         let Some((end, t)) = match_v(text, p) else { continue };
         let v = [jsnum::to_number(t[0]), jsnum::to_number(t[1]), jsnum::to_number(t[2])];
+        // Each rewritten line can be longer than the source text (short coordinates); keep growth fallible.
+        out.try_reserve(p - at + 80).map_err(|_| OutOfMemory)?;
         out.push_str(&text[at..p]);
         out.push_str("v ");
         out.push_str(&js_num_text(v[0] - pre[0]));
@@ -133,8 +137,23 @@ fn pre_offset(text: &str) -> ([f64; 3], Cow<'_, str>) {
         out.push_str(&js_num_text(v[2] - pre[2]));
         at = end;
     }
+    out.try_reserve(text.len() - at).map_err(|_| OutOfMemory)?;
     out.push_str(&text[at..]);
-    (pre, Cow::Owned(out))
+    Ok((pre, Cow::Owned(out)))
+}
+
+/// `s.replace(from, to)` that reports failure instead of aborting (S-4).
+fn try_replace(s: &str, from: &str, to: &str) -> Result<String, OutOfMemory> {
+    let mut out = String::new();
+    out.try_reserve(s.len()).map_err(|_| OutOfMemory)?;
+    let mut last = 0;
+    for (i, _) in s.match_indices(from) {
+        out.push_str(&s[last..i]);
+        out.push_str(to);
+        last = i + from.len();
+    }
+    out.push_str(&s[last..]);
+    Ok(out)
 }
 
 /// `/^mtllib\s/m.test(text)`.
@@ -144,6 +163,13 @@ fn has_mtllib(text: &str) -> bool {
 
 /// pipeline.ts findMtl: the .mtl named by `mtllib`, else the first .mtl companion.
 pub fn find_mtl<'a>(obj_text: &str, companions: &'a [(String, String)]) -> Option<&'a str> {
+    let names: Vec<&str> = companions.iter().map(|(n, _)| n.as_str()).collect();
+    find_mtl_index(obj_text, &names).map(|i| companions[i].1.as_str())
+}
+
+/// `find_mtl` by name only: which companion holds the materials (so only
+/// that one is decoded, not every companion: re-review R-B1/S-4).
+pub fn find_mtl_index(obj_text: &str, names: &[&str]) -> Option<usize> {
     // /^mtllib[ \t]+(.+?)\s*$/m
     let mut lib: Option<&str> = None;
     for p in line_starts(obj_text) {
@@ -174,18 +200,24 @@ pub fn find_mtl<'a>(obj_text: &str, companions: &'a [(String, String)]) -> Optio
         lib = Some(cap);
         break;
     }
-    let get = |n: &str| companions.iter().find(|(k, _)| k == n).map(|(_, v)| v.as_str());
+    let get = |n: &str| names.iter().position(|k| *k == n);
     if let Some(l) = lib {
         let base = l.rsplit(['\\', '/']).next().unwrap_or(l);
         if let Some(t) = get(l).or_else(|| get(base)) {
             return Some(t);
         }
     }
-    companions.iter().find(|(n, _)| n.to_lowercase().ends_with(".mtl")).map(|(_, v)| v.as_str())
+    names.iter().position(|n| n.to_lowercase().ends_with(".mtl"))
 }
 
 /// scene.ts parseMtl.
 pub fn parse_mtl(text: &str) -> HashMap<String, SourceMaterial> {
+    try_parse_mtl(text).unwrap_or_default()
+}
+
+/// `parse_mtl` with fallible growth of the maps (re-review S-4: a 96 MB .mtl
+/// of 6M materials peaked at 1.7 GB with an infallible map).
+pub fn try_parse_mtl(text: &str) -> Result<HashMap<String, SourceMaterial>, OutOfMemory> {
     let mut out: HashMap<String, SourceMaterial> = HashMap::new();
     let mut cur: Option<String> = None;
     let mut has_d: HashSet<String> = HashSet::new();
@@ -204,6 +236,7 @@ pub fn parse_mtl(text: &str) -> HashMap<String, SourceMaterial> {
         let rest: Vec<&str> = it.collect();
         if key == "newmtl" {
             let name = rest.join(" ");
+            out.try_reserve(1).map_err(|_| OutOfMemory)?;
             out.insert(name.clone(), SourceMaterial { name: Some(name.clone()), color: 0xdcdcd8, opacity: 1.0, roughness: None, metalness: None, glass: None });
             has_d.remove(&name);
             cur = Some(name);
@@ -218,6 +251,7 @@ pub fn parse_mtl(text: &str) -> HashMap<String, SourceMaterial> {
             }
             "d" if !rest.is_empty() => {
                 m.opacity = clamp01(jsnum::parse_float(rest[0]));
+                has_d.try_reserve(1).map_err(|_| OutOfMemory)?;
                 has_d.insert(c.clone());
             }
             "Tr" if !rest.is_empty() && !has_d.contains(c) => m.opacity = 1.0 - clamp01(jsnum::parse_float(rest[0])),
@@ -226,7 +260,7 @@ pub fn parse_mtl(text: &str) -> HashMap<String, SourceMaterial> {
             _ => {}
         }
     }
-    out
+    Ok(out)
 }
 
 // ------------------------------------------------------------------ OBJLoader port
@@ -348,7 +382,7 @@ impl Obj {
         last
     }
 
-    fn start_material(&mut self, name: &str) {
+    fn start_material(&mut self, name: &str) -> Result<(), OutOfMemory> {
         // A skip run never spans a material boundary (each part gets exact bounds).
         self.run_open = false;
         // `previous` is the object returned by _finalize(false): the last material.
@@ -370,7 +404,9 @@ impl Obj {
             group_count: Some(-1),
             inherited: false,
         };
+        crate::mem::grow(&mut self.materials, 1)?;
         self.materials.push(m);
+        Ok(())
     }
 }
 
@@ -385,14 +421,15 @@ impl State {
         self.objects.last_mut().unwrap()
     }
 
-    fn start_object(&mut self, name: &str, from_declaration: bool) {
+    fn start_object(&mut self, name: &str, from_declaration: bool) -> Result<(), OutOfMemory> {
         if let Some(o) = self.objects.last_mut() {
             if !o.from_declaration {
                 o.name = name.into();
                 o.from_declaration = from_declaration;
-                return;
+                return Ok(());
             }
         }
+        crate::mem::grow(&mut self.objects, 1)?;
         let previous = self.objects.last().and_then(|o| o.materials.last().cloned());
         if let Some(o) = self.objects.last_mut() {
             o.finalize(true);
@@ -404,6 +441,7 @@ impl State {
             }
         }
         self.objects.push(o);
+        Ok(())
     }
 }
 
@@ -494,12 +532,19 @@ fn add_face(st: &mut State, v: [FaceVertex; 3]) -> Result<(), ImportFail> {
 }
 
 /// Skipped triangles that start in logical vertices [from, to), and the box of their corners.
+/// `skips` are in increasing, non-overlapping `at` order (appended while
+/// reading), so only the runs that overlap the range are visited: O(log S +
+/// overlapping runs) per call, not O(S) (re-review S-1: 49 s for 4 MB).
 fn skipped_in(skips: &[Skip], from: usize, to: usize) -> (usize, Option<([f64; 3], [f64; 3])>) {
     let mut n = 0usize;
     let mut bx: Option<([f64; 3], [f64; 3])> = None;
-    for s in skips {
+    let first = skips.partition_point(|s| s.at + 3 * s.tris <= from);
+    for s in &skips[first..] {
         let end = s.at + 3 * s.tris;
-        if end <= from || s.at >= to {
+        if s.at >= to {
+            break;
+        }
+        if end <= from {
             continue;
         }
         // Triangles of the run inside the range.
@@ -527,23 +572,28 @@ fn add_loose_vertex(st: &mut State, kind: Kind, n: usize) {
 
 /// OBJLoader.parse + collectScene + readObj. Returns the pre-offset.
 pub fn read_obj(text: &str, collector: &mut Collector, report: &mut Report, mtl: Option<&str>, progress: &Progress) -> Result<[f64; 3], ImportFail> {
-    let (pre, text) = pre_offset(text);
-    let materials = mtl.map(parse_mtl);
+    // An empty .mtl is no .mtl (TS `!mtl`: "" is falsy), re-review S-3.
+    let mtl = mtl.filter(|m| !m.is_empty());
+    let (pre, text) = pre_offset(text)?;
+    let materials = match mtl {
+        Some(m) => Some(try_parse_mtl(m)?),
+        None => None,
+    };
     if has_mtllib(&text) && mtl.is_none() {
         report.warnings.push("mtlMissing".into());
     }
     // OBJLoader.parse text normalisation.
     let mut t: Cow<str> = text;
     if t.contains("\r\n") {
-        t = Cow::Owned(t.replace("\r\n", "\n"));
+        t = Cow::Owned(try_replace(&t, "\r\n", "\n")?);
     }
     if t.contains("\\\n") {
-        t = Cow::Owned(t.replace("\\\n", ""));
+        t = Cow::Owned(try_replace(&t, "\\\n", "")?);
     }
     let total = t.len().max(1) as u64;
     progress.stage("parse", total);
     let mut st = State { vertices: Vec::new(), normals: Vec::new(), objects: Vec::new() };
-    st.start_object("", false);
+    st.start_object("", false)?;
     let mut done = 0usize;
     let mut lines = 0usize;
     for raw in t.split('\n') {
@@ -617,12 +667,12 @@ pub fn read_obj(text: &str, collector: &mut Collector, report: &mut Report, mtl:
                 let body = &s[ws..];
                 let end = body.find(is_line_term).unwrap_or(body.len());
                 let name = jsnum::trim(&s[..ws + end]).to_string();
-                st.start_object(&name, true);
+                st.start_object(&name, true)?;
             }
             _ => {
                 if let Some(rest) = line.strip_prefix("usemtl ") {
                     let name = jsnum::trim(rest).to_string();
-                    st.obj().start_material(&name);
+                    st.obj().start_material(&name)?;
                 }
                 // mtllib, usemap, s and anything else change nothing that reaches the collector.
             }
@@ -643,6 +693,9 @@ pub fn read_obj(text: &str, collector: &mut Collector, report: &mut Report, mtl:
     let mut n = 0usize;
     let objects = std::mem::take(&mut st.objects);
     for o in objects {
+        if progress.cancelled() {
+            return Err(ImportFail::aborted());
+        }
         if o.nverts == 0 {
             continue;
         }
@@ -706,6 +759,9 @@ pub fn read_obj(text: &str, collector: &mut Collector, report: &mut Report, mtl:
         };
         let len = (3 * o.nverts) as i64;
         for (mi, m) in o.materials.iter().enumerate() {
+            if mi & 0xFFF == 0xFFF && progress.cancelled() {
+                return Err(ImportFail::aborted());
+            }
             // subarray(start * 3, min(len, (start + count) * 3)), clamped like JS.
             let count = m.group_count.unwrap_or(0);
             let s = (m.group_start * 3).clamp(0, len);
@@ -722,6 +778,48 @@ pub fn read_obj(text: &str, collector: &mut Collector, report: &mut Report, mtl:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_safety_net_stops_a_misjudged_file() {
+        // 400k objects with one triangle each: the reader's own memory, not the
+        // pre-parse estimate, must stop it once the heap passes the job's cap.
+        let mut text = String::new();
+        for i in 0..400_000 {
+            text.push_str(&format!("g o{i}\nv {i} 0 0\nv {i} 1 0\nv {i} 0 1\nf -3 -2 -1\n"));
+        }
+        let progress = Progress::new();
+        progress.set_memory_budget(16 << 20);
+        let mut c = Collector::new();
+        let mut r = Report::default();
+        let e = read_obj(&text, &mut c, &mut r, None, &progress).expect_err("must stop");
+        assert_eq!(e.code, "aborted");
+        assert!(progress.over_memory(), "stopped by the memory cap, not a user cancel");
+        // Without a cap the same text reads fine.
+        let p2 = Progress::new();
+        let mut c2 = Collector::new();
+        assert!(read_obj(&text, &mut c2, &mut Report::default(), None, &p2).is_ok());
+    }
+
+    #[test]
+    fn empty_mtl_is_missing() {
+        let mut c = Collector::new();
+        let mut r = Report::default();
+        read_obj("mtllib m.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", &mut c, &mut r, Some(""), &Progress::new()).unwrap();
+        assert_eq!(r.warnings, vec!["mtlMissing".to_string()]);
+    }
+
+    #[test]
+    fn skip_runs_are_not_quadratic() {
+        // re-review S-1: 80k material switches with repeated-vertex faces took 49 s.
+        let mut text = String::from("v 0 0 0\nv 1 0 0\nv 0 1 0\n");
+        for _ in 0..80_000 {
+            text.push_str("usemtl a\nf 1 1 2\nf 1 2 3\nusemtl b\nf 2 2 3\nf 1 3 2\n");
+        }
+        let t = std::time::Instant::now();
+        let mut c = Collector::new();
+        read_obj(&text, &mut c, &mut Report::default(), None, &Progress::new()).unwrap();
+        assert!(t.elapsed().as_secs_f64() < 10.0, "took {:?}", t.elapsed());
+    }
 
     #[test]
     fn num_text_round_trips() {
