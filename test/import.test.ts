@@ -258,6 +258,7 @@ describe("errors", () => {
 
   it("SketchUp, DWG and unknown files are refused with a hint", async () => {
     await rejects(parseModel({ name: "a.skp", bytes: new Uint8Array(4) }, env), "skp");
+    await rejects(parseModel({ name: "Untitled.blend", bytes: new Uint8Array(4) }, env), "blend");
     await rejects(parseModel({ name: "a.dwg", bytes: new Uint8Array(4) }, env), "dwg");
     await rejects(parseModel({ name: "a.xyz", bytes: new Uint8Array(4) }, env), "unsupported");
   });

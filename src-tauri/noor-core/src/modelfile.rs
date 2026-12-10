@@ -25,6 +25,77 @@ pub struct Cached {
 
 const CHUNK: usize = 8 << 20;
 
+/// Why a copy into the cache failed: the UI says "cancelled", "not enough
+/// disk space (needs {gb} GB)" or "could not read the file" from these.
+#[derive(Debug, PartialEq)]
+pub enum CopyError {
+    Cancelled,
+    /// Free space on the cache's drive is below `needed` bytes.
+    DiskFull { needed: u64 },
+    Io(String),
+}
+
+impl std::fmt::Display for CopyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CopyError::Cancelled => write!(f, "cancelled"),
+            CopyError::DiskFull { needed } => write!(f, "not enough disk space for the model cache ({needed} bytes needed)"),
+            CopyError::Io(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+/// Space kept free on the cache's drive after a copy (Windows needs room for
+/// its page file and updates; a full system drive makes everything fail).
+pub const DISK_RESERVE: u64 = 1 << 30;
+
+fn io(what: &str, e: std::io::Error, needed: u64) -> CopyError {
+    if e.kind() == std::io::ErrorKind::StorageFull {
+        CopyError::DiskFull { needed }
+    } else {
+        CopyError::Io(format!("{what}: {e}"))
+    }
+}
+
+/// Free bytes for this user on the drive that holds `dir`, if the system says.
+pub fn free_disk_bytes(dir: &Path) -> Option<u64> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetDiskFreeSpaceExW(dir: *const u16, avail: *mut u64, total: *mut u64, free: *mut u64) -> i32;
+        }
+        let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let (mut avail, mut total, mut free) = (0u64, 0u64, 0u64);
+        // SAFETY: `wide` is NUL-terminated and the three out-pointers are valid u64s.
+        let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, &mut total, &mut free) };
+        if ok != 0 {
+            return Some(avail);
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
+/// True for a name `copy_into_cache` gives: 64 lowercase hex digits, then
+/// optionally a dot and up to 8 lowercase letters or digits. Anything else
+/// (a path, `..`, another file in the folder) is refused by the callers that
+/// take a cache name from the page.
+pub fn is_cache_name(name: &str) -> bool {
+    let (sha, ext) = match name.split_once('.') {
+        Some((a, b)) => (a, Some(b)),
+        None => (name, None),
+    };
+    sha.len() == 64
+        && sha.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && ext.is_none_or(|e| !e.is_empty() && e.len() <= 8 && e.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase()))
+}
+
 /// `<sha>.<ext>` with only a short alphanumeric extension kept.
 fn cache_name(sha: &str, ext: &str) -> String {
     let ext: String = ext.chars().filter(|c| c.is_ascii_alphanumeric()).take(8).collect::<String>().to_lowercase();
@@ -38,40 +109,48 @@ fn hex(d: &[u8]) -> String {
 /// Copies `src` into `dir` while hashing it (stage "read", cancellable); the
 /// copy is complete and flushed before it gets its final name, so a crash
 /// never leaves a truncated file under a valid hash.
-pub fn copy_into_cache(src: &Path, dir: &Path, progress: &Progress) -> Result<Cached, String> {
-    fs::create_dir_all(dir).map_err(|e| format!("cache folder: {e}"))?;
-    let mut input = File::open(src).map_err(|e| format!("open: {e}"))?;
-    let size = input.metadata().map_err(|e| format!("open: {e}"))?.len();
+///
+/// Before copying, the drive must keep `DISK_RESERVE` free after the copy;
+/// otherwise `DiskFull` at once instead of after writing gigabytes.
+pub fn copy_into_cache(src: &Path, dir: &Path, progress: &Progress) -> Result<Cached, CopyError> {
+    let mut input = File::open(src).map_err(|e| CopyError::Io(format!("open: {e}")))?;
+    let size = input.metadata().map_err(|e| CopyError::Io(format!("open: {e}")))?.len();
+    let needed = size + DISK_RESERVE;
+    fs::create_dir_all(dir).map_err(|e| io("cache folder", e, needed))?;
+    if free_disk_bytes(dir).is_some_and(|free| free < needed) {
+        return Err(CopyError::DiskFull { needed });
+    }
     progress.stage("read", size);
     let tmp = dir.join(format!(".part-{}-{}", std::process::id(), unique()));
-    let result = (|| -> Result<Cached, String> {
-        let mut out = File::create(&tmp).map_err(|e| format!("cache write: {e}"))?;
+    let result = (|| -> Result<Cached, CopyError> {
+        let mut out = File::create(&tmp).map_err(|e| io("cache write", e, needed))?;
         let mut h = Sha256::new();
         let mut buf = vec![0u8; CHUNK];
         let mut done = 0u64;
         loop {
             if progress.cancelled() {
-                return Err("cancelled".into());
+                return Err(CopyError::Cancelled);
             }
-            let n = input.read(&mut buf).map_err(|e| format!("read: {e}"))?;
+            let n = input.read(&mut buf).map_err(|e| CopyError::Io(format!("read: {e}")))?;
             if n == 0 {
                 break;
             }
             h.update(&buf[..n]);
-            out.write_all(&buf[..n]).map_err(|e| format!("cache write: {e}"))?;
+            out.write_all(&buf[..n]).map_err(|e| io("cache write", e, needed))?;
             done += n as u64;
             progress.set_done(done);
         }
-        out.sync_all().map_err(|e| format!("cache write: {e}"))?;
+        out.sync_all().map_err(|e| io("cache write", e, needed))?;
         drop(out);
         let sha = hex(&h.finalize());
         let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("");
         let path = dir.join(cache_name(&sha, ext));
         if path.exists() && fs::metadata(&path).map(|m| m.len()).ok() == Some(done) {
-            // Same bytes already cached (named by their hash).
+            // Same bytes already cached (named by their hash): keep that copy, marked as just used.
             let _ = fs::remove_file(&tmp);
+            touch(&path);
         } else {
-            fs::rename(&tmp, &path).map_err(|e| format!("cache write: {e}"))?;
+            fs::rename(&tmp, &path).map_err(|e| io("cache write", e, needed))?;
         }
         Ok(Cached { path, sha256: sha, size: done })
     })();
@@ -79,6 +158,61 @@ pub fn copy_into_cache(src: &Path, dir: &Path, progress: &Progress) -> Result<Ca
         let _ = fs::remove_file(&tmp);
     }
     result
+}
+
+/// Marks a cache file as just used (pruning goes by modification time).
+pub fn touch(path: &Path) {
+    if let Ok(f) = File::options().write(true).open(path) {
+        let _ = f.set_modified(std::time::SystemTime::now());
+    }
+}
+
+/// Removes cache files not used for `max_age`, and the oldest others while
+/// the folder holds more than `max_bytes`; never the files in `keep`. Part
+/// files of interrupted copies go after a day. Returns bytes freed. The
+/// cache only serves the models open in a session (projects embed their
+/// model when saved), so age is a safe test even with two Noor windows.
+pub fn prune(dir: &Path, max_age: std::time::Duration, max_bytes: u64, keep: &[PathBuf]) -> u64 {
+    let Ok(rd) = fs::read_dir(dir) else { return 0 };
+    let now = std::time::SystemTime::now();
+    let mut files: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
+    let mut freed = 0u64;
+    for e in rd.flatten() {
+        let (path, Ok(meta)) = (e.path(), e.metadata()) else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        let modified = meta.modified().unwrap_or(now);
+        let age = now.duration_since(modified).unwrap_or_default();
+        let part = name.starts_with(".part-");
+        if !part && !is_cache_name(&name) {
+            continue; // not ours
+        }
+        if keep.contains(&path) {
+            continue;
+        }
+        let limit = if part { std::time::Duration::from_secs(24 * 3600).min(max_age) } else { max_age };
+        if age > limit {
+            if fs::remove_file(&path).is_ok() {
+                freed += meta.len();
+            }
+        } else if !part {
+            files.push((path, meta.len(), modified));
+        }
+    }
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    files.sort_by_key(|f| f.2);
+    for (path, len, _) in files {
+        if total <= max_bytes {
+            break;
+        }
+        if fs::remove_file(&path).is_ok() {
+            total -= len;
+            freed += len;
+        }
+    }
+    freed
 }
 
 fn unique() -> u64 {
@@ -155,8 +289,28 @@ mod tests {
         // A cancelled copy leaves nothing behind.
         let p = Progress::new();
         p.cancel();
-        assert!(copy_into_cache(&src, &dir.join("c2"), &p).is_err());
+        assert_eq!(copy_into_cache(&src, &dir.join("c2"), &p).unwrap_err(), CopyError::Cancelled);
         assert_eq!(fs::read_dir(dir.join("c2")).unwrap().count(), 0);
+        // Names: only what copy_into_cache makes.
+        let name = a.path.file_name().unwrap().to_str().unwrap();
+        assert!(is_cache_name(name));
+        assert!(is_cache_name(&a.sha256));
+        for bad in ["../x.obj", "x.obj", &format!("{}.OBJ", a.sha256), &format!("{}.obj/..", a.sha256), &format!("{}.", a.sha256), &format!("{}.toolongext", a.sha256), &format!("{}\\..\\x", a.sha256)] {
+            assert!(!is_cache_name(bad), "{bad}");
+        }
+        // Pruning: an old file goes, a kept one and a foreign one stay, then the size cap.
+        let old = cache.join(format!("{}.stl", "a".repeat(64)));
+        fs::write(&old, b"old").unwrap();
+        File::options().write(true).open(&old).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(10 * 86400)).unwrap();
+        let foreign = cache.join("readme.txt");
+        fs::write(&foreign, b"x").unwrap();
+        let day = std::time::Duration::from_secs(86400);
+        assert_eq!(prune(&cache, 7 * day, u64::MAX, &[]), 3);
+        assert!(!old.exists() && a.path.exists() && foreign.exists());
+        assert_eq!(prune(&cache, 7 * day, 0, std::slice::from_ref(&a.path)), 0);
+        assert!(a.path.exists());
+        assert_eq!(prune(&cache, 7 * day, 0, &[]), body.len() as u64);
+        assert!(!a.path.exists());
         fs::remove_dir_all(&dir).unwrap();
     }
 }

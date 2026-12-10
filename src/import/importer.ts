@@ -25,7 +25,8 @@ import type { ImportReport, LayerData, ModelSource, ObjectRange, ParsedModel, Pa
 import { ImportError, UNIT_SCALE } from "./types";
 import { canFallBackToMainThread } from "./fallback";
 import { layerRoleChanged, refreshGlass, registerLayer } from "./objectroles";
-import { nativeImport } from "../native/import";
+import { nativeImport, nativeImportPath } from "../native/import";
+import { readDiskFile, type DiskFile } from "../native/modelcache";
 import { partAt, partRange, setPartsOn } from "./pieces";
 
 export type { ImportReport, ObjectRange, ParsedModel, ParseOptions, Role, SourceMaterial, Units } from "./types";
@@ -209,6 +210,35 @@ export async function importFile(file: File, opts: ImportOptions = {}): Promise<
   const model = buildModel(parsed.parsed);
   model.source = parsed.source;
   return model;
+}
+
+/**
+ * Reads a model the user picked or dropped in the desktop app, by path. OBJ and STL go to the
+ * native core, which copies the file into the model cache and reads the copy (no copy of the
+ * model in the page, up to 4 GB); other formats, and files the core hands back, are read into a
+ * File in pieces and take the worker path as before (up to MAX_FILE_BYTES).
+ */
+export async function importDisk(model: DiskFile, companions: DiskFile[], opts: Omit<ImportOptions, "companions"> = {}): Promise<ImportedModel> {
+  formatOf(model.name); // unsupported, .skp, .blend, .dwg: fail fast
+  if (opts.signal?.aborted) throw new ImportError("aborted");
+  const native = await nativeImportPath(model, companions, opts);
+  if (native) {
+    if (opts.signal?.aborted) throw new ImportError("aborted");
+    const m = buildModel(native.parsed);
+    m.source = native.source;
+    return m;
+  }
+  const fs = await import("@tauri-apps/plugin-fs");
+  const size = (await fs.stat(model.path)).size;
+  checkSize(size); // refused before reading gigabytes into the page
+  try {
+    const file = await readDiskFile(model, opts.signal);
+    const comps = await Promise.all(companions.map((c) => readDiskFile(c, opts.signal)));
+    return await importFile(file, { ...opts, companions: comps });
+  } catch (e) {
+    if ((e as Error)?.name === "AbortError") throw new ImportError("aborted");
+    throw e;
+  }
 }
 
 /** OBJ text straight to a model, synchronously (tests and tools). */

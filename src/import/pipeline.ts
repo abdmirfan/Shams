@@ -41,6 +41,7 @@ const AXIS: Record<Format, { up: "y" | "z"; fromFile: boolean; units?: "guess" }
 export function formatOf(fileName: string): Format {
   const ext = fileName.toLowerCase().split(".").pop() ?? "";
   if (ext === "skp") throw new ImportError("skp");
+  if (ext === "blend") throw new ImportError("blend");
   if (ext === "dwg" || ext === "dxf") throw new ImportError("dwg");
   const f = FORMATS[ext];
   if (!f) throw new ImportError("unsupported", { ext });

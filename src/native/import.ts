@@ -8,11 +8,12 @@
 import type { LayerBVH, LayerData, LayerParts, ModelSource, ObjectRange, ParsedModel, ParseOptions, ProgressFn, ProgressPhase, SourceMaterial } from "../import/types";
 import { ImportError, type ImportErrorCode } from "../import/types";
 import { callCore, CoreError, nativeCore, own } from "./core";
+import type { CachedFile, DiskFile } from "./modelcache";
 import type { Decoded } from "./wire";
 
 const NATIVE_FORMATS = /\.(obj|stl)$/i;
 const PHASES = new Set<ProgressPhase>(["read", "parse", "mesh", "edges", "split", "bvh"]);
-const ERROR_CODES = new Set<ImportErrorCode>(["unsupported", "skp", "dwg", "tooBig", "empty", "noGeometry", "noMesh", "badFile", "gltfExternal", "aborted", "workerFailedLarge", "tooBigMemory", "stackedFaces"]);
+const ERROR_CODES = new Set<ImportErrorCode>(["unsupported", "skp", "blend", "dwg", "tooBig", "empty", "noGeometry", "noMesh", "badFile", "gltfExternal", "aborted", "workerFailedLarge", "tooBigMemory", "stackedFaces", "diskFull"]);
 
 export interface NativeImportOptions {
   companions?: File[];
@@ -96,10 +97,49 @@ export async function nativeImport(file: File, opts: NativeImportOptions = {}): 
     console.info(`[Noor] native import: ${parsed.report.triangles} triangles in ${Math.round(performance.now() - t0)} ms (core ${Math.round(((d.meta.seconds as number) ?? 0) * 1000)} ms)`);
     return { parsed, source };
   } catch (e) {
-    const err = e instanceof CoreError ? e : null;
-    if (err?.code === "cancelled" || opts.signal?.aborted) throw new ImportError("aborted");
-    if (err?.code && ERROR_CODES.has(err.code as ImportErrorCode)) throw new ImportError(err.code as ImportErrorCode, err.params, err.message);
-    if (err?.code !== "fallback") console.warn("[Noor] native import failed; using the import worker.", e);
-    return null;
+    return importFailure(e, opts.signal);
+  }
+}
+
+/** A core error as the ImportError the worker would throw, or null to use the worker. */
+function importFailure(e: unknown, signal?: AbortSignal): null {
+  const err = e instanceof CoreError ? e : null;
+  if (err?.code === "cancelled" || signal?.aborted) throw new ImportError("aborted");
+  if (err?.code && ERROR_CODES.has(err.code as ImportErrorCode)) throw new ImportError(err.code as ImportErrorCode, err.params, err.message);
+  if (err?.code !== "fallback") console.warn("[Noor] native import failed; using the import worker.", e);
+  return null;
+}
+
+interface CacheMeta {
+  model: { sha256: string; size: number; file: string };
+  companions: { name: string; sha256: string; size: number; file: string }[];
+}
+
+/**
+ * Native import of a file on disk (desktop app): the core copies it and its
+ * companions into the model cache and reads the copy, so the model never
+ * crosses into the page; the source kept for saving is a reference to the
+ * cache copy. Null when the core is not there, the format is not native or
+ * the core hands the file back ("fallback"): the caller then reads the file
+ * and uses the worker.
+ */
+export async function nativeImportPath(model: DiskFile, companions: DiskFile[], opts: Omit<NativeImportOptions, "companions"> = {}): Promise<{ parsed: ParsedModel; source: ModelSource } | null> {
+  if (!NATIVE_FORMATS.test(model.name) || !(await nativeCore())) return null;
+  opts.onProgress?.("read");
+  if (opts.signal?.aborted) throw new ImportError("aborted");
+  const t0 = performance.now();
+  try {
+    const d = await callCore("core_import_path", { model: { path: model.path }, companions: companions.map((c) => ({ path: c.path })), options: opts.parse ?? {} }, {}, {
+      signal: opts.signal,
+      onProgress: (stage, f) => { if (PHASES.has(stage as ProgressPhase)) opts.onProgress?.(stage as ProgressPhase, f ?? undefined); },
+    });
+    const parsed = parsedFromWire(d);
+    const cache = d.meta.cache as CacheMeta;
+    const ref = (c: { sha256: string; size: number; file: string }): CachedFile => ({ cached: c.file, size: c.size, sha256: c.sha256 });
+    const source: ModelSource = { model: ref(cache.model), companions: cache.companions.map((c) => ({ name: c.name, data: ref(c) })) };
+    console.info(`[Noor] native import from disk: ${parsed.report.triangles} triangles in ${Math.round(performance.now() - t0)} ms (core ${Math.round(((d.meta.seconds as number) ?? 0) * 1000)} ms)`);
+    return { parsed, source };
+  } catch (e) {
+    return importFailure(e, opts.signal);
   }
 }

@@ -7,7 +7,7 @@ import { fmt, lang, onLang, setLang, t } from "../i18n";
 import iconDark from "../assets/brand/icon-dark.svg";
 import { onTheme, setCaptureLight, setThemePref, themePref, type ThemePref } from "../theme";
 import { displayUnit, lenNum, setDisplayUnit } from "./lengths";
-import { ACCEPT, applyPlacement, applyProjectRoles, disposeSources, ImportError, importFile, overrideCounts, type ImportedModel, type ParseOptions, type Role, type Units } from "../import/importer";
+import { ACCEPT, applyPlacement, applyProjectRoles, disposeSources, ImportError, importDisk, importFile, overrideCounts, type ImportedModel, type ParseOptions, type Role, type Units } from "../import/importer";
 import { AssignTool } from "../viewport/assign";
 import { materialPicker, materialsSection, materialTip } from "./materials";
 import { applyProjectMaterials, projectMaterialsState } from "../materials/scene";
@@ -34,8 +34,17 @@ import { ClimateTool } from "./climate";
 import { ExportTool } from "./export";
 import { classifyGpu, shortGpuName } from "./gpu";
 import type { BlobFile, ProjectState, RadiationSettings, SunHoursSettings } from "../project/format";
-import { ProjectController, type PreparedModel, type ProjectHost } from "./project";
+import { ProjectController, type KeptModel, type PreparedModel, type ProjectHost } from "./project";
 import { setTaskHost, startTask } from "./progress";
+import { diskFile, toBlob, type DiskFile } from "../native/modelcache";
+import { isTauri } from "../project/storage";
+import { FORMATS } from "../import/pipeline";
+import type { ProgressPhase } from "../import/types";
+
+/** Files opened together with a model: .mtl for .obj colours, .bin and textures for .gltf. */
+const COMPANION_EXTS = ["mtl", "bin", "png", "jpg", "jpeg", "webp", "tga", "bmp"];
+const COMPANION = new RegExp(`\\.(${COMPANION_EXTS.join("|")})$`, "i");
+const isDisk = (f: File | DiskFile): f is DiskFile => typeof (f as DiskFile).path === "string" && !(f instanceof File);
 
 type RailId = "model" | "site" | "sun" | "sunHours" | "radiation" | "daylight" | "climate" | "ventilation" | "export";
 const RAIL: { id: RailId; icon: string; ready: boolean }[] = [
@@ -118,7 +127,7 @@ export class App implements ProjectHost {
   private els: Record<string, HTMLElement> = {};
   private gpu = "";
   /** File name and bytes of the last imported model, stored inside saved projects. */
-  lastModel: { name: string; data: Blob; companions?: BlobFile[] } | null = null;
+  lastModel: KeptModel | null = null;
   private project: ProjectController;
   private thumbWaiters: (() => void)[] = [];
   /**
@@ -312,7 +321,7 @@ export class App implements ProjectHost {
     }
     el.append(
       h("div", { class: "brand" }, h("img", { class: "brand-icon", src: iconDark, alt: "", width: 22, height: 22 }), h("b", {}, T.appName), h("span", { class: "brand-ar" }, lang() === "ar" ? "Noor" : "نور")),
-      h("button", { class: "btn primary", onclick: () => this.els.fileInput.click() }, T.open),
+      h("button", { class: "btn primary", onclick: () => void this.openModel() }, T.open),
       ...this.project.topBarItems(),
       h("div", { class: "spacer" }),
       h("label", { class: "inline" }, T.nav.scheme, scheme),
@@ -438,7 +447,7 @@ export class App implements ProjectHost {
 
   private panelModel(el: HTMLElement) {
     const T = t();
-    el.append(h("button", { class: "btn primary wide", onclick: () => this.els.fileInput.click() }, T.open));
+    el.append(h("button", { class: "btn primary wide", onclick: () => void this.openModel() }, T.open));
     el.append(h("button", { class: "btn wide", onclick: () => showGuide() }, guideButtonLabel()));
     if (this.s.busy) {
       el.append(h("p", { class: "muted", role: "status" }, this.s.busy));
@@ -514,7 +523,7 @@ export class App implements ProjectHost {
       );
       if (!!this.parseOpts.ifcIncludeServices !== !!r.options?.ifcIncludeServices && this.lastModel) {
         const lm = this.lastModel;
-        el.append(h("button", { class: "btn", onclick: () => void this.loadModel(lm.name, lm.data, lm.companions ?? []) }, T.report.reimport));
+        el.append(h("button", { class: "btn", onclick: () => void this.reimport(lm) }, T.report.reimport));
       }
     }
 
@@ -923,16 +932,39 @@ export class App implements ProjectHost {
    */
   async loadFiles(files: File[]) {
     if (!files.length) return;
-    const companion = /\.(mtl|bin|png|jpe?g|webp|tga|bmp)$/i;
-    const main = files.find((f) => !companion.test(f.name)) ?? files[0];
+    const main = files.find((f) => !COMPANION.test(f.name)) ?? files[0];
     await this.load(main, files.filter((f) => f !== main));
+  }
+
+  /** Opens files the user picked or dropped in the desktop app, by path (importDisk). */
+  async loadPaths(paths: string[]) {
+    const files = paths.map(diskFile);
+    if (!files.length) return;
+    const main = files.find((f) => !COMPANION.test(f.name)) ?? files[0];
+    await this.load(main, files.filter((f) => f !== main));
+  }
+
+  /** The Open button: the system dialog in the desktop app (paths), the browser's file picker otherwise. */
+  async openModel() {
+    if (!isTauri()) return this.els.fileInput.click();
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const exts = [...Object.keys(FORMATS), ...COMPANION_EXTS];
+    const picked = await open({ multiple: true, directory: false, title: t().open, filters: [{ name: t().open, extensions: [...exts, ...exts.map((e) => e.toUpperCase())] }] });
+    if (picked) await this.loadPaths(Array.isArray(picked) ? picked : [picked]);
+  }
+
+  /** Re-reads the open model (the IFC services switch): from its in-memory copy or its cache copy. */
+  private async reimport(lm: KeptModel) {
+    const data = await toBlob(lm.data);
+    const companions = await Promise.all((lm.companions ?? []).map(async (c) => ({ name: c.name, data: await toBlob(c.data) })));
+    await this.loadModel(lm.name, data, companions);
   }
 
   /**
    * Imports a model. Optional companions are files opened together with it,
    * e.g. the .mtl of an .obj (its colours).
    */
-  async load(file: File, companions: File[] = [], parse: ParseOptions = this.parseOpts) {
+  async load(file: File | DiskFile, companions: (File | DiskFile)[] = [], parse: ParseOptions = this.parseOpts) {
     const r = await this.importStaged(file, companions, parse);
     if (r.ok) r.commit();
     else this.s.error = r.error;
@@ -945,7 +977,7 @@ export class App implements ProjectHost {
    * they are until `commit()` puts the new model in. A cancelled or failed import changes nothing
    * (project open relies on this, re-review R2).
    */
-  async importStaged(file: File, companions: File[] = [], parse: ParseOptions = this.parseOpts): Promise<PreparedModel> {
+  async importStaged(file: File | DiskFile, companions: (File | DiskFile)[] = [], parse: ParseOptions = this.parseOpts): Promise<PreparedModel> {
     const T = t();
     const phaseLabel = { read: T.report.reading, parse: T.report.parsing, mesh: T.report.meshing, edges: T.report.edges, split: T.report.splitting, bvh: T.report.picking };
     this.importAbort?.abort();
@@ -959,23 +991,23 @@ export class App implements ProjectHost {
     const task = startTask(`${T.tasks.importModel} · ${file.name}`, { onCancel: () => abort.abort() });
     task.update(T.report.reading, null);
     try {
-      const model = await importFile(file, {
-        companions,
-        signal: abort.signal,
-        parse,
-        onProgress: (phase, fraction) => {
-          this.s.busy = `${file.name} · ${phaseLabel[phase]}${fraction != null ? ` ${Math.round(fraction * 100)}%` : ""}…`;
-          task.update(phaseLabel[phase], fraction ?? null);
-          const now = performance.now();
-          if (now - lastRender > 120 && this.s.rail === "model") {
-            lastRender = now;
-            this.renderPanel();
-          }
-        },
-      });
-      // The in-memory copy the import read and hashed (never the disk-backed File, which cannot be
-      // read once the user changes, moves or deletes the file, and whose bytes might no longer match
-      // report.sha256). Every import path returns one; if one ever does not, refuse (review N-g).
+      const onProgress = (phase: ProgressPhase, fraction?: number) => {
+        this.s.busy = `${file.name} · ${phaseLabel[phase]}${fraction != null ? ` ${Math.round(fraction * 100)}%` : ""}…`;
+        task.update(phaseLabel[phase], fraction ?? null);
+        const now = performance.now();
+        if (now - lastRender > 120 && this.s.rail === "model") {
+          lastRender = now;
+          this.renderPanel();
+        }
+      };
+      const opts = { signal: abort.signal, parse, onProgress };
+      const model = isDisk(file)
+        ? await importDisk(file, companions.filter(isDisk), opts)
+        : await importFile(file, { ...opts, companions: companions.filter((c): c is File => !isDisk(c)) });
+      // The copy the import read and hashed, in memory or in the model cache (never the user's
+      // disk-backed File, which cannot be read once the user changes, moves or deletes the file,
+      // and whose bytes might no longer match report.sha256). Every import path returns one; if
+      // one ever does not, refuse (review N-g).
       const src = model.source;
       if (!src) {
         console.error("import returned no in-memory copy of the model");
@@ -1171,7 +1203,7 @@ export class App implements ProjectHost {
   }
 
   pickModelFile() {
-    this.els.fileInput.click();
+    void this.openModel();
   }
 
   /** Imports model bytes the same way as a dropped file. Returns an error message, or null. */
@@ -1217,6 +1249,24 @@ export class App implements ProjectHost {
 
   private bindDrop() {
     const v = this.els.view;
+    if (isTauri()) {
+      // The desktop window takes drops itself (Tauri's drag-drop handler; the page sees no
+      // files) and gives their paths, which the shell has put in the fs scope (lib.rs).
+      void import("@tauri-apps/api/webview").then(({ getCurrentWebview }) =>
+        getCurrentWebview().onDragDropEvent((e) => {
+          const p = e.payload;
+          if (p.type === "enter" || p.type === "over") {
+            this.els.drop.hidden = false;
+            this.els.drop.textContent = t().openHint;
+          } else if (p.type === "leave") this.els.drop.hidden = true;
+          else if (p.type === "drop") {
+            this.els.drop.hidden = true;
+            void this.loadPaths(p.paths);
+          }
+        }),
+      ).catch((err) => console.warn("[Noor] drag and drop unavailable", err));
+      return;
+    }
     v.addEventListener("dragover", (e) => {
       e.preventDefault();
       this.els.drop.hidden = false;

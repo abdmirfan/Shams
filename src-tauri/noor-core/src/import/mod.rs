@@ -620,10 +620,20 @@ pub const MAX_COMPANION_BYTES: u64 = 256 << 20;
 /// entries `{model: {sha256, size, file}, companions: [{name, sha256, size, file}]}`
 /// that saving uses instead of the page holding the file.
 pub fn run_path(model: &std::path::Path, name: &str, companions: &[(String, std::path::PathBuf)], options: Value, cache_dir: &std::path::Path, progress: &Progress) -> Result<Vec<u8>, String> {
-    use crate::modelfile::{copy_into_cache, Mapped};
+    use crate::modelfile::{copy_into_cache, CopyError, Mapped};
     let fail = |e: String| if progress.cancelled() { ImportFail::aborted().to_json() } else { ImportFail::new("badFile").with("detail", e).to_json() };
+    let copy_fail = |e: CopyError| match e {
+        CopyError::Cancelled => ImportFail::aborted().to_json(),
+        CopyError::DiskFull { needed } => ImportFail::new("diskFull").with("gb", gb_up(needed)).to_json(),
+        CopyError::Io(e) => fail(e),
+    };
     let t0 = std::time::Instant::now();
-    let cached = copy_into_cache(model, cache_dir, progress).map_err(fail)?;
+    // The size limit before the copy, so a file that will be refused is not copied first.
+    let size = std::fs::metadata(model).map_err(|e| fail(e.to_string()))?.len();
+    if size > MAX_MAPPED_FILE_BYTES {
+        return Err(ImportFail::new("tooBig").with("gb", format!("{:.1}", MAX_MAPPED_FILE_BYTES as f64 / (1u64 << 30) as f64)).to_json());
+    }
+    let cached = copy_into_cache(model, cache_dir, progress).map_err(copy_fail)?;
     let mut comps: Vec<(String, Vec<u8>)> = Vec::new();
     let mut comp_meta = Vec::new();
     for (n, p) in companions {
@@ -631,7 +641,7 @@ pub fn run_path(model: &std::path::Path, name: &str, companions: &[(String, std:
         if size > MAX_COMPANION_BYTES {
             return Err(ImportFail::new("tooBig").with("gb", "0.25").to_json());
         }
-        let c = copy_into_cache(p, cache_dir, progress).map_err(fail)?;
+        let c = copy_into_cache(p, cache_dir, progress).map_err(copy_fail)?;
         let bytes = std::fs::read(&c.path).map_err(|e| fail(e.to_string()))?;
         comp_meta.push(json!({ "name": n, "sha256": c.sha256, "size": c.size, "file": c.path.file_name().and_then(|f| f.to_str()).unwrap_or("") }));
         comps.push((n.clone(), bytes));

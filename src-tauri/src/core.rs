@@ -454,6 +454,104 @@ pub async fn core_import(app: AppHandle, state: State<'_, CoreState>, request: R
     .await
 }
 
+/// Imported models are copied here (noor-core modelfile.rs): the app's local
+/// data folder, never the user's own folders.
+pub fn model_cache_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    use tauri::Manager;
+    app.path().app_local_data_dir().map(|d| d.join("model-cache")).map_err(|e| e.to_string())
+}
+
+/// A file name as the user sees it ("house.obj"): no folders, not empty.
+fn plain_name(n: &str) -> bool {
+    !n.is_empty() && n.len() <= 255 && !n.contains(['/', '\\', ':', '\0']) && n != "." && n != ".."
+}
+
+/// A file named by the page: `{path}` the user picked in the open dialog or
+/// dropped on the window (both put it in the fs scope; nothing else does), or
+/// `{cached, name}` for a file already in the model cache. Returns the name
+/// the importer goes by and the file to read.
+fn granted_file(app: &AppHandle, cache: &std::path::Path, v: &serde_json::Value) -> Result<(String, std::path::PathBuf), String> {
+    use tauri_plugin_fs::FsExt;
+    if let Some(path) = v.get("path").and_then(|p| p.as_str()) {
+        let p = std::path::PathBuf::from(path);
+        if !p.is_absolute() || !app.fs_scope().is_allowed(&p) || app.fs_scope().is_forbidden(&p) {
+            return Err(format!("not allowed: {path}"));
+        }
+        if !p.is_file() {
+            return Err(noor_core::import::types::ImportFail::new("badFile").with("detail", format!("not a file: {path}")).to_json());
+        }
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+        return Ok((name, p));
+    }
+    let cached = v.get("cached").and_then(|c| c.as_str()).unwrap_or("");
+    let name = v.get("name").and_then(|n| n.as_str()).unwrap_or("");
+    if !noor_core::modelfile::is_cache_name(cached) || !plain_name(name) {
+        return Err("bad file reference".into());
+    }
+    let p = cache.join(cached);
+    if !p.is_file() {
+        return Err(noor_core::import::types::ImportFail::new("badFile").with("detail", "the model's working copy is gone").to_json());
+    }
+    Ok((name.to_string(), p))
+}
+
+/// Model import from a file on disk (2 GB work, step 2): the core copies the
+/// model and its companions into the model cache while hashing them and
+/// reads the copy through a memory map, so the file never crosses the IPC
+/// bridge or sits on a heap. Body: meta {jobId, model: {path} | {cached,
+/// name}, companions: [same], options}. Result as `core_import`, plus meta
+/// `cache` {model: {sha256, size, file}, companions: [{name, sha256, size,
+/// file}]} for saving and re-importing from the cache.
+#[tauri::command]
+pub async fn core_import_path(app: AppHandle, state: State<'_, CoreState>, request: Request<'_>) -> Result<Response, String> {
+    crate::guard::guarded(async move {
+        let bytes = body(&state, &request)?;
+        let r = Reader::parse(&bytes)?;
+        let id = job_id(&r)?;
+        let cache = model_cache_dir(&app)?;
+        let (name, model) = granted_file(&app, &cache, r.meta.get("model").unwrap_or(&serde_json::Value::Null))?;
+        let mut companions = Vec::new();
+        for c in r.meta.get("companions").and_then(|c| c.as_array()).map(|a| a.as_slice()).unwrap_or(&[]) {
+            companions.push(granted_file(&app, &cache, c)?);
+        }
+        let options = r.meta.get("options").cloned().unwrap_or(serde_json::json!({}));
+        let out = run_job(&app, &state, &id, move |p| noor_core::import::run_path(&model, &name, &companions, options, &cache, p)).await?;
+        respond(&state, out)
+    })
+    .await
+}
+
+/// Reads up to PIECE bytes of a model-cache file (saving a project embeds the
+/// model from its cache copy: the bytes that were imported and hashed).
+#[tauri::command]
+pub async fn model_cache_read(app: AppHandle, file: String, offset: u64, length: u32) -> Result<Response, String> {
+    use std::io::{Read, Seek, SeekFrom};
+    if !noor_core::modelfile::is_cache_name(&file) || length as usize > PIECE {
+        return Err("bad request".into());
+    }
+    let path = model_cache_dir(&app)?.join(&file);
+    tauri::async_runtime::spawn_blocking(move || -> Result<Response, String> {
+        let mut f = std::fs::File::open(&path).map_err(|e| e.to_string())?;
+        f.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
+        let mut buf = Vec::with_capacity(length as usize);
+        f.take(length as u64).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+        Ok(Response::new(buf))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Drops model-cache files unused for a week, then the oldest while the cache
+/// holds more than 20 GB (at start-up, off the UI thread).
+pub fn prune_model_cache(app: &AppHandle) {
+    if let Ok(dir) = model_cache_dir(app) {
+        std::thread::spawn(move || {
+            let week = Duration::from_secs(7 * 24 * 3600);
+            noor_core::modelfile::prune(&dir, week, 20 << 30, &[]);
+        });
+    }
+}
+
 /// Sun hours per cell on the current context. Body: points, normals, sun,
 /// weights; meta {jobId, contextId, offset, twoSided}. Returns `hours` (f32)
 /// and meta {rays, seconds, offset} (offset = the ray offset used).

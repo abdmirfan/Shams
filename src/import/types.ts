@@ -151,8 +151,8 @@ export class ImportError extends Error {
   }
 }
 export type ImportErrorCode =
-  | "unsupported" | "skp" | "dwg" | "tooBig" | "empty" | "noGeometry" | "noMesh"
-  | "badFile" | "gltfExternal" | "aborted" | "workerFailedLarge" | "tooBigMemory" | "stackedFaces";
+  | "unsupported" | "skp" | "blend" | "dwg" | "tooBig" | "empty" | "noGeometry" | "noMesh"
+  | "badFile" | "gltfExternal" | "aborted" | "workerFailedLarge" | "tooBigMemory" | "stackedFaces" | "diskFull";
 
 /** Files above this size are refused before reading (bytes). */
 export const MAX_FILE_BYTES = 1.5 * 1024 ** 3;
@@ -185,4 +185,6 @@ export function baseReport(fileName: string, format: Format, upAxis: "y" | "z"):
  * (no copy there). Saving and autosave read these, so they keep working when the source file is
  * changed, moved or deleted after the import, and the saved model always matches its SHA-256.
  */
-export type ModelSource = { model: Blob; companions: { name: string; data: Blob }[] };
+/** A model's bytes for saving: in memory, or a reference to its copy in the model cache (native/modelcache.ts). */
+export type ModelBytes = Blob | { cached: string; size: number; sha256: string };
+export type ModelSource = { model: ModelBytes; companions: { name: string; data: ModelBytes }[] };

@@ -5,6 +5,7 @@
  */
 import { fmt, lang, t } from "../i18n";
 import { Autosaver, endSession, newestAutosave, startSession } from "../project/autosave";
+import { toBlob, type ModelBytes } from "../native/modelcache";
 import { readShamsAsync, safeFileName, ShamsFileError, writeShamsAsync, type BlobFile, type ProjectState, type ShamsFiles } from "../project/format";
 import { startTask } from "./progress";
 import { bytesToDataUrl, getStorage, isTauri, type RecentEntry, type SaveResult } from "../project/storage";
@@ -17,7 +18,7 @@ export interface ProjectHost {
   getProjectState(): ProjectState;
   applyProjectState(s: ProjectState): void;
   /** The model file from the last import. */
-  lastModel: { name: string; data: Blob; companions?: BlobFile[] } | null;
+  lastModel: KeptModel | null;
   captureThumbnail(): Promise<Uint8Array | null>;
   /**
    * Imports model bytes like a dropped file, without touching the scene: the current project stays
@@ -27,6 +28,23 @@ export interface ProjectHost {
   /** Back to an empty scene with default settings. */
   resetProject(): void;
   pickModelFile(): void;
+}
+
+/**
+ * The model of the last import, as saving needs it: in memory, or (opened from disk in the
+ * desktop app) a reference to its copy in the model cache, read back when a project is written.
+ */
+export interface KeptModel {
+  name: string;
+  data: ModelBytes;
+  companions?: { name: string; data: ModelBytes }[];
+}
+
+/** The kept model as Blobs for the zip worker (a cache copy is read back in pieces). */
+async function modelForZip(m: KeptModel | null, signal?: AbortSignal): Promise<{ data: Blob | null; companions: BlobFile[] | undefined }> {
+  if (!m) return { data: null, companions: undefined };
+  const companions = m.companions ? await Promise.all(m.companions.map(async (c) => ({ name: c.name, data: await toBlob(c.data, signal) }))) : undefined;
+  return { data: await toBlob(m.data, signal), companions };
 }
 
 /** A model imported for a project being opened, not yet in the scene. */
@@ -171,7 +189,8 @@ export class ProjectController {
     const state = this.stateNow();
     const thumb = await this.host.captureThumbnail();
     // Its own zip worker: cancelling a Save or Open never ends an autosave (re-review R4).
-    const bytes = await writeShamsAsync(state, this.host.lastModel?.data ?? null, thumb, this.host.lastModel?.companions, undefined, "autosave");
+    const m = await modelForZip(this.host.lastModel);
+    const bytes = await writeShamsAsync(state, m.data, thumb, m.companions, undefined, "autosave");
     return {
       name: safeFileName(state.name),
       bytes,
@@ -189,8 +208,7 @@ export class ProjectController {
       const fp = this.fingerprint();
       const state = this.stateNow();
       const thumb = await this.host.captureThumbnail();
-      const model = this.host.lastModel?.data ?? null;
-      const companions = this.host.lastModel?.companions;
+      const kept = this.host.lastModel;
       let written: ProjectState = state;
       const ctrl = new AbortController();
       const res = await this.storage.save(
@@ -200,7 +218,9 @@ export class ProjectController {
           // Cancel ends the zip worker; nothing is written (storage writes only the finished bytes).
           const task = startTask(T.tasks.saveProject, { onCancel: () => ctrl.abort() });
           task.update(T.tasks.stageCompress, null);
-          return writeShamsAsync(written, model, thumb, companions, ctrl.signal).finally(() => task.done());
+          return modelForZip(kept, ctrl.signal)
+            .then((m) => writeShamsAsync(written, m.data, thumb, m.companions, ctrl.signal))
+            .finally(() => task.done());
         },
         safeFileName(state.name),
         { target: asNew ? null : this.ref?.id ?? null, dialogTitle: T.project.saveDialog, namePrompt: T.project.namePrompt },
