@@ -52,7 +52,8 @@ export function pickSky(c: PointSkyChoice, site: { lat: number; lon: number; tz:
     const dni = epw.dni[hoy], dhi = epw.dhi[hoy];
     if (!(altitude > 0)) throw new Error(messages.sunDown);
     if (!(Number.isFinite(dni) && Number.isFinite(dhi) && dni + dhi > 0)) throw new Error(messages.noLight);
-    return { sky: { kind: "perez", altitude, azimuth, dni, dhi, groundReflectance: ground }, hoy, altitude, azimuth };
+    const date = { month: c.moment.month, day: c.moment.day, hour: (hoy % 24) + 0.5, lat: epw.location.lat, lon: epw.location.lon, tz: epw.location.tz };
+    return { sky: { kind: "perez", altitude, azimuth, dni, dhi, groundReflectance: ground, date }, hoy, altitude, azimuth };
   }
   const sun = sunAt(c.moment, site.lat, site.lon, site.tz);
   if (!(sun.altitude > 0)) throw new Error(messages.sunDown);

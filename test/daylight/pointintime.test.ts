@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { glassTransmissivity, illuminance, modifierText, parseIlluminance, rotateNorthUp, sceneChunks, sensorText } from "../../src/daylight/radscene";
-import { radianceAzimuth, runPointInTime, type DaylightSky } from "../../src/daylight/run";
+import { radianceAzimuth, runPointInTime, skyCommand as skyCommandOf, type DaylightSky } from "../../src/daylight/run";
+import { shortFormulaSun } from "../../src/analysis/sky";
 import { VSC_OPEN_VERTICAL } from "../../src/urban/envelope";
 import { haveRadiance, nodeRadExec } from "./radexec";
 
@@ -126,5 +127,28 @@ describe.skipIf(!haveRadiance)("Radiance chain against analytic values", () => {
     const r = await run(dummy, [{ kind: "plastic", reflectance: 0 }], [0, 0], [0, 0, 1, 0, 0, 1], [...toSun, ...toSun.map((x) => -x)], { kind: "perez", altitude: alt, azimuth: az, dni: 700, dhi: 100, groundReflectance: 0 });
     // Direct beam on the sun-facing sensor ≈ DNI × luminous efficacy of gendaylit; diffuse on both. Facing-away sensor sees only sky behind it.
     expect(r.lux[0]).toBeGreaterThan(5 * r.lux[1]);
+  }, 120_000);
+
+  it("a weather hour's Perez sky by date: the same sun as the short formula, and the day's extraterrestrial irradiance", async () => {
+    // Baghdad, 21 June 11:00-12:00 (sun at 11:30 local standard time, UTC+3).
+    const site = { lat: 33.26, lon: 44.23, tz: 3 };
+    const J = 31 + 28 + 31 + 30 + 31 + 21;
+    const [a, z] = shortFormulaSun(J, 11.5, site.lat, site.lon, site.tz);
+    const base = { kind: "perez" as const, altitude: a / rad, azimuth: z / rad, dni: 700, dhi: 150, groundReflectance: 0.2 };
+    const sky = async (s: DaylightSky) => {
+      const r = await nodeRadExec({ jobId: `gd${Date.now().toString(36)}`, ...skyCommandOf(s) }, {});
+      expect(r.code).toBe(0);
+      const sun = /source\s+\S+\s+0\s+0\s+4\s+(\S+)\s+(\S+)\s+(\S+)/.exec(r.stdout)!;
+      // The Perez sky function's 10 real arguments: diffuse and ground normalisation, the five Perez coefficients, the sun direction.
+      const perez = /brightfunc skyfunc\s+2 skybright perezlum\.cal\s+0\s+10((?:\s+\S+){10})/.exec(r.stdout)!;
+      return { dir: [+sun[1], +sun[2], +sun[3]], sky: perez[1].trim().split(/\s+/).slice(0, 7).map(Number) };
+    };
+    const byDate = await sky({ ...base, date: { month: 6, day: 21, hour: 11.5, ...site } });
+    const byAngle = await sky(base);
+    // The sun of the date form is the short-formula sun (to the rounding of the printed angles).
+    for (let k = 0; k < 3; k++) expect(byDate.dir[k]).toBeCloseTo(byAngle.dir[k], 3);
+    // The sky brightness parameters differ: 21 June is near aphelion, about 6.5 % less extraterrestrial
+    // irradiance than the 1 January that -ang assumes, which changes the Perez sky's brightness index.
+    expect(byDate.sky).not.toEqual(byAngle.sky);
   }, 120_000);
 });

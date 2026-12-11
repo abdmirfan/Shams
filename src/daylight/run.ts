@@ -4,7 +4,10 @@
  * all-weather sky of a weather hour (gendaylit).
  *
  * Recipe (every step one bundled Radiance program, same job folder):
- *   1. sky:   gensky -ang 45 0 -c -B 55.866 -g ρg  (DF)  or  gendaylit -ang α az -W DNI DHI -g ρg
+ *   1. sky:   gensky -ang 45 0 -c -B 55.866 -g ρg  (DF)  or
+ *             gendaylit M D hh.5 -a lat -o −lon -m −15·tz -W DNI DHI -g ρg (a weather hour: the date
+ *             sets the extraterrestrial irradiance of the Perez model, and the sun comes from the same
+ *             short formula as gendaymtx's, so the annual and the point-in-time sky of an hour agree)
  *             plus the sky and ground glow sources;
  *   2. oconv  sky.rad materials.rad scene.rad > scene.oct
  *   3. rtrace -I -h <parameters> scene.oct < sensors.pts
@@ -84,8 +87,16 @@ export type DaylightSky =
   | { kind: "df"; groundReflectance?: number }
   /** CIE sky by gensky: sun altitude/azimuth (deg, azimuth clockwise from north); type: clear with sun (+s), intermediate (+i), overcast (-c). Horizontal diffuse irradiance optional (W/m²). */
   | { kind: "cie"; type: "clear" | "intermediate" | "overcast"; altitude: number; azimuth: number; diffuseHorizontal?: number; groundReflectance?: number }
-  /** Perez all-weather sky of one weather hour by gendaylit: direct normal and diffuse horizontal irradiance (W/m²). */
-  | { kind: "perez"; altitude: number; azimuth: number; dni: number; dhi: number; groundReflectance?: number };
+  /**
+   * Perez all-weather sky of one weather hour by gendaylit: direct normal and diffuse horizontal irradiance (W/m²).
+   * With `date` (the hour's month, day and middle hour, local standard time, and the weather file's site:
+   * latitude, longitude east positive, time zone in hours) gendaylit places the sun itself and uses the
+   * day's extraterrestrial irradiance; without it (-ang) it takes the altitude and azimuth given and
+   * the irradiance of 1 January.
+   */
+  | { kind: "perez"; altitude: number; azimuth: number; dni: number; dhi: number; groundReflectance?: number; date?: PerezDate };
+
+export interface PerezDate { month: number; day: number; hour: number; lat: number; lon: number; tz: number }
 
 export interface PointInTimeInput {
   exec: RadExec;
@@ -122,7 +133,8 @@ export const radianceAzimuth = (azFromNorthCw: number) => {
   return a;
 };
 
-function skyCommand(sky: DaylightSky): { program: string; args: string[] } {
+/** The sky program and its arguments. */
+export function skyCommand(sky: DaylightSky): { program: string; args: string[] } {
   const g = String(sky.groundReflectance ?? 0.2);
   if (sky.kind === "df") return { program: "gensky", args: ["-ang", "45", "0", "-c", "-B", DF_SKY_B.toFixed(4), "-g", g] };
   if (sky.kind === "cie") {
@@ -131,7 +143,11 @@ function skyCommand(sky: DaylightSky): { program: string; args: string[] } {
     if (sky.diffuseHorizontal != null) args.push("-B", String(sky.diffuseHorizontal));
     return { program: "gensky", args };
   }
-  return { program: "gendaylit", args: ["-ang", String(sky.altitude), String(radianceAzimuth(sky.azimuth)), "-W", String(sky.dni), String(sky.dhi), "-g", g] };
+  const d = sky.date;
+  const at = d
+    ? [String(d.month), String(d.day), String(d.hour), "-a", String(d.lat), "-o", String(-d.lon), "-m", String(-15 * d.tz)]
+    : ["-ang", String(sky.altitude), String(radianceAzimuth(sky.azimuth))];
+  return { program: "gendaylit", args: [...at, "-W", String(sky.dni), String(sky.dhi), "-g", g] };
 }
 
 export async function step(input: { exec: RadExec; jobId: string; signal?: AbortSignal }, req: Omit<RadExecRequest, "jobId">, log: string[], onLine?: (l: string) => void): Promise<RadExecResult> {

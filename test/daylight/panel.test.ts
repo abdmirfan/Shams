@@ -433,6 +433,9 @@ describe("illuminance at a moment", () => {
     const sky = fake.calls.find((c) => c.program === "gendaylit")!;
     expect(sky.args![sky.args!.indexOf("-W") + 1]).toBe(String(epw.dni[hoy]));
     expect(sky.args![sky.args!.indexOf("-W") + 2]).toBe(String(epw.dhi[hoy]));
+    // By date (the day's extraterrestrial irradiance) at the middle of the hour, at the weather file's site.
+    const L = epw.location;
+    expect(sky.args!.slice(0, 9)).toEqual(["6", "21", "11.5", "-a", String(L.lat), "-o", String(-L.lon), "-m", String(-15 * L.tz)]);
     expect(p.result.skyLabel).toContain("11:00–12:00");
     expect(p.result.climateLabel).toBe("Baghdad ERA5 test");
     panel.applySettings({ ...panel.getSettings(), hour: 1 });

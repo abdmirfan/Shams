@@ -4,6 +4,7 @@
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { parseEpw } from "../../src/climate/epw";
 import { combineHourly, runAnnual, sunHours, sunRadiance, toHourMajor } from "../../src/daylight/annual";
 import { emptyMetrics, occupiedHours, pointMetrics, spatialMetrics, LM83_OCCUPANCY } from "../../src/daylight/metrics";
 import { sceneChunks, type RadModifier } from "../../src/daylight/radscene";
@@ -98,7 +99,10 @@ describe.skipIf(!haveRadiance)("annual vs point-in-time (Baghdad 2026.2)", () =>
       // The reference: the mean of 3 high-quality rtrace runs. At standard quality the reference alone
       // varied ±6 % between runs at a sensor deep in the room, which made this test fail 2 runs in 5.
       // rtrace seeds its random numbers with the clock second, so the runs are a second apart.
-      const sky = { kind: "perez" as const, altitude: alt, azimuth: az, dni: +rows[h][14], dhi: +rows[h][15] };
+      // By date, as the panel does: gendaylit places the same sun as gendaymtx and uses the day's extraterrestrial irradiance.
+      const L = parseEpw(epw).location;
+      const date = { month: +rows[h][1], day: +rows[h][2], hour: +rows[h][3] - 0.5, lat: L.lat, lon: L.lon, tz: L.tz };
+      const sky = { kind: "perez" as const, altitude: alt, azimuth: az, dni: +rows[h][14], dhi: +rows[h][15], date };
       const ref = new Float64Array(3);
       for (let k = 0; k < 3; k++) {
         if (k) await new Promise((r) => setTimeout(r, 1050));
@@ -108,11 +112,11 @@ describe.skipIf(!haveRadiance)("annual vs point-in-time (Baghdad 2026.2)", () =>
       for (let s = 0; s < 3; s++) {
         const a = hourly!.total[s * 8760 + h], b = ref[s];
         process.stderr.write(`hour ${h} sensor ${s}: annual ${a.toFixed(0)} lx, point-in-time ${b.toFixed(0)} lx, sun ${hourly!.sun[s * 8760 + h].toFixed(0)}\n`);
-        // Measured over 24 annual runs against this reference (6 × 5 × 3 m room, Baghdad 2026.2):
+        // Measured over 48 annual runs against this reference (6 × 5 × 3 m room, Baghdad 2026.2):
         //  - winter noon, sensor 1, the sun at the window edge: the patch-sun subtraction
-        //    (DCtot·Stot − DCdir·Sdir) is noisiest there: annual 3018–3528 lx (±8 % run to run) against
-        //    3230 lx, so −6.6 % to +9.3 %;
-        //  - every other hour and sensor: within 5.6 % (the cloudiest hour, sensor 2, is a steady 4–6 % low:
+        //    (DCtot·Stot − DCdir·Sdir) is noisiest there: annual 3012–3528 lx (±8 % run to run) against
+        //    about 3230 lx, so −6.9 % to +9.3 %;
+        //  - every other hour and sensor: within 6.1 % (the cloudiest hour, sensor 2, is a steady 2–6 % low:
         //    145 sky patches against the continuous sky), run to run within ±2.6 %.
         // The limits are those maxima with a margin. Annual metrics over repeated runs (100 sensors):
         // DA ≤ 0.6 points, UDI ≤ 1.6 points, ASE hours identical.
