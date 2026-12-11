@@ -11,6 +11,8 @@ import { cumulativeSky, type SkyOptions, type SkyPeriod, type SkyWeather } from 
 import { DiffuseCache, orientToSky, pvCells, pvDirs, pvHours, pvSweep, type PvDirs, type PvHours, type PvSystemSpec, type PvWeather } from "../solar/pvgrid";
 import { skyExposure } from "../urban/svf";
 import { envelopeAt, envelopeFrames, type EnvelopeSetup, type SunFrame } from "../urban/envelope";
+import { reduceChunk, reduceSetup, type ReduceSetup, type ReduceState } from "../daylight/reduce";
+import type { ChunkCoefficients } from "../daylight/annual";
 import { computeSunHours, emptyOccluder, packOccluder, type PackedOccluder } from "./sunhours";
 
 export type Post = (msg: FromWorker, transfer?: Transferable[]) => void;
@@ -38,6 +40,8 @@ let drawCache: { key: number; grids: DrawGrid[] } | null = null;
 /** Hourly tables of the current PV run (pvSetup), reused by its pvChunk calls. */
 let pvCache: { key: number; hours: PvHours; dirs: PvDirs; spec: PvSystemSpec; diffuse: DiffuseCache } | null = null;
 let envCache: { key: number; frames: SunFrame[] } | null = null;
+/** Sky tables and settings of the current annual daylight run (dayReduceSetup), reused by its dayReduceChunk calls. */
+let dayCache: { key: number; state: ReduceState } | null = null;
 
 export const CALLS: Record<string, (args: any) => unknown> = {
   /** Cumulative sky of a period (sky.ts): ~90-200 ms for a year. */
@@ -96,6 +100,19 @@ export const CALLS: Record<string, (args: any) => unknown> = {
     if (!envCache || envCache.key !== a.key) throw new Error("envelopeChunk: run tables not in this worker");
     return envelopeAt(envCache.frames, a.points);
   },
+  /** Annual daylight: sky tables of the run (src/daylight/reduce.ts), kept under `key`. */
+  dayReduceSetup: (a: ReduceSetup & { key: number }) => {
+    const r = reduceSetup(a);
+    dayCache = { key: a.key, state: r.state };
+    return { sunCount: r.sunCount, litHours: r.litHours };
+  },
+  /** Annual daylight: combine and metrics of one sensor chunk; only the per-sensor metrics come back. */
+  dayReduceChunk: (a: { key: number; count: number; c: ChunkCoefficients }) => {
+    if (!dayCache || dayCache.key !== a.key) throw new Error("dayReduceChunk: run tables not in this worker");
+    return reduceChunk(dayCache.state, a.count, a.c);
+  },
+  /** Frees the sky tables of the finished run (~50 MB). */
+  dayReduceRelease: () => { dayCache = null; return true; },
   /** Sky exposure per cell (urban/svf.ts). */
   skyExposure: (a: { bits: Uint32Array; normals: Float32Array; dirs: { count: number; vectors: Float32Array }; twoSided: boolean }) =>
     skyExposure(a.bits, a.normals, a.dirs, a.twoSided),
