@@ -4,7 +4,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { canyonFloorSvf, hemisphereDirections, skyExposure, svfWeights } from "../../src/urban/svf";
-import { siteLattice, VSC_OPEN_VERTICAL, vscWeights } from "../../src/urban/envelope";
+import { contextExclusion, GROUND_TOLERANCE, isUsableSun, siteLattice, VSC_OPEN_VERTICAL, vscWeights } from "../../src/urban/envelope";
+import { integrateRadiation } from "../../src/analysis/radiation";
+import { analyticSvfAt, EYE_HEIGHT } from "../../src/ui/analyses/canyon";
 import { FORMULAS } from "../../src/ui/methods-formulas";
 import { SECTION_IDS } from "../../src/ui/methods-content";
 
@@ -76,6 +78,61 @@ describe("Solar access equations", () => {
     const l = siteLattice([0, 0, 10, 0, 10, 10, 0, 10], 2);
     expect(l.count).toBeGreaterThan(0);
     expect(l.spacing).toBeCloseTo(2, 12);
+  });
+
+  it("VSC as printed: the larger of the two faces' sums (two-sided), as the integrator computes it", () => {
+    const N = 512, d = hemisphereDirections(N, 0), w = vscWeights(d);
+    const W = Math.ceil(N / 32), bits = new Uint32Array(W);
+    for (let j = 0; j < N; j++) if (j % 5 !== 1) bits[j >>> 5] |= 1 << (j & 31);
+    for (const n of [[1, 0, 0], [-1, 0, 0], [0.6, 0, 0.8], [0, -0.28, -0.96]]) {
+      const face = (sg: number) => {
+        let s = 0;
+        for (let i = 0; i < N; i++) if (bits[i >>> 5] & (1 << (i & 31))) s += w[i] * Math.max(0, sg * (n[0] * d.vectors[3 * i] + n[1] * d.vectors[3 * i + 1] + n[2] * d.vectors[3 * i + 2]));
+        return s;
+      };
+      const printed = Math.max(face(1), face(-1));
+      const engine = integrateRadiation(bits, Float32Array.from(n), d, w, true)[0];
+      expect(engine).toBeCloseTo(printed, 5);
+    }
+  });
+
+  it("which suns count, as printed: alpha >= alpha_min and |H| <= H_cut with H = atan2(-E, U cos phi - N sin phi)", () => {
+    const lat = 33.3, phi = (lat * Math.PI) / 180;
+    for (let dec = -23; dec <= 23; dec += 11.5) for (let H = -100; H <= 100; H += 7.5) {
+      const dl = (dec * Math.PI) / 180, h = (H * Math.PI) / 180;
+      const E = -Math.cos(dl) * Math.sin(h), Nn = Math.sin(dl) * Math.cos(phi) - Math.cos(dl) * Math.cos(h) * Math.sin(phi), U = Math.sin(dl) * Math.sin(phi) + Math.cos(dl) * Math.cos(h) * Math.cos(phi);
+      const alt = (Math.asin(U) * 180) / Math.PI, hours = (Math.atan2(-E, U * Math.cos(phi) - Nn * Math.sin(phi)) * 12) / Math.PI;
+      for (const [minAlt, cut] of [[10, 0], [0, 2], [15, 3]]) {
+        const printed = U > 0 && alt >= minAlt && (cut === 0 || Math.abs(hours) <= cut);
+        if (Math.abs(alt - minAlt) < 1e-6 || (cut && Math.abs(Math.abs(hours) - cut) < 1e-6)) continue;
+        const engine = isUsableSun(E, Nn, U, { minAltitude: minAlt, cutoff: cut ? { hours: cut, latitude: lat, north: 0 } : undefined });
+        expect(engine).toBe(printed);
+      }
+      expect(Math.abs(hours - H / 15)).toBeLessThan(1e-9);
+    }
+  });
+
+  it("context left out, as printed: overlap with the site, or a near-horizontal face up to z_g + 0.3 m", () => {
+    const site = [0, 0, 10, 0, 10, 10, 0, 10];
+    const T = Float32Array.from([
+      2, 2, 0, 3, 2, 0, 2, 3, 9, //    over the site: out; its foot sets z_g = 0
+      20, 0, 0.2, 21, 0, 0.2, 20, 1, 0.2, // flat, 0.2 m: ground, out
+      20, 0, 0.4, 21, 0, 0.4, 20, 1, 0.4, // flat, 0.4 m: kept
+      20, 0, 0, 21, 0, 0.1, 20, 1, 0.5, //  tilted 26°, low: kept
+      10, 0, 0, 10, 10, 0, 10, 10, 9, //  a wall on the boundary line: kept
+    ]);
+    const r = contextExclusion(T, site, { baseZ: 0 });
+    expect(r).toMatchObject({ onSite: 1, ground: 1, groundZ: 0 });
+    expect(r.tris.length / 9).toBe(3);
+    expect(GROUND_TOLERANCE).toBe(0.3);
+  });
+
+  it("canyon at the traced height, as printed: cos(atan(2(H - z)/W)), z = 1.1 m; z = 0 is Oke's floor value", () => {
+    expect(EYE_HEIGHT).toBe(1.1);
+    for (const [H, W] of [[6, 6], [9, 6], [20, 10], [0.5, 8]]) {
+      expect(analyticSvfAt(H, W)).toBeCloseTo(Math.cos(Math.atan((2 * Math.max(0, H - 1.1)) / W)), 12);
+      expect(analyticSvfAt(H, W, 0)).toBeCloseTo(canyonFloorSvf(H / W), 12);
+    }
   });
 
   it("Methods page has both groups registered as sections", () => {

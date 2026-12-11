@@ -3,11 +3,13 @@
  * the analysis surfaces, and the solar envelope of a site drawn by clicking
  * its corners on the ground.
  *
- * VSC: rays in the analysis workers, CIE overcast sky, one-sided cells
- * (src/urban/envelope.ts runVsc). Envelope: the exact half-line method on the
- * context buildings (runEnvelope), protected surfaces = context triangles for
- * the rights envelope, obstacles = context triangles for the collection
- * envelope. Everything on the main thread is sliced (Slicer).
+ * VSC: rays in the analysis workers, CIE overcast sky, both faces of a cell
+ * tested and the brighter one reported (src/urban/envelope.ts runVsc); the
+ * 27 % share is over vertical cells. Envelope: heights exact for each lattice
+ * cell (runEnvelope), protected surfaces and obstacles = the context triangles
+ * minus those over the site and the ground (contextExclusion), or a shadow
+ * fence on the site boundary; only suns at or above the minimum altitude (and
+ * inside the cut-off hours) count. Everything on the main thread is sliced (Slicer).
  */
 import * as THREE from "three";
 import { analysisPool, isColorSetName, niceRange, paletteFor, USER_COLORSETS, ZERO_GREY, type AnalysisGrid, type ColorSetName, type Legend, type SunHoursPool } from "../../analysis";
