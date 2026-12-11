@@ -104,6 +104,7 @@ pub fn run() {
             engines::engine_run,
             engines::engine_cancel,
             engines::engine_cleanup,
+            engines::engine_fork,
             engines::engine_write,
             engines::engine_read,
             engines::engine_file_size,

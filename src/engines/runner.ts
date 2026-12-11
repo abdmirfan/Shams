@@ -184,6 +184,18 @@ export async function readEngineFile(jobId: string, name: string, opts: { signal
   return out;
 }
 
+/**
+ * Starts kept job `newJobId` from copies of `names` in kept job `jobId`, so
+ * several steps can run at once (one job per sensor chunk against one frozen
+ * octree). Octrees oconv made in `jobId` stay trusted in the copy. Clean up
+ * every job, parent and copies, with engineCleanup.
+ */
+export async function forkEngineJob(jobId: string, newJobId: string, names: string[]): Promise<void> {
+  if (!isTauri()) throw new Error("Simulation engines need the desktop app");
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("engine_fork", { jobId, newJobId, names });
+}
+
 export async function engineCleanup(jobId: string): Promise<void> {
   if (!isTauri()) return;
   const { invoke } = await import("@tauri-apps/api/core");
