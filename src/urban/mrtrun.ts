@@ -9,6 +9,7 @@ import { radiationDirections } from "../analysis/radiation";
 import { forEachSkyHour, skyPatches } from "../analysis/sky";
 import { dayOfYear, toModelAxes } from "../solar/time";
 import { personPlanes, type MrtChunkResult, type MrtField, type MrtSetup } from "./mrt";
+import type { GlassSet } from "./glass";
 import type { Tree } from "./trees";
 
 export interface MrtRunWeather {
@@ -36,6 +37,8 @@ export interface MrtRunInput {
   trees?: readonly Tree[];
   /** Leaf-off flag per month index 0–11. */
   leafOff?: Uint8Array;
+  /** The model's glass (not in the workers' context): seen as surfaces, sun and sky through it at τ_sol. */
+  glass?: GlassSet | null;
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
 }
@@ -54,7 +57,7 @@ export interface MrtRunResult {
 let mrtKey = 1;
 
 /** The worker setup of a day: sky patches, sun, sky infrared and air of its 24 hours, and the 290 directions. */
-export function mrtSetupFor(a: Pick<MrtRunInput, "field" | "open" | "weather" | "north" | "month" | "day" | "groundZ" | "leafOff">): MrtSetup {
+export function mrtSetupFor(a: Pick<MrtRunInput, "field" | "open" | "weather" | "north" | "month" | "day" | "groundZ" | "leafOff" | "glass">): MrtSetup {
   const H = 24;
   const w = a.weather;
   const doy = dayOfYear({ month: a.month, day: a.day });
@@ -88,7 +91,7 @@ export function mrtSetupFor(a: Pick<MrtRunInput, "field" | "open" | "weather" | 
     field: a.field, open: a.open, groundZ: a.groundZ, hours: H, planes: personPlanes((v) => toModelAxes(v, a.north)),
     dirs: radiationDirections(patches, a.north).vectors, omega, patches: P, diffuse, ir, tAir,
     sunVectors: Float32Array.from(sunV), sunHour: Int32Array.from(sunH), dni: Float32Array.from(dniL),
-    leafOff: new Uint8Array(H).fill(a.leafOff ? a.leafOff[a.month - 1] : 0),
+    leafOff: new Uint8Array(H).fill(a.leafOff ? a.leafOff[a.month - 1] : 0), glass: a.glass ?? null,
   };
 }
 

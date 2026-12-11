@@ -15,16 +15,18 @@
  * - Below an upward cell above the lowest ground (review S6): a ray straight down, followed through
  *   the faces it crosses. The cell is ground a person can stand on unless the column under it holds
  *   more than ROOM_DEPTH of closed solid (a volume that can hold a room: a roof), or an air gap of
- *   more than GROUND_GAP (a canopy, a balcony, a slab over a room). A sheet with nothing under it is
- *   terrain. Raised plazas, plinths and steps modelled as solids, and sloping terrain sheets, are
+ *   more than GROUND_GAP (a canopy, a balcony, a slab over a room; the ground level counts as a
+ *   face under a solid that ends in the air). A sheet with nothing under it is terrain. Raised plazas, plinths and steps modelled as solids, and sloping terrain sheets, are
  *   ground; a terrain modelled as a solid more than 2 m deep, and a single-sheet canopy with no
  *   ground modelled under it, are not told apart from a roof or terrain (stated in Methods).
  *
- * Faces are taken as outward-facing (their winding), as the surface grid's normals are.
+ * Faces are taken as outward-facing (their winding), as the surface grid's normals are. Glass,
+ * which the workers' occluder leaves out for comfort runs, is passed in and counts as a face.
  */
 import type { CallContext } from "../analysis/worker-core";
 import type { SunHoursPool } from "../analysis/pool";
 import type { PackedOccluder } from "../analysis/sunhours";
+import { buildGlassIndex, withGlass, type GlassIndex } from "./glass";
 import { makeClosestHit, type ClosestHit } from "./mrtrays";
 
 /** Behind the face: a room (the inside boundary at the indoor temperature). */
@@ -108,14 +110,21 @@ export function classifySurfaces(points: Float32Array, normals: Float32Array, hi
  * Per upward cell: 1 when it is ground a person stands on (see the header), 0 when it is a roof or
  * an upper face over open space. `points` are the cells' centres (on their faces).
  */
-export function groundColumns(points: Float32Array, hit: ClosestHit): Uint8Array {
+export function groundColumns(points: Float32Array, hit: ClosestHit, groundZ: number): Uint8Array {
   const n = points.length / 3, out = new Uint8Array(n);
   for (let c = 0; c < n; c++) {
     const x = points[3 * c], y = points[3 * c + 1];
-    let z = points[3 * c + 2] - BACK_OFFSET, solid = 0, ground = 1;
+    // Just under the face (5 mm: thin canopy slabs are a few centimetres).
+    let z = points[3 * c + 2] - 0.005, solid = 0, ground = 1;
     for (let k = 0; k < 64; k++) {
       const t = hit(x, y, z, 0, 0, -1);
-      if (t === Infinity) break; // nothing (more) below: terrain, or the bottom of the model
+      if (t === Infinity) {
+        // Nothing (more) below. Out of a solid that ends in the air above the ground level (a canopy
+        // or balcony slab over the ground grid): not resting on anything. A sheet with nothing under
+        // it is terrain; a solid down to the ground level rests on it.
+        if (solid > 0 && z - groundZ > GROUND_GAP) ground = 0;
+        break;
+      }
       const down = hit.normal![2] < 0; // the face hit looks down: the ray leaves a solid there
       if (down) solid += t;
       else if (t > GROUND_GAP) { ground = 0; break; } // air under the face: not resting on anything
@@ -129,35 +138,42 @@ export function groundColumns(points: Float32Array, hit: ClosestHit): Uint8Array
 
 /** Worker calls (worker-core.ts CALLS): classify cells with the model's context (mapChunks, contexts). */
 let cache: { occ: PackedOccluder; hit: ClosestHit } | null = null;
+let glassIndex: GlassIndex | null = null;
 const hitFor = (ctx: CallContext): ClosestHit => {
-  if (cache?.occ !== ctx.occluder) cache = { occ: ctx.occluder, hit: makeClosestHit(ctx.occluder) };
+  if (cache?.occ !== ctx.occluder) cache = { occ: ctx.occluder, hit: withGlass(makeClosestHit(ctx.occluder), glassIndex) };
   return cache.hit;
 };
 
 export const surfaceClassCalls = {
-  surfaceClassSetup: () => true,
-  surfaceClassChunk: (a: { points: Float32Array; normals: Float32Array; mode: "back" | "column" }, ctx: CallContext) =>
-    a.mode === "back" ? classifySurfaces(a.points, a.normals, hitFor(ctx)) : groundColumns(a.points, hitFor(ctx)),
-  surfaceClassRelease: () => { cache = null; return true; },
+  /** The model's glass (not in the context's occluder) counts as a face for these rays. */
+  surfaceClassSetup: (a: { glass?: Float32Array | null }) => {
+    glassIndex = buildGlassIndex(a.glass?.length ? { positions: a.glass, tau: new Float32Array(a.glass.length / 9) } : null);
+    cache = null;
+    return true;
+  },
+  surfaceClassChunk: (a: { points: Float32Array; normals: Float32Array; mode: "back" | "column"; groundZ?: number }, ctx: CallContext) =>
+    a.mode === "back" ? classifySurfaces(a.points, a.normals, hitFor(ctx)) : groundColumns(a.points, hitFor(ctx), a.groundZ ?? -Infinity),
+  surfaceClassRelease: () => { cache = null; glassIndex = null; return true; },
 };
 
 /**
  * Runs classifySurfaces ("back") or groundColumns ("column") over cells on the pool's workers, with
  * the model's context (the last prepare). Chunks of 2048 cells keep cancel responsive.
  */
-export async function runSurfaceClasses(pool: SunHoursPool, points: Float32Array, normals: Float32Array, mode: "back" | "column", signal?: AbortSignal): Promise<Uint8Array> {
+export async function runSurfaceClasses(pool: SunHoursPool, points: Float32Array, normals: Float32Array, mode: "back" | "column", signal?: AbortSignal,
+  glass?: Float32Array | null, groundZ?: number): Promise<Uint8Array> {
   const n = points.length / 3, size = 2048, chunks = [];
   for (let s = 0; s < n; s += size) {
     const e = Math.min(n, s + size);
     chunks.push(() => {
-      const args = { points: points.slice(3 * s, 3 * e), normals: normals.slice(3 * s, 3 * e), mode };
+      const args = { points: points.slice(3 * s, 3 * e), normals: normals.slice(3 * s, 3 * e), mode, groundZ };
       return { args, transfer: [args.points.buffer, args.normals.buffer] };
     });
   }
   const out = new Uint8Array(n);
   if (!n) return out;
   try {
-    const parts = await pool.mapChunks<Uint8Array>({ fn: "surfaceClassSetup", args: {} }, "surfaceClassChunk", chunks, { signal, contexts: true });
+    const parts = await pool.mapChunks<Uint8Array>({ fn: "surfaceClassSetup", args: { glass: glass ?? null } }, "surfaceClassChunk", chunks, { signal, contexts: true });
     let o = 0;
     for (const p of parts) { out.set(p, o); o += p.length; }
   } finally {

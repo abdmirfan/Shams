@@ -106,6 +106,16 @@ export interface ResolvedBuildingProfile extends ResolvedProfile {
   construction: string;
 }
 
+/** Glass in the library's sense: a glazing unit, or any material with a visible transmittance. */
+export function isGlassMaterial(materialId: string): boolean {
+  return !!getMaterial(materialId)?.glazing || prop(materialId, "vt") !== undefined;
+}
+
+/** Solar transmittance τ_sol of a surface material: its glass's (as buildingProfile), 0 for anything opaque. */
+export function solarTransmittance(materialId: string): number {
+  return isGlassMaterial(materialId) ? buildingProfile(materialId, "wall", 25).profile.solTrans ?? 0 : 0;
+}
+
 /**
  * The profile of a building surface with an inside at `indoorT` (°C). Glass of the library: its
  * panes and gaps, each pane with its own solar absorptance (the inner pane's below the surface);
@@ -128,8 +138,7 @@ export function buildingProfile(materialId: string, kind: BuildingSurfaceKind, i
 function enclosedProfile(materialId: string, kind: BuildingSurfaceKind, indoorT: number): ResolvedBuildingProfile {
   const m = getMaterial(materialId);
   const defaulted: string[] = [];
-  const glass = !!m?.glazing || prop(materialId, "vt") !== undefined;
-  if (glass) {
+  if (isGlassMaterial(materialId)) {
     const u = prop(materialId, "uValue") ?? 5.8;
     const tau = prop(materialId, "solTrans"), rho = prop(materialId, "solReflOut");
     const emissivity = prop(materialId, "emissivity") ?? 0.84;

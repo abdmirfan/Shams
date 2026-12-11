@@ -163,4 +163,56 @@ describe("a run on a small site, 21 July in Baghdad", () => {
       p.dispose();
     }
   }, 180_000);
+
+  it("glass (review S7): sun through a glass canopy at τ_sol, none through an opaque one; context glass that lets sun through is kept", async () => {
+    const mtl = "newmtl Glass\nKd 0.8 0.9 1\nnewmtl Mat5\nKd 0.8 0.8 0.8\n";
+    const slab = (x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, base: number, mat: string) =>
+      box(x0, y0, x1, y1, z1, base, mat).replace(/^v (\S+) 0 (\S+)$/gm, `v $1 ${z0} $2`);
+    const obj = "mtllib m.mtl\n" + "o GlassCanopy\n" + slab(0, 0, 12, 12, 3, 3.02, 0, "Glass") + "o Canopy\n" + slab(30, 0, 42, 12, 3, 3.02, 8, "Mat5") + "o Anchor\n" + box(60, 0, 61, 1, 0.05, 16, "Mat5");
+    const m = importObj(obj, "glass.obj", mtl);
+    prepareAssignable(m.root);
+    let glassMeshes = 0;
+    m.root.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.userData.glass) glassMeshes++; });
+    expect(glassMeshes).toBeGreaterThan(0);
+    const h = fakeHost(m.root);
+    const p = new cm.ComfortMapPanel(h.host);
+    (p as unknown as { pool: unknown }).pool = fakePool(2);
+    try {
+      p.applySettings({ ...cm.defaultComfortSettings(), cellSize: 1, spinupDays: 3, hour: 11 });
+      await p.run();
+      expect(p.exportData(), `run failed: ${(p as unknown as { error: string }).error}`).not.toBeNull();
+      const r = (p as unknown as { result: { run: import("../../src/urban/comfortrun").ComfortRunResult; grids: { count: number; centroids: Float32Array }[]; offsets: number[]; freeCells: number } }).result;
+      const tb = new THREE.Box3();
+      m.root.updateMatrixWorld(true);
+      m.root.traverse((o) => { const me = o as THREE.Mesh; if (me.isMesh && me.userData.glass) { const g = me.geometry.clone().applyMatrix4(me.matrixWorld); g.computeBoundingBox(); tb.union(g.boundingBox!); } });
+      let minZ = Infinity, onTop = 0;
+      for (const g of r.grids) for (let j = 0; j < g.count; j++) minZ = Math.min(minZ, g.centroids[3 * j + 2]);
+      for (const g of r.grids) for (let j = 0; j < g.count; j++) if (g.centroids[3 * j + 2] > minZ + 1) onTop++;
+      expect(onTop).toBe(0); // no one stands on the canopies
+      const find = (x: number, y: number) => {
+        let best = -1, bd = Infinity;
+        r.grids.forEach((g, gi) => { for (let j = 0; j < g.count; j++) { const d = Math.hypot(g.centroids[3 * j] - x, g.centroids[3 * j + 1] - y); if (d < bd) { bd = d; best = r.offsets[gi] + j; } } });
+        return best;
+      };
+      const cx = (tb.min.x + tb.max.x) / 2, cy = (tb.min.y + tb.max.y) / 2;
+      const underGlass = find(cx, cy), underOpaque = find(cx + 30, cy), H = 11;
+      const tm = (q: number) => r.run.tmrt[24 * q + H];
+      process.stderr.write(`11:00 T_mrt: under glass canopy ${tm(underGlass).toFixed(1)}, under opaque canopy ${tm(underOpaque).toFixed(1)}, open ${r.run.open.tmrt[H].toFixed(1)}; free-standing cells ${r.freeCells}\n`);
+      expect(tm(underGlass)).toBeGreaterThan(tm(underOpaque) + 5);
+      expect(tm(underGlass)).toBeLessThan(r.run.open.tmrt[H]);
+      expect(r.run.unmatchedShare).toBeLessThan(0.01);
+    } finally {
+      p.dispose();
+    }
+    // Context glass that lets sunlight through: left out by the shared mesh collection, kept here.
+    const root = new THREE.Group();
+    const g = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+    Object.assign(g.userData, { glass: true, letsSunThrough: true, role: "context" });
+    root.add(g, new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial()));
+    const gi = cm.glassMeshInputs(root);
+    expect(gi).toHaveLength(1);
+    expect(gi[0].blocker).toBe(false);
+    expect(gi[0].analysis).toBe(true);
+    expect((await cm.worldTriangles(gi, async () => undefined)).length).toBe(12 * 9);
+  }, 180_000);
 });

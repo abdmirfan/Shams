@@ -89,8 +89,9 @@ the target of 5 °C against measurements stated openly.
 - **S6, raised and sloping ground.** An upward cell (within 30°) more than 0.3 m above the lowest
   ground is still ground, with persons, unless the column under it (a ray straight down, followed
   through the faces it crosses; `groundColumns`) holds more than 2 m of closed solid (a volume that
-  can hold a room: a roof) or an air gap of more than 0.3 m (a canopy, balcony, a slab over a room).
-  A sheet with nothing under it is terrain. So raised plazas, plinths, steps (solids or stacked)
+  can hold a room: a roof) or an air gap of more than 0.3 m (a canopy, balcony, a slab over a room;
+  under a solid that ends in the air, the ground level counts as the face below). A sheet with
+  nothing under it is terrain. So raised plazas, plinths, steps (solids or stacked)
   and sloping terrain sheets carry persons; roofs do not. Not told apart: terrain modelled as a
   solid more than 2 m deep (a roof), and a single-sheet canopy with no ground modelled under it
   (ground). The result warns with the area of ground materials (paving, grass, soil...) on upward
@@ -100,3 +101,20 @@ the target of 5 °C against measurements stated openly.
   room, canopy sheet over a ground sheet, plinth on a ground sheet, 3 m mound);
   comfortmap-panel.test.ts: a 1 m paved plaza gets 100 persons, the 0.45 m step 4, a paved 12 m
   tower roof none and the 64 m² warning.
+- **S7, glass on sun and sky rays** (`src/urban/glass.ts`). All glass, context glass that lets sun
+  through included (`glassMeshInputs`; the shared `collectMeshInputs` drops it), gets cells and is
+  left out of the opaque occluder (prepare with `blocker: false`). In the workers it is traced
+  apart, as tree crowns are: sun and sky-patch rays pass τ_sol of each glazing unit they cross
+  (faces within 0.1 m count once: two sheets or a thin solid), for the ground and wall cells' sun and
+  sky and the persons' direct sun and diffuse sky; for longwave and for what a person sees first it
+  is opaque (closest hits over both, `withGlass`): a person sees the glass at its temperature and
+  reflectance, plus τ_sol of the sky's light or of the sunlit surface behind it. A ray through glass
+  sees no longwave sky (cell sky view). τ_sol per glass triangle from the material of the face it
+  lies on (`solarTransmittance`: library glass its EN 410 value; the generic window 0.82 from the
+  default glass's α 0.10 and ρ 0.08; a non-glass material on a glass object 0). The S5 and S6 rays
+  count glass as a face. Checks (glass.test.ts): one sheet, two sheets 2 cm apart and a 24 mm solid
+  pass τ once, two facades τ²; a ground cell under a 800 m glass canopy (τ 0.6) gets 0.6 of the open
+  cell's irradiance every hour (worst 7e-8), sky view 0, paving peak 61.0 °C against 66.2; a person
+  under it equals the open person with sun and sky × 0.6 and the canopy's longwave for the sky's
+  (0.000 K). Panel (comfortmap-panel.test.ts, 11:00): under a 12 m generic-glass canopy 73.7 °C,
+  under the same opaque canopy 52.1, open 74.5.

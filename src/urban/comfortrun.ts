@@ -14,6 +14,7 @@ import type { GroundProfile, TERRAIN } from "./groundtemp";
 import { mrtCells, mrtTables, type MrtField, type MrtSetup } from "./mrt";
 import { makeClosestHit } from "./mrtrays";
 import { mrtSetupFor, runMeanRadiant } from "./mrtrun";
+import type { GlassSet } from "./glass";
 import type { Tree } from "./trees";
 
 /**
@@ -58,6 +59,11 @@ export interface ComfortRunInput {
   terrain: keyof typeof TERRAIN;
   trees?: readonly Tree[];
   leafOff?: Uint8Array;
+  /**
+   * The model's glass, left out of the pool's occluder (prepare with blocker false): opaque to
+   * longwave and seen by persons, sun and sky through it at τ_sol (glass.ts).
+   */
+  glass?: GlassSet | null;
   maxAbs?: number;
   signal?: AbortSignal;
   onProgress?: (stage: "ground" | "building" | "mrt", fraction: number) => void;
@@ -135,7 +141,7 @@ export function hourMeans(v: ArrayLike<number>, doy: number): Float32Array {
 export async function runComfort(a: ComfortRunInput): Promise<ComfortRunResult> {
   const common = {
     pool: a.pool, weather: a.weather, north: a.north, month: a.month, day: a.day, terrain: a.terrain,
-    trees: a.trees, leafOff: a.leafOff, maxAbs: a.maxAbs, groundZ: a.groundZ, signal: a.signal,
+    trees: a.trees, leafOff: a.leafOff, maxAbs: a.maxAbs, groundZ: a.groundZ, signal: a.signal, glass: a.glass,
   };
   const ground = await runGroundTemperature({
     ...common, cells: { points: a.ground.points, normals: a.ground.normals, profile: a.ground.profile }, profiles: a.ground.profiles,
@@ -186,7 +192,7 @@ export async function runComfort(a: ComfortRunInput): Promise<ComfortRunResult> 
   const w = a.weather;
   const mrt = await runMeanRadiant({
     pool: a.pool, persons, field, open, weather: w, north: a.north, month: a.month, day: a.day, groundZ: a.groundZ,
-    trees: a.trees, leafOff: a.leafOff, signal: a.signal, onProgress: (f) => a.onProgress?.("mrt", f),
+    trees: a.trees, leafOff: a.leafOff, glass: a.glass, signal: a.signal, onProgress: (f) => a.onProgress?.("mrt", f),
   });
   const doy = dayOfYear({ month: a.month, day: a.day });
   // Wind and humidity as hour means, like the air (the vapour pressure then belongs to the same hour).

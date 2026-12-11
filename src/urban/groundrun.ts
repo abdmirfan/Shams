@@ -10,6 +10,7 @@ import { forEachSkyHour, skyPatches } from "../analysis/sky";
 import { dayOfYear, fromDayOfYear, toModelAxes } from "../solar/time";
 import type { GroundCellsResult, GroundSetup } from "./groundcells";
 import { TERRAIN, type GroundOptions, type GroundProfile } from "./groundtemp";
+import type { GlassSet } from "./glass";
 import type { Tree } from "./trees";
 
 export interface GroundRunWeather {
@@ -56,6 +57,8 @@ export interface GroundRunInput {
    * open-ground reference of outdoor comfort). Its 24 hours come back as `open`.
    */
   openProfile?: number;
+  /** The model's glass, left out of the visibility occluder: sun and sky through it at τ_sol (glass.ts). */
+  glass?: GlassSet | null;
   signal?: AbortSignal;
   onProgress?: (stage: "sky" | "sun" | "model", fraction: number) => void;
 }
@@ -159,7 +162,7 @@ export async function runGroundTemperature(a: GroundRunInput): Promise<GroundRun
     options, patchVectors: skyDirs.vectors, solidAngle: Float64Array.from(patches.solidAngle), diffuse,
     sunVectors: sunDirs.vectors, sunHour: Int32Array.from(sunH), dni: Float32Array.from(dniL), leafOff,
     outStart: 24 * spin, outHours: 24, offset,
-    windFrom, ghi, groundAlbedo: a.groundAlbedo ?? 0.2, groundZ: a.groundZ ?? 0,
+    windFrom, ghi, groundAlbedo: a.groundAlbedo ?? 0.2, groundZ: a.groundZ ?? 0, glass: a.glass ?? null,
   };
   const key = groundKey++;
   const Wp = Math.ceil(P / 32), Ws = Math.max(1, Math.ceil(sunDirs.count / 32));

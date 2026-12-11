@@ -676,7 +676,7 @@ export async function groundCellSet(model: THREE.Object3D, prepGrids: AnalysisGr
    * (raised plazas, steps, terrain; outdoor comfort, urban/surfaceclass.ts groundColumns). Unset:
    * every such cell is a roof.
    */
-  raisedGround?: (points: Float32Array) => Promise<Uint8Array>): Promise<GroundCellSetResult> {
+  raisedGround?: (points: Float32Array, groundZ: number) => Promise<Uint8Array>): Promise<GroundCellSetResult> {
   const cosTilt = Math.cos((GROUND_MAX_TILT * Math.PI) / 180);
   const groundAll = prepGrids.find((g) => g.kind === "ground");
   const groundZ = groundAll?.count ? groundAll.centroids[2] : await modelMinZ(model, new Slicer(), signal);
@@ -694,7 +694,7 @@ export async function groundCellSet(model: THREE.Object3D, prepGrids: AnalysisGr
       if (up.length) {
         const pts = new Float32Array(3 * up.length);
         up.forEach((c, i) => { pts[3 * i] = surfAll.centroids[3 * c]; pts[3 * i + 1] = surfAll.centroids[3 * c + 1]; pts[3 * i + 2] = surfAll.centroids[3 * c + 2]; });
-        const isGround = await raisedGround(pts);
+        const isGround = await raisedGround(pts, groundZ);
         up.forEach((c, i) => { if (isGround[i]) { low[c] = true; raised.cells++; raised.area += surfAll.areas[c]; } });
       }
     }

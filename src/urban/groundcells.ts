@@ -5,6 +5,7 @@
  * same sky view and the same shortwave series share one model run.
  */
 import { groundSurfaceTemperature, type GroundOptions, type GroundProfile, type GroundWeather } from "./groundtemp";
+import { buildGlassIndex, glassTransmit, type GlassIndex, type GlassSet } from "./glass";
 import { traceTrees, type TreeIndex, type TreeRay } from "./trees";
 
 export interface GroundSetup {
@@ -36,7 +37,15 @@ export interface GroundSetup {
   groundAlbedo?: number;
   /** Ground level (model z): wall and roof cells take the wind at their height above it. */
   groundZ?: number;
+  /**
+   * The model's glass (not in the visibility occluder): sun and sky rays pass its τ_sol; for the
+   * longwave sky view a ray through glass sees no sky (glass is opaque to longwave).
+   */
+  glass?: GlassSet | null;
 }
+
+/** Glass index per run setup, made once per worker. */
+const glassOf = new WeakMap<GroundSetup, GlassIndex | null>();
 
 export interface GroundChunk {
   points: Float32Array;
@@ -82,6 +91,8 @@ export function groundCells(s: GroundSetup, c: GroundChunk, trees: { index: Tree
   const memo = new Map<string, { g: Float64Array; sky: number; ww: Float64Array; cos: number; zw: number; out: Float64Array }[]>();
   let runs = 0;
   const outMonthLeafOff = s.leafOff[s.outStart] === 1;
+  let glass = glassOf.get(s);
+  if (glass === undefined) { glass = buildGlassIndex(s.glass); glassOf.set(s, glass); }
   for (let i = 0; i < n; i++) {
     let nx = c.normals[3 * i], ny = c.normals[3 * i + 1], nz = c.normals[3 * i + 2];
     const l = Math.hypot(nx, ny, nz) || 1;
@@ -96,7 +107,10 @@ export function groundCells(s: GroundSetup, c: GroundChunk, trees: { index: Tree
       if (cs <= 0) continue;
       let on = 1, off = 1;
       if (trees) { traceTrees(trees.index, trees.scratch, ox, oy, oz, dx, dy, dz); on = trees.scratch.on; off = trees.scratch.off; }
-      sv += cs * s.solidAngle[p] * (outMonthLeafOff ? off : on);
+      const tg = glassTransmit(glass, ox, oy, oz, dx, dy, dz);
+      // Longwave: glass on the way hides the sky. Shortwave: through it at τ_sol.
+      if (!glass || glass.hit(ox, oy, oz, dx, dy, dz) === Infinity) sv += cs * s.solidAngle[p] * (outMonthLeafOff ? off : on);
+      on *= tg; off *= tg;
       if (on === 0 && off === 0) continue;
       for (let h = 0; h < H; h++) {
         const d = s.diffuse[h * P + p];
@@ -109,8 +123,8 @@ export function groundCells(s: GroundSetup, c: GroundChunk, trees: { index: Tree
       const cs = nx * dx + ny * dy + nz * dz;
       if (cs <= 0) continue;
       const h = s.sunHour[k];
-      let f = 1;
-      if (trees) { traceTrees(trees.index, trees.scratch, ox, oy, oz, dx, dy, dz); f = s.leafOff[h] ? trees.scratch.off : trees.scratch.on; }
+      let f = glassTransmit(glass, ox, oy, oz, dx, dy, dz);
+      if (f > 0 && trees) { traceTrees(trees.index, trees.scratch, ox, oy, oz, dx, dy, dz); f *= s.leafOff[h] ? trees.scratch.off : trees.scratch.on; }
       G[h] += s.dni[k] * cs * f;
     }
     const fSky = full > 0 ? sv / full : 0;

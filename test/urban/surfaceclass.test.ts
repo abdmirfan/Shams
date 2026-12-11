@@ -86,15 +86,16 @@ describe("below an upward face (S6)", () => {
       solid(40, 0, 0, 1, 3, 0.45), solid(41, 0, 0, 1, 3, 0.3), solid(42, 0, 0, 1, 3, 0.15),
       solid(60, 0, 0, 5, 5, 0.3), solid(60, 0, 3, 5, 5, 0.3),
       sheetZ(70, 0, 80, 10, 3), sheetZ(66, -5, 90, 20, 0), solid(82, 0, 0, 4, 4, 1.5), solid(150, 0, 0, 5, 5, 3),
+      solid(170, 0, 3, 4, 4, 0.02), solid(180, 0, 0, 10, 4, 9), solid(190, 0, 3, 1.2, 4, 0.2),
     ];
     const hit = hitOf(geo);
     const cases: [string, number[], number][] = [
       ["terrain sheet at 2 m", [120, 10, 2], 1], ["terrain sheet at 3.9 m", [139, 5, 3.9], 1], ["block roof", [5, 5, 12], 0],
       ["plaza top", [25, 5, 1], 1], ["top step", [40.5, 1, 0.45], 1], ["middle step", [41.5, 1, 0.3], 1],
       ["roof slab over a room", [62, 2, 3.3], 0], ["canopy sheet over ground", [75, 5, 3], 0], ["plinth on the ground sheet", [84, 2, 1.5], 1],
-      ["3 m solid mound", [152, 2, 3], 0],
+      ["3 m solid mound", [152, 2, 3], 0], ["2 cm canopy slab over the ground level", [172, 2, 3.02], 0], ["balcony slab", [190.5, 2, 3.2], 0],
     ];
-    const got = groundColumns(Float32Array.from(cases.flatMap((c) => c[1])), hit);
+    const got = groundColumns(Float32Array.from(cases.flatMap((c) => c[1])), hit, 0);
     cases.forEach(([name, , want], i) => expect(got[i], name).toBe(want));
   });
 });
