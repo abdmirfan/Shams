@@ -31,6 +31,7 @@ import { SunHoursTool } from "./sunhours";
 import { RadiationTool } from "./radiation";
 import { sunHoursExport, type ResultExport } from "./results";
 import { AnalysisPanels, isAnalysisRail, railId, TAB_ICONS, type AnalysisRailId } from "./analyses/panels";
+import { makeServices } from "./analyses/services";
 import { ClimateTool } from "./climate";
 import { ExportTool } from "./export";
 import { classifyGpu, shortGpuName } from "./gpu";
@@ -219,6 +220,19 @@ export class App implements ProjectHost {
       requestRender: () => this.vp.requestRender(),
       // The project's poll notices the change through getProjectState (analyses settings).
       markDirty: () => this.vp.requestRender(),
+      services: makeServices({
+        vp: this.vp,
+        model: () => this.s.model?.root ?? null,
+        siteId: () => this.s.site.id,
+        release: () => this.climateRelease(),
+        hint: (text) => {
+          this.els.hint.hidden = text == null;
+          this.els.hint.textContent = text ?? "";
+        },
+        pickHint: () => t().services.pickGlass,
+        notGlass: () => t().services.notGlass,
+        saveTitle: () => t().services.saveTitle,
+      }),
     });
     this.gpu = this.vp.gpuName();
 
@@ -227,9 +241,10 @@ export class App implements ProjectHost {
     this.els.north = h("div", { class: "north-arrow", title: "N" });
     this.els.north.innerHTML = `<svg viewBox="0 0 40 40" width="40" height="40"><circle cx="20" cy="20" r="18" class="na-ring"/><path d="M20 5 L26 24 L20 20 L14 24 Z" class="na-ink"/><text x="20" y="35" text-anchor="middle" font-size="9" font-weight="700" class="na-ink">N</text></svg>`;
     this.els.banner = h("div", { class: "banner", hidden: true });
+    this.els.hint = h("div", { class: "banner view-hint", role: "status", hidden: true });
     this.els.header = h("div", { class: "result-header" });
     this.els.drop = h("div", { class: "dropzone", hidden: true });
-    this.els.view.append(this.els.viewbar, this.els.north, this.els.banner, this.els.header, this.els.drop);
+    this.els.view.append(this.els.viewbar, this.els.north, this.els.banner, this.els.hint, this.els.header, this.els.drop);
     setTaskHost(this.els.view); // progress cards of long tasks (progress.ts)
     // The view bar grows (e.g. the context-colour dropdown in Rendered mode) and wraps on small screens:
     // when it would run into the result header, the header drops below it.
