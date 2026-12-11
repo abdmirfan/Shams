@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { parseEpw } from "../../src/climate/epw";
-import { setRadianceExec, getRadianceExec, radianceAvailable } from "../../src/daylight/exec";
+import { setRadianceExec, getRadianceExec, radianceAvailable, engineRadExec, type EngineHostFns } from "../../src/daylight/exec";
 import { ar } from "../../src/i18n/ar";
 import { en } from "../../src/i18n/en";
 import { createWorkerHandler } from "../../src/analysis/worker-core";
@@ -108,21 +108,47 @@ describe("texts", () => {
 });
 
 describe("the engine adapter", () => {
-  it("an injected runner wins; window.__noorEngine.runEngine is found when none is injected; otherwise null", async () => {
-    const g = globalThis as { __noorEngine?: unknown };
+  it("an injected runner wins; outside the desktop app there is none", () => {
     expect(getRadianceExec()).toBeNull();
     expect(radianceAvailable()).toBe(false);
-    const seen: string[] = [];
-    g.__noorEngine = { runEngine: async function (this: unknown, req: { program: string }) { seen.push(req.program + (this === g.__noorEngine ? "!" : "")); return { code: 0, stdout: "", stderr: "", files: [] }; } };
-    try {
-      await getRadianceExec()!({ jobId: "a", program: "oconv" }, {});
-      expect(seen).toEqual(["oconv!"]);
-      const fake = fakeRadExec();
-      setRadianceExec(fake);
-      expect(getRadianceExec()).toBe(fake);
-    } finally { delete g.__noorEngine; }
+    const fake = fakeRadExec();
+    setRadianceExec(fake);
+    expect(getRadianceExec()).toBe(fake);
     setRadianceExec(null);
     expect(radianceAvailable()).toBe(false);
+  });
+
+  it("maps requests onto the engine runner: write-only files, text reads in the result, binary reads from the folder, cleanup", async () => {
+    const calls: string[] = [];
+    const folders = new Map<string, Map<string, Uint8Array>>();
+    const folder = (job: string) => folders.get(job) ?? folders.set(job, new Map()).get(job)!;
+    const host: EngineHostFns = {
+      writeEngineFile: async (engine, job, name, data) => { calls.push(`write ${engine} ${job} ${name}`); folder(job).set(name, data as Uint8Array); },
+      runEngine: async (req) => {
+        calls.push(`run ${req.program} keep=${req.keep} threads=${req.demand?.threads} read=${(req.read ?? []).join(",")} files=${(req.files ?? []).length}`);
+        if (req.stdoutFile) folder(req.jobId).set(req.stdoutFile, new Uint8Array([1, 2, 3]));
+        return { code: 0, stdout: "", stderr: "", seconds: 0, cached: false, stamp: { engine: "radiance", version: "t", sha256: "unpinned" }, files: (req.read ?? []).map((n) => ({ name: n, text: "txt" })) };
+      },
+      readEngineFile: async (job, name) => { calls.push(`read ${job} ${name}`); return folder(job).get(name)!; },
+      engineCleanup: async (job) => { calls.push(`cleanup ${job}`); folders.delete(job); },
+    };
+    const exec = engineRadExec(host);
+    expect((await exec({ jobId: "j", files: [{ name: "scene0.rad", text: "void plastic m 0 0 5 .5 .5 .5 0 0" }], keep: true }, {})).code).toBe(0);
+    expect(new TextDecoder().decode(folders.get("j")!.get("scene0.rad"))).toContain("plastic");
+    const t = await exec({ jobId: "j", program: "rtrace", args: ["-h"], stdoutFile: "illum.txt", read: ["illum.txt"], keep: true }, {});
+    expect(t.files).toEqual([{ name: "illum.txt", text: "txt" }]);
+    // Last step, not kept, with a binary output: run kept, read raw, then the folder goes.
+    const b = await exec({ jobId: "j", program: "rcontrib", args: [], stdoutFile: "sun.dmx", readBinary: ["sun.dmx"], keep: false }, {});
+    expect(Array.from(b.files.find((f) => f.name === "sun.dmx")!.bytes!)).toEqual([1, 2, 3]);
+    await exec.cleanup("j");
+    expect(calls).toEqual([
+      "write radiance j scene0.rad",
+      "run rtrace keep=true threads=1 read=illum.txt files=0",
+      "run rcontrib keep=true threads=1 read= files=0",
+      "read j sun.dmx",
+      "cleanup j",
+      "cleanup j",
+    ]);
   });
 });
 
