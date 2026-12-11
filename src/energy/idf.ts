@@ -334,6 +334,13 @@ export function checkModel(model: EnergyModel): string[] {
     }
   }
   for (const s of model.shades) claim(s.id, "shade");
+  const frac = (x: number | undefined) => x === undefined || (x >= 0 && x <= 1);
+  for (const p of model.programs) {
+    const l = p.lighting, e = p.equipment;
+    if (l && !(frac(l.radiantFraction) && frac(l.visibleFraction) && (l.radiantFraction ?? 0.32) + (l.visibleFraction ?? 0.25) <= 1)) problems.push(`Program ${p.id}: lighting radiant and visible fractions must be 0-1 and add up to at most 1.`);
+    if (e && !frac(e.radiantFraction)) problems.push(`Program ${p.id}: equipment radiant fraction must be 0-1.`);
+    if (p.ventilation && !(p.ventilation.ach === undefined || p.ventilation.ach >= 0)) problems.push(`Program ${p.id}: ventilation air changes cannot be negative.`);
+  }
   for (const { room, face } of faces.values()) {
     if (face.boundary.kind !== "surface") continue;
     const other = faces.get(face.boundary.faceId);
@@ -498,7 +505,7 @@ export function writeIdf(input: IdfInput): IdfOutput {
     const zone = safeName(room.id);
     const prog = model.programs.find((p) => p.id === room.programId)!;
     if (prog.people) w.obj("People", [`${zone}_people`, zone, useSchedule(prog.people.scheduleId), "People/Area", null, prog.people.perArea, null, 0.3, "autocalculate", useSchedule(prog.people.activityScheduleId)]);
-    if (prog.lighting) w.obj("Lights", [`${zone}_lights`, zone, useSchedule(prog.lighting.scheduleId), "Watts/Area", null, prog.lighting.wPerArea, null, 0, 0.32, 0.25, 1]);
+    if (prog.lighting) w.obj("Lights", [`${zone}_lights`, zone, useSchedule(prog.lighting.scheduleId), "Watts/Area", null, prog.lighting.wPerArea, null, 0, prog.lighting.radiantFraction ?? 0.32, prog.lighting.visibleFraction ?? 0.25, 1]);
     if (prog.equipment) w.obj("ElectricEquipment", [`${zone}_equipment`, zone, useSchedule(prog.equipment.scheduleId), "Watts/Area", null, prog.equipment.wPerArea, null, 0, prog.equipment.radiantFraction ?? 0.3, 0]);
     if (prog.infiltration) w.obj("ZoneInfiltration:DesignFlowRate", [`${zone}_infiltration`, zone, useSchedule(prog.infiltration.scheduleId), "Flow/ExteriorArea", null, null, prog.infiltration.perExteriorArea, null, 1, 0, 0, 0]);
   }
@@ -556,7 +563,7 @@ export function writeIdf(input: IdfInput): IdfOutput {
       let oa: string | null = null;
       if (prog.ventilation) {
         oa = `${zone}_outdoor_air`;
-        w.obj("DesignSpecification:OutdoorAir", [oa, "Sum", prog.ventilation.perPerson, prog.ventilation.perArea, 0, 0, useSchedule(prog.ventilation.scheduleId) ?? null]);
+        w.obj("DesignSpecification:OutdoorAir", [oa, "Sum", prog.ventilation.perPerson, prog.ventilation.perArea, 0, prog.ventilation.ach ?? 0, useSchedule(prog.ventilation.scheduleId) ?? null]);
       }
       // Honeybee's ideal-air defaults: 50 °C / 13 °C supply, autosized limits, differential dry-bulb
       // economizer, no heat recovery. Without design days: no limits and no economizer (see IdfInput.designDays).
