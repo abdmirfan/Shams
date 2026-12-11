@@ -58,7 +58,7 @@ describe("pack format", () => {
   it("a row is 'verified' only with a recorded PDF check; pending rows say they are not checked", () => {
     const all = registry().packs.flatMap((p) => p.requirements);
     const valued = all.filter((r) => r.status === "verified" || r.status === "transcribed-pending");
-    expect(valued).toHaveLength(59); // 51 from the first data + 8 from Iraqi code 501; promotion moves rows between the two statuses
+    expect(valued).toHaveLength(92); // 51 from the first data + 8 from Iraqi code 501 + 33 Al Sa'fat 2nd edition (2023); promotion moves rows between the two statuses
     for (const r of valued) {
       if (r.status === "verified") expect(r.verifiedBy).toMatch(/\d{4}-\d{2}-\d{2}: checked against .+ \(sha256 [0-9a-f]{16}…\), page \S+, with tools\/codepacks\/verify-pdf\.mjs/);
       else expect(r.verifiedBy).toMatch(/Not yet checked against the PDF itself|awaiting owner confirmation/);
@@ -77,6 +77,12 @@ describe("pack format", () => {
     expect(lim("gulf", "dubai.safat2.501-01.t1.wall.silver")).toBe(0.57);
     expect(lim("gulf", "dubai.safat2.501-01.t1.wall.golden")).toBe(0.42);
     expect(lim("gulf", "dubai.safat2.501-01.t1.roof.silver")).toBe(0.3);
+    expect(lim("gulf", "dubai.safat3.501-01.t2.lt.silver")).toBe(0.4); // 2nd edition raised LT from 0.25
+    expect(lim("gulf", "dubai.safat3.501-01.t3.u.golden")).toBe(1.7);
+    expect(lim("gulf", "dubai.safat3.501-01.t4.u.silver")).toBe(1.7);
+    expect(lim("gulf", "dubai.safat3.501-01.t4.u.golden")).toBe(1.5);
+    expect(lim("gulf", "dubai.safat3.501-01.t5.sc")).toBe(0.76);
+    expect(lim("gulf", "dubai.safat3.501-02.villa")).toBe(0.4);
     expect(lim("international", "edge3.energy")).toBe(20);
     expect(lim("international", "edge3.energy-advanced")).toBe(40);
     const c = statusCounts(pack("eu-uk").requirements);
@@ -292,9 +298,10 @@ describe("envelope check", () => {
     const ctx = (level: string, jurisdiction = "dubai") => ({ settings: { ...defaultCodePackSettings(), pack: "gulf", options: { gulf: { level, jurisdiction } } }, zone: null, today: "2026-12-11" });
     const silver = evaluatePack(g, ctx("silver"), { wall: "wall-brick-240" });
     expect(silver.rows.some((r) => r.req.id.endsWith(".golden"))).toBe(false);
-    expect(silver.rows.find((r) => r.req.id === "dubai.safat2.501-01.t2.lt.silver")).toMatchObject({ verdict: null, why: "needsWwr" });
+    expect(silver.rows.find((r) => r.req.id === "dubai.safat3.501-01.t2.lt.silver")).toMatchObject({ verdict: null, why: "needsWwr" });
+    expect(silver.rows.find((r) => r.req.id === "dubai.safat2.501-01.t2.lt.silver")).toMatchObject({ verdict: null }); // Version 2.0 superseded by the 2023 edition
     const gold = evaluatePack(g, ctx("golden"), {});
-    expect(gold.rows.some((r) => r.req.id === "dubai.safat2.501-01.t1.wall.golden")).toBe(true);
+    expect(gold.rows.some((r) => r.req.id === "dubai.safat3.501-01.t1.wall.golden")).toBe(true);
   });
 
   it("Iraq code 501: verified (double-read) verdicts for wall and roof; windows wait for the WWR; facade and internal floor have no Noor value", () => {
@@ -354,7 +361,7 @@ describe("envelope check", () => {
   });
 
   it("an insulated roof meets a limit its plain slab exceeds (comparison at 3 decimals)", () => {
-    const r = pack("gulf").requirements.find((x) => x.id === "dubai.safat2.501-01.t1.roof.silver")!;
+    const r = pack("gulf").requirements.find((x) => x.id === "dubai.safat3.501-01.t1.roof.silver")!;
     const ctx = { settings: { ...defaultCodePackSettings(), pack: "gulf" }, zone: null, today: "2026-12-11" };
     const plain = evaluateRow(pack("gulf"), r, ctx, { roof: "roof-slab" });
     const ins = evaluateRow(pack("gulf"), r, ctx, { roof: "roof-slab-insulated" });
