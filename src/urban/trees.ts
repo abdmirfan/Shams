@@ -179,11 +179,11 @@ export function buildTreeIndex(trees: readonly Tree[]): TreeIndex {
 }
 
 /** Does the half-line o + t·d, t > 0, pass through the crown solid of record o? */
-function crossesCrown(r: Float64Array, o: number, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): boolean {
+function crossesCrown(r: Float64Array, o: number, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, tMax = Infinity): boolean {
   const cx = r[o + 1], cy = r[o + 2], z0 = r[o + 3], z1 = r[o + 4], R = r[o + 5];
   const px = ox - cx, py = oy - cy;
   // Slab z0 ≤ z ≤ z1.
-  let tLo = 0, tHi = Infinity;
+  let tLo = 0, tHi = tMax;
   if (dz !== 0) {
     let a = (z0 - oz) / dz, b = (z1 - oz) / dz;
     if (a > b) { const s = a; a = b; b = s; }
@@ -217,13 +217,13 @@ function crossesCrown(r: Float64Array, o: number, ox: number, oy: number, oz: nu
 }
 
 /** Does the half-line hit the trunk (vertical cylinder, closed at the bottom by the ground)? */
-function hitsTrunk(r: Float64Array, o: number, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): boolean {
+function hitsTrunk(r: Float64Array, o: number, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, tMax = Infinity): boolean {
   const rt = r[o + 6];
   if (!(rt > 0)) return false;
   const zb = r[o + 7], zt = r[o + 8];
   const px = ox - r[o + 1], py = oy - r[o + 2];
   const A = dx * dx + dy * dy, B = 2 * (px * dx + py * dy), C = px * px + py * py - rt * rt;
-  let tLo = 0, tHi = Infinity;
+  let tLo = 0, tHi = tMax;
   if (A < 1e-14) {
     if (C > 0) return false; // vertical ray outside the trunk
   } else {
@@ -256,14 +256,15 @@ export function treeRayScratch(index: TreeIndex): TreeRay {
 /**
  * Transmittance of the half-line o + t·d (t > 0, d unit) through all trees: `on` with leaves,
  * `off` in leaf-off months (deciduous crowns leafless). 0 if a trunk is hit. Results in `s`.
+ * Only the part of the ray with t < tMax counts (e.g. up to the wall it hits).
  */
-export function traceTrees(index: TreeIndex, s: TreeRay, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): void {
+export function traceTrees(index: TreeIndex, s: TreeRay, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, tMax = Infinity): void {
   s.on = 1; s.off = 1;
   if (index.count === 0) return;
   if (++s.ray === 0xffffffff) { s.stamp.fill(0); s.ray = 1; }
   const stamp = s.ray, rec = index.rec;
   // Parameter range where the ray is within the trees' height band and the grid's box.
-  let t0 = 0, t1 = Infinity;
+  let t0 = 0, t1 = tMax;
   if (dz > 1e-12) { t0 = Math.max(t0, (index.zMin - oz) / dz); t1 = Math.min(t1, (index.zMax - oz) / dz); }
   else if (dz < -1e-12) { t0 = Math.max(t0, (index.zMax - oz) / dz); t1 = Math.min(t1, (index.zMin - oz) / dz); }
   else if (oz < index.zMin || oz > index.zMax) return;
@@ -296,8 +297,8 @@ export function traceTrees(index: TreeIndex, s: TreeRay, ox: number, oy: number,
       if (s.stamp[i] === stamp) continue;
       s.stamp[i] = stamp;
       const o = i * REC;
-      if (hitsTrunk(rec, o, ox, oy, oz, dx, dy, dz)) { s.on = 0; s.off = 0; return; }
-      if (crossesCrown(rec, o, ox, oy, oz, dx, dy, dz)) { s.on *= rec[o + 9]; s.off *= rec[o + 10]; }
+      if (hitsTrunk(rec, o, ox, oy, oz, dx, dy, dz, tMax)) { s.on = 0; s.off = 0; return; }
+      if (crossesCrown(rec, o, ox, oy, oz, dx, dy, dz, tMax)) { s.on *= rec[o + 9]; s.off *= rec[o + 10]; }
     }
     if (hx) break;
     if (tMaxX < tMaxY) {

@@ -297,11 +297,14 @@ export class SunHoursPool {
    * keeps them under `setup.args.key`), so the large shared data is made in
    * the workers instead of being copied from the UI thread for every chunk.
    * Results come back in chunk order. Queued like run(); a cancel terminates
-   * the workers (they are recreated on demand).
+   * the workers (they are recreated on demand). `contexts`: the calls trace rays
+   * in the workers (e.g. mrtChunk), so every worker first gets the model's
+   * context, as a run without the native core does.
    */
   mapChunks<R>(setup: { fn: string; args: unknown }, fn: string, chunks: PoolChunk[],
-    options: { signal?: AbortSignal; onProgress?: (fraction: number) => void } = {}): Promise<R[]> {
+    options: { signal?: AbortSignal; onProgress?: (fraction: number) => void; contexts?: boolean } = {}): Promise<R[]> {
     return this.enqueue(async () => {
+      if (options.contexts) await this.ensureContexts(options.signal);
       this.ensureWorkers();
       const out = new Array<R>(chunks.length);
       let next = 0, done = 0;
@@ -314,6 +317,8 @@ export class SunHoursPool {
         let release = () => {};
         gate = new Promise<void>((r) => { release = r; });
         await turn;
+        // A context kept on this thread (setContext) goes to each worker that lacks it, before the setup.
+        if (options.contexts && slot.contextVersion !== this.contextVersion) this.sendContext(slot);
         const ready = this.request(slot, (jobId) => [{ type: "call", jobId, fn: setup.fn, args: setup.args }, []], options.signal,
           (m) => (m.type === "callResult" ? { value: m.value } : undefined));
         setTimeout(release, 0);

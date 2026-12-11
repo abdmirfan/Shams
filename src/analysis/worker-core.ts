@@ -14,6 +14,8 @@ import { envelopeAt, envelopeFrames, type EnvelopePiece, type EnvelopeSetup, typ
 import { buildTreeIndex, integrateTreeFiltered, treeRayScratch, type Tree, type TreeIndex, type TreeRay } from "../urban/trees";
 import { splitSkyByLeaf } from "../urban/treesky";
 import { groundCells, type GroundChunk, type GroundSetup } from "../urban/groundcells";
+import { mrtCells, mrtTables, type MrtChunk, type MrtSetup, type MrtTables } from "../urban/mrt";
+import { makeClosestHit, type ClosestHit } from "../urban/mrtrays";
 import { reduceChunk, reduceSetup, type ReduceSetup, type ReduceState } from "../daylight/reduce";
 import type { ChunkCoefficients } from "../daylight/annual";
 import { computeSunHours, emptyOccluder, packOccluder, type PackedOccluder } from "./sunhours";
@@ -59,7 +61,13 @@ let dayCache: { key: number; state: ReduceState } | null = null;
 /** Ground surface-temperature run (groundSetup). */
 let groundCache: { key: number; setup: GroundSetup; trees: { index: TreeIndex; scratch: TreeRay } | null } | null = null;
 
-export const CALLS: Record<string, (args: any) => unknown> = {
+/** Mean radiant temperature run (mrtSetup): the run's tables, and the caster made for this worker's context. */
+let mrtCache: { key: number; setup: MrtSetup; tables: MrtTables; trees: { index: TreeIndex; scratch: TreeRay } | null; occ: PackedOccluder | null; hit: ClosestHit | null } | null = null;
+
+/** What a call may use of its worker besides its arguments: the ray context (the model) it holds. */
+export interface CallContext { occluder: PackedOccluder }
+
+export const CALLS: Record<string, (args: any, ctx: CallContext) => unknown> = {
   /** Tree index and run constants for integrateWithTrees (urban/treerun.ts). */
   treeSetup: (a: { key: number; trees: Tree[]; dirs: { count: number; vectors: Float32Array }; valsOn: Float64Array; valsOff: Float64Array; cosine: boolean; twoSided: boolean; offset: number; combine?: "max" | "sum" }) => {
     const index = buildTreeIndex(a.trees);
@@ -83,6 +91,20 @@ export const CALLS: Record<string, (args: any) => unknown> = {
     return groundCells(g.setup, a, g.trees);
   },
   groundRelease: () => { groundCache = null; return true; },
+  /** Mean radiant temperature run (urban/mrtrun.ts): the field's radiances, cell hash and plane weights, per worker under `key`. */
+  mrtSetup: (a: { key: number; setup: MrtSetup; trees: Tree[] | null }) => {
+    const index = a.trees?.length ? buildTreeIndex(a.trees) : null;
+    mrtCache = { key: a.key, setup: a.setup, tables: mrtTables(a.setup), trees: index ? { index, scratch: treeRayScratch(index) } : null, occ: null, hit: null };
+    return true;
+  },
+  /** Needs the model's context in this worker (mapChunks with `contexts: true`). */
+  mrtChunk: (a: MrtChunk & { key: number }, ctx) => {
+    const m = mrtCache;
+    if (!m || m.key !== a.key) throw new Error("mrtChunk: run tables not in this worker");
+    if (m.occ !== ctx.occluder) { m.occ = ctx.occluder; m.hit = makeClosestHit(ctx.occluder); }
+    return mrtCells(m.setup, m.tables, a, m.hit!, m.trees);
+  },
+  mrtRelease: () => { mrtCache = null; return true; },
   /** The period's sky split into leaf-on and leaf-off months, for trees (urban/treesky.ts). */
   skySplit: (a: { weather: SkyWeather; period: SkyPeriod; options: SkyOptions; leafOff: Uint8Array }) => splitSkyByLeaf(a.weather, a.period, a.options, a.leafOff),
   /** Cumulative sky of a period (sky.ts): ~90-200 ms for a year. */
@@ -243,7 +265,7 @@ export function createWorkerHandler(post: Post): (msg: ToWorker) => void {
       if (msg.type === "call") {
         const f = CALLS[msg.fn];
         if (!f) throw new Error(`unknown call ${msg.fn}`);
-        const value = f(msg.args);
+        const value = f(msg.args, { occluder });
         // The skies share their patch arrays with skyPatches' cache: copied, not moved (moving them
         // would detach the cache and break every later sky in this worker).
         post({ type: "callResult", jobId: msg.jobId, value }, COPY_RESULT.has(msg.fn) ? [] : [...buffersOf(value)]);
