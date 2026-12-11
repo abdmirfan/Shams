@@ -339,6 +339,46 @@ describe("daylight factor", () => {
     panel.dispose();
   }, 60_000);
 
+  it("export stamps: sun formula, weather file, Radiance parameters of every phase, occupied hours, materials and glass lines", async () => {
+    const { csvReproComments } = await import("../../src/ui/repro");
+    // A CIE clear sky at a moment: NOAA sun, no weather file, rtrace parameters.
+    setRadianceExec(fakeRadExec());
+    const a = panelFor(roomModel().root);
+    a.panel.applySettings({ ...dl.defaultDaylightSettings(), mode: "point", sky: "clear" });
+    await a.panel.run();
+    let ex = a.panel.exportData()!;
+    expect(ex).toMatchObject({ sunFormula: "noaa", climateUsed: false, materialsUsed: true, decimals: 0 });
+    expect(ex.csv.comments).toContain("Weather file: not used (a CIE sky needs none)");
+    expect(ex.csv.comments.some((l) => l.startsWith("Radiance parameters (rtrace): -ab 6"))).toBe(true);
+    // A daylight factor run with a weather-hour sky left in the settings uses no weather file.
+    a.panel.applySettings({ ...dl.defaultDaylightSettings(), mode: "df", sky: "epw" });
+    await a.panel.run();
+    ex = a.panel.exportData()!;
+    expect(ex).toMatchObject({ sunFormula: "noaa", climateUsed: false, decimals: 2 });
+    expect(ex.csv.comments).toContain("Weather file: not used (the CIE standard overcast sky needs none)");
+    a.panel.dispose();
+    // Annual: gendaymtx's sun, the weather file, the parameters of DCtot, DCdir and SUN; the note follows the occupied hours.
+    setRadianceExec(fakeRadExec({ suns: 120 }));
+    const b = panelFor(roomModel().root);
+    b.panel.applySettings({ ...dl.defaultDaylightSettings(), mode: "annual", occStart: 9, occEnd: 17 });
+    expect(render(b.panel).text()).toContain("for the occupied hours 9:00 to 17:00");
+    await b.panel.run();
+    ex = b.panel.exportData()!;
+    expect(ex).toMatchObject({ sunFormula: "radiance", climateUsed: true });
+    const c = ex.csv.comments.join("\n");
+    expect(c).toMatch(/DCtot \(rcontrib\): -ab 6 -ad 32768/);
+    expect(c).toMatch(/DCdir \(rcontrib, black scene\): -ab 1 -ad 262144/);
+    expect(c).toMatch(/SUN \(rcontrib, black scene\): -ab 0 /);
+    b.panel.dispose();
+    // The common CSV lines: daylight uses the materials and the glass's own transmittance.
+    const used = csvReproComments({ sunFormula: "radiance", colourSet: "x", glassTransmits: true, materialsUsed: true, materials: ["Material library 1", "m1"] });
+    expect(used).toContain("Glass: each glazing passes its own visible transmittance (the model's 'Glass lets sunlight through' setting does not apply)");
+    expect(used).toContain("Materials in the model (used by this calculation):");
+    const other = csvReproComments({ sunFormula: "noaa", colourSet: "x", glassTransmits: false, materials: ["Material library 1", "m1"] });
+    expect(other).toContain("Glass lets sunlight through: off (glass blocks like any other surface)");
+    expect(other).toContain("Materials in the model (recorded for reference; this calculation does not use them):");
+  }, 60_000);
+
   it("more floor cells than the screen takes: a clear message before any ray", async () => {
     const fake = fakeRadExec();
     setRadianceExec(fake);

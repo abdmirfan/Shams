@@ -165,7 +165,7 @@ export const en = {
     sheet: {
       title: "Sun study", view: "3D view", map: "Sun-hours map · plan, north up", stats: "Direct sun hours",
       project: "Project", model: "Model file", site: "Site", date: "Date", period: "Period", units: "Units",
-      unitsValue: "lengths {u} · sun hours h", hUnit: "h", north: "North angle {n}", repro: "Reproducibility: model SHA-256 {h} · sun position: {f} · colour set: {c} · glass lets sunlight through: {g}", sunNoaa: "NOAA solar position algorithm", sunRadiance: "short sun formula of Radiance gendaymtx", glassOn: "on (passes 100 % of the sun)", glassOff: "off (glass blocks like any surface)", noHash: "not available", method: "Method", credits: "Data and credits",
+      unitsValue: "lengths {u} · sun hours h", hUnit: "h", north: "North angle {n}", repro: "Reproducibility: model SHA-256 {h} · sun position: {f} · colour set: {c} · glass lets sunlight through: {g}", sunNoaa: "NOAA solar position algorithm", sunRadiance: "short sun formula of Radiance gendaymtx", glassOn: "on (passes 100 % of the sun)", glassOff: "off (glass blocks like any surface)", glassOwn: "not used (each glazing passes its own visible transmittance)", noHash: "not available", method: "Method", credits: "Data and credits",
       madeWith: "Made with Noor {v}.",
       methodSunHours: "Direct sun hours are counted for each grid cell. Sun positions (NOAA solar position algorithm) are sampled {n} times an hour over the period, each sample worth 1/{n} h while the sun's apparent altitude is above 0°. A cell receives a sample if it faces the sun and a ray from its centre (offset {o} along its normal) reaches the sun without hitting any geometry, context buildings included. If \"Glass lets sunlight through\" is on, glass is left out and passes 100 % of the sun. Building surfaces are evaluated on both sides, the ground on its upper side. Cells are triangles of about {s}. Rays are cast against a BVH on a worker pool. The display mode does not change the results.",
       methodView: "Sun position from the NOAA solar position algorithm (checked against NREL SPA: largest error 0.05°). Shadows are drawn by the graphics card for the date and time shown; they illustrate and are not a calculation. Run Sun Hours to add the sun-hours map to this sheet.",
@@ -490,7 +490,7 @@ export const en = {
     month: "Month", day: "Day", hour: "Time (local standard time, hours)", hourEpw: "Hour of the day (0–23)",
     cieHint: "The sun is placed with the NOAA formula for the site's latitude, longitude and time zone.",
     epwHint: "The hour of the weather file that starts at this hour: its direct and diffuse radiation make a Perez all-weather sky, with the sun at the middle of the hour.",
-    annualNote: "DA 300 lx, continuous DA, useful daylight illuminance 100–3000 lx, spatial DA 300 lx for 50 % of the area and annual sunlight exposure (1000 lx for 250 h), for the occupied hours 8:00 to 18:00.",
+    annualNote: "DA 300 lx, continuous DA, useful daylight illuminance 100–3000 lx, spatial DA 300 lx for 50 % of the area and annual sunlight exposure (1000 lx for 250 h), for the occupied hours {a}:00 to {b}:00.",
     blindsNote: "The IES LM-83 rule for operable blinds is not applied yet: sDA is reported with the blinds open all year.",
     aseNote: "ASE counts direct sun only (no reflections) over the occupied hours, as IES LM-83 does.",
     run: "Run", rerun: "Run again", cancel: "Cancel",

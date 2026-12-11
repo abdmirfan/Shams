@@ -60,7 +60,7 @@ export const SKY_DIRECT_PARAMS: Record<AnnualQuality, string[]> = {
   high: ["-ab", "1", "-ad", "524288", "-lw", "1e-8", "-dt", "0", "-dc", "1", "-ds", "0.02", "-st", "0.05", "-ss", "1"],
 };
 /** Exact suns: no ambient bounces, exact direct with no jitter. */
-const SUN_PARAMS = ["-ab", "0", "-dt", "0", "-dc", "1", "-dj", "0", "-ds", "0", "-dr", "3", "-dp", "512", "-st", "0", "-lw", "1e-4"];
+export const SUN_PARAMS = ["-ab", "0", "-dt", "0", "-dc", "1", "-dj", "0", "-ds", "0", "-dr", "3", "-dp", "512", "-st", "0", "-lw", "1e-4"];
 
 /**
  * Sensors per rcontrib run. The sun coefficients of a chunk come back whole: 250 sensors × 4 400 suns ×

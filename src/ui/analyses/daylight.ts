@@ -35,7 +35,7 @@ import { buildRadModel, type DefaultedMaterial } from "../../daylight/model";
 import type { FloorScreen } from "../../daylight/screen";
 import { poolReducer } from "../../daylight/pool-reducer";
 import { RTRACE_PARAMS, type RadQuality } from "../../daylight/run";
-import { RCONTRIB_PARAMS } from "../../daylight/annual";
+import { RCONTRIB_PARAMS, SKY_DIRECT_PARAMS, SUN_PARAMS } from "../../daylight/annual";
 import {
   annualSummary, DF_TARGET, fieldStats, LUX_TARGET, pickSky, runStudy, type AnnualSummary, type DaylightMode, type FieldStats, type PointSkyKind, type StudyOutput, type StudyStage,
 } from "../../daylight/study";
@@ -279,8 +279,9 @@ export class DaylightPanel implements AnalysisPanel {
       kind: "daylight",
       grids: r.grids, values: r.shown, legend: r.legend, stats: st,
       label: this.resultLabel(r), period: r.skyLabel, root: this.resultsRoot, shown: this.showResults && this.active,
-      legendTitle: this.legendTitle(r), unit: this.unitOf(r), decimals: r.used.mode === "df" ? 2 : r.used.mode === "annual" && r.used.metric !== "aseHours" ? 0 : 0, climateUsed: r.used.mode === "annual" || r.used.sky === "epw",
-      sunFormula: "noaa", colourSet: r.legend.palette ?? "original", rayOffset: 0,
+      legendTitle: this.legendTitle(r), unit: this.unitOf(r), decimals: r.used.mode === "df" ? 2 : 0, climateUsed: this.weatherUsed(r),
+      // The annual run and a weather hour place the sun with gendaymtx's (gendaylit's) short formula; CIE skies with NOAA's.
+      sunFormula: this.weatherUsed(r) ? "radiance" : "noaa", colourSet: r.legend.palette ?? "original", rayOffset: 0, materialsUsed: true,
       fileWord: T.fileWord,
       sheet: {
         title: S.title, map: S.map, stats: this.legendTitle(r), unitsValue: fmt(S.unitsValue, { r: this.unitOf(r), u: "{u}" }),
@@ -302,6 +303,11 @@ export class DaylightPanel implements AnalysisPanel {
     if (r.used.mode === "df") return "%";
     if (r.used.mode === "point") return "lx";
     return r.used.metric === "aseHours" ? "h" : "%";
+  }
+
+  /** The numbers come from the weather file (annual, or a weather hour). */
+  private weatherUsed(r: Result): boolean {
+    return r.used.mode === "annual" || (r.used.mode === "point" && r.used.sky === "epw");
   }
 
   private legendTitle(r: Result): string {
@@ -349,8 +355,14 @@ export class DaylightPanel implements AnalysisPanel {
       `Noor ${APP_VERSION} - daylight (Radiance); material library ${LIBRARY_VERSION}`,
       `Quality: ${u.quality}; ground reflectance ${fnum(u.ground, 2)}; sensors ${fnum(r.points.length / 3)} at ${fnum(u.height, 2)} m above the floor, spacing ${fnum(r.size, 2)} m, facing up`,
       `Sky: ${r.skyLabel}${r.sun ? ` (sun altitude ${fnum(r.sun.altitude, 1)} deg, azimuth ${fnum(r.sun.azimuth, 1)} deg from north)` : ""}`,
-      `Weather file: ${r.climateLabel ?? "not used (the CIE standard overcast sky needs none)"}`,
-      `Radiance parameters: ${(u.mode === "annual" ? RCONTRIB_PARAMS[u.quality] : RTRACE_PARAMS[u.quality]).join(" ")}`,
+      `Weather file: ${r.climateLabel ?? (u.mode === "df" ? "not used (the CIE standard overcast sky needs none)" : "not used (a CIE sky needs none)")}`,
+      ...(u.mode === "annual"
+        ? [
+          `Radiance parameters, sky coefficients DCtot (rcontrib): ${RCONTRIB_PARAMS[u.quality].join(" ")}`,
+          `Radiance parameters, direct sky view DCdir (rcontrib, black scene): ${SKY_DIRECT_PARAMS[u.quality].join(" ")}`,
+          `Radiance parameters, exact suns SUN (rcontrib, black scene): ${SUN_PARAMS.join(" ")}`,
+        ]
+        : [`Radiance parameters (rtrace): ${RTRACE_PARAMS[u.quality].join(" ")}`]),
     ];
     if (u.mode === "annual") {
       lines.push(
@@ -398,7 +410,7 @@ export class DaylightPanel implements AnalysisPanel {
     el.append(...this.floorEls(model, busy));
     el.append(h("label", { class: "field" }, fmt(T.height, { u: displayUnit() }), numberEl(busy, Number(fromMetres(s.height).toFixed(3)), { min: 0, step: 0.05 }, (v) => (s.height = v == null ? 0.75 : Math.min(20, Math.max(0, toMetres(v)))), this.after)));
     if (s.mode === "point") el.append(...this.momentEls(busy));
-    if (s.mode === "annual") el.append(h("p", { class: "muted small" }, T.annualNote), h("p", { class: "warn small" }, T.blindsNote));
+    if (s.mode === "annual") el.append(h("p", { class: "muted small" }, fmt(T.annualNote, { a: s.occStart, b: s.occEnd })), h("p", { class: "warn small" }, T.blindsNote));
     el.append(this.advanced(busy), methodsLink("daylight"));
     if (busy) el.append(...this.busyEls());
     else el.append(h("button", { class: "btn primary wide", disabled: !ready, onclick: () => void this.run() }, this.result ? T.rerun : T.run));
