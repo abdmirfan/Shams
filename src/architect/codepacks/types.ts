@@ -34,7 +34,11 @@ export interface Applicability {
   /** The row applies when, for every entry, the pack option `id` is one of `values`. */
   options?: { id: string; values: string[] }[];
   /** Window-to-wall ratio range, % (either bound optional). */
-  wwr?: { min?: number; max?: number };
+  /**
+   * Window-to-wall ratio range in %. Bounds are inclusive unless flagged exclusive, e.g. "> 20 %" is
+   * { min: 20, minExclusive: true } and "≤ 20 %" is { max: 20 }.
+   */
+  wwr?: { min?: number; max?: number; minExclusive?: boolean; maxExclusive?: boolean };
   /** ISO dates (YYYY-MM-DD): in force from (inclusive) / until (exclusive). */
   effectiveFrom?: string;
   effectiveUntil?: string;

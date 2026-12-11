@@ -63,6 +63,11 @@ function checkRequirement(r: unknown, i: number, optionIds: Map<string, Set<stri
     const okN = (x: unknown) => x === undefined || (typeof x === "number" && x >= 0 && x <= 100);
     if (!isObj(w) || !okN(w.min) || !okN(w.max) || (w.min === undefined && w.max === undefined)) at("wwr must be { min?, max? } in %");
     else if (typeof w.min === "number" && typeof w.max === "number" && w.min > w.max) at("wwr min must not exceed max");
+    else if (typeof w.min === "number" && w.min === w.max && (w.minExclusive || w.maxExclusive)) at("wwr range is empty");
+    else for (const [flag, bound] of [["minExclusive", "min"], ["maxExclusive", "max"]] as const) {
+      if (w[flag] !== undefined && typeof w[flag] !== "boolean") at(`wwr.${flag} must be true or false`);
+      else if (w[flag] !== undefined && w[bound] === undefined) at(`wwr.${flag} needs wwr.${bound}`);
+    }
   }
   for (const k of ["effectiveFrom", "effectiveUntil"] as const) if (a[k] !== undefined && !(typeof a[k] === "string" && DATE.test(a[k] as string))) at(`${k} must be YYYY-MM-DD`);
   if (typeof a.effectiveFrom === "string" && typeof a.effectiveUntil === "string" && a.effectiveFrom >= a.effectiveUntil) at("effectiveFrom must be before effectiveUntil");

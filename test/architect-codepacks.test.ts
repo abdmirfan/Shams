@@ -309,6 +309,32 @@ describe("envelope check", () => {
     expect(row("iq508.shgc")).toMatchObject({ verdict: null, why: "status" });
   });
 
+  it("WWR bounds: Iraq's ≤ 20 % and > 20 % window rows never both apply (20, 19.99, 20.01 %)", async () => {
+    const { wwrIn, applies } = await import("../src/architect/codepacks/applies");
+    const iq = pack("iraq");
+    const le = iq.requirements.find((r) => r.id === "iq501.t4-8-1.window-wwr-le20")!;
+    const gt = iq.requirements.find((r) => r.id === "iq501.t4-8-1.window-wwr-gt20")!;
+    const at = (wwr: number) => [le, gt].filter((r) => applies(iq, r, { settings: { ...defaultCodePackSettings(), pack: "iraq" }, zone: null, today: "2026-12-11", wwr })).map((r) => r.id);
+    expect(at(20)).toEqual([le.id]);
+    expect(at(19.99)).toEqual([le.id]);
+    expect(at(20.01)).toEqual([gt.id]);
+    expect(at(0)).toEqual([le.id]);
+    expect(at(100)).toEqual([gt.id]);
+    expect([wwrIn({ max: 40, maxExclusive: true }, 40), wwrIn({ max: 40 }, 40), wwrIn({ min: 40, max: 60 }, 40)]).toEqual([false, true, true]);
+    // Unknown WWR: both rows are listed and wait for it.
+    const rep = evaluatePack(iq, { settings: { ...defaultCodePackSettings(), pack: "iraq" }, zone: null, today: "2026-12-11" }, {});
+    expect(rep.rows.filter((r) => r.req.id.includes("window-wwr")).map((r) => r.req.id)).toEqual([le.id, gt.id]);
+  });
+
+  it("the format rejects malformed exclusive WWR bounds", () => {
+    const p = clone(pack("iraq")) as CodePack;
+    const w = (x: object) => { const q = clone(p); q.requirements[0].applicability = { wwr: x as never }; return validatePack(q).ok; };
+    expect(w({ min: 20, minExclusive: true })).toBe(true);
+    expect(w({ max: 20, minExclusive: true })).toBe(false);
+    expect(w({ min: 20, max: 20, maxExclusive: true })).toBe(false);
+    expect(w({ min: 20, minExclusive: "yes" })).toBe(false);
+  });
+
   it("Dubai rows apply only when the project is in Dubai (jurisdiction option)", () => {
     const g = pack("gulf");
     const ctx = (jurisdiction?: string) => ({ settings: { ...defaultCodePackSettings(), pack: "gulf", options: { gulf: { level: "silver", ...(jurisdiction ? { jurisdiction } : {}) } } }, zone: null, today: "2026-12-11" });

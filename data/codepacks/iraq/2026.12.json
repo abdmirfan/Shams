@@ -129,7 +129,8 @@
     "jurisdiction": "Iraq",
     "element": "window",
     "wwr": {
-     "min": 20
+     "min": 20,
+     "minExclusive": true
     }
    },
    "note": "Iraq. Maximum U-value, Table 4-8/1 (the right-to-left text extraction shows it as 'Table 1/8-4'). The PDF's text layer has wrong digits on this page, so the value was read from the page image: verify-pdf.mjs will not find it in the dumped text; check the rendered PNG. Legal status (mandatory or reference) not confirmed. Applies when windows are more than 20 % of the facade (boundary as read: > 20 %). No verdict until the window-to-wall ratio is known; Noor also has centre-of-glass U only."

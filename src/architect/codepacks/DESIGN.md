@@ -31,7 +31,8 @@ The research behind the shipped values is in `research/code-packs-sources.md`.
 | `not-transcribed` | "not yet transcribed" (free but not read yet, blocked, scanned images, or a machine reading that still needs a human) | no: greyed | no |
 | `source-unavailable` | "source not available" (the official copy is no longer published where it was found, e.g. Iraqi code 508) | no: greyed | no |
 
-**Where the 2026.12 values stand.** All 59 shipped values are `transcribed-pending`. Eight are
+**Update:** the laptop's source check (commits 76186ca, 93863ed) verified 40 rows (ADL 2021/2026,
+AD O, Iraqi 501 Table 4-8/1); 19 remain `transcribed-pending`. **Before that check,** all 59 shipped values were `transcribed-pending`. Eight are
 Iraqi code 501 Table 4-8/1 (PDF p. 127), read once from the page image by the laptop session
 (the page's text layer has wrong digits, so `verify-pdf.mjs` will report them NOT FOUND in the
 text: judge them on the PNG); they await the owner's confirmation. The other 51 are as follows. They were
@@ -94,7 +95,7 @@ reviewer knows what to confirm; the panel shows it greyed with "unconfirmed read
 | `comparison` | `max` (value ≤ limit), `min` (value ≥ limit), `info` (no Noor value: shown as a fact) |
 | `limit` | number for `verified` / `transcribed-pending` (unless `info`), null otherwise |
 | `candidate` | optional `{ value, seen }`: unconfirmed reading, never used |
-| `applicability` | optional: `element` (wall, roof, exposedFloor, groundFloor, window, rooflight, door, partyWall), `buildingTypes` (dwelling / nonDwelling), `zones` ({system, list}), `options` ([{id, values}], all must match; e.g. Dubai rows carry `level` and `jurisdiction: dubai`), `wwr` ({min,max} %), `effectiveFrom` / `effectiveUntil` (ISO dates), `jurisdiction` (text) |
+| `applicability` | optional: `element` (wall, roof, exposedFloor, groundFloor, window, rooflight, door, partyWall), `buildingTypes` (dwelling / nonDwelling), `zones` ({system, list}), `options` ([{id, values}], all must match; e.g. Dubai rows carry `level` and `jurisdiction: dubai`), `wwr` ({min?, max?, minExclusive?, maxExclusive?} in %; bounds inclusive unless flagged, so Iraq's "≤ 20 %" is `{max: 20}` and "> 20 %" is `{min: 20, minExclusive: true}`), `effectiveFrom` / `effectiveUntil` (ISO dates), `jurisdiction` (text) |
 | `status` | §2 |
 | `source` | `{ title, url, page?, accessed }` |
 | `licence` | e.g. "Open Government Licence v3.0", "Free download; copyright Dubai Municipality: values cited, text not reprinted" |
@@ -177,8 +178,9 @@ library's EN 673 centre-of-glass U for glazing. Verdict rules:
   including the ground;
 - windows/rooflights: no verdict. Codes limit the whole-window U (frame included, EN ISO
   10077); Noor has centre-of-glass only. The value is shown for information;
-- rows with `applicability.wwr`: no verdict unless the window-to-wall ratio is known (not yet
-  wired: the energy result's envelope would give it);
+- rows with `applicability.wwr`: when the context carries a WWR (`ApplyContext.wwr`, %), rows
+  whose range excludes it are hidden (`wwrIn`); without one, both rows are listed with no verdict
+  (the panel does not pass a WWR yet: the energy result's envelope would give it);
 - wording follows the compliance rule: "meets <code> <clause> for this element", never
   "compliant building".
 

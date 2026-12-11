@@ -100,7 +100,7 @@ export function evaluateRow(p: CodePack, r: Requirement, ctx: ApplyContext, choi
   const el = r.applicability?.element;
   if (r.check === "envelope.u" && el === "groundFloor") return no("groundFloor");
   if (r.check === "envelope.u" && el && isGlazing(el)) return no("wholeWindow");
-  if (r.applicability?.wwr) return no("needsWwr");
+  if (r.applicability?.wwr && ctx.wwr == null) return no("needsWwr");
   const ok = r.comparison === "max" ? r3(noor.value) <= r.limit : r3(noor.value) >= r.limit;
   return { ...base, noor, verdict: ok ? "meets" : "exceeds", why: null };
 }
