@@ -22,6 +22,8 @@ export interface ClimateSource {
   label: string;
   /** Short attribution for charts. */
   credit: string;
+  /** Set when this is the project's future weather file: its short label, e.g. "SSP2-4.5 2050s". */
+  future?: string;
 }
 
 /** Short CC-BY credit for chart footers (the full text is in the EPW header and on the methods page). */
@@ -148,6 +150,16 @@ function transformFor(siteId: string, release: string): ClimateTransform | null 
 }
 
 /**
+ * Identifies the data loadBuiltinClimate gives for a site and release right now: changes when the
+ * release or the project's transform changes, so a view holding older data knows to reload.
+ */
+export function climateKey(siteId: string, release?: string): string {
+  const entry = builtinEntry(siteId, release);
+  const tr = entry ? transformFor(siteId, entry.release) : null;
+  return `${siteId}@${entry?.release ?? release ?? ""}${tr ? `#${tr.key}` : ""}`;
+}
+
+/**
  * The project's climate file as text: the built-in file with the project's transform applied when it
  * matches (a future weather file), else exactly as shipped. For engines that read the EPW itself.
  */
@@ -176,6 +188,7 @@ export function loadBuiltinClimate(siteId = "baghdad", release?: string): Promis
       const changed = tr ? await tr.apply(base) : null;
       const src = sourceFromText(changed?.text ?? base);
       if (changed) {
+        src.future = changed.label;
         src.label = `${src.label} · ${changed.label}`;
         src.credit = [src.credit, changed.credit].filter(Boolean).join(" ");
       }

@@ -96,12 +96,12 @@ describe("runEngine", () => {
 });
 
 describe("setEngineRoot", () => {
-  it("sends the chosen folder, or null for the default", async () => {
+  it("picks the folder in the app's own dialog; the page only asks for the default", async () => {
     calls.length = 0;
-    const { setEngineRoot } = await import("../src/engines/runner");
-    await setEngineRoot("D:\\Shams\\jobs");
+    const { pickEngineRoot, setEngineRoot } = await import("../src/engines/runner");
+    await pickEngineRoot("Engine folder");
     await setEngineRoot(null);
-    expect(calls.map((c) => [c.cmd, c.args])).toEqual([["engine_set_root", { path: "D:\\Shams\\jobs" }], ["engine_set_root", { path: null }]]);
+    expect(calls.map((c) => [c.cmd, c.args])).toEqual([["engine_pick_root", { title: "Engine folder" }], ["engine_set_root", { path: null }]]);
   });
 
   it("writes and reads big files in raw parts", async () => {

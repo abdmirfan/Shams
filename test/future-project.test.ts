@@ -17,12 +17,14 @@ const BASE = readFileSync(join(ROOT, "data/epw/2026.2/IRQ_Baghdad_ERA5-Shams_202
 const DELTAS = JSON.parse(readFileSync(join(ROOT, "data/future/cmip6-deltas.json"), "utf8")) as DeltaFile;
 const SETTINGS = { v: 1 as const, scenario: "ssp245" as const, horizon: "2050" as const, ensemble: "screened" as const };
 
+let slowFetch = false;
 let B: typeof import("../src/climate/builtin");
 let F: typeof import("../src/project/futureclimate");
 beforeAll(async () => {
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   // builtin.ts fetches its ?url assets: serve them from the repository.
   vi.stubGlobal("fetch", async (url: string) => {
+    if (slowFetch) await new Promise((r) => setTimeout(r, 50));
     const path = join(ROOT, String(url).split("?")[0]);
     return { ok: true, status: 200, text: async () => readFileSync(path, "utf8") };
   });
@@ -123,6 +125,76 @@ describe("project climate with a future weather file", () => {
     expect(await ctl.use(null)).toBeNull();
     expect(ctl.toSaved()).toBeUndefined();
     expect((await B.loadBuiltinClimate("baghdad", "2026.2")).label).toBe(plain.label);
+    ctl.dispose();
+  }, 60_000);
+});
+
+describe("switching safely", () => {
+  it("a failed use() changes nothing; the chart key follows the file in use", async () => {
+    const ctl = new F.ProjectFutureClimate({ siteId: () => "baghdad", release: () => "2026.2", changed: () => {} });
+    const plainKey = B.climateKey("baghdad", "2026.2");
+    await ctl.use(SETTINGS);
+    const futKey = B.climateKey("baghdad", "2026.2");
+    expect(futKey).not.toBe(plainKey);
+    const futText = await B.projectClimateText("baghdad", "2026.2");
+    expect(futText).not.toBe(BASE);
+    await expect(ctl.use({ ...SETTINGS, scenario: "ssp999" as never })).rejects.toThrow();
+    expect(ctl.info()?.status).toBe("applied");
+    expect(B.climateKey("baghdad", "2026.2")).toBe(futKey);
+    expect(await B.projectClimateText("baghdad", "2026.2")).toBe(futText);
+    const src = await B.loadBuiltinClimate("baghdad", "2026.2");
+    expect(src.future).toBe("SSP2-4.5 2050s");
+    await ctl.use(null);
+    expect(B.climateKey("baghdad", "2026.2")).toBe(plainKey);
+    expect((await B.loadBuiltinClimate("baghdad", "2026.2")).future).toBeUndefined();
+    ctl.dispose();
+  }, 60_000);
+
+  it("use(null) during a use(settings) wins", async () => {
+    const ctl = new F.ProjectFutureClimate({ siteId: () => "baghdad", release: () => "2026.2", changed: () => {} });
+    const first = ctl.use(SETTINGS).then((x) => x, (e) => e);
+    await ctl.use(null);
+    expect((await first)?.name).toBe("CancelledError");
+    expect(ctl.info()).toBeNull();
+    expect(await B.projectClimateText("baghdad", "2026.2")).toBe(BASE);
+    ctl.dispose();
+  }, 60_000);
+
+  it("open() of another project during use() wins", async () => {
+    let site = "basra";
+    slowFetch = true;
+    try {
+      const ctl = new F.ProjectFutureClimate({ siteId: () => site, release: () => "2026.2", changed: () => {} });
+      const p = ctl.use(SETTINGS).then((x) => x, (e) => e);
+      await new Promise((r) => setTimeout(r, 5));
+      site = "baghdad";
+      ctl.open(undefined);
+      expect((await p)?.name).toBe("CancelledError");
+      expect(ctl.toSaved()).toBeUndefined();
+      ctl.dispose();
+    } finally {
+      slowFetch = false;
+    }
+  }, 60_000);
+
+  it("a failure that is not the recipe's (a file read) says so and can be tried again", async () => {
+    const kirkuk = readFileSync(join(ROOT, "data/epw/2026.2/IRQ_Kirkuk_ERA5-Shams_2026.2.epw"), "utf8");
+    const made = await runProjectJob({ kind: "project", baseText: kirkuk, site: "kirkuk", baseRelease: "2026.2", settings: SETTINGS }, DELTAS);
+    let changed = 0;
+    const ctl = new F.ProjectFutureClimate({ siteId: () => "kirkuk", release: () => "2026.2", changed: () => changed++ });
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", async () => { throw new TypeError("network down"); });
+    try {
+      ctl.open({ recipe: made.recipe, sha256: made.sha256! }); // Kirkuk's file was never read: the read fails
+      await new Promise((r) => setTimeout(r, 20));
+    } finally {
+      vi.stubGlobal("fetch", realFetch);
+    }
+    expect(ctl.info()?.status).toBe("retry");
+    expect(changed).toBe(1);
+    ctl.retry();
+    expect(await B.projectClimateText("kirkuk", "2026.2")).toBe(made.text);
+    expect(ctl.info()?.status).toBe("applied");
     ctl.dispose();
   }, 60_000);
 });

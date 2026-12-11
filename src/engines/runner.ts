@@ -135,15 +135,26 @@ export async function engineInfo(engine: EngineId): Promise<EngineInfo | null> {
 }
 
 /**
- * Sets the folder for engine runs (Settings), or the default with null. The
- * path must be ASCII-only, without spaces, at most 64 characters; it is
- * created and tested first. Rejects while runs are going on, or with the
- * reason the folder cannot be used. Resolves to the folder now in use.
+ * Goes back to the default folder for engine runs (Settings, "Use default"). The page never names
+ * a folder itself: pickEngineRoot opens the system folder dialog in the app. Rejects while runs are
+ * going on. Resolves to the folder now in use.
  */
-export async function setEngineRoot(path: string | null): Promise<string> {
+export async function setEngineRoot(path: null): Promise<string> {
   if (!isTauri()) throw new Error("Engine runs need the desktop app");
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<string>("engine_set_root", { path });
+}
+
+/**
+ * Opens the system folder dialog (in the app, not the page) and makes the picked folder the one for
+ * engine runs. It must be a full local path, ASCII-only, without spaces, at most 64 characters, not a
+ * drive's root; it is created and tested first. Resolves to the folder now in use, or null when the
+ * dialog was cancelled; rejects with the reason the folder cannot be used, or while runs are going on.
+ */
+export async function pickEngineRoot(title: string): Promise<string | null> {
+  if (!isTauri()) throw new Error("Engine runs need the desktop app");
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string | null>("engine_pick_root", { title });
 }
 
 /** Part size for writeEngineFile / readEngineFile (raw binary IPC, no base64). */
