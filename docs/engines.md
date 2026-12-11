@@ -210,6 +210,10 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
 - Programs can now set lighting radiant/visible fractions and ventilation air changes per hour (dwellings: 0.35 ACH).
 - Checked: the four programs on a 3-room test model in the Baghdad 2026.2b climate, EnergyPlus 25.2, 0 severe errors, 0 warnings (before and after the review fixes).
 
+## Real systems (E2)
+
+Plan and progress: `docs/energy-hvac.md`. Run mode `"hvac"` writes each room's system from `EnergyModel.hvacSystems` (first: the split unit, `src/energy/hvac/split.ts`) and needs design days.
+
 ## BESTEST (ASHRAE Standard 140, Section 7)
 
 `tools/engines/bestest/` builds the standard's cases 600-995 through Noor's own pipeline: `makeRooms`, then `EnergyModel`, then `writeIdf`. It runs them in EnergyPlus and compares the results with the acceptance limits and the reference programs. The run command, sources and the full results table are in its README.md.
