@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkModel, envelopeSummary, exposedPerimeter, num, safeName, writeIdf, type EnergyLayer, type ThermalData } from "../src/energy/idf";
+import { checkModel, envelopeSummary, exposedPerimeter, num, safeName, upperLeftFirst, writeIdf, type EnergyLayer, type ThermalData } from "../src/energy/idf";
 import { fixture, stubThermal } from "./energy-fixture";
 import { designConditions } from "../src/energy/design-days";
 import { parseEpw } from "../src/climate/epw";
@@ -115,6 +115,21 @@ describe("IDF writer", () => {
     expect(fixed.some((o) => o[0] === "Foundation:Kiva")).toBe(false);
     expect(fixed.find((o) => o[0] === "BuildingSurface:Detailed" && o[2] === "Floor" && o[4] === "room-a")![6]).toBe("Ground");
     expect(fixed.find((o) => o[0] === "Site:GroundTemperature:BuildingSurface")!.slice(1)).toEqual(Array(12).fill("21"));
+  });
+
+  it("starts every surface at its upper-left corner, keeping the winding", () => {
+    // South wall and window given lower-left first: EnergyPlus mis-shades them (overhang ignored).
+    expect(upperLeftFirst([[0, 0, 0], [5, 0, 0], [5, 0, 3], [0, 0, 3]])).toEqual([[0, 0, 3], [0, 0, 0], [5, 0, 0], [5, 0, 3]]);
+    // North wall (outward +y): seen from outside, left is +x.
+    expect(upperLeftFirst([[5, 6, 0], [0, 6, 0], [0, 6, 3], [5, 6, 3]])).toEqual([[5, 6, 3], [5, 6, 0], [0, 6, 0], [0, 6, 3]]);
+    // Gable: the single top vertex starts.
+    expect(upperLeftFirst([[0, 0, 0], [4, 0, 0], [4, 0, 3], [2, 0, 4], [0, 0, 3]])[0]).toEqual([2, 0, 4]);
+    // Level roof (outward +z): up is plan north, so the north-west corner starts.
+    expect(upperLeftFirst([[0, 0, 3], [5, 0, 3], [5, 6, 3], [0, 6, 3]])).toEqual([[0, 6, 3], [0, 0, 3], [5, 0, 3], [5, 6, 3]]);
+    const { idf } = writeIdf({ model: fixture(), options: { mode: "free-running" }, thermal: stubThermal, site });
+    const win = idf.slice(idf.indexOf("FenestrationSurface:Detailed,\n  room-a-win1"));
+    const nums = win.split(";")[0].split(",").map((x) => x.trim()).slice(-12).map(Number);
+    expect(nums.slice(0, 6)).toEqual([1, 0, 2.4, 1, 0, 0.9]);
   });
 
   it("design conditions for Baghdad from the typical year", () => {

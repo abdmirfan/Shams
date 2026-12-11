@@ -23,7 +23,7 @@
  * The output is deterministic: the same model and options give the same bytes
  * (the input hash in the result stamp depends on it).
  */
-import { azimuthDeg, polygonArea, roomFloorArea, tiltDeg, type Boundary, type EnergyFace, type EnergyModel, type EnergyRoom, type Polygon, type Schedule } from "./model";
+import { azimuthDeg, polygonArea, roomFloorArea, tiltDeg, unitNormal, type Boundary, type EnergyFace, type EnergyModel, type EnergyRoom, type Polygon, type Schedule } from "./model";
 import type { RunOptions } from "./results";
 import type { DesignConditions } from "./design-days";
 
@@ -186,10 +186,39 @@ function writeSchedule(w: Writer, s: Schedule, model: EnergyModel, files: IdfOut
 
 // ---------------------------------------------------------------- geometry
 
+/**
+ * The polygon's vertices, started at its upper-left corner as seen from outside.
+ * GlobalGeometryRules says UpperLeftCorner, and EnergyPlus relies on it: with walls
+ * and windows started at the lower-left corner, an overhang over a south window
+ * shaded almost nothing in 25.2 (window solar +38 % against the same model with
+ * upper-left starts). The order around the polygon (counterclockwise) is kept.
+ * "Up" is world +z laid onto the surface; on a level surface it is +y (plan north).
+ */
+export function upperLeftFirst(p: Polygon): Polygon {
+  const n = unitNormal(p);
+  const dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const onPlane = (d: [number, number, number]): [number, number, number] | null => {
+    const k = dot(d, n);
+    const v: [number, number, number] = [d[0] - k * n[0], d[1] - k * n[1], d[2] - k * n[2]];
+    const l = Math.hypot(...v);
+    return l < 1e-6 ? null : [v[0] / l, v[1] / l, v[2] / l];
+  };
+  const up = onPlane([0, 0, 1]) ?? onPlane([0, 1, 0])!;
+  // right = up x normal: seen from outside (looking along -normal), +right is to the right
+  const right = [up[1] * n[2] - up[2] * n[1], up[2] * n[0] - up[0] * n[2], up[0] * n[1] - up[1] * n[0]];
+  const top = Math.max(...p.map((v) => dot(v, up)));
+  let best = -1;
+  for (let i = 0; i < p.length; i++) {
+    if (dot(p[i], up) < top - 1e-4) continue;
+    if (best < 0 || dot(p[i], right) < dot(p[best], right)) best = i;
+  }
+  return [...p.slice(best), ...p.slice(0, best)];
+}
+
 function vertices(p: Polygon): number[] {
   if (p.length < 3) throw new Error("a polygon needs at least 3 vertices");
   const out: number[] = [p.length];
-  for (const v of p) out.push(v[0], v[1], v[2]);
+  for (const v of upperLeftFirst(p)) out.push(v[0], v[1], v[2]);
   return out;
 }
 
