@@ -794,6 +794,7 @@ function creditsPage(): PageSpec {
       y += 3 * k;
       put(S.methodsTitle, 3.4, { weight: 600 });
       for (const m of S.methods) { put(`• ${m}`, 2.3); y += 0.8 * k; }
+      put(S.rasterNote, 2.3, { weight: 600 });
       y += 2 * k;
       put(S.thresholdsTitle, 2.9, { weight: 600 });
       put(fill(S.thresholds, { strategy: num(L, SHOW.strategyPct), wind: num(L, SHOW.windSteadyPct), ratio: num(L, SHOW.overhangRatio, 1), h: num(L, SHOW.windowHeight, 1) }), 2.3);
