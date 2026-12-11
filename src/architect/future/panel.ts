@@ -6,9 +6,10 @@
 import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
 import type { FutureResult } from "./compute";
-import { CancelledError, FutureClient } from "./client";
+import { CancelledError, FutureClient, FutureWorkerError } from "./client";
+import { CMIP6_CREDITS } from "./credits";
 import type { FutureJob, FutureOutcome } from "./run";
-import { chartSvg, iso, monthRows, summaryRows } from "./format";
+import { chartSvg, describe, iso, monthRows, summaryRows } from "./format";
 import { defaultSettings, normalizeSettings, type FutureSettings } from "./settings";
 import { AR, EN, fill, type FStrings } from "./strings";
 
@@ -35,7 +36,9 @@ export class FuturePanel {
   private busy = false;
   private lastKey: string | null = null;
   private langSet: Set<() => void> | null = null;
-  private readonly langFn = () => { if (!this.disposed && this.root) this.build(); };
+  /** How to draw the results area for the last finished job (re-run on a language switch, not the job). */
+  private view: ((el: HTMLElement) => void) | null = null;
+  private readonly langFn = () => { if (!this.disposed && this.root) this.build(false); };
   private disposed = false;
   private client: FutureClient | null = null;
 
@@ -65,7 +68,8 @@ export class FuturePanel {
 
   private changed() { this.deps.onEdit?.(); void this.compute(); }
 
-  private build() {
+  /** Draw the panel; rerun = false (language switch) redraws the last result without a new job. */
+  private build(rerun = true) {
     const root = this.root;
     if (!root) return;
     const T = fstr();
@@ -82,19 +86,38 @@ export class FuturePanel {
       sel(T.scenario, "scenario", [["ssp245", T.scenarios.ssp245], ["ssp585", T.scenarios.ssp585]]),
       sel(T.horizon, "horizon", [["2050", T.horizons["2050"]], ["2080", T.horizons["2080"]]]),
       sel(T.ensemble, "ensemble", [["screened", T.ensembles.screened], ["all", T.ensembles.all]]),
+      this.credits(T),
       this.resultsEl,
     );
-    void this.compute();
+    if (rerun || (!this.view && !this.busy)) void this.compute();
+    else if (this.busy) this.resultsEl.append(h("p", { class: "muted" }, T.loading));
+    else this.view?.(this.resultsEl);
+  }
+
+  /** CMIP6 credit, shown before any run: licence links, changes, and the full citation list. */
+  private credits(T: ReturnType<typeof fstr>): HTMLElement {
+    const c = CMIP6_CREDITS;
+    return h("div", { class: "future-credits" },
+      h("h3", {}, T.creditTitle),
+      h("p", { class: "muted small" }, fill(T.creditIntro, { by: iso(c.licenceUrls["CC BY 4.0"]), cc0: iso(c.licenceUrls["CC0 1.0"]) })),
+      h("details", {}, h("summary", { class: "small" }, T.creditFull),
+        h("pre", { class: "small", dir: "ltr", style: "white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto" }, c.text)));
+  }
+
+  /** Remember how to draw a finished job's outcome, and draw it into the current results area. */
+  private setView(v: (el: HTMLElement) => void) {
+    this.view = v;
+    const el = this.resultsEl;
+    if (el) { clear(el); v(el); }
   }
 
   private async compute() {
-    const el = this.resultsEl;
-    if (!el || this.disposed) return;
+    if (!this.resultsEl || this.disposed) return;
     const my = ++this.run;
-    const T = fstr();
     this.busy = true;
-    clear(el);
-    el.append(h("p", { class: "muted" }, T.loading));
+    this.view = null;
+    clear(this.resultsEl);
+    this.resultsEl.append(h("p", { class: "muted" }, fstr().loading));
     try {
       const site = this.deps.site();
       const key = this.deps.climateKey?.() ?? "";
@@ -103,18 +126,25 @@ export class FuturePanel {
       const job: FutureJob = { baseText, siteId: site.id, settings: { ...this.s } };
       const out = await (this.deps.compute ? this.deps.compute(job) : (this.client ??= new FutureClient()).run(job));
       if (my !== this.run || this.disposed) return;
+      this.busy = false;
       if (out.status !== "ok") {
-        clear(el);
-        el.append(h("p", { class: "warn", role: "alert" }, out.status === "unknownCity" ? fill(T.unknownCity, { site: site.name }) : T.noBase));
+        const status = out.status;
+        this.setView((el) => {
+          const T = fstr();
+          el.append(h("p", { class: "warn", role: "alert" }, status === "unknownCity" ? fill(T.unknownCity, { site: this.deps.site().name }) : T.noBase));
+        });
         return;
       }
       const r = out.result;
       this.lastKey = key;
-      this.show(el, r);
+      this.setView((el) => this.show(el, r));
     } catch (e) {
       if (e instanceof CancelledError || my !== this.run || this.disposed) return;
-      clear(el);
-      el.append(h("p", { class: "warn", role: "alert" }, fill(T.failed, { why: e instanceof Error ? e.message : String(e) })));
+      this.busy = false;
+      this.setView((el) => {
+        const T = fstr();
+        el.append(h("p", { class: "warn", role: "alert" }, e instanceof FutureWorkerError ? T.workerFailed : fill(T.failed, { why: e instanceof Error ? e.message : String(e) })));
+      });
     } finally {
       if (my === this.run) this.busy = false;
     }
@@ -122,18 +152,18 @@ export class FuturePanel {
 
   private show(el: HTMLElement, r: FutureResult) {
     const T = fstr();
-    clear(el);
     const u = "°C";
     const box = h("div", { class: "future-chart" });
     box.innerHTML = chartSvg(r, T); // generated here from numbers and escaped strings
     const key = (color: string, dash: boolean, label: string) => h("span", { style: "display:inline-flex;align-items:center;gap:4px;margin-inline-end:10px" },
       h("span", { style: `display:inline-block;width:16px;border-top:2px ${dash ? "dashed" : "solid"} ${color}` }), label);
     el.append(
-      h("p", { class: "muted small" }, r.description),
+      h("p", { class: "muted small" }, describe(r, T)),
       h("p", { class: "muted small" }, fill(T.modelsCount, { n: iso(String(r.models.length)) })),
       h("details", {}, h("summary", {}, T.modelsList), h("p", { class: "small", dir: "ltr" }, r.models.join(", "))),
       h("h3", {}, T.summaryTitle),
-      h("dl", { class: "future-summary small" }, ...summaryRows(r, T).flatMap((s) => [h("dt", {}, s.label), h("dd", { style: "margin:0 0 4px" }, s.value)])),
+      h("dl", { class: "future-summary small" }, ...summaryRows(r, T).flatMap((s) => [h("dt", {}, s.label),
+        h("dd", { style: "margin:0 0 4px" }, s.value, ...(s.note ? [h("br"), h("span", { class: "muted" }, s.note)] : []))])),
       h("h3", {}, T.chartTitle), box,
       h("div", { class: "small", style: "margin:4px 0" }, key("#6b7785", true, T.legendBase), key("#d9822b", false, T.legendFuture)),
       h("details", {}, h("summary", {}, T.tableTitle),
@@ -152,7 +182,7 @@ export class FuturePanel {
     }
     el.append(
       h("h3", {}, T.notesTitle), h("ul", { class: "muted small", style: "padding-inline-start:20px" }, ...T.notes.map((n) => h("li", {}, n))),
-      h("h3", {}, T.attributionTitle), h("p", { class: "muted small", dir: "ltr" }, r.attribution),
+      h("h3", {}, T.creditRun), h("p", { class: "muted small", dir: "ltr" }, r.attribution),
     );
   }
 }

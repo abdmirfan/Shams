@@ -1,5 +1,6 @@
 /** Pure formatting of the future-climate result (no DOM, no i18n import). */
 import type { FutureResult } from "./compute";
+import { SCENARIO_LABEL } from "./cmip6";
 import { fill, type FStrings } from "./strings";
 
 /** Number + unit kept as one left-to-right run inside Arabic text. */
@@ -7,21 +8,35 @@ export const iso = (s: string) => `⁦${s}⁩`;
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const sgn = (v: number, d: number) => (v > 0 ? "+" : "") + v.toFixed(d).replace(/^-0(\.0*)?$/, "0$1").replace("-", "−");
 
-export interface SummaryRow { label: string; value: string }
+export interface SummaryRow { label: string; value: string; /** Model spread, when shown. */ note?: string }
+
+/** Ratio as "× 1.01 (+1 %)": two decimals and the percent change. */
+const ratio = (x: number) => `× ${x.toFixed(2)} (${sgn((x - 1) * 100, 0)} %)`;
 
 export function summaryRows(r: FutureResult, T: FStrings): SummaryRow[] {
-  const a = r.annual, hh = T.hoursUnit;
+  const a = r.annual, hh = T.hoursUnit, n = iso(String(r.models.length));
   const hrs = (x: [number, number, number]) => iso(`${x[0]} → ${x[1]} ${hh} (${sgn(x[2], 0)})`);
+  const spread = (x: { min: number; max: number }) => fill(T.spread, { n, min: iso(sgn(x.min, 1) + " K"), max: iso(sgn(x.max, 1) + " K") });
   return [
-    { label: T.sMeanChange, value: iso(`${sgn(a.dTmean, 1)} K`) },
-    { label: T.sHottest, value: iso(`${sgn(a.dHottest, 1)} K (${a.baseHottest.toFixed(1)} → ${a.futureHottest.toFixed(1)} °C)`) },
+    { label: T.sMeanChange, value: iso(`${sgn(a.dTmean, 1)} K`), note: spread(r.spread.dTmean) },
+    { label: T.sHottest, value: iso(`${sgn(a.dHottest, 1)} K (${a.baseHottest.toFixed(1)} → ${a.futureHottest.toFixed(1)} °C)`), note: spread(r.spread.dHottest) },
     { label: T.sHours35, value: hrs(a.h35) },
     { label: T.sHours40, value: hrs(a.h40) },
-    { label: T.sRH, value: iso(`${sgn(a.dRH, 1)} %`) },
-    { label: T.sSolar, value: iso(`× ${a.solarRatio.toFixed(3)}`) },
-    { label: T.sWind, value: iso(`× ${a.windRatio.toFixed(3)}`) },
+    { label: T.sRH, value: `${iso(sgn(a.dRH, 1))} ${T.ppUnit}` },
+    { label: T.sCloud, value: `${iso(sgn(a.dCloud, 2))} ${T.tenthsUnit}` },
+    { label: T.sSolar, value: iso(ratio(a.solarRatio)) },
+    { label: T.sWind, value: iso(ratio(a.windRatio)) },
   ];
 }
+
+/** The run's description in the panel's language (the EPW header keeps the English one). */
+export function describe(r: FutureResult, T: FStrings): string {
+  const { scenario, period, baseline, screened } = r.run;
+  return fill(T.desc, {
+    scenario: iso(SCENARIO_LABEL[scenario]), period: iso(`${period[0]}–${period[1]}`), baseline: iso(`${baseline[0]}–${baseline[1]}`), n: iso(String(r.models.length)),
+  }) + (screened ? T.descScreened : "");
+}
+
 
 export interface MonthRow { month: string; base: string; future: string; change: string }
 export function monthRows(r: FutureResult, T: FStrings): MonthRow[] {
@@ -43,7 +58,7 @@ export function chartSvg(r: FutureResult, T: FStrings): string {
     const bh = (barH * Math.max(d, 0)) / maxD;
     return `<rect x="${(x(m) - 6).toFixed(1)}" y="${(barB - bh).toFixed(1)}" width="12" height="${bh.toFixed(1)}" fill="#d9822b" opacity="0.55"/>`;
   });
-  const ticks = T.months.map((n, m) => `<text x="${x(m).toFixed(1)}" y="${plotB + 11}" text-anchor="middle" font-size="8" fill="#555">${esc(n.slice(0, 3))}</text>`);
+  const ticks = T.monthTicks.map((n, m) => `<text x="${x(m).toFixed(1)}" y="${plotB + 11}" text-anchor="middle" font-size="8" fill="#555">${esc(n)}</text>`);
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(T.chartAlt)}" xmlns="http://www.w3.org/2000/svg">${grid.join("")}${line(r.baseT, "#6b7785", "4 3")}${line(r.futureT, "#d9822b")}${ticks.join("")}${bars.join("")}<text x="${L - 4}" y="${barB - 12}" text-anchor="end" font-size="9" fill="#555">Δ</text></svg>`;
 }
 
