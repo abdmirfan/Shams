@@ -194,6 +194,19 @@ describe("PV runs on scenes", () => {
       expect(roof).toBeGreaterThan(0);
       expect(other).toBe(0);
     }, 60_000);
+    it("a cancelled run releases the tables too, whether or not a worker request was in flight", async () => {
+      const pool = new SunHoursPool({ workers: 2, createWorker: () => new FakeWorker() });
+      const { grids } = await pool.prepare({ meshes: collectMeshInputs(sceneRoot()), cellSize: 2, ground: false });
+      const release = vi.spyOn(pool, "callAll");
+      const ctrl = new AbortController();
+      const run = runPv({ pool, grids, weather, north: 0, density: 1, albedo: 0.2, mode: "pv", module: "standard", mounting: "roofMount", losses: noLoss, panelFilter: "roofs", signal: ctrl.signal });
+      ctrl.abort();
+      await expect(run).rejects.toMatchObject({ name: "AbortError" });
+      expect(release).toHaveBeenCalledWith("pvRelease", {});
+      // On workers that are gone it does nothing and settles.
+      pool.dispose();
+      await expect(pool.callAll("pvRelease", {})).resolves.toBeUndefined();
+    }, 60_000);
     it("dust lowers the heat of a collector by more than its share (it acts on the optical term only)", async () => {
       const base = { mode: "thermal" as const, collectorType: "glazedFlatPlate" as const };
       const clean = await run(sceneRoot(), { ...base, losses: { ...noLoss, soiling: 0 }, panelFilter: "roofs" });

@@ -168,8 +168,10 @@ export async function runPv(input: PvRunInput): Promise<PvRunResult> {
   try {
     return await runPvInner(input);
   } finally {
-    // Free the run tables (hourly sky, diffuse cache: tens of MB per worker). After a cancel the workers are gone already.
-    if (!signal?.aborted) await pool.callAll("pvRelease", {}).catch(() => undefined);
+    // Free the run tables (hourly sky, diffuse cache: tens of MB per worker), also after a cancel: a cancel
+    // caught between worker requests leaves the workers alive with their tables; on workers a cancel
+    // already ended, callAll does nothing.
+    await pool.callAll("pvRelease", {}).catch(() => undefined);
   }
 }
 
