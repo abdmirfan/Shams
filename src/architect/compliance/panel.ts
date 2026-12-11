@@ -8,6 +8,7 @@
  * setComplianceSource) until the daylight and energy results exist in the app; cards
  * without their input say what they need. E_v,d,med comes from the project climate.
  */
+import { keepScroll } from "../keepscroll";
 import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
 import type { ComplianceInput } from "./adapter";
@@ -79,6 +80,10 @@ export class CompliancePanel {
   }
 
   private build() {
+    keepScroll(this.root, () => this.rebuild());
+  }
+
+  private rebuild() {
     const root = this.root;
     if (!root) return;
     const T = pstr();

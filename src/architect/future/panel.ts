@@ -3,6 +3,7 @@
  * monthly table, chart, year summary, notes and attribution. Numbers are in compute.ts, wording
  * and SVG in format.ts. The base file text and the delta file come in through deps.
  */
+import { keepScroll } from "../keepscroll";
 import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
 import type { FutureResult } from "./compute";
@@ -75,6 +76,10 @@ export class FuturePanel {
 
   /** Draw the panel; rerun = false (language switch) redraws the last result without a new job. */
   private build(rerun = true) {
+    keepScroll(this.root, () => this.rebuild(rerun));
+  }
+
+  private rebuild(rerun = true) {
     const root = this.root;
     if (!root) return;
     const T = fstr();
