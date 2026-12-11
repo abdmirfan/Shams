@@ -26,7 +26,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.16,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 1: Dwellings, 2021 edition incorporating 2023 amendments",
     "url": "https://assets.publishing.service.gov.uk/media/662a2e3e55e1582b6ca7e592/Approved_Document_L__Conservation_of_fuel_and_power__Volume_1_Dwellings__2021_edition_incorporating_2023_amendments.pdf",
@@ -34,7 +34,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "roof",
     "buildingTypes": [
@@ -59,7 +59,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.26,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 1: Dwellings, 2021 edition incorporating 2023 amendments",
     "url": "https://assets.publishing.service.gov.uk/media/662a2e3e55e1582b6ca7e592/Approved_Document_L__Conservation_of_fuel_and_power__Volume_1_Dwellings__2021_edition_incorporating_2023_amendments.pdf",
@@ -67,7 +67,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "wall",
     "buildingTypes": [
@@ -92,7 +92,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.18,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 1: Dwellings, 2021 edition incorporating 2023 amendments",
     "url": "https://assets.publishing.service.gov.uk/media/662a2e3e55e1582b6ca7e592/Approved_Document_L__Conservation_of_fuel_and_power__Volume_1_Dwellings__2021_edition_incorporating_2023_amendments.pdf",
@@ -100,7 +100,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "exposedFloor",
     "buildingTypes": [
@@ -125,7 +125,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.18,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 1: Dwellings, 2021 edition incorporating 2023 amendments",
     "url": "https://assets.publishing.service.gov.uk/media/662a2e3e55e1582b6ca7e592/Approved_Document_L__Conservation_of_fuel_and_power__Volume_1_Dwellings__2021_edition_incorporating_2023_amendments.pdf",
@@ -133,7 +133,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "groundFloor",
     "buildingTypes": [
@@ -158,7 +158,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.2,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 1: Dwellings, 2021 edition incorporating 2023 amendments",
     "url": "https://assets.publishing.service.gov.uk/media/662a2e3e55e1582b6ca7e592/Approved_Document_L__Conservation_of_fuel_and_power__Volume_1_Dwellings__2021_edition_incorporating_2023_amendments.pdf",
@@ -166,7 +166,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "partyWall",
     "buildingTypes": [
@@ -191,7 +191,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 1.6,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 1: Dwellings, 2021 edition incorporating 2023 amendments",
     "url": "https://assets.publishing.service.gov.uk/media/662a2e3e55e1582b6ca7e592/Approved_Document_L__Conservation_of_fuel_and_power__Volume_1_Dwellings__2021_edition_incorporating_2023_amendments.pdf",
@@ -199,7 +199,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "window",
     "buildingTypes": [
@@ -224,7 +224,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 2.2,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 1: Dwellings, 2021 edition incorporating 2023 amendments",
     "url": "https://assets.publishing.service.gov.uk/media/662a2e3e55e1582b6ca7e592/Approved_Document_L__Conservation_of_fuel_and_power__Volume_1_Dwellings__2021_edition_incorporating_2023_amendments.pdf",
@@ -232,7 +232,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "rooflight",
     "buildingTypes": [
@@ -257,7 +257,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 1.6,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 1: Dwellings, 2021 edition incorporating 2023 amendments",
     "url": "https://assets.publishing.service.gov.uk/media/662a2e3e55e1582b6ca7e592/Approved_Document_L__Conservation_of_fuel_and_power__Volume_1_Dwellings__2021_edition_incorporating_2023_amendments.pdf",
@@ -265,7 +265,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "door",
     "buildingTypes": [
@@ -290,7 +290,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.16,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 1: Dwellings, 2026 edition",
     "url": "https://assets.publishing.service.gov.uk/media/69c122a6cfa346b9d4704a55/ADL1_2026.pdf",
@@ -298,7 +298,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "roof",
     "buildingTypes": [
@@ -307,7 +307,7 @@
     "jurisdiction": "England",
     "effectiveFrom": "2027-03-24"
    },
-   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute. The 2026 edition takes effect on 24 March 2027, but on 24 September 2027 for building work in connection with higher-risk buildings; transitional rules in Circular Letter 01/2026. Noor switches editions on 24 March 2027 (a simplification). The 2021 rows' effectiveUntil uses the same date."
   },
   {
    "id": "uk.adl1-2026.t3-1.wall",
@@ -323,7 +323,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.26,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 1: Dwellings, 2026 edition",
     "url": "https://assets.publishing.service.gov.uk/media/69c122a6cfa346b9d4704a55/ADL1_2026.pdf",
@@ -331,7 +331,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "wall",
     "buildingTypes": [
@@ -340,7 +340,7 @@
     "jurisdiction": "England",
     "effectiveFrom": "2027-03-24"
    },
-   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute. The 2026 edition takes effect on 24 March 2027, but on 24 September 2027 for building work in connection with higher-risk buildings; transitional rules in Circular Letter 01/2026. Noor switches editions on 24 March 2027 (a simplification). The 2021 rows' effectiveUntil uses the same date."
   },
   {
    "id": "uk.adl1-2026.t3-1.exposed-floor",
@@ -356,7 +356,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.18,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 1: Dwellings, 2026 edition",
     "url": "https://assets.publishing.service.gov.uk/media/69c122a6cfa346b9d4704a55/ADL1_2026.pdf",
@@ -364,7 +364,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "exposedFloor",
     "buildingTypes": [
@@ -373,7 +373,7 @@
     "jurisdiction": "England",
     "effectiveFrom": "2027-03-24"
    },
-   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute. The 2026 edition takes effect on 24 March 2027, but on 24 September 2027 for building work in connection with higher-risk buildings; transitional rules in Circular Letter 01/2026. Noor switches editions on 24 March 2027 (a simplification). The 2021 rows' effectiveUntil uses the same date."
   },
   {
    "id": "uk.adl1-2026.t3-1.ground-floor",
@@ -389,7 +389,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.18,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 1: Dwellings, 2026 edition",
     "url": "https://assets.publishing.service.gov.uk/media/69c122a6cfa346b9d4704a55/ADL1_2026.pdf",
@@ -397,7 +397,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "groundFloor",
     "buildingTypes": [
@@ -406,7 +406,7 @@
     "jurisdiction": "England",
     "effectiveFrom": "2027-03-24"
    },
-   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute. The 2026 edition takes effect on 24 March 2027, but on 24 September 2027 for building work in connection with higher-risk buildings; transitional rules in Circular Letter 01/2026. Noor switches editions on 24 March 2027 (a simplification). The 2021 rows' effectiveUntil uses the same date."
   },
   {
    "id": "uk.adl1-2026.t3-1.party-wall",
@@ -422,7 +422,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.2,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 1: Dwellings, 2026 edition",
     "url": "https://assets.publishing.service.gov.uk/media/69c122a6cfa346b9d4704a55/ADL1_2026.pdf",
@@ -430,7 +430,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "partyWall",
     "buildingTypes": [
@@ -439,7 +439,7 @@
     "jurisdiction": "England",
     "effectiveFrom": "2027-03-24"
    },
-   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute. The 2026 edition takes effect on 24 March 2027, but on 24 September 2027 for building work in connection with higher-risk buildings; transitional rules in Circular Letter 01/2026. Noor switches editions on 24 March 2027 (a simplification). The 2021 rows' effectiveUntil uses the same date."
   },
   {
    "id": "uk.adl1-2026.t3-1.window",
@@ -455,7 +455,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 1.6,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 1: Dwellings, 2026 edition",
     "url": "https://assets.publishing.service.gov.uk/media/69c122a6cfa346b9d4704a55/ADL1_2026.pdf",
@@ -463,7 +463,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "window",
     "buildingTypes": [
@@ -472,7 +472,7 @@
     "jurisdiction": "England",
     "effectiveFrom": "2027-03-24"
    },
-   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute. The 2026 edition takes effect on 24 March 2027, but on 24 September 2027 for building work in connection with higher-risk buildings; transitional rules in Circular Letter 01/2026. Noor switches editions on 24 March 2027 (a simplification). The 2021 rows' effectiveUntil uses the same date."
   },
   {
    "id": "uk.adl1-2026.t3-1.rooflight",
@@ -488,7 +488,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 2.2,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 1: Dwellings, 2026 edition",
     "url": "https://assets.publishing.service.gov.uk/media/69c122a6cfa346b9d4704a55/ADL1_2026.pdf",
@@ -496,7 +496,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "rooflight",
     "buildingTypes": [
@@ -505,7 +505,7 @@
     "jurisdiction": "England",
     "effectiveFrom": "2027-03-24"
    },
-   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute. The 2026 edition takes effect on 24 March 2027, but on 24 September 2027 for building work in connection with higher-risk buildings; transitional rules in Circular Letter 01/2026. Noor switches editions on 24 March 2027 (a simplification). The 2021 rows' effectiveUntil uses the same date."
   },
   {
    "id": "uk.adl1-2026.t3-1.door",
@@ -521,7 +521,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 1.6,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 1: Dwellings, 2026 edition",
     "url": "https://assets.publishing.service.gov.uk/media/69c122a6cfa346b9d4704a55/ADL1_2026.pdf",
@@ -529,7 +529,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "door",
     "buildingTypes": [
@@ -538,7 +538,7 @@
     "jurisdiction": "England",
     "effectiveFrom": "2027-03-24"
    },
-   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute. The 2026 edition takes effect on 24 March 2027, but on 24 September 2027 for building work in connection with higher-risk buildings; transitional rules in Circular Letter 01/2026. Noor switches editions on 24 March 2027 (a simplification). The 2021 rows' effectiveUntil uses the same date."
   },
   {
    "id": "uk.adl2-2021.t4-1.roof-flat",
@@ -554,7 +554,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.18,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2021 edition incorporating 2023 amendments",
     "url": "https://assets.publishing.service.gov.uk/media/63d8edbde90e0773d8af2c98/Approved_Document_L__Conservation_of_fuel_and_power__Volume_2_Buildings_other_than_dwellings__2021_edition_incorporating_2023_amendments.pdf",
@@ -562,7 +562,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "roof",
     "buildingTypes": [
@@ -587,7 +587,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.26,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2021 edition incorporating 2023 amendments",
     "url": "https://assets.publishing.service.gov.uk/media/63d8edbde90e0773d8af2c98/Approved_Document_L__Conservation_of_fuel_and_power__Volume_2_Buildings_other_than_dwellings__2021_edition_incorporating_2023_amendments.pdf",
@@ -595,7 +595,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "wall",
     "buildingTypes": [
@@ -620,7 +620,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.18,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2021 edition incorporating 2023 amendments",
     "url": "https://assets.publishing.service.gov.uk/media/63d8edbde90e0773d8af2c98/Approved_Document_L__Conservation_of_fuel_and_power__Volume_2_Buildings_other_than_dwellings__2021_edition_incorporating_2023_amendments.pdf",
@@ -628,7 +628,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "exposedFloor",
     "buildingTypes": [
@@ -653,7 +653,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.18,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2021 edition incorporating 2023 amendments",
     "url": "https://assets.publishing.service.gov.uk/media/63d8edbde90e0773d8af2c98/Approved_Document_L__Conservation_of_fuel_and_power__Volume_2_Buildings_other_than_dwellings__2021_edition_incorporating_2023_amendments.pdf",
@@ -661,7 +661,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "groundFloor",
     "buildingTypes": [
@@ -686,7 +686,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 1.6,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2021 edition incorporating 2023 amendments",
     "url": "https://assets.publishing.service.gov.uk/media/63d8edbde90e0773d8af2c98/Approved_Document_L__Conservation_of_fuel_and_power__Volume_2_Buildings_other_than_dwellings__2021_edition_incorporating_2023_amendments.pdf",
@@ -694,7 +694,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "window",
     "buildingTypes": [
@@ -719,7 +719,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 2.2,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2021 edition incorporating 2023 amendments",
     "url": "https://assets.publishing.service.gov.uk/media/63d8edbde90e0773d8af2c98/Approved_Document_L__Conservation_of_fuel_and_power__Volume_2_Buildings_other_than_dwellings__2021_edition_incorporating_2023_amendments.pdf",
@@ -727,7 +727,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "rooflight",
     "buildingTypes": [
@@ -752,7 +752,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 1.6,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2021 edition incorporating 2023 amendments",
     "url": "https://assets.publishing.service.gov.uk/media/63d8edbde90e0773d8af2c98/Approved_Document_L__Conservation_of_fuel_and_power__Volume_2_Buildings_other_than_dwellings__2021_edition_incorporating_2023_amendments.pdf",
@@ -760,7 +760,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "door",
     "buildingTypes": [
@@ -785,7 +785,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.16,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2021 edition incorporating 2023 amendments",
     "url": "https://assets.publishing.service.gov.uk/media/63d8edbde90e0773d8af2c98/Approved_Document_L__Conservation_of_fuel_and_power__Volume_2_Buildings_other_than_dwellings__2021_edition_incorporating_2023_amendments.pdf",
@@ -793,7 +793,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "roofPitched",
     "buildingTypes": [
@@ -818,7 +818,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.18,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2026 edition",
     "url": "https://assets.publishing.service.gov.uk/media/69c122b9b920af63be1c763b/ADL2_2026.pdf",
@@ -826,7 +826,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "roof",
     "buildingTypes": [
@@ -835,7 +835,7 @@
     "jurisdiction": "England",
     "effectiveFrom": "2027-03-24"
    },
-   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute. The 2026 edition takes effect on 24 March 2027, but on 24 September 2027 for building work in connection with higher-risk buildings; transitional rules in Circular Letter 01/2026. Noor switches editions on 24 March 2027 (a simplification). The 2021 rows' effectiveUntil uses the same date."
   },
   {
    "id": "uk.adl2-2026.t3-1.wall",
@@ -851,7 +851,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.26,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2026 edition",
     "url": "https://assets.publishing.service.gov.uk/media/69c122b9b920af63be1c763b/ADL2_2026.pdf",
@@ -859,7 +859,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "wall",
     "buildingTypes": [
@@ -868,7 +868,7 @@
     "jurisdiction": "England",
     "effectiveFrom": "2027-03-24"
    },
-   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute. The 2026 edition takes effect on 24 March 2027, but on 24 September 2027 for building work in connection with higher-risk buildings; transitional rules in Circular Letter 01/2026. Noor switches editions on 24 March 2027 (a simplification). The 2021 rows' effectiveUntil uses the same date."
   },
   {
    "id": "uk.adl2-2026.t3-1.exposed-floor",
@@ -884,7 +884,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.18,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2026 edition",
     "url": "https://assets.publishing.service.gov.uk/media/69c122b9b920af63be1c763b/ADL2_2026.pdf",
@@ -892,7 +892,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "exposedFloor",
     "buildingTypes": [
@@ -901,7 +901,7 @@
     "jurisdiction": "England",
     "effectiveFrom": "2027-03-24"
    },
-   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute. The 2026 edition takes effect on 24 March 2027, but on 24 September 2027 for building work in connection with higher-risk buildings; transitional rules in Circular Letter 01/2026. Noor switches editions on 24 March 2027 (a simplification). The 2021 rows' effectiveUntil uses the same date."
   },
   {
    "id": "uk.adl2-2026.t3-1.ground-floor",
@@ -917,7 +917,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.18,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2026 edition",
     "url": "https://assets.publishing.service.gov.uk/media/69c122b9b920af63be1c763b/ADL2_2026.pdf",
@@ -925,7 +925,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "groundFloor",
     "buildingTypes": [
@@ -934,7 +934,7 @@
     "jurisdiction": "England",
     "effectiveFrom": "2027-03-24"
    },
-   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute. The 2026 edition takes effect on 24 March 2027, but on 24 September 2027 for building work in connection with higher-risk buildings; transitional rules in Circular Letter 01/2026. Noor switches editions on 24 March 2027 (a simplification). The 2021 rows' effectiveUntil uses the same date."
   },
   {
    "id": "uk.adl2-2026.t3-1.window",
@@ -950,7 +950,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 1.6,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2026 edition",
     "url": "https://assets.publishing.service.gov.uk/media/69c122b9b920af63be1c763b/ADL2_2026.pdf",
@@ -958,7 +958,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "window",
     "buildingTypes": [
@@ -967,7 +967,7 @@
     "jurisdiction": "England",
     "effectiveFrom": "2027-03-24"
    },
-   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute. The 2026 edition takes effect on 24 March 2027, but on 24 September 2027 for building work in connection with higher-risk buildings; transitional rules in Circular Letter 01/2026. Noor switches editions on 24 March 2027 (a simplification). The 2021 rows' effectiveUntil uses the same date."
   },
   {
    "id": "uk.adl2-2026.t3-1.rooflight",
@@ -983,7 +983,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 2.2,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2026 edition",
     "url": "https://assets.publishing.service.gov.uk/media/69c122b9b920af63be1c763b/ADL2_2026.pdf",
@@ -991,7 +991,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "rooflight",
     "buildingTypes": [
@@ -1000,7 +1000,7 @@
     "jurisdiction": "England",
     "effectiveFrom": "2027-03-24"
    },
-   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute. The 2026 edition takes effect on 24 March 2027, but on 24 September 2027 for building work in connection with higher-risk buildings; transitional rules in Circular Letter 01/2026. Noor switches editions on 24 March 2027 (a simplification). The 2021 rows' effectiveUntil uses the same date."
   },
   {
    "id": "uk.adl2-2026.t3-1.door",
@@ -1016,7 +1016,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 1.6,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2026 edition",
     "url": "https://assets.publishing.service.gov.uk/media/69c122b9b920af63be1c763b/ADL2_2026.pdf",
@@ -1024,7 +1024,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "door",
     "buildingTypes": [
@@ -1033,7 +1033,7 @@
     "jurisdiction": "England",
     "effectiveFrom": "2027-03-24"
    },
-   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute. The 2026 edition takes effect on 24 March 2027, but on 24 September 2027 for building work in connection with higher-risk buildings; transitional rules in Circular Letter 01/2026. Noor switches editions on 24 March 2027 (a simplification). The 2021 rows' effectiveUntil uses the same date."
   },
   {
    "id": "uk.ado-2021.tm59",
@@ -1049,7 +1049,7 @@
    "unit": "",
    "comparison": "info",
    "limit": null,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Approved Document O: Overheating, 2021 edition",
     "url": "https://assets.publishing.service.gov.uk/media/6218c5aad3bf7f4f0b29b624/ADO.pdf",
@@ -1057,7 +1057,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Open Government Licence v3.0 (Crown copyright)",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read from the official text (automated extraction of a sentence, not a table); second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from one automated fetch-and-extract answer about the official text (a sentence, not a table). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "buildingTypes": [
      "dwelling"

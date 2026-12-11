@@ -12,7 +12,7 @@ import { CONSTRUCTIONS, constructionU, getConstruction, getMaterial, prop } from
 import type { Construction } from "../../materials/types";
 import { applies, inForce, type ApplyContext, type InForce } from "./applies";
 import type { ConstructionChoice } from "./active";
-import type { CodePack, Element, Requirement } from "./types";
+import { HAS_VALUE, type CodePack, type Element, type Requirement } from "./types";
 
 /** Same ids as DEFAULT_CONSTRUCTION_SETS[0] in src/energy/assemble.ts (test: codepacks.test.ts). */
 export const DEFAULT_CONSTRUCTIONS: Record<Exclude<Element, "partyWall" | "roofPitched">, string> = {
@@ -72,26 +72,30 @@ export function noorValue(r: Requirement, choice: ConstructionChoice): NoorValue
   return null;
 }
 
-export type NoVerdict = "status" | "info" | "noValue" | "groundFloor" | "wholeWindow" | "needsWwr";
+export type NoVerdict = "status" | "info" | "noValue" | "groundFloor" | "wholeWindow" | "needsWwr" | "superseded";
 
 export interface RowResult {
   pack: CodePack;
   req: Requirement;
   inForce: InForce;
   noor: NoorValue | null;
+  /** For a row not yet in force, the verdict it would get ("would meet / exceed from <date>"). */
   verdict: "meets" | "exceeds" | null;
   why: NoVerdict | null;
+  /** The limit is transcribed but not yet checked against the official PDF: the verdict is provisional. */
+  provisional: boolean;
 }
 
 /** Rounding of the comparison: Noor's U at 3 decimals against a limit printed to 2 (no false fail at 0.2600001). */
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 
 export function evaluateRow(p: CodePack, r: Requirement, ctx: ApplyContext, choice: ConstructionChoice): RowResult {
-  const base = { pack: p, req: r, inForce: inForce(r, ctx.today) };
+  const base = { pack: p, req: r, inForce: inForce(r, ctx.today), provisional: r.status === "transcribed-pending" };
   const noor = noorValue(r, choice);
   const no = (why: NoVerdict): RowResult => ({ ...base, noor, verdict: null, why });
   if (r.comparison === "info") return no("info");
-  if (r.status !== "verified" || r.limit == null) return no("status");
+  if (!HAS_VALUE.includes(r.status) || r.limit == null) return no("status");
+  if (base.inForce === "superseded") return no("superseded");
   if (!noor) return no("noValue");
   const el = r.applicability?.element;
   if (r.check === "envelope.u" && el === "groundFloor") return no("groundFloor");

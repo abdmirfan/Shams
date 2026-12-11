@@ -2,8 +2,16 @@
  * Code-pack data types (DESIGN.md §3). Plain data: no DOM, no THREE.
  */
 
-export type Status = "verified" | "needs-purchase" | "not-transcribed";
-export const STATUSES: readonly Status[] = ["verified", "needs-purchase", "not-transcribed"];
+/**
+ * verified: checked by a person (or verify-pdf.mjs) against the official PDF itself: plain verdict.
+ * transcribed-pending: transcribed from an official free text by an automated extraction, not yet checked
+ *   against the PDF: a verdict is shown, labelled provisional; never used to change an existing check.
+ * needs-purchase / not-transcribed: no value used, no verdict.
+ */
+export type Status = "verified" | "transcribed-pending" | "needs-purchase" | "not-transcribed";
+export const STATUSES: readonly Status[] = ["verified", "transcribed-pending", "needs-purchase", "not-transcribed"];
+/** Statuses whose rows carry a transcribed limit. */
+export const HAS_VALUE: readonly Status[] = ["verified", "transcribed-pending"];
 
 export type Comparison = "max" | "min" | "info";
 
@@ -22,8 +30,8 @@ export interface Applicability {
   element?: Element;
   buildingTypes?: BuildingType[];
   zones?: { system: ZoneSystem; list: string[] };
-  /** The row applies when the pack option `id` is one of `values`. */
-  option?: { id: string; values: string[] };
+  /** The row applies when, for every entry, the pack option `id` is one of `values`. */
+  options?: { id: string; values: string[] }[];
   /** Window-to-wall ratio range, % (either bound optional). */
   wwr?: { min?: number; max?: number };
   /** ISO dates (YYYY-MM-DD): in force from (inclusive) / until (exclusive). */
@@ -50,7 +58,7 @@ export interface Requirement {
   quantity: string;
   unit: string;
   comparison: Comparison;
-  /** Only on verified rows (null otherwise, and on verified "info" rows). */
+  /** Only on verified / transcribed-pending rows (null otherwise, and on "info" rows). */
   limit: number | null;
   /** An unconfirmed reading, never used for a verdict. */
   candidate?: { value: number | null; seen: string };

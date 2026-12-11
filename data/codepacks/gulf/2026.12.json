@@ -8,10 +8,55 @@
   "ar": "الخليج"
  },
  "summary": {
-  "en": "Dubai Al Sa'fat (verified envelope values), Estidama Pearl, Saudi SBC 601/602, GSAS and Mostadam (not yet transcribed).",
-  "ar": "السعفات في دبي (قيم غلاف محقّقة)، استدامة، كود البناء السعودي 601/602، GSAS ومستدام (لم تُنقل بعد)."
+  "en": "Choose the emirate or country: Dubai Al Sa'fat (envelope values transcribed, source check pending), Abu Dhabi Estidama Pearl, Saudi SBC 601/602, Qatar GSAS / Mostadam (not yet transcribed).",
+  "ar": "اختر الإمارة أو الدولة: السعفات في دبي (قيم الغلاف منقولة بانتظار المطابقة)، استدامة في أبوظبي، كود البناء السعودي 601/602، GSAS في قطر / مستدام (لم تُنقل بعد)."
  },
  "options": [
+  {
+   "id": "jurisdiction",
+   "label": {
+    "en": "Emirate / country",
+    "ar": "الإمارة / الدولة"
+   },
+   "values": [
+    {
+     "id": "notSet",
+     "label": {
+      "en": "Not chosen",
+      "ar": "غير محدد"
+     }
+    },
+    {
+     "id": "dubai",
+     "label": {
+      "en": "Dubai",
+      "ar": "دبي"
+     }
+    },
+    {
+     "id": "abuDhabi",
+     "label": {
+      "en": "Abu Dhabi",
+      "ar": "أبوظبي"
+     }
+    },
+    {
+     "id": "saudi",
+     "label": {
+      "en": "Saudi Arabia",
+      "ar": "السعودية"
+     }
+    },
+    {
+     "id": "qatar",
+     "label": {
+      "en": "Qatar",
+      "ar": "قطر"
+     }
+    }
+   ],
+   "default": "notSet"
+  },
   {
    "id": "level",
    "label": {
@@ -52,7 +97,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.3,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
     "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
@@ -60,15 +105,23 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "roof",
-    "option": {
-     "id": "level",
-     "values": [
-      "silver"
-     ]
-    },
+    "options": [
+     {
+      "id": "level",
+      "values": [
+       "silver"
+      ]
+     },
+     {
+      "id": "jurisdiction",
+      "values": [
+       "dubai"
+      ]
+     }
+    ],
     "jurisdiction": "Dubai"
    },
    "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current. Maximum average U-value."
@@ -87,7 +140,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.3,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
     "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
@@ -95,15 +148,23 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "roof",
-    "option": {
-     "id": "level",
-     "values": [
-      "golden"
-     ]
-    },
+    "options": [
+     {
+      "id": "level",
+      "values": [
+       "golden"
+      ]
+     },
+     {
+      "id": "jurisdiction",
+      "values": [
+       "dubai"
+      ]
+     }
+    ],
     "jurisdiction": "Dubai"
    },
    "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current. Maximum average U-value."
@@ -122,7 +183,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.57,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
     "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
@@ -130,15 +191,23 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "wall",
-    "option": {
-     "id": "level",
-     "values": [
-      "silver"
-     ]
-    },
+    "options": [
+     {
+      "id": "level",
+      "values": [
+       "silver"
+      ]
+     },
+     {
+      "id": "jurisdiction",
+      "values": [
+       "dubai"
+      ]
+     }
+    ],
     "jurisdiction": "Dubai"
    },
    "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current. Maximum average U-value."
@@ -157,7 +226,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.42,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
     "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
@@ -165,15 +234,23 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "wall",
-    "option": {
-     "id": "level",
-     "values": [
-      "golden"
-     ]
-    },
+    "options": [
+     {
+      "id": "level",
+      "values": [
+       "golden"
+      ]
+     },
+     {
+      "id": "jurisdiction",
+      "values": [
+       "dubai"
+      ]
+     }
+    ],
     "jurisdiction": "Dubai"
    },
    "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current. Maximum average U-value."
@@ -192,7 +269,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.57,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
     "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
@@ -200,15 +277,23 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "exposedFloor",
-    "option": {
-     "id": "level",
-     "values": [
-      "silver"
-     ]
-    },
+    "options": [
+     {
+      "id": "level",
+      "values": [
+       "silver"
+      ]
+     },
+     {
+      "id": "jurisdiction",
+      "values": [
+       "dubai"
+      ]
+     }
+    ],
     "jurisdiction": "Dubai"
    },
    "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current. Maximum average U-value."
@@ -227,7 +312,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.42,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
     "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
@@ -235,15 +320,23 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "exposedFloor",
-    "option": {
-     "id": "level",
-     "values": [
-      "golden"
-     ]
-    },
+    "options": [
+     {
+      "id": "level",
+      "values": [
+       "golden"
+      ]
+     },
+     {
+      "id": "jurisdiction",
+      "values": [
+       "dubai"
+      ]
+     }
+    ],
     "jurisdiction": "Dubai"
    },
    "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current. Maximum average U-value."
@@ -255,14 +348,14 @@
    "edition": "Version 2.0 (2020)",
    "clause": "501.01, Table (2) (WWR < 40 %)",
    "label": {
-    "en": "Glazing U-value (WWR below 40 %)",
-    "ar": "معامل U للزجاج (نسبة النوافذ أقل من 40 %)"
+    "en": "Glazing summer U-value (WWR below 40 %)",
+    "ar": "معامل U الصيفي للزجاج (نسبة النوافذ أقل من 40 %)"
    },
    "quantity": "U-value",
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 2.1,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
     "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
@@ -270,15 +363,23 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "window",
-    "option": {
-     "id": "level",
-     "values": [
-      "silver"
-     ]
-    },
+    "options": [
+     {
+      "id": "level",
+      "values": [
+       "silver"
+      ]
+     },
+     {
+      "id": "jurisdiction",
+      "values": [
+       "dubai"
+      ]
+     }
+    ],
     "wwr": {
      "max": 40
     },
@@ -300,7 +401,7 @@
    "unit": "–",
    "comparison": "max",
    "limit": 0.4,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
     "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
@@ -308,15 +409,23 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "window",
-    "option": {
-     "id": "level",
-     "values": [
-      "silver"
-     ]
-    },
+    "options": [
+     {
+      "id": "level",
+      "values": [
+       "silver"
+      ]
+     },
+     {
+      "id": "jurisdiction",
+      "values": [
+       "dubai"
+      ]
+     }
+    ],
     "wwr": {
      "max": 40
     },
@@ -338,7 +447,7 @@
    "unit": "–",
    "comparison": "min",
    "limit": 0.25,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
     "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
@@ -346,15 +455,23 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "window",
-    "option": {
-     "id": "level",
-     "values": [
-      "silver"
-     ]
-    },
+    "options": [
+     {
+      "id": "level",
+      "values": [
+       "silver"
+      ]
+     },
+     {
+      "id": "jurisdiction",
+      "values": [
+       "dubai"
+      ]
+     }
+    ],
     "wwr": {
      "max": 40
     },
@@ -369,14 +486,14 @@
    "edition": "Version 2.0 (2020)",
    "clause": "501.01, Table (2) (WWR < 40 %)",
    "label": {
-    "en": "Glazing U-value (WWR below 40 %)",
-    "ar": "معامل U للزجاج (نسبة النوافذ أقل من 40 %)"
+    "en": "Glazing summer U-value (WWR below 40 %)",
+    "ar": "معامل U الصيفي للزجاج (نسبة النوافذ أقل من 40 %)"
    },
    "quantity": "U-value",
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 1.9,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
     "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
@@ -384,15 +501,23 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "window",
-    "option": {
-     "id": "level",
-     "values": [
-      "golden"
-     ]
-    },
+    "options": [
+     {
+      "id": "level",
+      "values": [
+       "golden"
+      ]
+     },
+     {
+      "id": "jurisdiction",
+      "values": [
+       "dubai"
+      ]
+     }
+    ],
     "wwr": {
      "max": 40
     },
@@ -414,7 +539,7 @@
    "unit": "–",
    "comparison": "max",
    "limit": 0.32,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
     "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
@@ -422,15 +547,23 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "window",
-    "option": {
-     "id": "level",
-     "values": [
-      "golden"
-     ]
-    },
+    "options": [
+     {
+      "id": "level",
+      "values": [
+       "golden"
+      ]
+     },
+     {
+      "id": "jurisdiction",
+      "values": [
+       "dubai"
+      ]
+     }
+    ],
     "wwr": {
      "max": 40
     },
@@ -452,7 +585,7 @@
    "unit": "–",
    "comparison": "min",
    "limit": 0.25,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
     "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
@@ -460,15 +593,23 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "window",
-    "option": {
-     "id": "level",
-     "values": [
-      "golden"
-     ]
-    },
+    "options": [
+     {
+      "id": "level",
+      "values": [
+       "golden"
+      ]
+     },
+     {
+      "id": "jurisdiction",
+      "values": [
+       "dubai"
+      ]
+     }
+    ],
     "wwr": {
      "max": 40
     },
@@ -499,6 +640,17 @@
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
    "verifiedBy": null,
+   "applicability": {
+    "jurisdiction": "Dubai",
+    "options": [
+     {
+      "id": "jurisdiction",
+      "values": [
+       "dubai"
+      ]
+     }
+    ]
+   },
    "candidate": {
     "value": null,
     "seen": "Read once by automated extraction (see research/code-packs-sources.md); needs a second read"
@@ -518,22 +670,30 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.4,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
     "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
-    "page": "Section 501.01, Tables (1) and (2)",
+    "page": "Section 501.02 (villas), page marker 48/49 in the extract",
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read from the official text (automated extraction of a sentence, not a table); second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from one automated fetch-and-extract answer about the official text (a sentence, not a table). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "buildingTypes": [
      "dwelling"
     ],
-    "jurisdiction": "Dubai"
+    "jurisdiction": "Dubai",
+    "options": [
+     {
+      "id": "jurisdiction",
+      "values": [
+       "dubai"
+      ]
+     }
+    ]
    },
-   "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current. Noor does not compute an area-weighted envelope average yet: shown without Noor's value."
+   "note": "Dubai. 501.02 applies to all villas (not to other dwellings such as apartment blocks: Noor's 'dwelling' type is broader, so check it is a villa). Noor does not compute an area-weighted envelope average yet: shown without Noor's value."
   },
   {
    "id": "estidama.pbrs1.re-r1",
@@ -549,7 +709,7 @@
    "unit": "%",
    "comparison": "info",
    "limit": null,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "Pearl Building Rating System: Design & Construction, Version 1.0 (April 2010), as amended by Information Bulletin #8 (Feb 2011)",
     "url": "https://pages.dmt.gov.ae/-/media/F27DD7509985471C85A3E1E80BB04C9A.ashx?download=1",
@@ -557,9 +717,17 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by Abu Dhabi DMT; cited, not reprinted",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read from the official text (automated extraction of a sentence, not a table); second human check pending",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from one automated fetch-and-extract answer about the official text (a sentence, not a table). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
    "applicability": {
-    "jurisdiction": "Abu Dhabi"
+    "jurisdiction": "Abu Dhabi",
+    "options": [
+     {
+      "id": "jurisdiction",
+      "values": [
+       "abuDhabi"
+      ]
+     }
+    ]
    },
    "note": "Abu Dhabi. Noor computes neither route; shown as the requirement only. The prescriptive envelope values are in the Abu Dhabi IECC (ICC, paid)."
   },
@@ -590,7 +758,15 @@
     "buildingTypes": [
      "nonDwelling"
     ],
-    "jurisdiction": "Saudi Arabia"
+    "jurisdiction": "Saudi Arabia",
+    "options": [
+     {
+      "id": "jurisdiction",
+      "values": [
+       "saudi"
+      ]
+     }
+    ]
    }
   },
   {
@@ -620,7 +796,15 @@
     "buildingTypes": [
      "nonDwelling"
     ],
-    "jurisdiction": "Saudi Arabia"
+    "jurisdiction": "Saudi Arabia",
+    "options": [
+     {
+      "id": "jurisdiction",
+      "values": [
+       "saudi"
+      ]
+     }
+    ]
    }
   },
   {
@@ -650,7 +834,15 @@
     "buildingTypes": [
      "nonDwelling"
     ],
-    "jurisdiction": "Saudi Arabia"
+    "jurisdiction": "Saudi Arabia",
+    "options": [
+     {
+      "id": "jurisdiction",
+      "values": [
+       "saudi"
+      ]
+     }
+    ]
    }
   },
   {
@@ -680,7 +872,15 @@
     "buildingTypes": [
      "dwelling"
     ],
-    "jurisdiction": "Saudi Arabia"
+    "jurisdiction": "Saudi Arabia",
+    "options": [
+     {
+      "id": "jurisdiction",
+      "values": [
+       "saudi"
+      ]
+     }
+    ]
    }
   },
   {
@@ -710,7 +910,15 @@
     "buildingTypes": [
      "dwelling"
     ],
-    "jurisdiction": "Saudi Arabia"
+    "jurisdiction": "Saudi Arabia",
+    "options": [
+     {
+      "id": "jurisdiction",
+      "values": [
+       "saudi"
+      ]
+     }
+    ]
    }
   },
   {
@@ -740,7 +948,15 @@
     "buildingTypes": [
      "dwelling"
     ],
-    "jurisdiction": "Saudi Arabia"
+    "jurisdiction": "Saudi Arabia",
+    "options": [
+     {
+      "id": "jurisdiction",
+      "values": [
+       "saudi"
+      ]
+     }
+    ]
    }
   },
   {
@@ -764,7 +980,18 @@
     "accessed": "2026-12-11"
    },
    "licence": "Not checked",
-   "verifiedBy": null
+   "verifiedBy": null,
+   "applicability": {
+    "options": [
+     {
+      "id": "jurisdiction",
+      "values": [
+       "qatar",
+       "saudi"
+      ]
+     }
+    ]
+   }
   }
  ]
 }

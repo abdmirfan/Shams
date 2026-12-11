@@ -218,7 +218,7 @@
    "unit": "",
    "comparison": "info",
    "limit": null,
-   "status": "verified",
+   "status": "transcribed-pending",
    "source": {
     "title": "2021 IECC Code and Commentary, Chapter 3 [CE] sample (ICC free sample PDF)",
     "url": "https://shop.iccsafe.org/media/wysiwyg/material/3810S21-Sample.pdf",
@@ -226,8 +226,8 @@
     "accessed": "2026-12-11"
    },
    "licence": "ICC free sample; thresholds cited as facts, text not reprinted",
-   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read from the official text (automated extraction of a sentence, not a table); second human check pending",
-   "note": "Noor computes the zone from these definitions (ASHRAE 169 uses the same thermal criteria). Daily mean = mean of 24 hourly values (basis not stated in the free text)."
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
+   "note": "Noor computes the zone from these definitions (ASHRAE 169 uses the same thermal criteria). Daily mean = mean of 24 hourly values (basis not stated in the free text). As read: zone 1 is printed '5000 < CDD10 < 6000' and zones 3-5 'CDD10 < 3500' (zone 5's IP column also prints CDD50 < 6,300 where zones 3-4 print ≤): check on the printed page."
   },
   {
    "id": "leed41.sda.avg1",
@@ -294,6 +294,34 @@
    "label": {
     "en": "Average sDA300/50% for 3 points",
     "ar": "متوسط sDA لثلاث نقاط"
+   },
+   "quantity": "share of floor area",
+   "unit": "share",
+   "comparison": "min",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "LEED v4.1 Building Design and Construction (rating system), EQ credit Daylight",
+    "url": "https://www.usgbc.org/sites/default/files/2020-11/LEED-v41-BD-C-Rating-System_7-2020.pdf",
+    "accessed": "2026-12-11"
+   },
+   "licence": "USGBC: free download; LEED® is a registered trademark of the U.S. Green Building Council; values cited only",
+   "verifiedBy": null,
+   "candidate": {
+    "value": 0.75,
+    "seen": "Noor default (compliance/leed.ts), checked against LEEDuser NC-v4.1 EQc7"
+   },
+   "note": "Free official PDF, but usgbc.org refused automated reading (robots). The compliance panel keeps its default, checked against LEEDuser (secondary source)."
+  },
+  {
+   "id": "leed41.sda.exemplary",
+   "check": "leed.sda.exemplary",
+   "code": "LEED v4.1 BD+C",
+   "edition": "v4.1",
+   "clause": "EQ credit Daylight, Option 1",
+   "label": {
+    "en": "Healthcare: average sDA300/50% for exemplary performance",
+    "ar": "الرعاية الصحية: متوسط sDA للأداء المتميز"
    },
    "quantity": "share of floor area",
    "unit": "share",

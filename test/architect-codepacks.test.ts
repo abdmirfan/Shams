@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseEpw, MONTH_START } from "../src/climate/epw";
 import { validatePack, statusCounts } from "../src/architect/codepacks/format";
 import { buildRegistry, registry, SHIPPED, cmpVersion } from "../src/architect/codepacks/registry";
@@ -22,7 +22,7 @@ describe("pack format", () => {
     expect(r.packs.map((p) => p.id)).toEqual(["noor-defaults", "iraq", "us", "eu-uk", "gulf", "china", "international"]);
   });
 
-  it("every shipped value has source, clause and a status; verified rows carry limit, page and reviewer", () => {
+  it("every shipped value has source, clause and a status; rows with a value carry limit, page and reviewer", () => {
     const ids = new Set<string>();
     for (const p of registry().packs) for (const r of p.requirements) {
       expect(ids.has(`${p.id}/${r.id}`)).toBe(false);
@@ -30,8 +30,8 @@ describe("pack format", () => {
       expect(r.source.url).toMatch(/^https:\/\//);
       expect(r.clause.length).toBeGreaterThan(0);
       expect(r.code.length && r.edition.length).toBeTruthy();
-      expect(["verified", "needs-purchase", "not-transcribed"]).toContain(r.status);
-      if (r.status === "verified") {
+      expect(["verified", "transcribed-pending", "needs-purchase", "not-transcribed"]).toContain(r.status);
+      if (r.status === "verified" || r.status === "transcribed-pending") {
         expect(r.verifiedBy).toMatch(/\d{4}-\d{2}-\d{2}/);
         expect(r.source.page).toBeTruthy();
         if (r.comparison !== "info") expect(typeof r.limit).toBe("number");
@@ -49,7 +49,19 @@ describe("pack format", () => {
     expect(paid.every((r) => r.status === "needs-purchase" && r.limit === null)).toBe(true);
   });
 
-  it("verified values are the ones read in the official texts", () => {
+  it("a row is 'verified' only with a recorded PDF check; pending rows say they are not checked", () => {
+    const all = registry().packs.flatMap((p) => p.requirements);
+    const valued = all.filter((r) => r.status === "verified" || r.status === "transcribed-pending");
+    expect(valued).toHaveLength(51); // promotion moves rows between the two, it adds none
+    for (const r of valued) {
+      if (r.status === "verified") expect(r.verifiedBy).toMatch(/\d{4}-\d{2}-\d{2}: checked against .+ \(sha256 [0-9a-f]{16}…\), page \S+, with tools\/codepacks\/verify-pdf\.mjs/);
+      else expect(r.verifiedBy).toMatch(/Not yet checked against the PDF itself/);
+    }
+  });
+
+  // Drift guard: these numbers were transcribed (pending a PDF check, see above). The test only
+  // catches an accidental edit of the data; it is not evidence that they match the official texts.
+  it("drift guard: transcribed values have not changed by accident", () => {
     const lim = (p: string, id: string) => pack(p).requirements.find((r) => r.id === id)!.limit;
     expect(lim("eu-uk", "uk.adl1-2021.t4-1.wall")).toBe(0.26);
     expect(lim("eu-uk", "uk.adl1-2021.t4-1.roof")).toBe(0.16);
@@ -61,7 +73,9 @@ describe("pack format", () => {
     expect(lim("gulf", "dubai.safat2.501-01.t1.roof.silver")).toBe(0.3);
     expect(lim("international", "edge3.energy")).toBe(20);
     expect(lim("international", "edge3.energy-advanced")).toBe(40);
-    expect(statusCounts(pack("eu-uk").requirements).verified).toBeGreaterThan(20);
+    const c = statusCounts(pack("eu-uk").requirements);
+    expect(c.verified + c["transcribed-pending"]).toBe(32);
+    expect(c).toMatchObject({ "needs-purchase": 8, "not-transcribed": 1 });
   });
 
   it("rejects a pack with any bad row, and lists why", () => {
@@ -72,7 +86,11 @@ describe("pack format", () => {
     expect(bad((p) => { p.requirements[0].verifiedBy = null; })).toMatchObject({ ok: false });
     expect(bad((p) => { p.requirements[1].id = p.requirements[0].id; })).toMatchObject({ ok: false });
     expect(bad((p) => { p.requirements[0].source.url = "ftp://x"; })).toMatchObject({ ok: false });
-    expect(bad((p) => { p.requirements[0].applicability = { option: { id: "level", values: ["gold"] } }; })).toMatchObject({ ok: false });
+    expect(bad((p) => { p.requirements[0].applicability = { option: { id: "level", values: ["gold"] } } as never; })).toMatchObject({ ok: false });
+    expect(bad((p) => { p.requirements[0].applicability = { options: [{ id: "level", values: ["gold"] }] }; })).toMatchObject({ ok: false });
+    expect(bad((p) => { p.requirements[0].source.page = undefined as never; })).toMatchObject({ ok: false });
+    expect(bad((p) => { p.requirements[0].applicability = { wwr: { min: 0.6, max: 0.4 } }; })).toMatchObject({ ok: false });
+    expect(bad((p) => { const r = p.requirements.find((x) => x.status === "transcribed-pending")!; r.candidate = 0.3; })).toMatchObject({ ok: false });
     expect(bad((p) => { p.requirements[0].applicability = { effectiveFrom: "2028-01-01", effectiveUntil: "2027-01-01" }; })).toMatchObject({ ok: false });
     const r = bad((p) => { p.formatVersion = 2 as never; });
     expect(r.ok ? [] : r.errors.join()).toContain("formatVersion");
@@ -97,11 +115,24 @@ describe("ASHRAE 169 climate zone", () => {
     expect([thermalZone(100, 2001), thermalZone(100, 3001), thermalZone(100, 4001), thermalZone(100, 5001), thermalZone(100, 7001)]).toEqual([4, 5, 6, 7, 8]);
   });
 
-  it("hot dry example: 25 °C all year, no rain → CDD10 = 15 × 365 = 5475, zone 1B", () => {
+  it("hot example: 25 °C all year → CDD10 = 15 × 365 = 5475; an all-zero rain column is no data, so no letter", () => {
     const z = ashrae169Zone(year(() => 25), new Float32Array(8760), 33);
     expect(z.cdd10).toBeCloseTo(5475, 6);
     expect(z.hdd18).toBe(0);
+    expect(z.moisture).toBeNull();
+    expect(z.zone).toBe("1");
+  });
+
+  it("hot dry example with real (light, winter) rain → 1B", () => {
+    const rain = Float32Array.from({ length: 8760 }, (_, h) => { const m = monthOf(Math.floor(h / 24)); return m <= 1 || m >= 10 ? 0.01 : 0; });
+    const z = ashrae169Zone(year(() => 25), rain, 33);
+    expect(z.precipMm).toBeGreaterThan(0);
     expect(z.zone).toBe("1B");
+  });
+
+  it("a rain column that is mostly unreadable is no data", () => {
+    const rain = Float32Array.from({ length: 8760 }, (_, h) => (h % 5 === 0 ? 1 : NaN));
+    expect(ashrae169Zone(year(() => 25), rain, 33).moisture).toBeNull();
   });
 
   it("cold example: −15 °C Nov-Mar (151 days), 15 °C Apr-Oct (214 days) → HDD18 = 151×33 + 214×3 = 5625, zone 7", () => {
@@ -137,6 +168,15 @@ describe("ASHRAE 169 climate zone", () => {
     expect(z.zone).toBe("1B");
   });
 
+  it("Baghdad ERA5 2026.2d (the default release): CDD10 5726, HDD18 451 → 1B", () => {
+    const e = parseEpw(readFileSync(join(__dirname, "..", "data", "epw", "2026.2d", "IRQ_Baghdad_ERA5-Shams_2026.2d.epw"), "utf8"));
+    const z = ashrae169Zone(e.dryBulb, e.rainDepth, e.location.lat);
+    expect(z.cdd10).toBeCloseTo(5725.9, 0);
+    expect(z.hdd18).toBeCloseTo(451.3, 0);
+    expect(z.precipMm).toBeCloseTo(184.9, 0);
+    expect(z.zone).toBe("1B");
+  });
+
   it("Duhok ERA5 2026.2: CDD10 4056 → 2B", () => {
     const e = epw("Duhok");
     const z = ashrae169Zone(e.dryBulb, e.rainDepth, e.location.lat);
@@ -165,6 +205,45 @@ describe("binding of existing checks", () => {
     expect(packLimit("tm59.b.maxHours", 32, s, [p], "2026-12-11").from).toBe("default");
     const refs = codeRefs(["tm59.b.maxHours"], s, [p], "2031-01-01");
     expect(refs[0]).toMatchObject({ used: "pack", value: 30 });
+  });
+
+  it("only 'verified' rows bind; zone-scoped rows bind only in a known matching zone; WWR rows never bind", () => {
+    const p = clone(pack("eu-uk")) as CodePack;
+    const r = p.requirements.find((x) => x.check === "tm59.b.maxHours")!;
+    const s = { ...defaultCodePackSettings(), pack: "eu-uk", buildingType: "dwelling" as const };
+    Object.assign(r, { status: "transcribed-pending", limit: 30, verifiedBy: "test 2026-12-11" });
+    expect(packLimit("tm59.b.maxHours", 32, s, [p], "2026-12-11", null).from).toBe("default");
+    r.status = "verified";
+    r.applicability = { ...r.applicability, zones: { system: "ashrae169", list: ["2B"] } };
+    const z = (zone: string) => ({ ...ashrae169Zone(Float32Array.from({ length: 8760 }, () => 25), null, 33), zone, thermal: Number(zone[0]), moisture: (zone[1] ?? null) as "A" | "B" | "C" | null });
+    expect(packLimit("tm59.b.maxHours", 32, s, [p], "2026-12-11", null).from).toBe("default");
+    expect(packLimit("tm59.b.maxHours", 32, s, [p], "2026-12-11", z("1B")).from).toBe("default");
+    expect(packLimit("tm59.b.maxHours", 32, s, [p], "2026-12-11", z("2B")).from).toBe("pack");
+    expect(packLimit("tm59.b.maxHours", 32, s, [p], "2026-12-11", z("2")).from).toBe("default"); // letter unknown
+    r.applicability = { ...r.applicability, zones: undefined, wwr: { min: 0, max: 0.4 } };
+    expect(packLimit("tm59.b.maxHours", 32, s, [p], "2026-12-11", null).from).toBe("default");
+  });
+
+  it("the active store notifies only when something a check depends on changes", async () => {
+    const { setActiveSettings, onActivePacks } = await import("../src/architect/codepacks/active");
+    const { packWatcher } = await import("../src/architect/codepacks/wire");
+    const base = { ...defaultCodePackSettings(), pack: "eu-uk" };
+    setActiveSettings(base);
+    const f = vi.fn();
+    const off = onActivePacks(f);
+    setActiveSettings({ ...base, constructions: { wall: "wall-block-200" } });
+    expect(f).not.toHaveBeenCalled();
+    const run = vi.fn();
+    const w = packWatcher(["tm52.c1.share"], run);
+    setActiveSettings({ ...base, pack: "us" });
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(run).not.toHaveBeenCalled(); // hidden: marked stale instead
+    expect(w.shown(true)).toBe(true);
+    expect(w.shown(true)).toBe(false);
+    setActiveSettings({ ...base, pack: "eu-uk" });
+    expect(run).toHaveBeenCalledTimes(1); // visible: runs at once
+    w.off(); off();
+    setActiveSettings(defaultCodePackSettings());
   });
 
   it("codeRefs lists the non-verified rows so the panel can say why Noor's value is used", () => {
@@ -204,12 +283,30 @@ describe("envelope check", () => {
 
   it("Dubai Silver/Golden options choose the row; WWR-dependent glazing rows wait for the WWR", () => {
     const g = pack("gulf");
-    const ctx = (level: string) => ({ settings: { ...defaultCodePackSettings(), pack: "gulf", options: { gulf: { level } } }, zone: null, today: "2026-12-11" });
+    const ctx = (level: string, jurisdiction = "dubai") => ({ settings: { ...defaultCodePackSettings(), pack: "gulf", options: { gulf: { level, jurisdiction } } }, zone: null, today: "2026-12-11" });
     const silver = evaluatePack(g, ctx("silver"), { wall: "wall-brick-240" });
     expect(silver.rows.some((r) => r.req.id.endsWith(".golden"))).toBe(false);
     expect(silver.rows.find((r) => r.req.id === "dubai.safat2.501-01.t2.lt.silver")).toMatchObject({ verdict: null, why: "needsWwr" });
     const gold = evaluatePack(g, ctx("golden"), {});
     expect(gold.rows.some((r) => r.req.id === "dubai.safat2.501-01.t1.wall.golden")).toBe(true);
+  });
+
+  it("Dubai rows apply only when the project is in Dubai (jurisdiction option)", () => {
+    const g = pack("gulf");
+    const ctx = (jurisdiction?: string) => ({ settings: { ...defaultCodePackSettings(), pack: "gulf", options: { gulf: { level: "silver", ...(jurisdiction ? { jurisdiction } : {}) } } }, zone: null, today: "2026-12-11" });
+    const dubai = (rep: ReturnType<typeof evaluatePack>) => rep.rows.filter((r) => r.req.id.startsWith("dubai.")).length;
+    expect(dubai(evaluatePack(g, ctx(), {}))).toBe(0);
+    expect(dubai(evaluatePack(g, ctx("abuDhabi"), {}))).toBe(0);
+    expect(dubai(evaluatePack(g, ctx("dubai"), {}))).toBeGreaterThan(0);
+  });
+
+  it("transcribed rows give a provisional verdict; superseded rows give none; not-yet rows keep one (shown as 'would')", () => {
+    const s = { ...defaultCodePackSettings(), pack: "eu-uk" };
+    const row = (today: string, id: string) => evaluatePack(pack("eu-uk"), { settings: s, zone: null, today }, {}).rows.find((r) => r.req.id === id)!;
+    expect(row("2026-12-11", "uk.adl2-2021.t4-1.wall")).toMatchObject({ verdict: "exceeds", provisional: true });
+    expect(row("2026-12-11", "uk.adl2-2026.t3-1.wall")).toMatchObject({ inForce: "notYet", verdict: "exceeds" });
+    const later = row("2028-01-01", "uk.adl2-2021.t4-1.wall");
+    expect(later).toMatchObject({ inForce: "superseded", verdict: null, why: "superseded" });
   });
 
   it("an insulated roof meets a limit its plain slab exceeds (comparison at 3 decimals)", () => {
@@ -238,7 +335,13 @@ describe("existing checks take limits as parameters (wiring)", () => {
     const trm = new Float32Array(8760).fill(20);
     const hot = new Float32Array(8760).fill(28.5); // Tmax(20, II) = 0.33×20 + 18.8 + 3 = 28.4: ΔT rounds to 0
     expect(tm52(hot, null, trm, "II").c1!.pass).toBe(true);
-    expect(tm52(hot, null, trm, "II", { c1Share: 0.03, c2Max: 6, c3Max: 4 }).verdict).toBe("pass");
+    // One hour at ΔT = 2 K: passes all three default criteria, fails a tighter criterion 3 limit.
+    const spike = hot.slice(); spike[4000] = 30.4;
+    expect(tm52(spike, null, trm, "II").verdict).toBe("pass");
+    const tight = tm52(spike, null, trm, "II", { c1Share: 0.03, c2Max: 6, c3Max: 1.5 });
+    expect(tight.c3!.pass).toBe(false);
+    expect(tight.failed).toBe(1); // TM52 fails a room on two of three criteria
+    expect(tm52(spike, null, trm, "II", { c1Share: 0.03, c2Max: 1.5, c3Max: 1.5 }).verdict).toBe("fail");
     const climate = { te: Array(12).fill(0), rhe: Array(12).fill(80), pe: Array(12).fill(490) };
     const layers = [{ name: "w", R: 0.5, sd: 1 }];
     const f8 = glaser(layers, climate, { humidityClass: 3 }, 0.13).surface!.fMinMould;

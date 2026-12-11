@@ -25,9 +25,9 @@ export function applies(p: CodePack, r: Requirement, c: ApplyContext): boolean {
   const a = r.applicability;
   if (!a) return true;
   if (a.buildingTypes && !a.buildingTypes.includes(c.settings.buildingType)) return false;
-  if (a.option) {
-    const v = optionValue(p, a.option.id, c.settings);
-    if (v === undefined || !a.option.values.includes(v)) return false;
+  for (const o of a.options ?? []) {
+    const v = optionValue(p, o.id, c.settings);
+    if (v === undefined || !o.values.includes(v)) return false;
   }
   if (a.zones && c.zone && a.zones.system === c.zone.system && !zoneMatches(a.zones.list, c.zone)) return false;
   return true;

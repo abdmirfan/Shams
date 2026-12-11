@@ -27,6 +27,10 @@ export interface KStrings {
   colResult: string;
   meets: string;
   exceeds: string;
+  provisional: string;
+  wouldMeet: string;
+  wouldExceed: string;
+  zoneMargin: string;
   noVerdict: Record<NoVerdict, string>;
   notYet: string;
   superseded: string;
@@ -46,7 +50,7 @@ export interface KStrings {
 
 export const EN: KStrings = {
   title: "Code packs",
-  intro: "Choose which building codes this project is checked against. Each requirement names its code, edition and clause. Only values read in an official, freely published text give a verdict; the others are listed greyed with the reason.",
+  intro: "Choose which building codes this project is checked against. Each requirement names its code, edition and clause. Values checked against the official PDF give a plain verdict; values transcribed but not yet checked give a provisional one; the others are listed greyed with the reason.",
   primary: "Code pack",
   extras: "Also check",
   buildingType: "Building type",
@@ -60,15 +64,19 @@ export const EN: KStrings = {
   zoneCaveat: "Definitions of IECC 2021 Table C301.3; daily means from the hourly file; one typical year, not a 30-year normal.",
   zoneFailed: "Climate zone not available: {why}",
   zoneLoading: "Reading the climate file…",
-  counts: "{v} verified from official free text · {p} need a purchased standard · {n} not yet transcribed",
+  counts: "{v} verified from official PDF · {t} transcribed, source check pending · {p} need a purchased standard · {n} not yet transcribed",
   hidden: "{n} requirements do not apply to this building type or option and are not shown.",
-  statuses: { verified: "verified from official free text", "needs-purchase": "needs purchased standard", "not-transcribed": "not yet transcribed" },
+  statuses: { verified: "verified from official PDF", "transcribed-pending": "transcribed, source check pending", "needs-purchase": "needs purchased standard", "not-transcribed": "not yet transcribed" },
   colRequirement: "Requirement",
   colLimit: "Limit",
   colNoor: "Noor's value",
   colResult: "Result",
   meets: "meets (this element)",
   exceeds: "exceeds (this element)",
+  provisional: "provisional: pending check against the official PDF",
+  wouldMeet: "would meet once in force (this element)",
+  wouldExceed: "would exceed once in force (this element)",
+  zoneMargin: "Precipitation {p} mm against the dry limit {lim} mm: {letter} by {m} mm.",
   noVerdict: {
     status: "no verdict: value not verified",
     info: "requirement only (Noor does not compute it)",
@@ -76,6 +84,7 @@ export const EN: KStrings = {
     groundFloor: "no verdict: the code means the floor U with the ground (ISO 13370); Noor's is the layers only",
     wholeWindow: "no verdict: the code limits the whole window with its frame; Noor's is centre of glass",
     needsWwr: "no verdict: depends on the window-to-wall ratio, not known here yet",
+    superseded: "no verdict: this edition has been replaced",
   },
   notYet: "takes effect {date}",
   superseded: "replaced from {date}",
@@ -98,7 +107,7 @@ export const EN: KStrings = {
 
 export const AR: KStrings = {
   title: "حِزم الكودات",
-  intro: "اختر كودات البناء التي يُفحص هذا المشروع وفقها. كل متطلب يذكر الكود والإصدار والبند. لا يُعطى حكم إلا للقيم المقروءة من نص رسمي منشور مجاناً؛ وتُعرض البقية باهتة مع السبب.",
+  intro: "اختر كودات البناء التي يُفحص هذا المشروع وفقها. كل متطلب يذكر الكود والإصدار والبند. القيم المطابقة مع ملف PDF الرسمي تعطي حكماً صريحاً؛ والمنقولة غير المطابقة بعد تعطي حكماً مؤقتاً؛ وتُعرض البقية باهتة مع السبب.",
   primary: "حزمة الكود",
   extras: "افحص أيضاً",
   buildingType: "نوع المبنى",
@@ -112,15 +121,19 @@ export const AR: KStrings = {
   zoneCaveat: "تعريفات IECC 2021 الجدول C301.3؛ المعدلات اليومية من الملف الساعي؛ سنة نموذجية واحدة لا معدل 30 سنة.",
   zoneFailed: "المنطقة المناخية غير متاحة: {why}",
   zoneLoading: "قراءة ملف المناخ…",
-  counts: "{v} محققة من نص رسمي مجاني · {p} تحتاج معياراً مشترى · {n} لم تُنقل بعد",
+  counts: "{v} محققة من ملف PDF الرسمي · {t} منقولة بانتظار المطابقة مع المصدر · {p} تحتاج معياراً مشترى · {n} لم تُنقل بعد",
   hidden: "{n} متطلبات لا تنطبق على نوع المبنى أو الخيار المختار ولم تُعرض.",
-  statuses: { verified: "محققة من نص رسمي مجاني", "needs-purchase": "تحتاج شراء المعيار", "not-transcribed": "لم تُنقل بعد" },
+  statuses: { verified: "محققة من ملف PDF الرسمي", "transcribed-pending": "منقولة، بانتظار المطابقة مع المصدر", "needs-purchase": "تحتاج شراء المعيار", "not-transcribed": "لم تُنقل بعد" },
   colRequirement: "المتطلب",
   colLimit: "الحد",
   colNoor: "قيمة نور",
   colResult: "النتيجة",
   meets: "يستوفي (هذا العنصر)",
   exceeds: "يتجاوز (هذا العنصر)",
+  provisional: "مؤقت: بانتظار المطابقة مع ملف PDF الرسمي",
+  wouldMeet: "سيستوفي عند سريانه (هذا العنصر)",
+  wouldExceed: "سيتجاوز عند سريانه (هذا العنصر)",
+  zoneMargin: "الهطول {p} ملم مقابل حد الجفاف {lim} ملم: {letter} بفارق {m} ملم.",
   noVerdict: {
     status: "لا حكم: القيمة غير محققة",
     info: "متطلب فقط (لا يحسبه نور)",
@@ -128,6 +141,7 @@ export const AR: KStrings = {
     groundFloor: "لا حكم: الكود يقصد معامل U للأرضية مع التربة (ISO 13370)؛ قيمة نور للطبقات فقط",
     wholeWindow: "لا حكم: الكود يحدّ النافذة كاملة مع إطارها؛ قيمة نور لوسط الزجاج",
     needsWwr: "لا حكم: يعتمد على نسبة النوافذ إلى الجدار، وهي غير معروفة هنا بعد",
+    superseded: "لا حكم: استُبدل هذا الإصدار",
   },
   notYet: "يسري من {date}",
   superseded: "استُبدل من {date}",
@@ -150,4 +164,9 @@ export const AR: KStrings = {
 
 export const fill = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ""));
 /** Left-to-right isolate: numbers, units, clause ids and code names inside Arabic text. */
-export const iso = (s: string) => `⁦${s}⁩`;
+export const iso = (s: string) => `\u2066${s}\u2069`;
+/**
+ * The isolate where it is needed: only in Arabic text, and only around text that is not itself
+ * Arabic (an Arabic code name such as م.ب.ع 501 needs none). English output stays plain (copy, CSV).
+ */
+export const isoFor = (lang: "en" | "ar") => (s: string) => (lang === "ar" && !/[\u0600-\u06FF]/.test(s) ? iso(s) : s);

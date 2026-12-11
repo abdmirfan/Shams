@@ -10,7 +10,10 @@ class FakeEl {
   append(...c: (FakeEl | string)[]) { this.children.push(...c); }
   removeChild(c: FakeEl | string) { this.children.splice(this.children.indexOf(c), 1); }
   setAttribute(k: string, v: string) { this.attrs[k] = v; }
-  addEventListener() {}
+  listeners: Record<string, ((e: unknown) => void)[]> = {};
+  addEventListener(k: string, f: (e: unknown) => void) { (this.listeners[k] ??= []).push(f); }
+  /** Simulates a user choosing a value in a <select>. */
+  choose(v: string) { this.attrs.value = v; for (const f of this.listeners.change ?? []) f({ target: { value: v } }); }
   set textContent(v: string) { this.children = [v]; }
   get textContent(): string { return this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(""); }
   all(): FakeEl[] { return [this, ...this.children.flatMap((c) => (typeof c === "string" ? [] : c.all()))]; }
@@ -22,7 +25,8 @@ const setup = () => {
   vi.stubGlobal("document", { createElement: (t: string) => new FakeEl(t), documentElement: {} });
 };
 const tick = () => new Promise((r) => setTimeout(r, 0));
-const hot = () => ({ dryBulb: new Float32Array(8760).fill(25), rain: new Float32Array(8760), lat: 33.3, label: "Baghdad ERA5 2026.2" });
+// 25 °C all year with light winter rain (0.01 mm/h Nov-Feb): zone 1B. An all-zero rain column would be "no data".
+const hot = () => ({ dryBulb: new Float32Array(8760).fill(25), rain: Float32Array.from({ length: 8760 }, (_, h) => (h < 1416 || h >= 7296 ? 0.01 : 0)), lat: 33.3, label: "Baghdad ERA5 2026.2d" });
 
 describe("code-pack panel", () => {
   it("follows the AnalysisModule contract (reports tab, settings round-trip, never running)", async () => {
@@ -59,19 +63,36 @@ describe("code-pack panel", () => {
     panel.applySettings({ pack: "eu-uk", extras: ["iraq"], buildingType: "nonDwelling" });
     expect(performance.now() - t0).toBeLessThan(100);
     const row = (id: string) => root.all().find((e) => e.attrs["data-req"] === id)!;
-    expect(row("uk.adl2-2021.t4-1.wall").attrs).toMatchObject({ "data-status": "verified", "data-verdict": "exceeds" });
+    expect(row("uk.adl2-2021.t4-1.wall").attrs).toMatchObject({ "data-status": "transcribed-pending", "data-verdict": "exceeds", "data-provisional": "yes" });
+    expect(row("uk.adl2-2021.t4-1.wall").textContent).toContain("pending check against the official PDF");
+    expect(row("uk.adl2-2021.t4-1.wall").textContent).toContain("transcribed, source check pending");
+    expect(row("uk.adl2-2021.t4-1.wall").attrs.style ?? "").not.toContain("opacity");
     expect(row("uk.adl2-2021.t4-1.wall").textContent).toContain("para 4.5, Table 4.1");
     expect(row("uk.adl2-2026.t3-1.wall").textContent).toContain("takes effect");
-    expect(row("cibse.tm52.c1-share") ?? row("cibse.tm52.c1.share")).toBeTruthy();
+    expect(row("uk.adl2-2026.t3-1.wall").textContent).toContain("would exceed");
     const tm = row("cibse.tm52.c1.share");
     expect(tm.attrs).toMatchObject({ "data-status": "needs-purchase", "data-verdict": "none" });
     expect(tm.attrs.style).toContain("opacity");
     expect(row("iq508.shgc").textContent).toContain("unconfirmed reading");
     expect(root.all().filter((e) => e.attrs["data-pack"] === "iraq" && e.tag === "section")).toHaveLength(1);
     expect(root.textContent).toContain("Not a compliance certificate");
-    // A construction change is an edit (project dirty) and changes the verdict.
-    panel.applySettings({ ...panel.getSettings(), constructions: { wall: "wall-block-200" } });
-    expect(row("uk.adl2-2021.t4-1.wall").textContent).toContain("Hollow concrete block");
+    // B2: after applySettings, the first edit through the UI must reach the store, notify listeners
+    // and mark the project dirty (the panel's settings must not alias the store's).
+    const { onActivePacks, activeSettings } = await import("../src/architect/codepacks/active");
+    const heard = vi.fn();
+    const off = onActivePacks(heard);
+    const sel = (role: string) => root.all().find((e) => e.attrs["data-role"] === role)!;
+    sel("building-type").choose("dwelling");
+    expect(edits).toHaveBeenCalledTimes(1);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(activeSettings().buildingType).toBe("dwelling");
+    // A construction change is an edit (project dirty) and changes the row, but no check depends on it.
+    sel("construction-wall").choose("wall-block-200");
+    expect(edits).toHaveBeenCalledTimes(2);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(activeSettings().constructions.wall).toBe("wall-block-200");
+    expect(row("uk.adl1-2021.t4-1.wall").textContent).toContain("Hollow concrete block");
+    off();
     panel.dispose();
   });
 
@@ -84,7 +105,7 @@ describe("code-pack panel", () => {
       const panel = new CodePackPanel({ climate: async () => hot(), climateKey: () => "k", today: () => "2026-12-11" });
       const root = new FakeEl("div");
       panel.renderPanel(root as never);
-      panel.applySettings({ pack: "gulf" });
+      panel.applySettings({ pack: "gulf", options: { gulf: { jurisdiction: "dubai" } } });
       await tick();
       expect(root.textContent).toContain("حِزم الكودات");
       const r = root.all().find((e) => e.attrs["data-req"] === "dubai.safat2.501-01.t1.wall.silver")!;

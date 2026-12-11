@@ -8,13 +8,13 @@ import { keepScroll } from "../keepscroll";
 import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
 import { getConstruction, getMaterial } from "../../materials/library";
-import { activePacks, defaultCodePackSettings, normalizeCodePackSettings, optionValue, setActiveSettings, type CodePackSettings } from "./active";
+import { activePacks, defaultCodePackSettings, normalizeCodePackSettings, optionValue, setActiveSettings, setActiveZone, type CodePackSettings } from "./active";
 import { todayIso } from "./applies";
 import { CHOOSABLE, choicesFor, constructionFor, evaluatePack, type PackReport, type RowResult } from "./envelope";
 import { statusCounts } from "./format";
 import { kstr } from "./refs";
 import { DEFAULT_PACK, registry } from "./registry";
-import { fill, iso, type KStrings } from "./strings";
+import { fill, isoFor, type KStrings } from "./strings";
 import type { CodePack } from "./types";
 import { ashrae169Zone, type ZoneResult } from "./zones";
 
@@ -28,6 +28,8 @@ export interface CodePackDeps {
 }
 
 const loc = (b: { en: string; ar: string }) => (lang() === "ar" ? b.ar : b.en);
+/** LTR isolate in Arabic only, and not around Arabic text (strings.ts isoFor). */
+const iso = (s: string) => isoFor(lang())(s);
 const num = (x: number) => (Math.abs(x) >= 10 ? String(Math.round(x)) : String(+x.toPrecision(3)));
 
 export class CodePackPanel {
@@ -48,7 +50,7 @@ export class CodePackPanel {
   getSettings(): CodePackSettings { return structuredClone(this.s); }
   applySettings(s: unknown) {
     this.s = normalizeCodePackSettings(s);
-    setActiveSettings(this.s);
+    setActiveSettings(this.s); // stores a copy: later edits to this.s cannot alias it
     if (this.root) this.build();
   }
   refresh() { this.zone = null; if (this.root) this.build(); }
@@ -68,10 +70,12 @@ export class CodePackPanel {
     this.langSet = null;
   }
 
+  /** A user edit: applied to a copy, so the active store sees the change (and wakes its listeners). */
   private edit(f: (s: CodePackSettings) => void) {
-    f(this.s);
-    this.s = normalizeCodePackSettings(this.s);
-    setActiveSettings(structuredClone(this.s));
+    const next = structuredClone(this.s);
+    f(next);
+    this.s = normalizeCodePackSettings(next);
+    setActiveSettings(this.s);
     this.deps.onEdit?.();
     this.build();
   }
@@ -125,9 +129,11 @@ export class CodePackPanel {
       const c = await this.deps.climate();
       if (my !== this.zoneRun || this.disposed) return;
       this.zone = { key, z: ashrae169Zone(c.dryBulb, c.rain, c.lat), label: c.label };
+      setActiveZone(this.zone.z);
     } catch (e) {
       if (my !== this.zoneRun || this.disposed) return;
       this.zone = { key, z: null, label: "", error: e instanceof Error ? e.message : String(e) };
+      setActiveZone(null);
     }
     const T = kstr();
     this.drawZone(T);
@@ -143,6 +149,10 @@ export class CodePackPanel {
     if (!z.z) { el.append(h("p", { class: "warn small" }, fill(T.zoneFailed, { why: z.error ?? "" }))); return; }
     el.append(h("p", { "data-role": "zone-line" }, fill(T.zoneLine, { zone: iso(z.z.zone), cdd: iso(String(Math.round(z.z.cdd10))), hdd: iso(String(Math.round(z.z.hdd18))), label: iso(z.label) })));
     if (z.z.precipMm == null && z.z.thermal < 7) el.append(h("p", { class: "muted small" }, T.zoneNoRain));
+    else if (z.z.precipMm != null && z.z.dryLimitMm != null && z.z.moisture !== "C" && z.z.thermal < 7) {
+      const m = Math.abs(z.z.dryLimitMm - z.z.precipMm);
+      el.append(h("p", { class: m < 25 ? "warn small" : "muted small", "data-role": "zone-margin" }, fill(T.zoneMargin, { p: iso(String(Math.round(z.z.precipMm))), lim: iso(String(Math.round(z.z.dryLimitMm))), letter: iso(z.z.moisture ?? ""), m: iso(String(Math.round(m))) })));
+    }
     el.append(h("p", { class: "muted small" }, T.zoneCaveat));
   }
 
@@ -166,7 +176,7 @@ export class CodePackPanel {
       return box;
     }
     const c = statusCounts(rep.rows.map((r) => r.req));
-    box.append(h("p", { class: "small", "data-role": "counts" }, fill(T.counts, { v: iso(String(c.verified)), p: iso(String(c["needs-purchase"])), n: iso(String(c["not-transcribed"])) })));
+    box.append(h("p", { class: "small", "data-role": "counts" }, fill(T.counts, { v: iso(String(c.verified)), t: iso(String(c["transcribed-pending"])), p: iso(String(c["needs-purchase"])), n: iso(String(c["not-transcribed"])) })));
     if (rep.hidden) box.append(h("p", { class: "muted small" }, fill(T.hidden, { n: iso(String(rep.hidden)) })));
     if (!rep.rows.length) { box.append(h("p", { class: "muted" }, T.noRows)); return box; }
     box.append(h("table", { class: "codepack-table small" },
@@ -177,16 +187,17 @@ export class CodePackPanel {
 
   private rowEl(r: RowResult, p: CodePack, T: KStrings): HTMLElement {
     const q = r.req;
-    const greyed = q.status !== "verified";
+    const greyed = q.status === "needs-purchase" || q.status === "not-transcribed";
     const unit = q.unit && q.unit !== "–" && q.unit !== "share" ? ` ${q.unit}` : "";
     const limit = q.limit == null ? "—" : iso(`${q.comparison === "max" ? "≤" : q.comparison === "min" ? "≥" : ""} ${num(q.limit)}${unit}`.trim());
     const of = r.noor ? (getConstruction(r.noor.of)?.names ?? getMaterial(r.noor.of)?.names) : null;
     const noor = r.noor ? `${iso(`${num(r.noor.value)}${unit}`)}${of ? ` (${loc(of)})` : ""}` : "—";
-    const result = r.verdict ? (r.verdict === "meets" ? T.meets : T.exceeds) : T.noVerdict[r.why!];
+    const verdict = r.verdict && (r.inForce === "notYet" ? (r.verdict === "meets" ? T.wouldMeet : T.wouldExceed) : r.verdict === "meets" ? T.meets : T.exceeds);
+    const result = verdict ? (r.provisional ? `${verdict} (${T.provisional})` : verdict) : T.noVerdict[r.why!];
     const date = r.inForce === "notYet" ? fill(T.notYet, { date: iso(q.applicability!.effectiveFrom!) }) : r.inForce === "superseded" ? fill(T.superseded, { date: iso(q.applicability!.effectiveUntil!) }) : "";
     const ref = `${iso(q.code)}, ${iso(q.edition)}, ${iso(q.clause)}`;
-    const cand = q.candidate ? fill(T.candidate, { v: q.candidate.value == null ? "—" : iso(String(q.candidate.value)), seen: q.candidate.seen }) : "";
-    return h("tr", { "data-req": q.id, "data-status": q.status, "data-verdict": r.verdict ?? "none", class: greyed ? "muted" : "", style: greyed ? "opacity:0.6" : "" },
+    const cand = q.candidate ? fill(T.candidate, { v: q.candidate.value == null ? "—" : iso(String(q.candidate.value)), seen: iso(q.candidate.seen) }) : "";
+    return h("tr", { "data-req": q.id, "data-status": q.status, "data-verdict": r.verdict ?? "none", "data-provisional": r.verdict && r.provisional ? "yes" : "no", class: greyed ? "muted" : "", style: greyed ? "opacity:0.6" : "" },
       h("th", { scope: "row" },
         h("div", {}, loc(q.label)),
         h("div", { class: "muted small" }, ref, " · ", h("a", { href: q.source.url, target: "_blank", rel: "noopener" }, T.sourceLink)),

@@ -8,18 +8,19 @@ import { lang } from "../../i18n";
 import { activePacks, activeSettings } from "./active";
 import { CHECK_DEFAULTS, codeRefs } from "./bind";
 import { DEFAULT_PACK } from "./registry";
-import { AR, EN, fill, iso, type KStrings } from "./strings";
+import { AR, EN, fill, isoFor, type KStrings } from "./strings";
 
 export const kstr = (): KStrings => (lang() === "ar" ? AR : EN);
 
 export function refLines(keys: string[], T: KStrings = kstr()): string[] {
+  const iso = isoFor(lang());
   const s = activeSettings();
   const packs = activePacks(s);
   const names = new Map(packs.map((p) => [p.id, lang() === "ar" ? p.name.ar : p.name.en]));
   const out: string[] = [];
   if (s.pack === DEFAULT_PACK && !s.extras.length) out.push(T.noPackChosen);
   for (const r of codeRefs(keys, s, packs)) {
-    const used = r.rows.find((x) => x.status === "verified" && x.limit === r.value);
+    const used = r.ref;
     out.push(r.used === "pack" && used
       ? fill(T.refsPack, { key: iso(r.key), value: iso(String(r.value)), code: iso(used.code), edition: iso(used.edition), clause: iso(used.clause), status: T.statuses[used.status] })
       : fill(T.refsDefault, { key: iso(r.key), value: iso(String(r.value)), basis: iso(CHECK_DEFAULTS[r.key]?.basis ?? "") }));

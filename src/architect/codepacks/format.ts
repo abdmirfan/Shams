@@ -2,7 +2,7 @@
  * Validation of a code-pack file (DESIGN.md §3). A pack with any error is rejected whole:
  * a half-read pack could drop the row that makes a verdict "exceeds".
  */
-import { BUILDING_TYPES, ELEMENTS, STATUSES, type CodePack, type Requirement } from "./types";
+import { BUILDING_TYPES, ELEMENTS, HAS_VALUE, STATUSES, type CodePack, type Requirement } from "./types";
 
 export type PackResult = { ok: true; pack: CodePack } | { ok: false; errors: string[] };
 
@@ -27,17 +27,19 @@ function checkRequirement(r: unknown, i: number, optionIds: Map<string, Set<stri
   if (!isObj(s) || !str(s.title) || !(typeof s.url === "string" && /^https?:\/\//.test(s.url)) || !(typeof s.accessed === "string" && DATE.test(s.accessed))) at("source needs title, http(s) url and accessed date");
   else if (s.page != null && !str(s.page)) at("source.page must be text");
   if (r.limit !== null && !(typeof r.limit === "number" && Number.isFinite(r.limit))) at("limit must be a number or null");
-  if (r.status === "verified") {
-    if (!str(r.verifiedBy)) at("a verified row needs verifiedBy");
-    if (r.comparison !== "info" && typeof r.limit !== "number") at("a verified max/min row needs a numeric limit");
+  const valued = HAS_VALUE.includes(r.status as never);
+  if (valued) {
+    if (!str(r.verifiedBy)) at(`a ${String(r.status)} row needs verifiedBy (who transcribed or checked it, and how)`);
+    if (r.comparison !== "info" && typeof r.limit !== "number") at(`a ${String(r.status)} max/min row needs a numeric limit`);
+    if (!isObj(s) || !str(s.page)) at(`a ${String(r.status)} row needs source.page (page / table)`);
   } else {
-    if (r.limit !== null) at("only verified rows may carry a limit (use candidate for an unconfirmed reading)");
-    if (r.verifiedBy !== null) at("verifiedBy must be null on a row that is not verified");
+    if (r.limit !== null) at("only verified or transcribed-pending rows may carry a limit (use candidate for an unconfirmed reading)");
+    if (r.verifiedBy !== null) at("verifiedBy must be null on a row with no transcribed value");
   }
   if (r.candidate !== undefined) {
     const c = r.candidate;
     if (!isObj(c) || !(c.value === null || (typeof c.value === "number" && Number.isFinite(c.value))) || !str(c.seen)) at("candidate needs value (number or null) and seen");
-    if (r.status === "verified") at("a verified row has no candidate");
+    if (valued) at("a row with a transcribed value has no candidate");
   }
   if (r.note !== undefined && !str(r.note)) at("note must be text");
   const a = r.applicability;
@@ -46,19 +48,21 @@ function checkRequirement(r: unknown, i: number, optionIds: Map<string, Set<stri
   if (a.element !== undefined && !ELEMENTS.includes(a.element as never)) at(`unknown element "${String(a.element)}"`);
   if (a.buildingTypes !== undefined && !(Array.isArray(a.buildingTypes) && a.buildingTypes.length && a.buildingTypes.every((b) => BUILDING_TYPES.includes(b)))) at("buildingTypes must list dwelling / nonDwelling");
   if (a.zones !== undefined && !(isObj(a.zones) && a.zones.system === "ashrae169" && Array.isArray(a.zones.list) && a.zones.list.length && a.zones.list.every((z) => typeof z === "string" && /^[0-8][ABC]?$/.test(z)))) at("zones must be { system: ashrae169, list: [\"1B\", ...] }");
-  if (a.option !== undefined) {
-    const o = a.option;
-    if (!isObj(o) || !str(o.id) || !Array.isArray(o.values) || !o.values.length) at("option must be { id, values }");
-    else {
+  if (a.options !== undefined) {
+    if (!Array.isArray(a.options) || !a.options.length) at("options must be a list of { id, values }");
+    else for (const o of a.options as unknown[]) {
+      if (!isObj(o) || !str(o.id) || !Array.isArray(o.values) || !o.values.length) { at("options entry must be { id, values }"); continue; }
       const known = optionIds.get(o.id as string);
       if (!known) at(`option "${String(o.id)}" is not declared in the pack's options`);
       else for (const v of o.values as unknown[]) if (!known.has(v as string)) at(`option value "${String(v)}" is not declared`);
     }
   }
+  if ((a as Record<string, unknown>).option !== undefined) at("use applicability.options (a list), not option");
   if (a.wwr !== undefined) {
     const w = a.wwr;
     const okN = (x: unknown) => x === undefined || (typeof x === "number" && x >= 0 && x <= 100);
     if (!isObj(w) || !okN(w.min) || !okN(w.max) || (w.min === undefined && w.max === undefined)) at("wwr must be { min?, max? } in %");
+    else if (typeof w.min === "number" && typeof w.max === "number" && w.min > w.max) at("wwr min must not exceed max");
   }
   for (const k of ["effectiveFrom", "effectiveUntil"] as const) if (a[k] !== undefined && !(typeof a[k] === "string" && DATE.test(a[k] as string))) at(`${k} must be YYYY-MM-DD`);
   if (typeof a.effectiveFrom === "string" && typeof a.effectiveUntil === "string" && a.effectiveFrom >= a.effectiveUntil) at("effectiveFrom must be before effectiveUntil");
@@ -101,7 +105,7 @@ export function validatePack(x: unknown): PackResult {
 
 /** Status counts of a pack (panel header, sources file). */
 export function statusCounts(reqs: readonly Requirement[]): Record<Requirement["status"], number> {
-  const c = { verified: 0, "needs-purchase": 0, "not-transcribed": 0 };
+  const c = { verified: 0, "transcribed-pending": 0, "needs-purchase": 0, "not-transcribed": 0 };
   for (const r of reqs) c[r.status]++;
   return c;
 }
