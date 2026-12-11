@@ -56,13 +56,22 @@ export interface GroundProfile {
    * absorbed nor reflected (seen from outside, only this part comes back). Used by outdoor comfort.
    */
   solRefl?: number;
+  /** Solar transmittance (glass): the share of sunlight and skylight that passes (outdoor comfort, glass on rays). */
+  solTrans?: number;
   roughness: EnergyRoughness;
   /**
    * Inside boundary of a wall or roof: the last node exchanges heat with indoor air at t (°C)
    * through a combined inside film h (W/m²K). Absent: ground, held at bottomT at the model depth.
-   * With it the model depth is the build-up's own thickness.
+   * With it the model depth is the build-up's own thickness. `outdoor`: the inside face is outdoors
+   * (a free-standing element): it exchanges with the outdoor air of each time step instead of t.
    */
-  inner?: { t: number; h: number };
+  inner?: { t: number; h: number; outdoor?: boolean };
+  /**
+   * Shortwave absorbed below the surface: per entry, the share of the incident shortwave G taken up
+   * at the outer face of layer `layer` (the inner pane of a double glazing unit, ISO 15099 / EN 410
+   * per-pane absorptance). The surface node takes `solAbs` only.
+   */
+  innerAbs?: { layer: number; share: number }[];
   /** Evaporating surface: grass (irrigated lawn) or open water; none for dry surfaces. */
   evaporation: "none" | "grass" | "water";
 }
@@ -112,6 +121,13 @@ export interface GroundOptions {
   cosTilt?: number;
   /** Per run hour, 1 when the surface faces the wind (within 90° of its outward normal), 0 leeward (default: all windward). */
   windward?: ArrayLike<number>;
+  /**
+   * Longwave from the surroundings above air temperature W/m² (before the surface's emissivity), by
+   * hour of day 0–23 (run hour 0 is 00:00), the same every day of the run: the coupling pass of
+   * outdoor comfort (review S3), where the first pass took everything that is not sky at air
+   * temperature.
+   */
+  lwExtra?: ArrayLike<number>;
 }
 
 /** ASHRAE terrain classes (EnergyPlus Engineering Reference, wind speed profile). */
@@ -241,11 +257,19 @@ export function groundSurfaceTemperature(
   // temperature and the rest near the horizon at air temperature (β = 1 for a horizontal surface).
   const skyLw = fSky * Math.sqrt(Math.max(0, (1 + cosTilt) / 2));
   const inner = profile.inner;
+  // Nodes that take a share of the shortwave below the surface (on a layer's outer face).
+  const absNode: number[] = [], absShare: number[] = [];
+  for (const e of profile.innerAbs ?? []) {
+    const depth = profile.layers.slice(0, e.layer).reduce((s, l) => s + l.thickness, 0);
+    let best = 0;
+    for (let i = 1; i < n; i++) if (Math.abs(mesh.z[i] - depth) < Math.abs(mesh.z[best] - depth)) best = i;
+    absNode.push(best); absShare.push(e.share);
+  }
   const T = new Float64Array(n);
   const t0 = weather.tAir0 ?? weather.tAir[0];
   for (let i = 0; i < n; i++) {
     const f = mesh.z[i] / mesh.z[last];
-    const tEndProfile = inner ? inner.t : opt.bottomT;
+    const tEndProfile = inner ? (inner.outdoor ? t0 : inner.t) : opt.bottomT;
     T[i] = opt.initial ?? t0 + (tEndProfile - t0) * f;
   }
   if (!inner) T[last] = opt.bottomT;
@@ -262,12 +286,13 @@ export function groundSurfaceTemperature(
     const p = weather.pressure[h] > 0 ? weather.pressure[h] : 101325;
     const ea = (satPressure(tEnd) * Math.min(100, Math.max(0, weather.rh[h]))) / 100;
     const windward = opt.windward ? opt.windward[h] !== 0 : true;
+    const lwMore = opt.lwExtra ? eps * opt.lwExtra[h % 24] : 0;
     const rs = profile.evaporation === "water" ? 0 : profile.evaporation === "grass" ? (weather.day[h] ? 50 : 200) : Infinity;
     let sumT = 0;
     for (let s = 1; s <= steps; s++) {
       const ta = tPrevHour + ((tEnd - tPrevHour) * s) / steps;
       const taK = ta + 273.15;
-      const lwIn = eps * (skyLw * ir + (1 - skyLw) * SIGMA * taK ** 4);
+      const lwIn = eps * (skyLw * ir + (1 - skyLw) * SIGMA * taK ** 4) + lwMore;
       // Air properties for the latent term.
       const rhoA = p / (287.05 * taK), cpA = 1005;
       const gamma = (cpA * p) / (0.622 * 2.45e6); // Pa/K
@@ -295,7 +320,7 @@ export function groundSurfaceTemperature(
           if (i === last && !inner) { a[i] = 0; b[i] = 1; c[i] = 0; d[i] = opt.bottomT; continue; }
           if (i === last && inner) {
             const kw = mesh.cond[i - 1], ci = mesh.cap[i] / dt;
-            a[i] = -kw; c[i] = 0; b[i] = ci + kw + inner.h; d[i] = ci * old[i] + inner.h * inner.t;
+            a[i] = -kw; c[i] = 0; b[i] = ci + kw + inner.h; d[i] = ci * old[i] + inner.h * (inner.outdoor ? ta : inner.t);
             continue;
           }
           const kw = i > 0 ? mesh.cond[i - 1] : 0, ke = mesh.cond[i];
@@ -303,6 +328,7 @@ export function groundSurfaceTemperature(
           a[i] = -kw; c[i] = -ke; b[i] = ci + kw + ke; d[i] = ci * old[i];
           if (i === 0) { b[i] -= dq; d[i] += q - dq * guess; }
         }
+        for (let k = 0; k < absNode.length; k++) d[absNode[k]] += absShare[k] * G;
         // Thomas algorithm.
         cp[0] = c[0] / b[0]; dp[0] = d[0] / b[0];
         for (let i = 1; i < n; i++) {

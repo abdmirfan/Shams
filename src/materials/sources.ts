@@ -86,6 +86,11 @@ export const MATERIAL_SOURCES: Record<string, SourceEntry> = {
     url: "https://github.com/ladybug-tools/honeybee-radiance/blob/master/honeybee_radiance/lib/modifiers.py",
     access: "Read in the source file and in the defaults it loads (honeybee-standards radiance_default.json).",
   },
+  hbenergy: {
+    citation: "Ladybug Tools. honeybee-standards energy_default.json: window construction \"Generic Double Pane\" = Generic Low-e Glass (6 mm, solar transmittance 0.45, solar reflectance 0.36 both sides, visible transmittance 0.71) + Generic Window Air Gap + Generic Clear Glass (6 mm, solar transmittance 0.77, solar reflectance 0.07, visible transmittance 0.88). Values read as data only; no code is used.",
+    url: "https://github.com/ladybug-tools/honeybee-standards/blob/master/honeybee_standards/energy_default.json",
+    access: "Read in the file (2026-12-11).",
+  },
   eplusIO: {
     citation: "U.S. Department of Energy. EnergyPlus Input Output Reference, Material object: defaults Thermal Absorptance 0.9, Solar Absorptance 0.7, Visible Absorptance 0.7.",
     access: "Cited (well-known defaults, also present in OpenStudio Standards generic materials).",

@@ -15,14 +15,16 @@
  * temperature field: its hourly temperature and the sunlight it reflects, Lambertian, one
  * bounce), or the sky (the Perez patch radiance and the file's sky infrared, isotropic), or, below
  * the horizon with nothing modelled, the ground plane. Tree crowns on the way pass the fraction τ
- * and radiate at air temperature over the rest; they reflect no sunlight. The direct sun adds
- * DNI·cos h on the cylinder and DNI·sin h on the up plane when the person sees the sun (τ through
- * crowns).
+ * and radiate at air temperature over the rest; they reflect no sunlight. Glass is a surface cell
+ * like any other for longwave and reflected light, and passes τ_sol of the sky's or the surface's
+ * shortwave behind it (glass.ts). The direct sun adds DNI·cos h on the cylinder and DNI·sin h on
+ * the up plane when the person sees the sun (τ through crowns, τ_sol through glass).
  *
  * Not modelled (stated in Methods): reflections beyond one bounce, light reflected by crowns, the
  * direct sun reflected specularly (glass), and surfaces outside the temperature field (taken at
  * air temperature with no reflected sunlight; counted as `unmatched`).
  */
+import { buildGlassIndex, glassTransmit, withGlass, type GlassIndex, type GlassSet } from "./glass";
 import { traceTrees, type TreeIndex, type TreeRay } from "./trees";
 import type { ClosestHit } from "./mrtrays";
 
@@ -61,6 +63,12 @@ export interface MrtField {
    * cell reflects. Missing: all air.
    */
   skyLw?: Float32Array;
+  /**
+   * 1 for a cell of a single sheet (no thickness, outdoor air behind it): a ray hitting the sheet's
+   * back takes it too, at the same temperature, reflecting no sunlight (its back's light is not
+   * modelled). Missing: all one-sided.
+   */
+  twoSided?: Uint8Array;
   /** Cell size m (the match radius for hit points is 1.5 cells). */
   size: number;
 }
@@ -87,6 +95,8 @@ export interface MrtSetup {
   dni: Float32Array;
   /** Leaf-off flag per hour (deciduous crowns). */
   leafOff: Uint8Array;
+  /** The model's glass, not in the occluder `hit` casts on (glass.ts). */
+  glass?: GlassSet | null;
 }
 
 export interface MrtChunk {
@@ -135,7 +145,8 @@ export function buildCellHash(points: Float32Array, size: number): CellHash {
 
 /**
  * The cell nearest to a hit point, within `radius`, that lies on the surface hit: its normal faces
- * the ray (dot < 0 with the ray direction, i.e. the person sees its front) and the hit point is
+ * the ray (dot < 0 with the ray direction, i.e. the person sees its front; either side for a
+ * two-sided sheet cell) and the hit point is
  * within `planeTol` of the cell's plane. Without the plane test a ray hitting a wall near its foot
  * would take the nearer ground cell (or an indoor one) on coarse grids. −1 when none.
  */
@@ -151,7 +162,7 @@ export function nearestFacingCell(hash: CellHash, f: MrtField, x: number, y: num
         for (let q = hash.start[s]; q < hash.start[s + 1]; q++) {
           const c = hash.list[q];
           const nx = f.normals[3 * c], ny = f.normals[3 * c + 1], nz = f.normals[3 * c + 2];
-          if (nx * dx + ny * dy + nz * dz >= 0) continue;
+          if (nx * dx + ny * dy + nz * dz >= 0 && !(f.twoSided && f.twoSided[c])) continue;
           const ex = f.points[3 * c] - x, ey = f.points[3 * c + 1] - y, ez = f.points[3 * c + 2] - z;
           if (Math.abs(nx * ex + ny * ey + nz * ez) > planeTol) continue;
           const d2 = ex * ex + ey * ey + ez * ez;
@@ -192,7 +203,7 @@ export function tmrtFromPlanes(K: ArrayLike<number>, L: ArrayLike<number>, beamH
   return Math.pow(s / (PERSON.emissivity * SIGMA), 0.25) - 273.15;
 }
 
-const KIND_SKY = 0, KIND_CELL = 1, KIND_OPEN = 2, KIND_AIR = 3;
+const KIND_SKY = 0, KIND_CELL = 1, KIND_OPEN = 2, KIND_AIR = 3, KIND_BACK = 4;
 
 /** The worker's tables for one run (mrtSetup): cell hash, plane weights, closest-hit caster. */
 export interface MrtTables {
@@ -204,6 +215,8 @@ export interface MrtTables {
   cellSw: Float32Array;
   openLw: Float64Array;
   openSw: Float64Array;
+  /** The glass's caster and τ_sol (null without glass). */
+  glass: GlassIndex | null;
 }
 
 /** Radiances (W/m²/sr) of every cell and hour, made once per worker. */
@@ -228,7 +241,108 @@ export function mrtTables(s: MrtSetup): MrtTables {
     openLw[h] = o.emissivity * (SIGMA * (o.temp[h] + 273.15) ** 4) / Math.PI + (1 - o.emissivity) * (s.ir[h] / Math.PI);
     openSw[h] = (o.albedo * o.irr[h]) / Math.PI;
   }
-  return { hash: buildCellHash(f.points, f.size), planes: planeWeights(s.dirs, s.omega, s.planes), airRad, cellLw, cellSw, openLw, openSw };
+  return { hash: buildCellHash(f.points, f.size), planes: planeWeights(s.dirs, s.omega, s.planes), airRad, cellLw, cellSw, openLw, openSw, glass: buildGlassIndex(s.glass) };
+}
+
+/**
+ * What a ray from a point meets, for the MRT and the surfaces' longwave: the closest hit over the
+ * opaque model and the glass, and the cell it lands on (`sees`: the sky (nothing), open ground, a
+ * cell's front or back, or a surface with no cell; `sees.cell` the cell, or −1).
+ */
+function rayMatcher(s: MrtSetup, tb: MrtTables, hit: ClosestHit) {
+  const f = s.field, radius = 1.5 * f.size;
+  // A hit lies on a cell's plane to float precision on flat faces: first the cells on the hit's own
+  // plane (2 cm + 1 % of a cell), then, for curved faceted surfaces whose next facet is tilted, any
+  // facing cell within half a cell of the hit's plane. Either way the cell must see the hit point
+  // (no wall between them): on coarse grids the nearest cell can lie across a thin wall.
+  const tolStrict = 0.02 + 0.01 * f.size, tolLoose = 0.5 * f.size;
+  // Glass (not in the opaque occluder) is seen like any surface, and passes τ_sol of the sun and sky.
+  const glass = tb.glass, hitAll = withGlass(hit, glass);
+  const skip = new Int32Array(4);
+  const matchCell = (x: number, y: number, z: number, dx: number, dy: number, dz: number): number => {
+    for (const tol of [tolStrict, tolLoose]) {
+      let n = 0;
+      for (;;) {
+        const c = nearestFacingCell(tb.hash, f, x, y, z, dx, dy, dz, radius, tol, skip, n);
+        if (c < 0) break;
+        // From just off the cell (on the side the ray comes from) towards the hit point: blocked short of
+        // it means another surface between.
+        const side = f.normals[3 * c] * dx + f.normals[3 * c + 1] * dy + f.normals[3 * c + 2] * dz < 0 ? 0.02 : -0.02;
+        const px = f.points[3 * c] + side * f.normals[3 * c], py = f.points[3 * c + 1] + side * f.normals[3 * c + 1], pz = f.points[3 * c + 2] + side * f.normals[3 * c + 2];
+        const vx = x - px, vy = y - py, vz = z - pz, len = Math.hypot(vx, vy, vz);
+        if (len < 1e-6 || hitAll(px, py, pz, vx / len, vy / len, vz / len) >= len - 0.02 - 1e-3 * len) return c;
+        if (n === skip.length) break;
+        skip[n++] = c;
+      }
+    }
+    return -1;
+  };
+  // What a ray meets at t: the sky (nothing), open ground, a cell (front or back), or a surface with no cell.
+  const sees = ((ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, t: number, ground: boolean): number => {
+    sees.cell = -1;
+    // Below the horizon with nothing modelled (a person under the ground level): open ground.
+    if (t === Infinity) return dz < 0 ? KIND_OPEN : KIND_SKY;
+    const cell = matchCell(ox + dx * t, oy + dy * t, oz + dz * t, dx, dy, dz);
+    if (cell >= 0) {
+      sees.cell = cell;
+      return f.normals[3 * cell] * dx + f.normals[3 * cell + 1] * dy + f.normals[3 * cell + 2] * dz < 0 ? KIND_CELL : KIND_BACK;
+    }
+    return ground ? KIND_OPEN : KIND_AIR;
+  }) as ((ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, t: number, ground: boolean) => number) & { cell: number };
+  sees.cell = -1;
+  return { glass, hitAll, sees };
+}
+
+/** Surface cells whose surroundings' longwave is wanted (surfaceLwExcess). */
+export interface MrtSurfaceChunk {
+  /** Cell centres and unit normals (model axes). */
+  points: Float32Array;
+  normals: Float32Array;
+  /** Ray offset off the face (m), as the visibility passes. */
+  offset: number;
+}
+
+/**
+ * Longwave coupling of the surface model (review S3): per surface cell and hour, the longwave from
+ * the surfaces it sees above what the 1-D model assumed for them (air temperature):
+ *   E_ns(h) = Σ_d w_d (L_d(h) − σT_a⁴/π) over the directions of the cell's hemisphere that hit a
+ *   surface (a cell's emitted and reflected longwave, the open ground's; a surface with no cell is at
+ *   air temperature and adds nothing), w_d = cos θ_d Ω_d scaled so the hemisphere sums to π.
+ * Directions that reach the sky add nothing (the 1-D model has them), nor do crowns (at air
+ * temperature; what is behind them counts by τ). W/m², cell-major (cells × hours).
+ */
+export function surfaceLwExcess(s: MrtSetup, tb: MrtTables, c: MrtSurfaceChunk, hit: ClosestHit,
+  trees: { index: TreeIndex; scratch: TreeRay } | null): Float32Array {
+  const n = c.points.length / 3, D = s.omega.length, H = s.hours;
+  const { hitAll, sees } = rayMatcher(s, tb, hit);
+  const out = new Float32Array(n * H), acc = new Float64Array(H);
+  for (let p = 0; p < n; p++) {
+    const nx = c.normals[3 * p], ny = c.normals[3 * p + 1], nz = c.normals[3 * p + 2];
+    const ox = c.points[3 * p] + c.offset * nx, oy = c.points[3 * p + 1] + c.offset * ny, oz = c.points[3 * p + 2] + c.offset * nz;
+    acc.fill(0);
+    let wsum = 0;
+    for (let d = 0; d < D; d++) {
+      const dx = s.dirs[3 * d], dy = s.dirs[3 * d + 1], dz = s.dirs[3 * d + 2];
+      const cs = nx * dx + ny * dy + nz * dz;
+      if (cs <= 0) continue;
+      const wd = cs * s.omega[d];
+      wsum += wd;
+      const tGround = dz < 0 ? (oz - s.groundZ) / -dz : Infinity;
+      let t = hitAll(ox, oy, oz, dx, dy, dz);
+      const ground = tGround > 0 && tGround < t;
+      if (ground) t = tGround;
+      const k = sees(ox, oy, oz, dx, dy, dz, t, ground);
+      if (k === KIND_SKY || k === KIND_AIR) continue;
+      let on = 1, off = 1;
+      if (trees) { traceTrees(trees.index, trees.scratch, ox, oy, oz, dx, dy, dz, t); on = trees.scratch.on; off = trees.scratch.off; }
+      for (let h = 0; h < H; h++) {
+        const L = k === KIND_OPEN ? tb.openLw[h] : tb.cellLw[sees.cell * H + h];
+        acc[h] += wd * (s.leafOff[h] ? off : on) * (L - tb.airRad[h]);
+      }
+    }
+    if (wsum > 0) for (let h = 0; h < H; h++) out[p * H + h] = (Math.PI * acc[h]) / wsum;
+  }
+  return out;
 }
 
 /**
@@ -238,31 +352,11 @@ export function mrtTables(s: MrtSetup): MrtTables {
 export function mrtCells(s: MrtSetup, tb: MrtTables, c: MrtChunk, hit: ClosestHit,
   trees: { index: TreeIndex; scratch: TreeRay } | null): MrtChunkResult {
   const n = c.points.length / 3, D = s.omega.length, P = s.patches, H = s.hours, S = s.sunHour.length;
-  const f = s.field, radius = 1.5 * f.size, { cos, w } = tb.planes;
-  // A hit lies on a cell's plane to float precision on flat faces: first the cells on the hit's own
-  // plane (2 cm + 1 % of a cell), then, for curved faceted surfaces whose next facet is tilted, any
-  // facing cell within half a cell of the hit's plane. Either way the cell must see the hit point
-  // (no wall between them): on coarse grids the nearest cell can lie across a thin wall.
-  const tolStrict = 0.02 + 0.01 * f.size, tolLoose = 0.5 * f.size;
-  const skip = new Int32Array(4);
-  const matchCell = (x: number, y: number, z: number, dx: number, dy: number, dz: number): number => {
-    for (const tol of [tolStrict, tolLoose]) {
-      let n = 0;
-      for (;;) {
-        const c = nearestFacingCell(tb.hash, f, x, y, z, dx, dy, dz, radius, tol, skip, n);
-        if (c < 0) break;
-        // From just off the cell towards the hit point: blocked short of it means another surface between.
-        const px = f.points[3 * c] + 0.02 * f.normals[3 * c], py = f.points[3 * c + 1] + 0.02 * f.normals[3 * c + 1], pz = f.points[3 * c + 2] + 0.02 * f.normals[3 * c + 2];
-        const vx = x - px, vy = y - py, vz = z - pz, len = Math.hypot(vx, vy, vz);
-        if (len < 1e-6 || hit(px, py, pz, vx / len, vy / len, vz / len) >= len - 0.02 - 1e-3 * len) return c;
-        if (n === skip.length) break;
-        skip[n++] = c;
-      }
-    }
-    return -1;
-  };
+  const { cos, w } = tb.planes;
+  const { glass, hitAll, sees } = rayMatcher(s, tb, hit);
   const tmrt = new Float32Array(n * H), skyView = new Float32Array(n);
   const kind = new Uint8Array(D), ref = new Int32Array(D), tauOn = new Float64Array(D), tauOff = new Float64Array(D);
+  const kind2 = new Uint8Array(D), ref2 = new Int32Array(D), tauGlass = new Float64Array(D);
   const K = new Float64Array(6), L = new Float64Array(6);
   let upOmega = 0;
   for (let d = 0; d < P; d++) upOmega += s.omega[d];
@@ -272,20 +366,22 @@ export function mrtCells(s: MrtSetup, tb: MrtTables, c: MrtChunk, hit: ClosestHi
     let sv = 0;
     for (let d = 0; d < D; d++) {
       const dx = s.dirs[3 * d], dy = s.dirs[3 * d + 1], dz = s.dirs[3 * d + 2];
-      let t = hit(ox, oy, oz, dx, dy, dz);
-      let ground = false;
-      if (dz < 0) {
-        const tg = (oz - s.groundZ) / -dz;
-        if (tg > 0 && tg < t) { t = tg; ground = true; }
-      }
-      if (t === Infinity) {
-        // Below the horizon with nothing modelled (a person under the ground level): open ground.
-        if (dz < 0) kind[d] = KIND_OPEN; else kind[d] = KIND_SKY;
-      } else {
-        const cell = matchCell(ox + dx * t, oy + dy * t, oz + dz * t, dx, dy, dz);
-        if (cell >= 0) { kind[d] = KIND_CELL; ref[d] = cell; }
-        else if (ground) kind[d] = KIND_OPEN;
-        else { kind[d] = KIND_AIR; unmatched++; }
+      const tGround = dz < 0 ? (oz - s.groundZ) / -dz : Infinity;
+      const tOpaque = hit(ox, oy, oz, dx, dy, dz);
+      let t = hitAll(ox, oy, oz, dx, dy, dz);
+      const ground = tGround > 0 && tGround < t;
+      if (ground) t = tGround;
+      kind[d] = sees(ox, oy, oz, dx, dy, dz, t, ground);
+      ref[d] = sees.cell;
+      if (kind[d] === KIND_AIR) unmatched++;
+      // Glass first: behind it, what the opaque ray meets sends its sunlight (or the sky its light)
+      // through the glass at τ_sol; the glass itself is what the person sees in longwave.
+      tauGlass[d] = 0;
+      if (t < tOpaque && !ground) {
+        const ground2 = tGround > 0 && tGround < tOpaque, t2 = ground2 ? tGround : tOpaque;
+        tauGlass[d] = glassTransmit(glass, ox, oy, oz, dx, dy, dz, t2);
+        kind2[d] = sees(ox, oy, oz, dx, dy, dz, t2, ground2);
+        ref2[d] = sees.cell;
       }
       if (trees) {
         traceTrees(trees.index, trees.scratch, ox, oy, oz, dx, dy, dz, t);
@@ -306,8 +402,17 @@ export function mrtCells(s: MrtSetup, tb: MrtTables, c: MrtChunk, hit: ClosestHi
         switch (kind[d]) {
           case KIND_SKY: skyE = d < P ? s.diffuse[h * P + d] : 0; lw = skyLw; break;
           case KIND_CELL: { const q = ref[d] * H + h; sw = tb.cellSw[q]; lw = tb.cellLw[q]; break; }
+          case KIND_BACK: lw = tb.cellLw[ref[d] * H + h]; break;
           case KIND_OPEN: sw = tb.openSw[h]; lw = tb.openLw[h]; break;
           default: lw = air;
+        }
+        const tg = tauGlass[d];
+        if (tg > 0) {
+          switch (kind2[d]) {
+            case KIND_SKY: if (d < P) skyE += tg * s.diffuse[h * P + d]; break;
+            case KIND_CELL: sw += tg * tb.cellSw[ref2[d] * H + h]; break;
+            case KIND_OPEN: sw += tg * tb.openSw[h]; break;
+          }
         }
         // A crown passes τ of what is behind it and radiates at air temperature over the rest.
         skyE *= tau; sw *= tau;
@@ -325,8 +430,8 @@ export function mrtCells(s: MrtSetup, tb: MrtTables, c: MrtChunk, hit: ClosestHi
         if (s.sunHour[k] !== h) continue;
         const dx = s.sunVectors[3 * k], dy = s.sunVectors[3 * k + 1], dz = s.sunVectors[3 * k + 2];
         if (hit(ox, oy, oz, dx, dy, dz) !== Infinity) continue;
-        let tau = 1;
-        if (trees) { traceTrees(trees.index, trees.scratch, ox, oy, oz, dx, dy, dz); tau = s.leafOff[h] ? trees.scratch.off : trees.scratch.on; }
+        let tau = glassTransmit(glass, ox, oy, oz, dx, dy, dz);
+        if (tau > 0 && trees) { traceTrees(trees.index, trees.scratch, ox, oy, oz, dx, dy, dz); tau *= s.leafOff[h] ? trees.scratch.off : trees.scratch.on; }
         const b = s.dni[k] * tau;
         beam += b * Math.hypot(dx, dy);
         if (dz > 0) K[4] += b * dz;

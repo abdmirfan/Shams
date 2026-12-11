@@ -14,7 +14,7 @@ import { emptyOccluder, packOccluder } from "../../src/analysis/sunhours";
 import { radiationDirections } from "../../src/analysis/radiation";
 import { skyPatches } from "../../src/analysis/sky";
 import { parseEpw } from "../../src/climate/epw";
-import { mrtCells, mrtTables, PERSON, SIGMA, WORLD_PLANES, type MrtField, type MrtSetup } from "../../src/urban/mrt";
+import { mrtCells, mrtTables, PERSON, planeWeights, SIGMA, WORLD_PLANES, type MrtField, type MrtSetup } from "../../src/urban/mrt";
 import { makeClosestHit } from "../../src/urban/mrtrays";
 import { mrtSetupFor } from "../../src/urban/mrtrun";
 
@@ -118,6 +118,48 @@ describe("T_mrt against a fine quadrature", () => {
       }
     }
     console.log(`corner: worst |T_mrt − quadrature| ${worst.toFixed(2)} K over 16 cases`);
+  });
+});
+
+describe("single sheets seen from behind (review S5)", () => {
+  it("a person under a canopy drawn as one upward sheet sees its underside at the sheet's temperature", () => {
+    const Tc = 62, Tg = 48, ir = 380, ta = 36, Hc = 3, half = 10;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(Float32Array.of(-half, -half, Hc, half, -half, Hc, half, half, Hc, -half, -half, Hc, half, half, Hc, -half, half, Hc), 3));
+    const hit = makeClosestHit(packOccluder(buildContext([g])));
+    const rad = (o: number[], d: number[], t: number) => {
+      const tg = d[2]! < 0 ? o[2]! / -d[2]! : Infinity;
+      if (tg < t) return K4(Tg) / Math.PI;
+      return t === Infinity ? ir / Math.PI : K4(Tc) / Math.PI;
+    };
+    const o = [2, 1, 1.1];
+    const ref = tmrtLw(quadrature((oo, d) => hit(oo[0]!, oo[1]!, oo[2]!, d[0]!, d[1]!, d[2]!), rad, o));
+    // The same geometry summed over the code's own 290 directions: what is left against the
+    // quadrature is the directions' error, not the matching.
+    const st0 = quietSetup(fieldOf([], [], [], 1), ta, ir, Tg), pw = planeWeights(st0.dirs, st0.omega, WORLD_PLANES), L = [0, 0, 0, 0, 0, 0];
+    for (let d = 0; d < st0.omega.length; d++) {
+      const dv = [st0.dirs[3 * d]!, st0.dirs[3 * d + 1]!, st0.dirs[3 * d + 2]!];
+      const R = rad(o, dv, hit(o[0]!, o[1]!, o[2]!, dv[0]!, dv[1]!, dv[2]!));
+      for (let i = 0; i < 6; i++) L[i] += R * pw.w[6 * d + i]!;
+    }
+    const ref290 = tmrtLw(L);
+    for (const s of [0.5, 1, 2]) {
+      const pts: number[] = [], nrm: number[] = [], tv: number[] = [];
+      for (let x = -half + s / 2; x < half; x += s) for (let y = -half + s / 2; y < half; y += s) { pts.push(x, y, Hc); nrm.push(0, 0, 1); tv.push(Tc); }
+      const nCanopy = pts.length / 3;
+      for (let x = -40 + s / 2; x < 40; x += s) for (let y = -40 + s / 2; y < 40; y += s) { pts.push(x, y, 0); nrm.push(0, 0, 1); tv.push(Tg); }
+      const field = fieldOf(pts, nrm, tv, s);
+      const oneSided = quietSetup(field, ta, ir, Tg);
+      const r1 = mrtCells(oneSided, mrtTables(oneSided), { points: Float32Array.from(o) }, hit, null);
+      const two = quietSetup({ ...field, twoSided: Uint8Array.from({ length: pts.length / 3 }, (_, c) => (c < nCanopy ? 1 : 0)) }, ta, ir, Tg);
+      const r2 = mrtCells(two, mrtTables(two), { points: Float32Array.from(o) }, hit, null);
+      console.log(`canopy sheet, cells ${s} m: quadrature ${ref.toFixed(2)}, 290 directions ${ref290.toFixed(2)}, two-sided ${r2.tmrt[0]!.toFixed(2)} (unmatched ${r2.unmatched}), one-sided ${r1.tmrt[0]!.toFixed(2)} (unmatched ${r1.unmatched})`);
+      expect(r2.unmatched).toBe(0);
+      expect(r1.unmatched).toBeGreaterThan(50);
+      expect(Math.abs(r2.tmrt[0]! - ref290)).toBeLessThan(0.05);
+      expect(Math.abs(r2.tmrt[0]! - ref)).toBeLessThan(1);
+      expect(ref - r1.tmrt[0]!).toBeGreaterThan(2);
+    }
   });
 });
 

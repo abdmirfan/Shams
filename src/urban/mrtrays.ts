@@ -8,15 +8,22 @@ import type { PackedOccluder } from "../analysis/sunhours";
 const UINT32_PER_NODE = 8;
 const LEAF_FLAG = 0xffff;
 const T_MIN = 1e-9;
+/** Relative distance within which two hits count as the same (coincident faces). */
+const TIE = 1e-6;
 
-/** Distance along a unit direction to the first triangle, or Infinity. */
-export type ClosestHit = (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number) => number;
+/**
+ * Distance along a unit direction to the first triangle, or Infinity. `normal` holds the (not
+ * normalised) normal of the triangle last hit, from its winding: (b − a) × (c − a), and `triangle`
+ * its slot in the packed occluder.
+ */
+export type ClosestHit = ((ox: number, oy: number, oz: number, dx: number, dy: number, dz: number) => number) & { normal?: Float64Array; triangle?: Int32Array };
 
 export function makeClosestHit(occ: PackedOccluder): ClosestHit {
   const roots = occ.roots.map((buf) => ({ f32: new Float32Array(buf), u32: new Uint32Array(buf), u16: new Uint16Array(buf) }));
   const tris = occ.tris;
   const stack = new Int32Array(128);
-  return (ox, oy, oz, dx, dy, dz) => {
+  const normal = new Float64Array(3), triangle = new Int32Array(1);
+  const f: ClosestHit = (ox, oy, oz, dx, dy, dz) => {
     const ix = 1 / (dx === 0 ? 1e-30 : dx), iy = 1 / (dy === 0 ? 1e-30 : dy), iz = 1 / (dz === 0 ? 1e-30 : dz);
     let best = Infinity;
     for (let r = 0; r < roots.length; r++) {
@@ -55,7 +62,16 @@ export function makeClosestHit(occ: PackedOccluder): ClosestHit {
             const v = (dx * qx + dy * qy + dz * qz) * inv;
             if (v < 0 || u + v > 1) continue;
             const dist = (e2x * qx + e2y * qy + e2z * qz) * inv;
-            if (dist > T_MIN && dist < best) best = dist;
+            const tie = best === Infinity ? 0 : TIE * (1 + best);
+            if (dist > T_MIN && dist <= best + tie) {
+              const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+              // Two faces at the same distance (a solid standing on a ground sheet): the one hit from
+              // behind wins, so the ray is seen leaving the solid.
+              if (dist < best - tie || nx * dx + ny * dy + nz * dz > 0) {
+                if (dist < best) best = dist;
+                normal[0] = nx; normal[1] = ny; normal[2] = nz; triangle[0] = t;
+              }
+            }
           }
         } else {
           const left = n + UINT32_PER_NODE, right = n + u32[n + 6] * UINT32_PER_NODE;
@@ -68,4 +84,7 @@ export function makeClosestHit(occ: PackedOccluder): ClosestHit {
     }
     return best;
   };
+  f.normal = normal;
+  f.triangle = triangle;
+  return f;
 }

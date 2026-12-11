@@ -10,7 +10,7 @@
 import * as THREE from "three";
 import { analysisPool, filterGrid, isColorSetName, niceRange, paletteFor, USER_COLORSETS, type AnalysisGrid, type ColorSetName, type Legend, type SunHoursPool } from "../../analysis";
 import { STACKED_FACES } from "../../analysis/context";
-import { collectMeshInputs, drawGeometry } from "../../analysis/prepare";
+import { collectMeshInputs, drawGeometry, type MeshInput } from "../../analysis/prepare";
 import { loadBuiltinClimate } from "../../climate/builtin";
 import { UTCI_CATEGORY_BOUNDS, UTCI_CATEGORY_COUNT, utciCategory } from "../../climate/utci";
 import type { Cell } from "../../export/csv";
@@ -22,8 +22,9 @@ import { runPet } from "../../urban/comfortpet";
 import { cleanPetBounds, parsePetBounds, pet, PET_CLASS_BOUNDS, PET_STANDARD_PERSON, petBody, petClass, windAtBodyHeight, type PetPerson } from "../../climate/pet";
 import { dayOfYear } from "../../solar/time";
 import { lowUpwardFilter } from "../../urban/groundmaterial";
-import { buildingProfile, GROUND_MATERIAL_IDS, groundProfile, type BuildingSurfaceKind } from "../../urban/groundprofiles";
+import { buildingProfile, GROUND_MATERIAL_IDS, groundProfile, solarTransmittance, type BuildingSurfaceKind } from "../../urban/groundprofiles";
 import { GROUND_SPINUP_DAYS } from "../../urban/groundrun";
+import { runSurfaceClasses, SURFACE_ENCLOSED, SURFACE_SHEET } from "../../urban/surfaceclass";
 import { leafOffMask, onTreesChanged, trees } from "../../urban/treestore";
 import { resultMaterial } from "../../viewport/resultmaterial";
 import { h } from "../dom";
@@ -51,6 +52,8 @@ const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 export const STRONG_HEAT = 38;
 /** A surface facing up (down) within 45° is a roof (soffit); otherwise a wall. */
 const ROOF_COS = Math.SQRT1_2;
+/** Upward within GROUND_MAX_TILT: could be ground. */
+const GROUND_COS = Math.cos((GROUND_MAX_TILT * Math.PI) / 180) - 1e-6;
 
 export interface ComfortSettings {
   month: number;
@@ -161,6 +164,51 @@ const hh2 = (h: number) => String(h).padStart(2, "0");
 export const COMFORT_COLUMNS = ["cell", "x_m", "y_m", "z_m", "area_m2", "ground", "sky_view",
   ...Array.from({ length: 24 }, (_, h) => `utci_${hh2(h)}_c`), ...Array.from({ length: 24 }, (_, h) => `tmrt_${hh2(h)}_c`), ...Array.from({ length: 24 }, (_, h) => `pet_${hh2(h)}_c`)];
 
+/**
+ * The model's glass meshes (glass.ts detection or marks: userData.glass), context glass that lets
+ * sunlight through included, as surfaces that get cells but do not block (comfort traces them apart).
+ */
+export function glassMeshInputs(root: THREE.Object3D): MeshInput[] {
+  root.updateMatrixWorld(true);
+  const out: MeshInput[] = [];
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    const pos = m.isMesh && m.userData.glass ? m.geometry?.getAttribute("position") : null;
+    if (!pos) return;
+    let position: Float32Array;
+    if ((pos as THREE.BufferAttribute).isBufferAttribute && pos.array instanceof Float32Array && pos.itemSize === 3) position = pos.array;
+    else {
+      position = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) { position[3 * i] = pos.getX(i); position[3 * i + 1] = pos.getY(i); position[3 * i + 2] = pos.getZ(i); }
+    }
+    const idx = m.geometry.getIndex();
+    const index = idx ? (idx.array instanceof Uint32Array || idx.array instanceof Uint16Array ? idx.array : Uint32Array.from(idx.array as ArrayLike<number>)) : null;
+    out.push({ position, index, matrix: m.matrixWorld.elements.slice(), blocker: false, analysis: true });
+  });
+  return out;
+}
+
+/** World triangles (9 floats each) of mesh inputs, `between()` awaited every 20,000 triangles. */
+export async function worldTriangles(meshes: MeshInput[], between: () => Promise<void>): Promise<Float32Array> {
+  const count = meshes.reduce((k, m) => k + Math.floor((m.index ? m.index.length : m.position.length / 3) / 3), 0);
+  const out = new Float32Array(9 * count), e = new Float64Array(16);
+  let at = 0, since = 0;
+  for (const m of meshes) {
+    e.set(m.matrix);
+    const n = Math.floor((m.index ? m.index.length : m.position.length / 3) / 3);
+    for (let t = 0; t < n; t++) {
+      for (let c = 0; c < 3; c++) {
+        const v = m.index ? m.index[3 * t + c] : 3 * t + c, x = m.position[3 * v], y = m.position[3 * v + 1], z = m.position[3 * v + 2];
+        out[at++] = e[0] * x + e[4] * y + e[8] * z + e[12];
+        out[at++] = e[1] * x + e[5] * y + e[9] * z + e[13];
+        out[at++] = e[2] * x + e[6] * y + e[10] * z + e[14];
+      }
+      if (++since === 20000) { since = 0; await between(); }
+    }
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ the module
 
 export const comfortMapModule: AnalysisModule = {
@@ -182,6 +230,12 @@ interface Result {
   persons: number;
   buildingCells: number;
   buildingDefaulted: string[];
+  /** Building cells with outdoor air behind them (free-standing elements), of which single sheets. */
+  freeCells: number;
+  sheetCells: number;
+  /** Upward faces above the lowest ground taken as ground (persons), and the ground-material area left as roofs. */
+  raisedGround: { cells: number; area: number };
+  raisedRoofArea: number;
   used: ComfortSettings;
   climateLabel: string;
   trees: number;
@@ -310,6 +364,8 @@ export class ComfortMapPanel implements AnalysisPanel {
       `Climate file: ${r.climateLabel}; day ${r.used.day}/${r.used.month}; air ${fnum(aMin, 1)} to ${fnum(aMax, 1)} C; UTCI with the file's 10 m wind (calm hours at 0.5 m/s) and humidity`,
       `Standing person at ${PERSON_HEIGHT} m: six directions facing the compass points, absorptance 0.70, emissivity 0.97, weights 0.22 sides and 0.06 up and down, direct sun on a cylinder (projected-area factor 0.28) and on the up plane; 290 directions traced per person`,
       `Ground: open ground ${r.used.openGround}, ${r.used.spinupDays} days of the file's weather first; walls, roofs and glass: ${r.buildingCells} cells, ${BUILDING_SPINUP_DAYS} days first, indoor air ${fnum(r.used.indoorT, 1)} C${r.buildingDefaulted.length ? `; default construction for: ${r.buildingDefaulted.join(", ")}` : ""}`,
+      `Raised ground (upward faces above the lowest ground with no room or open space under them, persons on them): ${r.raisedGround.cells} cells, ${fnum(r.raisedGround.area, 0)} m2; ground materials left as roofs: ${fnum(r.raisedRoofArea, 0)} m2`,
+      `Free-standing elements (outdoor air behind them, outside film on both faces): ${r.freeCells} cells, of which ${r.sheetCells} on single sheets (seen from both sides)`,
       `Surfaces seen without a cell (taken at air temperature): ${fnum(100 * r.run.unmatchedShare, 1)} % of rays; trees: ${r.trees || "none"}`,
     ];
   }
@@ -502,6 +558,7 @@ export class ComfortMapPanel implements AnalysisPanel {
       out.push(h("p", { class: this.s.petBounds ? "warn small" : "muted small" }, this.petScaleText()));
     }
     if (run.unmatchedShare > 0.05) out.push(h("p", { class: "warn" }, fmt(T.unmatched, { p: fnum(100 * run.unmatchedShare, 0) })));
+    if (r.raisedRoofArea > 0.5) out.push(h("p", { class: "warn" }, fmt(T.raisedDropped, { a: fnum(r.raisedRoofArea, 0) })));
     if (r.buildingDefaulted.length) out.push(h("p", { class: "muted small" }, fmt(T.defaulted, { list: r.buildingDefaulted.map(materialName).join(", ") })));
     if (r.trees) out.push(h("p", { class: "muted small" }, fmt(T.treesNote, { n: fnum(r.trees) })));
     if (r.coarsened) out.push(h("p", { class: "warn" }, fmt(t().sky.coarsened, { s: `${fnum(r.size, 2)} m` })));
@@ -554,15 +611,22 @@ export class ComfortMapPanel implements AnalysisPanel {
       const climate = await loadBuiltinClimate(site.id, release ?? undefined);
       if (ctrl.signal.aborted) throw abortErr();
       const pool = (this.pool ??= analysisPool());
-      // Every surface, context included, gets cells (persons see them all); glass is a surface
-      // here too (opaque to longwave, at its own temperature).
-      const meshes = collectMeshInputs(model).map((m) => ({ ...m, analysis: true, blocker: true }));
+      // Every surface, context included, gets cells (persons see them all). Glass, context glass too,
+      // is a surface (opaque to longwave, at its own temperature) left out of the occluder: sun and sky
+      // rays pass it at τ_sol in the workers (urban/glass.ts), as through tree crowns.
+      const opaque = collectMeshInputs(model, (m) => !m.userData.glass).map((m) => ({ ...m, analysis: true, blocker: true }));
+      const glassMeshes = glassMeshInputs(model);
+      const meshes = [...opaque, ...glassMeshes];
       if (!meshes.length) throw new Error(T.noGeometry);
+      const glassPos = await worldTriangles(glassMeshes, async () => { await tick(); if (ctrl.signal.aborted) throw abortErr(); });
       this.setStage(T.stageGrid, 0.02);
       const stageLabel = { blockers: TT.stageBlockers, grid: TT.stageGrid, ground: T.stageGrid };
       const size = s.cellSize || this.autoCell();
       const prep = await pool.prepare({ meshes, cellSize: size, ground: true }, { signal: ctrl.signal, onStage: (st) => this.setStage(stageLabel[st], null) });
-      const set = await groundCellSet(model, prep.grids, { openGround: s.openGround, useModel: true }, ctrl.signal, () => this.setStage(T.stageMaterials, 0.05));
+      // Upward faces above the lowest ground stay ground (persons) unless they lie on a volume that can
+      // hold a room or over open space (raised plazas, steps, sloping terrain; urban/surfaceclass.ts).
+      const set = await groundCellSet(model, prep.grids, { openGround: s.openGround, useModel: true }, ctrl.signal, () => this.setStage(T.stageMaterials, 0.05),
+        (pts, z) => runSurfaceClasses(pool, pts, new Float32Array(pts.length), "column", ctrl.signal, glassPos, z));
       const ng = set.grids.reduce((k, g) => k + g.count, 0);
       if (!ng) throw new Error(T.noGround);
       const gPoints = new Float32Array(3 * ng), gNormals = new Float32Array(3 * ng), gAreas = new Float32Array(ng), gProf = new Uint8Array(ng), gOffsets: number[] = [];
@@ -574,7 +638,7 @@ export class ComfortMapPanel implements AnalysisPanel {
       });
       const ground: ComfortCells = { points: gPoints, normals: gNormals, profile: gProf, profiles: set.ids.map((id) => groundProfile(id).profile) };
       // Walls, roofs, soffits and glass: the material of the face each cell lies on.
-      const { cells: building, defaulted } = await this.buildingCells(model, pool, set.rest, set.groundZ, s.indoorT, ctrl.signal);
+      const { cells: building, defaulted, free, sheets, raisedRoofArea, glassTau } = await this.buildingCells(model, pool, set.rest, set.groundZ, s.indoorT, ctrl.signal, glassPos);
       const treeList = trees();
       const e = climate.data;
       const run = await runComfort({
@@ -583,9 +647,11 @@ export class ComfortMapPanel implements AnalysisPanel {
         weather: { location: e.location, dryBulb: e.dryBulb, rh: e.rh, pressure: e.pressure, windSpeed: e.windSpeed, windDir: e.windDir, horIR: e.horIR, dni: e.dni, dhi: e.dhi, ghi: e.ghi },
         north, month: s.month, day: s.day, groundZ: set.groundZ, spinupDays: s.spinupDays, terrain: s.terrain,
         trees: treeList.length ? treeList : undefined, leafOff: leafOffMask(), maxAbs: prep.maxAbs, signal: ctrl.signal,
+        glass: glassPos.length ? { positions: glassPos, tau: glassTau } : null,
         onProgress: (st, f) => {
-          if (st === "ground") this.setStage(T.stageGround, 0.1 + 0.35 * f);
-          else if (st === "building") this.setStage(T.stageWalls, 0.45 + 0.25 * f);
+          if (st === "ground") this.setStage(T.stageGround, 0.1 + 0.3 * f);
+          else if (st === "building") this.setStage(T.stageWalls, 0.4 + 0.15 * f);
+          else if (st === "coupling") this.setStage(T.stageCoupling, 0.55 + 0.15 * f);
           else this.setStage(T.stageMrt, 0.7 + 0.27 * f);
         },
       });
@@ -615,7 +681,7 @@ export class ComfortMapPanel implements AnalysisPanel {
       const profileOf = Uint8Array.from(run.personCell, (c) => gProf[c]);
       const values = comfortValues(run, persons, s.show, s.hour);
       this.result = {
-        grids, offsets, areas, profileOf, ids: set.ids, run, persons, buildingCells: building?.profile.length ?? 0, buildingDefaulted: defaulted,
+        grids, offsets, areas, profileOf, ids: set.ids, run, persons, buildingCells: building?.profile.length ?? 0, buildingDefaulted: defaulted, freeCells: free, sheetCells: sheets, raisedGround: set.raised, raisedRoofArea,
         used: s, climateLabel: climate.label, trees: treeList.length, seconds: (Date.now() - t0) / 1000,
         values, size: Math.min(...grids.map((g) => g.size)), coarsened: prep.grids.some((g) => g.coarsened),
         legend: this.legendFor(values, s.show),
@@ -633,8 +699,12 @@ export class ComfortMapPanel implements AnalysisPanel {
   }
 
   /** Profiles of the non-ground surface cells, from the material of the face each lies on (a worker finds it). */
-  private async buildingCells(model: THREE.Object3D, pool: SunHoursPool, rest: AnalysisGrid | null, groundZ: number, indoorT: number, signal: AbortSignal): Promise<{ cells: ComfortCells | null; defaulted: string[] }> {
-    if (!rest || !rest.count) return { cells: null, defaulted: [] };
+  private async buildingCells(model: THREE.Object3D, pool: SunHoursPool, rest: AnalysisGrid | null, groundZ: number, indoorT: number, signal: AbortSignal,
+    glassPos: Float32Array): Promise<{ cells: ComfortCells | null; defaulted: string[]; free: number; sheets: number; raisedRoofArea: number; glassTau: Float32Array }> {
+    // τ_sol per glass triangle, from the material of the face it is (found with the cells below);
+    // glass that is not found keeps the default glass's.
+    const nGlass = glassPos.length / 9, glassTau = new Float32Array(nGlass).fill(solarTransmittance("generic-window"));
+    if (!rest || !rest.count) return { cells: null, defaulted: [], free: 0, sheets: 0, raisedRoofArea: 0, glassTau };
     const between = async () => { await tick(); if (signal.aborted) throw abortErr(); };
     const isGround = lowUpwardFilter(groundZ, GROUND_MAX_ABOVE, GROUND_MAX_TILT);
     const tris = await materialTrianglesWhere(model, between, (c) => !isGround(c));
@@ -646,39 +716,59 @@ export class ComfortMapPanel implements AnalysisPanel {
       const under = rest.normals[3 * c + 2] <= -ROOF_COS && rest.centroids[3 * c + 2] < groundZ + GROUND_MAX_ABOVE;
       if (!under) use.push(c);
     }
-    if (!use.length) return { cells: null, defaulted: [] };
+    if (!use.length) return { cells: null, defaulted: [], free: 0, sheets: 0, raisedRoofArea: 0, glassTau };
     const nc = use.length;
     const centroids = new Float32Array(3 * nc), normals = new Float32Array(3 * nc);
     use.forEach((c, i) => { for (let k = 0; k < 3; k++) { centroids[3 * i + k] = rest.centroids[3 * c + k]; normals[3 * i + k] = rest.normals[3 * c + k]; } });
-    const points = centroids.slice();
-    const tri = tris.count
+    // The cells' centres, then the glass triangles' centroids: one lookup of the face each lies on.
+    const points = new Float32Array(3 * (nc + nGlass));
+    points.set(centroids);
+    for (let g = 0; g < nGlass; g++) for (let k = 0; k < 3; k++) points[3 * (nc + g) + k] = (glassPos[9 * g + k] + glassPos[9 * g + 3 + k] + glassPos[9 * g + 6 + k]) / 3;
+    const found = tris.count
       ? await pool.call<Int32Array>("nearestTriangles", { positions: tris.positions, points, maxDist: 0.05 }, { signal, transfer: [tris.positions.buffer, points.buffer] })
-      : new Int32Array(nc).fill(-1);
+      : new Int32Array(nc + nGlass).fill(-1);
+    const tri = found.subarray(0, nc);
+    const tauOf = new Map<number, number>();
+    for (let g = 0; g < nGlass; g++) {
+      const t = found[nc + g];
+      if (t < 0) continue;
+      let v = tauOf.get(material[t]);
+      if (v === undefined) { v = solarTransmittance(palette[material[t]]); tauOf.set(material[t], v); }
+      glassTau[g] = v;
+    }
+    // What is behind each cell: a room, or outdoor air (a free-standing element, a single sheet).
+    const behind = await runSurfaceClasses(pool, centroids, normals, "back", signal, glassPos);
+    const twoSided = Uint8Array.from(behind, (b) => (b === SURFACE_SHEET ? 1 : 0));
+    let free = 0, sheets = 0, raisedRoofArea = 0;
+    for (const b of behind) { if (b !== SURFACE_ENCLOSED) free++; if (b === SURFACE_SHEET) sheets++; }
     const keyOf = new Map<string, number>(), profiles: ComfortCells["profiles"] = [], defaulted = new Set<string>();
     const profile = new Uint8Array(nc);
     // The default constructions first: the fallback once 255 material x kind slots are taken.
-    for (const kind of ["wall", "roof", "soffit"] as BuildingSurfaceKind[]) { keyOf.set(`|${kind}`, profiles.length); profiles.push(buildingProfile("", kind, indoorT).profile); }
+    for (const kind of ["wall", "roof", "soffit"] as BuildingSurfaceKind[]) { keyOf.set(`|${kind}|0`, profiles.length); profiles.push(buildingProfile("", kind, indoorT).profile); }
     for (let c = 0; c < nc; c++) {
       const nz = normals[3 * c + 2];
       const kind: BuildingSurfaceKind = nz >= ROOF_COS ? "roof" : nz <= -ROOF_COS ? "soffit" : "wall";
       const id = tri[c] >= 0 ? palette[material[tri[c]]] : "";
-      const key = `${id}|${kind}`;
+      // A ground material on an upward face left as a roof: reported (review S6).
+      if (nz >= GROUND_COS && (getMaterial(id)?.category === "ground" || id === "generic-ground")) raisedRoofArea += rest.areas[use[c]];
+      const out = behind[c] === SURFACE_ENCLOSED ? 0 : 1;
+      const key = `${id}|${kind}|${out}`;
       let slot = keyOf.get(key);
       if (slot === undefined) {
         if (profiles.length >= 255) {
           // Out of profile slots: the default construction of this kind (made once), reported.
-          slot = keyOf.get(`|${kind}`)!;
+          slot = keyOf.get(`|${kind}|0`)!;
           defaulted.add(id || "—");
         }
         else {
-          const bp = buildingProfile(id, kind, indoorT);
+          const bp = buildingProfile(id, kind, indoorT, out === 1);
           slot = profiles.length; profiles.push(bp.profile); keyOf.set(key, slot);
           if (!getMaterial(id) || bp.defaulted.some((d) => !d.endsWith(": optics"))) defaulted.add(id || "—");
         }
       }
       profile[c] = slot;
     }
-    return { cells: { points: centroids, normals, profile, profiles }, defaulted: [...defaulted] };
+    return { cells: { points: centroids, normals, profile, profiles, ...(sheets ? { twoSided } : {}) }, defaulted: [...defaulted], free, sheets, raisedRoofArea, glassTau };
   }
 
   private fail(err: unknown) {

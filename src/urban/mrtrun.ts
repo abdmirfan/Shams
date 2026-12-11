@@ -9,6 +9,7 @@ import { radiationDirections } from "../analysis/radiation";
 import { forEachSkyHour, skyPatches } from "../analysis/sky";
 import { dayOfYear, toModelAxes } from "../solar/time";
 import { personPlanes, type MrtChunkResult, type MrtField, type MrtSetup } from "./mrt";
+import type { GlassSet } from "./glass";
 import type { Tree } from "./trees";
 
 export interface MrtRunWeather {
@@ -36,6 +37,8 @@ export interface MrtRunInput {
   trees?: readonly Tree[];
   /** Leaf-off flag per month index 0–11. */
   leafOff?: Uint8Array;
+  /** The model's glass (not in the workers' context): seen as surfaces, sun and sky through it at τ_sol. */
+  glass?: GlassSet | null;
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
 }
@@ -54,7 +57,7 @@ export interface MrtRunResult {
 let mrtKey = 1;
 
 /** The worker setup of a day: sky patches, sun, sky infrared and air of its 24 hours, and the 290 directions. */
-export function mrtSetupFor(a: Pick<MrtRunInput, "field" | "open" | "weather" | "north" | "month" | "day" | "groundZ" | "leafOff">): MrtSetup {
+export function mrtSetupFor(a: Pick<MrtRunInput, "field" | "open" | "weather" | "north" | "month" | "day" | "groundZ" | "leafOff" | "glass">): MrtSetup {
   const H = 24;
   const w = a.weather;
   const doy = dayOfYear({ month: a.month, day: a.day });
@@ -88,7 +91,7 @@ export function mrtSetupFor(a: Pick<MrtRunInput, "field" | "open" | "weather" | 
     field: a.field, open: a.open, groundZ: a.groundZ, hours: H, planes: personPlanes((v) => toModelAxes(v, a.north)),
     dirs: radiationDirections(patches, a.north).vectors, omega, patches: P, diffuse, ir, tAir,
     sunVectors: Float32Array.from(sunV), sunHour: Int32Array.from(sunH), dni: Float32Array.from(dniL),
-    leafOff: new Uint8Array(H).fill(a.leafOff ? a.leafOff[a.month - 1] : 0),
+    leafOff: new Uint8Array(H).fill(a.leafOff ? a.leafOff[a.month - 1] : 0), glass: a.glass ?? null,
   };
 }
 
@@ -122,4 +125,45 @@ export async function runMeanRadiant(a: MrtRunInput): Promise<MrtRunResult> {
     o += p.skyView.length; unmatched += p.unmatched; rays += p.rays;
   }
   return { tmrt, skyView, air: setup.tAir, unmatchedShare: rays ? unmatched / rays : 0 };
+}
+
+/**
+ * The longwave coupling pass of the surfaces (review S3) on the pool: per surface cell and hour of
+ * the day, the longwave from the surfaces it sees above air temperature W/m² (mrt.ts
+ * surfaceLwExcess), traced against the same field the persons see. Cell-major (cells × 24).
+ */
+export async function runSurfaceLw(a: Omit<MrtRunInput, "persons" | "onProgress"> & {
+  cells: { points: Float32Array; normals: Float32Array };
+  /** Ray offset off the face (m): the surface run's (GroundRunResult.rayOffset). */
+  offset: number;
+  onProgress?: (fraction: number) => void;
+}): Promise<Float32Array> {
+  const n = a.cells.points.length / 3, H = 24;
+  const out = new Float32Array(n * H);
+  if (!n) return out;
+  const setup = mrtSetupFor(a);
+  const key = mrtKey++;
+  // ~145 rays per cell (the hemisphere of the 290 directions): chunks of 512 cells.
+  const size = 512;
+  const chunks = [];
+  for (let s = 0; s < n; s += size) {
+    const e = Math.min(n, s + size);
+    chunks.push(() => {
+      // Off the face by the surface run's offset, as its visibility passes.
+      const args = { key, points: a.cells.points.slice(3 * s, 3 * e), normals: a.cells.normals.slice(3 * s, 3 * e), offset: a.offset };
+      return { args, transfer: [args.points.buffer, args.normals.buffer] };
+    });
+  }
+  let parts: Float32Array[];
+  try {
+    parts = await a.pool.mapChunks<Float32Array>(
+      { fn: "mrtSetup", args: { key, setup, trees: a.trees?.length ? a.trees : null } }, "mrtChunk", chunks,
+      { signal: a.signal, onProgress: a.onProgress, contexts: true },
+    );
+  } finally {
+    await a.pool.callAll("mrtRelease", {}).catch(() => undefined);
+  }
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
 }

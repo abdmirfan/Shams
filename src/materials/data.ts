@@ -491,7 +491,11 @@ const GENERIC: Material[] = [
     props: { visRefl: v(0.8, "convention", [["hbrad", "generic_ceiling_0.80"]]), ...GENERIC_OPTICS } },
   { id: "generic-window", category: "generic", names: { en: "Generic window (default)", ar: "نافذة عامة (افتراضي)" },
     note: "Glass found on import but not identified: Honeybee's generic exterior window (visible transmittance 0.64, Radiance transmissivity 0.698).",
-    props: { vt: v(0.64, "convention", [["hbrad", "generic_exterior_window_vis_0.64 (transmittance 0.64, transmissivity 0.698)"]], "m1.1: was 0.60; the 0.64 in Honeybee's modifier name is the visible transmittance.") } },
+    props: { vt: v(0.64, "convention", [["hbrad", "generic_exterior_window_vis_0.64 (transmittance 0.64, transmissivity 0.698)"]], "m1.1: was 0.60; the 0.64 in Honeybee's modifier name is the visible transmittance."),
+      // The same generic double pane's solar values (two panes with their inter-reflection, as glazing.ts):
+      // τ = 0.45·0.77/(1 − 0.36·0.07), ρ_out = 0.36 + 0.45²·0.07/(1 − 0.36·0.07). Its VT, 0.71·0.88/(1 − 0.21·0.08) = 0.635, is the 0.64 above.
+      solTrans: v(0.355, "convention", [["hbenergy", "Generic Double Pane (Generic Low-e Glass + Generic Clear Glass): 0.3465 / 0.9748"]], "Solar values of the glazing whose visible transmittance the generic window takes (Honeybee's generic exterior window, VT 0.64), so light and solar heat agree."),
+      solReflOut: v(0.375, "convention", [["hbenergy", "Generic Double Pane, outside: 0.36 + 0.2025 × 0.07 / 0.9748"]]) } },
 ];
 
 /** Glazing units: VT, SHGC, U and outside reflectances are derived from the panes in library.ts. */
