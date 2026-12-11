@@ -27,7 +27,7 @@
 
 use noor_core::progress::Progress;
 use noor_core::ray::Occluder;
-use noor_core::wire::{Reader, Writer};
+use noor_core::wire::{Container, Reader, Writer};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -36,9 +36,12 @@ use std::time::{Duration, Instant};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, State};
 
-/// An upload being written or a result waiting to be read.
+/// An upload being written (`data`) or a result waiting to be read (`result`).
 struct Blob {
     data: Vec<u8>,
+    /// A result keeps its arrays as the core made them: it is never copied into
+    /// one buffer, and each array is freed once the page has read past it.
+    result: Option<Container>,
     touched: Instant,
     upload: bool,
 }
@@ -128,16 +131,16 @@ fn evict(blobs: &mut HashMap<String, Blob>) {
 }
 
 /// A result as the IPC answer: small ones directly, large ones kept as a blob.
-fn respond(state: &CoreState, out: Vec<u8>) -> Result<Response, String> {
+fn respond(state: &CoreState, out: Container) -> Result<Response, String> {
     if out.len() <= PIECE {
-        return Ok(Response::new(out));
+        return Ok(Response::new(out.try_into_bytes().map_err(|_| "out of memory")?));
     }
     let id = format!("r{}", state.blob_seq.fetch_add(1, Ordering::SeqCst));
     let len = out.len();
     {
         let mut blobs = state.blobs.lock().map_err(|_| "blob table poisoned")?;
         evict(&mut blobs);
-        blobs.insert(id.clone(), Blob { data: out, touched: Instant::now(), upload: false });
+        blobs.insert(id.clone(), Blob { data: Vec::new(), result: Some(out), touched: Instant::now(), upload: false });
     }
     let w = Writer::new(serde_json::json!({ "blobId": id, "length": len }));
     Ok(Response::new(w.finish()))
@@ -200,7 +203,7 @@ pub fn core_blob_write(state: State<'_, CoreState>, request: Request<'_>) -> Res
                 return Err("too many uploads at once".into());
             }
             let data = noor_core::mem::try_zeroed_bytes(total).map_err(|_| "out of memory for the upload".to_string())?;
-            blobs.insert(id.to_string(), Blob { data, touched: Instant::now(), upload: true });
+            blobs.insert(id.to_string(), Blob { data, result: None, touched: Instant::now(), upload: true });
         }
         let buf = blobs.get_mut(id).ok_or("upload vanished")?;
         if !buf.upload || buf.data.len() != total {
@@ -213,15 +216,18 @@ pub fn core_blob_write(state: State<'_, CoreState>, request: Request<'_>) -> Res
 }
 
 /// Reads a piece of a kept result (async: off the main thread, as core_blob_write).
+/// The page reads forward (header, then each array in order: TS readKept), so
+/// every array that ends before this piece is freed here: the core's copy
+/// shrinks as the page's grows, instead of both being whole at once.
 #[tauri::command(async)]
 pub fn core_blob_read(state: State<'_, CoreState>, blob_id: String, offset: usize, length: usize) -> Result<Response, String> {
     crate::guard::sync(|| {
         let mut blobs = state.blobs.lock().map_err(|_| "blob table poisoned")?;
         let b = blobs.get_mut(&blob_id).filter(|b| !b.upload).ok_or_else(|| format!("no result {blob_id}"))?;
         b.touched = Instant::now();
-        let s = offset.min(b.data.len());
-        let e = s.saturating_add(length.min(PIECE)).min(b.data.len());
-        Ok(Response::new(b.data[s..e].to_vec()))
+        let r = b.result.as_mut().ok_or_else(|| format!("no result {blob_id}"))?;
+        r.release_before(offset);
+        Ok(Response::new(r.read(offset, length.min(PIECE))?))
     })
 }
 
@@ -429,7 +435,7 @@ async fn cell_job(
             noor_core::pool().install(|| op(&occ, &r, p))
         })
         .await?;
-        respond(&state, out)
+        respond(&state, Container::from_bytes(out))
     })
     .await
 }

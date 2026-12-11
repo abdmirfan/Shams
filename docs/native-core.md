@@ -80,6 +80,17 @@ empty body and the header `noor-blob`. `src/native/core.ts` `callCore` does
 all of this. A 5M-triangle import result (~200 MB) is then about 1.5 s of
 transfer, versus ~10 s in one piece.
 
+A kept result is held **once** (2 GB work, step 3): an import's arrays go
+into a `wire::Container` as they are (head bytes plus the arrays at their
+offsets), never copied into one NCB1 buffer, and `core_blob_read` serves the
+bytes from them. The page reads forward (header, then each array in order), so
+each read frees every array that ends before its offset: the core's copy
+shrinks while the page's grows. Bytes read are identical to
+`Writer::try_finish` (wire.rs tests, and the CLI's `import-path`, which reads
+its result back the same way). Measured on 5M boxes: kept 465 MB with a
+465 MB result (was 930 MB at encode), peak while reading 473 MB, 19 MB left
+before the free.
+
 UI thread (review B2): a model file is never read whole on the UI thread. `callCore` takes a
 `Blob` (the `File`) and reads it with `file.slice()` one piece at a time straight into
 `core_blob_write`; the pieces it sent are also kept as small Blobs for saving the project
