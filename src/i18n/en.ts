@@ -116,7 +116,7 @@ export const en = {
     cardLabel: "{name}, {city}, {d}", removedNote: "Removed from the list. The file itself was not deleted.", openFailed: "Could not open this project: {e}",
     noThumb: "No preview",
   },
-  project: {
+  project: { keeping: "Keeping a recovery copy of your changes…", closing: "Saving before Noor closes…", 
     untitled: "Untitled", unsaved: "Unsaved changes", save: "Save", saveAs: "Save as…", saved: "Saved.", saveFailed: "Could not save: {e}", saveCancelled: "Saving cancelled. Nothing was written.", openError: "The project could not be read: {e}", autosaveFailed: "Autosave is not working, so there is no recovery copy of your latest changes: {e}. Save the project (Ctrl+S) to keep your work.",
     saveDialog: "Save Noor project", openDialog: "Open Noor project", namePrompt: "Project name",
     restoreTitle: "Noor did not close properly last time.", restoreText: "Restore the latest autosave, \"{name}\" ({d})?", restore: "Restore", discard: "No thanks",
@@ -127,6 +127,15 @@ export const en = {
       notZip: "This file is damaged or is not a Noor project.", missingProject: "This file has no project settings, so it is not a Noor project.",
       badProject: "The project settings in this file are damaged: {e}", newer: "This project was saved by a newer version of Noor. Update Noor to open it.",
       tooOld: "This project file has no valid format version.", missingModel: "The model stored in this project is missing from the file.",
+    },
+    core: {
+      diskFullProject: "There is not enough free space on the drive you are saving to. Noor needs up to about {gb} GB there. Free some space or save to another drive.",
+      diskFullData: "There is not enough free disk space to unpack this project's model. Noor keeps a private working copy of it and needs about {gb} GB free on the drive that holds its data (usually C:). Free some space and try again.",
+      diskFullAny: "There is not enough free disk space. Free some space and try again.",
+      notAllowed: "Noor only uses files you chose yourself. Choose the file again with Open or Save as.",
+      refused: "This file holds more than a Noor project can (too many or too large entries), so Noor did not open it. It may be damaged or not made by Noor.",
+      workingCopyGone: "Noor's working copy of the model is gone (it may have been removed to free disk space), so the project cannot be saved with its model. Import the model again, then save.",
+      workingCopyDamaged: "Noor's working copy of the model changed on disk and no longer matches what was imported, so nothing was saved. Import the model again, then save.",
     },
   },
   export: {

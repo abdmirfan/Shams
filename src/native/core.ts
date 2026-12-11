@@ -88,6 +88,14 @@ export interface CallOptions {
    * way, without a second whole-file copy on the UI thread (review B2/R3).
    */
   onPiece?: (name: string, bytes: Uint8Array, offset: number) => void;
+  /**
+   * Once the command runs, a cancel asks the core to stop and then waits for
+   * its answer instead of rejecting at once: a job past its point of no
+   * return (a save renamed over the file) answers with its real result, so
+   * the page never reports "nothing was written" after the file was replaced
+   * (review of the 2 GB work, S1). The upload before it still rejects at once.
+   */
+  settleOnCancel?: boolean;
 }
 
 const isBlob = (a: BodyArray): a is Blob => typeof Blob !== "undefined" && a instanceof Blob;
@@ -122,7 +130,7 @@ export async function callCore(cmd: string, meta: Record<string, unknown>, array
     if (cancelled) return;
     cancelled = true;
     if (started) void invoke("core_cancel", { jobId }).catch(() => {});
-    rejectAbort(cancelError());
+    if (!(started && opts.settleOnCancel)) rejectAbort(cancelError());
   };
   if (opts.signal?.aborted) throw cancelError();
   opts.signal?.addEventListener("abort", onAbort);
@@ -180,17 +188,18 @@ export async function callCore(cmd: string, meta: Record<string, unknown>, array
       run = invoke<ArrayBuffer>(cmd, new Uint8Array(0), { headers: { "noor-blob": blob } });
     }
     started = true;
+    const settle = !!opts.settleOnCancel;
     // A result that arrives after a cancel is freed (it may be a kept blob).
     run.then((buf) => {
-      if (!cancelled) return;
+      if (!cancelled || settle) return;
       try {
         const id = decodeWire(new Uint8Array(buf)).meta.blobId;
         if (typeof id === "string") void invoke("core_blob_free", { blobId: id }).catch(() => {});
       } catch { /* not a container */ }
     }, () => {});
-    const first = new Uint8Array(await race(run));
+    const first = new Uint8Array(await (settle ? run : race(run)));
     upload = null; // the command took the stored body
-    check();
+    if (!settle) check();
     const dec = decodeWire(first);
     const blobId = dec.meta.blobId as string | undefined;
     if (!blobId) return dec;
@@ -202,7 +211,8 @@ export async function callCore(cmd: string, meta: Record<string, unknown>, array
   } catch (e) {
     // The upload is freed whatever failed (core_blob_free is idempotent; review S5).
     if (upload) void invoke("core_blob_free", { blobId: upload }).catch(() => {});
-    if (cancelled) throw cancelError();
+    // Settled: the core's own answer stands (its "cancelled", or the error that stopped it).
+    if (cancelled && !(started && opts.settleOnCancel)) throw cancelError();
     throw e instanceof CoreError ? e : coreError(e);
   } finally {
     opts.signal?.removeEventListener("abort", onAbort);

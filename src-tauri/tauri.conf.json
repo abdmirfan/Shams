@@ -71,5 +71,10 @@
       }
     ],
     "longDescription": "Noor (نور) shows students how sun, shade and climate meet their building: sun path, shadows, sun hours, climate charts and exports, from their own 3D models."
+  },
+  "plugins": {
+    "fs": {
+      "scopeDroppedPaths": false
+    }
   }
 }
