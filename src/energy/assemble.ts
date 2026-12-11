@@ -76,13 +76,6 @@ export const DEFAULT_HVAC_SYSTEMS: HvacSystem[] = [{
   eer: 8.5,
   heater: "electric",
   outdoorAir: false,
-}, {
-  id: "window-ac-ceer-16",
-  names: { en: "Window AC, efficient unit (US 2026 minimum, CEER 16.0), electric heater in winter", ar: "مكيف شباك عالي الكفاءة (الحد الأدنى الأمريكي 2026، CEER 16.0)، مدفأة كهربائية شتاءً" },
-  template: "window-ac",
-  eer: 16,
-  heater: "electric",
-  outdoorAir: false,
 }];
 export const DEFAULT_HVAC_SYSTEM_ID = "split-901-2019";
 

@@ -183,28 +183,34 @@ describe("IDF writer", () => {
     const unit = r.of("ZoneHVAC:PackagedTerminalAirConditioner")[0];
     expect(unit.slice(3, 5)).toEqual(["room-a_exhaust", "room-a_supply"]);
     expect(unit.slice(11, 14)).toEqual(["Autosize", "Autosize", "Autosize"]); // vent damper open: design outdoor air
-    expect(unit[21]).toBe("Always_Off"); // fan cycles with the compressor
+    expect(unit[21]).toBe("occ"); // vent open: fan on while the program wants outdoor air
     const coil = r.of("Coil:Cooling:DX:SingleSpeed")[0];
     expect(Number(coil[4])).toBeCloseTo(0.65, 9);
     expect(Number(coil[5])).toBeCloseTo(8.5 / 3.412141633, 6);
+    expect([coil[7], coil[8]]).toEqual(["0", "0"]); // rated fan power: already inside the net EER
     const ff = r.of("Curve:Quadratic").find((o) => o[1].endsWith("eir_ff"))!;
     expect(Number(ff[2]) + Number(ff[3]) + Number(ff[4])).toBeCloseTo(1, 9);
-    expect(r.of("Curve:Biquadratic").find((o) => o[1].endsWith("cap_ft"))!.slice(-1)).toEqual(["55"]);
+    expect(r.of("Curve:Biquadratic").find((o) => o[1].endsWith("cap_ft"))!.slice(-4)).toEqual(["12.78", "23.89", "21.1", "55"]);
+    // The unit cools first, the heater heats first.
+    expect(r.of("ZoneHVAC:EquipmentList")[0].slice(3, 13)).toEqual(["ZoneHVAC:PackagedTerminalAirConditioner", "room-a_window_ac", "1", "2", "", "", "ZoneHVAC:Baseboard:Convective:Electric", "room-a_window_ac_heater", "2", "1"]);
     const fan = r.of("Fan:OnOff")[0];
     expect([fan[3], fan[4]]).toEqual(["1", "0"]); // fan power is inside the net EER
     expect(r.of("Coil:Heating:Electric")[0].slice(2, 5)).toEqual(["Always_Off", "1", "0"]);
     expect(r.of("ZoneHVAC:Baseboard:Convective:Electric")).toHaveLength(1);
     expect(r.of("ZoneVentilation:DesignFlowRate")).toHaveLength(0);
     expect(r.of("Output:Variable").map((o) => o[2])).toContain("Zone Packaged Terminal Air Conditioner Total Cooling Energy");
-    expect(r.out.notes.join(" ")).toMatch(/Window-AC cooling curves .* up to 55 °C/);
+    expect(r.out.notes.join(" ")).toMatch(/Window-AC cooling curves .* from 21.1 to 55 °C/);
     // Vent closed: program air separately; no heater; bad EER refused.
     const c = run({ outdoorAir: false, heater: "none" });
     expect(c.of("ZoneHVAC:PackagedTerminalAirConditioner")[0].slice(11, 14)).toEqual(["0", "0", "0"]);
+    expect(c.of("ZoneHVAC:PackagedTerminalAirConditioner")[0][21]).toBe("Always_Off"); // vent closed: fan cycles
     expect(c.of("ZoneVentilation:DesignFlowRate").length).toBeGreaterThan(0);
     expect(c.of("ZoneHVAC:Baseboard:Convective:Electric")).toHaveLength(0);
     expect(c.out.notes.join(" ")).toMatch(/window AC and no heater/);
     const bad = fixture(); bad.hvacSystems = [{ ...base, eer: 0 }];
     expect(checkModel(bad).join(" ")).toMatch(/EER must be/);
+    const hot = fixture(); hot.hvacSystems = [{ ...base, coolingCurveMaxOutdoorC: 80 }];
+    expect(checkModel(hot).join(" ")).toMatch(/curve limit must be 35-60/);
     if (process.env.NOOR_EP_OUT) {
       // Honeybee comparison variant (validation/honeybee-hvac, WindowAC_ElectricBaseboard): fixed ground.
       const fx = run({}, "fixed");
