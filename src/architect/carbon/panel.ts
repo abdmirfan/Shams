@@ -11,10 +11,10 @@ import { CONSTRUCTIONS, getConstruction, getMaterial, prop } from "../../materia
 import { boqCarbon, type BoqResult, type LayerIssue } from "./compute";
 import { CLF, clfFactor, clfMatches } from "./clf";
 import { CARBON_CREDITS } from "./credits";
-import { iso, missingMaterials, num, opRows, resultRows, sourceLines, unitText, EMBODIED } from "./format";
+import { coverageNotes, fsi, iso, kg, missingMaterials, num, opRows, resultRows, sourceLines, summedLabel, unitText, EMBODIED } from "./format";
 import { carbonMapping } from "./mapping";
-import { OekobaudatClient, oekobaudatFactor, type OekobaudatDataset, type SearchHit } from "./oekobaudat";
-import { IRAQ_GRID_2024, operationalCarbon, DIESEL_CO2_KG_PER_TJ } from "./operational";
+import { OekobaudatClient, OekobaudatError, oekobaudatFactor, type OekobaudatDataset, type SearchHit } from "./oekobaudat";
+import { IRAQ_GRID_2024, IRAQ_TD_LOSSES, operationalCarbon, DIESEL_CO2_KG_PER_TJ, DIESEL_WTT_KG_PER_GJ } from "./operational";
 import { datasetIndex, resolveFactor, type Resolution } from "./resolve";
 import { defaultSettings, normalizeSettings, type CarbonSettings, type MaterialChoice } from "./settings";
 import { AR, EN, fill, type KStrings } from "./strings";
@@ -161,14 +161,21 @@ export class CarbonPanel {
     const el = h("div", { class: "carbon-results", role: "status", "aria-live": "polite" });
     if (!r.lines.length) { el.append(h("p", { class: "muted" }, T.noLines)); return el; }
     const rows = resultRows(r, cname, T);
+    const sumHead = r.summed.length ? fill(T.colTotal, { modules: iso(summedLabel(r)) }) : T.colTotalNone;
     el.append(
       h("p", { class: "muted small" }, `${T.unitKg}`),
-      h("table", { class: "carbon-table" },
-        h("thead", {}, h("tr", {}, ...[T.colConstruction, T.colArea, ...EMBODIED, T.colTotal, T.colD].map((t) => h("th", { scope: "col" }, t)))),
-        h("tbody", {}, ...rows.map((w) => h("tr", {}, h("th", { scope: "row" }, w.name), h("td", {}, w.area), ...w.cells.map((c) => h("td", {}, c)), h("td", {}, h("strong", {}, w.total)), h("td", {}, w.d))))));
+      // The table is wider than the side panel: it scrolls inside its own box, never past the panel.
+      h("div", { class: "carbon-table-wrap", "data-role": "carbon-table-wrap", style: "max-width:100%;overflow-x:auto" },
+        h("table", { class: "carbon-table", style: "white-space:nowrap" },
+          h("thead", {}, h("tr", {}, ...[T.colConstruction, T.colArea, ...EMBODIED, sumHead, T.colD].map((t) => h("th", { scope: "col" }, t)))),
+          h("tbody", {}, ...rows.map((w) => h("tr", {}, h("th", { scope: "row", style: "white-space:normal" }, w.name), h("td", {}, w.area), ...w.cells.map((c) => h("td", {}, c)), h("td", {}, h("strong", {}, w.total)), h("td", {}, w.d)))))));
+    if (!r.summed.length) el.append(h("p", { class: "warn", role: "note", "data-role": "carbon-novalue" }, T.noValueYet));
+    else el.append(h("p", { class: "muted small", "data-role": "carbon-summed" }, fill(T.totalNote, { modules: iso(summedLabel(r)) })));
     const missing = missingMaterials(r);
-    if (missing.length) el.append(h("p", { class: "warn", role: "note" }, fill(T.missingData, { names: missing.map(mname).join(", ") })));
-    if (r.incomplete.length) el.append(h("p", { class: "warn", role: "note" }, fill(T.incomplete, { modules: r.incomplete.join(", ") })));
+    if (missing.length) el.append(h("p", { class: "warn", role: "note" }, fill(T.missingData, { names: missing.map((id) => fsi(mname(id))).join(T.listSep) })));
+    const cov = coverageNotes(r, mname, T);
+    if (cov.incomplete.length) el.append(h("div", { class: "warn", role: "note", "data-role": "carbon-incomplete" }, h("p", {}, T.incomplete), h("ul", { class: "small" }, ...cov.incomplete.map((t) => h("li", {}, t)))));
+    if (cov.notDeclared.length && r.summed.length) el.append(h("p", { class: "muted small", "data-role": "carbon-notdeclared" }, fill(T.notDeclared, { modules: iso(cov.notDeclared.join(", ")) })));
     if (!r.lines.some((l) => l.carbon.parts.some((p) => p.values.A4 != null))) el.append(h("p", { class: "muted small" }, T.a4Off));
     el.append(h("p", { class: "muted small" }, T.dNote));
     const src = sourceLines(r, mname, T);
@@ -198,17 +205,20 @@ export class CarbonPanel {
     const choice = this.s.choices[id] ?? { source: "auto" };
     const res = this.resolve(id);
     const row = h("div", { class: "carbon-material", "data-material": id, style: "border-top:1px solid var(--line, #8884);padding:6px 0" });
-    row.append(h("strong", {}, mname(id)), h("span", { class: "muted small" }, ` · ${iso(`${num(totalMass)} kg`)}`));
+    row.append(h("strong", {}, mname(id)), h("span", { class: "muted small" }, ` · ${iso(num(totalMass))} ${T.units.kg}`));
     // What is used now, with source and region.
     if (res.status === "ok") {
       const f = res.factor;
       row.append(h("p", { class: "small", "data-role": "factor" },
-        `${T.colFactor}: ${iso(`${num(f.values["A1-A3"] ?? NaN)} ${T.unitKg}`)} / ${unitText(f.unit, T)} · ${f.source.label} · ${f.source.version} · ${f.source.attribution}`),
-        h("p", { class: "muted small" }, fill(T.regionNote, { region: f.source.region })));
+        `${T.colFactor}: ${kg(f.values["A1-A3"] ?? null, T)} / ${unitText(f.unit, T)} · ${fsi(f.source.label)} · ${fsi(f.source.version)} · ${fsi(f.source.attribution)}`),
+        h("p", { class: "muted small" }, fill(T.regionNote, { region: fsi(f.source.region) })));
       if (f.source.kind === "oekobaudat" && f.source.retrieved) row.append(h("p", { class: "muted small" }, fill(T.oekoCached, { date: iso(f.source.retrieved.slice(0, 10)) })));
     } else {
-      const msg = res.status === "none" ? T.status[res.reason] : res.status === "needsFetch" ? T.status.needsFetch : fill(T.status.badUnit, { label: res.label });
-      row.append(h("p", { class: res.status === "none" && res.reason === "noData" ? "muted small" : "warn small" }, msg));
+      const msg = res.status === "none" ? T.status[res.reason]
+        : res.status === "needsFetch" ? T.status.needsFetch
+        : res.status === "userIncomplete" ? fill(T.status.userIncomplete, { needs: res.needs.map((n) => T.userNeeds[n]).join(T.listSep) })
+        : fill(T.status.badUnit, { label: fsi(res.label) });
+      row.append(h("p", { class: res.status === "none" && res.reason === "noData" ? "muted small" : "warn small", "data-role": "factor-status" }, msg));
     }
     for (const i of issues) if (i !== "noFactor") row.append(h("p", { class: "warn small" }, T.issues[i]));
     if (map?.noData) row.append(h("p", { class: "muted small" }, ar ? map.noData.ar : map.noData.en));
@@ -220,7 +230,8 @@ export class CarbonPanel {
       style: "width:100%;min-width:0", "aria-label": T.choice,
       onchange: (e: Event) => {
         const k = (e.target as HTMLSelectElement).value as MaterialChoice["source"];
-        if (k === "user") this.setChoice(id, { source: "user", value: 0, unit: "kg", amount: 1, note: "", region: "" });
+        // Starts empty and unusable: no value counts until a positive number and its source are entered.
+        if (k === "user") this.setChoice(id, { source: "user", value: null, unit: "kg", amount: 1, note: "", region: "" });
         else if (k === "clf") { const first = clfMatches(map?.clf ?? [])[0] ?? CLF.entries[0]; this.setChoice(id, first ? { source: "clf", id: first.id } : { source: "none" }); }
         else if (k === "oekobaudat") { this.open.add(`oeko:${id}`); this.build(); }
         else this.setChoice(id, { source: k } as MaterialChoice);
@@ -241,19 +252,24 @@ export class CarbonPanel {
   private userInputs(id: string, c: Extract<MaterialChoice, { source: "user" }>, T: KStrings): HTMLElement {
     const upd = (p: Partial<typeof c>) => this.setChoice(id, { ...c, ...p });
     return h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:6px" },
-      h("label", { style: field }, h("span", { class: "small" }, T.userValue), numIn(c.value, (v) => upd({ value: v ?? 0 }), { step: "any" })),
+      h("label", { style: field }, h("span", { class: "small" }, T.userValue), numIn(c.value, (v) => upd({ value: v }), { min: 0, step: "any", "aria-invalid": c.value == null || c.value <= 0 ? "true" : null })),
       h("label", { style: field }, h("span", { class: "small" }, T.userUnit),
         h("select", { onchange: (e: Event) => upd({ unit: (e.target as HTMLSelectElement).value as UnitKind }) },
           ...UNIT_KINDS.map((u) => h("option", { value: u, selected: u === c.unit }, T.units[u])))),
       h("label", { style: field }, h("span", { class: "small" }, T.userAmount), numIn(c.amount, (v) => upd({ amount: v && v > 0 ? v : 1 }), { min: 0, step: "any" })),
       h("label", { style: field }, h("span", { class: "small" }, T.userRegion), h("input", { type: "text", value: c.region, onchange: (e: Event) => upd({ region: (e.target as HTMLInputElement).value.slice(0, 80) }) })),
-      h("label", { style: field + ";grid-column:1/-1" }, h("span", { class: "small" }, T.userNote), h("input", { type: "text", value: c.note, onchange: (e: Event) => upd({ note: (e.target as HTMLInputElement).value.slice(0, 300) }) })));
+      h("label", { style: field + ";grid-column:1/-1" }, h("span", { class: "small" }, T.userNote), h("input", { type: "text", value: c.note, "aria-invalid": c.note.trim() ? null : "true", onchange: (e: Event) => upd({ note: (e.target as HTMLInputElement).value.slice(0, 300) }) })),
+      h("p", { class: "muted small", style: "grid-column:1/-1" }, T.userHint));
   }
 
   private oekoSearch(id: string, terms: string[], T: KStrings, choice: MaterialChoice): HTMLElement {
     const st = this.search.get(id) ?? { term: terms[0] ?? "", busy: false, hits: null, error: null, all: false };
     this.search.set(id, st);
     const box = h("div", { class: "carbon-oeko", style: "margin-top:4px" });
+    if (!this.client.online) {
+      box.append(h("p", { class: "muted small", "data-role": "oeko-unavailable" }, T.oekoNotInBuild));
+      return box;
+    }
     const input = h("input", { type: "search", value: st.term, list: `carbon-terms-${id}`, style: "width:100%;min-width:0", onchange: (e: Event) => { st.term = (e.target as HTMLInputElement).value; } });
     box.append(
       h("label", { style: field }, h("span", { class: "small" }, T.oekoSearch), input),
@@ -263,7 +279,7 @@ export class CarbonPanel {
       h("p", { class: "muted small" }, T.oekoUntested),
     );
     if (st.busy) box.append(h("p", { class: "muted small" }, st.hits ? T.oekoFetching : T.oekoSearching));
-    if (st.error) box.append(h("p", { class: "warn small", role: "alert" }, fill(T.oekoFailed, { why: st.error })));
+    if (st.error) box.append(h("p", { class: "warn small", role: "alert" }, st.error));
     if (st.hits && !st.busy) {
       if (!st.hits.length) box.append(h("p", { class: "muted small" }, fill(T.oekoNoHits, { term: st.term })));
       else box.append(h("ul", { class: "small" }, ...st.hits.map((hit) => h("li", {},
@@ -284,7 +300,7 @@ export class CarbonPanel {
 
   private async runSearch(st: SearchState) {
     st.busy = true; st.error = null; st.hits = null; this.build();
-    try { st.hits = (await this.client.search(st.term, { all: st.all })).hits; } catch (e) { st.error = e instanceof Error ? e.message : String(e); }
+    try { st.hits = (await this.client.search(st.term, { all: st.all })).hits; } catch (e) { st.error = errorText(e, kstr()); }
     st.busy = false;
     if (!this.disposed) this.build();
   }
@@ -299,7 +315,7 @@ export class CarbonPanel {
       this.open.delete(`oeko:${id}`);
       this.setChoice(id, { source: "oekobaudat", uuid: ds.uuid, version: ds.version });
       return;
-    } catch (e) { st.error = e instanceof Error ? e.message : String(e); }
+    } catch (e) { st.error = errorText(e, kstr()); }
     st.busy = false;
     if (!this.disposed) this.build();
   }
@@ -340,13 +356,15 @@ export class CarbonPanel {
     box.append(h("table", { class: "carbon-table" },
       h("thead", {}, h("tr", {}, ...[T.colScenario, T.colPerYear, fill(T.colStudy, { years: iso(String(o.studyYears)) })].map((t) => h("th", { scope: "col" }, t)))),
       h("tbody", {}, ...opRows(r, o.generatorShare, T).map((w) => h("tr", {}, h("th", { scope: "row" }, w.label), h("td", {}, w.perYear), h("td", {}, w.study))))));
-    const gridSrc = o.gridOverride != null ? T.gridOverride : `${IRAQ_GRID_2024.source}, ${IRAQ_GRID_2024.licence}` + (o.includeLosses ? ` ÷ (1 − 0.22)` : "");
+    // English source text is isolated so its parentheses keep their order inside Arabic lines.
+    const gridSrc = o.gridOverride != null ? T.gridOverride : iso(`${IRAQ_GRID_2024.source}, ${IRAQ_GRID_2024.licence}` + (o.includeLosses ? `; ÷ (1 − ${IRAQ_TD_LOSSES.value}) technical losses` : ""));
     box.append(
       h("p", { class: "muted small", "data-role": "grid-source" }, fill(T.gridFactor, { x: iso(`${num(r.gridPerKwh, 3)} kgCO2e/kWh`), source: gridSrc })),
       h("p", { class: "muted small", "data-role": "generator-source" }, fill(T.genFactor, {
         x: iso(`${num(r.generator.perKwh, 3)} kgCO2e/kWh`), perL: iso(`${num(r.generator.perLitre, 3)} kgCO2e/L`), lpk: iso(`${num(o.litresPerKwh, 2)} L/kWh`),
-        source: `${DIESEL_CO2_KG_PER_TJ.source}${o.includeUpstream ? "; DESNZ 2026 WTT" : ""}`,
+        source: iso(`${DIESEL_CO2_KG_PER_TJ.source}${o.includeUpstream ? `; ${DIESEL_WTT_KG_PER_GJ.source}` : ""}`),
       })),
+      h("p", { class: o.includeUpstream || o.gridOverride != null ? "muted small" : "warn small", "data-role": "op-scope" }, o.includeUpstream ? T.scopeLifecycle : T.scopeMismatch),
       h("p", { class: "muted small" }, fill(T.litres, { x: iso(`${num(r.litresPerYear)} L`) })),
       h("p", { class: "muted small" }, T.noDecarb),
     );
@@ -361,6 +379,7 @@ export class CarbonPanel {
       h("label", { style: field }, h("span", {}, `${T.litresPerKwh} (${T.assumption})`), numIn(o.litresPerKwh, (v) => { if (v != null && v > 0) o.litresPerKwh = v; this.changed(); }, { min: 0.05, step: 0.01 })),
       h("label", { style: field }, h("span", {}, `${T.density} (${T.assumption})`), numIn(o.dieselDensity, (v) => { if (v != null && v > 0.7 && v < 1) o.dieselDensity = v; this.changed(); }, { min: 0.7, max: 1, step: 0.005 })),
       check(T.includeLosses, o.includeLosses, (b) => { o.includeLosses = b; }),
+      h("p", { class: "muted small", "data-role": "losses-note" }, T.lossesNote),
       check(T.includeUpstream, o.includeUpstream, (b) => { o.includeUpstream = b; }),
       h("label", { style: field }, h("span", {}, T.sector),
         h("select", { onchange: (e: Event) => { o.generatorSector = (e.target as HTMLSelectElement).value as "energy" | "residential"; this.changed(); } },
@@ -372,3 +391,13 @@ export class CarbonPanel {
   }
 }
 
+/** User-facing text of a failed ÖKOBAUDAT request: unreachable, error answer, or unusable answer. */
+export function errorText(e: unknown, T: KStrings): string {
+  const msg = e instanceof Error ? e.message : String(e);
+  if (e instanceof OekobaudatError) {
+    if (e.kind === "http") return fill(T.oekoHttp, { why: msg });
+    if (e.kind === "data" || e.kind === "request") return fill(T.oekoBad, { why: msg });
+    if (e.kind === "offline") return T.oekoNotInBuild;
+  }
+  return fill(T.oekoFailed, { why: msg });
+}

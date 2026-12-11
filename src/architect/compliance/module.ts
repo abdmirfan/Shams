@@ -1,8 +1,10 @@
 /**
  * Registry entry for the green-building pre-checks (src/ui/analyses/index.ts, tab "reports").
  *
- * Climate: the project's built-in climate file (site and release), for E_v,d,med
- * (diffuse horizontal illuminance, or irradiance × 110 lm/W) and the latitude.
+ * Climate: the project's built-in present-day climate file (site and release), for E_v,d,med
+ * (diffuse horizontal illuminance, or irradiance × 110 lm/W) and the latitude. Chosen on
+ * purpose (review N8): E_v,d,med is a property of the site's present climate, so a future
+ * weather file the project uses is not applied here; the EN 17037 card says so.
  * Daylight and envelope inputs: whatever setComplianceSource() provides. The analyses
  * thread feeds `annual` (spacesFromSensors) and `provision` (provisionSpacesFromDf); the
  * energy thread feeds `edge.envelope` (EnergyResult.envelope). See adapter.ts.
@@ -41,6 +43,8 @@ export function complianceDeps(host: AnalysisHost): ComplianceDeps {
       await t.write(new Blob([text], { type: ext === "csv" ? "text/csv" : "application/json" }));
       return t.label;
     },
+    // E_v,d,med uses the present-day file on purpose; the card says so when a future file is in use.
+    futureInUse: () => !!host.services.futureClimate?.(),
     onEdit: () => host.markDirty(),
   };
 }

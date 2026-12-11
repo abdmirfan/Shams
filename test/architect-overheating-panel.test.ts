@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { AR, EN } from "../src/architect/overheating/strings";
 import { buildReport } from "../src/architect/overheating/report";
 import { defaultSettings } from "../src/architect/overheating/settings";
-import { adaptiveLines, dayLabel, exposureLines, hourlyCsv, siteLines, summaryCsv, tm59bLine } from "../src/architect/overheating/format";
-import { MAY1 } from "../src/architect/overheating/criteria";
+import { adaptiveLines, CSV_CHUNK_HOURS, dayLabel, exposureLines, hourlyCsv, hourlyCsvChunked, siteLines, summaryCsv, tm59bLine } from "../src/architect/overheating/format";
+import { MAY1, tm52 } from "../src/architect/overheating/criteria";
 import { runningMeanHourly } from "../src/architect/overheating/adaptive";
 import { siteApplicability } from "../src/architect/overheating/criteria";
 
@@ -81,6 +81,33 @@ describe("room wording and CSV", () => {
     const july = hourly[1 + 200 * 24].split(",");
     expect(july[2]).toBe(""); // Tmax undefined above 30 °C
     expect(hourly[1 + MAY1].split(",")[2]).not.toBe("");
+  });
+  it("the hourly CSV is built in slices that each stay far below 100 ms (60 rooms), and equals the one-shot CSV", async () => {
+    const zones = Array.from({ length: 60 }, (_, i) => ({ zone: `z${i}`, name: `Room ${i}`, operativeC: room, occupied: occ }));
+    const big = { zones, source: "synthetic", freeRunning: true };
+    const brep = buildReport(big, defaultSettings(), climate);
+    const trm = runningMeanHourly(climate);
+    const slices: number[] = [];
+    let t = performance.now();
+    const csv = await hourlyCsvChunked(big, trm, brep, ["x"], async () => { slices.push(performance.now() - t); t = performance.now(); });
+    slices.push(performance.now() - t);
+    expect(slices).toHaveLength(Math.ceil(8760 / CSV_CHUNK_HOURS));
+    console.log(`hourly CSV, 60 rooms: slices ${slices.map((x) => x.toFixed(0)).join(" ")}; max ${Math.max(...slices).toFixed(1)} ms, total ${slices.reduce((a, b) => a + b, 0).toFixed(1)} ms`);
+    expect(Math.max(...slices)).toBeLessThan(50); // ≥ 2× margin for a machine twice as slow
+    expect(csv).toBe(hourlyCsv(big, trm, brep, ["x"]));
+  });
+  it("a hot-day partial pass reads as information only; the 20 % rule and S1 rule are Noor's; Arabic list commas and °م", () => {
+    expect(EN.method.join(" ")).toMatch(/Noor's own rules, not part of TM52/);
+    const t = new Float32Array(N).fill(25);
+    for (let h = 151 * 24; h < 156 * 24; h++) t[h] = 32;
+    const z = { ...rep.zones[0], role: "nonDomestic" as const, adaptive: tm52(new Float32Array(N).fill(24), null, t) };
+    const lines = adaptiveLines(z, EN).map((l) => l.text).join(" | ");
+    expect(lines).toMatch(/No pass is given: 120 of the 120 hours left out are on the hottest days/);
+    expect(lines).not.toMatch(/not overheating/);
+    expect(adaptiveLines(z, EN, false).map((l) => l.text).join(" ")).toMatch(/not the right test/);
+    const ar = siteLines(rep.site, "climate", "x", AR)[1].text;
+    expect(ar).toContain("، ");
+    expect(ar).not.toContain("°C");
   });
 });
 

@@ -1,5 +1,5 @@
 {
- "_fixtureNote": "SYNTHETIC fixture in the ILCD+EPD JSON shape (format=JSON, view=extended) seen in published datasets. Values are made up for the parser test and are NOT ÖKOBAUDAT data.",
+ "_fixtureNote": "SYNTHETIC fixture in the ILCD+EPD JSON shape (format=JSON, view=extended) of an EN 15804+A2 EF 3.0 dataset. The GWP-total method UUID and its names are the real ones (EF 3.0: 6a37f984-a4b3-458a-a20a-64418c145fa2, 'Global Warming Potential - total (GWP-total)', as in ÖKOBAUDAT lciamethods/6a37f984 v04.00.017 and dataset 34303fdd-…, 20.23.050). The GWP-fossil entry, the values and the dataset are made up for the parser test and are NOT ÖKOBAUDAT data. For the real EF 3.1 shape see oekobaudat-ef31-b822aa09.json.",
  "processInformation": {
   "dataSetInformation": { "UUID": "11111111-2222-4333-8444-555555555555", "name": { "baseName": [ { "value": "Mauerziegel (Fixture)", "lang": "de" }, { "value": "Clay brick (fixture)", "lang": "en" } ] } },
   "quantitativeReference": { "type": "Reference flow(s)", "referenceToReferenceFlow": [ 0 ] },
@@ -16,9 +16,9 @@
   "materialProperties": [ { "name": "gross density", "value": "1500.0", "unit": "kg/m^3", "unitDescription": "kilograms per cubic metre" } ]
  } ] },
  "LCIAResults": { "LCIAResult": [
-  { "referenceToLCIAMethodDataSet": { "refObjectId": "00000000-0000-4000-8000-000000000001", "shortDescription": [ { "value": "Climate change - fossil (GWP-fossil)", "lang": "en" } ] },
+  { "referenceToLCIAMethodDataSet": { "refObjectId": "00000000-0000-4000-8000-000000000001", "shortDescription": [ { "value": "Global Warming Potential - fossil fuels (GWP-fossil)", "lang": "en" } ] },
     "other": { "anies": [ { "name": "referenceToUnitGroupDataSet", "value": { "shortDescription": [ { "value": "kg CO2 eq." } ] } }, { "module": "A1-A3", "value": "199.0" } ] } },
-  { "referenceToLCIAMethodDataSet": { "refObjectId": "00000000-0000-4000-8000-000000000002", "shortDescription": [ { "value": "Climate change - total (GWP-total)", "lang": "en" } ] },
+  { "referenceToLCIAMethodDataSet": { "refObjectId": "6a37f984-a4b3-458a-a20a-64418c145fa2", "shortDescription": [ { "value": "Global Warming Potential - total (GWP-total)", "lang": "en" }, { "value": "Globales Erwärmungspotenzial - total (GWP-total)", "lang": "de" } ] },
     "other": { "anies": [
      { "name": "referenceToUnitGroupDataSet", "value": { "shortDescription": [ { "value": "kg CO2 eq." } ] } },
      { "module": "A1-A3", "value": "210.5" },

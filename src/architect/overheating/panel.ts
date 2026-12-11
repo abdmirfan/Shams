@@ -12,7 +12,7 @@ import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
 import { runningMeanFor, validateInput, type OverheatingInput } from "./adapter";
 import { buildReport, type OverheatingReport } from "./report";
-import { adaptiveLines, exposureLines, hourlyCsv, iso, siteLines, summaryCsv, tm59bLine, type Line } from "./format";
+import { adaptiveLines, exposureLines, hourlyCsvChunked, iso, siteLines, summaryCsv, tm59bLine, type Line } from "./format";
 import { AR, EN, fill, type OStrings } from "./strings";
 import { defaultSettings, normalizeSettings, parseThresholds, type OverheatingSettings } from "./settings";
 import { siteApplicability } from "./criteria";
@@ -122,7 +122,7 @@ export class OverheatingPanel {
         return;
       }
       const problems = validateInput(input);
-      if (problems.length) throw new Error(fill(T.badInput, { why: problems.map((p) => `${p.zone} ${p.problem}`).join(", ") }));
+      if (problems.length) throw new Error(fill(T.badInput, { why: problems.map((p) => `${p.zone} ${p.problem}`).join(T.listSep) }));
       const rep = buildReport(input, this.s, climate.dryBulb);
       const trm = runningMeanFor(input, climate.dryBulb)!.trm;
       this.last = { rep, input, trm };
@@ -154,7 +154,7 @@ export class OverheatingPanel {
       const box = h("details", { class: "overheating-room" }, h("summary", {}, `${z.name}: ${T.lights[z.light]}`));
       this.lines(box, exposureLines(z, T));
       box.append(h("h4", {}, z.role === "nonDomestic" ? T.tm52Title : T.tm59aTitle));
-      this.lines(box, adaptiveLines(z, T));
+      this.lines(box, adaptiveLines(z, T, rep.freeRunning));
       const b = tm59bLine(z, T);
       if (b) { box.append(h("h4", {}, T.tm59bTitle)); this.lines(box, [b]); }
       el.append(box);
@@ -165,7 +165,7 @@ export class OverheatingPanel {
       const footer = [FOOTER, `Temperatures: ${rep.source}`, `Climate: ${label}`];
       el.append(
         h("button", { type: "button", onclick: async () => { const l = await save("overheating-summary.csv", summaryCsv(rep, footer)); if (l) msg.textContent = fill(T.saved, { label: l }); } }, T.saveSummary),
-        h("button", { type: "button", onclick: async () => { const x = this.last; if (!x) return; const l = await save("overheating-hourly.csv", hourlyCsv(x.input, x.trm, x.rep, footer)); if (l) msg.textContent = fill(T.saved, { label: l }); } }, T.saveHourly),
+        h("button", { type: "button", onclick: async () => { const x = this.last; if (!x) return; const l = await save("overheating-hourly.csv", await hourlyCsvChunked(x.input, x.trm, x.rep, footer)); if (l) msg.textContent = fill(T.saved, { label: l }); } }, T.saveHourly),
         msg);
     }
   }

@@ -18,8 +18,10 @@ class FakeEl {
 
 describe("compliance settings", () => {
   it("normalises", () => {
-    expect(normalizeComplianceSettings(null)).toEqual({ v: 1, projectType: "newConstruction" });
-    expect(normalizeComplianceSettings({ projectType: "healthcare" })).toEqual({ v: 1, projectType: "healthcare" });
+    expect(normalizeComplianceSettings(null)).toEqual({ v: 1, projectType: "newConstruction", glareChecked: false });
+    expect(normalizeComplianceSettings({ projectType: "healthcare" })).toEqual({ v: 1, projectType: "healthcare", glareChecked: false });
+    expect(normalizeComplianceSettings({ glareChecked: "yes" }).glareChecked).toBe(false);
+    expect(normalizeComplianceSettings({ glareChecked: true }).glareChecked).toBe(true);
   });
 });
 
@@ -52,8 +54,13 @@ describe("compliance panel", () => {
     };
     await panel.compute();
     const leed = cards()[0];
-    expect(leed.attrs["data-status"]).toBe("compliant");
-    expect(leed.textContent).toContain("LEED v4.1 Daylight, Option 1: compliant, 2 points (provisional: the LM-83 operable-blind rule was not applied");
+    expect(leed.attrs["data-status"]).toBe("compliantPending");
+    expect(leed.textContent).toContain("Compliant pending glare control (this credit only): LEED v4.1 Daylight, Option 1: sDA criterion met, 2 points; compliant pending the glare-control requirement, which Noor does not check (provisional: the LM-83 operable-blind rule was not applied");
+    expect(leed.all().some((e) => e.attrs["data-role"] === "leed-glare")).toBe(true);
+    panel.applySettings({ glareChecked: true });
+    await panel.compute();
+    expect(cards()[0].attrs["data-status"]).toBe("compliant");
+    expect(cards()[0].textContent).toContain("LEED v4.1 Daylight, Option 1: compliant, 2 points (provisional:");
     expect(leed.textContent).toContain("work plane 0.750 m");
     expect(leed.textContent).toContain("ASE1000,250 above 10 % in: Office");
     const edge = cards()[3];

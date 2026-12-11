@@ -68,6 +68,9 @@ describe("EN 17037 daylight provision", () => {
     for (let i = 0; i < 4380; i++) dhi[i] = 150;
     expect(evMed(nan, dhi)).toEqual({ lux: 16500, from: "irradiance", hours: 4380 });
     expect(evMed(null, null)).toBeNull();
+    // EPW missing codes (999999 lux, 9999 W/m²) are never values, even if the parser left them.
+    expect(evMed(new Float32Array(8760).fill(999999), dhi)).toEqual({ lux: 16500, from: "irradiance", hours: 4380 });
+    expect(evMed(null, new Float32Array(8760).fill(9999))).toBeNull();
   });
   it("targets from E_v,d,med reproduce Table A.3 (Nicosia 18 100 lx: 0.6 / 1.7 / 2.8 / 4.1 %)", () => {
     const d = dfTargets(18100);
@@ -137,10 +140,18 @@ describe("EDGE input sheet", () => {
 describe("cards and wording", () => {
   const ctx = { projectType: "newConstruction" as const, lat: 33.31, climateLabel: "Baghdad ERA5 2026.2", ev: { lux: 16500, from: "irradiance" as const, hours: 4380 } };
   it("LEED verdict is scoped to the credit and option", () => {
-    const c = leedCard({ annual: annual([sp("Office", 30, 0.7), sp("Meeting", 10, 0.1)]) }, ctx, EN).card;
+    // Glare control unchecked: never plainly "compliant".
+    const p = leedCard({ annual: annual([sp("Office", 30, 0.7), sp("Meeting", 10, 0.1)]) }, ctx, EN).card;
+    expect(p.status).toBe("compliantPending");
+    expect(p.verdict).toBe("LEED v4.1 Daylight, Option 1: sDA criterion met, 2 points; compliant pending the glare-control requirement, which Noor does not check");
+    expect(p.verdict).not.toMatch(/: compliant,/);
+    expect(EN.statuses.compliantPending).toBe("Compliant pending glare control (this credit only)");
+    const g = { ...ctx, glareChecked: true };
+    const c = leedCard({ annual: annual([sp("Office", 30, 0.7), sp("Meeting", 10, 0.1)]) }, g, EN).card;
     expect(c.status).toBe("compliant");
     expect(c.verdict).toBe("LEED v4.1 Daylight, Option 1: compliant, 2 points");
-    const one = leedCard({ annual: annual([sp("Office", 10, 0.45)]) }, ctx, EN).card;
+    expect(c.assumed).toContain("Glare-control requirement confirmed by the user, not checked by Noor.");
+    const one = leedCard({ annual: annual([sp("Office", 10, 0.45)]) }, g, EN).card;
     expect(one.verdict).toBe("LEED v4.1 Daylight, Option 1: compliant, 1 point");
     const no = leedCard({ annual: annual([sp("Office", 10, 0.2)], { blindsRuleApplied: false }) }, ctx, EN).card;
     expect(no.status).toBe("notCompliant");
@@ -154,7 +165,7 @@ describe("cards and wording", () => {
       const all = [c.title, c.verdict, ...c.requirement, ...c.computed, ...c.assumed, ...c.notChecked].join(" ");
       expect(all).not.toMatch(/LEED[- ](certified|compliant building|Gold|Silver|Platinum)|EDGE (certified|score)|building is (LEED|EDGE)/i);
     }
-    expect(cards.map((c) => [c.id, c.status])).toEqual([["leed", "compliant"], ["en17037", "needsInput"], ["breeam", "notAvailable"], ["edge", "export"], ["iraq501", "notAvailable"]]);
+    expect(cards.map((c) => [c.id, c.status])).toEqual([["leed", "compliantPending"], ["en17037", "needsInput"], ["breeam", "notAvailable"], ["edge", "export"], ["iraq501", "notAvailable"]]);
   });
   it("EN 17037 card states E_v,d,med, the nearest Table A.3 capital and the levels", () => {
     const area = [1, 1, 1, 1];
@@ -163,7 +174,16 @@ describe("cards and wording", () => {
     expect(text).toContain("16500⁩ lx");
     expect(text).toContain("× 110 lm/W");
     expect(text).toContain("Nicosia (34.88°)");
-    expect(c.verdict).toBe("EN 17037 daylight provision: High in 1 of 2 spaces; lowest: Store: below minimum");
+    expect(c.verdict).toBe("EN 17037 daylight provision: High in 1 of 2 spaces; lowest: Store: below minimum (with Nicosia's Table A.3 value: lowest below minimum)");
+    // S4: sensitivity with Nicosia's value beside the ERA5-derived one, and the ERA5 caveat.
+    expect(text).toContain("Sensitivity check with Nicosia's E_v,d,med from Table A.3 (⁦18100⁩ lx): Minimum 1.7 % / 0.6 %, Medium 2.8 % / 1.7 %, High 4.1 % / 2.8 %.");
+    expect(text).toMatch(/ERA5 diffuse irradiance, which is likely too low in dusty/);
+    expect(text).toContain("With Nicosia's value, the lowest daylight-factor space would be Store: below minimum");
+    expect(c.title).toBe("EN 17037:2018 (A1:2021 not checked), daylight provision (clause 5.1, Annex A)");
+    expect(en17037Card({}, { ...ctx, futureInUse: true }, EN).card.computed.join(" ")).toMatch(/present-day file on purpose/);
+    // A space that is Medium on Baghdad's stricter value and High on Nicosia's: the sensitivity shows it.
+    const mid = en17037Card({ provision: { source: "DF run", spaces: [{ id: "a", name: "Studio", openings: "vertical", area, df: [4.3, 4.3, 3, 3] }] } }, ctx, EN).card;
+    expect(mid.verdict).toBe("EN 17037 daylight provision: Medium in 1 of 1 spaces; lowest: Studio: Medium (with Nicosia's Table A.3 value: lowest High)");
     expect(c.status).toBe("belowMinimum");
     expect(c.table!.rows[0]).toEqual(["Studio", "High", "⁦100.0 %⁩ / ⁦100.0 %⁩"]);
   });

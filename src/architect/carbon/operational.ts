@@ -18,23 +18,55 @@ export interface OpConstant {
   licence?: string;
 }
 
-/** Iraq, carbon intensity of electricity generation, 2024. */
+/**
+ * Iraq, carbon intensity of electricity generation, 2024. A LIFECYCLE intensity: Ember applies
+ * lifecycle emission factors per fuel (fuel supply chain and plant included), per kWh generated.
+ * The OWID chart is titled "Lifecycle carbon intensity of electricity".
+ */
 export const IRAQ_GRID_2024: OpConstant = {
   value: 683.1,
   unit: "gCO2e/kWh",
   status: "checked",
-  source: "Ember (2026) and other sources – with major processing by Our World in Data, \"Carbon intensity of electricity generation\", Iraq, 2024 (CSV row Iraq,IRQ,2024,683.1)",
+  source: "Ember (2026) and other sources – with major processing by Our World in Data, \"Lifecycle carbon intensity of electricity\" (grapher carbon-intensity-electricity), Iraq, 2024 (CSV row Iraq,IRQ,2024,683.1); lifecycle basis, per kWh generated",
   url: "https://ourworldindata.org/grapher/carbon-intensity-electricity",
   licence: "CC BY 4.0",
 };
 
-/** Transmission and distribution losses of the Iraqi grid. */
+/**
+ * TECHNICAL transmission and distribution losses of the Iraqi grid, share of generation.
+ * Iraq's First Biennial Transparency Report to the UNFCCC (9 Sept 2025), section 1.4.3.3
+ * (p. 30): "Technical transmission and distribution losses … reaching 22%" of generated
+ * electricity; the mitigation pathway (Executive Summary, p. 18) uses 22 % as the 2020 value
+ * (to 15 % by 2030, 10 % by 2050). Read in the UNFCCC PDF on 11 Dec 2026.
+ *
+ * Only technical losses belong in an emission factor at the point of use: they are energy
+ * generated and dissipated in the network, so each delivered kWh needs 1 / (1 − 0.22) kWh
+ * generated. Commercial (non-technical) losses — theft, unmetered and unbilled supply — are
+ * electricity that is consumed, just not paid for; counting them would charge the paying user
+ * for other users' consumption. See IRAQ_TOTAL_LOSSES_2025 for the total.
+ */
 export const IRAQ_TD_LOSSES: OpConstant = {
   value: 0.22,
-  unit: "share of generation",
+  unit: "share of generation (technical losses)",
+  status: "checked",
+  source: "Iraq, First Biennial Transparency Report to the UNFCCC (9 Sept 2025), section 1.4.3.3 (p. 30): technical transmission and distribution losses about 22 % of generated electricity (2020 value in the Executive Summary, p. 18)",
+  url: "https://unfccc.int/sites/default/files/resource/Iraq%20BTR%20%209%20September%202025_Final%20English%20Designed.pdf",
+};
+
+/**
+ * For information, NOT used in any factor: total technical + commercial losses in 2025, 52 % of
+ * the 153.98 million MWh received by the distribution companies (80.6 million MWh lost, 73.4
+ * million MWh billed), Ministry of Electricity annual statistical report as reported by Shafaq
+ * News (27 Sept 2026). The report gives no technical/commercial split. The World Bank's 2015
+ * distribution reform roadmap (CPCS, p. 2-4) likewise says no current technical vs commercial
+ * breakdown is available, and cites an estimate of about 23 % of supply lost to theft.
+ */
+export const IRAQ_TOTAL_LOSSES_2025: OpConstant = {
+  value: 0.52,
+  unit: "share of energy received by distribution (technical + commercial)",
   status: "cited",
-  source: "Iraq, First Biennial Transparency Report to the UNFCCC (Sept 2025): transmission and distribution losses about 22 % (as reported in Noor's research note; the BTR table was not re-opened)",
-  url: "https://unfccc.int/",
+  source: "Iraq Ministry of Electricity, annual statistical report 2025, as reported by Shafaq News, \"Iraq loses 80.6M MWh of electricity in 2025\" (27 Sept 2026): 52 % technical and commercial losses",
+  url: "https://shafaq.com/en/Economy/Iraq-loses-80-6M-MWh-of-electricity-in-2025",
 };
 
 /** IPCC 2006 Vol. 2 Ch. 1 Table 1.4 (p. 1.23): gas/diesel oil, default CO2 emission factor (95 % CI 72 600–74 800). */
@@ -68,8 +100,13 @@ export const DIESEL_NON_CO2 = {
   url: "https://www.ipcc-nggip.iges.or.jp/public/2006gl/pdf/2_Volume2/V2_2_Ch2_Stationary_Combustion.pdf",
 };
 
-/** GWP100 (IPCC AR6 WG1 Ch. 7 Table 7.15): fossil CH4 29.8, N2O 273. Status cited (not re-opened). */
-export const GWP100_AR6 = { ch4: 29.8, n2o: 273, status: "cited" as FactorStatus, source: "IPCC AR6 WG1 (2021), Ch. 7, Table 7.15 (GWP100: CH4 fossil 29.8, N2O 273)" };
+/**
+ * GWP100 (IPCC AR6 WG1 Ch. 7 Table 7.15): fossil CH4 29.8, N2O 273. Status cited (not re-opened).
+ * Noor uses AR6 on purpose (the newest assessment); inventories under the Paris Agreement rules
+ * use AR5 (CH4 28, N2O 265). Fossil CH4 29.8 includes the CO2 from its oxidation, which the IPCC
+ * CO2 factor (full oxidation) also counts: a double count below 0.01 kgCO2e per litre.
+ */
+export const GWP100_AR6 = { ch4: 29.8, n2o: 273, status: "cited" as FactorStatus, source: "IPCC AR6 WG1 (2021), Ch. 7, Table 7.15 (GWP100: CH4 fossil 29.8, N2O 273; AR6 chosen, Paris-rules inventories use AR5 28 / 265)" };
 
 /** Well-to-tank, 100 % mineral diesel: UK DESNZ 2026 methodology report Table 5 (p. 23). */
 export const DIESEL_WTT_KG_PER_GJ: OpConstant = {
@@ -92,9 +129,9 @@ export interface OperationalOptions {
   generatorShare: number;
   litresPerKwh: number;
   dieselDensity: number;
-  /** Divide the grid factor by (1 − losses): delivered instead of generated electricity. */
+  /** Divide the grid factor by (1 − technical losses): delivered instead of generated electricity. */
   includeLosses: boolean;
-  /** Add the diesel well-to-tank (upstream) factor. */
+  /** Add the diesel well-to-tank (upstream) factor (default on: like-for-like with the lifecycle grid factor). */
   includeUpstream: boolean;
   /** Which IPCC Ch. 2 table the generator's CH4 / N2O come from. */
   generatorSector: "energy" | "residential";

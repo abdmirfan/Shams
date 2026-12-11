@@ -19,11 +19,16 @@ import { AR, EN, fill, type PStrings } from "./strings";
 
 export const pstr = (): PStrings => (lang() === "ar" ? AR : EN);
 
-export interface ComplianceSettings { v: 1; projectType: LeedProjectType }
-export const defaultComplianceSettings = (): ComplianceSettings => ({ v: 1, projectType: "newConstruction" });
+export interface ComplianceSettings {
+  v: 1;
+  projectType: LeedProjectType;
+  /** The user checked LEED's glare-control requirement themselves (Noor cannot). */
+  glareChecked: boolean;
+}
+export const defaultComplianceSettings = (): ComplianceSettings => ({ v: 1, projectType: "newConstruction", glareChecked: false });
 export function normalizeComplianceSettings(s: unknown): ComplianceSettings {
   const o = s && typeof s === "object" ? (s as Record<string, unknown>) : {};
-  return { v: 1, projectType: o.projectType === "healthcare" ? "healthcare" : "newConstruction" };
+  return { v: 1, projectType: o.projectType === "healthcare" ? "healthcare" : "newConstruction", glareChecked: o.glareChecked === true };
 }
 
 export interface ComplianceClimate { lat: number; label: string; dhi: ArrayLike<number> | null; dhIllum: ArrayLike<number> | null }
@@ -35,6 +40,8 @@ export interface ComplianceDeps {
   /** Country and city for the EDGE sheet. */
   place?(): { country: string; city: string };
   save?(fileName: string, text: string, ext: "csv" | "json"): Promise<string | null>;
+  /** Whether the project uses a future weather file (E_v,d,med is taken from the present-day file anyway). */
+  futureInUse?(): boolean;
   onEdit?(): void;
 }
 
@@ -104,7 +111,7 @@ export class CompliancePanel {
       const input: ComplianceInput = { ...(src ?? {}) };
       const place = this.deps.place?.();
       input.edge = { ...(place ?? {}), ...(input.edge ?? {}) };
-      const res = allCards(input, { projectType: this.s.projectType, lat: c.lat, climateLabel: c.label, ev: evMed(c.dhIllum, c.dhi) }, T);
+      const res = allCards(input, { projectType: this.s.projectType, lat: c.lat, climateLabel: c.label, ev: evMed(c.dhIllum, c.dhi), glareChecked: this.s.glareChecked, futureInUse: this.deps.futureInUse?.() ?? false }, T);
       this.last = res;
       clear(el);
       for (const card of res.cards) el.append(this.cardEl(card, res.edgeRows, T));
@@ -119,7 +126,7 @@ export class CompliancePanel {
 
   private cardEl(c: Card, edgeRows: SheetRow[], T: PStrings): HTMLElement {
     const list = (title: string, items: string[]) => (items.length ? [h("h4", {}, title), h("ul", { class: "small", style: "padding-inline-start:18px" }, ...items.map((i) => h("li", {}, i)))] : []);
-    const cls = c.status === "compliant" || c.status === "level" ? "ok" : c.status === "notCompliant" || c.status === "belowMinimum" ? "warn" : "muted";
+    const cls = c.status === "compliant" || c.status === "level" ? "ok" : c.status === "notCompliant" || c.status === "belowMinimum" || c.status === "compliantPending" ? "warn" : "muted";
     const box = h("section", { class: "compliance-card", "data-card": c.id, "data-status": c.status, style: "border:1px solid var(--line, #ccc);border-radius:6px;padding:8px;margin:8px 0" },
       h("h3", {}, c.title),
       h("p", { class: cls, "data-role": "verdict" }, h("strong", {}, `${T.statuses[c.status]}: `), c.verdict),
@@ -129,6 +136,11 @@ export class CompliancePanel {
       box.append(h("table", { class: "compliance-table" },
         h("thead", {}, h("tr", {}, ...c.table.head.map((t) => h("th", { scope: "col" }, t)))),
         h("tbody", {}, ...c.table.rows.map((r) => h("tr", {}, h("th", { scope: "row" }, r[0]), ...r.slice(1).map((x) => h("td", {}, x)))))));
+    }
+    if (c.id === "leed" && c.status !== "needsInput") {
+      box.append(h("label", { class: "toggle small", "data-role": "leed-glare" },
+        h("input", { type: "checkbox", checked: this.s.glareChecked, onchange: (e: Event) => { this.s.glareChecked = (e.target as HTMLInputElement).checked; this.deps.onEdit?.(); void this.compute(); } }),
+        h("span", {}, T.leedGlareTick)));
     }
     box.append(...list(T.assumed, c.assumed), ...list(T.notChecked, c.notChecked));
     const save = this.deps.save;

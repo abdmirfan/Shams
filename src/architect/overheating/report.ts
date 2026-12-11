@@ -31,10 +31,14 @@ export interface OverheatingReport {
   settings: OverheatingSettings;
 }
 
-/** TM59 (a): pass when criterion 1 passes; not applicable under the same rule as TM52. */
+/**
+ * TM59 (a): pass when criterion 1 passes; not applicable under the same rule as TM52, and no
+ * pass when hot days (running mean above 30 °C) were left out.
+ */
 export function tm59aVerdict(r: Tm52Result): "pass" | "fail" | "none" {
   if (r.applicability === "notApplicable" || !r.c1) return "none";
-  return r.c1.pass ? "pass" : "fail";
+  if (!r.c1.pass) return "fail";
+  return r.outsideHot > 0 ? "none" : "pass";
 }
 
 export function buildReport(input: OverheatingInput, s: OverheatingSettings, climateDryBulb?: ArrayLike<number> | null): OverheatingReport {
@@ -46,7 +50,8 @@ export function buildReport(input: OverheatingInput, s: OverheatingSettings, cli
     const ex = exposure(z.operativeC, countedMask(occ, s.hours, s.period), s.thresholds);
     const ad = tm52(z.operativeC, occ, rm.trm, role === "nonDomestic" ? s.category : "II");
     const b = role === "bedroom" ? tm59b(z.operativeC) : null;
-    const adaptiveFail = role === "nonDomestic" ? ad.verdict === "fail" : tm59aVerdict(ad) === "fail";
+    // Not free-running: TM52 / TM59 (a) are not the right test, so they never turn a room red.
+    const adaptiveFail = input.freeRunning && (role === "nonDomestic" ? ad.verdict === "fail" : tm59aVerdict(ad) === "fail");
     const anyOver = ex.rows.some((r) => r.hours > 0);
     const light = adaptiveFail || (b && !b.pass) ? "red" : anyOver ? "amber" : ex.counted ? "green" : "grey";
     return { zone: z.zone, name: z.name ?? z.zone, role, occupancyAssumed: !occ, exposure: ex, adaptive: ad, tm59b: b, light };

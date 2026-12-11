@@ -16,7 +16,7 @@ export interface PStrings {
   verdict: string;
   assumed: string;
   notChecked: string;
-  statuses: { compliant: string; notCompliant: string; level: string; belowMinimum: string; notAvailable: string; needsInput: string; export: string };
+  statuses: { compliant: string; compliantPending: string; notCompliant: string; level: string; belowMinimum: string; notAvailable: string; needsInput: string; export: string };
   needs: string;
   // LEED
   leedTitle: string;
@@ -29,6 +29,10 @@ export interface PStrings {
   leedAseNone: string;
   leedCompliant: string;
   leedCompliantExemplary: string;
+  leedPending: string;
+  leedPendingExemplary: string;
+  leedGlareTick: string;
+  leedGlareConfirmed: string;
   point1: string;
   point2: string;
   pointsN: string;
@@ -51,6 +55,11 @@ export interface PStrings {
   enNoEv: string;
   enNearest: string;
   enTargets: string;
+  enEra5Low: string;
+  enSensitivity: string;
+  enSensitivityLevels: string;
+  enVerdictSensitivity: string;
+  enFutureNotUsed: string;
   enLevel: string;
   enBelow: string;
   enNoData: string;
@@ -95,7 +104,7 @@ export const EN: PStrings = {
   verdict: "Verdict",
   assumed: "What was assumed",
   notChecked: "What Noor did not check",
-  statuses: { compliant: "Compliant (this credit only)", notCompliant: "Not compliant", level: "Level reached", belowMinimum: "Below minimum", notAvailable: "Not available", needsInput: "Needs input", export: "Input sheet" },
+  statuses: { compliant: "Compliant (this credit only)", compliantPending: "Compliant pending glare control (this credit only)", notCompliant: "Not compliant", level: "Level reached", belowMinimum: "Below minimum", notAvailable: "Not available", needsInput: "Needs input", export: "Input sheet" },
   needs: "Needs: {what}",
   leedTitle: "LEED® v4.1 BD+C, EQ credit Daylight, Option 1 (sDA and ASE)",
   leedReq: [
@@ -112,6 +121,10 @@ export const EN: PStrings = {
   leedAseNone: "No space has ASE1000,250 above 10 %.",
   leedCompliant: "LEED v4.1 Daylight, Option 1: compliant, {points}",
   leedCompliantExemplary: "LEED v4.1 Daylight, Option 1: compliant, {points}, exemplary-performance level",
+  leedPending: "LEED v4.1 Daylight, Option 1: sDA criterion met, {points}; compliant pending the glare-control requirement, which Noor does not check",
+  leedPendingExemplary: "LEED v4.1 Daylight, Option 1: sDA criterion met, {points}, exemplary-performance level; compliant pending the glare-control requirement, which Noor does not check",
+  leedGlareTick: "I have checked the glare-control requirement myself: glare-control devices in every regularly occupied space, and the design response for spaces with ASE above 10 %",
+  leedGlareConfirmed: "Glare-control requirement confirmed by the user, not checked by Noor.",
   point1: "1 point",
   point2: "2 points",
   pointsN: "{n} points",
@@ -138,7 +151,7 @@ export const EN: PStrings = {
   colArea: "Area, m²",
   colSda: "sDA",
   colAse: "ASE",
-  enTitle: "EN 17037:2018+A1:2021, daylight provision (clause 5.1, Annex A)",
+  enTitle: "EN 17037:2018 (A1:2021 not checked), daylight provision (clause 5.1, Annex A)",
   enReq: [
     "Table A.1, vertical and inclined openings, for half of the daylight hours: Minimum 300 lx on 50 % and 100 lx on 95 % of the reference plane; Medium 500 lx and 300 lx; High 750 lx and 500 lx.",
     "Table A.2, horizontal openings: 300 / 500 / 750 lx on 95 % of the plane.",
@@ -151,12 +164,17 @@ export const EN: PStrings = {
   enNoEv: "E_v,d,med could not be computed from the climate file.",
   enNearest: "Table A.3 lists only CEN national capitals; this site (latitude {lat}°) is not in it. Nearest latitude in the table: {city} ({clat}°), E_v,d,med {lux} lx, for comparison only.",
   enTargets: "Daylight factor targets here: Minimum {mt} % / {mm} %, Medium {dt} % / {dm} %, High {ht} % / {hm} % (target / minimum target).",
+  enEra5Low: "Uncertain: this value comes from ERA5 diffuse irradiance, which is likely too low in dusty, aerosol-laden climates (ERA5 uses an aerosol climatology, so direct sun tends to be too high and diffuse too low). E_v,d,med may be roughly 30–45 % low (an estimate), which makes the targets above stricter than they should be. The climate-based method (Annex B.2) does not use E_v,d,med.",
+  enSensitivity: "Sensitivity check with {city}'s E_v,d,med from Table A.3 ({lux} lx): Minimum {mt} % / {mm} %, Medium {dt} % / {dm} %, High {ht} % / {hm} %.",
+  enSensitivityLevels: "With {city}'s value, the lowest daylight-factor space would be {low} ({k} of {n} spaces at that level).",
+  enVerdictSensitivity: " (with {city}'s Table A.3 value: lowest {level})",
+  enFutureNotUsed: "The project uses a future weather file; E_v,d,med is still taken from the present-day file on purpose (it is a property of the site's present climate).",
   enLevel: "EN 17037 daylight provision: {level} in {k} of {n} spaces; lowest: {low}",
   enBelow: "below minimum",
   enNoData: "no usable sensor data",
   enLevels: { high: "High", medium: "Medium", minimum: "Minimum" },
   enAssumed: [
-    "Daylight hours and E_v,d,med from the project's climate file by the standard's own rule (Baghdad is not in Table A.3).",
+    "Daylight hours and E_v,d,med from the site's present-day climate file (as shipped, not a future weather file) by the standard's own rule (Baghdad is not in Table A.3).",
     "Sensor grid and work-plane height as set in the Daylight panel (the standard's reference plane is 0.85 m).",
   ],
   enNotChecked: [
@@ -208,7 +226,7 @@ export const AR: PStrings = {
   verdict: "النتيجة",
   assumed: "ما افتُرض",
   notChecked: "ما لم يفحصه نور",
-  statuses: { compliant: "مطابق (لهذا البند فقط)", notCompliant: "غير مطابق", level: "المستوى المحقَّق", belowMinimum: "دون الحد الأدنى", notAvailable: "غير متاح", needsInput: "يحتاج مدخلات", export: "ورقة مدخلات" },
+  statuses: { compliant: "مطابق (لهذا البند فقط)", compliantPending: "مطابق بشرط التحكم بالوهج (لهذا البند فقط)", notCompliant: "غير مطابق", level: "المستوى المحقَّق", belowMinimum: "دون الحد الأدنى", notAvailable: "غير متاح", needsInput: "يحتاج مدخلات", export: "ورقة مدخلات" },
   needs: "يحتاج: {what}",
   leedTitle: "LEED® v4.1 BD+C، بند EQ الإضاءة الطبيعية، الخيار 1 (sDA وASE)",
   leedReq: [
@@ -225,6 +243,10 @@ export const AR: PStrings = {
   leedAseNone: "لا يوجد فضاء تتجاوز فيه ASE1000,250 نسبة 10 %.",
   leedCompliant: "LEED v4.1 الإضاءة الطبيعية، الخيار 1: مطابق، {points}",
   leedCompliantExemplary: "LEED v4.1 الإضاءة الطبيعية، الخيار 1: مطابق، {points}، بمستوى الأداء الاستثنائي",
+  leedPending: "LEED v4.1 الإضاءة الطبيعية، الخيار 1: تحقق معيار sDA، {points}؛ المطابقة مشروطة بمتطلب التحكم بالوهج الذي لا يفحصه نور",
+  leedPendingExemplary: "LEED v4.1 الإضاءة الطبيعية، الخيار 1: تحقق معيار sDA، {points}، بمستوى الأداء الاستثنائي؛ المطابقة مشروطة بمتطلب التحكم بالوهج الذي لا يفحصه نور",
+  leedGlareTick: "تحققتُ بنفسي من متطلب التحكم بالوهج: أجهزة التحكم بالوهج في كل فضاء مشغول بانتظام، ومعالجة التصميم للفضاءات التي تتجاوز فيها ASE نسبة 10 %",
+  leedGlareConfirmed: "أكّد المستخدم متطلب التحكم بالوهج، ولم يفحصه نور.",
   point1: "نقطة واحدة",
   point2: "نقطتان",
   pointsN: "{n} نقاط",
@@ -251,7 +273,7 @@ export const AR: PStrings = {
   colArea: "المساحة، م²",
   colSda: "sDA",
   colAse: "ASE",
-  enTitle: "EN 17037:2018+A1:2021، توفير الإضاءة الطبيعية (البند 5.1، الملحق A)",
+  enTitle: "EN 17037:2018 (لم يُفحص A1:2021)، توفير الإضاءة الطبيعية (البند 5.1، الملحق A)",
   enReq: [
     "الجدول A.1، الفتحات الرأسية والمائلة، لنصف ساعات النهار: الأدنى 300 لكس على 50 % و100 لكس على 95 % من مستوى المرجع؛ المتوسط 500 و300 لكس؛ العالي 750 و500 لكس.",
     "الجدول A.2، الفتحات الأفقية: 300 / 500 / 750 لكس على 95 % من المستوى.",
@@ -264,12 +286,17 @@ export const AR: PStrings = {
   enNoEv: "تعذّر حساب E_v,d,med من ملف المناخ.",
   enNearest: "يذكر الجدول A.3 العواصم الوطنية لأعضاء CEN فقط؛ هذا الموقع (خط العرض {lat}°) ليس فيه. أقرب خط عرض في الجدول: {city} ({clat}°)، E_v,d,med {lux} لكس، للمقارنة فقط.",
   enTargets: "معاملات الإضاءة المستهدفة هنا: الأدنى {mt} % / {mm} %، المتوسط {dt} % / {dm} %، العالي {ht} % / {hm} % (الهدف / الحد الأدنى للهدف).",
+  enEra5Low: "قيمة غير مؤكدة: مصدرها الإشعاع المنتشر في ERA5، وهو على الأرجح منخفض جدًا في المناخات المغبرة المحمّلة بالهباء (يستخدم ERA5 هباءً مناخيًا، فيميل الإشعاع المباشر إلى الارتفاع والمنتشر إلى الانخفاض). قد تكون E_v,d,med أقل بنحو 30–45 % (تقدير)، فتصبح الأهداف أعلاه أشد مما ينبغي. الطريقة المناخية (الملحق B.2) لا تستعمل E_v,d,med.",
+  enSensitivity: "فحص الحساسية بقيمة E_v,d,med لـ{city} من الجدول A.3 ({lux} لكس): الأدنى {mt} % / {mm} %، المتوسط {dt} % / {dm} %، العالي {ht} % / {hm} %.",
+  enSensitivityLevels: "بقيمة {city}، يكون أدنى فضاء بطريقة معامل الإضاءة {low} ({k} من {n} فضاءات بذلك المستوى).",
+  enVerdictSensitivity: " (بقيمة {city} من الجدول A.3: الأدنى {level})",
+  enFutureNotUsed: "يستعمل المشروع ملف طقس مستقبليًا؛ ومع ذلك تؤخذ E_v,d,med عمدًا من ملف المناخ الحالي (فهي خاصية لمناخ الموقع الحالي).",
   enLevel: "توفير الإضاءة الطبيعية وفق EN 17037: {level} في {k} من {n} فضاءات؛ الأدنى: {low}",
   enBelow: "دون الحد الأدنى",
   enNoData: "لا بيانات حساسات صالحة",
   enLevels: { high: "عالٍ", medium: "متوسط", minimum: "أدنى" },
   enAssumed: [
-    "ساعات النهار وE_v,d,med من ملف مناخ المشروع وفق قاعدة المعيار نفسه (بغداد ليست في الجدول A.3).",
+    "ساعات النهار وE_v,d,med من ملف المناخ الحالي للموقع (كما يُشحن، لا ملف طقس مستقبلي) وفق قاعدة المعيار نفسه (بغداد ليست في الجدول A.3).",
     "شبكة الحساسات وارتفاع مستوى العمل كما ضُبطت في لوحة الإضاءة الطبيعية (مستوى المرجع في المعيار 0.85 م).",
   ],
   enNotChecked: [

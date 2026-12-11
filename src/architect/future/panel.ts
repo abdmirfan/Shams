@@ -195,6 +195,8 @@ export class FuturePanel {
   /** "Use for this project" / "Back to today's climate", with the project's current state. */
   private projectUse(T: FStrings): HTMLElement {
     const box = h("div", { class: "future-project", style: "margin:8px 0" });
+    // Only the latest request of this box redraws it; an older one was replaced by it.
+    let latest = 0;
     const draw = (info: FutureClimateInfo | null, msg?: string) => {
       clear(box);
       const same = !!info && info.recipe.scenario === this.s.scenario && info.recipe.horizon === this.s.horizon && info.recipe.ensemble === this.s.ensemble;
@@ -203,9 +205,13 @@ export class FuturePanel {
         ? fill(T.inUse, { label, status: T.status[info.status] }) + (info.error ? ` (${info.error})` : "")
         : fill(T.otherInUse, { label })));
       const busy = (p: Promise<FutureClimateInfo | null>) => {
+        const mine = ++latest;
         for (const b of box.querySelectorAll("button")) (b as HTMLButtonElement).disabled = true;
-        p.then((i) => draw(i), (e) => {
-          if (e instanceof CancelledError || (e as Error)?.name === "CancelledError") return;
+        p.then((i) => { if (mine === latest && !this.disposed) draw(i); }, (e) => {
+          if (mine !== latest || this.disposed) return;
+          // Cancelled (another call, e.g. from elsewhere in the app, replaced this one): redraw from
+          // the project's current state so the buttons are enabled again; no error is shown.
+          if (e instanceof CancelledError || (e as Error)?.name === "CancelledError") { draw(this.deps.projectFuture?.() ?? null); return; }
           draw(this.deps.projectFuture?.() ?? null, fill(T.failed, { why: e instanceof Error ? e.message : String(e) }));
         });
       };

@@ -1,5 +1,6 @@
 /**
- * EN 17037:2018+A1:2021 daylight provision (clause 5.1, Annex A) per space.
+ * EN 17037:2018 daylight provision (clause 5.1, Annex A) per space, with the values printed in
+ * EN 17037:2018 (whether A1:2021 changed Table A.1 or A.3 was not checked).
  *
  * Table A.1 (vertical and inclined openings), for 50 % of daylight hours:
  *   Minimum: E_T 300 lx on 50 % of the reference plane and E_TM 100 lx on 95 %
@@ -15,7 +16,10 @@
  *    the daylight hours are the 4380 hours with the highest diffuse horizontal values of
  *    the site's climate file, E_v,d,med is their median; when the file has no diffuse
  *    illuminance, diffuse irradiance × 110 lm/W (B.4 Note 1). The nearest Table A.3
- *    capital by latitude is shown for comparison only.
+ *    capital by latitude is shown for comparison only, with the daylight-factor targets it would
+ *    give as a sensitivity check: ERA5 diffuse irradiance is likely low in dusty, aerosol-laden
+ *    air (ERA5 uses an aerosol climatology), which makes an ERA5-derived E_v,d,med low and the
+ *    targets too strict.
  *  - Climate-based (B.2): per sensor, the fraction of daylight hours with E ≥ E_T (or
  *    E_TM); a sensor meets a target when that fraction is at least 50 %.
  */
@@ -51,20 +55,25 @@ export function nearestTableA3(lat: number) {
 
 export interface EvMed { lux: number; from: "illuminance" | "irradiance"; hours: number }
 
+/** EPW "missing" codes: diffuse illuminance 999999 lux, diffuse irradiance 9999 W/m². Values at or above are rejected. */
+export const EPW_MISSING_ILLUM = 999900;
+export const EPW_MISSING_IRR = 9999;
+
 /**
  * E_v,d,med from a year of hourly diffuse horizontal illuminance (lux) or, when that has no
- * usable values, diffuse horizontal irradiance (W/m²) × 110 lm/W. NaN entries are skipped.
+ * usable values, diffuse horizontal irradiance (W/m²) × 110 lm/W. NaN entries and EPW missing
+ * codes are skipped (the EPW parser already turns them into NaN; this is a second guard).
  */
 export function evMed(dhIllum: ArrayLike<number> | null, dhi: ArrayLike<number> | null): EvMed | null {
-  const use = (a: ArrayLike<number> | null, k: number) => {
+  const use = (a: ArrayLike<number> | null, k: number, missing: number) => {
     if (!a) return null;
     const v: number[] = [];
-    for (let i = 0; i < a.length; i++) if (Number.isFinite(a[i]) && a[i] >= 0) v.push(a[i] * k);
+    for (let i = 0; i < a.length; i++) if (Number.isFinite(a[i]) && a[i] >= 0 && a[i] < missing) v.push(a[i] * k);
     return v.some((x) => x > 0) ? v : null;
   };
   let from: EvMed["from"] = "illuminance";
-  let v = use(dhIllum, 1);
-  if (!v) { v = use(dhi, LUMINOUS_EFFICACY); from = "irradiance"; }
+  let v = use(dhIllum, 1, EPW_MISSING_ILLUM);
+  if (!v) { v = use(dhi, LUMINOUS_EFFICACY, EPW_MISSING_IRR); from = "irradiance"; }
   if (!v || v.length < 2) return null;
   v.sort((a, b) => b - a);
   const n = Math.min(DAYLIGHT_HOURS, v.length);

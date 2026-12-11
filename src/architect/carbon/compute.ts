@@ -7,11 +7,13 @@
  * layer; the main material keeps the rest. Air gaps carry no material.
  *
  * A4 is computed from the layer mass and the transport legs (kgCO2e per tonne·km × km).
- * C3, C4 and D come only from the material's factor, where its source gives them; a missing
- * module is reported as missing, never as zero. D is kept beside the total (EN 15978).
+ * C1-C4 and D come only from the material's factor, where its source gives them. A module no
+ * source gives is null ("–", not declared); a module some materials lack is "incomplete", with
+ * the materials named, and its totals are lower bounds ("≥"). Nothing missing is ever read as
+ * zero. D is kept beside the total (EN 15978). A5 and B1-B7 are not counted.
  */
 import type { Construction } from "../../materials/types";
-import type { CarbonFactor, DeclaredUnit, Module, TransportLeg } from "./types";
+import { MODULES, type CarbonFactor, type DeclaredUnit, type Module, type TransportLeg } from "./types";
 
 export const AIR_GAP_ID = "air-gap";
 
@@ -41,15 +43,22 @@ export interface LayerPart {
   issues: LayerIssue[];
 }
 
+/** Values per module; null where no part of the construction (or no line) has the module: "–", never 0. */
+export type ModuleValues = Record<Module, number | null>;
+
 export interface ConstructionCarbon {
   construction: string;
   parts: LayerPart[];
-  /** kgCO2e per m², summed over parts that have the module. */
-  perM2: Record<Module, number>;
-  /** Modules some part lacks (shown as incomplete). */
+  /** kgCO2e per m², summed over the parts that have the module; null when none has it. */
+  perM2: ModuleValues;
+  /** Modules some part lacks while it counts (shown as incomplete, totals as "≥"). */
   incomplete: Module[];
+  /** Per module, the materials that lack it while it counts (for the incomplete note). */
+  missing: Partial<Record<Module, string[]>>;
   massPerM2: number;
 }
+
+const emptyValues = (): ModuleValues => Object.fromEntries(MODULES.map((m) => [m, null])) as ModuleValues;
 
 /** Quantity of `unit` in a layer part; null when the conversion needs a property the material lacks. */
 export function quantityIn(unit: DeclaredUnit, p: { fraction: number; thickness: number; mass: number | null; conductivity?: number }): number | null {
@@ -98,34 +107,44 @@ export function constructionCarbon(c: Construction, prop: PropFn, factorOf: Fact
       parts.push({ material: pc.material, fraction: pc.fraction, thickness: layer.thickness, mass, volume, quantity, factor, values, issues });
     }
   }
-  const perM2 = { "A1-A3": 0, A4: 0, C3: 0, C4: 0, D: 0 } as Record<Module, number>;
-  const incomplete = new Set<Module>();
-  for (const p of parts) {
-    for (const m of Object.keys(perM2) as Module[]) {
-      const v = p.values[m];
-      if (v != null) perM2[m] += v;
-      else if (m === "A1-A3" || (m === "A4" && perTonne != null)) incomplete.add(m);
-    }
+  const perM2 = emptyValues();
+  const missing: Partial<Record<Module, string[]>> = {};
+  const lack = (m: Module, id: string) => { const l = (missing[m] ??= []); if (!l.includes(id)) l.push(id); };
+  for (const m of MODULES) {
+    const has = parts.filter((p) => p.values[m] != null);
+    if (has.length) perM2[m] = has.reduce((a, p) => a + p.values[m]!, 0);
+    // A1-A3 counts for every part. A4 counts for every part once a transport factor is given.
+    // C1-C4 and D count once any material's source gives them (else the module is "not declared").
+    const counts = m === "A1-A3" || (m === "A4" ? perTonne != null : has.length > 0);
+    if (counts) for (const p of parts) if (p.values[m] == null) lack(m, p.material);
   }
-  // C3 / C4 / D are incomplete only when some material gives them and others do not.
-  for (const m of ["C3", "C4", "D"] as Module[]) {
-    const has = parts.filter((p) => p.values[m] != null).length;
-    if (has > 0 && has < parts.length) incomplete.add(m);
-  }
-  return { construction: c.id, parts, perM2, incomplete: [...incomplete], massPerM2: parts.reduce((a, p) => a + (p.mass ?? 0), 0) };
+  const incomplete = MODULES.filter((m) => missing[m]?.length);
+  return { construction: c.id, parts, perM2, incomplete, missing, massPerM2: parts.reduce((a, p) => a + (p.mass ?? 0), 0) };
 }
 
-/** A1-A3 + A4 + C3 + C4 (D reported separately). */
-export const lifeCycleTotal = (v: Record<Module, number>) => v["A1-A3"] + v.A4 + v.C3 + v.C4;
+/** Modules added in the life-cycle total (D is reported beside it, EN 15978). */
+export const SUMMED: readonly Module[] = ["A1-A3", "A4", "C1", "C2", "C3", "C4"];
+
+/** Sum of the given modules that have a value; null when none has one. */
+export function lifeCycleTotal(v: ModuleValues, modules: readonly Module[] = SUMMED): number | null {
+  let s = 0, any = false;
+  for (const m of modules) if (v[m] != null) { s += v[m]!; any = true; }
+  return any ? s : null;
+}
 
 export interface BoqLine { construction: string; area: number }
-export interface BoqLineResult { line: BoqLine; carbon: ConstructionCarbon; total: Record<Module, number> }
+export interface BoqLineResult { line: BoqLine; carbon: ConstructionCarbon; total: ModuleValues }
 export interface BoqResult {
   lines: BoqLineResult[];
-  total: Record<Module, number>;
+  total: ModuleValues;
   /** Total per m² of floor area, when a floor area is given. */
-  perFloorM2: Record<Module, number> | null;
+  perFloorM2: ModuleValues | null;
+  /** Modules that lack data for some material (their totals are lower bounds). */
   incomplete: Module[];
+  /** Per incomplete module, the materials without a value. */
+  missing: Partial<Record<Module, string[]>>;
+  /** Modules of SUMMED that have a value somewhere: what the total column adds up. */
+  summed: Module[];
   unknownConstructions: string[];
 }
 
@@ -133,23 +152,38 @@ export function boqCarbon(
   lines: readonly BoqLine[], getConstruction: (id: string) => Construction | undefined,
   prop: PropFn, factorOf: FactorFn, legs: readonly TransportLeg[] = [], floorArea: number | null = null,
 ): BoqResult {
-  const total = { "A1-A3": 0, A4: 0, C3: 0, C4: 0, D: 0 } as Record<Module, number>;
+  const total = emptyValues();
   const out: BoqLineResult[] = [];
-  const incomplete = new Set<Module>();
+  const missing: Partial<Record<Module, string[]>> = {};
   const unknown: string[] = [];
   for (const line of lines) {
     const c = getConstruction(line.construction);
     if (!c) { unknown.push(line.construction); continue; }
     const carbon = constructionCarbon(c, prop, factorOf, legs);
-    const t = {} as Record<Module, number>;
-    for (const m of Object.keys(total) as Module[]) { t[m] = carbon.perM2[m] * line.area; total[m] += t[m]; }
-    carbon.incomplete.forEach((m) => incomplete.add(m));
+    const t = emptyValues();
+    for (const m of MODULES) {
+      const v = carbon.perM2[m];
+      if (v == null) continue;
+      t[m] = v * line.area;
+      total[m] = (total[m] ?? 0) + t[m]!;
+    }
     out.push({ line, carbon, total: t });
   }
-  let perFloorM2: Record<Module, number> | null = null;
-  if (floorArea != null && floorArea > 0) {
-    perFloorM2 = {} as Record<Module, number>;
-    for (const m of Object.keys(total) as Module[]) perFloorM2[m] = total[m] / floorArea;
+  // A module that counts on one line counts on all: a line without it is then missing it too.
+  for (const m of MODULES) {
+    const counts = out.some((l) => l.carbon.perM2[m] != null || l.carbon.missing[m]?.length);
+    if (!counts) continue;
+    for (const l of out) {
+      const ids = l.carbon.missing[m] ?? (l.carbon.perM2[m] == null ? l.carbon.parts.map((p) => p.material) : []);
+      for (const id of ids) { const a = (missing[m] ??= []); if (!a.includes(id)) a.push(id); }
+    }
   }
-  return { lines: out, total, perFloorM2, incomplete: [...incomplete], unknownConstructions: unknown };
+  let perFloorM2: ModuleValues | null = null;
+  if (floorArea != null && floorArea > 0) {
+    perFloorM2 = emptyValues();
+    for (const m of MODULES) perFloorM2[m] = total[m] == null ? null : total[m]! / floorArea;
+  }
+  const incomplete = MODULES.filter((m) => missing[m]?.length);
+  const summed = SUMMED.filter((m) => total[m] != null);
+  return { lines: out, total, perFloorM2, incomplete, missing, summed, unknownConstructions: unknown };
 }

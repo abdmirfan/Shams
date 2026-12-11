@@ -48,6 +48,11 @@ export interface OStrings {
   tm59bTitle: string;
   notApplicable: string;
   partial: string;
+  partialHot: string;
+  notFreeRunningTm52: string;
+  notFreeRunningTm59: string;
+  listSep: string;
+  degC: string;
   applicable: string;
   noValidHours: string;
   infoOnly: string;
@@ -99,7 +104,7 @@ export const EN: OStrings = {
   siteNoneAbove: "The running mean stays within 10–30 °C on every day from 1 May to 30 September (highest {max} °C): TM52/TM59 apply over the whole assessment period.",
   siteBelow: "On {n} days it is below 10 °C; those days are not assessed either.",
   siteMeaning: "TM52 and TM59 are for free-running rooms. In a room that is air-conditioned when power is available, read them as \"what happens when the cooling is off\".",
-  notFreeRunning: "This energy result is not free-running ({mode}). TM52 and TM59 assume a free-running room: their results below describe this run as it was made.",
+  notFreeRunning: "This energy result is not free-running ({mode}). TM52 and TM59 (a) are tests for free-running rooms: below they are shown for information only, with no pass or fail.",
   source: "Temperatures from: {source}",
   roomsTitle: "Rooms",
   colRoom: "Room",
@@ -118,6 +123,11 @@ export const EN: OStrings = {
   tm59bTitle: "CIBSE TM59 (2017), criterion (b)",
   notApplicable: "Not applicable: on {pct} of the occupied hours from 1 May to 30 September ({out} of {all} h) the running mean is outside 10–30 °C. No pass or fail is given.",
   partial: "Assessed over {valid} of {all} occupied hours; {out} h on days with a running mean outside 10–30 °C are left out.",
+  partialHot: "No pass is given: {hot} of the {out} hours left out are on the hottest days (running mean above 30 °C), so the criteria cover only the cooler {pct} of the season. Shown for information only (Noor's rule, not in TM52). A fail would still be shown.",
+  notFreeRunningTm52: "This run is not free-running, so TM52 (for free-running rooms) is not the right test here: no pass or fail is given.",
+  notFreeRunningTm59: "This run is not free-running. For homes that are mechanically ventilated or cooled, TM59 uses a different, fixed test (CIBSE Guide A: operative temperature not above 26 °C for more than 3 % of the annual occupied hours), which Noor does not compute here; TM59 (a) is not the right test, so no pass or fail is given.",
+  listSep: ", ",
+  degC: "°C",
   applicable: "Assessed over all {all} occupied hours from 1 May to 30 September.",
   noValidHours: "No occupied hour from 1 May to 30 September has a running mean within 10–30 °C: nothing to assess.",
   infoOnly: "For information, over the {valid} valid hours only:",
@@ -140,7 +150,7 @@ export const EN: OStrings = {
     "Adaptive limit: comfort temperature 0.33·Trm + 18.8 °C, Tmax = comfort + 2/3/4 K for Category I/II/III (EN 16798-1:2019 Annex B.2.2), defined for a running mean Trm of 10–30 °C only. Trm is the exponentially weighted running mean of daily mean outdoor temperature with α = 0.8.",
     "TM52 (CIBSE TM52:2013 section 6.1.2), occupied hours 1 May–30 September, ΔT = Top − Tmax rounded to whole degrees: 1) hours with ΔT ≥ 1 K at most 3 % of occupied hours; 2) daily weighted exceedance Σ(hours × ΔT) at most 6 in every day; 3) ΔT never above 4 K. Failing two or more criteria means overheating.",
     "TM59 (CIBSE TM59:2017): (a) living rooms, kitchens and bedrooms: TM52 criterion 1 at Category II; (b) bedrooms: above 26 °C for at most 1 % of the annual hours 22:00–07:00 (33 hours or more fail).",
-    "Hours on days with a running mean outside 10–30 °C are left out of TM52 and TM59 (a). When more than 20 % of the assessed hours are left out, no pass or fail is shown.",
+    "Hours on days with a running mean outside 10–30 °C are left out of TM52 and TM59 (a). Noor's own rules, not part of TM52 or TM59: when more than 20 % of the assessed hours are left out, no pass or fail is shown; when any left-out hour is on a day with a running mean above 30 °C (the hottest days), no pass is shown. Criterion 1's 3 % is taken over the hours assessed (IES VE's reading of TM52: \"3 % of available hours\").",
     "Pre-design check computed by Noor from the published criteria; not a compliance submission.",
   ],
   months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
@@ -176,7 +186,7 @@ export const AR: OStrings = {
   siteNoneAbove: "يبقى المتوسط المتحرك بين 10 و30 °م في كل يوم من 1 أيار إلى 30 أيلول (أعلاه {max} °م): ينطبق TM52/TM59 على فترة التقييم كلها.",
   siteBelow: "في {n} يومًا يقل عن 10 °م؛ ولا تُقيَّم تلك الأيام أيضًا.",
   siteMeaning: "TM52 وTM59 للغرف غير المكيّفة. في غرفة تُكيَّف عند توفر الكهرباء، اقرأهما على أنهما \"ما يحدث عند انقطاع التبريد\".",
-  notFreeRunning: "نتيجة الطاقة هذه ليست تشغيلًا حرًا ({mode}). يفترض TM52 وTM59 غرفة غير مكيّفة: نتائجهما أدناه تصف هذا التشغيل كما أُجري.",
+  notFreeRunning: "نتيجة الطاقة هذه ليست تشغيلًا حرًا ({mode}). TM52 وTM59 (a) اختباران للغرف غير المكيّفة: يُعرضان أدناه للعلم فقط، بلا نجاح ولا رسوب.",
   source: "درجات الحرارة من: {source}",
   roomsTitle: "الغرف",
   colRoom: "الغرفة",
@@ -195,6 +205,11 @@ export const AR: OStrings = {
   tm59bTitle: "CIBSE TM59 (2017)، المعيار (b)",
   notApplicable: "لا ينطبق: في {pct} من ساعات الإشغال من 1 أيار إلى 30 أيلول ({out} من {all} ساعة) يقع المتوسط المتحرك خارج 10–30 °م. لا يُعطى نجاح ولا رسوب.",
   partial: "قُيِّم على {valid} من {all} ساعة إشغال؛ استُبعدت {out} ساعة في أيام متوسطها المتحرك خارج 10–30 °م.",
+  partialHot: "لا يُعطى نجاح: {hot} من الساعات المستبعدة البالغة {out} في أشد الأيام حرًا (متوسط متحرك فوق 30 °م)، فلا تغطي المعايير إلا {pct} الأبرد من الموسم. تُعرض للعلم فقط (قاعدة نور، وليست في TM52). أما الرسوب فيُعرض.",
+  notFreeRunningTm52: "هذا التشغيل ليس حرًا، لذا TM52 (للغرف غير المكيّفة) ليس الاختبار المناسب هنا: لا يُعطى نجاح ولا رسوب.",
+  notFreeRunningTm59: "هذا التشغيل ليس حرًا. للمساكن ذات التهوية الميكانيكية أو التبريد يستخدم TM59 اختبارًا ثابتًا مختلفًا (CIBSE Guide A: ألا تتجاوز الحرارة التشغيلية 26 °م لأكثر من 3 % من ساعات الإشغال السنوية)، ولا يحسبه نور هنا؛ المعيار (a) ليس الاختبار المناسب، فلا يُعطى نجاح ولا رسوب.",
+  listSep: "، ",
+  degC: "°م",
   applicable: "قُيِّم على كل ساعات الإشغال البالغة {all} من 1 أيار إلى 30 أيلول.",
   noValidHours: "لا توجد ساعة إشغال من 1 أيار إلى 30 أيلول متوسطها المتحرك بين 10 و30 °م: لا شيء للتقييم.",
   infoOnly: "للعلم فقط، على الساعات الصالحة البالغة {valid}:",
@@ -217,7 +232,7 @@ export const AR: OStrings = {
     "الحد التكيفي: حرارة الراحة 0.33·Trm + 18.8 °م، والحد الأعلى = الراحة + 2/3/4 ك للفئات I/II/III (EN 16798-1:2019 الملحق B.2.2)، معرَّف فقط لمتوسط متحرك Trm بين 10 و30 °م. Trm هو المتوسط المتحرك الموزون أُسيًا للحرارة الخارجية اليومية بمعامل α = 0.8.",
     "TM52 (CIBSE TM52:2013 القسم 6.1.2)، ساعات الإشغال من 1 أيار إلى 30 أيلول، ΔT = الحرارة التشغيلية − الحد الأعلى مقرّبًا لأقرب درجة: 1) ساعات ΔT ≥ 1 ك لا تتجاوز 3 % من ساعات الإشغال؛ 2) التجاوز اليومي الموزون Σ(الساعات × ΔT) لا يتجاوز 6 في أي يوم؛ 3) لا يتجاوز ΔT أبدًا 4 ك. الرسوب في معيارين أو أكثر يعني ارتفاعًا مفرطًا.",
     "TM59 (CIBSE TM59:2017): (a) غرف المعيشة والمطابخ وغرف النوم: المعيار 1 من TM52 بالفئة II؛ (b) غرف النوم: فوق 26 °م لما لا يزيد على 1 % من الساعات السنوية بين 22:00 و07:00 (33 ساعة أو أكثر رسوب).",
-    "تُستبعد من TM52 وTM59 (a) ساعات الأيام التي يقع متوسطها المتحرك خارج 10–30 °م. وإذا استُبعد أكثر من 20 % من الساعات المقيَّمة لا يُعرض نجاح ولا رسوب.",
+    "تُستبعد من TM52 وTM59 (a) ساعات الأيام التي يقع متوسطها المتحرك خارج 10–30 °م. وهذه قواعد نور، وليست جزءًا من TM52 ولا TM59: إذا استُبعد أكثر من 20 % من الساعات المقيَّمة لا يُعرض نجاح ولا رسوب؛ وإذا وقعت أي ساعة مستبعدة في يوم متوسطه المتحرك فوق 30 °م (أشد الأيام حرًا) لا يُعرض نجاح. وتُحسب نسبة 3 % في المعيار 1 من الساعات المقيَّمة (قراءة IES VE لـ TM52: \"3 % من الساعات المتاحة\").",
     "فحص أولي للتصميم حسبه نور من المعايير المنشورة؛ ليس تقديمًا رسميًا للمطابقة.",
   ],
   months: ["كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"],

@@ -17,8 +17,14 @@
  *    A room that fails two or more criteria is classed as overheating.
  *    Applicability: only hours whose running mean lies in 10–30 °C are assessed
  *    (the running mean is constant over a day, so whole days drop out). The hours left
- *    out are reported, and a pass is never shown when more than 20 % of the assessed
- *    hours were left out (urban-analysis-part2.md §4.2.6).
+ *    out are reported. Noor's own rules (not in TM52; urban-analysis-part2.md §4.2.6):
+ *      - more than 20 % of the assessed hours left out: no verdict at all ("not applicable");
+ *      - any left-out hour on a day with a running mean above 30 °C: no PASS. Those are the
+ *        hottest days, so a pass over the cooler rest of the season would be misleading; the
+ *        criteria are shown for information only. A fail stands (it happens on the cooler
+ *        days already). Days left out for a running mean below 10 °C are harmless.
+ *    Criterion 1's 3 % is taken over the assessed (valid) hours, as IES VE reads TM52
+ *    ("3 % of available hours").
  *
  * 3. CIBSE TM59:2017 (homes):
  *      (a) living rooms, kitchens, bedrooms: TM52 criterion 1 (Category II), same
@@ -104,6 +110,8 @@ export interface Tm52Result {
   /** assessed − valid, and their share of assessed. */
   outside: number;
   outsideShare: number;
+  /** Left-out hours on days with a running mean above 30 °C (the hottest days). */
+  outsideHot: number;
   applicability: Applicability;
   /** null when no hour is valid. */
   c1: { hours: number; limit: number; pass: boolean } | null;
@@ -111,7 +119,10 @@ export interface Tm52Result {
   c3: { hours: number; maxDelta: number; pass: boolean } | null;
   /** Criteria failed (0-3) over the valid hours. */
   failed: number;
-  /** pass / fail over valid hours; "none" when the method does not apply (no pass shown). */
+  /**
+   * pass / fail over valid hours; "none" when the method does not apply, or when hot days were
+   * left out and the valid hours would pass (no pass is shown then: information only).
+   */
   verdict: "pass" | "fail" | "none";
 }
 
@@ -119,14 +130,14 @@ const round = (x: number) => Math.round(x);
 
 /** CIBSE TM52 criteria over the hours where the adaptive limit is defined. */
 export function tm52(top: ArrayLike<number>, occupied: ArrayLike<number> | null, trm: ArrayLike<number>, category: Category = "II"): Tm52Result {
-  let assessed = 0, valid = 0, c1 = 0, c3 = 0, maxDelta = -Infinity;
+  let assessed = 0, valid = 0, hot = 0, c1 = 0, c3 = 0, maxDelta = -Infinity;
   const daily = new Float64Array(365);
   const dayValid = new Uint8Array(365);
   for (let h = MAY1; h < OCT1; h++) {
     if (occupied && !occupied[h]) continue;
     if (!Number.isFinite(top[h])) continue;
     assessed++;
-    if (!adaptiveValid(trm[h])) continue;
+    if (!adaptiveValid(trm[h])) { if (trm[h] > 30) hot++; continue; }
     valid++;
     const d = round(top[h] - tMax(trm[h], category));
     const day = Math.floor(h / 24);
@@ -139,7 +150,7 @@ export function tm52(top: ArrayLike<number>, occupied: ArrayLike<number> | null,
   const outside = assessed - valid;
   const outsideShare = assessed ? outside / assessed : 0;
   const applicability: Applicability = assessed === 0 || outsideShare > MAX_OUTSIDE_SHARE ? "notApplicable" : outside > 0 ? "partial" : "applicable";
-  if (!valid) return { category, assessed, valid, outside, outsideShare, applicability: "notApplicable", c1: null, c2: null, c3: null, failed: 0, verdict: "none" };
+  if (!valid) return { category, assessed, valid, outside, outsideShare, outsideHot: hot, applicability: "notApplicable", c1: null, c2: null, c3: null, failed: 0, verdict: "none" };
   let maxDaily = 0, daysOver = 0, worstDay = -1;
   for (let d = 0; d < 365; d++) {
     if (!dayValid[d]) continue;
@@ -153,8 +164,9 @@ export function tm52(top: ArrayLike<number>, occupied: ArrayLike<number> | null,
   const failed = [r1, r2, r3].filter((c) => !c.pass).length;
   // Outside the method's range no verdict is given, pass or fail: the criteria over the valid
   // hours are shown as information only.
-  const verdict = applicability === "notApplicable" ? "none" : failed >= 2 ? "fail" : "pass";
-  return { category, assessed, valid, outside, outsideShare, applicability, c1: r1, c2: r2, c3: r3, failed, verdict };
+  // With the hottest days left out, a pass would be a pass over the cooler days only: none is given.
+  const verdict = applicability === "notApplicable" ? "none" : failed >= 2 ? "fail" : hot > 0 ? "none" : "pass";
+  return { category, assessed, valid, outside, outsideShare, outsideHot: hot, applicability, c1: r1, c2: r2, c3: r3, failed, verdict };
 }
 
 export interface Tm59bResult { nightHours: number; hoursOver: number; maxHours: number; pass: boolean }

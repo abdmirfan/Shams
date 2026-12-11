@@ -13,6 +13,8 @@ export type Resolution =
   | { status: "ok"; factor: CarbonFactor }
   /** Material explicitly without data (site surface, placeholder, local soil) or user chose none. */
   | { status: "none"; reason: "noData" | "chosenNone" | "noClf" | "unmapped" }
+  /** "My own value" chosen but not complete yet: needs a value above zero and its source. */
+  | { status: "userIncomplete"; needs: ("value" | "source")[] }
   /** ÖKOBAUDAT dataset chosen but not in this machine's cache (fetch again). */
   | { status: "needsFetch"; uuid: string; version: string }
   /** The source row exists but its declared unit cannot be used (enter a user value). */
@@ -35,10 +37,19 @@ export function datasetIndex(list: readonly OekobaudatDataset[]): Map<string, Oe
   return m;
 }
 
+/** What a "My own value" choice still lacks: a value above zero and the source it comes from. */
+export function userNeeds(c: Extract<MaterialChoice, { source: "user" }>): ("value" | "source")[] {
+  const out: ("value" | "source")[] = [];
+  if (c.value == null || !Number.isFinite(c.value) || c.value <= 0) out.push("value");
+  if (!c.note.trim()) out.push("source");
+  return out;
+}
+
+/** The user's value as a factor (A1-A3 only; C and D stay undeclared for this material). Check userNeeds first. */
 export function userFactor(c: Extract<MaterialChoice, { source: "user" }>, today = ""): CarbonFactor {
   return {
     unit: { kind: c.unit, amount: c.amount, raw: `${c.amount} ${c.unit}` },
-    values: { "A1-A3": c.value },
+    values: c.value != null ? { "A1-A3": c.value } : {},
     source: {
       kind: "user", label: c.note || "user value", version: "user value", region: c.region || "?",
       attribution: c.note || "user value", ...(today ? { retrieved: today } : {}),
@@ -51,7 +62,10 @@ export function resolveFactor(materialId: string, choice: MaterialChoice | undef
   const c = choice ?? { source: "auto" };
   switch (c.source) {
     case "none": return { status: "none", reason: "chosenNone" };
-    case "user": return { status: "ok", factor: userFactor(c, ctx.today) };
+    case "user": {
+      const needs = userNeeds(c);
+      return needs.length ? { status: "userIncomplete", needs } : { status: "ok", factor: userFactor(c, ctx.today) };
+    }
     case "oekobaudat": {
       const ds = ctx.oekobaudat.get(`${c.uuid}@${c.version}`) ?? (c.version ? undefined : ctx.oekobaudat.get(c.uuid));
       if (!ds) return { status: "needsFetch", uuid: c.uuid, version: c.version };

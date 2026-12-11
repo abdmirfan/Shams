@@ -11,7 +11,8 @@ export type MaterialChoice =
   | { source: "auto" } // CLF when a mapped CLF row exists, else "no data"
   | { source: "clf"; id: string }
   | { source: "oekobaudat"; uuid: string; version: string; scenario?: string }
-  | { source: "user"; value: number; unit: UnitKind; amount: number; note: string; region: string }
+  /** value null until the user types one; usable only with value > 0 and a source note (resolve.ts). */
+  | { source: "user"; value: number | null; unit: UnitKind; amount: number; note: string; region: string }
   | { source: "none" };
 
 export interface CarbonSettings {
@@ -51,7 +52,9 @@ export function defaultSettings(): CarbonSettings {
     transport: [{ mode: "road", km: 0, factor: null, factorSource: "" }],
     operational: {
       annualKwh: null, useSimulated: true, generatorShare: 0, litresPerKwh: LITRES_PER_KWH_DEFAULT, dieselDensity: DIESEL_DENSITY_DEFAULT,
-      includeLosses: false, includeUpstream: false, generatorSector: "residential", gridOverride: null, studyYears: 50,
+      // Well-to-tank on by default: the grid factor (Ember/OWID) is a lifecycle intensity, so the
+      // generator needs its fuel supply chain too for a like-for-like comparison.
+      includeLosses: false, includeUpstream: true, generatorSector: "residential", gridOverride: null, studyYears: 50,
     },
   };
 }
@@ -76,9 +79,9 @@ export function normalizeChoice(x: unknown): MaterialChoice | null {
         ? { source: "oekobaudat", uuid: o.uuid.toLowerCase(), version: str(o.version, 40), ...(typeof o.scenario === "string" ? { scenario: o.scenario.slice(0, 40) } : {}) }
         : null;
     case "user": {
-      const value = n(o.value, -1e7, 1e7);
+      const value = o.value == null || o.value === "" ? null : n(o.value, -1e7, 1e7);
       const unit = UNIT_KINDS.includes(o.unit as UnitKind) ? (o.unit as UnitKind) : null;
-      if (value == null || !unit) return null;
+      if ((value == null && o.value != null && o.value !== "") || !unit) return null;
       return { source: "user", value, unit, amount: n(o.amount, 1e-9, 1e9) ?? 1, note: str(o.note), region: str(o.region, 80) };
     }
   }

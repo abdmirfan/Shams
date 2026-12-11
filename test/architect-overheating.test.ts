@@ -152,12 +152,33 @@ describe("TM52 applicability (running mean above 30 °C)", () => {
     expect(r.c1!.pass).toBe(true);
     expect(tm59aVerdict(r)).toBe("none");
   });
-  it("a few days outside: partial, verdict over the valid hours", () => {
+  it("a few HOT days left out: partial, and no pass (they are the hottest days); a fail still stands", () => {
     const t = fill(25);
     for (let h = 151 * 24; h < 156 * 24; h++) t[h] = 32;
     const r = tm52(fill(24), all(), t);
     expect(r.applicability).toBe("partial");
-    expect(r.verdict).toBe("pass");
+    expect(r.outsideHot).toBe(5 * 24);
+    expect(r.verdict).toBe("none");
+    expect(r.failed).toBe(0); // the cooler days would pass: shown for information only
+    expect(tm59aVerdict(r)).toBe("none");
+    const hot = fill(24 + 9); // ΔT ≈ +5 K on the valid days: fails C1, C2 and C3
+    expect(tm52(hot, all(), t).verdict).toBe("fail");
+    expect(tm59aVerdict(tm52(hot, all(), t))).toBe("fail");
+  });
+  it("review S1 reproduction: 28 days at θrm 33 °C and Top 45 °C left out no longer give a pass", () => {
+    const top = new Float32Array(N), trm = new Float32Array(N);
+    for (let h = 0; h < N; h++) { const d = Math.floor(h / 24); const hot = d >= 190 && d < 218; trm[h] = hot ? 33 : 28; top[h] = hot ? 45 : tMax(28) - 1; }
+    const r = tm52(top, null, trm);
+    expect(r.outsideShare).toBeCloseTo(28 / 153, 3);
+    expect(r.applicability).toBe("partial");
+    expect(r.verdict).toBe("none");
+  });
+  it("only COLD days (running mean below 10 °C) left out: a pass is still given", () => {
+    const t = fill(25);
+    for (let h = MAY1; h < MAY1 + 5 * 24; h++) t[h] = 8;
+    const r = tm52(fill(24), all(), t);
+    expect(r).toMatchObject({ applicability: "partial", outsideHot: 0, verdict: "pass" });
+    expect(tm59aVerdict(r)).toBe("pass");
   });
   it("site numbers", () => {
     const s = siteApplicability(trm);
@@ -246,5 +267,12 @@ describe("report", () => {
     expect(rows[1]).toBe("0,1,1,0,25.00,20.00,28.40,1");
     expect(rows[N]).toMatch(/^8759,12,31,23,/);
     expect(hourlyRows(hot, fill(31), null)[1].split(",")[6]).toBe("");
+  });
+  it("not free-running: TM52 / TM59 (a) never make a room red", () => {
+    const hot = fill(25);
+    for (let h = MAY1; h < MAY1 + 24 * 30; h++) hot[h] = 31.5;
+    const rep = buildReport({ zones: [{ zone: "a", operativeC: hot }], source: "test", freeRunning: false }, defaultSettings(), fill(20));
+    expect(rep.zones[0].adaptive.verdict).toBe("fail");
+    expect(rep.zones[0].light).toBe("amber");
   });
 });

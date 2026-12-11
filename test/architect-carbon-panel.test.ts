@@ -34,11 +34,13 @@ describe("formatting: bidi isolation and sources", () => {
     const rows = resultRows(r, (id) => id, AR);
     expect(rows).toHaveLength(3); // line, total, per floor m²
     expect(rows[0].area).toBe(iso("10 m²"));
-    for (const c of rows[0].cells) expect(c.startsWith("⁦") && c.endsWith("⁩")).toBe(true);
-    // brick 0.24 × 0.85 × 1460 = 297.84 kg/m² × 0.25 × 10 m² = 744.6
-    expect(rows[0].cells[0]).toBe(iso("745"));
+    for (const c of rows[0].cells) expect(c === "–" || (c.startsWith("⁦") && c.endsWith("⁩"))).toBe(true);
+    // brick 0.24 × 0.85 × 1460 = 297.84 kg/m² × 0.25 × 10 m² = 744.6; the other layers have no value: a lower bound
+    expect(rows[0].cells[0]).toBe(iso("≥ 745"));
+    expect(rows[0].cells.slice(1)).toEqual(["–", "–", "–", "–", "–"]);
     const op = opRows(operationalCarbon({ annualKwh: 1000, generatorShare: 0.5, litresPerKwh: 0.3, dieselDensity: 0.84, includeLosses: false, includeUpstream: false, generatorSector: "residential", gridOverride: null, studyYears: 50 }), 0.5, AR);
-    expect(op[0].perYear).toBe(iso("683 كغم مكافئ CO2"));
+    // Only the number is isolated: the Arabic unit words stay in the Arabic run.
+    expect(op[0].perYear).toBe(`${iso("683")} كغم مكافئ CO2`);
     expect(op[2].label).toContain(iso("50 %"));
   });
   it("every value used shows its source, version, region and attribution", () => {
@@ -46,7 +48,7 @@ describe("formatting: bidi isolation and sources", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain("brick-solid");
     expect(lines[0]).toContain("Local EPD no. 7, p. 3");
-    expect(lines[0]).toContain("region: Iraq");
+    expect(lines[0]).toContain("region: \u2068Iraq\u2069"); // user text: first-strong isolate
   });
 });
 
@@ -102,7 +104,7 @@ describe("carbon panel", () => {
     const text = () => el.textContent;
     const role = (r: string) => el.all().find((e) => e.attrs["data-role"] === r)?.textContent ?? "";
     expect(role("carbon-sources")).toContain("Local EPD no. 7");
-    expect(role("carbon-sources")).toContain("region: Iraq");
+    expect(role("carbon-sources")).toContain("region: \u2068Iraq\u2069");
     expect(role("carbon-credits")).toContain("CC BY-SA 4.0");
     expect(role("grid-source")).toContain("683.1");
     expect(text()).toContain("test simulation"); // the engines hook wins over the typed kWh
@@ -111,11 +113,45 @@ describe("carbon panel", () => {
     expect(panel.compute().perFloorM2!["A1-A3"]).toBeCloseTo((297.84 * 0.25 * 100) / 50, 6);
     setLang("ar");
     expect(text()).toContain("الكربون المتجسد والتشغيلي");
-    expect(role("carbon-sources")).toContain("المنطقة: Iraq");
+    expect(role("carbon-sources")).toContain("المنطقة: \u2068Iraq\u2069");
+    // S6: English source text in Arabic lines is isolated; the results table scrolls inside the panel.
+    expect(role("generator-source")).toMatch(/\u2066IPCC \(2006\)[^\u2069]*\u2069/);
+    const wrap = el.all().find((e) => e.attrs["data-role"] === "carbon-table-wrap")!;
+    expect(wrap.attrs.style).toMatch(/overflow-x:auto/);
     setLang("en");
     expect(panel.getSettings().choices["brick-solid"]).toMatchObject({ source: "user", value: 0.25 });
     panel.dispose();
     vi.unstubAllGlobals();
+  });
+
+  it("out of the box: no value shows as – (never 0.000), own value starts empty, no ÖKOBAUDAT search without the app", async () => {
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+    vi.stubGlobal("document", { createElement: (t: string) => new FakeEl(t), documentElement: {} });
+    const { CarbonPanel } = await import("../src/architect/carbon/panel");
+    const panel = new CarbonPanel({ oekobaudat: new OekobaudatClient({ fetch: null, store: new MemoryStore() }) });
+    panel.applySettings({ operational: { annualKwh: 1000, includeUpstream: false }, choices: { "plaster-juss": { source: "user", value: null, unit: "kg", note: "", region: "" }, "brick-solid": { source: "oekobaudat", uuid: "b822aa09-3cb6-49a3-98f6-a3ebf325a70b", version: "20.26.070" } } });
+    const el = new FakeEl("div");
+    panel.renderPanel(el as never);
+    await new Promise((r) => setTimeout(r, 0));
+    const role = (r: string) => el.all().find((e) => e.attrs["data-role"] === r)?.textContent ?? "";
+    expect(el.all().find((e) => e.tag === "table")!.textContent).not.toMatch(/0\.000/);
+    expect(role("carbon-novalue")).toContain("No embodied carbon value yet");
+    const totalRow = el.all().filter((e) => e.tag === "tr").find((tr) => tr.textContent.startsWith("Total"))!;
+    expect(totalRow.textContent).toBe("Total––––––––");
+    expect(el.textContent).toContain("My own value is not complete (enter a value above zero, name its source)");
+    expect(role("oeko-unavailable")).toContain("only in the desktop app");
+    expect(role("op-scope")).toContain("Not like-for-like");
+    expect(role("generator-source")).toContain("L/kWh\u2069, assumption)");
+    expect(panel.compute().total["A1-A3"]).toBeNull();
+    panel.dispose();
+    vi.unstubAllGlobals();
+  });
+  it("errors from the app's service read as what they are", async () => {
+    const { errorText } = await import("../src/architect/carbon/panel");
+    const { OekobaudatError } = await import("../src/architect/carbon/oekobaudat");
+    expect(errorText(new OekobaudatError("ÖKOBAUDAT answered HTTP 503 (service unavailable)", 503), EN)).toBe("ÖKOBAUDAT answered with an error: ÖKOBAUDAT answered HTTP 503 (service unavailable)");
+    expect(errorText(new OekobaudatError("x", undefined, "network"), EN)).toBe("ÖKOBAUDAT could not be reached: x");
+    expect(errorText(new OekobaudatError("no GWP", undefined, "data"), EN)).toBe("The ÖKOBAUDAT answer cannot be used: no GWP");
   });
 });
 

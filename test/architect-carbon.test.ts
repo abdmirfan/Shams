@@ -4,17 +4,20 @@ import { describe, expect, it } from "vitest";
 import { builtinMaterials, CONSTRUCTIONS, getConstruction, prop } from "../src/materials/library";
 import type { Construction } from "../src/materials/types";
 import { boqCarbon, constructionCarbon, lifeCycleTotal, quantityIn, transportPerTonne, type PropFn } from "../src/architect/carbon/compute";
-import { dieselFactor, gridFactor, IRAQ_GRID_2024, operationalCarbon, type OperationalOptions } from "../src/architect/carbon/operational";
+import { dieselFactor, gridFactor, IRAQ_GRID_2024, IRAQ_TD_LOSSES, IRAQ_TOTAL_LOSSES_2025, operationalCarbon, type OperationalOptions } from "../src/architect/carbon/operational";
+import { coverageNotes, fsi, iso, resultRows, summedLabel } from "../src/architect/carbon/format";
+import { EN as KEN } from "../src/architect/carbon/strings";
+import { carbonRequestFor } from "../src/ui/analyses/carbonhost";
 import { CARBON_MAP } from "../src/architect/carbon/mapping";
 import { CLF, clfFactor, clfMatches, type ClfFile } from "../src/architect/carbon/clf";
 import {
-  datasetUrl, MemoryStore, OekobaudatClient, OEKOBAUDAT_ATTRIBUTION, oekobaudatFactor, parseDataset, parseSearch, searchUrl, type FetchLike,
+  datasetUrl, GWP_TOTAL_EF30_METHOD, MemoryStore, OekobaudatClient, OekobaudatError, OEKOBAUDAT_ATTRIBUTION, oekobaudatFactor, parseDataset, parseSearch, searchUrl, type FetchLike,
 } from "../src/architect/carbon/oekobaudat";
-import { datasetIndex, resolveFactor } from "../src/architect/carbon/resolve";
+import { datasetIndex, resolveFactor, userFactor } from "../src/architect/carbon/resolve";
 import { defaultSettings, normalizeSettings } from "../src/architect/carbon/settings";
 import type { CarbonFactor, Module } from "../src/architect/carbon/types";
 // @ts-expect-error plain JS tool module
-import { convertClf, parseDeclaredUnit } from "../tools/carbon/clf-convert.mjs";
+import { convertClf, findColumns, parseDeclaredUnit } from "../tools/carbon/clf-convert.mjs";
 // @ts-expect-error plain JS tool module
 import { readCsv } from "../tools/carbon/xlsx.mjs";
 
@@ -75,7 +78,8 @@ describe("embodied carbon per m² (hand calculations)", () => {
     close(r.perM2["A1-A3"], 0.2 * 418.24);
     expect(r.parts.map((p) => p.material)).toEqual(["plaster-cement", "brick-solid", "mortar-cement", "plaster-juss"]);
     expect(r.incomplete).toEqual([]);
-    expect(r.perM2.C3).toBe(0);
+    // No source gives C1-C4 or D, and no transport factor: not declared (null), never 0.
+    for (const m of ["A4", "C1", "C2", "C3", "C4", "D"] as Module[]) expect(r.perM2[m], m).toBeNull();
   });
   it("factor per m³, per m² and per m²·RSI", () => {
     close(quantityIn({ kind: "m3", amount: 1, raw: "" }, { fraction: 0.85, thickness: 0.24, mass: null })!, 0.204);
@@ -88,15 +92,19 @@ describe("embodied carbon per m² (hand calculations)", () => {
   it("missing factors are reported, not zeroed; C/D only where given; D outside the total", () => {
     const r = constructionCarbon(wall, prop, (id) => (id === "brick-solid" ? perKg(0.2, { C4: 0.01, D: -0.05 }) : null));
     expect(r.incomplete).toEqual(expect.arrayContaining(["A1-A3", "C4", "D"]));
+    expect(r.missing["A1-A3"]).toEqual(["plaster-cement", "mortar-cement", "plaster-juss"]);
+    expect(r.missing.C4).toEqual(["plaster-cement", "mortar-cement", "plaster-juss"]);
+    expect(r.perM2.C3).toBeNull();
     expect(r.parts.find((p) => p.material === "plaster-juss")!.issues).toContain("noFactor");
-    close(r.perM2.C4, 297.84 * 0.01);
-    close(lifeCycleTotal(r.perM2), 297.84 * 0.21);
+    close(r.perM2.C4!, 297.84 * 0.01);
+    close(lifeCycleTotal(r.perM2)!, 297.84 * 0.21);
+    expect(lifeCycleTotal(constructionCarbon(wall, prop, () => null).perM2)).toBeNull();
   });
   it("A4 from transport legs: mass/1000 × Σ(factor × km); legs without a factor are skipped", () => {
     const legs = [{ mode: "road" as const, km: 100, factor: 0.1, factorSource: "test" }, { mode: "sea" as const, km: 1000, factor: null, factorSource: "" }];
     expect(transportPerTonne(legs)).toBe(10);
     const r = constructionCarbon(wall, prop, () => perKg(0.2), legs);
-    close(r.perM2.A4, (418.24 / 1000) * 10);
+    close(r.perM2.A4!, (418.24 / 1000) * 10);
     expect(transportPerTonne([])).toBeNull();
   });
   it("air gaps carry nothing; bill of quantities and per floor m²", () => {
@@ -104,8 +112,9 @@ describe("embodied carbon per m² (hand calculations)", () => {
     expect(constructionCarbon(door, prop, () => perKg(1)).parts.map((p) => p.material)).toEqual(["steel", "steel"]);
     close(constructionCarbon(door, prop, () => perKg(1)).perM2["A1-A3"], 2 * 0.0015 * 7800);
     const b = boqCarbon([{ construction: "wall-brick-240", area: 10 }, { construction: "nope", area: 5 }], getConstruction, prop, () => perKg(0.2), [], 4);
-    close(b.total["A1-A3"], 836.48);
-    close(b.perFloorM2!["A1-A3"], 209.12);
+    close(b.total["A1-A3"]!, 836.48);
+    close(b.perFloorM2!["A1-A3"]!, 209.12);
+    expect(b.summed).toEqual(["A1-A3"]);
     expect(b.unknownConstructions).toEqual(["nope"]);
   });
   it("every library construction computes in well under 100 ms (no worker needed)", () => {
@@ -190,6 +199,10 @@ describe("CLF converter (synthetic table, not CLF data)", () => {
     expect(clfFactor(brick, doc)!.source.label).toContain("row 4");
     expect(doc.attribution).toMatch(/CC BY-SA 4\.0/);
   });
+  it("header detection skips GWP target / percentile columns and imperial densities", () => {
+    const f = findColumns([{ row: 1, cells: ["Category", "Product Type", "GWP target 2030", "GWP percentile p20", "GWP (kgCO2e)", "Declared unit", "Density (lb/ft3)"] }]);
+    expect(f.cols).toMatchObject({ gwp: 4, unit: 5, density: -1 });
+  });
   it("parses the declared units CLF uses", () => {
     expect(parseDeclaredUnit("1 m³")).toMatchObject({ kind: "m3", amount: 1 });
     expect(parseDeclaredUnit("1,000 sq ft")).toMatchObject({ kind: "m2", amount: 92.90304 });
@@ -219,7 +232,7 @@ describe("ÖKOBAUDAT client (fixtures; untested live)", () => {
   });
   it("reads GWP-total per module of an EN 15804+A2 dataset (not GWP-fossil), unit m³ with mass 1500 kg", () => {
     const d = parseDataset(fx("oekobaudat-a2-generic.json"), "2026-12-11T00:00:00.000Z", "u");
-    expect(d.indicator).toMatch(/GWP-total/);
+    expect(d.indicator).toBe("GWP-total (EN 15804+A2, EF 3.0)");
     expect(d.values).toEqual([{ module: "A1-A3", value: 210.5 }, { module: "C3", value: 1.25 }, { module: "C4", value: 4 }, { module: "D", value: -6.5 }]);
     expect(d.unit).toEqual({ kind: "m3", amount: 1, raw: "1 m3" });
     expect(d.kgPerUnit).toBe(1500);
@@ -263,6 +276,154 @@ describe("ÖKOBAUDAT client (fixtures; untested live)", () => {
   it("HTTP errors are reported", async () => {
     const c = new OekobaudatClient({ fetch: async () => ({ ok: false, status: 503, json: async () => ({}) }) });
     await expect(c.search("x")).rejects.toThrow(/HTTP 503/);
+  });
+});
+
+
+// ------------------------------------------------------------------ B1: EF 3.1 / EF 3.0 GWP-total
+describe("ÖKOBAUDAT GWP-total by LCIA method UUID, then by name in any language", () => {
+  it("reads the live EF 3.1 dataset structure (b822aa09…, 20.26.070; English name just 'Climate change')", () => {
+    const d = parseDataset(fx("oekobaudat-ef31-b822aa09.json"), "2026-12-11T00:00:00.000Z", "u");
+    expect(d.indicator).toBe("GWP-total (EN 15804+A2, EF 3.1)");
+    expect(d.version).toBe("20.26.070");
+    expect(d.values).toEqual([
+      { module: "A1-A3", value: 284.238532665967 }, { module: "C1", value: 0.187 }, { module: "C2", value: 2.3 }, { module: "C3", value: 148.19 }, { module: "D", value: -46.78 },
+    ]);
+    expect(d.unit).toEqual({ kind: "m3", amount: 1, raw: "1 m3" });
+    expect(d.kgPerUnit).toBe(605); // Mass flow property without referenceUnit, matched by name
+    const f = oekobaudatFactor(d)!;
+    expect(f.values).toEqual({ "A1-A3": 284.238532665967, C1: 0.187, C2: 2.3, C3: 148.19, D: -46.78 });
+  });
+  it("EF 3.0 by UUID even with an unexpected name; GWP-fossil is never taken", () => {
+    const j = fx("oekobaudat-ef31-b822aa09.json");
+    const r = j.LCIAResults.LCIAResult;
+    r[0].referenceToLCIAMethodDataSet = { refObjectId: GWP_TOTAL_EF30_METHOD, shortDescription: [{ lang: "en", value: "Something else" }] };
+    expect(parseDataset(j, "t", "u").indicator).toBe("GWP-total (EN 15804+A2, EF 3.0)");
+    // Fossil first in the list, total second: still the total.
+    const j2 = fx("oekobaudat-ef31-b822aa09.json");
+    j2.LCIAResults.LCIAResult.reverse();
+    expect(parseDataset(j2, "t", "u").values[0].value).toBe(284.238532665967);
+  });
+  it("unknown method UUID: GWP-total by name in German only, or the bare English 'Climate change'", () => {
+    const de = fx("oekobaudat-ef31-b822aa09.json");
+    de.LCIAResults.LCIAResult[0].referenceToLCIAMethodDataSet = { refObjectId: "00000000-0000-4000-8000-00000000000a", shortDescription: [{ lang: "de", value: "Globales Erwärmungspotenzial - total (GWP-total)" }] };
+    de.LCIAResults.LCIAResult[1].referenceToLCIAMethodDataSet.refObjectId = "00000000-0000-4000-8000-00000000000b";
+    expect(parseDataset(de, "t", "u").values[0].value).toBe(284.238532665967);
+    const en = fx("oekobaudat-ef31-b822aa09.json");
+    en.LCIAResults.LCIAResult[0].referenceToLCIAMethodDataSet = { refObjectId: "x", shortDescription: [{ lang: "en", value: "Climate change" }] };
+    en.LCIAResults.LCIAResult[1].referenceToLCIAMethodDataSet = { refObjectId: "y", shortDescription: [{ lang: "en", value: "Climate change-Fossil" }] };
+    expect(parseDataset(en, "t", "u").indicator).toMatch(/^GWP-total \(by name: Climate change\)$/);
+    const none = fx("oekobaudat-ef31-b822aa09.json");
+    none.LCIAResults.LCIAResult = [none.LCIAResults.LCIAResult[1]];
+    none.LCIAResults.LCIAResult[0].referenceToLCIAMethodDataSet.refObjectId = "y";
+    expect(() => parseDataset(none, "t", "u")).toThrow(/no GWP-total indicator/);
+  });
+  it("shows the dataset's own licence fields with its values", () => {
+    const j = fx("oekobaudat-ef31-b822aa09.json");
+    j.administrativeInformation.publicationAndOwnership.licenseType = "Free of charge for all users and uses";
+    const f = oekobaudatFactor(parseDataset(j, "t", "u"))!;
+    expect(f.source.attribution).toBe(`${OEKOBAUDAT_ATTRIBUTION}; dataset terms: Free of charge for all users and uses`);
+  });
+});
+
+// ------------------------------------------------------------------ B3: the app's ÖKOBAUDAT service
+describe("ÖKOBAUDAT URLs are exactly what the app's service accepts", () => {
+  it("search and dataset URLs pass carbonRequestFor and match the Rust url_for forms", () => {
+    expect(carbonRequestFor(searchUrl("  Beton C25/30 & Stahl "))).toEqual({ kind: "search", name: "Beton C25/30 & Stahl", pageSize: 25, startIndex: 0 });
+    expect(carbonRequestFor(searchUrl("x", { pageSize: 1000 }))).toMatchObject({ pageSize: 100 });
+    expect(carbonRequestFor(searchUrl("x", { pageSize: 0 }))).toMatchObject({ pageSize: 1 });
+    expect(carbonRequestFor(datasetUrl("b822aa09-3cb6-49a3-98f6-a3ebf325a70b", "20.26.070"))).toEqual({ kind: "dataset", uuid: "b822aa09-3cb6-49a3-98f6-a3ebf325a70b", version: "20.26.070" });
+    expect(carbonRequestFor(datasetUrl("b822aa09-3cb6-49a3-98f6-a3ebf325a70b"))).toEqual({ kind: "dataset", uuid: "b822aa09-3cb6-49a3-98f6-a3ebf325a70b", version: null });
+  });
+  it("refuses what the service would refuse, before any request", async () => {
+    expect(() => searchUrl("   ")).toThrow(OekobaudatError);
+    expect(() => searchUrl("x".repeat(101))).toThrow(/1-100/);
+    expect(() => datasetUrl("../../x")).toThrow(/UUID/);
+    expect(() => datasetUrl("b822aa09-3cb6-49a3-98f6-a3ebf325a70b", "1&x=y")).toThrow(/version/);
+    const calls: string[] = [];
+    const c = new OekobaudatClient({ fetch: async (u) => { calls.push(u); return { ok: true, status: 200, json: async () => ({}) }; } });
+    await expect(c.search("")).rejects.toMatchObject({ kind: "request" });
+    expect(calls).toEqual([]);
+  });
+  it("ok:false (non-2xx) is reported as an HTTP error; a service rejection (Rust string) as a network error", async () => {
+    const http = new OekobaudatClient({ fetch: async () => ({ ok: false, status: 404, json: async () => ({}) }) });
+    await expect(http.dataset("b822aa09-3cb6-49a3-98f6-a3ebf325a70b", "20.26.070")).rejects.toMatchObject({ kind: "http", status: 404, message: "ÖKOBAUDAT answered HTTP 404 (not found)" });
+    const net = new OekobaudatClient({ fetch: () => Promise.reject("ÖKOBAUDAT could not be reached: dns error") });
+    await expect(net.search("Ziegel")).rejects.toMatchObject({ kind: "network", message: "ÖKOBAUDAT could not be reached: dns error" });
+    const none = new OekobaudatClient({ fetch: null });
+    expect(none.online).toBe(false);
+    await expect(none.search("Ziegel")).rejects.toMatchObject({ kind: "offline" });
+  });
+  it("the module wires the host's httpFetch and carbonStore, and no window.fetch fallback without them", async () => {
+    const { carbonDeps } = await import("../src/architect/carbon/module");
+    const store = new MemoryStore();
+    const urls: string[] = [];
+    const httpFetch: FetchLike = async (u) => { urls.push(u); return { ok: true, status: 200, json: async () => fx("oekobaudat-ef31-b822aa09.json") }; };
+    const host = { services: { httpFetch, carbonStore: () => store }, markDirty: () => {} } as never;
+    const c = carbonDeps(host).oekobaudat!;
+    await c.dataset("b822aa09-3cb6-49a3-98f6-a3ebf325a70b", "20.26.070");
+    expect(carbonRequestFor(urls[0])).toMatchObject({ kind: "dataset" });
+    expect(await store.keys("oekobaudat:")).toEqual(["oekobaudat:b822aa09-3cb6-49a3-98f6-a3ebf325a70b@20.26.070"]);
+    expect(carbonDeps({ services: {}, markDirty: () => {} } as never).oekobaudat!.online).toBe(false);
+  });
+});
+
+// ------------------------------------------------------------------ B2 / S2: missing is not zero
+describe("missing values are never zero", () => {
+  const wallBoq = [{ construction: "wall-brick-240", area: 100 }];
+  it("no source at all: every module null, nothing summed, the table shows –", () => {
+    const r = boqCarbon(wallBoq, getConstruction, prop, () => null);
+    for (const m of ["A1-A3", "A4", "C1", "C2", "C3", "C4", "D"] as Module[]) expect(r.total[m], m).toBeNull();
+    expect(r.summed).toEqual([]);
+    expect(r.incomplete).toEqual(["A1-A3"]);
+    const rows = resultRows(r, (x) => x, KEN);
+    expect(rows[1]).toMatchObject({ name: "Total", total: "–", d: "–" });
+    expect(rows[1].cells).toEqual(["–", "–", "–", "–", "–", "–"]);
+  });
+  it("a user A1-A3 value only: A4, C1-C4 and D show –, the total adds A1-A3 only and is marked ≥ while materials lack it", () => {
+    const user = userFactor({ source: "user", value: 0.2, unit: "kg", amount: 1, note: "EPD", region: "IQ" });
+    const r = boqCarbon(wallBoq, getConstruction, prop, (id) => (id === "brick-solid" ? user : null));
+    const rows = resultRows(r, (x) => x, KEN);
+    expect(r.summed).toEqual(["A1-A3"]);
+    expect(rows[0].cells.slice(1)).toEqual(["–", "–", "–", "–", "–"]);
+    expect(rows[0].cells[0]).toBe(iso(`≥ ${(297.84 * 0.2 * 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}`));
+    expect(rows[1].total.startsWith("⁦≥ ")).toBe(true);
+    const notes = coverageNotes(r, (x) => x, KEN);
+    expect(notes.incomplete).toEqual([`A1-A3: no value for ${["plaster-cement", "mortar-cement", "plaster-juss"].map(fsi).join(", ")}`]);
+    expect(notes.notDeclared).toEqual(["A4", "C1", "C2", "C3", "C4", "D"]);
+  });
+  it("C1 and C2 are carried and summed when the source gives them; the sum's label names the modules", () => {
+    const f = perKg(0.2, { C1: 0.01, C2: 0.02, C3: 0.03, C4: 0.04, D: -0.1 });
+    const r = boqCarbon([{ construction: "door-steel", area: 1 }], getConstruction, prop, () => f);
+    expect(r.summed).toEqual(["A1-A3", "C1", "C2", "C3", "C4"]);
+    expect(r.incomplete).toEqual([]);
+    close(lifeCycleTotal(r.total, r.summed)!, 2 * 0.0015 * 7800 * 0.3);
+    expect(summedLabel(r)).toBe("A1-A3 + C1 + C2 + C3 + C4");
+  });
+  it("'My own value' is unusable until a value above zero and its source are entered", () => {
+    const base = { source: "user" as const, unit: "kg" as const, amount: 1, region: "" };
+    const ctx = { oekobaudat: new Map() };
+    expect(resolveFactor("brick-solid", { ...base, value: null, note: "" }, ctx)).toEqual({ status: "userIncomplete", needs: ["value", "source"] });
+    expect(resolveFactor("brick-solid", { ...base, value: 0, note: "EPD 7" }, ctx)).toEqual({ status: "userIncomplete", needs: ["value"] });
+    expect(resolveFactor("brick-solid", { ...base, value: 0.3, note: "  " }, ctx)).toEqual({ status: "userIncomplete", needs: ["source"] });
+    expect(resolveFactor("brick-solid", { ...base, value: 0.3, note: "EPD 7" }, ctx).status).toBe("ok");
+    // An empty value survives saving and loading as empty, not as 0.
+    expect(normalizeSettings({ choices: { a: { ...base, value: null, note: "" } } }).choices.a).toMatchObject({ value: null });
+  });
+});
+
+// ------------------------------------------------------------------ S3: like-for-like operational
+describe("operational scope and losses", () => {
+  it("defaults: generator with well-to-tank (lifecycle grid factor), grid losses off; technical losses cited", () => {
+    expect(defaultSettings().operational).toMatchObject({ includeUpstream: true, includeLosses: false });
+    expect(IRAQ_GRID_2024.source).toMatch(/Lifecycle carbon intensity of electricity/);
+    expect(IRAQ_TD_LOSSES).toMatchObject({ value: 0.22, status: "checked" });
+    expect(IRAQ_TD_LOSSES.source).toMatch(/Biennial Transparency Report.*1\.4\.3\.3.*technical/);
+    expect(IRAQ_TOTAL_LOSSES_2025.value).toBe(0.52);
+    // Default generator: 2.693 + 0.632 = 3.325 kgCO2e/L → 0.998 kg/kWh (independently recomputed by the review).
+    const d = dieselFactor(defaultSettings().operational);
+    expect(d.perLitre).toBeCloseTo(3.3253, 3);
+    expect(d.perKwh).toBeCloseTo(0.998, 3);
   });
 });
 

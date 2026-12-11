@@ -64,9 +64,11 @@ const COLS = {
   productType: [/product ?type/i, /^\s*product\s*$/i],
   description: [/description/i],
   geography: [/geograph/i, /region/i],
-  gwp: [/baseline.*(gwp|co2)/i, /(gwp|co2).*baseline/i, /gwp/i],
+  // The bare /gwp/ fallback must not pick a target, percentile, reduction or share column (review).
+  gwp: [/baseline.*(gwp|co2)/i, /(gwp|co2).*baseline/i, /^(?!.*(target|percentile|reduction|achievable|%|\bp\d{1,2}\b|min|max)).*gwp/i],
   unit: [/^\s*declared ?unit\s*$/i, /^\s*declared ?unit/i, /^(?!.*(gwp|co2)).*declared ?unit/i],
-  density: [/density/i, /kg\s*(per|\/)\s*declared/i, /mass per/i],
+  // Metric densities only: an imperial (lb/ft³, pcf) density column would give a wrong kg per unit.
+  density: [/^(?!.*(lb|pcf|ft)).*density/i, /kg\s*(per|\/)\s*declared/i, /mass per/i],
   notes: [/version/i, /note/i],
 };
 

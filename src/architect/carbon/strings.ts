@@ -23,6 +23,12 @@ export interface KStrings {
   unitKg: string;
   noLines: string;
   incomplete: string;
+  incompleteModule: string;
+  listSep: string;
+  notDeclared: string;
+  noValueYet: string;
+  totalNote: string;
+  colTotalNone: string;
   missingData: string;
   dNote: string;
   sourcesTitle: string;
@@ -40,7 +46,9 @@ export interface KStrings {
   choiceOeko: string;
   choiceUser: string;
   choiceNone: string;
-  status: { noData: string; chosenNone: string; noClf: string; unmapped: string; needsFetch: string; badUnit: string };
+  status: { noData: string; chosenNone: string; noClf: string; unmapped: string; needsFetch: string; badUnit: string; userIncomplete: string };
+  userNeeds: { value: string; source: string };
+  userHint: string;
   clfEmpty: string;
   clfRows: string;
   oekoSearch: string;
@@ -54,6 +62,9 @@ export interface KStrings {
   oekoScenario: string;
   oekoCached: string;
   oekoUntested: string;
+  oekoHttp: string;
+  oekoBad: string;
+  oekoNotInBuild: string;
   userValue: string;
   userUnit: string;
   userAmount: string;
@@ -86,6 +97,9 @@ export interface KStrings {
   scenMix: string;
   gridFactor: string;
   genFactor: string;
+  scopeLifecycle: string;
+  scopeMismatch: string;
+  lossesNote: string;
   litres: string;
   opDetails: string;
   litresPerKwh: string;
@@ -116,14 +130,20 @@ export const EN: KStrings = {
   results: "Embodied carbon",
   colConstruction: "Construction",
   colArea: "Area",
-  colTotal: "A1–C4",
+  colTotal: "Sum {modules}",
+  colTotalNone: "Sum",
   colD: "D (beyond)",
   total: "Total",
   perFloor: "Per m² of floor",
   perM2: "per m²",
   unitKg: "kgCO2e",
   noLines: "Add a construction and its area to start.",
-  incomplete: "Incomplete: modules {modules} lack data for some materials (see the materials below). The totals leave those materials out.",
+  incomplete: "Incomplete: values marked ≥ leave out the materials below, which have no value for that module.",
+  incompleteModule: "{module}: no value for {names}",
+  listSep: ", ",
+  notDeclared: "Not declared by any chosen source, shown as – and not counted: {modules}.",
+  noValueYet: "No embodied carbon value yet: the results show – until a source is chosen for the materials (Materials and data sources).",
+  totalNote: "The sum column adds {modules} only. A5 (construction) and B1-B7 (use stage) are not counted; D is shown beside it.",
   missingData: "No carbon value yet for: {names}. Choose a source under Materials and data sources.",
   dNote: "Module D (benefits beyond the life cycle) is shown separately and not added to the total (EN 15978).",
   sourcesTitle: "Sources of the values used",
@@ -148,7 +168,10 @@ export const EN: KStrings = {
     unmapped: "Custom material: enter your own value.",
     needsFetch: "The chosen ÖKOBAUDAT dataset is not in this computer's cache: fetch it again.",
     badUnit: "The declared unit of {label} cannot be converted; enter your own value.",
+    userIncomplete: "My own value is not complete ({needs}): this material has no value until it is.",
   },
+  userNeeds: { value: "enter a value above zero", source: "name its source" },
+  userHint: "Your value covers A1-A3 only: C1-C4 and D stay empty (–) for this material.",
   clfEmpty: "The bundled CLF file holds no values in this build (the spreadsheet could not be converted yet).",
   clfRows: "CLF row",
   oekoSearch: "Search ÖKOBAUDAT generic datasets",
@@ -162,7 +185,10 @@ export const EN: KStrings = {
   oekoScenario: "End-of-life scenario",
   oekoCached: "Fetched {date}, kept on this computer only.",
   oekoUntested: "The ÖKOBAUDAT connection is new; please check the values against the ÖKOBAUDAT website.",
-  userValue: "kgCO2e (A1–A3) per",
+  oekoHttp: "ÖKOBAUDAT answered with an error: {why}",
+  oekoBad: "The ÖKOBAUDAT answer cannot be used: {why}",
+  oekoNotInBuild: "ÖKOBAUDAT can be searched only in the desktop app (this build has no network access to it). Datasets already in this computer's cache are still used.",
+  userValue: "kgCO2e (A1-A3) per",
   userUnit: "Declared unit",
   userAmount: "Amount",
   userNote: "Source (EPD, report, page)",
@@ -198,13 +224,16 @@ export const EN: KStrings = {
   scenGen: "All from generators",
   scenMix: "Your mix ({pct} generators)",
   gridFactor: "Grid: {x}. {source}",
-  genFactor: "Generator: {x} ({perL} × {lpk}). {source}",
+  genFactor: "Generator: {x} ({perL} × {lpk}, assumption). {source}",
+  scopeLifecycle: "Like-for-like: the grid factor is a lifecycle intensity (Ember via Our World in Data) and the generator factor includes the diesel supply chain (well-to-tank). Generator manufacture is not included.",
+  scopeMismatch: "Not like-for-like: the grid factor is a lifecycle intensity, but the generator counts diesel combustion only. Turn on the diesel supply chain (well-to-tank) under Assumptions and options to compare them.",
+  lossesNote: "Grid losses: only technical losses are used, 22 % of generation (Iraq's first Biennial Transparency Report to the UNFCCC, 2025, section 1.4.3.3). The 52 % total loss in the Ministry of Electricity's 2025 statistics includes commercial losses (theft, unbilled supply): that electricity is used, not lost, so it does not belong in the factor at the point of use. Off by default: the grid factor is then per kWh generated.",
   litres: "Diesel: {x} per year.",
   opDetails: "Assumptions and options",
   litresPerKwh: "Litres of diesel per kWh",
   assumption: "assumption: edit it for your generator",
   density: "Diesel density (kg/L)",
-  includeLosses: "Include grid losses (delivered electricity, ÷ (1 − 22 %))",
+  includeLosses: "Include technical grid losses (delivered electricity, ÷ (1 − 22 %), Iraq BTR 2025)",
   includeUpstream: "Include diesel supply chain (well-to-tank)",
   sector: "Generator CH4 and N2O factors",
   sectors: { energy: "IPCC energy industries (Table 2.2)", residential: "IPCC residential (Table 2.5)" },
@@ -212,7 +241,7 @@ export const EN: KStrings = {
   studyYears: "Study period (years)",
   noDecarb: "Constant factors over the period: future changes of the grid are not modelled.",
   methodTitle: "Method and sources",
-  method: "Embodied: for each layer, quantity per m² of construction in the factor's declared unit (mass = thickness × area share × library density; volume; area; or area × R for insulation per RSI) × the factor per module. Mortar joints count by their area share. A1–A3, C3, C4 and D come from the chosen source only where it gives them; a missing value is reported, never set to zero. A4 = mass × Σ(distance × factor per tonne·km). Operational: annual kWh × grid factor (Ember via Our World in Data, Iraq 2024, generation basis) and/or generator factor (IPCC 2006 diesel combustion; DESNZ 2026 well-to-tank).",
+  method: "Embodied: for each layer, quantity per m² of construction in the factor's declared unit (mass = thickness × area share × library density; volume; area; or area × R for insulation per RSI) × the factor per module. Mortar joints count by their area share. A1-A3, C1, C2, C3, C4 and D come from the chosen source only where it gives them; a missing value is shown as – and named, never set to zero, and a total missing some materials is marked ≥. A5 and B1-B7 are not counted. A4 = mass × Σ(distance × factor per tonne·km). Operational: annual kWh × grid factor (Ember via Our World in Data, Iraq 2024, lifecycle intensity per kWh generated; optionally ÷ (1 − 22 %) technical losses) and/or generator factor (IPCC 2006 diesel combustion, CH4 and N2O at AR6 GWP100; DESNZ 2026 well-to-tank, on by default for a like-for-like comparison).",
   creditsTitle: "Data credits",
 };
 
@@ -229,14 +258,20 @@ export const AR: KStrings = {
   results: "الكربون المتجسد",
   colConstruction: "الإنشاء",
   colArea: "المساحة",
-  colTotal: "A1–C4",
+  colTotal: "مجموع {modules}",
+  colTotalNone: "المجموع",
   colD: "D (خارج دورة الحياة)",
   total: "المجموع",
   perFloor: "لكل م² من الطوابق",
   perM2: "لكل م²",
   unitKg: "كغم مكافئ CO2",
   noLines: "أضف إنشاءً ومساحته للبدء.",
-  incomplete: "غير مكتمل: الوحدات {modules} تفتقر إلى بيانات لبعض المواد (انظر المواد أدناه). المجاميع لا تشمل تلك المواد.",
+  incomplete: "غير مكتمل: القيم المعلَّمة بـ ≥ لا تشمل المواد أدناه، إذ لا قيمة لها في تلك الوحدة.",
+  incompleteModule: "{module}: لا قيمة لـ {names}",
+  listSep: "، ",
+  notDeclared: "لم يعلنها أي مصدر مختار، فتظهر – ولا تُحسب: {modules}.",
+  noValueYet: "لا توجد قيمة كربون متجسد بعد: تظهر النتائج – إلى أن يُختار مصدر للمواد (المواد ومصادر البيانات).",
+  totalNote: "عمود المجموع يجمع {modules} فقط. لا تُحسب A5 (التشييد) ولا B1-B7 (مرحلة الاستعمال)؛ وتُعرض D بجانبه.",
   missingData: "لا توجد قيمة كربون بعد لـ: {names}. اختر مصدراً في قسم المواد ومصادر البيانات.",
   dNote: "الوحدة D (الفوائد خارج دورة الحياة) تُعرض منفصلة ولا تُضاف إلى المجموع (EN 15978).",
   sourcesTitle: "مصادر القيم المستعملة",
@@ -261,7 +296,10 @@ export const AR: KStrings = {
     unmapped: "مادة خاصة: أدخل قيمتك.",
     needsFetch: "مجموعة بيانات ÖKOBAUDAT المختارة ليست في ذاكرة هذا الحاسوب: نزّلها مجدداً.",
     badUnit: "لا يمكن تحويل الوحدة المعلنة لـ {label}؛ أدخل قيمتك.",
+    userIncomplete: "قيمتك الخاصة غير مكتملة ({needs}): لا قيمة لهذه المادة إلى أن تكتمل.",
   },
+  userNeeds: { value: "أدخل قيمة أكبر من الصفر", source: "اذكر مصدرها" },
+  userHint: "قيمتك تغطي A1-A3 فقط: تبقى C1-C4 وD فارغة (–) لهذه المادة.",
   clfEmpty: "ملف CLF المرفق لا يحوي قيماً في هذا الإصدار (لم يُحوَّل الجدول بعد).",
   clfRows: "صف CLF",
   oekoSearch: "البحث في مجموعات ÖKOBAUDAT العامة",
@@ -275,7 +313,10 @@ export const AR: KStrings = {
   oekoScenario: "سيناريو نهاية العمر",
   oekoCached: "نُزّلت في {date}، وتُحفظ على هذا الحاسوب فقط.",
   oekoUntested: "الاتصال بـ ÖKOBAUDAT جديد؛ يُرجى مطابقة القيم مع موقع ÖKOBAUDAT.",
-  userValue: "كغم مكافئ CO2 (A1–A3) لكل",
+  oekoHttp: "ردّ ÖKOBAUDAT بخطأ: {why}",
+  oekoBad: "لا يمكن استعمال ردّ ÖKOBAUDAT: {why}",
+  oekoNotInBuild: "البحث في ÖKOBAUDAT متاح في تطبيق سطح المكتب فقط (لا وصول شبكي إليه في هذا الإصدار). وتبقى مجموعات البيانات المحفوظة على هذا الحاسوب مستعملة.",
+  userValue: "كغم مكافئ CO2 (A1-A3) لكل",
   userUnit: "الوحدة المعلنة",
   userAmount: "المقدار",
   userNote: "المصدر (بيان بيئي، تقرير، صفحة)",
@@ -311,13 +352,16 @@ export const AR: KStrings = {
   scenGen: "كله من المولدات",
   scenMix: "مزيجك ({pct} مولدات)",
   gridFactor: "الشبكة: {x}. {source}",
-  genFactor: "المولدة: {x} ({perL} × {lpk}). {source}",
+  genFactor: "المولدة: {x} ({perL} × {lpk}، افتراض). {source}",
+  scopeLifecycle: "مقارنة متكافئة: معامل الشبكة شدة انبعاث على امتداد دورة الحياة (Ember عبر Our World in Data)، ومعامل المولدة يشمل سلسلة إمداد الديزل (من البئر إلى الخزان). لا يشمل تصنيع المولدة.",
+  scopeMismatch: "مقارنة غير متكافئة: معامل الشبكة على امتداد دورة الحياة، أما المولدة فتحسب احتراق الديزل فقط. فعّل سلسلة إمداد الديزل (من البئر إلى الخزان) في الافتراضات والخيارات للمقارنة.",
+  lossesNote: "فواقد الشبكة: تُستعمل الفواقد الفنية فقط، 22 % من التوليد (تقرير الشفافية الأول كل سنتين للعراق إلى UNFCCC، 2025، البند 1.4.3.3). أما الفاقد الكلي 52 % في إحصاءات وزارة الكهرباء لعام 2025 فيشمل الفواقد التجارية (السرقة والتزويد غير المفوتر): تلك كهرباء مستهلكة لا مفقودة، فلا تدخل في المعامل عند نقطة الاستعمال. معطّل افتراضياً: معامل الشبكة حينها لكل كيلوواط·ساعة مولَّدة.",
   litres: "الديزل: {x} سنوياً.",
   opDetails: "الافتراضات والخيارات",
   litresPerKwh: "لترات الديزل لكل كيلوواط·ساعة",
   assumption: "افتراض: عدّله لمولدتك",
   density: "كثافة الديزل (كغم/لتر)",
-  includeLosses: "تضمين فواقد الشبكة (الكهرباء المسلَّمة، ÷ (1 − 22 %))",
+  includeLosses: "تضمين الفواقد الفنية للشبكة (الكهرباء المسلَّمة، ÷ (1 − 22 %)، تقرير الشفافية العراقي 2025)",
   includeUpstream: "تضمين سلسلة إمداد الديزل (من البئر إلى الخزان)",
   sector: "معاملات CH4 وN2O للمولدة",
   sectors: { energy: "IPCC صناعات الطاقة (الجدول 2.2)", residential: "IPCC القطاع السكني (الجدول 2.5)" },
@@ -325,7 +369,7 @@ export const AR: KStrings = {
   studyYears: "فترة الدراسة (سنوات)",
   noDecarb: "معاملات ثابتة خلال الفترة: لا تُنمذج تغيرات الشبكة المستقبلية.",
   methodTitle: "الطريقة والمصادر",
-  method: "المتجسد: لكل طبقة، الكمية لكل م² من الإنشاء بالوحدة المعلنة للمعامل (الكتلة = السمك × حصة المساحة × كثافة المكتبة؛ أو الحجم؛ أو المساحة؛ أو المساحة × المقاومة للعزل) × المعامل لكل وحدة. تُحسب فواصل المونة بحصة مساحتها. تُؤخذ A1–A3 وC3 وC4 وD من المصدر المختار حيث يعطيها فقط؛ القيمة الناقصة يُبلَّغ عنها ولا تُعدّ صفراً. A4 = الكتلة × مجموع (المسافة × المعامل لكل طن·كم). التشغيلي: الكيلوواط·ساعة السنوية × معامل الشبكة (Ember عبر Our World in Data، العراق 2024، على أساس التوليد) و/أو معامل المولدة (احتراق الديزل وفق IPCC 2006؛ من البئر إلى الخزان وفق DESNZ 2026).",
+  method: "المتجسد: لكل طبقة، الكمية لكل م² من الإنشاء بالوحدة المعلنة للمعامل (الكتلة = السمك × حصة المساحة × كثافة المكتبة؛ أو الحجم؛ أو المساحة؛ أو المساحة × المقاومة للعزل) × المعامل لكل وحدة. تُحسب فواصل المونة بحصة مساحتها. تُؤخذ A1-A3 وC1 وC2 وC3 وC4 وD من المصدر المختار حيث يعطيها فقط؛ القيمة الناقصة تظهر – ويُذكر اسم المادة، ولا تُعدّ صفراً أبداً، والمجموع الذي تنقصه بعض المواد يُعلَّم بـ ≥. لا تُحسب A5 ولا B1-B7. A4 = الكتلة × مجموع (المسافة × المعامل لكل طن·كم). التشغيلي: الكيلوواط·ساعة السنوية × معامل الشبكة (Ember عبر Our World in Data، العراق 2024، شدة على امتداد دورة الحياة لكل كيلوواط·ساعة مولَّدة؛ واختيارياً ÷ (1 − 22 %) للفواقد الفنية) و/أو معامل المولدة (احتراق الديزل وفق IPCC 2006، وCH4 وN2O بمعاملات AR6 لمئة عام؛ ومن البئر إلى الخزان وفق DESNZ 2026، مفعّل افتراضياً لمقارنة متكافئة).",
   creditsTitle: "مصادر البيانات",
 };
 

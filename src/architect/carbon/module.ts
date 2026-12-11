@@ -1,11 +1,14 @@
 /**
  * Registry entry for the carbon panel (src/ui/analyses/index.ts, tab "reports").
  *
- * Optional host services the main build may add later (read structurally, so this file needs no
- * change in src/ui/analyses/services.ts):
- *  - carbonStore(): CarbonCacheStore — the user's local cache for fetched ÖKOBAUDAT datasets
- *    (app data folder or IndexedDB). Without it the cache lives in memory for the session.
- *  - httpFetch: FetchLike — network access that is not subject to webview CORS (Tauri HTTP plugin).
+ * Host services (src/ui/analyses/services.ts, read structurally here):
+ *  - httpFetch: FetchLike — ÖKOBAUDAT through the app (src/ui/analyses/carbonhost.ts →
+ *    src-tauri/src/carbon.rs carbon_fetch). It passes only the two URL forms the client builds
+ *    (oekobaudat.ts searchUrl / datasetUrl); a non-2xx answer comes back as ok:false and the
+ *    client reports it as "ÖKOBAUDAT answered HTTP …". Absent outside the desktop app: there the
+ *    webview cannot reach ÖKOBAUDAT (CSP, no CORS), so the panel offers no search and says why.
+ *  - carbonStore(): CarbonCacheStore — the user's local cache of fetched datasets (IndexedDB).
+ *    Without it the cache lives in memory for the session.
  *  - annualEnergy(): Promise<{ annualKwh, label } | null> — simulated energy (engines thread).
  */
 import type { AnalysisHost, AnalysisModule, AnalysisPanel } from "../../ui/analyses";
@@ -22,7 +25,8 @@ interface CarbonHostServices {
 export function carbonDeps(host: AnalysisHost): CarbonDeps {
   const svc = host.services as unknown as CarbonHostServices;
   return {
-    oekobaudat: new OekobaudatClient({ store: svc.carbonStore?.(), fetch: svc.httpFetch }),
+    // No window.fetch fallback: without the app's service the request cannot succeed.
+    oekobaudat: new OekobaudatClient({ store: svc.carbonStore?.(), fetch: svc.httpFetch ?? null }),
     simulatedEnergy: svc.annualEnergy ? () => svc.annualEnergy!() : undefined,
     onEdit: () => host.markDirty(),
   };

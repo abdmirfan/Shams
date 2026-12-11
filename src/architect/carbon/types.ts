@@ -1,14 +1,17 @@
 /**
- * Types of the carbon tool (embodied A1-A3 / A4 / C3 / C4 / D and operational).
+ * Types of the carbon tool (embodied A1-A3 / A4 / C1-C4 / D and operational).
  * Plain data, no DOM: the calculation runs the same in tests and the app.
  *
  * Rule: a factor never travels without its source. Every number the panel shows
  * carries a FactorSource (who published it, version, region, where in the source).
  */
 
-/** EN 15978 / EN 15804 modules the tool reports. D is reported beside the total, never added to it. */
-export type Module = "A1-A3" | "A4" | "C3" | "C4" | "D";
-export const MODULES: readonly Module[] = ["A1-A3", "A4", "C3", "C4", "D"];
+/**
+ * EN 15978 / EN 15804 modules the tool reports. D is reported beside the total, never added to it.
+ * A5 (construction) and B1-B7 (use stage) are not counted by this tool.
+ */
+export type Module = "A1-A3" | "A4" | "C1" | "C2" | "C3" | "C4" | "D";
+export const MODULES: readonly Module[] = ["A1-A3", "A4", "C1", "C2", "C3", "C4", "D"];
 
 /**
  * What one declared unit of a factor is, so a layer's quantity can be expressed in it:
