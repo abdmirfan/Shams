@@ -84,8 +84,12 @@ namespace Noor.Link.Revit
             Link = null;
             try
             {
-                Link = RevitLink.Start(doc, ep, ui.Application.VersionNumber);
-                return Result.Succeeded;
+                // Noor may be following another program (Rhino, another Revit): ask before taking it over.
+                static bool Ask(string app, string document) =>
+                    TaskDialog.Show("Noor", $"Noor is linked to {app} - {document}.\n\nTake the link over? Noor then follows this model instead.",
+                        TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No) == TaskDialogResult.Yes;
+                Link = RevitLink.Start(doc, ep, ui.Application.VersionNumber, Ask);
+                return Link == null ? Result.Cancelled : Result.Succeeded;
             }
             catch (LinkException ex)
             {
@@ -167,8 +171,22 @@ namespace Noor.Link.Revit
         readonly LinkAgent agent;
         readonly Timer timer;
         readonly List<string> messages = new List<string>();
+        /// <summary>Types changed in the last transactions: their elements are marked in the next step (not inside the change).</summary>
+        readonly HashSet<long> changedTypes = new HashSet<long>();
         int raised;
         bool running;
+
+        /// <summary>The newest messages are kept for Status; older ones are dropped.</summary>
+        const int MaxMessages = 20;
+
+        void Say(string m)
+        {
+            lock (messages)
+            {
+                messages.Add(m);
+                if (messages.Count > MaxMessages) messages.RemoveRange(0, messages.Count - MaxMessages);
+            }
+        }
 
         /// <summary>Time for one step of work in Revit's idle time (Revit stays responsive).</summary>
         static readonly TimeSpan Budget = TimeSpan.FromMilliseconds(40);
@@ -178,16 +196,30 @@ namespace Noor.Link.Revit
             Source = new RevitSource(doc, "Revit " + version);
             sender = new Sender(conn);
             agent = new LinkAgent(Source, sender);
-            agent.Message += m => { lock (messages) messages.Add(m); };
+            agent.Message += Say;
             timer = new Timer(_ => Tick(), null, 100, 100);
         }
 
-        public static RevitLink Start(Document doc, Endpoint ep, string version)
+        /// <summary>
+        /// Connects (hello, tried again while Noor is busy). When Noor follows another program, `ask`
+        /// decides whether to take the link over; null when the user said no.
+        /// </summary>
+        public static RevitLink? Start(Document doc, Endpoint ep, string version, Func<string, string, bool> ask)
         {
             var conn = new Connection(ep);
-            try { conn.Hello(); }
+            bool take = false;
+            try
+            {
+                var hello = conn.HelloWithRetry();
+                if (Connection.LinkedTo(hello) is var (app, document, client) && client != LinkAgent.ProcessClient)
+                {
+                    if (!ask(app, document)) { conn.Dispose(); return null; }
+                    take = true;
+                }
+            }
             catch { conn.Dispose(); throw; }
             var link = new RevitLink(doc, conn, version) { running = true };
+            link.agent.TakeOver = take;
             return link;
         }
 
@@ -216,7 +248,10 @@ namespace Noor.Link.Revit
 
         void Tick()
         {
-            if (!running || !agent.WantsStep(DateTime.UtcNow)) return;
+            if (!running) return;
+            bool types;
+            lock (changedTypes) types = changedTypes.Count > 0;
+            if (!types && !agent.WantsStep(DateTime.UtcNow)) return;
             if (Interlocked.Exchange(ref raised, 1) == 1) return;
             var r = App.Pump?.Raise();
             // Accepted or already pending: Execute will run. Anything else: try again on the next tick.
@@ -227,8 +262,12 @@ namespace Noor.Link.Revit
         {
             Interlocked.Exchange(ref raised, 0);
             if (!running) return;
-            try { agent.Step(Budget); }
-            catch (Exception e) { lock (messages) messages.Add(e.Message); }
+            try
+            {
+                MarkTypeInstances();
+                agent.Step(Budget);
+            }
+            catch (Exception e) { Say(e.Message); }
             if (agent.Stopped != null)
             {
                 var why = agent.Stopped.Message;
@@ -250,9 +289,17 @@ namespace Noor.Link.Revit
             {
                 var el = doc.GetElement(id);
                 if (el == null) continue;
-                // A material, a type (wall thickness, family type), the project location or a
-                // design option can change many elements at once: send everything again.
-                if (el is Material || el is ProjectLocation || el is BasePoint || el is DesignOption || (el is ElementType t && TypeOfWanted(t))) { all = true; continue; }
+                // A material: its table entry is sent again. A type (wall thickness, family type):
+                // its elements, found in the next step. The project location: true north. A design
+                // option (which one is primary): everything.
+                if (el is Material) { agent.MarkMaterials(); continue; }
+                if (el is ProjectLocation || el is BasePoint) { agent.MarkInfo(); continue; }
+                if (el is DesignOption) { all = true; continue; }
+                if (el is ElementType t)
+                {
+                    if (TypeOfWanted(t)) lock (changedTypes) changedTypes.Add(t.Id.Value);
+                    continue;
+                }
                 if (RevitSource.Wanted(el, out _)) agent.MarkChanged(el.UniqueId);
             }
             foreach (var id in e.GetDeletedElementIds())
@@ -261,6 +308,23 @@ namespace Noor.Link.Revit
                 if (u != null) agent.MarkChanged(u); // the export finds nothing, so Noor deletes it
             }
             if (all) agent.MarkAll();
+        }
+
+        /// <summary>Marks the elements of the types changed since the last step (a collector per type).</summary>
+        void MarkTypeInstances()
+        {
+            List<long> types;
+            lock (changedTypes)
+            {
+                if (changedTypes.Count == 0) return;
+                types = changedTypes.ToList();
+                changedTypes.Clear();
+            }
+            foreach (var v in types)
+            {
+                if (!(Source.Document.GetElement(new ElementId(v)) is ElementType t)) continue;
+                foreach (var u in Source.InstancesOf(t)) agent.MarkChanged(u);
+            }
         }
 
         static bool TypeOfWanted(ElementType t) =>

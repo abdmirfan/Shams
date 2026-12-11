@@ -100,7 +100,20 @@ namespace Noor.Link.Rhino
             plugin.Link = null;
             try
             {
-                plugin.Link = RhinoLink.Start(doc, ep);
+                // Noor may be following another program (Revit, another Rhino): ask before taking it over.
+                bool Ask(string app, string document)
+                {
+                    bool take = false;
+                    var r = RhinoGet.GetBool($"Noor is linked to {app} - {document}. Take the link over", false, "No", "Yes", ref take);
+                    return r == Result.Success && take;
+                }
+                var started = RhinoLink.Start(doc, ep, Ask);
+                if (started == null)
+                {
+                    RhinoApp.WriteLine("Noor link: not connected. Disconnect the other program first, or run NoorLink again and take the link over.");
+                    return Result.Cancel;
+                }
+                plugin.Link = started;
                 RhinoApp.WriteLine($"Noor link is on (port {ep.Port}). Sending {doc.Name ?? "the document"}...");
                 return Result.Success;
             }
@@ -125,7 +138,7 @@ namespace Noor.Link.Rhino
         int scheduled;
         bool running;
         string units;
-        double[]? north;
+        string info;
 
         /// <summary>Time for one step of work on the main thread (Rhino stays responsive).</summary>
         static readonly TimeSpan Budget = TimeSpan.FromMilliseconds(40);
@@ -139,17 +152,37 @@ namespace Noor.Link.Rhino
             sender = new Sender(conn);
             agent = new LinkAgent(source, sender);
             agent.Message += m => RhinoApp.WriteLine("Noor link: " + m);
-            units = RhinoSource.UnitsName(doc.ModelUnitSystem) + RhinoMath.UnitScale(doc.ModelUnitSystem, UnitSystem.Meters).ToString("R");
-            north = source.TrueNorth();
+            units = RhinoSource.UnitsKey(doc);
+            info = InfoKey(source);
             timer = new Timer(_ => Tick(), null, 100, 100);
         }
 
-        public static RhinoLink Start(RhinoDoc doc, Endpoint ep)
+        static string InfoKey(RhinoSource s)
+        {
+            var n = s.TrueNorth();
+            return n == null ? "-" : string.Join(",", n.Select(v => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture)));
+        }
+
+        /// <summary>
+        /// Connects (hello, tried again while Noor is busy). When Noor follows another program, `ask`
+        /// decides whether to take the link over; null when the user said no.
+        /// </summary>
+        public static RhinoLink? Start(RhinoDoc doc, Endpoint ep, Func<string, string, bool> ask)
         {
             var conn = new Connection(ep);
-            try { conn.Hello(); }
+            bool take = false;
+            try
+            {
+                var hello = conn.HelloWithRetry();
+                if (Connection.LinkedTo(hello) is var (app, document, client) && client != LinkAgent.ProcessClient)
+                {
+                    if (!ask(app, document)) { conn.Dispose(); return null; }
+                    take = true;
+                }
+            }
             catch { conn.Dispose(); throw; }
             var link = new RhinoLink(doc, conn);
+            link.agent.TakeOver = take;
             link.Subscribe(true);
             link.running = true;
             return link;
@@ -263,21 +296,32 @@ namespace Noor.Link.Rhino
         void OnLayer(object? s, LayerTableEventArgs e)
         {
             if (!Mine(e.Document)) return;
-            // Visibility, name, colour or material of a layer: its objects (and its sublayers') change.
             if (e.EventType == LayerTableEventType.Current || e.EventType == LayerTableEventType.Sorted || e.EventType == LayerTableEventType.Added) return;
+            // Only what Noor shows: visibility, name or place in the tree, colour, render material.
+            // Expanding, locking or a print colour changes nothing there.
+            if (e.EventType == LayerTableEventType.Modified && e.OldState is Layer o && e.NewState is Layer n
+                && o.IsVisible == n.IsVisible && o.Name == n.Name && o.ParentLayerId == n.ParentLayerId
+                && o.Color == n.Color && o.RenderMaterialIndex == n.RenderMaterialIndex) return;
             foreach (var id in source.OwnersOnLayerTree(e.LayerIndex)) agent.MarkChanged(id);
         }
 
-        // A material edit can touch any object: send everything again (debounced, so a colour
-        // drag in the material editor makes one update when it settles).
+        // An edited material only redefines its table entry (no geometry is sent); a deleted one
+        // changes what its objects show, so everything is sent again. Debounced, so a colour drag
+        // in the material editor makes one update when it settles.
         void OnMaterial(object? s, MaterialTableEventArgs e)
         {
-            if (Mine(e.Document)) agent.MarkAll();
+            if (!Mine(e.Document)) return;
+            if (e.EventType == MaterialTableEventType.Modified) agent.MarkMaterials();
+            else if (e.EventType == MaterialTableEventType.Deleted || e.EventType == MaterialTableEventType.Undeleted) agent.MarkAll();
+            // Added: nothing uses it yet; an assignment comes as an object or layer event.
         }
 
         void OnRenderMaterials(object? s, RhinoDoc.RenderContentTableEventArgs e)
         {
-            if (Mine(e.Document)) agent.MarkAll();
+            if (!Mine(e.Document)) return;
+            // Assignments come as object or layer events; a table loaded or cleared touches everything.
+            if (e.EventType == RhinoDoc.RenderContentTableEventType.MaterialAssignmentChanged) return;
+            agent.MarkAll();
         }
 
         void OnBlock(object? s, InstanceDefinitionTableEventArgs e)
@@ -289,15 +333,18 @@ namespace Noor.Link.Rhino
         void OnProperties(object? s, DocumentEventArgs e)
         {
             if (!Mine(e.Document)) return;
-            var d = e.Document;
-            string u = RhinoSource.UnitsName(d.ModelUnitSystem) + RhinoMath.UnitScale(d.ModelUnitSystem, UnitSystem.Meters).ToString("R");
-            var n = source.TrueNorth();
-            bool northChanged = (n == null) != (north == null) || (n != null && north != null && !n.SequenceEqual(north));
-            if (u != units || northChanged)
+            // New units scale every object: send it all. A new north is only the document's details.
+            string u = RhinoSource.UnitsKey(e.Document);
+            string i = InfoKey(source);
+            if (u != units)
             {
                 units = u;
-                north = n;
                 agent.MarkAll();
+            }
+            if (i != info)
+            {
+                info = i;
+                agent.MarkInfo();
             }
         }
 

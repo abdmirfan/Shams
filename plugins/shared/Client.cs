@@ -101,8 +101,14 @@ namespace Noor.Link
         public string Code { get; }
         public LinkException(int status, string code, string message) : base(message) { Status = status; Code = code; }
         /// <summary>Noor lost track of this session (restarted, a frame was lost): send everything again.</summary>
-        public bool NeedsFull => Status == 409;
+        public bool NeedsFull => Status == 409 && Code != "taken";
+        /// <summary>Noor is linked to another program, which is still active (docs/live-link.md section 5).</summary>
+        public bool Taken => Status == 409 && Code == "taken";
+        /// <summary>Noor refused what a frame contained (400 badFrame): resent once as a full sync, then the link stops.</summary>
+        public bool BadFrame => Status == 400 && Code == "badFrame";
         public bool Offline => Status == 0;
+        /// <summary>Worth trying again after a pause: no answer, or Noor busy with other requests (503).</summary>
+        public bool Retryable => Status == 0 || Status == 503;
     }
 
     /// <summary>HTTP to Noor. Every call is synchronous; the Sender runs them off the CAD's main thread.</summary>
@@ -134,6 +140,30 @@ namespace Noor.Link
 
         /// <summary>GET /v1/hello: checks the port and the token. Returns Noor's answer.</summary>
         public JsonElement Hello() => Send(new HttpRequestMessage(HttpMethod.Get, "v1/hello"));
+
+        /// <summary>Pauses before each new try when Noor does not answer or is busy (about 10 s in all).</summary>
+        public static TimeSpan[] RetryDelays = { TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(6) };
+
+        /// <summary>Hello, tried again after a pause while Noor does not answer or is busy.</summary>
+        public JsonElement HelloWithRetry()
+        {
+            for (int k = 0; ; k++)
+            {
+                try { return Hello(); }
+                catch (LinkException e) when (e.Retryable && k < RetryDelays.Length) { Thread.Sleep(RetryDelays[k]); }
+            }
+        }
+
+        /// <summary>The program Noor is linked to now, from hello's linkedTo (null when none is active).</summary>
+        public static (string App, string Document, string? Client)? LinkedTo(JsonElement hello)
+        {
+            if (!hello.TryGetProperty("linkedTo", out var l) || l.ValueKind != JsonValueKind.Object) return null;
+            string Str(string k) => l.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+            string app = Str("app");
+            if (app.Length == 0) app = Str("source");
+            string? client = l.TryGetProperty("client", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+            return (app, Str("document"), client);
+        }
 
         /// <summary>POST /v1/push with one frame.</summary>
         public JsonElement Push(byte[] frame)
@@ -181,7 +211,8 @@ namespace Noor.Link
 
     /// <summary>
     /// Sends frames in order on its own thread, so the CAD's main thread never waits for the network.
-    /// After the first failure it drops everything until Reset (the agent then starts a full sync).
+    /// When Noor does not answer or is busy (503), the same frame is tried again after 1, 3 and 6 s.
+    /// After a failure it drops everything until Reset (the agent then starts a full sync).
     /// </summary>
     public sealed class Sender : IDisposable
     {
@@ -252,40 +283,65 @@ namespace Noor.Link
 
         void Run()
         {
-            while (true)
+            try
             {
-                byte[] f;
-                lock (gate)
+                while (true)
                 {
-                    while (queue.Count == 0 && !stopping) Monitor.Wait(gate);
-                    if (queue.Count == 0) return;
-                    f = queue.Dequeue();
-                    busy = true;
-                }
-                LinkException? fail = null;
-                try { conn.Push(f); }
-                catch (LinkException e) { fail = e; }
-                catch (Exception e) { fail = new LinkException(0, "offline", e.Message); }
-                lock (gate)
-                {
-                    busy = false;
-                    queued -= f.Length;
-                    if (fail != null)
+                    byte[] f;
+                    lock (gate)
                     {
-                        error ??= fail;
-                        queue.Clear();
-                        queued = 0;
+                        while (queue.Count == 0 && !stopping) Monitor.Wait(gate);
+                        if (queue.Count == 0) return;
+                        f = queue.Dequeue();
+                        busy = true;
                     }
-                    else
+                    LinkException? fail = null;
+                    for (int k = 0; ; k++)
                     {
-                        FramesSent++;
-                        BytesSent += f.Length;
+                        try { conn.Push(f); fail = null; }
+                        catch (LinkException e) { fail = e; }
+                        catch (Exception e) { fail = new LinkException(0, "offline", e.Message); }
+                        // No answer or Noor busy: try the same frame again after a pause (not when stopping).
+                        if (fail == null || !fail.Retryable || k >= Connection.RetryDelays.Length) break;
+                        var until = DateTime.UtcNow + Connection.RetryDelays[k];
+                        lock (gate)
+                        {
+                            // Enqueue pulses too: wait out the whole pause unless stopping.
+                            while (!stopping && DateTime.UtcNow < until) Monitor.Wait(gate, until - DateTime.UtcNow);
+                            if (stopping) break;
+                        }
                     }
-                    Monitor.PulseAll(gate);
+                    lock (gate)
+                    {
+                        busy = false;
+                        queued -= f.Length;
+                        if (fail != null)
+                        {
+                            error ??= fail;
+                            queue.Clear();
+                            queued = 0;
+                        }
+                        else
+                        {
+                            FramesSent++;
+                            BytesSent += f.Length;
+                        }
+                        Monitor.PulseAll(gate);
+                        if (fail != null && stopping) return;
+                    }
                 }
+            }
+            finally
+            {
+                conn.Dispose();
             }
         }
 
+        /// <summary>
+        /// Stops taking frames and returns at once: the CAD's main thread never waits for the network
+        /// here (review S8). The background thread sends what is already queued (the bye), then closes
+        /// the connection itself.
+        /// </summary>
         public void Dispose()
         {
             lock (gate)
@@ -293,8 +349,6 @@ namespace Noor.Link
                 stopping = true;
                 Monitor.PulseAll(gate);
             }
-            thread.Join(TimeSpan.FromSeconds(5));
-            conn.Dispose();
         }
     }
 }

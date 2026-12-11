@@ -30,6 +30,11 @@ namespace Noor.Link
         IEnumerable<string> AllOwners();
         /// <summary>Exports one object. Adding nothing means "this object is not in the model" (deleted, hidden, no geometry).</summary>
         void Export(string owner, IExportSink sink);
+        /// <summary>
+        /// Describes again the material an exporter gave as `key` (it was edited in the source), or null
+        /// when the key no longer names one the same way: then the whole model is sent again.
+        /// </summary>
+        MaterialEntry? DescribeMaterial(string key) => null;
     }
 
     /// <summary>
@@ -108,6 +113,12 @@ namespace Noor.Link
         /// <summary>Starts counting materials again for a new transaction (each is described afresh once).</summary>
         public void NewTransaction() => materialsSeen.Clear();
 
+        /// <summary>Keys of every material this session has described.</summary>
+        public List<string> MaterialKeys() => materials.Keys.ToList();
+
+        /// <summary>Table entries are waiting for the next frame.</summary>
+        public bool HasPendingTables => pendingLayers.Count > 0 || pendingMaterials.Count > 0;
+
         Dictionary<string, object?> Meta()
         {
             var m = new Dictionary<string, object?> { ["session"] = Id, ["seq"] = ++seq };
@@ -116,9 +127,14 @@ namespace Noor.Link
             return m;
         }
 
-        public byte[] Begin(bool full, DocInfo info)
+        /// <summary>
+        /// The begin frame. A full one names the plugin instance (`client`: Noor lets the same instance
+        /// start again while it holds the link) and may ask to take the link over from another program.
+        /// `newTransaction` false: the agent started the transaction already and sends this frame late.
+        /// </summary>
+        public byte[] Begin(bool full, DocInfo info, string? client = null, bool takeOver = false, bool newTransaction = true)
         {
-            NewTransaction();
+            if (newTransaction) NewTransaction();
             var m = Meta();
             if (full)
             {
@@ -126,6 +142,8 @@ namespace Noor.Link
                 m["full"] = true;
                 m["source"] = info.Source;
                 m["document"] = Label(info.Document, "Model");
+                if (client != null) m["client"] = client;
+                if (takeOver) m["takeOver"] = true;
             }
             if (!string.IsNullOrEmpty(info.App)) m["app"] = Label(info.App, "");
             m["units"] = info.Units;
@@ -173,10 +191,23 @@ namespace Noor.Link
         readonly object gate = new object();
         readonly HashSet<string> dirty = new HashSet<string>(StringComparer.Ordinal);
         readonly HashSet<string> deleted = new HashSet<string>(StringComparer.Ordinal);
-        bool needFull = true;
+        /// <summary>Hash of the record bytes last sent for each owner in this session (unchanged owners are not sent again).</summary>
+        readonly Dictionary<string, Guid> sent = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        bool needFull = true, materialsDirty, infoDirty;
         DateTime lastMark = DateTime.MinValue;
         int resyncs;
-        DateTime lastError = DateTime.MinValue;
+        DateTime lastError = DateTime.MinValue, lastBadFrame = DateTime.MinValue;
+        /// <summary>Units, north and app as last sent (a delta begin restates them only when they changed).</summary>
+        string? sentInfo;
+
+        /// <summary>This plugin instance, the same for every link it makes (Noor lets it start again while it holds the link).</summary>
+        public static readonly string ProcessClient = Session.NewId();
+
+        /// <summary>The `client` named in full begin frames (tests give another one to act as a second program).</summary>
+        public string Client { get; set; } = ProcessClient;
+
+        /// <summary>The next full sync takes the link over from another program (the user said so).</summary>
+        public bool TakeOver { get; set; }
 
         Session? session;
         Job? job;
@@ -210,14 +241,28 @@ namespace Noor.Link
             lock (gate) { deleted.Add(owner); dirty.Remove(owner); lastMark = DateTime.UtcNow; }
         }
 
-        /// <summary>Something that touches everything changed (units, materials, a new document): send it all again.</summary>
+        /// <summary>Something that touches everything changed (units, a new document): send it all again.</summary>
         public void MarkAll()
         {
             lock (gate) { needFull = true; lastMark = DateTime.UtcNow; }
         }
 
+        /// <summary>A material was edited: its table entry is sent again (records keep their material index, no geometry is sent).</summary>
+        public void MarkMaterials()
+        {
+            lock (gate) { materialsDirty = true; lastMark = DateTime.UtcNow; }
+        }
+
+        /// <summary>True north (or the program's name) changed: a delta restates the document's details.</summary>
+        public void MarkInfo()
+        {
+            lock (gate) { infoDirty = true; lastMark = DateTime.UtcNow; }
+        }
+
+        bool AnyDelta => dirty.Count > 0 || deleted.Count > 0 || materialsDirty || infoDirty;
+
         /// <summary>Changes are waiting (maybe for the quiet time to pass).</summary>
-        public bool Pending { get { lock (gate) return needFull || dirty.Count > 0 || deleted.Count > 0; } }
+        public bool Pending { get { lock (gate) return needFull || AnyDelta; } }
 
         /// <summary>True when Step has something to do now (safe from any thread).</summary>
         public bool WantsStep(DateTime nowUtc)
@@ -227,7 +272,7 @@ namespace Noor.Link
             lock (gate)
             {
                 if (needFull) return true;
-                return (dirty.Count > 0 || deleted.Count > 0) && nowUtc - lastMark >= Debounce;
+                return AnyDelta && nowUtc - lastMark >= Debounce;
             }
         }
 
@@ -236,6 +281,10 @@ namespace Noor.Link
         sealed class Job : IExportSink
         {
             public readonly bool Full;
+            public DocInfo Info = null!;
+            /// <summary>The begin frame is queued (it goes with the first frame that has something to say).</summary>
+            public bool Begun;
+            public int Unchanged;
             public readonly IEnumerator<string> Owners;
             public readonly List<string> Deletes = new List<string>();
             public readonly MemoryStream Batch = new MemoryStream();
@@ -306,8 +355,23 @@ namespace Noor.Link
                     j.Problem ??= $"object {owner} could not be exported ({e.Message}); it was skipped.";
                     continue;
                 }
-                if (j.OwnerAddedSomething) j.Objects++;
-                else if (!j.Full) j.Deletes.Add(owner); // changed to "nothing": hidden, emptied or gone
+                if (j.OwnerAddedSomething)
+                {
+                    // Same bytes as last sent (a parameter or a name changed, not the geometry): not sent again.
+                    var h = Hash(j.Batch.GetBuffer(), (int)before, (int)(j.Batch.Length - before));
+                    if (!j.Full && sent.TryGetValue(owner, out var old) && old == h)
+                    {
+                        j.Batch.SetLength(before);
+                        j.Batch.Position = before;
+                        j.Unchanged++;
+                    }
+                    else
+                    {
+                        sent[owner] = h;
+                        j.Objects++;
+                    }
+                }
+                else if (!j.Full && sent.Remove(owner)) j.Deletes.Add(owner); // changed to "nothing": hidden, emptied or gone
                 if (j.Batch.Length >= BatchBytes) Flush(j);
                 if (sender.QueuedBytes > MaxQueued) break;
             }
@@ -315,14 +379,27 @@ namespace Noor.Link
             if (j.Batch.Length > 0) Flush(j);
         }
 
+        static Guid Hash(byte[] b, int offset, int count)
+        {
+            Span<byte> h = stackalloc byte[32];
+            SHA256.HashData(new ReadOnlySpan<byte>(b, offset, count), h);
+            return new Guid(h.Slice(0, 16));
+        }
+
+        static string InfoKey(DocInfo i) =>
+            i.Source + "|" + i.App + "|" + i.Units + "|" + (i.TrueNorth == null ? "-" : string.Join(",", i.TrueNorth.Select(v => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture))));
+
         bool StartJob()
         {
-            bool full;
+            bool full, mats;
             List<string> owners, deletes;
             lock (gate)
             {
                 full = needFull || session == null;
-                if (!full && (dirty.Count == 0 && deleted.Count == 0 || DateTime.UtcNow - lastMark < Debounce)) return false;
+                if (!full && (!AnyDelta || DateTime.UtcNow - lastMark < Debounce)) return false;
+                mats = materialsDirty;
+                materialsDirty = false;
+                infoDirty = false;
                 if (full)
                 {
                     needFull = false;
@@ -339,20 +416,54 @@ namespace Noor.Link
                     deleted.Clear();
                 }
             }
+            IEnumerable<string> list;
             if (full)
             {
-                owners = source.AllOwners().ToList();
+                // Read lazily, a slice at a time: a large model is never listed in one main-thread step.
+                list = source.AllOwners();
                 session = new Session();
+                sent.Clear();
+                sentInfo = null;
             }
-            var info = source.Info();
-            job = new Job(full, owners, deletes) { S = session! };
-            sender.Enqueue(session!.Begin(full, info));
+            else
+            {
+                list = owners;
+                // Only what Noor has: an owner never sent (hidden, empty) needs no delete.
+                deletes = deletes.Where(sent.Remove).ToList();
+            }
+            var s = session!;
+            s.NewTransaction();
+            if (!full && mats)
+            {
+                foreach (var key in s.MaterialKeys())
+                {
+                    var e = source.DescribeMaterial(key);
+                    if (e == null)
+                    {
+                        // A material the exporter cannot describe again by its key: send it all.
+                        MarkAll();
+                        return false;
+                    }
+                    s.Material(key, () => e);
+                }
+            }
+            job = new Job(full, list, deletes) { S = s, Info = source.Info() };
             return true;
+        }
+
+        void EnsureBegun(Job j)
+        {
+            if (j.Begun) return;
+            sender.Enqueue(j.S.Begin(j.Full, j.Info, Client, j.Full && TakeOver, newTransaction: false));
+            if (j.Full) TakeOver = false;
+            sentInfo = InfoKey(j.Info);
+            j.Begun = true;
         }
 
         void Flush(Job j)
         {
             if (j.Batch.Length == 0) return;
+            EnsureBegun(j);
             var seg = new ArraySegment<byte>(j.Batch.GetBuffer(), 0, (int)j.Batch.Length);
             sender.Enqueue(j.S.Objects(seg));
             j.Batch.SetLength(0);
@@ -362,10 +473,14 @@ namespace Noor.Link
         void Finish(Job j)
         {
             Flush(j);
+            job = null;
+            // A delta with nothing to say (every changed object came out the same) sends nothing.
+            bool say = j.Begun || j.Full || j.Deletes.Count > 0 || j.S.HasPendingTables || InfoKey(j.Info) != sentInfo;
+            if (!say) return;
+            EnsureBegun(j);
             for (int k = 0; k < j.Deletes.Count; k += DeleteChunk)
                 sender.Enqueue(j.S.Delete(j.Deletes.Skip(k).Take(DeleteChunk)));
             sender.Enqueue(j.S.Commit());
-            job = null;
             Syncs++;
             ObjectsSent += j.Objects;
             LastSync = DateTime.Now;
@@ -387,24 +502,40 @@ namespace Noor.Link
                 Message?.Invoke("Noor asked for the whole model again (" + e.Message + ").");
                 return true;
             }
+            // Noor could not read a frame: send the whole model once more (a slip in a delta is cured by
+            // it). Refused again within 10 minutes: stop, so the same refusal does not repeat forever.
+            if (e.BadFrame && DateTime.UtcNow - lastBadFrame > TimeSpan.FromMinutes(10))
+            {
+                lastBadFrame = DateTime.UtcNow;
+                lock (gate) needFull = true;
+                sender.Reset();
+                Message?.Invoke("Noor refused an update (" + e.Message + "); sending the whole model once more.");
+                return true;
+            }
             Stopped = e;
             Message?.Invoke(e.Status switch
             {
                 0 => "Noor is not reachable: " + e.Message,
                 401 => "Noor refused the link code (it changes each time Noor starts its link). Connect again.",
+                409 when e.Taken => e.Message + ". Connect again and choose to take the link over, or disconnect the other program first.",
                 413 => "Noor refused the model: " + e.Message,
+                503 => "Noor stayed busy: " + e.Message + ". Connect again.",
+                400 when e.BadFrame => "Noor refused the model again: " + e.Message + ". The link has stopped; fix or hide that object, then connect again.",
                 _ => "Noor refused an update: " + e.Message,
             });
             return false;
         }
 
-        /// <summary>Tells Noor this document is no longer linked (Noor keeps the last model). Waits up to 2 s.</summary>
+        /// <summary>
+        /// Tells Noor this document is no longer linked (Noor keeps the last model). Waits at most
+        /// 200 ms: the bye then goes from the sender's own thread, so closing never freezes the CAD.
+        /// </summary>
         public void Bye()
         {
             if (session != null && Stopped == null && sender.Error == null)
             {
                 sender.Enqueue(session.Bye());
-                sender.Drain(TimeSpan.FromSeconds(2));
+                sender.Drain(TimeSpan.FromMilliseconds(200));
             }
             session = null;
             job = null;

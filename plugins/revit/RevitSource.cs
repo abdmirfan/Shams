@@ -103,15 +103,34 @@ namespace Noor.Link.Revit
             return new[] { v.X / len, v.Y / len };
         }
 
+        /// <summary>
+        /// Element ids are collected at once (fast); each element is looked at only when the agent
+        /// reaches it, a slice at a time, so a large model never holds Revit in one step (review S8).
+        /// </summary>
         public IEnumerable<string> AllOwners()
         {
             var filter = new ElementMulticategoryFilter(Categories.Keys.ToList());
-            foreach (var e in new FilteredElementCollector(doc).WherePasses(filter).WhereElementIsNotElementType())
+            var ids = new FilteredElementCollector(doc).WherePasses(filter).WhereElementIsNotElementType().ToElementIds().ToList();
+            foreach (var id in ids)
             {
-                if (!InPrimaryOption(e)) continue;
-                uniqueIds[e.Id.Value] = e.UniqueId;
+                var e = doc.GetElement(id);
+                if (e == null || !InPrimaryOption(e)) continue;
+                uniqueIds[id.Value] = e.UniqueId;
                 yield return e.UniqueId;
             }
+        }
+
+        /// <summary>Elements of a type (a wall type, a family type) that Noor takes: they change when the type does.</summary>
+        public List<string> InstancesOf(ElementType t)
+        {
+            var found = new List<string>();
+            if (t.Category == null) return found;
+            foreach (var e in new FilteredElementCollector(doc).OfCategoryId(t.Category.Id).WhereElementIsNotElementType())
+            {
+                var tid = e.GetTypeId();
+                if (tid != null && tid.Value == t.Id.Value && Wanted(e, out _)) found.Add(e.UniqueId);
+            }
+            return found;
         }
 
         static bool InPrimaryOption(Element e) => e.DesignOption == null || e.DesignOption.IsPrimary;
@@ -281,22 +300,45 @@ namespace Noor.Link.Revit
             // The same Revit material forced to glass in a window is another Noor material.
             bool forced = glass && !LooksGlass(mm);
             string key = "r:" + mm.UniqueId + (forced ? "|glass" : "");
-            return sink.Material(key, () =>
+            glassOf[key] = LooksGlass(mm);
+            return sink.Material(key, () => Describe(mm, forced));
+        }
+
+        /// <summary>Whether each material key's Revit material looked like glass when it was exported.</summary>
+        readonly Dictionary<string, bool> glassOf = new Dictionary<string, bool>(StringComparer.Ordinal);
+
+        static MaterialEntry Describe(Material mm, bool forced)
+        {
+            var c = mm.Color;
+            var rgb = c != null && c.IsValid ? new[] { (int)c.Red, (int)c.Green, (int)c.Blue } : new[] { 200, 200, 196 };
+            double opacity = 1.0 - Math.Clamp(mm.Transparency, 0, 100) / 100.0;
+            if (forced) opacity = Math.Min(opacity, 0.3);
+            return new MaterialEntry
             {
-                var c = mm.Color;
-                var rgb = c != null && c.IsValid ? new[] { (int)c.Red, (int)c.Green, (int)c.Blue } : new[] { 200, 200, 196 };
-                double opacity = 1.0 - Math.Clamp(mm.Transparency, 0, 100) / 100.0;
-                if (forced) opacity = Math.Min(opacity, 0.3);
-                return new MaterialEntry
-                {
-                    Name = forced ? mm.Name + " (glass)" : mm.Name,
-                    Color = rgb,
-                    Opacity = opacity,
-                    // Always explicit: the plugin has decided, so a category name such as
-                    // "Windows" does not turn window frames into glass in Noor.
-                    Glass = forced || LooksGlass(mm),
-                };
-            });
+                Name = forced ? mm.Name + " (glass)" : mm.Name,
+                Color = rgb,
+                Opacity = opacity,
+                // Always explicit: the plugin has decided, so a category name such as
+                // "Windows" does not turn window frames into glass in Noor.
+                Glass = forced || LooksGlass(mm),
+            };
+        }
+
+        /// <summary>
+        /// A material edited in Revit, by the key Export gave it. Null (send everything again) when it
+        /// is gone or now looks like glass where it did not (or the other way round): which faces of a
+        /// window are glass depends on that.
+        /// </summary>
+        public MaterialEntry? DescribeMaterial(string key)
+        {
+            if (key == "default") return new MaterialEntry { Name = "Default", Color = new[] { 200, 200, 196 }, Opacity = 1, Glass = false };
+            if (key == "default|glass") return new MaterialEntry { Name = "Glass", Color = new[] { 170, 200, 215 }, Opacity = 0.3, Glass = true };
+            if (!key.StartsWith("r:", StringComparison.Ordinal)) return null;
+            bool forced = key.EndsWith("|glass", StringComparison.Ordinal);
+            string uid = forced ? key.Substring(2, key.Length - 8) : key.Substring(2);
+            if (!(doc.GetElement(uid) is Material mm)) return null;
+            if (!glassOf.TryGetValue(key, out var was) || was != LooksGlass(mm)) return null;
+            return Describe(mm, forced);
         }
     }
 }

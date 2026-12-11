@@ -39,6 +39,7 @@ static class Program
             ("link code", LinkCode),
             ("discovery file", Discovery),
             ("session tables", SessionTables),
+            ("busy or silent Noor: retries, and closing does not wait", Retries),
         };
         foreach (var (name, t) in tests) Run(name, t);
         if (args.Length > 0) RoundTrip(args[0]);
@@ -139,6 +140,29 @@ static class Program
         Check(Math.Abs(p.OriginX + p.Positions[3] - 500002.001) < 1e-6, "millimetres survive far from 0,0");
         Check(p.TriangleCount == 3 && p.Groups.Count == 2 && p.Groups[0] == (3, 1) && p.Groups[1] == (4, 2), "material runs");
         Check(new PartBuilder().Build("e", "", 0) == null, "no triangles, no part");
+
+        // Review B1: 5,000 triangles alternating between two materials are two runs, each in the order added.
+        var alt = Alternating(5000);
+        Check(alt.Groups.Count == 2 && alt.Groups[0] == (0, 2500) && alt.Groups[1] == (1, 2500), "alternating materials: one run per material");
+        bool stable = true;
+        for (int t = 0; t < 2500 && stable; t++) stable = alt.Indices[3 * t] == 2 * t && alt.Indices[3 * (2500 + t)] == 2 * t + 1;
+        Check(stable, "the sort keeps each material's triangles in the order they came");
+        Wire.Validate(alt);
+        var many = new MeshPart { Id = "many", Positions = (float[])CubeP.Clone(), Indices = Enumerable.Range(0, 4097).SelectMany(_ => new[] { 0, 1, 2 }).ToArray() };
+        for (int k = 0; k < 4097; k++) many.Groups.Add((k % 2, 1));
+        try { Wire.Validate(many); Check(false, "4,097 runs are refused before sending"); }
+        catch (InvalidDataException e) { Check(e.Message.Contains("many") && e.Message.Contains("4097"), "the refusal names the object: " + e.Message); }
+        var two = new MeshPart { Id = "two", Positions = new float[6], Indices = new[] { 0, 1, 0 }, Groups = { (0, 1) } };
+        Throws<InvalidDataException>(() => Wire.Validate(two), "fewer than 3 vertices are refused before sending");
+    }
+
+    /// <summary>A strip of `n` triangles, material 0 and 1 in turn (triangle t uses vertices t, t+1, t+2 of a zig-zag).</summary>
+    static MeshPart Alternating(int n, string id = "alt")
+    {
+        var b = new PartBuilder();
+        for (int v = 0; v < n + 2; v++) b.AddVertex(v * 0.5, v % 2, 0);
+        for (int t = 0; t < n; t++) b.AddTriangle(t, t + 1, t + 2, t % 2);
+        return b.Build(id, id, 0)!;
     }
 
     static void LinkCode()
@@ -216,12 +240,101 @@ static class Program
         Check(m3.GetProperty("name").GetString() == "Material" && m3.GetProperty("color")[0].GetInt32() == 255 && m3.GetProperty("color")[1].GetInt32() == 0 && m3.GetProperty("opacity").GetDouble() == 1, "material values are clamped");
     }
 
+    /// <summary>A stand-in for Noor on 127.0.0.1: answers each request with the next status in `answers` (0: never answers).</summary>
+    sealed class FakeNoor : IDisposable
+    {
+        readonly System.Net.Sockets.TcpListener l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        public int Requests;
+        public int Port => ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+        public FakeNoor(params int[] answers)
+        {
+            l.Start();
+            new Thread(() =>
+            {
+                try
+                {
+                    for (int k = 0; ; k++)
+                    {
+                        var c = l.AcceptTcpClient();
+                        var st = c.GetStream();
+                        var buf = new byte[1 << 16];
+                        string got = "";
+                        while (!got.Contains("\r\n\r\n")) { int n = st.Read(buf, 0, buf.Length); if (n == 0) break; got += Encoding.ASCII.GetString(buf, 0, n); }
+                        var m = System.Text.RegularExpressions.Regex.Match(got, "Content-Length: *(\\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                        int body = m.Success ? int.Parse(m.Groups[1].Value) : 0, have = got.Length - got.IndexOf("\r\n\r\n") - 4;
+                        while (have < body) { int n = st.Read(buf, 0, buf.Length); if (n == 0) break; have += n; }
+                        Interlocked.Increment(ref Requests);
+                        int status = answers[Math.Min(k, answers.Length - 1)];
+                        if (status == 0) continue; // keep the connection open, say nothing
+                        string json = status == 200 ? "{\"ok\":true}" : "{\"ok\":false,\"code\":\"busy\",\"message\":\"busy\"}";
+                        var head = $"HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {json.Length}\r\nConnection: close\r\n\r\n";
+                        st.Write(Encoding.ASCII.GetBytes(head + json));
+                        c.Close();
+                    }
+                }
+                catch (Exception) { /* stopped */ }
+            }) { IsBackground = true }.Start();
+        }
+        public void Dispose() => l.Stop();
+    }
+
+    static void Retries()
+    {
+        var saved = Connection.RetryDelays;
+        Connection.RetryDelays = new[] { TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(150) };
+        var token = new string('a', 32);
+        try
+        {
+            // Busy twice, then fine: the frame gets through and nothing is reported.
+            using (var noor = new FakeNoor(503, 503, 200))
+            {
+                var sender = new Sender(new Connection(new Endpoint(noor.Port, token)));
+                sender.Enqueue(new byte[] { 1, 2, 3, 4 });
+                Check(sender.Drain(TimeSpan.FromSeconds(5)) && sender.Error == null, "503 twice, then 200: sent without an error");
+                Check(noor.Requests == 3, "the frame was tried 3 times, got " + noor.Requests);
+                sender.Dispose();
+            }
+            // Busy every time: an error after the retries (4 tries).
+            using (var noor = new FakeNoor(503))
+            {
+                var sender = new Sender(new Connection(new Endpoint(noor.Port, token)));
+                sender.Enqueue(new byte[] { 1, 2, 3, 4 });
+                sender.Drain(TimeSpan.FromSeconds(5));
+                Check(sender.Error is LinkException e && e.Status == 503 && noor.Requests == 4, "always busy: one error after 4 tries");
+                sender.Dispose();
+                using var c = new Connection(new Endpoint(noor.Port, token));
+                int before = noor.Requests;
+                try { c.HelloWithRetry(); Check(false, "hello reports a Noor that stays busy"); }
+                catch (LinkException h) { Check(h.Status == 503 && noor.Requests - before == 4, "hello is tried 4 times"); }
+            }
+            // Noor never answers: closing the link returns at once (review S8).
+            using (var noor = new FakeNoor(0))
+            {
+                var sender = new Sender(new Connection(new Endpoint(noor.Port, token)));
+                var agent = new LinkAgent(new FakeSource(), sender);
+                agent.Step(TimeSpan.FromMilliseconds(50)); // an empty full sync: begin and commit queued
+                var sw = Stopwatch.StartNew();
+                agent.Bye();
+                sender.Dispose();
+                Check(sw.ElapsedMilliseconds < 1000, $"bye and close took {sw.ElapsedMilliseconds} ms with Noor silent");
+            }
+        }
+        finally { Connection.RetryDelays = saved; }
+    }
+
     // ---- round trip through the real server (src-tauri/examples/link_echo.rs) ----
 
     sealed class FakeSource : IModelSource
     {
         public readonly Dictionary<string, (string Layer, double X, bool Glass, int Pieces)> Objects = new();
         public int Exports;
+        public int[] ConcreteColour = { 200, 200, 200 };
+        public MaterialEntry? DescribeMaterial(string key) => key switch
+        {
+            "concrete" => new MaterialEntry { Name = "Concrete", Color = (int[])ConcreteColour.Clone() },
+            "glass" => new MaterialEntry { Name = "Glass", Color = new[] { 150, 200, 220 }, Opacity = 0.3, Glass = true },
+            _ => null,
+        };
         public DocInfo Info() => new DocInfo { Source = "test", App = "NoorLink.Tests", Document = @"D:\Projects\Fake.3dm", Units = "mm", TrueNorth = new[] { 0.0, 1.0 } };
         public IEnumerable<string> AllOwners() => Objects.Keys.ToList();
         public void Export(string owner, IExportSink sink)
@@ -231,7 +344,16 @@ static class Program
             int layer = sink.Layer(o.Layer, o.Layer == "Site" ? "context" : null);
             int mat = o.Glass
                 ? sink.Material("glass", () => new MaterialEntry { Name = "Glass", Color = new[] { 150, 200, 220 }, Opacity = 0.3, Glass = true })
-                : sink.Material("concrete", () => new MaterialEntry { Name = "Concrete", Color = new[] { 200, 200, 200 } });
+                : sink.Material("concrete", () => DescribeMaterial("concrete")!);
+            if (o.Pieces == 0)
+            {
+                // A façade block: 5,000 triangles, concrete and glass in turn (review B1).
+                sink.Material("glass", () => DescribeMaterial("glass")!);
+                var alt = Alternating(5000, owner);
+                alt.Layer = layer;
+                sink.Add(alt);
+                return;
+            }
             for (int k = 0; k < o.Pieces; k++)
             {
                 var b = new PartBuilder();
@@ -240,6 +362,20 @@ static class Program
                 sink.Add(b.Build(o.Pieces == 1 ? owner : owner + "#" + k, owner, layer)!);
             }
         }
+    }
+
+    /// <summary>Steps the agent until it has nothing left to do (or stopped).</summary>
+    static void Settle(LinkAgent agent, Sender sender)
+    {
+        var end = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < end)
+        {
+            if (agent.Stopped != null) return;
+            if (agent.WantsStep(DateTime.UtcNow)) agent.Step(TimeSpan.FromMilliseconds(30));
+            else if (sender.Idle && !agent.Busy && !agent.Pending) return;
+            Thread.Sleep(5);
+        }
+        throw new TimeoutException("agent never settled");
     }
 
     static List<(string Id, int Layer, double X)> SnapshotRecords(byte[] snap)
@@ -310,6 +446,7 @@ static class Program
                 var done = c.Push(s.Commit());
                 Check(done.GetProperty("revision").GetInt64() == 1, "first commit is revision 1");
                 Check(WaitFor(1).AsSpan().SequenceEqual(Fixture()), "Noor's snapshot equals test/fixtures/link/house.noorlink");
+                c.Push(s.Bye()); // the link is free again for the agent tests
             });
 
             Run("round trip: agent full sync, delta, deletes and resync", () =>
@@ -323,17 +460,7 @@ static class Program
                 var agent = new LinkAgent(src, sender);
                 var messages = new List<string>();
                 agent.Message += messages.Add;
-                void Pump()
-                {
-                    var end = DateTime.UtcNow.AddSeconds(10);
-                    while (DateTime.UtcNow < end)
-                    {
-                        if (agent.WantsStep(DateTime.UtcNow)) agent.Step(TimeSpan.FromMilliseconds(30));
-                        else if (sender.Idle && !agent.Busy && !agent.Pending) return;
-                        Thread.Sleep(5);
-                    }
-                    throw new TimeoutException("agent never settled");
-                }
+                void Pump() => Settle(agent, sender);
 
                 Pump();
                 var snap = WaitFor(2);
@@ -365,20 +492,75 @@ static class Program
                 Check(Math.Abs(recs.First(r => r.Id == "w2").X - 4.5) < 1e-12, "moved object");
                 Check(src.Exports - exportsBefore == 3, "a delta exports only the changed objects, got " + (src.Exports - exportsBefore));
 
-                // Someone else takes the link over: the next delta is refused (409) and the agent sends everything again.
-                using (var other = new Connection(ep)) other.Push(new Session().Begin(true, new DocInfo { Source = "test", Document = "x" }));
+                // The same geometry again (a name or a parameter changed): no frame is sent, no new revision (review S2).
+                long framesBefore = sender.FramesSent;
+                exportsBefore = src.Exports;
+                agent.MarkChanged("w2");
+                agent.MarkChanged("win");
+                Pump();
+                Check(src.Exports - exportsBefore == 2 && sender.FramesSent == framesBefore, $"unchanged objects are exported but not sent ({sender.FramesSent - framesBefore} frames)");
+                Thread.Sleep(200);
+                Check(Volatile.Read(ref revision) == 3, "no new revision for an unchanged model");
+
+                // A material edit: only its table entry goes (a delta with no records), and Noor's snapshot has the new colour.
+                src.ConcreteColour = new[] { 10, 20, 30 };
+                agent.MarkMaterials();
+                exportsBefore = src.Exports;
+                framesBefore = sender.FramesSent;
+                Pump();
+                head = SnapshotHeader(WaitFor(4));
+                Check(src.Exports == exportsBefore && sender.FramesSent - framesBefore == 2, $"a material edit is a begin and a commit ({sender.FramesSent - framesBefore} frames), no export");
+                Check(head.GetProperty("materials").EnumerateArray().Any(m => m.GetProperty("color")[0].GetInt32() == 10), "the edited colour reached Noor");
+
+                // A façade block of 5,000 triangles in two materials, in turn (review B1).
+                src.Objects["facade"] = ("Walls", 20, false, 0);
+                agent.MarkChanged("facade");
+                Pump();
+                recs = SnapshotRecords(WaitFor(5));
+                Check(recs.Any(r => r.Id == "facade") && agent.Stopped == null, "5,000 alternating-material triangles round-trip");
+
+                // Another program (another client) cannot take the active link without asking (review S6).
+                var src2 = new FakeSource();
+                src2.Objects["x"] = ("Walls", 0, false, 1);
+                var sender2 = new Sender(new Connection(ep));
+                var agent2 = new LinkAgent(src2, sender2) { Client = Session.NewId() };
+                Settle(agent2, sender2);
+                Check(agent2.Stopped is LinkException t && t.Taken, "a second program is refused with 'taken': " + agent2.Stopped?.Message);
+                sender2.Dispose();
+
+                // When the user says so it takes over; the first program then stops instead of taking it back.
+                using var sender3 = new Sender(new Connection(ep));
+                var agent3 = new LinkAgent(src2, sender3) { Client = Session.NewId(), TakeOver = true };
+                Settle(agent3, sender3);
+                recs = SnapshotRecords(WaitFor(6));
+                Check(agent3.Stopped == null && string.Join(",", recs.Select(r => r.Id)) == "x", "take over on request: " + agent3.Stopped?.Message);
                 src.Objects["w3"] = ("Walls", 8, false, 1);
                 agent.MarkChanged("w3");
-                Pump(); // the delta fails here
-                Pump(); // and the full sync goes out
-                recs = SnapshotRecords(WaitFor(4));
-                Check(string.Join(",", recs.Select(r => r.Id)) == "w2,w3,win", "resync after 409: " + string.Join(",", recs.Select(r => r.Id)));
-                Check(messages.Any(m => m.Contains("whole model again")), "the resync is reported");
-                Check(agent.Stopped == null, "a resync does not stop the link");
+                Pump(); // the delta is refused (409: Noor follows the other program now) ...
+                Pump(); // ... and the full sync that would take it back is refused too
+                Check(agent.Stopped is LinkException t2 && t2.Taken, "the first program stops rather than fight: " + agent.Stopped?.Message);
+                Check(messages.Any(m => m.Contains("take the link over")), "and tells the user how to get it back");
 
-                agent.Bye();
+                agent3.Bye();
+                var bye = Stopwatch.StartNew();
+                while (bye.ElapsedMilliseconds < 3000 && !sender3.Idle) Thread.Sleep(10);
                 using var c2 = new Connection(ep);
                 Check(c2.Hello().GetProperty("session").ValueKind == JsonValueKind.Null, "bye ends the session (Noor keeps the model)");
+            });
+
+            Run("round trip: a frame Noor refuses is resent once, then the link stops", () =>
+            {
+                var src = new FakeSource();
+                src.Objects["ok"] = ("Walls", 0, false, 1);
+                src.Objects["#bad"] = ("Walls", 3, false, 1); // an id Noor does not accept
+                using var sender = new Sender(new Connection(ep));
+                var agent = new LinkAgent(src, sender);
+                var messages = new List<string>();
+                agent.Message += messages.Add;
+                Settle(agent, sender);
+                Check(messages.Any(m => m.Contains("once more")), "the first refusal sends the model once more: " + string.Join(" | ", messages));
+                Check(agent.Stopped is LinkException e && e.BadFrame, "the second refusal stops the link");
+                Check(messages.Last().Contains("refused the model again"), "and says so: " + messages.Last());
             });
         }
         finally

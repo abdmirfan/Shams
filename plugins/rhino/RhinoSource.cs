@@ -29,8 +29,17 @@ namespace Noor.Link.Rhino
 
         public RhinoDoc Document => doc;
 
-        /// <summary>Scale from model units to metres.</summary>
-        public double Scale => RhinoMath.UnitScale(doc.ModelUnitSystem, UnitSystem.Meters);
+        /// <summary>Scale from model units to metres (custom units included: their own metres per unit).</summary>
+        public double Scale => MetresPerUnit(doc);
+
+        public static double MetresPerUnit(RhinoDoc d)
+        {
+            if (d.ModelUnitSystem == UnitSystem.CustomUnits && d.GetCustomUnitSystem(true, out _, out var perUnit) && perUnit > 0 && double.IsFinite(perUnit)) return perUnit;
+            return RhinoMath.UnitScale(d.ModelUnitSystem, UnitSystem.Meters);
+        }
+
+        /// <summary>What decides the geometry's scale: a change means every object is sent again.</summary>
+        public static string UnitsKey(RhinoDoc d) => UnitsName(d.ModelUnitSystem) + MetresPerUnit(d).ToString("R", CultureInfo.InvariantCulture);
 
         public static string UnitsName(UnitSystem u) => u switch
         {
@@ -85,7 +94,9 @@ namespace Noor.Link.Rhino
                 DeletedObjects = false,
                 ObjectTypeFilter = Solid,
             };
-            foreach (var o in doc.Objects.GetObjectList(settings)) yield return o.Id.ToString();
+            // Ids only, listed at once (fast); the agent reads them a slice at a time.
+            var ids = doc.Objects.GetObjectList(settings).Select(o => o.Id).ToList();
+            foreach (var id in ids) yield return id.ToString();
         }
 
         bool LayerVisible(int index)
@@ -154,22 +165,43 @@ namespace Noor.Link.Rhino
             if (look.MaterialIndex >= 0)
             {
                 var mat = doc.Materials[look.MaterialIndex];
-                return sink.Material("m:" + mat.Id.ToString("N"), () =>
-                {
-                    var rm = mat.RenderMaterial;
-                    string name = !string.IsNullOrWhiteSpace(rm?.Name) ? rm!.Name : mat.Name;
-                    var d = mat.DiffuseColor;
-                    return new MaterialEntry
-                    {
-                        Name = string.IsNullOrWhiteSpace(name) ? "Material" : name,
-                        Color = new[] { (int)d.R, d.G, d.B },
-                        Opacity = 1.0 - Math.Clamp(mat.Transparency, 0, 1),
-                    };
-                });
+                return sink.Material("m:" + mat.Id.ToString("N"), () => Describe(mat));
             }
             var c = look.Colour;
             string hex = c.R.ToString("X2") + c.G.ToString("X2") + c.B.ToString("X2");
-            return sink.Material("c:" + hex, () => new MaterialEntry { Name = "Colour #" + hex, Color = new[] { (int)c.R, c.G, c.B }, Opacity = 1 });
+            return sink.Material("c:" + hex, () => Colour(hex)!);
+        }
+
+        static MaterialEntry Describe(global::Rhino.DocObjects.Material mat)
+        {
+            var rm = mat.RenderMaterial;
+            string name = !string.IsNullOrWhiteSpace(rm?.Name) ? rm!.Name : mat.Name;
+            var d = mat.DiffuseColor;
+            return new MaterialEntry
+            {
+                Name = string.IsNullOrWhiteSpace(name) ? "Material" : name,
+                Color = new[] { (int)d.R, d.G, d.B },
+                Opacity = 1.0 - Math.Clamp(mat.Transparency, 0, 1),
+            };
+        }
+
+        static MaterialEntry? Colour(string hex)
+        {
+            if (hex.Length != 6 || !int.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var v)) return null;
+            return new MaterialEntry { Name = "Colour #" + hex, Color = new[] { (v >> 16) & 255, (v >> 8) & 255, v & 255 }, Opacity = 1 };
+        }
+
+        /// <summary>A material edited in Rhino, by the key Export gave it ("m:" + its id, or "c:" + a colour).</summary>
+        public MaterialEntry? DescribeMaterial(string key)
+        {
+            if (key.StartsWith("c:", StringComparison.Ordinal)) return Colour(key.Substring(2));
+            if (!key.StartsWith("m:", StringComparison.Ordinal) || !Guid.TryParse(key.Substring(2), out var id)) return null;
+            for (int i = 0; i < doc.Materials.Count; i++)
+            {
+                var m = doc.Materials[i];
+                if (m != null && !m.IsDeleted && m.Id == id) return Describe(m);
+            }
+            return null; // deleted: its objects now show another material
         }
 
         void AddInstance(PartBuilder b, InstanceDefinition? def, Transform xf, Look look, IExportSink sink, double s, int depth)
@@ -258,10 +290,14 @@ namespace Noor.Link.Rhino
 
         // ---- what a change touches (used by the event handlers) ----
 
-        /// <summary>Owners on a layer or any of its sublayers (hidden ones too: showing a layer must send them).</summary>
-        public IEnumerable<string> OwnersOnLayerTree(int layerIndex)
+        /// <summary>
+        /// Owners on a layer or any of its sublayers (hidden ones too: showing a layer must send them),
+        /// and block instances with a piece on one of those layers, nested blocks included.
+        /// </summary>
+        public List<string> OwnersOnLayerTree(int layerIndex)
         {
-            if (layerIndex < 0 || layerIndex >= doc.Layers.Count) yield break;
+            var found = new List<string>();
+            if (layerIndex < 0 || layerIndex >= doc.Layers.Count) return found;
             var root = doc.Layers[layerIndex];
             var set = new HashSet<int> { layerIndex };
             for (int i = 0; i < doc.Layers.Count; i++)
@@ -269,12 +305,34 @@ namespace Noor.Link.Rhino
                 var l = doc.Layers[i];
                 if (l != null && !l.IsDeleted && l.IsChildOf(root)) set.Add(i);
             }
+            // Per definition: does any piece (nested included) sit on these layers? Worked out once per call.
+            var uses = new Dictionary<int, bool>();
             var settings = new ObjectEnumeratorSettings { HiddenObjects = true, LockedObjects = true, NormalObjects = true, ReferenceObjects = true, ObjectTypeFilter = Solid };
             foreach (var o in doc.Objects.GetObjectList(settings))
             {
-                if (set.Contains(o.Attributes.LayerIndex)) yield return o.Id.ToString();
-                else if (o is InstanceObject) yield return o.Id.ToString(); // pieces may sit on the layer
+                if (set.Contains(o.Attributes.LayerIndex)) found.Add(o.Id.ToString());
+                else if (o is InstanceObject io && UsesLayers(io.InstanceDefinition, set, uses, 0)) found.Add(o.Id.ToString());
             }
+            return found;
+        }
+
+        static bool UsesLayers(InstanceDefinition? def, HashSet<int> layers, Dictionary<int, bool> memo, int depth)
+        {
+            if (def == null || def.IsDeleted || depth > MaxNesting) return false;
+            if (memo.TryGetValue(def.Index, out var known)) return known;
+            memo[def.Index] = false; // a definition that (wrongly) contains itself stops here
+            bool hit = false;
+            foreach (var piece in def.GetObjects())
+            {
+                if (piece == null || piece.IsDeleted) continue;
+                if (layers.Contains(piece.Attributes.LayerIndex) || (piece is InstanceObject n && UsesLayers(n.InstanceDefinition, layers, memo, depth + 1)))
+                {
+                    hit = true;
+                    break;
+                }
+            }
+            memo[def.Index] = hit;
+            return hit;
         }
 
         /// <summary>Top-level block instances that use a definition, directly or nested.</summary>

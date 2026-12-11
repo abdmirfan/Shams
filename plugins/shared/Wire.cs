@@ -129,13 +129,26 @@ namespace Noor.Link
             return b;
         }
 
+        /// <summary>Noor's limits (protocol.rs): material runs per record, vertices and triangles per record.</summary>
+        public const int MaxGroups = 4096, MaxVertices = 1 << 26, MaxTriangles = 1 << 26;
+
         /// <summary>
-        /// Noor's own checks, run before sending: an index out of range or a coordinate that is not finite
-        /// would make Noor refuse the whole frame, so the part is refused here instead (with its id).
+        /// Noor's own checks, run before sending: a count out of range, an index out of range or a coordinate
+        /// that is not finite would make Noor refuse the whole frame, so the part is refused here instead
+        /// (with its id; the agent skips that object and says which one).
         /// </summary>
         public static void Validate(MeshPart p)
         {
-            int vc = p.VertexCount;
+            int vc = p.VertexCount, tc = p.TriangleCount;
+            if (vc < 3 || tc < 1 || vc > MaxVertices || tc > MaxTriangles) throw new InvalidDataException($"object {p.Id}: {vc} vertices and {tc} triangles is out of range");
+            if (p.Groups.Count < 1 || p.Groups.Count > MaxGroups) throw new InvalidDataException($"object {p.Id}: {p.Groups.Count} material runs (Noor takes 1 to {MaxGroups})");
+            long sum = 0;
+            foreach (var g in p.Groups)
+            {
+                if (g.Material < 0 || g.Triangles < 1) throw new InvalidDataException($"object {p.Id}: bad material run");
+                sum += g.Triangles;
+            }
+            if (sum != tc) throw new InvalidDataException($"object {p.Id}: material runs do not add up to the triangle count");
             foreach (var v in p.Positions) if (!float.IsFinite(v) || Math.Abs(v) > 1e7f) throw new InvalidDataException($"object {p.Id}: coordinate out of range");
             foreach (var i in p.Indices) if (i < 0 || i >= vc) throw new InvalidDataException($"object {p.Id}: index out of range");
             if (!double.IsFinite(p.OriginX) || !double.IsFinite(p.OriginY) || !double.IsFinite(p.OriginZ)) throw new InvalidDataException($"object {p.Id}: origin not finite");
@@ -150,7 +163,8 @@ namespace Noor.Link
     {
         readonly List<double> pts = new List<double>();
         readonly List<int> idx = new List<int>();
-        readonly List<(int, int)> groups = new List<(int, int)>();
+        /// <summary>Material of each triangle, in the order they were added.</summary>
+        readonly List<int> mats = new List<int>();
 
         public int VertexCount => pts.Count / 3;
         public int TriangleCount => idx.Count / 3;
@@ -161,16 +175,20 @@ namespace Noor.Link
             return pts.Count / 3 - 1;
         }
 
-        /// <summary>Adds a triangle in material `material` (consecutive triangles of one material form one run). Degenerate ones are skipped.</summary>
+        /// <summary>Adds a triangle in material `material`. Degenerate ones are skipped.</summary>
         public void AddTriangle(int a, int b, int c, int material)
         {
             if (a == b || b == c || a == c) return;
             idx.Add(a); idx.Add(b); idx.Add(c);
-            if (groups.Count > 0 && groups[groups.Count - 1].Item1 == material) groups[groups.Count - 1] = (material, groups[groups.Count - 1].Item2 + 1);
-            else groups.Add((material, 1));
+            mats.Add(material);
         }
 
-        /// <summary>The part, or null when it has no triangles.</summary>
+        /// <summary>
+        /// The part, or null when it has no triangles. Triangles are sorted by material (a stable
+        /// counting sort, O(n)), so there is one material run per distinct material whatever order
+        /// the pieces came in: a block of 2,000 windows that alternate frame and glass is 2 runs,
+        /// not 4,000 (Noor takes at most 4,096 per object).
+        /// </summary>
         public MeshPart? Build(string id, string name, int layer)
         {
             if (idx.Count == 0) return null;
@@ -181,8 +199,34 @@ namespace Noor.Link
             var o = new[] { p.OriginX, p.OriginY, p.OriginZ };
             p.Positions = new float[pts.Count];
             for (int i = 0; i < pts.Count; i++) p.Positions[i] = (float)(pts[i] - o[i % 3]);
-            p.Indices = idx.ToArray();
-            foreach (var g in groups) p.Groups.Add(g);
+
+            // Materials in order of first use, with their triangle counts.
+            var slot = new Dictionary<int, int>();
+            var order = new List<int>();
+            var counts = new List<int>();
+            foreach (var m in mats)
+            {
+                if (!slot.TryGetValue(m, out var k)) { k = order.Count; slot[m] = k; order.Add(m); counts.Add(0); }
+                counts[k]++;
+            }
+            if (order.Count == 1)
+            {
+                p.Indices = idx.ToArray();
+            }
+            else
+            {
+                var start = new int[order.Count];
+                for (int k = 1; k < order.Count; k++) start[k] = start[k - 1] + counts[k - 1];
+                p.Indices = new int[idx.Count];
+                for (int t = 0; t < mats.Count; t++)
+                {
+                    int at = 3 * start[slot[mats[t]]]++;
+                    p.Indices[at] = idx[3 * t];
+                    p.Indices[at + 1] = idx[3 * t + 1];
+                    p.Indices[at + 2] = idx[3 * t + 2];
+                }
+            }
+            for (int k = 0; k < order.Count; k++) p.Groups.Add((order[k], counts[k]));
             return p;
         }
     }
