@@ -105,7 +105,10 @@ export interface Schedule {
   id: string;
   names: { en: string; ar: string };
   type: ScheduleType;
-  /** 24 hourly values for each day type; hour i covers i:00-(i+1):00. */
+  /**
+   * 24 hourly values for each day type; hour i covers i:00-(i+1):00. A day may instead hold 48, 96 or 144
+   * values (half-hour, quarter-hour, 10-minute steps), e.g. a thermostat that ramps up over an hour.
+   */
   days: { workday: number[]; weekend: number[]; holiday?: number[]; summerDesign?: number[]; winterDesign?: number[] };
   /** Optional month-by-month override of the day profiles (e.g. school holidays). */
   months?: Partial<Record<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12, { workday: number[]; weekend: number[] }>>;
@@ -129,13 +132,20 @@ export interface Program {
   names: { en: string; ar: string };
   /** People per m² of floor, and the occupancy schedule. */
   people: { perArea: number; scheduleId: string; activityScheduleId: string } | null;
-  /** W/m² installed, with schedule. */
-  lighting: { wPerArea: number; scheduleId: string } | null;
-  equipment: { wPerArea: number; scheduleId: string } | null;
-  /** Infiltration, m³/s per m² of exterior surface area (Honeybee's convention). */
-  infiltration: { perExteriorArea: number; scheduleId: string } | null;
-  /** Outdoor air, m³/s per person + per m² floor (ASHRAE 62.1 style). */
-  ventilation: { perPerson: number; perArea: number; scheduleId?: string } | null;
+  /**
+   * W/m² installed, with schedule; radiant and visible fractions default to 0.32 and 0.25 (EnergyPlus/Honeybee).
+   * No return-air fraction is modelled (ideal loads, no plenum): the rest is convective heat in the room.
+   */
+  lighting: { wPerArea: number; scheduleId: string; radiantFraction?: number; visibleFraction?: number } | null;
+  /** radiantFraction: share of the heat given off as long-wave radiation (default 0.3, EnergyPlus's typical office value). */
+  equipment: { wPerArea: number; scheduleId: string; radiantFraction?: number } | null;
+  /**
+   * Infiltration, m³/s per m² of exterior surface area (walls, windows and roofs: Honeybee's convention),
+   * or per m² of exterior wall area incl. windows (`perExteriorWallArea`, the DOE prototypes' basis). Give one.
+   */
+  infiltration: ({ perExteriorArea: number; perExteriorWallArea?: undefined } | { perExteriorWallArea: number; perExteriorArea?: undefined }) & { scheduleId: string } | null;
+  /** Outdoor air, m³/s per person + per m² floor (ASHRAE 62.1 style) + air changes per hour (dwellings), summed. */
+  ventilation: { perPerson: number; perArea: number; ach?: number; scheduleId?: string } | null;
   setpoint: { heatingScheduleId: string; coolingScheduleId: string; humidifyingRh?: number; dehumidifyingRh?: number } | null;
   /** Where the values come from (cited on the Methods page). */
   source: string;
