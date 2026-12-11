@@ -39,7 +39,7 @@ export const RELEASE_TEXT: Record<string, Record<Lang, ReleaseText>> = {
         "يستخدم الإصدار [[2026.2]] ارتفاع التضاريس في نقطة شبكة ERA5 نفسها، لا ارتفاع المدينة. وحيث يختلفان (في الشمال أساساً: دهوك والسليمانية وأربيل والموصل) قد تنحرف درجة الحرارة بنحو [[0.65 °C]] لكل [[100 m]] من الفرق.",
     },
   },
-  // Built by tools/climate/build_epw.py --release 2026.2b (not built yet; see tools/climate/README.md).
+  // Built by tools/climate/build_epw.py --release 2026.2b (data/epw/2026.2b; see tools/climate/README.md).
   "2026.2b": {
     en: {
       joins:

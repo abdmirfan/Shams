@@ -321,7 +321,9 @@ def training_pairs(site_key, era5_dir="data/era5", isd_dir="data/isd", hours=Non
     rh_mod = np.clip(rh_from_dew(thermo.dry_bulb, thermo.dew_point), 1, 100)
     pairs = {
         "t": pd.DataFrame({"mod": thermo.dry_bulb, "obs": obs.t}).dropna(),
-        "rh": pd.DataFrame({"mod": rh_mod, "obs": np.clip(rh_obs, 1, 100)}).dropna(),
+        # explicit index: with numpy >= 2.5 np.clip returns a bare array for a Series (dates lost)
+        "rh": pd.DataFrame({"mod": np.asarray(rh_mod), "obs": np.clip(np.asarray(rh_obs), 1, 100)},
+                           index=thermo.index).dropna(),
     }
     if hours is not None:
         pairs = {v: p[np.isin(p.index.hour, hours)] for v, p in pairs.items()}

@@ -1,3 +1,6 @@
 # Climate files are published byte for byte (their SHA-256 can be compared): no line-ending
 # conversion on any checkout.
 data/epw/**/*.epw -text
+
+# IFC is line-based text; tests edit it with LF anchors (Windows triage 2026-12-11).
+*.ifc text eol=lf

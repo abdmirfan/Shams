@@ -74,25 +74,27 @@ impl Data {
     fn byte_len(&self) -> usize {
         self.len() * elem_size(self.tag()).unwrap_or(1)
     }
-    /// Appends the little-endian bytes (capacity is reserved by the caller).
-    fn write(&self, out: &mut Vec<u8>) {
-        macro_rules! le {
-            ($v:expr) => {
-                for x in $v.iter() {
-                    out.extend_from_slice(&x.to_le_bytes());
-                }
-            };
+    /// The array's bytes as stored: little-endian, as NCB1 wants them (the
+    /// build refuses big-endian targets below).
+    fn as_bytes(&self) -> &[u8] {
+        fn raw<T>(v: &[T]) -> &[u8] {
+            // SAFETY: T is a plain number type (no padding, no invalid bit
+            // patterns for u8); the slice covers exactly the vector's elements.
+            unsafe { std::slice::from_raw_parts(v.as_ptr() as *const u8, std::mem::size_of_val(v)) }
         }
         match self {
-            Data::F32(v) => le!(v),
-            Data::F64(v) => le!(v),
-            Data::U32(v) => le!(v),
-            Data::I32(v) => le!(v),
-            Data::U16(v) => le!(v),
-            Data::U8(v) => out.extend_from_slice(v),
+            Data::F32(v) => raw(v),
+            Data::F64(v) => raw(v),
+            Data::U32(v) => raw(v),
+            Data::I32(v) => raw(v),
+            Data::U16(v) => raw(v),
+            Data::U8(v) => v,
         }
     }
 }
+
+#[cfg(not(target_endian = "little"))]
+compile_error!("NCB1 arrays are written as their in-memory bytes: little-endian targets only");
 
 /// Builds a container. Arrays are kept (owned, not as byte copies) until
 /// `finish`, which writes each straight into the output and drops it, so the
@@ -148,6 +150,13 @@ impl Writer {
 
     /// The container, or `OutOfMemory` when the output cannot be reserved.
     pub fn try_finish(self) -> Result<Vec<u8>, crate::mem::OutOfMemory> {
+        self.into_container().try_into_bytes()
+    }
+
+    /// The container laid out but not written: the arrays stay where they
+    /// are, so a result kept for reading in pieces is never held twice
+    /// (2 GB work, step 3). Same bytes as `try_finish`.
+    pub fn into_container(self) -> Container {
         // Offsets depend on the header length, which depends on the offsets'
         // digits: iterate until stable (twice at most in practice).
         let mut header_len_guess = 64 + self.parts.len() * 80;
@@ -161,22 +170,129 @@ impl Writer {
             }
             let header = serde_json::to_vec(&Header { meta: self.meta.clone(), arrays }).expect("header json");
             if header.len() <= header_len_guess {
-                let mut out = crate::mem::try_capacity(off)?;
-                out.extend_from_slice(MAGIC);
-                out.extend_from_slice(&(header_len_guess as u32).to_le_bytes());
-                out.extend_from_slice(&header);
-                out.resize(8 + header_len_guess, b' '); // JSON may be followed by spaces
-                out.resize(start, 0);
+                let mut head = Vec::with_capacity(start);
+                head.extend_from_slice(MAGIC);
+                head.extend_from_slice(&(header_len_guess as u32).to_le_bytes());
+                head.extend_from_slice(&header);
+                head.resize(8 + header_len_guess, b' '); // JSON may be followed by spaces
+                head.resize(start, 0);
+                let mut segs = Vec::with_capacity(self.parts.len());
+                let mut at = start;
                 for (_, d) in self.parts {
-                    d.write(&mut out);
-                    drop(d);
-                    let a = align8(out.len());
-                    out.resize(a, 0);
+                    let n = d.byte_len();
+                    segs.push(Seg { offset: at, bytes: n, data: Some(d) });
+                    at = align8(at + n);
                 }
-                return Ok(out);
+                return Container { head, segs, len: off };
             }
             header_len_guess = header.len() + 16;
         }
+    }
+}
+
+/// One array of a laid-out container, at its absolute byte offset; `None`
+/// once released.
+struct Seg {
+    offset: usize,
+    bytes: usize,
+    data: Option<Data>,
+}
+
+/// A laid-out NCB1 container whose arrays are still separate vectors. Its
+/// bytes are those of `Writer::try_finish`: the head (magic, length, JSON
+/// header, padding) then each array at its offset, zeros between.
+pub struct Container {
+    head: Vec<u8>,
+    segs: Vec<Seg>,
+    len: usize,
+}
+
+impl Container {
+    /// Bytes that are already one buffer (small results, other commands).
+    pub fn from_bytes(bytes: Vec<u8>) -> Self {
+        let len = bytes.len();
+        Container { head: bytes, segs: Vec::new(), len }
+    }
+
+    /// Total length in bytes.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Up to `length` bytes from `offset` (fewer at the end). Fails for a
+    /// range that touches a released array.
+    pub fn read(&self, offset: usize, length: usize) -> Result<Vec<u8>, String> {
+        let s = offset.min(self.len);
+        let e = s.saturating_add(length).min(self.len);
+        let mut out = crate::mem::try_capacity(e - s).map_err(|_| "out of memory".to_string())?;
+        out.resize(e - s, 0);
+        let mut copy = |from: usize, bytes: &[u8]| {
+            let (a, b) = (from.max(s), (from + bytes.len()).min(e));
+            if a < b {
+                out[a - s..b - s].copy_from_slice(&bytes[a - from..b - from]);
+            }
+        };
+        copy(0, &self.head);
+        for seg in &self.segs {
+            let end = seg.offset + seg.bytes;
+            if seg.offset >= e || end <= s {
+                continue;
+            }
+            match &seg.data {
+                Some(d) => copy(seg.offset, d.as_bytes()),
+                None => return Err("that part of the result was already read and freed".into()),
+            }
+        }
+        Ok(out)
+    }
+
+    /// Frees every array that ends at or before `offset` (the reader moves
+    /// forward: an array it has passed is not read again). Returns the bytes freed.
+    pub fn release_before(&mut self, offset: usize) -> usize {
+        let mut freed = 0;
+        for seg in &mut self.segs {
+            if seg.data.is_some() && seg.offset + seg.bytes <= offset {
+                freed += seg.bytes;
+                seg.data = None;
+            }
+        }
+        freed
+    }
+
+    /// The whole container as one buffer; each array is dropped once copied.
+    pub fn try_into_bytes(self) -> Result<Vec<u8>, crate::mem::OutOfMemory> {
+        if self.segs.is_empty() {
+            return Ok(self.head);
+        }
+        let mut out = crate::mem::try_capacity(self.len)?;
+        out.extend_from_slice(&self.head);
+        for seg in self.segs {
+            out.resize(seg.offset, 0);
+            if let Some(d) = seg.data {
+                out.extend_from_slice(d.as_bytes());
+                drop(d);
+            }
+        }
+        out.resize(self.len, 0);
+        Ok(out)
+    }
+
+    /// Writes the container to `w` without building it in memory first.
+    pub fn write_to(self, w: &mut impl std::io::Write) -> std::io::Result<()> {
+        w.write_all(&self.head)?;
+        let mut at = self.head.len();
+        const ZEROS: [u8; 8] = [0; 8];
+        for seg in self.segs {
+            w.write_all(&ZEROS[..seg.offset - at])?;
+            let d = seg.data.ok_or_else(|| std::io::Error::other("array already released"))?;
+            w.write_all(d.as_bytes())?;
+            at = seg.offset + seg.bytes;
+        }
+        w.write_all(&ZEROS[..self.len - at])
     }
 }
 
@@ -317,5 +433,79 @@ mod tests {
         for a in r.arrays() {
             assert_eq!(a.offset % 8, 0);
         }
+    }
+
+    fn sample() -> Writer {
+        let mut w = Writer::new(serde_json::json!({"k": "x".repeat(300)}));
+        w.f32s_owned("a", (0..1001).map(|i| i as f32 * 0.37 - 5.0).collect());
+        w.u8s("odd", &[1, 2, 3]);
+        w.u32s_owned("b", (0..777).map(|i| i * 2654435761u32.wrapping_mul(i)).collect());
+        w.u16s("h", &[65535, 1, 2]);
+        w.f64s("d", &[0.1, -2.5e300]);
+        w.i32s("e", &[]);
+        w.i32s("n", &[-1, i32::MIN]);
+        w
+    }
+
+    /// The container's bytes, element by element with to_le_bytes (the
+    /// format's definition, independent of the in-memory copy).
+    fn reference(bytes: &[u8]) -> Vec<u8> {
+        let r = Reader::parse(bytes).unwrap();
+        let h = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+        let mut out = bytes[..8 + h].to_vec();
+        for a in r.arrays() {
+            out.resize(a.offset, 0);
+            match a.ty.as_str() {
+                "f32" => r.f32s(&a.name).unwrap().unwrap().iter().for_each(|x| out.extend_from_slice(&x.to_le_bytes())),
+                "f64" => r.f64s(&a.name).unwrap().unwrap().iter().for_each(|x| out.extend_from_slice(&x.to_le_bytes())),
+                "u32" => r.u32s(&a.name).unwrap().unwrap().iter().for_each(|x| out.extend_from_slice(&x.to_le_bytes())),
+                "i32" => r.i32s(&a.name).unwrap().unwrap().iter().for_each(|x| out.extend_from_slice(&x.to_le_bytes())),
+                "u16" => r.u16s(&a.name).unwrap().unwrap().iter().for_each(|x| out.extend_from_slice(&x.to_le_bytes())),
+                _ => out.extend_from_slice(&r.u8s(&a.name).unwrap().unwrap()),
+            }
+        }
+        out.resize(bytes.len(), 0);
+        out
+    }
+
+    #[test]
+    fn container_reads_match_the_finished_bytes() {
+        let whole = sample().try_finish().unwrap();
+        assert_eq!(whole, reference(&whole));
+        let r = Reader::parse(&whole).unwrap();
+        assert_eq!(r.f32s("a").unwrap().unwrap()[1000], 1000.0 * 0.37 - 5.0);
+        assert_eq!(r.i32s("n").unwrap().unwrap(), vec![-1, i32::MIN]);
+        for piece in [1, 3, 7, 8, 13, 64, 1000, 4096, whole.len()] {
+            let c = sample().into_container();
+            assert_eq!(c.len(), whole.len());
+            let mut got = Vec::new();
+            let mut o = 0;
+            while o < c.len() {
+                got.extend(c.read(o, piece).unwrap());
+                o += piece;
+            }
+            assert_eq!(got, whole, "piece {piece}");
+            assert!(c.read(c.len() + 5, 10).unwrap().is_empty());
+        }
+        let mut file = Vec::new();
+        sample().into_container().write_to(&mut file).unwrap();
+        assert_eq!(file, whole);
+        assert_eq!(Container::from_bytes(whole.clone()).read(5, 20).unwrap(), whole[5..25]);
+    }
+
+    #[test]
+    fn released_arrays_are_refused_and_the_rest_still_read() {
+        let whole = sample().try_finish().unwrap();
+        let r = Reader::parse(&whole).unwrap();
+        let a = r.arrays().iter().find(|x| x.name == "a").unwrap().clone();
+        let b = r.arrays().iter().find(|x| x.name == "b").unwrap().clone();
+        let mut c = sample().into_container();
+        assert_eq!(c.release_before(a.offset + 4 * a.length - 1), 0, "an array partly ahead is kept");
+        assert_eq!(c.release_before(b.offset), 4 * 1001 + 3);
+        assert!(c.read(a.offset, 8).is_err());
+        assert_eq!(c.read(b.offset, 64).unwrap(), whole[b.offset..b.offset + 64]);
+        assert_eq!(c.read(0, 8).unwrap(), whole[..8], "the head is never released");
+        let tail = b.offset;
+        assert_eq!(c.read(tail, whole.len()).unwrap(), whole[tail..]);
     }
 }

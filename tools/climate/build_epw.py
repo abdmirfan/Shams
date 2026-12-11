@@ -144,6 +144,17 @@ def model_height(era5_dir, site_key, lat, lon, grid=None):
         return float(p.squeeze()) / G
 
 
+def terrain_source(era5_dir, site_key=None):
+    """Where the terrain file came from (its "source" attribute, written by era5_orography.py), so
+    the report credits the right copy of ERA5 (CDS or ARCO-ERA5). None without a file."""
+    import xarray as xr
+    for oro in (Path(era5_dir) / "era5_orography.nc", Path(era5_dir) / str(site_key) / f"{site_key}_orography.nc"):
+        if oro.exists():
+            with xr.open_dataset(oro) as ds:
+                return ds.attrs.get("source") or "ERA5 surface geopotential (Copernicus CDS)"
+    return None
+
+
 def load_station_era5(site_key, era5_dir, months=None):
     """ERA5 time series at the reference station of a site (era5_timeseries.py --station)."""
     import xarray as xr
@@ -330,6 +341,9 @@ def assemble_year(local, chosen, blend_h=BLEND_H, record=None):
         b_first = year.at[j, "src_time"]      # first hour of month B in its own year
         rows = np.arange(j - blend_h, j + blend_h)
         for c in BLENDED:
+            # float64 first: pandas 3 refuses float64 values in a float32 column (pandas 2 upcast silently).
+            if year[c].dtype != np.float64:
+                year[c] = year[c].astype(np.float64)
             col = year[c].to_numpy(dtype=float)
             # A carried on past its end; fallback: A's same hour one day earlier
             a_vals = np.where(k < 0, col[rows], np.nan)
@@ -477,6 +491,11 @@ def build(site_key, era5_dir, out_dir, point=None, suffix="", elevation=True, co
     df, model_z, source, grid = load_era5(site_key, era5_dir, site["lat"], site["lon"], months)
     if not elevation:
         model_z = None
+    elif model_z is None and release_suffix:
+        # Lettered releases are elevation-adjusted (b, and c on top of b): without the terrain file
+        # the file would carry that name but plain ERA5 values.
+        raise SystemExit(f"no ERA5 terrain file in {era5_dir}: run tools/climate/era5_orography.py "
+                         "(or build the plain release with --no-elevation)")
     utc = convert(df, site["lat"], site["lon"], model_z, site["elevation_m"])
     corr_meta = None
     if correction:
@@ -508,7 +527,8 @@ def build(site_key, era5_dir, out_dir, point=None, suffix="", elevation=True, co
         "elevation_adjustment": None if model_z is None else {
             "model_height_m": round(model_z, 1), "site_m": site["elevation_m"],
             "dz_m": round(site["elevation_m"] - model_z, 1), "lapse_K_per_km": LAPSE_RATE * 1000,
-            "humidity": "relative humidity held constant", "pressure": "hypsometric"},
+            "humidity": "relative humidity held constant", "pressure": "hypsometric",
+            "terrain_source": terrain_source(era5_dir, site_key)},
         "station_correction": None if corr_meta is None else {
             "station": corr_meta["station"], "hours": corr_meta.get("hours"),
             "pairs": corr_meta.get("pairs"), "cv": corr_meta.get("cv"),

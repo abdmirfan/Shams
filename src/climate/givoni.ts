@@ -16,8 +16,9 @@
  *  - Other versions exist (Milne and Givoni 1979, used by Climate
  *    Consultant; Givoni 1969). Where they disagree with G92 we follow G92.
  *
- * Zones are polygons in (dry bulb °C, humidity ratio g/kg) space, drawn at
- * standard pressure. Every polygon is also limited by the saturation curve
+ * Zones are polygons in (dry bulb °C, humidity ratio g/kg) space, drawn at the
+ * pressure passed in (the charts pass the climate file's mean station pressure;
+ * the default is standard pressure). Every polygon is also limited by the saturation curve
  * (RH ≤ 100 %), so its upper-left corner may lie above saturation on paper.
  *
  * Hours: a point may sit in several strategy zones (they overlap). The

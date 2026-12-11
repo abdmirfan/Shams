@@ -12,6 +12,7 @@ import { projectMaterials, saveCustomMaterial, setProjectMaterials } from "../sr
 import { LIBRARY_VERSION } from "../src/materials/data";
 import { csvReproComments } from "../src/ui/repro";
 import { migrate, readShams, SCHEMA_VERSION, writeShams, type ProjectState } from "../src/project/format";
+import { tinyIfcWith } from "./ifc-fixture";
 
 let ifcP: Promise<unknown> | null = null;
 const env: ParseEnv = {
@@ -135,7 +136,7 @@ describe("IFC materials", () => {
       "#127=IFCMATERIAL('Concrete',$,$);",
       "#128=IFCRELASSOCIATESMATERIAL('HYvctVUKr0kugbFTf53O9L',$,$,$,(#80),#127);",
     ].join("\n");
-    const text = readFileSync(join(__dirname, "models", "tiny_mm.ifc"), "utf8").replace("ENDSEC;\nEND-ISO", `${extra}\nENDSEC;\nEND-ISO`);
+    const text = tinyIfcWith(extra);
     const parsed = await parseModel({ name: "mat.ifc", bytes: new TextEncoder().encode(text) }, env);
     const wallLayer = parsed.layers.find((l) => l.name.endsWith("IfcWall"))!;
     expect(wallLayer.materials[0].ifcMaterials).toEqual(["Cement plaster", "Brick, common"]);

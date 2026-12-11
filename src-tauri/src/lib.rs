@@ -52,6 +52,7 @@ pub fn run() {
             // for at start-up; otherwise their commands refuse (review S6).
             let diagnostics = core::env_flag("NOOR_IPC_BENCH") || core::env_flag("NOOR_CORE_SELFTEST");
             app.manage(core::CoreState::new(diagnostics));
+            core::prune_model_cache(app.handle());
             for (var, js) in [("NOOR_IPC_BENCH", core::IPC_BENCH_JS), ("NOOR_CORE_SELFTEST", core::CORE_SELFTEST_JS)] {
                 if core::env_flag(var) {
                     if let Some(w) = app.get_webview_window("main") {
@@ -64,13 +65,23 @@ pub fn run() {
             }
             Ok(())
         })
+        // A file dropped on the window may be read, as one picked in the open dialog
+        // may (Tauri itself only opens the asset protocol to it): the import reads
+        // models by path (core_import_path), never through a copy in the page.
         // The live link's port closes with the window (link/mod.rs).
-        .on_window_event(|w, e| {
-            if matches!(e, tauri::WindowEvent::Destroyed) {
-                if let Some(l) = w.app_handle().try_state::<link::LinkState>() {
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
+                let scope = window.fs_scope();
+                for p in paths.iter().filter(|p| p.is_file()) {
+                    let _ = scope.allow_file(p);
+                }
+            }
+            tauri::WindowEvent::Destroyed => {
+                if let Some(l) = window.app_handle().try_state::<link::LinkState>() {
                     l.shutdown();
                 }
             }
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             launch_file,
@@ -89,6 +100,8 @@ pub fn run() {
             core::core_visibility,
             core::core_footprint,
             core::core_import,
+            core::core_import_path,
+            core::model_cache_read,
             core::core_blob_write,
             core::core_blob_read,
             core::core_blob_free,

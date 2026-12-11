@@ -288,6 +288,37 @@ export class SunHoursPool {
     });
   }
 
+  /**
+   * Runs `fn` (a worker-core.ts CALLS entry) on many chunks across all workers.
+   * Each worker first runs `setup` once (e.g. builds a run's hourly tables and
+   * keeps them under `setup.args.key`), so the large shared data is made in
+   * the workers instead of being copied from the UI thread for every chunk.
+   * Results come back in chunk order. Queued like run(); a cancel terminates
+   * the workers (they are recreated on demand).
+   */
+  mapChunks<R>(setup: { fn: string; args: unknown }, fn: string, chunks: { args: unknown; transfer?: Transferable[] }[],
+    options: { signal?: AbortSignal; onProgress?: (fraction: number) => void } = {}): Promise<R[]> {
+    return this.enqueue(async () => {
+      this.ensureWorkers();
+      const out = new Array<R>(chunks.length);
+      let next = 0, done = 0;
+      const worker = async (slot: Slot) => {
+        await this.request(slot, (jobId) => [{ type: "call", jobId, fn: setup.fn, args: setup.args }, []], options.signal,
+          (m) => (m.type === "callResult" ? { value: m.value } : undefined));
+        while (next < chunks.length) {
+          const id = next++;
+          const c = chunks[id];
+          out[id] = await this.request<R>(slot, (jobId) => [{ type: "call", jobId, fn, args: c.args }, c.transfer ?? []], options.signal,
+            (m) => (m.type === "callResult" ? { value: m.value as R } : undefined));
+          chunks[id] = { args: null };
+          options.onProgress?.(++done / chunks.length);
+        }
+      };
+      await Promise.all(this.slots.slice(0, Math.max(1, Math.min(this.slots.length, chunks.length))).map(worker));
+      return out;
+    });
+  }
+
   /** One message to one worker and its answer (`accept` returns the value when the answer has come). */
   private request<T>(slot: Slot, make: (jobId: number) => [ToWorker, Transferable[]], signal: AbortSignal | undefined,
     accept: (m: FromWorker) => { value: T } | undefined): Promise<T> {

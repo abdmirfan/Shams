@@ -16,7 +16,10 @@ describe("built-in climate releases", () => {
   });
   it("lists the installed releases of a city", () => {
     expect(B.builtinReleases("baghdad")).toContain("2026.2");
-    expect(B.builtinRelease("baghdad")).toBe(B.builtinReleases("baghdad")[0]);
+    // New projects get the manifest default, not simply the newest installed release.
+    const manifest = JSON.parse(readFileSync("data/epw/releases.json", "utf8"));
+    expect(B.builtinReleases("baghdad")).toContain(manifest.default);
+    expect(B.builtinRelease("baghdad")).toBe(manifest.default);
   });
   it("labels a lettered release", () => {
     const text = readFileSync("data/epw/2026.2/IRQ_Baghdad_ERA5-Shams_2026.2.epw", "utf8")

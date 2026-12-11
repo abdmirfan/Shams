@@ -43,3 +43,4 @@ src-tauri/radiance/VERSION
 # Local .NET SDK caches (never committed).
 .nuget/
 .dotnet-home/
+.claude/worktrees/

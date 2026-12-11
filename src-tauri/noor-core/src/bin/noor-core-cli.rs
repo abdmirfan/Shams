@@ -1,6 +1,8 @@
 //! Test and benchmark front end of the native core (not shipped in the app).
 //!
 //!   noor-core-cli run <in.ncb> <out.ncb>     one ops.rs job (meta.op), for the TS oracle tests
+//!   noor-core-cli import-path <model> <out.ncb> [cache-dir] [companion...]
+//!                                            a model file on disk through the model cache (task 2)
 //!   noor-core-cli bench [city|hospital] [triangles] [cells]
 //!                                            BVH build + ray timings on the test/perf models
 //!
@@ -26,6 +28,46 @@ fn main() {
                     if std::env::var("NOOR_CORE_RSS").is_ok() {
                         eprintln!("peakRssMB {:.0}", rss_mb());
                     }
+                    die(&e)
+                }
+            }
+        }
+        Some("import-path") if args.len() >= 4 => {
+            let model = std::path::PathBuf::from(&args[2]);
+            let cache = args.get(4).map(std::path::PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("noor-core-cache"));
+            let comps: Vec<(String, std::path::PathBuf)> = args.iter().skip(5).map(|p| {
+                let pb = std::path::PathBuf::from(p);
+                (pb.file_name().and_then(|f| f.to_str()).unwrap_or("").to_string(), pb)
+            }).collect();
+            let name = model.file_name().and_then(|f| f.to_str()).unwrap_or("model").to_string();
+            match noor_core::import::run_path(&model, &name, &comps, serde_json::json!({}), &cache, &Progress::new()) {
+                Ok(out) => {
+                    // Read back as the app's page does (core_blob_read: forward, in
+                    // 8 MB pieces, each array freed once passed), so the file also
+                    // checks that path; the result is never one buffer here either.
+                    let mut out = out;
+                    let trace = std::env::var("NOOR_CORE_MEMTRACE").is_ok();
+                    if trace {
+                        eprintln!("memtrace kept: live {} MB, result {} MB", noor_core::mem::live_bytes() >> 20, out.len() >> 20);
+                        noor_core::mem::reset_peak();
+                    }
+                    let file = std::fs::File::create(&args[3]).unwrap_or_else(|e| die(&format!("write {}: {e}", args[3])));
+                    let mut w = std::io::BufWriter::new(file);
+                    let mut o = 0;
+                    while o < out.len() {
+                        out.release_before(o);
+                        let piece = out.read(o, 8 << 20).unwrap_or_else(|e| die(&e));
+                        std::io::Write::write_all(&mut w, &piece).unwrap_or_else(|e| die(&format!("write {}: {e}", args[3])));
+                        o += piece.len();
+                    }
+                    std::io::Write::flush(&mut w).unwrap_or_else(|e| die(&format!("write {}: {e}", args[3])));
+                    if trace {
+                        eprintln!("memtrace read: peak {} MB, live {} MB", noor_core::mem::peak_bytes() >> 20, noor_core::mem::live_bytes() >> 20);
+                    }
+                    eprintln!("peakRssMB {:.0}", rss_mb());
+                }
+                Err(e) => {
+                    eprintln!("peakRssMB {:.0}", rss_mb());
                     die(&e)
                 }
             }

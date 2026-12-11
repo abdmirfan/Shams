@@ -21,31 +21,48 @@ pub mod units;
 
 use crate::bvh::{self, BuildOptions, Triangles};
 use crate::progress::Progress;
-use crate::wire::{Reader, Writer};
+use crate::wire::{Container, Reader, Writer};
 use collector::Collector;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use types::{default_role, ImportFail, Layer};
 
-/// types.ts MAX_FILE_BYTES.
+/// types.ts MAX_FILE_BYTES: the limit for a file sent from the page (held in memory).
 pub const MAX_FILE_BYTES: u64 = 1_610_612_736;
+/// The limit for a file read from disk through the model cache (mapped, not on the heap):
+/// beyond 2 GB models (task 2) the memory estimate decides, this only bounds the offsets.
+pub const MAX_MAPPED_FILE_BYTES: u64 = 4 << 30;
 
-/// Peak core memory per triangle of an import (parse, merge, split, picking
-/// BVH and the encoded result together), measured with the CLI on the
-/// generated city (OBJ) and hospital (binary STL) plus headroom; see
-/// docs/native-core.md section 5.
-pub const CORE_BYTES_PER_TRIANGLE: u64 = 320;
+/// Peak core memory per triangle of an import (parse, merge, split and
+/// picking BVH), feature edges off. Measured by tests/estimate_calibration.rs
+/// at 2-4M triangles: 283 B for a triangle soup (binary/ASCII STL, OBJ with
+/// unshared vertices), 278 B for one large object of shared-vertex boxes,
+/// 166 B when the boxes come in objects of 50; plus headroom for hash-table
+/// rounding at other sizes (300 B seen at 3M). See docs/native-core.md section 5.
+pub const CORE_BYTES_PER_TRIANGLE: u64 = 352;
+/// Extra peak per vertex position while feature edges are drawn (models up
+/// to `collector::EDGE_TRIANGLE_LIMIT` triangles): the vertex and edge hash
+/// tables of edges.rs grow with the distinct corners and edges. Measured
+/// 146 B per triangle of soup (3 positions, 3 edges each) up to 1.5M
+/// triangles; 64 B per position with headroom. STL counts 3 per triangle;
+/// OBJ its `v` lines (shared corners cost once).
+pub const CORE_BYTES_PER_EDGE_POSITION: u64 = 64;
 /// Peak core memory per `v` line of an OBJ (f64 xyz with growth headroom).
 pub const CORE_BYTES_PER_OBJ_VERTEX: u64 = 56;
 /// Peak core memory per `vn` line (f64 xyz with growth headroom).
 pub const CORE_BYTES_PER_OBJ_NORMAL: u64 = 56;
-/// Peak core memory per `o`/`g` line: the loader's object, its part, its
-/// layer in the collector and the layer's arrays and JSON in the result.
-/// Measured with the CLI (one degenerate face per group, re-review R-B1),
-/// with headroom; see docs/native-core.md section 5.
-pub const CORE_BYTES_PER_OBJ_GROUP: u64 = 3072;
-/// Peak core memory per `usemtl` line (material record, part, group, JSON).
-pub const CORE_BYTES_PER_OBJ_MATERIAL: u64 = 1024;
+/// Peak core memory per `o`/`g` line: the loader's object, its part and its
+/// object range, names excluded (counted by `CORE_NAME_COPIES`). Measured
+/// 490-1060 B (empty groups; a group per triangle at 140k and 2M), plus
+/// headroom. Was 3072, which refused an 11 MB file of 140k groups that
+/// needs 170 MB (Windows triage).
+pub const CORE_BYTES_PER_OBJ_GROUP: u64 = 1280;
+/// Peak core memory per `usemtl` line (material record, part, group):
+/// measured 470-990 B, plus headroom.
+pub const CORE_BYTES_PER_OBJ_MATERIAL: u64 = 1280;
+/// Copies of an `o`/`g`/`usemtl` line's text held at the peak (object name,
+/// part id, object range): measured 1x, counted twice.
+pub const CORE_NAME_COPIES: u64 = 2;
 /// Peak core memory per `newmtl` line of an .mtl companion (map entry, clones).
 pub const CORE_BYTES_PER_MTL_MATERIAL: u64 = 384;
 
@@ -80,9 +97,11 @@ pub fn decoded_len(bytes: &[u8]) -> u64 {
 /// reader's own rules (re-review R-B1): split on `\n`, JS whitespace
 /// (form feed, NBSP, ...) between tokens, any line starting with `f` is a
 /// face, `o`/`g`/`usemtl` lines cost an object or material each.
-fn estimate_obj(bytes: &[u8], progress: Option<&Progress>) -> Result<Estimate, ImportFail> {
-    let (mut tris, mut verts, mut normals, mut groups, mut mats) = (0u64, 0u64, 0u64, 0u64, 0u64);
+fn estimate_obj(bytes: &[u8], in_heap: bool, progress: Option<&Progress>) -> Result<Estimate, ImportFail> {
+    let (mut tris, mut verts, mut normals, mut groups, mut mats, mut names) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
+    let mut longest = 0u64;
     for (k, raw) in bytes.split(|&b| b == b'\n').enumerate() {
+        longest = longest.max(raw.len() as u64);
         if k & 0x3FFF == 0x3FFF && progress.is_some_and(|p| p.cancelled()) {
             return Err(ImportFail::aborted());
         }
@@ -99,21 +118,36 @@ fn estimate_obj(bytes: &[u8], progress: Option<&Progress>) -> Result<Estimate, I
                 "vn" => normals += 1,
                 _ => {}
             },
-            'o' | 'g' => groups += 1,
-            'u' if line.starts_with("usemtl ") => mats += 1,
+            'o' | 'g' => {
+                groups += 1;
+                names += raw.len() as u64;
+            }
+            'u' if line.starts_with("usemtl ") => {
+                mats += 1;
+                names += raw.len() as u64;
+            }
             _ => {}
         }
     }
-    let len = bytes.len() as u64;
-    // The text: the body, its decoded copy, and up to two rewritten copies (far coordinates, CRLF).
-    let text = len + 3 * decoded_len(bytes);
+    // The text is read in place, segment by segment (obj.rs read_obj_bytes): the file itself when
+    // it is in memory (an upload; a mapped file costs no heap), plus one segment decoded (up to 3x
+    // for invalid UTF-8) and rewritten, and a joined line.
+    let text = if in_heap { bytes.len() as u64 } else { 0 } + 4 * longest;
     let bytes = text
         + verts * CORE_BYTES_PER_OBJ_VERTEX
         + normals * CORE_BYTES_PER_OBJ_NORMAL
         + groups * CORE_BYTES_PER_OBJ_GROUP
         + mats * CORE_BYTES_PER_OBJ_MATERIAL
-        + tris * CORE_BYTES_PER_TRIANGLE;
+        + names * CORE_NAME_COPIES
+        + triangle_bytes(tris, verts);
     Ok(Estimate { triangles: tris, bytes })
+}
+
+/// Peak for the triangles, with the feature-edge tables when the model is
+/// small enough for edges to be drawn (`positions`: distinct corners at most).
+fn triangle_bytes(tris: u64, positions: u64) -> u64 {
+    let edges = if tris <= collector::EDGE_TRIANGLE_LIMIT as u64 { positions.min(3 * tris) * CORE_BYTES_PER_EDGE_POSITION } else { 0 };
+    tris * CORE_BYTES_PER_TRIANGLE + edges
 }
 
 /// What a companion costs: an .mtl is decoded and parsed (decoded text, map
@@ -132,16 +166,18 @@ pub fn estimate_companion(name: &str, bytes: &[u8]) -> u64 {
 
 /// Counts what the file holds without parsing it.
 pub fn estimate(format: &str, bytes: &[u8]) -> Estimate {
-    estimate_with(format, bytes, None).unwrap_or_default()
+    estimate_with(format, bytes, true, None).unwrap_or_default()
 }
 
 /// `estimate` with cancel checks (a 1.5 GB scan takes seconds).
-pub fn estimate_with(format: &str, bytes: &[u8], progress: Option<&Progress>) -> Result<Estimate, ImportFail> {
+pub fn estimate_with(format: &str, bytes: &[u8], in_heap: bool, progress: Option<&Progress>) -> Result<Estimate, ImportFail> {
     let len = bytes.len() as u64;
+    let heap = if in_heap { len } else { 0 };
     match format {
-        "obj" => estimate_obj(bytes, progress),
+        "obj" => estimate_obj(bytes, in_heap, progress),
         _ => {
-            let tris = if stl::is_binary_stl(bytes) {
+            let binary = stl::is_binary_stl(bytes);
+            let tris = if binary {
                 // The facet count, but never more facets than the file holds (a short file falls back).
                 (u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as u64).min((len - 84) / 50)
             } else {
@@ -149,15 +185,23 @@ pub fn estimate_with(format: &str, bytes: &[u8], progress: Option<&Progress>) ->
                 let n = bytes.windows(6).filter(|w| w == b"vertex").count() as u64;
                 n / 3 + 1
             };
-            Ok(Estimate { triangles: tris, bytes: 2 * len + tris * CORE_BYTES_PER_TRIANGLE })
+            // ASCII text may be decoded into a copy (invalid UTF-8).
+            let text = heap + if binary { 0 } else { len };
+            Ok(Estimate { triangles: tris, bytes: text + triangle_bytes(tris, 3 * tris) })
         }
     }
+}
+
+/// Gigabytes for a message, rounded up to a tenth: a model that needs 26 MB
+/// reads "0.1 GB", never "0.0 GB".
+fn gb_up(bytes: u64) -> String {
+    format!("{:.1}", (bytes as f64 / (1u64 << 30) as f64 * 10.0).ceil() / 10.0)
 }
 
 /// The `tooBigMemory` error with the model's size for the message.
 fn too_big(e: &Estimate) -> ImportFail {
     let m = (e.triangles as f64 / 1e5).round() / 10.0;
-    ImportFail::out_of_memory().with("mtris", if m >= 0.1 { format!("{m}") } else { "0.1".into() }).with("gb", format!("{:.1}", e.bytes as f64 / (1u64 << 30) as f64))
+    ImportFail::out_of_memory().with("mtris", if m >= 0.1 { format!("{m}") } else { "0.1".into() }).with("gb", gb_up(e.bytes))
 }
 
 /// ParseOptions keys the native importer knows (only IFC uses any today).
@@ -239,10 +283,21 @@ pub fn import(name: &str, bytes: &[u8], companions: &[(String, &[u8])], options:
 
 /// `import` with an explicit memory budget (tests).
 pub fn import_within(name: &str, bytes: &[u8], companions: &[(String, &[u8])], options: Value, progress: &Progress, budget: u64) -> Result<Imported, ImportFail> {
+    import_ext(name, bytes, None, true, companions, options, progress, budget)
+}
+
+/// Import of a file mapped from the private model cache (task 2): its bytes are not on the heap
+/// and its SHA-256 was computed while copying it there.
+pub fn import_mapped(name: &str, bytes: &[u8], sha256: &str, companions: &[(String, &[u8])], options: Value, progress: &Progress) -> Result<Imported, ImportFail> {
+    import_ext(name, bytes, Some(sha256), false, companions, options, progress, crate::mem::import_budget())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn import_ext(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool, companions: &[(String, &[u8])], options: Value, progress: &Progress, budget: u64) -> Result<Imported, ImportFail> {
     let mut est = Estimate::default();
     // The safety net: whatever the estimate said, the job stops near its budget (Progress::cancelled).
     progress.set_memory_budget(budget);
-    import_inner(name, bytes, companions, options, progress, budget, &mut est).map_err(|e| {
+    import_inner(name, bytes, known_sha, in_heap, companions, options, progress, budget, &mut est).map_err(|e| {
         if e.code == "tooBigMemory" || (e.code == "aborted" && progress.over_memory()) {
             // A job stopped at run time needed more than its budget, whatever the estimate said:
             // the message's "{gb}" is never below the budget it ran out of (review N-f).
@@ -254,12 +309,14 @@ pub fn import_within(name: &str, bytes: &[u8], companions: &[(String, &[u8])], o
     })
 }
 
-fn import_inner(name: &str, bytes: &[u8], companions: &[(String, &[u8])], options: Value, progress: &Progress, budget: u64, est: &mut Estimate) -> Result<Imported, ImportFail> {
+#[allow(clippy::too_many_arguments)]
+fn import_inner(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool, companions: &[(String, &[u8])], options: Value, progress: &Progress, budget: u64, est: &mut Estimate) -> Result<Imported, ImportFail> {
     if bytes.is_empty() {
         return Err(ImportFail::new("empty"));
     }
-    if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err(ImportFail::new("tooBig").with("gb", "1.5"));
+    let limit = if in_heap { MAX_FILE_BYTES } else { MAX_MAPPED_FILE_BYTES };
+    if bytes.len() as u64 > limit {
+        return Err(ImportFail::new("tooBig").with("gb", format!("{:.1}", limit as f64 / (1u64 << 30) as f64)));
     }
     let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();
     let format = match ext.as_str() {
@@ -273,7 +330,7 @@ fn import_inner(name: &str, bytes: &[u8], companions: &[(String, &[u8])], option
             return Err(ImportFail::fallback(&format!("unknown parse option {k}")));
         }
     }
-    *est = estimate_with(format, bytes, Some(progress))?;
+    *est = estimate_with(format, bytes, in_heap, Some(progress))?;
     // Companions: held as the upload and a copy, plus an .mtl's decoded text and materials.
     est.bytes += companions.iter().map(|(n, b)| b.len() as u64 + estimate_companion(n, b)).sum::<u64>();
     if est.bytes > budget {
@@ -282,29 +339,43 @@ fn import_inner(name: &str, bytes: &[u8], companions: &[(String, &[u8])], option
     let default_up = if format == "obj" { "y" } else { "z" };
     let mut timings = Vec::new();
     let mut t0 = std::time::Instant::now();
+    // NOOR_CORE_MEMTRACE=1: heap high-water mark per stage on stderr (perf work, docs/native-core.md).
+    let trace = std::env::var_os("NOOR_CORE_MEMTRACE").is_some();
+    if trace {
+        crate::mem::track_peak(true);
+    }
     let mut lap = |label: &'static str| {
         timings.push((label, t0.elapsed().as_secs_f64()));
+        if trace {
+            eprintln!("memtrace {label}: {:.2} s, peak {} MB, live {} MB", t0.elapsed().as_secs_f64(), crate::mem::peak_bytes() >> 20, crate::mem::live_bytes() >> 20);
+            crate::mem::reset_peak();
+        }
         t0 = std::time::Instant::now();
     };
     progress.stage("read", 0);
-    let sha = sha256_hex_cancellable(bytes, progress)?;
+    let sha = match known_sha {
+        Some(s) => s.to_string(),
+        None => sha256_hex_cancellable(bytes, progress)?,
+    };
     let combined = combined_sha256(name, &sha, companions);
     let mut report = Report::default();
     let mut collector = Collector::new();
     lap("hash");
     progress.stage("parse", 0);
     let pre = if format == "obj" {
-        let text = decode(bytes)?;
-        if crate::jsnum::trim(&text).is_empty() {
+        // Read straight from the bytes (task 2: no decoded, rewritten or normalised copy of the text).
+        let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+        let scan = obj::scan_obj(body, progress)?;
+        if !scan.non_empty {
             return Err(ImportFail::new("empty"));
         }
         // Only the companion that holds the materials is decoded.
         let names: Vec<&str> = companions.iter().map(|(n, _)| n.as_str()).collect();
-        let mtl = match obj::find_mtl_index(&text, &names) {
+        let mtl = match obj::mtl_index(scan.mtllib.as_deref(), &names) {
             Some(i) => Some(decode(companions[i].1)?),
             None => None,
         };
-        obj::read_obj(&text, &mut collector, &mut report, mtl.as_deref(), progress)?
+        obj::read_obj_bytes(body, &scan, &mut collector, &mut report, mtl.as_deref(), progress)?
     } else {
         stl::read_stl(bytes, name, &mut collector, &mut report)?
     };
@@ -437,8 +508,14 @@ fn material_json(m: &types::SourceMaterial) -> Value {
 }
 
 /// Encodes an import result as NCB1 (see the module comment). The layers'
-/// arrays move into the writer, which drops each once written (review N4).
-pub fn encode(mut imp: Imported, seconds: f64) -> Result<Vec<u8>, crate::mem::OutOfMemory> {
+/// arrays move into the container as they are: nothing is copied here, and a
+/// result kept for the page to read in pieces exists once (2 GB work, step 3).
+pub fn encode(imp: Imported, seconds: f64) -> Container {
+    encode_with(imp, seconds, None)
+}
+
+/// `encode` with an extra meta field (`cache`: the model cache entries of a path import).
+pub fn encode_with(mut imp: Imported, seconds: f64, cache: Option<Value>) -> Container {
     let mut w = Writer::new(Value::Null);
     let mut layers = Vec::new();
     let timings = std::mem::take(&mut imp.timings);
@@ -474,8 +551,12 @@ pub fn encode(mut imp: Imported, seconds: f64) -> Result<Vec<u8>, crate::mem::Ou
         lm.insert("pieces".into(), json!(l.pieces));
         layers.push(Value::Object(lm));
     }
-    w.set_meta(json!({ "report": Value::Object(imp.report), "layers": layers, "seconds": seconds, "timings": timings.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>() }));
-    w.try_finish()
+    let mut meta = json!({ "report": Value::Object(imp.report), "layers": layers, "seconds": seconds, "timings": timings.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>() });
+    if let Some(c) = cache {
+        meta["cache"] = c;
+    }
+    w.set_meta(meta);
+    w.into_container()
 }
 
 /// The companions as the TS importer sees them (importer.ts builds a
@@ -507,7 +588,7 @@ pub fn as_record<B>(list: Vec<(String, B)>) -> Vec<(String, B)> {
 }
 
 /// Import job (ops.rs "import").
-pub fn run(r: &Reader, progress: &Progress) -> Result<Vec<u8>, String> {
+pub fn run(r: &Reader, progress: &Progress) -> Result<Container, String> {
     let name = r.meta.get("name").and_then(|v| v.as_str()).ok_or("import: meta.name missing")?.to_string();
     let bytes = r.u8_slice("file")?.ok_or("import: array file missing")?;
     let names: Vec<String> = r.meta.get("companions").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
@@ -523,9 +604,56 @@ pub fn run(r: &Reader, progress: &Progress) -> Result<Vec<u8>, String> {
     // A caller may lower the budget (tests), never raise it.
     let budget = r.meta.get("memoryBudget").and_then(|v| v.as_u64()).map_or_else(crate::mem::import_budget, |b| b.min(crate::mem::import_budget()));
     match import_within(&name, bytes, &companions, options, progress, budget) {
+        Ok(imp) => Ok(encode(imp, t0.elapsed().as_secs_f64())),
+        Err(e) => Err(e.to_json()),
+    }
+}
+
+/// The largest companion read from disk (an .mtl or a texture list; never the model).
+pub const MAX_COMPANION_BYTES: u64 = 256 << 20;
+
+/// Import of a model file on disk (task 2): the model and its companions are
+/// copied into the private cache (hashed on the way) and the model is read
+/// through a map of its copy. The answer's meta carries `cache`: the cache
+/// entries `{model: {sha256, size, file}, companions: [{name, sha256, size, file}]}`
+/// that saving uses instead of the page holding the file.
+pub fn run_path(model: &std::path::Path, name: &str, companions: &[(String, std::path::PathBuf)], options: Value, cache_dir: &std::path::Path, progress: &Progress) -> Result<Container, String> {
+    use crate::modelfile::{copy_into_cache, CopyError, Mapped};
+    let fail = |e: String| if progress.cancelled() { ImportFail::aborted().to_json() } else { ImportFail::new("badFile").with("detail", e).to_json() };
+    let copy_fail = |e: CopyError| match e {
+        CopyError::Cancelled => ImportFail::aborted().to_json(),
+        CopyError::DiskFull { needed } => ImportFail::new("diskFull").with("gb", gb_up(needed)).to_json(),
+        CopyError::Io(e) => fail(e),
+    };
+    let t0 = std::time::Instant::now();
+    // The size limit before the copy, so a file that will be refused is not copied first.
+    let size = std::fs::metadata(model).map_err(|e| fail(e.to_string()))?.len();
+    if size > MAX_MAPPED_FILE_BYTES {
+        return Err(ImportFail::new("tooBig").with("gb", format!("{:.1}", MAX_MAPPED_FILE_BYTES as f64 / (1u64 << 30) as f64)).to_json());
+    }
+    let cached = copy_into_cache(model, cache_dir, progress).map_err(copy_fail)?;
+    let mut comps: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut comp_meta = Vec::new();
+    for (n, p) in companions {
+        let size = std::fs::metadata(p).map_err(|e| fail(e.to_string()))?.len();
+        if size > MAX_COMPANION_BYTES {
+            return Err(ImportFail::new("tooBig").with("gb", "0.25").to_json());
+        }
+        let c = copy_into_cache(p, cache_dir, progress).map_err(copy_fail)?;
+        let bytes = std::fs::read(&c.path).map_err(|e| fail(e.to_string()))?;
+        comp_meta.push(json!({ "name": n, "sha256": c.sha256, "size": c.size, "file": c.path.file_name().and_then(|f| f.to_str()).unwrap_or("") }));
+        comps.push((n.clone(), bytes));
+    }
+    let comps = as_record(comps);
+    let borrowed: Vec<(String, &[u8])> = comps.iter().map(|(n, b)| (n.clone(), b.as_slice())).collect();
+    let map = Mapped::open(&cached.path).map_err(fail)?;
+    match import_mapped(name, map.bytes(), &cached.sha256, &borrowed, options, progress) {
         Ok(imp) => {
-            let est = estimate(if name.to_lowercase().ends_with(".obj") { "obj" } else { "stl" }, bytes);
-            encode(imp, t0.elapsed().as_secs_f64()).map_err(|_| too_big(&est).to_json())
+            let cache = json!({
+                "model": { "sha256": cached.sha256, "size": cached.size, "file": cached.path.file_name().and_then(|f| f.to_str()).unwrap_or("") },
+                "companions": comp_meta,
+            });
+            Ok(encode_with(imp, t0.elapsed().as_secs_f64(), Some(cache)))
         }
         Err(e) => Err(e.to_json()),
     }
