@@ -315,7 +315,7 @@ fn utf8_field(b: &[u8], o: usize, max: usize, what: &str) -> Result<(String, usi
 /// every index against the vertex count, every coordinate for being finite.
 pub fn parse_record(b: &[u8], o: usize) -> Result<RecordInfo, LinkError> {
     let len = u32_at(b, o).ok_or_else(|| LinkError::bad("record length missing"))? as usize;
-    if len < RECORD_FIXED || len % 4 != 0 {
+    if len < RECORD_FIXED || !len.is_multiple_of(4) {
         return Err(LinkError::bad("record length is not a multiple of 4 or too small"));
     }
     let end = o.checked_add(len).filter(|&e| e <= b.len()).ok_or_else(|| LinkError::bad("record runs past the end of the frame"))?;
@@ -341,7 +341,7 @@ pub fn parse_record(b: &[u8], o: usize) -> Result<RecordInfo, LinkError> {
         (Some(a), Some(b), Some(c)) => (a, b, c),
         _ => return Err(LinkError::bad("counts run past the record")),
     };
-    if vc < 3 || vc > MAX_VERTICES || tc == 0 || tc > MAX_TRIANGLES || gc == 0 || gc > MAX_GROUPS {
+    if !(3..=MAX_VERTICES).contains(&vc) || !(1..=MAX_TRIANGLES).contains(&tc) || !(1..=MAX_GROUPS).contains(&gc) {
         return Err(LinkError::bad("vertex, triangle or group count out of range"));
     }
     let p = p + 12;

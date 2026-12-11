@@ -10,7 +10,8 @@
 //!  - carry the token in `X-Noor-Token` (a custom header, so a browser
 //!    cannot send it cross-site without a CORS preflight, which is never
 //!    answered), compared in constant time,
-//! before its body is read. Bodies are capped (MAX_BODY), connections are
+//!
+//! and all of this is checked before its body is read. Bodies are capped (MAX_BODY), connections are
 //! capped (MAX_CONNECTIONS, extra ones get 503 at once) and every read and
 //! write has a timeout. Nothing from the network is ever a file path.
 //!
