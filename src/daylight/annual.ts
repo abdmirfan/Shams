@@ -334,7 +334,8 @@ async function annual(a: AnnualInput, n: number): Promise<AnnualRun> {
     program: "oconv", args: ["skydome.rad", "black.rad", ...sceneNames],
     files: [{ name: "black.rad", text: modifierText(a.modifiers, { black: true }) }], stdoutFile: "skyblack.oct", keep: true,
   }, log);
-  await step(ctx, { program: "oconv", args: ["materials.rad", ...sceneNames, "suns.rad"], stdoutFile: "sun.oct", keep: true }, log);
+  // The exact suns see the black scene (glass kept), as the direct-sun phase does: SUN is direct light only.
+  await step(ctx, { program: "oconv", args: ["black.rad", ...sceneNames, "suns.rad"], stdoutFile: "sun.oct", keep: true }, log);
   a.onProgress?.("octree", 3, 3);
 
   // 3. Coefficients per sensor chunk, combined at once.

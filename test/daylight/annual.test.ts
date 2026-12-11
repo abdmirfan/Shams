@@ -124,4 +124,22 @@ describe.skipIf(!haveRadiance)("annual vs point-in-time (Baghdad 2026.2)", () =>
       }
     }
   }, 900_000);
+
+  it("the exact sun is direct only: a glossy floor adds nothing to SUN (its reflection is in DCtot)", async () => {
+    const dir = "data/epw/2026.2";
+    const epw = readFileSync(`${dir}/${readdirSync(dir).find((f) => /Baghdad.*\.epw$/.test(f))}`, "utf8");
+    // An open floor with a specular finish, and a sensor 1 m above it facing down: it never sees the sun itself.
+    const geo = quad([-20, -20, 0], [20, -20, 0], [20, 20, 0], [-20, 20, 0]);
+    const mods: RadModifier[] = [{ kind: "plastic", reflectance: 0.5, specularity: 0.5, roughness: 0 }];
+    const scene = [...sceneChunks({ positions: Float32Array.from(geo), modifier: Uint16Array.from([0, 0]), count: 2 }, 0)];
+    let hourly: { total: Float32Array; sun: Float32Array } | null = null;
+    await runAnnual({ exec: nodeRadExec, jobId: `spec${Date.now()}`, modifiers: mods, scene, points: [0, 0, 1], normals: [0, 0, -1], northDeg: 0, epw, onChunk: (_f, _c, h) => { hourly = h; } });
+    let sun = 0, total = 0;
+    for (let h = 0; h < 8760; h++) { sun += hourly!.sun[h]; total += hourly!.total[h]; }
+    // SUN is rcontrib -I -ab 0: the sources' direct light at the sensor only, so a glossy plastic adds no
+    // reflected sun to it (that is in DCtot·Stot), whether sun.oct has the real or the black materials;
+    // this guards ASE's "direct sun only" against a change of materials or parameters.
+    expect(total).toBeGreaterThan(0);
+    expect(sun).toBe(0);
+  }, 300_000);
 });
