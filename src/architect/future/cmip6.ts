@@ -70,13 +70,18 @@ export function ensembleDeltas(f: DeltaFile, city: string, sc: Scenario, hz: Hor
   return { deltas: out, models };
 }
 
+/** The attribution text (also shown in the panel and written into the EPW header COMMENTS 1). */
+export function cmip6Attribution(f: DeltaFile, models: string[]): string {
+  const cc0 = models.filter((m) => f.models[m]?.licence?.id.startsWith("CC0"));
+  const note = cc0.length ? ` (${cc0.join(", ")}: CC0)` : "";
+  return `Contains CMIP6 model output (Eyring et al. 2016) from ${models.join(", ")}, licensed CC BY 4.0${note}; changed by Noor (monthly change factors, Belcher et al. 2005 morphing).`;
+}
+
 export function morphLabel(f: DeltaFile, sc: Scenario, hz: Horizon, models: string[], kind: EnsembleKind) {
   const [a, b] = f.horizons[hz];
   return {
     description: `${SCENARIO_LABEL[sc]} ${hz}s (${a}-${b} vs ${f.baseline[0]}-${f.baseline[1]}), mean of ${models.length} CMIP6 models${kind === "screened" ? " screened by TCR 1.4-2.2 K" : ""}`,
     tag: `CMIP6-${sc.toUpperCase()}-${hz}`,
-    credits: [
-      `CMIP6 model output (Eyring et al. 2016; models: ${models.join(" ")}) licensed under CC BY 4.0 by the modelling centres; changes by Noor: monthly change signals at this site averaged across models and applied by morphing.`,
-    ],
+    credits: [cmip6Attribution(f, models)],
   };
 }

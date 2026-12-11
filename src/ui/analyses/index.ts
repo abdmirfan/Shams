@@ -18,6 +18,7 @@ import type { ResultExport } from "../results";
 import type { HostServices } from "./services";
 import { SHADING_MODULE } from "../../architect/shading/module";
 import { CONDENSATION_MODULE } from "../../architect/condensation/module";
+import { FUTURE_MODULE } from "../../architect/future/module";
 
 export type AnalysisTab = "sun" | "climate" | "daylight" | "energy" | "urban" | "comfort" | "reports";
 
@@ -72,4 +73,4 @@ export interface AnalysisModule {
 }
 
 /** All V2 analysis panels, in display order within each tab. */
-export const ANALYSES: AnalysisModule[] = [SHADING_MODULE, CONDENSATION_MODULE];
+export const ANALYSES: AnalysisModule[] = [SHADING_MODULE, CONDENSATION_MODULE, FUTURE_MODULE];
