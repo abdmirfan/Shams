@@ -209,7 +209,7 @@ export class FuturePanel {
           draw(this.deps.projectFuture?.() ?? null, fill(T.failed, { why: e instanceof Error ? e.message : String(e) }));
         });
       };
-      if (!same) box.append(h("button", { type: "button", onclick: () => busy(this.deps.useFuture!({ ...this.s })) }, T.useForProject));
+      if (!same || info!.status === "retry") box.append(h("button", { type: "button", onclick: () => busy(this.deps.useFuture!({ ...this.s })) }, T.useForProject));
       if (info) box.append(" ", h("button", { type: "button", onclick: () => busy(this.deps.useFuture!(null)) }, T.backToToday));
       if (msg) box.append(h("p", { class: "error small", role: "alert" }, msg));
     };

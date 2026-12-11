@@ -59,7 +59,7 @@ export interface FStrings {
   backToToday: string;
   inUse: string;
   otherInUse: string;
-  status: Record<"building" | "applied" | "notApplied" | "failed", string>;
+  status: Record<"building" | "applied" | "notApplied" | "failed" | "retry", string>;
   saved: string;
   notesTitle: string;
   notes: string[];
@@ -119,7 +119,7 @@ export const EN: FStrings = {
   backToToday: "Back to today's climate",
   inUse: "The project uses this future climate ({label}): {status}",
   otherInUse: "The project uses another future climate ({label}). Choosing \"Use\" replaces it.",
-  status: { building: "being made", applied: "in use by every analysis", notApplied: "not applied here (other site or climate release)", failed: "could not be made" },
+  status: { building: "being made", applied: "in use by every analysis", notApplied: "not applied here (other site or climate release)", failed: "cannot be made in this version of Noor; today's file is used", retry: "could not be made just now; today's file is used. Choose \"Use\" again to retry" },
   saved: "Saved: {where}",
   notesTitle: "What this is, and what it is not",
   notes: [
@@ -187,7 +187,7 @@ export const AR: FStrings = {
   backToToday: "العودة إلى مناخ اليوم",
   inUse: "يستخدم المشروع هذا المناخ المستقبلي ({label}): {status}",
   otherInUse: "يستخدم المشروع مناخًا مستقبليًا آخر ({label}). اختيار «استخدام» يستبدله.",
-  status: { building: "قيد الإنشاء", applied: "مستخدم في كل التحليلات", notApplied: "غير مطبق هنا (موقع أو إصدار مناخي آخر)", failed: "تعذر إنشاؤه" },
+  status: { building: "قيد الإنشاء", applied: "مستخدم في كل التحليلات", notApplied: "غير مطبق هنا (موقع أو إصدار مناخي آخر)", failed: "لا يمكن إنشاؤه في هذا الإصدار من نور؛ يُستخدم ملف اليوم", retry: "تعذر إنشاؤه الآن؛ يُستخدم ملف اليوم. اختر «استخدام» مرة أخرى لإعادة المحاولة" },
   saved: "تم الحفظ: {where}",
   notesTitle: "ما هذا وما ليس هو",
   notes: [
