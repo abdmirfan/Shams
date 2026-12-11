@@ -69,7 +69,7 @@
    "note": "The clauses refer to these tables but their bodies are not in the PDF's text layer (likely images). A person must read the printed tables. Legal status (mandatory or reference) not confirmed."
   },
   {
-   "id": "iq501.u-limit.exposedFloor",
+   "id": "iq501.u-limit.exposed-floor",
    "check": "envelope.u",
    "code": "Iraqi Thermal Insulation Code (م.ب.ع 501)",
    "edition": "2013 (1434 AH)",

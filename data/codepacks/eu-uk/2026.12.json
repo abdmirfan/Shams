@@ -79,7 +79,7 @@
    "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
   },
   {
-   "id": "uk.adl1-2021.t4-1.exposedFloor",
+   "id": "uk.adl1-2021.t4-1.exposed-floor",
    "check": "envelope.u",
    "code": "Approved Document L, Volume 1: Dwellings",
    "edition": "2021 edition incorporating 2023 amendments",
@@ -112,7 +112,7 @@
    "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
   },
   {
-   "id": "uk.adl1-2021.t4-1.groundFloor",
+   "id": "uk.adl1-2021.t4-1.ground-floor",
    "check": "envelope.u",
    "code": "Approved Document L, Volume 1: Dwellings",
    "edition": "2021 edition incorporating 2023 amendments",
@@ -145,7 +145,7 @@
    "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
   },
   {
-   "id": "uk.adl1-2021.t4-1.partyWall",
+   "id": "uk.adl1-2021.t4-1.party-wall",
    "check": "envelope.u",
    "code": "Approved Document L, Volume 1: Dwellings",
    "edition": "2021 edition incorporating 2023 amendments",
@@ -343,7 +343,7 @@
    "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
   },
   {
-   "id": "uk.adl1-2026.t3-1.exposedFloor",
+   "id": "uk.adl1-2026.t3-1.exposed-floor",
    "check": "envelope.u",
    "code": "Approved Document L, Volume 1: Dwellings",
    "edition": "2026 edition",
@@ -376,7 +376,7 @@
    "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
   },
   {
-   "id": "uk.adl1-2026.t3-1.groundFloor",
+   "id": "uk.adl1-2026.t3-1.ground-floor",
    "check": "envelope.u",
    "code": "Approved Document L, Volume 1: Dwellings",
    "edition": "2026 edition",
@@ -409,7 +409,7 @@
    "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
   },
   {
-   "id": "uk.adl1-2026.t3-1.partyWall",
+   "id": "uk.adl1-2026.t3-1.party-wall",
    "check": "envelope.u",
    "code": "Approved Document L, Volume 1: Dwellings",
    "edition": "2026 edition",
@@ -607,7 +607,7 @@
    "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
   },
   {
-   "id": "uk.adl2-2021.t4-1.exposedFloor",
+   "id": "uk.adl2-2021.t4-1.exposed-floor",
    "check": "envelope.u",
    "code": "Approved Document L, Volume 2: Buildings other than dwellings",
    "edition": "2021 edition incorporating 2023 amendments",
@@ -640,7 +640,7 @@
    "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
   },
   {
-   "id": "uk.adl2-2021.t4-1.groundFloor",
+   "id": "uk.adl2-2021.t4-1.ground-floor",
    "check": "envelope.u",
    "code": "Approved Document L, Volume 2: Buildings other than dwellings",
    "edition": "2021 edition incorporating 2023 amendments",
@@ -871,7 +871,7 @@
    "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
   },
   {
-   "id": "uk.adl2-2026.t3-1.exposedFloor",
+   "id": "uk.adl2-2026.t3-1.exposed-floor",
    "check": "envelope.u",
    "code": "Approved Document L, Volume 2: Buildings other than dwellings",
    "edition": "2026 edition",
@@ -904,7 +904,7 @@
    "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
   },
   {
-   "id": "uk.adl2-2026.t3-1.groundFloor",
+   "id": "uk.adl2-2026.t3-1.ground-floor",
    "check": "envelope.u",
    "code": "Approved Document L, Volume 2: Buildings other than dwellings",
    "edition": "2026 edition",
@@ -1154,7 +1154,7 @@
    "note": "Noor's overheating panel uses its documented default for this value (research/urban-analysis-part2.md §4.2) until the purchased text is transcribed."
   },
   {
-   "id": "cibse.tm59.b.limitC",
+   "id": "cibse.tm59.b.limit-c",
    "check": "tm59.b.limitC",
    "code": "CIBSE TM59",
    "edition": "2017",
@@ -1183,7 +1183,7 @@
    "note": "Required by AD O para 2.4 in England. Noor's default is used until transcribed."
   },
   {
-   "id": "cibse.tm59.b.maxHours",
+   "id": "cibse.tm59.b.max-hours",
    "check": "tm59.b.maxHours",
    "code": "CIBSE TM59",
    "edition": "2017",
@@ -1236,7 +1236,7 @@
    "note": "The compliance panel's EN 17037 card uses values read from EN 17037:2018 earlier (see compliance/en17037.ts); A1:2021 changes not checked."
   },
   {
-   "id": "iso13788.phiSiCr",
+   "id": "iso13788.phi-si-cr",
    "check": "iso13788.phiSiCr",
    "code": "EN ISO 13788",
    "edition": "2012",
