@@ -23,6 +23,7 @@
     clippy::type_complexity
 )]
 
+pub mod bigalloc;
 pub mod bvh;
 pub mod import;
 pub mod gen;

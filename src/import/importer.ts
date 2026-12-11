@@ -19,7 +19,7 @@
  * Edges objects carry userData.isEdges = true plus the same layer and role.
  */
 import * as THREE from "three";
-import { checkSize, formatOf, parseObjText } from "./pipeline";
+import { checkCompanions, checkSize, formatOf, parseObjText } from "./pipeline";
 import type { FromImportWorker, ToImportWorker } from "./worker";
 import type { ImportReport, LayerData, ModelSource, ObjectRange, ParsedModel, ParseOptions, ProgressFn, Role } from "./types";
 import { ImportError, UNIT_SCALE } from "./types";
@@ -178,6 +178,7 @@ async function runHere(file: File, opts: ImportOptions): Promise<Parsed> {
 export async function importFile(file: File, opts: ImportOptions = {}): Promise<ImportedModel> {
   formatOf(file.name); // unsupported, .skp, .dwg: fail fast
   checkSize(file.size);
+  checkCompanions((opts.companions ?? []).map((c) => c.size));
   if (opts.signal?.aborted) throw new ImportError("aborted");
   // Desktop app: OBJ and STL in the native core (same result, off the WebView heap); null means use the worker.
   let parsed: Parsed | null = await nativeImport(file, opts);
@@ -221,6 +222,8 @@ export async function importFile(file: File, opts: ImportOptions = {}): Promise<
 export async function importDisk(model: DiskFile, companions: DiskFile[], opts: Omit<ImportOptions, "companions"> = {}): Promise<ImportedModel> {
   formatOf(model.name); // unsupported, .skp, .blend, .dwg: fail fast
   if (opts.signal?.aborted) throw new ImportError("aborted");
+  // Before anything is copied or read (the core checks again: import/mod.rs check_companions).
+  checkCompanions(await Promise.all(companions.map(diskSize)));
   const native = await nativeImportPath(model, companions, opts);
   if (native) {
     if (opts.signal?.aborted) throw new ImportError("aborted");

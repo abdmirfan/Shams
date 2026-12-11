@@ -12,7 +12,11 @@ pub struct Adapter {
 }
 
 /// The hardware adapters (software renderers left out). Empty off Windows.
-#[tauri::command]
+/// `async`: run on a worker thread, not the main (UI) thread. The first call
+/// loads dxgi.dll and the user-mode drivers, which can take over 100 ms on
+/// hybrid laptops (review NS3); DXGI factories need no COM set-up, so any
+/// thread will do.
+#[tauri::command(async)]
 pub fn gpu_adapters() -> Vec<Adapter> {
     adapters()
 }
@@ -41,4 +45,18 @@ fn adapters() -> Vec<Adapter> {
 #[cfg(not(windows))]
 fn adapters() -> Vec<Adapter> {
     Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    /// Review NS3: a plain `#[tauri::command] fn` runs on the main thread; this one must not.
+    #[test]
+    fn gpu_adapters_runs_off_the_main_thread() {
+        let src = include_str!("gpu.rs");
+        let at = src.find("pub fn gpu_adapters").unwrap();
+        assert!(src[..at].trim_end().ends_with("#[tauri::command(async)]"));
+        // Off Windows there is nothing to enumerate; the call still answers.
+        #[cfg(not(windows))]
+        assert!(super::gpu_adapters().is_empty());
+    }
 }

@@ -1356,9 +1356,14 @@ export class App implements ProjectHost {
     return this.importStaged(file(name, data), companions.map((c) => file(c.name, c.data)), parse ?? this.parseOpts);
   }
 
-  /** 512 x 320 PNG of the viewport: renders one frame and copies it in the same frame. */
+  /**
+   * 512 x 320 PNG of the viewport: renders one frame and copies it in the same frame. Always the
+   * full view, as exports: a Save or autosave during a drag on a slow machine would otherwise
+   * catch the simplified view while moving (no edges, no AO; review NS5).
+   */
   captureThumbnail(): Promise<Uint8Array | null> {
     const canvas = this.vp.renderer.domElement;
+    this.vp.motion.settle();
     return new Promise((resolve) => {
       const timeout = setTimeout(() => { setCaptureLight(false); resolve(null); }, 2000);
       setCaptureLight(true); // thumbnails keep a light backdrop: draw lines and shadows for it

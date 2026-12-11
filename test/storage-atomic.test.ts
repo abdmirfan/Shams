@@ -4,7 +4,7 @@
 // errors reach the caller, nothing ever writes over the file directly, uploads are freed.
 import { describe, expect, it } from "vitest";
 import { ATOMIC_PIECE, writeFileAtomic, type InvokeFn } from "../src/project/atomic";
-import { TauriStorage, type TauriDeps } from "../src/project/storage";
+import { MAX_RECENT_THUMB_BYTES, pngSize, recentThumbnail, TauriStorage, tidyRecent, type TauriDeps } from "../src/project/storage";
 
 const APPDATA = "C:\\Users\\a\\AppData\\Roaming\\noor";
 
@@ -45,7 +45,7 @@ function fakeNative(failSave: (kind: string, path: string) => string | null = ()
   return { disk, uploads, calls, invoke, old, sizes };
 }
 
-function storage(native: ReturnType<typeof fakeNative>, picked: string | null = "D:\\Jobs\\tower.noor") {
+function storage(native: ReturnType<typeof fakeNative>, picked: string | null = "D:\\Jobs\\tower.noor", local = APPDATA) {
   const join = async (...p: string[]) => p.join("\\");
   const fs = {
     // No writeFile, writeTextFile or rename here: a direct write would throw.
@@ -59,7 +59,7 @@ function storage(native: ReturnType<typeof fakeNative>, picked: string | null = 
   };
   const deps = {
     fs: async () => fs,
-    path: async () => ({ appDataDir: async () => APPDATA, appLocalDataDir: async () => APPDATA, join, basename: async (p: string) => p.split(/[\\/]/).pop()! }),
+    path: async () => ({ appDataDir: async () => APPDATA, appLocalDataDir: async () => local, join, basename: async (p: string) => p.split(/[\\/]/).pop()! }),
     dialog: async () => ({ save: async () => picked, open: async () => picked }),
     invoke: native.invoke,
   } as unknown as TauriDeps;
@@ -190,5 +190,52 @@ describe("atomic autosave and recent.json (R6)", () => {
     expect(n.disk.has(`${APPDATA}\\autosave\\Old.autosave.noor.1234-0.tmp`)).toBe(false);
     expect(n.disk.has(`${APPDATA}\\autosave\\Other.autosave.noor.999-1.tmp`)).toBe(true);
     expect(n.disk.has(`${APPDATA}\\autosave\\House.autosave.noor`)).toBe(true);
+  });
+});
+
+describe("autosaves moved out of the roaming folder (review NS4)", () => {
+  const LOCAL = "C:\\Users\\a\\AppData\\Local\\noor";
+  const entry = (id: string, autosave = true) => ({ id, path: id, name: "House", city: "Baghdad", modified: "2026-12-08T10:00:00Z", autosave });
+
+  it("an entry follows its file once start-up has moved it; one not moved yet keeps its place", async () => {
+    const n = fakeNative();
+    const moved = `${APPDATA}\\autosave\\House.autosave.noor`, waiting = `${APPDATA}\\autosave\\Shed.autosave.noor`;
+    n.disk.set(`${LOCAL}\\autosave\\House.autosave.noor`, enc("moved")); // savefile.rs move_autosaves did it
+    n.disk.set(waiting, enc("still roaming")); // e.g. its copy from a server share is still running
+    n.disk.set(`${APPDATA}\\recent.json`, enc(JSON.stringify([entry(moved), { ...entry(waiting), name: "Shed" }, entry("D:\\Jobs\\tower.noor", false)])));
+    const list = await storage(n, null, LOCAL).listRecent();
+    expect(list.map((e) => e.id).sort()).toEqual([`${LOCAL}\\autosave\\House.autosave.noor`, waiting].sort());
+    expect(list.find((e) => e.name === "House")?.path).toBe(`${LOCAL}\\autosave\\House.autosave.noor`);
+    // An autosave written now keeps both listed (the roaming one is moved later, never dropped).
+    await storage(n, null, LOCAL).writeAutosave("New", enc("v1"), { name: "New", city: "Baghdad", modified: "2026-12-09T10:00:00Z" });
+    const recent = JSON.parse(dec(n.disk.get(`${APPDATA}\\recent.json`))!) as { id: string }[];
+    expect(recent.map((e) => e.id)).toEqual(expect.arrayContaining([waiting, `${LOCAL}\\autosave\\House.autosave.noor`]));
+  });
+});
+
+describe("thumbnails kept in recent.json (review NS1)", () => {
+  const png = (w: number, h: number, size = 64) => {
+    const b = new Uint8Array(size);
+    b.set([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
+    new DataView(b.buffer).setUint32(16, w);
+    new DataView(b.buffer).setUint32(20, h);
+    return b;
+  };
+
+  it("a small PNG is kept; an outsized, huge or non-PNG one is left out", async () => {
+    expect(pngSize(png(512, 320))).toEqual({ w: 512, h: 320 });
+    expect(await recentThumbnail(png(512, 320))).toMatch(/^data:image\/png;base64,/);
+    expect(await recentThumbnail(png(512, 320, MAX_RECENT_THUMB_BYTES + 1))).toBeUndefined(); // 64 MB in the review
+    expect(await recentThumbnail(png(20000, 20000))).toBeUndefined(); // a decode bomb in a small file
+    expect(await recentThumbnail(enc("GIF89a not a png at all, but long enough"))).toBeUndefined();
+    expect(await recentThumbnail(null)).toBeUndefined();
+  });
+
+  it("an outsized thumbnail written before the limit leaves at the next write of recent.json", () => {
+    const big = { id: "a", name: "A", modified: "2026-12-08T10:00:00Z", autosave: false, thumbnail: `data:image/png;base64,${"A".repeat(2 * MAX_RECENT_THUMB_BYTES)}` };
+    const small = { id: "b", name: "B", modified: "2026-12-08T09:00:00Z", autosave: false, thumbnail: "data:image/png;base64,AAAA" };
+    const out = tidyRecent([big, small]);
+    expect(out[0].thumbnail).toBeUndefined();
+    expect(out[1].thumbnail).toBe(small.thumbnail);
   });
 });

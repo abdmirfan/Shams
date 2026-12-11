@@ -56,6 +56,40 @@ pub struct Layer {
     pub pieces: bool,
     /// three-mesh-bvh root buffer words (indirect) and the indirect buffer.
     pub bvh: Option<(Vec<u32>, Vec<u32>)>,
+    /// `normal` holds one normal per triangle of the vertex arrays (vertices
+    /// 3t..3t+2 share normal t) instead of one per vertex: every triangle of the
+    /// layer had three equal normals, so nothing is lost. Split and BVH never
+    /// read normals, so they run on 12 instead of 36 bytes per triangle (M2.8);
+    /// `expand_normals` restores the per-vertex array before the result leaves.
+    pub flat_normals: bool,
+    /// Pieces from splitting a one-object layer, as (first index, index count)
+    /// arrays: their ids are "part<i>" and they have no names, so they are
+    /// not held as `objects` (a loose-triangle soup has one per triangle,
+    /// and two Strings each cost about 70 bytes; M2.8).
+    pub parts: Option<(Vec<u32>, Vec<u32>)>,
+}
+
+impl Layer {
+    /// One normal per vertex again, in place: the array grows (in place when
+    /// big) and is filled from the end, so nothing is copied twice.
+    pub fn expand_normals(&mut self) -> Result<(), crate::mem::OutOfMemory> {
+        if !self.flat_normals {
+            return Ok(());
+        }
+        let n = self.normal.len() / 3;
+        self.normal.try_reserve_exact(9 * n - self.normal.len()).map_err(|_| crate::mem::OutOfMemory)?;
+        self.normal.resize(9 * n, 0.0);
+        let nor = &mut self.normal;
+        // Triangle t goes to 9t..9t+9 >= 3t+3 (t >= 1): the normals of lower triangles are still unread there.
+        for t in (0..n).rev() {
+            let v = [nor[3 * t], nor[3 * t + 1], nor[3 * t + 2]];
+            for k in 0..3 {
+                nor[9 * t + 3 * k..9 * t + 3 * k + 3].copy_from_slice(&v);
+            }
+        }
+        self.flat_normals = false;
+        Ok(())
+    }
 }
 
 /// Import error the UI can translate (types.ts ImportError codes), or
