@@ -112,11 +112,11 @@ pub fn probe(root: &Path, default: bool) -> Result<(), String> {
     if !is_safe_path(root) {
         return Err(format!("not an ASCII-only short path: {}", root.display()));
     }
-    if crate::sys::is_remote(root) { return Err(format!("{} is on a network drive", root.display())); }
+    if crate::sys::is_remote(root) { return Err(format!("{} is on a network drive or behind a link", root.display())); }
     let made = if default { std::fs::create_dir_all(root) } else if root.is_dir() { Ok(()) } else { std::fs::create_dir(root) };
     made.map_err(|e| format!("cannot create {}: {e}", root.display()))?;
     // Checked again now that it exists: a link to a share shows only now (L-f).
-    if crate::sys::is_remote(root) { return Err(format!("{} is on a network drive", root.display())); }
+    if crate::sys::is_remote(root) { return Err(format!("{} is on a network drive or behind a link", root.display())); }
     // Noor deletes old job folders and cache entries in the root, so a folder
     // that holds anything else is not taken over (a chosen D:\Shams, say).
     let mark = root.join(ROOT_MARK);

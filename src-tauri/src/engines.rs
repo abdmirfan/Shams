@@ -22,6 +22,8 @@ pub struct EngineState {
     runner: RwLock<Result<Arc<Runner>, String>>,
     /// The folder the user chose, if any (else a default was used).
     chosen: RwLock<Option<PathBuf>>,
+    /// Set while engine_set_root switches folders: a second switch is refused (L-2).
+    switching: std::sync::atomic::AtomicBool,
     app: tauri::AppHandle,
 }
 
@@ -89,7 +91,7 @@ pub fn init(app: &tauri::AppHandle) -> EngineState {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .map(PathBuf::from);
-    EngineState { runner: RwLock::new(start(app, chosen.clone())), chosen: RwLock::new(chosen), app: app.clone() }
+    EngineState { runner: RwLock::new(start(app, chosen.clone())), chosen: RwLock::new(chosen), switching: Default::default(), app: app.clone() }
 }
 
 #[derive(Serialize)]
@@ -122,10 +124,20 @@ pub fn engine_status(state: tauri::State<'_, EngineState>) -> Status {
 pub async fn engine_set_root(state: tauri::State<'_, EngineState>, path: Option<String>) -> Result<String, String> {
     let chosen = path.map(|p| PathBuf::from(p.trim())).filter(|p| !p.as_os_str().is_empty());
     if let Some(c) = &chosen { root::check_chosen(c)?; }
+    use std::sync::atomic::Ordering;
+    if state.switching.swap(true, Ordering::SeqCst) { return Err("The engine folder is already being changed.".into()); }
+    struct Done<'a>(&'a std::sync::atomic::AtomicBool);
+    impl Drop for Done<'_> { fn drop(&mut self) { self.0.store(false, Ordering::SeqCst); } }
+    let _done = Done(&state.switching);
     let old = state.runner().ok();
     // The same folder again (Settings saved unchanged): nothing to switch, and
     // jobs between their steps keep their files (L-a).
-    let same = *state.chosen.read().map_err(|_| "engine state poisoned")? == chosen;
+    let key = |p: &Option<PathBuf>| p.as_ref().map(|p| {
+        let t = p.to_string_lossy().replace('/', "\\");
+        let t = t.trim_end_matches('\\').to_string();
+        if cfg!(windows) { t.to_lowercase() } else { t }
+    });
+    let same = key(&*state.chosen.read().map_err(|_| "engine state poisoned")?) == key(&chosen);
     if same { if let Some(r) = &old { return Ok(r.root.display().to_string()); } }
     if let Some(r) = &old { r.close()?; }
     let app = state.app.clone();

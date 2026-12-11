@@ -150,21 +150,26 @@ pub fn check_unique_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Resul
 /// Not rtrace or rpict: their `-e` names an error file.
 const EXPRESSION_PROGRAMS: &[&str] = &["rcalc", "rcontrib", "pcomb"];
 
-/// How many values an option of the expression programs takes, so a `-e`
-/// in a value's place is not taken for the option (C-4). Options not listed
-/// take none; a wrong guess here only makes a real expression look like a
-/// file name, which is then refused, and the expression rules below still
-/// refuse absolute paths.
-fn arity(program: &str, opt: &str) -> usize {
-    match (program, opt) {
+/// How many values an option of the expression programs takes, or None for
+/// an option Noor does not know. These programs read options by their first
+/// letters (`pcomb -xx` is `-x`), so only the exact spellings below count; an
+/// unknown option before a `-e` makes its value no expression (C-4, N-3),
+/// which is then checked as a file name.
+fn arity(program: &str, opt: &str) -> Option<usize> {
+    if !opt.starts_with('-') || opt.len() < 2 { return Some(0); } // a positional word
+    Some(match (program, opt) {
         ("pcomb", "-x" | "-y" | "-f" | "-e" | "-s") => 1,
         ("pcomb", "-c") => 3,
+        ("pcomb", "-w" | "-h" | "-o") => 0,
         ("rcalc", "-in" | "-on" | "-s" | "-f" | "-e" | "-i" | "-o") => 1,
+        ("rcalc", "-b" | "-l" | "-n" | "-p" | "-w" | "-u" | "-id" | "-if" | "-od" | "-of" | "-ia" | "-oa") => 0,
         ("rcontrib", "-av" | "-me" | "-ma") => 3,
         ("rcontrib", "-f" | "-e" | "-o" | "-m" | "-M" | "-b" | "-bn" | "-p" | "-c" | "-x" | "-y" | "-n" | "-ad" | "-as" | "-ar" | "-aa" | "-ab"
             | "-ae" | "-ai" | "-aE" | "-aI" | "-lr" | "-lw" | "-ss" | "-st" | "-dj" | "-ds" | "-dt" | "-dc" | "-dr" | "-dp" | "-ms" | "-mg") => 1,
-        _ => 0,
-    }
+        ("rcontrib", "-V" | "-V+" | "-V-" | "-I" | "-I+" | "-I-" | "-i" | "-i+" | "-i-" | "-h" | "-h+" | "-h-" | "-w" | "-w+" | "-w-" | "-u" | "-u+" | "-u-"
+            | "-fa" | "-fd" | "-ff" | "-fc" | "-faa" | "-faf" | "-fad" | "-ffa" | "-fff" | "-ffd" | "-fda" | "-fdf" | "-fdd" | "-fac" | "-ffc" | "-fdc") => 0,
+        _ => return None,
+    })
 }
 
 /// Is `args[i]` the expression of a `-e` option? Only for rcalc, rcontrib and
@@ -175,7 +180,8 @@ fn is_expression(program: &str, args: &[String], i: usize) -> bool {
     // Walk the options from the start: `-e` at i-1 must start an option.
     let mut j = 0;
     while j < i - 1 {
-        j += 1 + arity(program, &args[j]);
+        let Some(n) = arity(program, &args[j]) else { return false };
+        j += 1 + n;
     }
     j == i - 1
 }
@@ -195,7 +201,12 @@ pub fn check_args(program: &str, args: &[String]) -> Result<(), String> {
     for (i, a) in args.iter().enumerate() {
         if a.len() > 4096 { return Err("Argument too long".into()); }
         if !a.bytes().all(|b| (0x20..=0x7e).contains(&b)) { return Err(format!("Arguments may hold only English letters, digits and plain symbols: {a:?}")); }
+        // Quotes: rcontrib -n re-joins its arguments into a command line for its
+        // workers without escaping them (N-2); no engine call needs one.
+        if a.contains('"') { return Err(format!("Arguments may not contain quotes: {a}")); }
         let expression = is_expression(program, args, i);
+        // rtrace, rpict and rcontrib replace "$NAME" with the user's environment (L-4).
+        if !expression && a.starts_with('$') { return Err(format!("Arguments may not start with $: {a}")); }
         let b = a.as_bytes();
         let looks_like_path = if expression {
             a.contains('\\') || a.starts_with('/') || (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':')
@@ -376,6 +387,9 @@ fn radiance_call(call: &Call) -> Result<Vec<String>, String> {
             // argument must be the octree, except for `-defaults` alone.
             if call.args.len() == 1 && call.args[0] == "-defaults" { return Ok(scenes); }
             let last = call.args.last().filter(|a| !a.starts_with('-')).ok_or_else(|| format!("{} needs an octree made by oconv in this job as its last argument", call.program))?;
+            // rpict reads its octree from stdin when the last argument is an option's
+            // value (`rpict -o scene.oct`): it gets no stdin at all (N-1).
+            if call.program == "rpict" && call.stdin.is_some() { return Err("rpict takes no input on stdin".into()); }
             trusted_octree(call, last)?;
         }
         _ => {}
@@ -585,6 +599,8 @@ mod tests {
         assert!(call("rtrace", &strs(&["-defaults"]), None, &job2, &none).is_ok());
         // rpict without an octree argument would read one from stdin (B-B).
         assert!(call("rpict", &strs(&["-vf", "v.vf", "-i"]), Some(b"#?RADIANCE"), &job2, &none).unwrap_err().contains("last argument"));
+        // N-1: the octree name used up as -o's value; rpict would read the octree from stdin.
+        assert!(call("rpict", &strs(&["-o", "scene.oct"]), Some(b"x"), &job2, &made).unwrap_err().contains("stdin"));
         // The scenes behind an octree are checked again (unfrozen octrees re-read them).
         let both = vec![oct[0].clone(), ("sky.rad".to_string(), b"!touch pwned".to_vec())];
         let job3 = JobView { inputs: &both, dir: &dir };
@@ -634,6 +650,15 @@ mod tests {
         assert!(check_args("rcontrib", &strs(&["-av", "0", "0", "0", "-e", "MF:1", "-o", "%03d.dat"])).is_ok());
         for bad in ["%1s.dat", "%s", "%99s", "a%", "%x"] { assert!(check_args("rcontrib", &strs(&["-o", bad])).is_err(), "{bad}"); }
         assert!(check_args("xform", &strs(&["-f", "args.txt"])).is_err());
+        // Fifth review: first-letter options (N-3), quotes (N-2), $NAME (L-4).
+        assert!(check_args("pcomb", &strs(&["-xx", "-e", "ab:c"])).is_err());
+        assert!(check_args("rcontrib", &strs(&["-fad", "-e", "MF:1"])).is_ok());
+        assert!(check_args("rcontrib", &strs(&["-e", "a\"b"])).is_err());
+        assert!(check_args("rtrace", &strs(&["$HOME"])).is_err());
+        assert!(check_args("rcalc", &strs(&["-e", "$1=$1/179"])).is_ok());
+        // The daylight module's real rcontrib call (src/daylight/annual.ts) stays allowed.
+        assert!(check_args("rcontrib", &strs(&["-I+", "-h-", "-faf", "-ab", "6", "-ad", "32768", "-lw", "1e-6", "-lr", "-12", "-dt", "0", "-dc", "1", "-ds", "0.05", "-dr", "3",
+            "-dp", "512", "-st", "0.15", "-ss", "1", "-e", "MF:1", "-f", "reinhart.cal", "-b", "rbin", "-bn", "Nrbins", "-m", "sky_glow", "sky.oct"])).is_ok());
         for bad in ["\u{FF02}!calc\u{FF02}", "\u{FF3C}\u{FF3C}host", "a\nb", "a\tb", "\u{7f}"] {
             assert!(check_args("pcomb", &strs(&[bad])).is_err(), "{bad:?}");
             assert!(check_args("energyplus", &strs(&["-p", bad])).is_err(), "{bad:?}");

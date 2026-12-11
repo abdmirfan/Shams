@@ -223,8 +223,10 @@ pub fn private_dir(dir: &std::path::Path, set: bool) -> Result<(), String> {
                     if GetAce(dacl, i, &mut ace) == 0 { aces.push((u8::MAX, 0, u8::MAX)); continue; }
                     let h = &*(ace as *const ACE_HEADER);
                     if h.AceType != 0 /* ACCESS_ALLOWED_ACE_TYPE */ { aces.push((h.AceType, 0, u8::MAX)); continue; }
-                    let a = &*(ace as *const ACCESS_ALLOWED_ACE);
-                    let sid: PSID = (&a.SidStart as *const u32).cast_mut().cast();
+                    let ap = ace as *const ACCESS_ALLOWED_ACE;
+                    // The SID runs on past the 4-byte SidStart field: take its address from the raw pointer (L-3).
+                    let sid: PSID = std::ptr::addr_of!((*ap).SidStart).cast_mut().cast();
+                    let a = &*ap;
                     let who = if EqualSid(sid, user) != 0 { 0 } else if EqualSid(sid, system) != 0 { 1 } else if EqualSid(sid, admins) != 0 { 2 } else { u8::MAX };
                     aces.push((h.AceType, a.Mask, who));
                 }
@@ -289,22 +291,21 @@ unsafe fn wide_to_string(p: windows_sys::core::PWSTR) -> String {
     std::ffi::OsString::from_wide(unsafe { std::slice::from_raw_parts(p, n) }).to_string_lossy().into_owned()
 }
 
-/// Is the folder on a network drive (a mapped drive or a share)? The engine
-/// root may not be: Windows would send the user's password hash to it.
+/// Is the folder on a network drive (a mapped drive or a share), or under a
+/// link or junction (which could lead to one)? The engine root may not be:
+/// Windows would send the user's password hash to a share.
 #[cfg(windows)]
 pub fn is_remote(dir: &std::path::Path) -> bool {
     let s = dir.to_string_lossy();
     if s.starts_with("\\\\") || s.starts_with("//") { return true; }
-    // A folder (or a parent) that is a link to a share (L-f): its real path is \\?\UNC\...
-    if let Ok(real) = std::fs::canonicalize(dir) {
-        let r = real.to_string_lossy();
-        if r.starts_with("\\\\?\\UNC\\") { return true; }
-        let rb = r.trim_start_matches("\\\\?\\").as_bytes();
-        if rb.len() >= 2 && rb[1] == b':' {
-            let root: Vec<u16> = format!("{}:\\", rb[0] as char).encode_utf16().chain(Some(0)).collect();
-            if unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) == windows_sys::Win32::System::WindowsProgramming::DRIVE_REMOTE } { return true; }
-        }
-    }
+    // A folder (or a parent) that is a link or junction could lead to a share (L-f).
+    // Links are looked at without following them, so no share is touched.
+    // From the drive down, so the first link found is never followed.
+    let parts: Vec<&std::path::Path> = dir.ancestors().collect();
+    if parts.into_iter().rev().any(|a| {
+        use std::os::windows::fs::MetadataExt;
+        a.parent().is_some() && std::fs::symlink_metadata(a).is_ok_and(|m| m.file_attributes() & 0x400 != 0 /* FILE_ATTRIBUTE_REPARSE_POINT */)
+    }) { return true; }
     let b = s.as_bytes();
     if b.len() < 2 || b[1] != b':' { return false; }
     let root: Vec<u16> = format!("{}:\\", b[0] as char).encode_utf16().chain(Some(0)).collect();
