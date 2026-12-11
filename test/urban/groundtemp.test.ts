@@ -2,10 +2,13 @@
  * Ground surface temperature (U4): the conduction solver against the closed-form periodic
  * solution, an exact equilibrium, the energy balance closing, time-step convergence, the
  * convection and wind formulas against the EnergyPlus Engineering Reference, and Baghdad-summer
- * plausibility.
+ * plausibility, and a recorded EnergyPlus 24.2 run (test/fixtures/eplus-u4).
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { convectionDOE2, groundMesh, groundSurfaceTemperature, localWind, SIGMA, type GroundProfile, type GroundWeather } from "../../src/urban/groundtemp";
+import { parseEpw } from "../../src/climate/epw";
+import { dayOfYear } from "../../src/solar/time";
+import { convectionDOE2, groundMesh, groundSurfaceTemperature, localWind, SIGMA, TERRAIN, type GroundProfile, type GroundWeather } from "../../src/urban/groundtemp";
 
 const soil = { k: 1.5, rho: 1800, c: 1670, thickness: 2 };
 const flat = (n: number, v: number) => new Float64Array(n).fill(v);
@@ -120,5 +123,44 @@ describe("U4 convection and wind (EnergyPlus Engineering Reference)", () => {
     expect(localWind(4, 10, { alpha: 0.14, delta: 270 })).toBeCloseTo(4, 9);
     expect(localWind(4, 1.1)).toBeCloseTo(4 * (270 / 10) ** 0.14 * (1.1 / 370) ** 0.22, 9);
     expect(localWind(4, 1.1)).toBeLessThan(2);
+  });
+});
+
+describe("U4 against EnergyPlus", () => {
+  it("asphalt slab on soil, Baghdad 11-31 July: hourly RMSE <= 1.5 K and daily peaks within 2 K of EnergyPlus (CondFD, DOE-2)", () => {
+    // EnergyPlus 24.2.0 run of test/fixtures/eplus-u4/u4.idf with the same EPW: a horizontal roof at
+    // 1.1 m, 0.1 m asphalt on 1.9 m soil, the inside face held at the bottom temperature. The
+    // model gets EnergyPlus's own incident solar so the check isolates the surface heat balance
+    // and the conduction. The first 20 days are spin-up for both programs.
+    const epw = parseEpw(readFileSync("data/epw/2026.2/IRQ_Baghdad_ERA5-Shams_2026.2.epw", "utf8"));
+    const ref = readFileSync("test/fixtures/eplus-u4/slab-hourly.csv", "utf8").split("\n").filter((l) => l && !l.startsWith("#")).map((l) => l.split(",").map(Number));
+    const H = ref.length;
+    expect(H).toBe(41 * 24);
+    const start = dayOfYear({ month: 6, day: 21 }) * 24;
+    const slice = (a: ArrayLike<number>) => Float64Array.from({ length: H }, (_, i) => a[start + i]);
+    const G = Float64Array.from(ref, (r) => r[0]);
+    const profile: GroundProfile = {
+      layers: [{ k: 0.7, rho: 2100, c: 1000, thickness: 0.1 }, { k: 1.5, rho: 1800, c: 1670, thickness: 1.9 }],
+      solAbs: 0.88, emissivity: 0.95, roughness: "MediumRough", evaporation: "none",
+    };
+    const bottomT = 25.692876708126505;
+    const s = groundSurfaceTemperature(profile, {
+      tAir: slice(epw.dryBulb), rh: slice(epw.rh), pressure: slice(epw.pressure), wind: slice(epw.windSpeed), ir: slice(epw.horIR),
+      day: Float64Array.from(G, (g) => (g > 0 ? 1 : 0)), tAir0: epw.dryBulb[start - 1],
+    }, G, 1, { bottomT, terrain: TERRAIN.suburbs, initial: bottomT }).surface;
+    let se = 0, n = 0, peak = 0, bias = 0;
+    for (let d = 20; d < 41; d++) {
+      let mo = -Infinity, me = -Infinity;
+      for (let h = 0; h < 24; h++) {
+        const i = d * 24 + h, e = s[i] - ref[i][1];
+        se += e * e; bias += e; n++;
+        mo = Math.max(mo, s[i]); me = Math.max(me, ref[i][1]);
+      }
+      peak = Math.max(peak, Math.abs(mo - me));
+    }
+    const rmse = Math.sqrt(se / n);
+    process.stderr.write(`U4 vs EnergyPlus: RMSE ${rmse.toFixed(3)} K, bias ${(bias / n).toFixed(3)} K, worst daily peak ${peak.toFixed(2)} K\n`);
+    expect(rmse).toBeLessThan(1.5);
+    expect(peak).toBeLessThan(2);
   });
 });
