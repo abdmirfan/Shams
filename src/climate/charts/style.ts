@@ -137,14 +137,16 @@ export function frame(d: DrawCtx, title: string, subtitle: string, source: strin
   const al: CanvasTextAlign = d.rtl ? "right" : "left";
   text(d, title, tx, pad + 16, { size: 17, weight: 600, align: al });
   if (subtitle) text(d, subtitle, tx, pad + 36, { size: 12, color: c.muted, align: al });
-  // Footer: release name, then the CC-BY credit in small text (wrapped, at most 4 lines).
+  // Footer: release name, then the CC-BY credit in small text (wrapped, at most 8 lines: an
+  // export's full ERA5 credit, plus the CMIP6 credit with a future weather file, is ~900 characters).
   const maxW = W - 2 * pad;
+  const MAX_LINES = 8;
   let lines = credit ? wrap(d, credit, maxW, 9.5) : [];
-  if (lines.length > 4) {
-    lines = lines.slice(0, 4);
-    let last = lines[3];
+  if (lines.length > MAX_LINES) {
+    lines = lines.slice(0, MAX_LINES);
+    let last = lines[MAX_LINES - 1];
     while (last.length > 20 && measure(d, last + "…", 9.5) > maxW) last = last.slice(0, -2);
-    lines[3] = last.trimEnd() + "…";
+    lines[MAX_LINES - 1] = last.trimEnd() + "…";
   }
   const lh = 12;
   const creditH = lines.length ? (lines.length - 1) * lh : 0;

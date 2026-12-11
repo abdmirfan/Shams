@@ -6,7 +6,10 @@
  * hides what is missing. Owned by the main build.
  */
 import * as THREE from "three";
-import { builtinClimateText, loadBuiltinClimate } from "../../climate/builtin";
+import { builtinClimateText, loadBuiltinClimate, projectClimateText } from "../../climate/builtin";
+import type { FutureClimateInfo, ProjectFutureClimate } from "../../project/futureclimate";
+import type { FutureSettings } from "../../architect/future/settings";
+import { carbonFetch, carbonStore, type CarbonCacheStore } from "./carbonhost";
 import { browserEnv } from "../../import/env-browser";
 import { glassState, layerWorldMatrix, objectGeometry, pickObject } from "../../import/objectroles";
 import { pickSaveTarget } from "../../export/save";
@@ -48,8 +51,28 @@ export interface HostServices {
   preview?(solids: PreviewSolid[] | null): void;
   /** Saves a file through the save dialog. Returns the label shown to the user, or null if cancelled. */
   saveFile?(fileName: string, data: Uint8Array | string, kind: "3dm" | "ifc" | "epw"): Promise<string | null>;
-  /** The project's climate file as text, exactly as shipped (its site and climate release). */
+  /**
+   * The project's base climate file as text, exactly as shipped (its site and climate release),
+   * never the future file: the future-climate panel morphs from it.
+   */
   climateText?(): Promise<string>;
+  /**
+   * The project's climate file as text as every analysis uses it: the future weather file while the
+   * project uses one, else the shipped file. For engines that read the EPW (EnergyPlus, Radiance).
+   */
+  weatherText?(): Promise<string>;
+  /** The project's future weather file (null: it uses the present-day file). */
+  futureClimate?(): FutureClimateInfo | null;
+  /**
+   * Make the project use the future weather file of these settings, for its city and release (null:
+   * back to the present-day file). Every climate result is reset. Rejects, changing nothing, if it
+   * cannot be made (CancelledError when a later call replaced it).
+   */
+  useFutureClimate?(settings: FutureSettings | null): Promise<FutureClimateInfo | null>;
+  /** ÖKOBAUDAT searches and datasets through the app (carbon panel); absent outside the desktop app. */
+  httpFetch?: (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+  /** Local cache of fetched ÖKOBAUDAT datasets (IndexedDB); absent where there is none. */
+  carbonStore?(): CarbonCacheStore;
   /** The rhino3dm module (MIT), loaded once. */
   rhino?(): Promise<unknown>;
   /** A world point in the imported file's own axes and units (identity before any import). */
@@ -70,6 +93,8 @@ export interface ServiceDeps {
   model(): THREE.Object3D | null;
   siteId(): string;
   release(): string | null;
+  /** The project's future weather file (absent: the services that need it are not offered). */
+  future?: ProjectFutureClimate;
   /** Shows (text) or hides (null) a one-line hint over the viewport. */
   hint(text: string | null): void;
   pickHint(): string;
@@ -102,6 +127,11 @@ export function makeServices(d: ServiceDeps): HostServices {
     },
 
     climateText: () => builtinClimateText(d.siteId(), d.release() ?? undefined),
+    weatherText: () => projectClimateText(d.siteId(), d.release() ?? undefined),
+    ...carbonServices(),
+    ...(d.future
+      ? { futureClimate: () => d.future!.info(), useFutureClimate: (s: FutureSettings | null) => d.future!.use(s) }
+      : {}),
 
     pickGlass() {
       return new Promise((resolve) => {
@@ -205,4 +235,11 @@ export function makeServices(d: ServiceDeps): HostServices {
       return p.clone().applyMatrix4(holder.matrixWorld.clone().invert());
     },
   };
+}
+
+/** Carbon panel services where the platform has them (one cache instance for the session). */
+function carbonServices(): Pick<HostServices, "httpFetch" | "carbonStore"> {
+  const f = carbonFetch();
+  const store = carbonStore();
+  return { ...(f ? { httpFetch: f } : {}), ...(store ? { carbonStore: () => store } : {}) };
 }

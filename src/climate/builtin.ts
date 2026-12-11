@@ -24,6 +24,8 @@ export interface ClimateSource {
   credit: string;
   /** The file's own text (daylight hands it to Radiance's gendaymtx). Absent in tests that build a source by hand. */
   text?: string;
+  /** Set when this is the project's future weather file: its short label, e.g. "SSP2-4.5 2050s". */
+  future?: string;
 }
 
 /** Short CC-BY credit for chart footers (the full text is in the EPW header and on the methods page). */
@@ -121,17 +123,81 @@ export function builtinClimateText(siteId = "baghdad", release?: string): Promis
 }
 
 /**
- * Load (once) and parse the built-in file of a site. `release` picks a specific installed release
+ * A change applied to one site's built-in file before anything reads it: the project's future
+ * weather file (src/project/futureclimate.ts). It applies only to its own site and release, so
+ * another city, or a project whose release is not installed, gets the plain file.
+ */
+export interface ClimateTransform {
+  site: string;
+  release: string;
+  /** Unique per installed transform (cache key): a new transform never meets an old one's cached data. */
+  key: string;
+  /**
+   * The changed text, its short label for result headers ("SSP2-4.5 2050s") and its credit for
+   * chart footers; null when it could not be built (the plain file is used and the app says why).
+   */
+  apply(baseText: string): Promise<{ text: string; label: string; credit: string } | null>;
+}
+let transform: ClimateTransform | null = null;
+
+/** Installs (or with null removes) the project's climate transform. Callers reset their climate results. */
+export function setClimateTransform(t: ClimateTransform | null) {
+  transform = t;
+  last = null;
+  // Parsed files of earlier transforms are never asked for again (keys are unique): free them.
+  for (const k of [...loaded.keys()]) if (k.includes("#")) loaded.delete(k);
+}
+function transformFor(siteId: string, release: string): ClimateTransform | null {
+  return transform && transform.site === siteId && transform.release === release ? transform : null;
+}
+
+/**
+ * Identifies the data loadBuiltinClimate gives for a site and release right now: changes when the
+ * release or the project's transform changes, so a view holding older data knows to reload.
+ */
+export function climateKey(siteId: string, release?: string): string {
+  const entry = builtinEntry(siteId, release);
+  const tr = entry ? transformFor(siteId, entry.release) : null;
+  return `${siteId}@${entry?.release ?? release ?? ""}${tr ? `#${tr.key}` : ""}`;
+}
+
+/**
+ * The project's climate file as text: the built-in file with the project's transform applied when it
+ * matches (a future weather file), else exactly as shipped. For engines that read the EPW itself.
+ */
+export async function projectClimateText(siteId = "baghdad", release?: string): Promise<string> {
+  const entry = builtinEntry(siteId, release);
+  if (!entry) throw new ClimateMissingError(siteId);
+  const base = await builtinClimateText(siteId, entry.release);
+  const tr = transformFor(siteId, entry.release);
+  return (tr ? (await tr.apply(base))?.text : null) ?? base;
+}
+
+/**
+ * Load (once) and parse the climate file of a site: the built-in file, with the project's transform
+ * applied when one matches (setClimateTransform). `release` picks a specific installed release
  * (e.g. the one a saved project was made with); if it is not installed, the site's default (builtinRelease).
  * Rejects with ClimateMissingError if the site has no file.
  */
 export function loadBuiltinClimate(siteId = "baghdad", release?: string): Promise<ClimateSource> {
   const entry = builtinEntry(siteId, release);
-  const key = `${siteId}@${entry?.release ?? ""}`;
+  const tr = entry ? transformFor(siteId, entry.release) : null;
+  const key = `${siteId}@${entry?.release ?? ""}${tr ? `#${tr.key}` : ""}`;
   let p = loaded.get(key);
   if (!p) {
     if (!entry) return Promise.reject(new ClimateMissingError(siteId));
-    p = builtinClimateText(siteId, entry.release).then((text) => (last = sourceFromText(text)));
+    p = builtinClimateText(siteId, entry.release).then(async (base) => {
+      const changed = tr ? await tr.apply(base) : null;
+      const src = sourceFromText(changed?.text ?? base);
+      if (changed) {
+        src.future = changed.label;
+        src.label = `${src.label} · ${changed.label}`;
+        src.credit = [src.credit, changed.credit].filter(Boolean).join(" ");
+      }
+      // Only the source of the transform still installed becomes "last" (a slow load of a removed one does not).
+      if (!tr || transform === tr) last = src;
+      return src;
+    });
     p.catch(() => loaded.delete(key));
     loaded.set(key, p);
   }

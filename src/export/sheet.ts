@@ -15,7 +15,7 @@
  */
 import * as THREE from "three";
 import { flateRgb } from "./encoder";
-import { drawLegend, drawNorthArrow, drawParagraph, font, INK, LINE, legendSize, MUTED, roundRect, textSetup, type GradientStops, type LegendSpec } from "./draw2d";
+import { drawLegend, drawNorthArrow, drawParagraph, font, wrapLines, INK, LINE, legendSize, MUTED, roundRect, textSetup, type GradientStops, type LegendSpec } from "./draw2d";
 import { sheetLayout, type Rect } from "./layout";
 import { paperMm, paperPt, type Orientation, type Paper } from "./paper";
 import { buildPdfChunks, type PdfImage } from "./pdf";
@@ -198,17 +198,39 @@ function drawChrome(ctx: CanvasRenderingContext2D, job: SheetJob, L: ReturnType<
     ctx.beginPath();
     ctx.rect(r.x, r.y, r.w, r.h);
     ctx.clip();
+    // Credits are licence terms (ERA5 and CMIP6 are CC BY): they must never be cut by the clip.
+    // First the whole block shrinks (to 75 %), then the method note gives up lines (down to 2,
+    // ending in "…"; the full method is on the Methods page), then everything shrinks to 55 %.
+    const lines = (text: string, size: number, weight: 400 | 600, k: number) => {
+      ctx.font = font(size * k, weight);
+      return wrapLines(ctx, text, r.w).length;
+    };
+    const height = (k: number, methodMax: number) => {
+      const lh = (size: number) => size * k * 1.35;
+      let hh = lines(T.methodTitle, 3 * u, 600, k) * lh(3 * u) + Math.min(methodMax, lines(T.method, 2.45 * u, 400, k)) * lh(2.45 * u);
+      hh += 2.5 * u * k + lines(T.creditsTitle, 3 * u, 600, k) * lh(3 * u);
+      for (const c of T.credits) hh += lines(c.text, 2.2 * u, 400, k) * lh(2.2 * u) + 0.8 * u * k;
+      return hh;
+    };
+    let k = 1, methodMax = Infinity;
+    while (k > 0.75 && height(k, methodMax) > r.h) k -= 0.05;
+    if (height(k, methodMax) > r.h) {
+      methodMax = lines(T.method, 2.45 * u, 400, k);
+      while (methodMax > 2 && height(k, methodMax) > r.h) methodMax--;
+    }
+    while (k > 0.55 && height(k, methodMax) > r.h) k -= 0.05;
+    if (height(k, methodMax) > r.h) console.warn("sheet: credits do not fit the notes box");
     let y = r.y;
-    const para = (text: string, size: number, opts: { rtl: boolean; color?: string; weight?: 400 | 600 | 700 }) => {
-      y = drawParagraph(ctx, text, r.x, r.x + r.w, y, size, opts);
+    const para = (text: string, size: number, opts: { rtl: boolean; color?: string; weight?: 400 | 600 | 700; maxLines?: number }) => {
+      y = drawParagraph(ctx, text, r.x, r.x + r.w, y, size * k, opts);
     };
     para(T.methodTitle, 3 * u, { rtl, weight: 600 });
-    para(T.method, 2.45 * u, { rtl, color: "#2f3744" });
-    y += 2.5 * u;
+    para(T.method, 2.45 * u, { rtl, color: "#2f3744", ...(Number.isFinite(methodMax) ? { maxLines: methodMax } : {}) });
+    y += 2.5 * u * k;
     para(T.creditsTitle, 3 * u, { rtl, weight: 600 });
     for (const c of T.credits) {
       para(c.text, 2.2 * u, { rtl: c.rtl, color: MUTED });
-      y += 0.8 * u;
+      y += 0.8 * u * k;
     }
     ctx.restore();
   }

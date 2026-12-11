@@ -32,6 +32,7 @@ import { RadiationTool } from "./radiation";
 import { sunHoursExport, type ResultExport } from "./results";
 import { AnalysisPanels, isAnalysisRail, railId, TAB_ICONS, type AnalysisRailId } from "./analyses/panels";
 import { makeServices } from "./analyses/services";
+import { ProjectFutureClimate } from "../project/futureclimate";
 import { ClimateTool } from "./climate";
 import { ExportTool } from "./export";
 import { classifyGpu, gpuAdapters, shortGpuName, videoMemory } from "./gpu";
@@ -127,6 +128,8 @@ export class App implements ProjectHost {
   /** Cancels the running model import (the worker is terminated). */
   private importAbort: AbortController | null = null;
   private climate!: ClimateTool;
+  /** The project's future weather file, when it uses one instead of the present-day file. */
+  private future!: ProjectFutureClimate;
   private exporter!: ExportTool;
   private lastPanelUpdate = 0;
   private playToken = 0;
@@ -202,6 +205,12 @@ export class App implements ProjectHost {
     this.defaultSettings = { sun: this.sunHours.getSettings(), rad: this.radiation.getSettings() };
     this.sunPath = new SunPath({ ...this.siteOpts(), labels: t().compass });
     this.vp.overlayRoot.add(this.sunPath.group);
+    this.future = new ProjectFutureClimate({
+      siteId: () => this.s.site.id,
+      release: () => this.climateRelease(),
+      changed: () => this.climateFileChanged(),
+      built: () => { if (this.s.rail === "site") this.renderPanel(); this.renderHeader(); },
+    });
     this.exporter = new ExportTool({
       vp: this.vp, display: this.display, sunPath: this.sunPath.group,
       results: () => this.activeResults(),
@@ -214,6 +223,7 @@ export class App implements ProjectHost {
       // Sun hours and shadows are geometric; radiation uses the climate file. Chart exports turn the ERA5 credit on themselves.
       climateUsed: () => this.activeResults()?.climateUsed ?? false,
       climateRelease: () => this.climateRelease(),
+      futureClimate: () => this.future.applied(),
       climate: () => this.climate,
       rerenderPanel: () => { if (this.s.rail === "export" || this.s.rail === "climate") this.renderPanel(); },
     });
@@ -231,6 +241,7 @@ export class App implements ProjectHost {
         model: () => this.s.model?.root ?? null,
         siteId: () => this.s.site.id,
         release: () => this.climateRelease(),
+        future: this.future,
         hint: (text) => {
           this.els.hint.hidden = text == null;
           this.els.hint.textContent = text ?? "";
@@ -471,6 +482,18 @@ export class App implements ProjectHost {
     const r = hd.getBoundingClientRect();
     const overlap = r.left < vb.right + 8 && r.right > vb.left - 8 && r.top < vb.bottom;
     if (overlap) hd.style.insetBlockStart = `${Math.round(vb.bottom - this.els.view.getBoundingClientRect().top + 6)}px`;
+  }
+
+  /**
+   * The project's climate file changed (a future weather file applied, removed or failed to
+   * rebuild): every climate-based result is reset, like after a change of city.
+   */
+  private climateFileChanged() {
+    this.radiation?.reset();
+    this.analyses?.modelChanged();
+    this.climate?.reset();
+    this.renderPanel();
+    this.renderHeader();
   }
 
   private renderHeader() {
@@ -714,6 +737,7 @@ export class App implements ProjectHost {
         this.radiation.reset(); // and for its climate file
         this.analyses.modelChanged();
         this.climate.reset(); // charts load the new city's climate file
+        this.future.ensure(); // back on the future file's own city: build it
         this.rebuildSunPath();
         this.updateSun();
         this.renderPanel();
@@ -733,13 +757,31 @@ export class App implements ProjectHost {
         [T.site.lat, `${s.lat.toFixed(4)}°`],
         [T.site.lon, `${s.lon.toFixed(4)}°`],
         [T.site.tz, `UTC+${s.tz}`],
-        [T.site.climate, hasBuiltinClimate(s.id) ? `ERA5 ${this.climateRelease()}` : "—"],
+        [T.site.climate, hasBuiltinClimate(s.id) ? `ERA5 ${this.climateRelease()}${this.future.applied() ? ` · ${this.future.applied()!.label}` : ""}` : "—"],
       ]),
+      ...this.futureNote(),
       ...(this.climatePin?.site === s.id && this.climatePin.missing && this.climatePin.release
         ? [h("p", { class: "warn small", role: "note" }, fmt(T.site.releaseFallback, { old: this.climatePin.missing, now: this.climatePin.release }))]
         : []),
       ...(hasBuiltinClimate(s.id) ? [] : [h("p", { class: "muted small" }, fmt(T.site.climateMissing, { c: s.name[lang()] }))]),
     );
+  }
+
+  /** Site panel: the project's future weather file, if it has one, and the way back to the present-day file. */
+  private futureNote(): HTMLElement[] {
+    const f = this.future.info();
+    if (!f) return [];
+    const T = t().site;
+    const site = SITES.find((x) => x.id === f.recipe.site);
+    const text =
+      f.status === "applied" ? fmt(T.futureApplied, { f: f.label })
+      : f.status === "building" ? fmt(T.futureBuilding, { f: f.label })
+      : f.status === "notApplied" ? fmt(T.futureNotApplied, { f: f.label, c: site ? site.name[lang()] : f.recipe.site, r: f.recipe.baseRelease })
+      : f.status === "retry" ? fmt(T.futureRetry, { f: f.label, why: f.error ?? "" })
+      : fmt(T.futureFailed, { f: f.label, why: f.error ?? "" });
+    const off = h("button", { class: "btn", onclick: () => void this.future.use(null) }, T.futureOff);
+    const again = f.status === "retry" ? h("button", { class: "btn", onclick: () => this.future.retry() }, T.futureTryAgain) : null;
+    return [h("p", { class: f.status === "applied" || f.status === "building" ? "small" : "warn small", role: "note" }, text), h("div", { class: "row-buttons" }, again, off)];
   }
 
   private panelSun(el: HTMLElement) {
@@ -1228,6 +1270,7 @@ export class App implements ProjectHost {
       ...(this.climateRelease() ? { climateRelease: this.climateRelease()! } : {}),
       // A saved release not installed here is kept, so the project gets it back where it is installed.
       ...(this.climatePin?.site === s.site.id && this.climatePin.missing ? { climateReleaseRequested: this.climatePin.missing } : {}),
+      ...(this.future?.toSaved() ? { futureClimate: this.future.toSaved() } : {}),
       ...(rep?.sha256 ? { modelSha256: rep.sha256 } : {}),
       ...(rep?.sha256Combined ? { modelSha256Combined: rep.sha256Combined } : {}),
       ...(this.radiation ? { radiationSettings: this.radiation.getSettings() } : {}),
@@ -1243,6 +1286,7 @@ export class App implements ProjectHost {
     s.north = p.north;
     localStorage.setItem("shams.north", String(p.north));
     this.climatePin = { site: s.site.id, ...pickRelease(p.climateReleaseRequested ?? p.climateRelease, builtinReleases(s.site.id), builtinRelease(s.site.id)) };
+    this.future.open(p.futureClimate); // after the pin: it applies only to its own city and release
     Object.assign(s.moment, p.moment);
     Object.assign(s.timeOpts, p.timeOptions);
     this.saveTimeOpts();
@@ -1294,6 +1338,7 @@ export class App implements ProjectHost {
     applyProjectMaterials(null, undefined); // no custom materials from the previous project
     s.site = newProjectSite();
     this.climatePin = null; // a new project uses (and records) the default release (data/epw/releases.json)
+    this.future?.open(undefined);
     this.climate?.reset();
     this.sunHours?.reset();
     this.radiation?.reset();
