@@ -55,6 +55,11 @@ describe("buildEnergyModel", () => {
     expect(() => buildEnergyModel(rooms, { northDeg: 0, modelSha: "x", constructionSetId: "nope" })).toThrow(/no construction set/);
     const custom = { ...DEFAULT_PROGRAMS[0], id: "mine", lighting: { wPerArea: 3, scheduleId: "missing" } };
     expect(() => buildEnergyModel(rooms, { northDeg: 0, modelSha: "x", programId: "mine", programs: [custom] })).toThrow(/Schedule "missing"/);
+    const own = structuredClone(rooms.rooms);
+    own[1].programId = "classroom";
+    const m2 = buildEnergyModel({ rooms: own, shades: [] }, { northDeg: 0, modelSha: "x", programId: "office", roomPrograms: { gone: "retail" } });
+    expect(m2.model.rooms.map((r) => r.programId)).toEqual(["office", "classroom", "office"]);
+    expect(m2.notes.join(" ")).toMatch(/no longer exist.*gone/);
     expect(() => buildEnergyModel({ rooms: [], shades: [] }, { northDeg: 0, modelSha: "x" })).toThrow(/no rooms/);
   });
 
@@ -66,8 +71,10 @@ describe("buildEnergyModel", () => {
     expect(p.office.equipment!.wPerArea).toBeCloseTo(0.71 / 0.09290304, 4);
     expect(p.office.ventilation!.perPerson).toBeCloseTo(0.00236, 5);
     expect(p.apartment.ventilation!.ach).toBe(0.35);
-    // Infiltration 0.0446 cfm/ft² of exterior area (Honeybee's default 0.0002266 m³/s·m²).
-    expect(p.office.infiltration!.perExteriorArea).toBeCloseTo(0.0002266, 6);
+    // Infiltration as the prototypes simulate it: 0.112 cfm/ft² of exterior wall area, all programs, always on.
+    for (const x of DEFAULT_PROGRAMS) expect(x.infiltration).toEqual({ perExteriorWallArea: 0.00056896, scheduleId: "always-on" });
+    // Apartment lighting includes the prototype's additional 0.27 W/ft².
+    expect(p.apartment.lighting!.wPerArea).toBeCloseTo(0.87 / 0.09290304, 3);
     const s = Object.fromEntries(DEFAULT_SCHEDULES.map((x) => [x.id, x]));
     for (const x of DEFAULT_SCHEDULES) for (const d of Object.values(x.days)) expect(d).toHaveLength(24);
     // Offices and schools are closed at the Iraqi weekend (the prototypes' Sunday), shops open (their Saturday).
@@ -75,6 +82,16 @@ describe("buildEnergyModel", () => {
     expect(Math.max(...s["retail-occupancy"].days.weekend)).toBe(0.8);
     expect(Object.keys(s["classroom-occupancy"].months!)).toEqual(["7", "8", "9"]);
     expect(Math.max(...s["classroom-occupancy"].months![7]!.workday)).toBe(0.15);
+    // Cooling sets back outside working hours (the data's "NO_SETBACK" schedules are not used).
+    for (const id of ["apartment", "office", "classroom", "retail"]) {
+      const c = s[`${id}-cooling`].days;
+      expect(Math.min(...c.weekend)).toBeGreaterThanOrEqual(Math.min(...c.workday));
+      if (id !== "apartment") expect(Math.max(...c.workday)).toBeGreaterThan(Math.min(...c.workday));
+    }
+    // Outdoor air only while occupied (dwellings: continuous air changes, no schedule).
+    expect(p.office.ventilation!.scheduleId).toBe("office-outdoor-air");
+    expect(s["office-outdoor-air"].days.workday.slice(0, 6)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(p.apartment.ventilation!.scheduleId).toBeUndefined();
   });
 
   for (const prog of DEFAULT_PROGRAMS) {
@@ -83,6 +100,7 @@ describe("buildEnergyModel", () => {
       expect(checkModel(model)).toEqual([]);
       const out = writeIdf({ model, options: { mode: "ideal-loads" }, thermal: libraryThermal(), site });
       expect(out.idf).toContain("WindowMaterial:SimpleGlazingSystem");
+      expect(out.idf).toMatch(/Flow\/ExteriorWallArea/);
       if (prog.id === "apartment") expect(out.idf).toMatch(/DesignSpecification:OutdoorAir,[^;]*,\s*0\.35;/);
       const dir = process.env.NOOR_ASSEMBLE_OUT;
       if (dir) {

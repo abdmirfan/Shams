@@ -132,12 +132,18 @@ export interface Program {
   names: { en: string; ar: string };
   /** People per m² of floor, and the occupancy schedule. */
   people: { perArea: number; scheduleId: string; activityScheduleId: string } | null;
-  /** W/m² installed, with schedule; radiant and visible fractions default to 0.32 and 0.25 (EnergyPlus/Honeybee). */
+  /**
+   * W/m² installed, with schedule; radiant and visible fractions default to 0.32 and 0.25 (EnergyPlus/Honeybee).
+   * No return-air fraction is modelled (ideal loads, no plenum): the rest is convective heat in the room.
+   */
   lighting: { wPerArea: number; scheduleId: string; radiantFraction?: number; visibleFraction?: number } | null;
   /** radiantFraction: share of the heat given off as long-wave radiation (default 0.3, EnergyPlus's typical office value). */
   equipment: { wPerArea: number; scheduleId: string; radiantFraction?: number } | null;
-  /** Infiltration, m³/s per m² of exterior surface area (Honeybee's convention). */
-  infiltration: { perExteriorArea: number; scheduleId: string } | null;
+  /**
+   * Infiltration, m³/s per m² of exterior surface area (walls, windows and roofs: Honeybee's convention),
+   * or per m² of exterior wall area incl. windows (`perExteriorWallArea`, the DOE prototypes' basis). Give one.
+   */
+  infiltration: ({ perExteriorArea: number; perExteriorWallArea?: undefined } | { perExteriorWallArea: number; perExteriorArea?: undefined }) & { scheduleId: string } | null;
   /** Outdoor air, m³/s per person + per m² floor (ASHRAE 62.1 style) + air changes per hour (dwellings), summed. */
   ventilation: { perPerson: number; perArea: number; ach?: number; scheduleId?: string } | null;
   setpoint: { heatingScheduleId: string; coolingScheduleId: string; humidifyingRh?: number; dehumidifyingRh?: number } | null;

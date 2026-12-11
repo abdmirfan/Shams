@@ -42,7 +42,7 @@ export interface BuildEnergyOptions {
   northDeg: number;
   /** Hash of the imported model, for the result stamp. */
   modelSha: string;
-  /** Program for every room (default "apartment"), unless `roomPrograms` names one for the room. */
+  /** Program for every room (default "apartment"), unless `roomPrograms` names one or the room already has its own. */
   programId?: string;
   roomPrograms?: Record<string, string>;
   constructionSetId?: string;
@@ -84,8 +84,10 @@ export function buildEnergyModel(input: { rooms: readonly EnergyRoom[]; shades: 
   const rooms: EnergyRoom[] = structuredClone(input.rooms as EnergyRoom[]);
   let replaced = 0;
   for (const r of rooms) {
-    r.programId = opts.roomPrograms?.[r.id] ?? opts.programId ?? DEFAULT_PROGRAM_ID;
-    r.constructionSetId = opts.roomConstructionSets?.[r.id] ?? opts.constructionSetId ?? DEFAULT_CONSTRUCTION_SET_ID;
+    // Per-room choice, then a room's own (anything but makeRooms' "default"), then the model-wide option.
+    const own = (x: string) => (x && x !== "default" ? x : undefined);
+    r.programId = opts.roomPrograms?.[r.id] ?? own(r.programId) ?? opts.programId ?? DEFAULT_PROGRAM_ID;
+    r.constructionSetId = opts.roomConstructionSets?.[r.id] ?? own(r.constructionSetId) ?? opts.constructionSetId ?? DEFAULT_CONSTRUCTION_SET_ID;
     if (!programs.has(r.programId)) throw new Error(`Room ${r.name}: there is no program "${r.programId}".`);
     const set = sets.get(r.constructionSetId);
     if (!set) throw new Error(`Room ${r.name}: there is no construction set "${r.constructionSetId}".`);
@@ -94,8 +96,16 @@ export function buildEnergyModel(input: { rooms: readonly EnergyRoom[]; shades: 
       a.glazingId = f.type === "roof" ? set.skylight : set.window;
       replaced++;
     }
+    for (const f of r.faces) for (const d of f.doors) {
+      if (d.constructionId !== PLACEHOLDER_GLAZING) continue;
+      d.constructionId = set.window;
+      replaced++;
+    }
   }
-  if (replaced) notes.push(`${replaced} window(s) with unidentified glass use the construction set's glazing.`);
+  const ids = new Set(rooms.map((r) => r.id));
+  const unknown = [...Object.keys(opts.roomPrograms ?? {}), ...Object.keys(opts.roomConstructionSets ?? {})].filter((id) => !ids.has(id));
+  if (unknown.length) notes.push(`Settings for rooms that no longer exist were ignored: ${[...new Set(unknown)].join(", ")}.`);
+  if (replaced) notes.push(`${replaced} window(s) or glass door(s) with unidentified glass use the construction set's glazing.`);
 
   const usedPrograms = [...new Set(rooms.map((r) => r.programId))].map((id) => programs.get(id)!);
   const usedSchedules: Schedule[] = [];

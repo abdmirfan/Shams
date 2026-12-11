@@ -195,10 +195,17 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
   - workday = the prototype's weekday;
   - weekend = its Sunday/holiday day for offices, schools and dwellings (closed), its Saturday for shops (open at the Iraqi weekend);
   - schools are on vacation July-September (each month takes the rule in force on its 1st).
+- Where Noor departs from the data (review: project files reviews/review-energy-builder.md):
+  - office and classroom cooling use the data's set-back schedules (YES_OPTIMUM), not the always-24 °C "NO_SETBACK" ones;
+  - infiltration is what the prototypes simulate, not the space-type placeholders: 0.112 cfm/ft² (5.69e-4 m³/s·m²) of exterior wall area incl. windows (`perExteriorWallArea`, EnergyPlus Flow/ExteriorWallArea), constant coefficient 1 (= the prototype at its 4.47 m/s reference wind), always on (the prototypes' 0.25 "fans on" cut assumes a pressurizing air handler);
+  - outdoor air runs only while the occupancy schedule is above zero (dwellings keep a continuous 0.35 ACH);
+  - apartment lighting includes the prototype's additional 0.27 W/ft² (9.36 W/m² in all).
+- Not modelled: the lighting return-air fraction (that heat goes to the room as convection); public holidays (the Iraqi calendar has none yet, so `holiday` profiles are unused); program outdoor air in free-running runs (the writer notes it).
+- A room's own program or construction set (anything but makeRooms' "default") is kept unless `roomPrograms` names another; ids in `roomPrograms` that match no room are listed in the notes. Glass doors with the placeholder glazing are replaced too.
 - Construction set "iraq-typical": brick 240 mm walls, half-brick partitions, concrete slab roof, ground slab, intermediate floor, single clear 6 mm glass, timber door.
 - Windows with the placeholder glazing `generic-window` (glass not identified on import) get the set's window glazing (skylight on roofs); a note says how many.
 - Programs can now set lighting radiant/visible fractions and ventilation air changes per hour (dwellings: 0.35 ACH).
-- Checked: the four programs on a 3-room test model in the Baghdad 2026.2b climate, EnergyPlus 25.2, 0 severe errors, 0 warnings.
+- Checked: the four programs on a 3-room test model in the Baghdad 2026.2b climate, EnergyPlus 25.2, 0 severe errors, 0 warnings (before and after the review fixes).
 
 ## BESTEST (ASHRAE Standard 140, Section 7)
 
