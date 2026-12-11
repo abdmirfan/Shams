@@ -19,12 +19,15 @@ export function noteSkip(what: string): void {
   console.warn(`[${what}] SKIPPED: ${CLI} not found. Build it with "cd src-tauri; cargo build --release -p noor-core" or set NOOR_CORE_CLI to its path.`);
 }
 
-/** Newest modification time of the core's sources (src/, Cargo files). */
+/** Newest modification time of the core's sources (src/ and Cargo files; tests/ and benches/ are skipped). */
 function newestSource(dir = join(__dirname, "../src-tauri/noor-core")): number {
   let t = 0;
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
-    if (e.isDirectory()) { if (e.name !== "target") t = Math.max(t, newestSource(p)); }
+    if (e.isDirectory()) {
+      // Integration tests and benches are not part of the CLI binary: editing them must not mark it stale.
+      if (!["target", "tests", "benches"].includes(e.name)) t = Math.max(t, newestSource(p));
+    }
     else if (/\.(rs|toml)$/.test(e.name)) t = Math.max(t, statSync(p).mtimeMs);
   }
   return t;

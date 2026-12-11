@@ -23,14 +23,14 @@ use std::fmt::Write as _;
 /// Largest accepted estimate / measured peak.
 const MAX_OVER: f64 = 3.0;
 /// Smallest accepted estimate / measured peak for soups of loose, unconnected
-/// triangles: the estimate is set for connected models (real ones), and a
-/// soup that outgrows its budget is stopped by the heap check in
-/// `Progress::cancelled` (tests/memory_net.rs).
-const MIN_LOOSE: f64 = 0.75;
+/// triangles: the estimate tells them apart before parsing (OBJ `v` lines,
+/// STL samples), with less headroom; a soup that still outgrows its budget
+/// is stopped by the heap check in `Progress::cancelled` (tests/memory_net.rs).
+const MIN_LOOSE: f64 = 0.9;
 
 /// Families whose triangles share no corners.
 fn loose(label: &str) -> bool {
-    label.starts_with("separate triangles") || label.ends_with("STL") || label.starts_with("one group per triangle") || label.starts_with("material change")
+    label.starts_with("separate triangles") || label == "binary STL" || label == "ASCII STL" || label.starts_with("one group per triangle") || label.starts_with("material change")
 }
 
 struct Rng(u64);
@@ -73,6 +73,29 @@ fn boxes(n: usize, per_object: usize, normals: bool) -> String {
     s
 }
 
+/// One welded height-field grid with a `vn` per vertex (smooth normals, review N4).
+fn smooth_grid(n: usize) -> String {
+    let side = ((n / 2) as f64).sqrt().ceil() as usize + 1;
+    let mut s = String::from("o terrain\n");
+    for j in 0..side {
+        for i in 0..side {
+            let (x, y) = (i as f64, j as f64);
+            let z = (x * 0.3).sin() + (y * 0.2).cos();
+            let (nx, ny) = (-0.3 * (x * 0.3).cos(), 0.2 * (y * 0.2).sin());
+            let l = (nx * nx + ny * ny + 1.0).sqrt();
+            let _ = writeln!(s, "v {x} {y} {z:.4}\nvn {:.4} {:.4} {:.4}", nx / l, ny / l, 1.0 / l);
+        }
+    }
+    for j in 0..side - 1 {
+        for i in 0..side - 1 {
+            let a = j * side + i + 1;
+            let (b, c, d) = (a + 1, a + side + 1, a + side);
+            let _ = writeln!(s, "f {a}//{a} {b}//{b} {c}//{c} {d}//{d}");
+        }
+    }
+    s
+}
+
 fn binary_stl(n: usize) -> Vec<u8> {
     let mut r = Rng(3);
     let mut b = vec![0u8; 80];
@@ -86,6 +109,28 @@ fn binary_stl(n: usize) -> Vec<u8> {
             }
         }
         b.extend_from_slice(&[0, 0]);
+    }
+    b
+}
+
+/// Boxes as facets (STL has no shared vertices, but the corners meet exactly).
+fn welded_stl(boxes: usize) -> Vec<u8> {
+    let mut b = vec![0u8; 80];
+    b.extend_from_slice(&((boxes * 12) as u32).to_le_bytes());
+    let side = (boxes as f64).sqrt().ceil() as usize;
+    const F: [[usize; 3]; 12] = [[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]];
+    for k in 0..boxes {
+        let (x, y) = ((k % side) as f32 * 2.0, (k / side) as f32 * 2.0);
+        let p = |c: usize| [x + (c & 1) as f32, y + ((c >> 1) & 1) as f32, ((c >> 2) & 1) as f32];
+        for f in F {
+            b.extend_from_slice(&[0u8; 12]);
+            for c in f {
+                for v in p(c) {
+                    b.extend_from_slice(&v.to_le_bytes());
+                }
+            }
+            b.extend_from_slice(&[0, 0]);
+        }
     }
     b
 }
@@ -136,6 +181,8 @@ fn families(scale: usize) -> Vec<(&'static str, &'static str, Vec<u8>)> {
     out.push(("boxes, object per 50", "obj", boxes(n / 6, 50, false).into_bytes()));
     out.push(("boxes, one object, normals", "obj", boxes(n / 6, usize::MAX, true).into_bytes()));
     out.push(("boxes, object per box", "obj", boxes(n / 6, 1, false).into_bytes()));
+    out.push(("one smooth grid, a normal per vertex", "obj", smooth_grid(n).into_bytes()));
+    out.push(("binary STL of welded boxes", "stl", welded_stl(n / 12)));
     out.push(("binary STL", "stl", binary_stl(n)));
     out.push(("ASCII STL", "stl", ascii_stl(n)));
     out
