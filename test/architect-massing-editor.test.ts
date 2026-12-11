@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { MassEditor, type EditorHost } from "../src/architect/massing/editor";
+import { axisParam, worldPerPixel, ARROW_PX, type GPart } from "../src/architect/massing/gumball";
 import { addBlock } from "../src/architect/massing/ops";
 import { emptyModel, heightOf, type MassingModel } from "../src/architect/massing/model";
 import { blockFaces } from "../src/architect/massing/mesh";
@@ -51,7 +52,17 @@ function rig(model: MassingModel, offset: [number, number, number] = [0, 0, 0], 
     for (let k = 1; k <= steps; k++) e.onMove(ev(from.x + ((to.x - from.x) * k) / steps, from.y + ((to.y - from.y) * k) / steps, { altKey: alt }));
     e.onUp(ev(to.x, to.y));
   };
-  return { ed, host, log, screen, drag, ev, get model() { return m; }, select: (id: number) => host.select(id), handles: () => (ed as any).handles.children as THREE.Mesh[] };
+  /** Screen point of a gumball part (world anchor, offset already in it). */
+  const at = (part: GPart) => {
+    const v = ed.gumball.anchor(part, camera).project(camera);
+    return { x: ((v.x + 1) / 2) * W, y: ((1 - v.y) / 2) * H };
+  };
+  /** Screen point of an anchor moved by d (massing coordinates). */
+  const atPlus = (part: GPart, d: THREE.Vector3) => {
+    const v = ed.gumball.anchor(part, camera).add(d).project(camera);
+    return { x: ((v.x + 1) / 2) * W, y: ((1 - v.y) / 2) * H };
+  };
+  return { ed, host, log, screen, drag, ev, at, atPlus, camera, get model() { return m; }, select: (id: number) => host.select(id), handles: () => (ed.gumball.group.visible ? ed.gumball.targets : []) };
 }
 
 describe("massing editor pointer math", () => {
@@ -72,42 +83,100 @@ describe("massing editor pointer math", () => {
     });
   }
 
-  it("dragging a side handle moves that face only; the opposite face stays", () => {
+  const P = (kind: GPart["kind"], axis: GPart["axis"], sign: 1 | -1 = 1): GPart => ({ kind, axis, sign });
+
+  it("gumball: a scale box moves that face only; the opposite face stays (+x and -x)", () => {
     const r = rig(start);
     r.select(1);
-    const h = r.handles().find((x) => x.userData.handle?.face === "+x")!;
-    const p = h.position.clone();
-    r.drag(r.screen(p), r.screen(p.clone().add(new THREE.Vector3(5, 0, 0))));
-    const b = r.model.blocks[0];
+    r.drag(r.at(P("scale", "x")), r.atPlus(P("scale", "x"), new THREE.Vector3(5, 0, 0)));
+    let b = r.model.blocks[0];
     expect(b.w).toBe(17);
-    const minus = blockFaces(b).find((f) => f.kind === "-x")!.quad;
-    expect(minus[0]).toBeCloseTo(-6, 6);
+    expect(blockFaces(b).find((f) => f.kind === "-x")!.quad[0]).toBeCloseTo(-6, 6);
+    const r2 = rig(start);
+    r2.select(1);
+    r2.drag(r2.at(P("scale", "y", -1)), r2.atPlus(P("scale", "y", -1), new THREE.Vector3(0, -3.2, 0)));
+    b = r2.model.blocks[0];
+    expect(b.d).toBe(11); // 8 + 3 (0.5 m steps)
+    expect(b.y + b.d / 2).toBeCloseTo(4, 6); // the +y face stays
+    expect(r2.log.filter((x) => x === "commit").length).toBe(1); // one undo step
   });
 
-  it("dragging the roof handle changes whole floors", () => {
+  it("gumball: the blue box sets whole floors; the blue arrow raises the base in 0.5 m steps", () => {
     const r = rig(start, [0, 0, 0], new THREE.Vector3(0, -80, 20));
     r.select(1);
-    const h = r.handles().find((x) => x.userData.handle?.kind === "top")!;
-    const p = h.position.clone();
-    r.drag(r.screen(p), r.screen(p.clone().add(new THREE.Vector3(0, 0, 6.6))));
+    r.drag(r.at(P("scale", "z")), r.atPlus(P("scale", "z"), new THREE.Vector3(0, 0, 6.6)));
     expect(r.model.blocks[0].floors).toBe(5); // 9.6 m + 6.6 m = 16.2 m = 5.06 floors of 3.2 m
+    expect(r.model.blocks[0].base).toBe(0);
+    const r2 = rig(start, [0, 0, 0], new THREE.Vector3(0, -80, 20));
+    r2.select(1);
+    r2.drag(r2.at(P("move", "z")), r2.atPlus(P("move", "z"), new THREE.Vector3(0, 0, 4.2)));
+    expect(r2.model.blocks[0].base).toBe(4);
+    expect(r2.model.blocks[0].floors).toBe(3);
+    // Never below the ground.
+    r2.drag(r2.at(P("move", "z")), r2.atPlus(P("move", "z"), new THREE.Vector3(0, 0, -30)));
+    expect(r2.model.blocks[0].base).toBe(0);
   });
 
-  it("dragging the rotate handle turns the block in 5 degree steps; Alt turns freely", () => {
+  it("gumball: arrows move along the block's own axes (rotated block), 0.5 m steps, Alt free", () => {
+    const rot = addBlock(emptyModel(), { x: 0, y: 0, w: 12, d: 8, floors: 3, rot: 30 }).model;
+    const r = rig(rot, [0, 0, 0], new THREE.Vector3(0, -1, 120));
+    r.select(1);
+    const ux = new THREE.Vector3(Math.cos(Math.PI / 6), Math.sin(Math.PI / 6), 0);
+    r.drag(r.at(P("move", "x")), r.atPlus(P("move", "x"), ux.clone().multiplyScalar(7.3)));
+    const b = r.model.blocks[0];
+    expect(Math.hypot(b.x, b.y)).toBeCloseTo(7.5, 3); // positions are kept to the millimetre
+    expect(Math.atan2(b.y, b.x)).toBeCloseTo(Math.PI / 6, 3); // along the block's x, not the world's
+    expect(b.rot).toBe(30);
+    const r2 = rig(rot, [0, 0, 0], new THREE.Vector3(0, -1, 120));
+    r2.select(1);
+    r2.drag(r2.at(P("move", "y")), r2.atPlus(P("move", "y"), new THREE.Vector3(-Math.sin(Math.PI / 6), Math.cos(Math.PI / 6), 0).multiplyScalar(2.3)), 10, true);
+    expect(Math.hypot(r2.model.blocks[0].x, r2.model.blocks[0].y)).toBeCloseTo(2.3, 1);
+  });
+
+  it("gumball: the ring turns the block in 5 degree steps; Alt turns freely; never tilts", () => {
     const r = rig(start, [0, 0, 0], new THREE.Vector3(0, -1, 120));
     r.select(1);
-    const h = r.handles().find((x) => x.userData.handle?.kind === "rotate")!;
-    const p = h.position.clone();
-    const a0 = Math.atan2(p.y, p.x);
-    const rad = Math.hypot(p.x, p.y);
+    const p = r.ed.gumball.anchor(P("rotate", "z"), r.camera);
+    const a0 = Math.atan2(p.y, p.x), rad = Math.hypot(p.x, p.y);
     const to = new THREE.Vector3(rad * Math.cos(a0 + (32 * Math.PI) / 180), rad * Math.sin(a0 + (32 * Math.PI) / 180), p.z);
-    r.drag(r.screen(p), r.screen(to));
+    r.drag(r.at(P("rotate", "z")), r.screen(to));
     expect(r.model.blocks[0].rot).toBe(30);
     const r2 = rig(start, [0, 0, 0], new THREE.Vector3(0, -1, 120));
     r2.select(1);
-    const h2 = r2.handles().find((x) => x.userData.handle?.kind === "rotate")!;
-    r2.drag(r2.screen(h2.position.clone()), r2.screen(to), 10, true);
+    r2.drag(r2.at(P("rotate", "z")), r2.screen(to), 10, true);
     expect(Math.abs(r2.model.blocks[0].rot - 32)).toBeLessThan(1.5);
+  });
+
+  it("gumball: aligned to the block, constant size on screen, hover highlight", () => {
+    const rot = addBlock(emptyModel(), { x: 3, y: 2, w: 12, d: 8, floors: 3, rot: 40 }).model;
+    for (const dist of [60, 240]) {
+      const r = rig(rot, [5, 5, 0], new THREE.Vector3(0, -dist * 0.6, dist * 0.8));
+      r.select(1);
+      const g = r.ed.gumball;
+      g.fit(r.camera);
+      expect(g.group.rotation.z).toBeCloseTo((40 * Math.PI) / 180, 9);
+      expect(g.group.position.toArray()).toEqual([3, 2, 0]);
+      // Arrow length on screen: ARROW_PX pixels whatever the distance.
+      const o = r.at(P("scale", "x")); // 0.5 along x
+      const tip = r.at(P("move", "x")); // 0.85 along x
+      const px = Math.hypot(tip.x - o.x, tip.y - o.y) / 0.35;
+      expect(px).toBeGreaterThan(ARROW_PX * 0.6);
+      expect(px).toBeLessThan(ARROW_PX * 1.2);
+      expect(g.group.scale.x).toBeCloseTo(worldPerPixel(r.camera, g.group.getWorldPosition(new THREE.Vector3()), H) * ARROW_PX, 9);
+      // Hover: the part under the pointer turns yellow, and back.
+      const e = r.ed as any;
+      const pt = r.at(P("move", "y"));
+      e.onHover(r.ev(pt.x, pt.y));
+      expect(g.hoveredKey).toBe("move+y");
+      e.onHover(r.ev(5, 5));
+      expect(g.hoveredKey).toBeNull();
+    }
+  });
+
+  it("axisParam: the closest point on an axis to a ray", () => {
+    const ray = new THREE.Ray(new THREE.Vector3(3, -10, 5), new THREE.Vector3(0, 1, 0));
+    expect(axisParam(ray, new THREE.Vector3(0, 0, 0), new THREE.Vector3(1, 0, 0))).toBeCloseTo(3, 9);
+    expect(axisParam(ray, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0))).toBeNull(); // along the axis
   });
 
   it("a click on empty ground deselects; keys reach the host", () => {

@@ -1,12 +1,16 @@
 /**
  * The massing editor in the 3D view: draws the blocks (coloured by the live radiation when
  * there is a result), casts their shadows with the view's sun, and turns left-button drags
- * into editing operations:
+ * into editing operations. The selected block carries a Rhino-style gumball (gumball.ts),
+ * aligned to the block's rotation and the same size on screen at any zoom:
  *
- *   drag a block                  move it (0.5 m steps; Alt: free)
- *   drag a side handle (square)   move that face along its normal, the opposite face stays
- *   drag the roof handle          height in whole floors
- *   drag the round handle         rotate about the centre (5 deg steps; Alt: free)
+ *   drag a block                  move it in plan (0.5 m steps; Alt: free)
+ *   red / green arrow             move along the block's own x / y (0.5 m steps; Alt: free)
+ *   blue arrow                    raise or lower the base above ground (0.5 m steps, not below 0)
+ *   box on an axis                move that face, the opposite face stays (0.5 m steps);
+ *                                 the blue box sets the height in whole floors
+ *   blue ring                     rotate about the vertical (5 deg steps; Alt: free)
+ *   hover                         the part under the pointer turns yellow
  *   click empty ground            deselect
  *   Delete, Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z, Esc   when the 3D view or the page has focus
  *
@@ -22,8 +26,9 @@
 import * as THREE from "three";
 import type { Viewport } from "../../viewport/viewport";
 import { paletteRgb, srgbToLinear, type PaletteName } from "../../analysis/colors";
-import { axes, heightOf, topOf, type Block, type MassingModel } from "./model";
-import { blockById, moveBlock, resizeFace, rotateBlock, setHeightByDrag, type Face, type SideFace } from "./ops";
+import { axes, heightOf, type Block, type MassingModel } from "./model";
+import { blockById, moveBlock, resizeFace, rotateBlock, setBlock, setHeightByDrag, type Face, type SideFace } from "./ops";
+import { axisParam, Gumball, type GPart } from "./gumball";
 import { blockFaces, blockMesh } from "./mesh";
 import type { SolarResult } from "./solar";
 import type { Vec3 } from "./placement";
@@ -43,15 +48,17 @@ export interface EditorHost {
   offset(): Vec3;
 }
 
-type Handle = { kind: "face"; face: SideFace } | { kind: "top" } | { kind: "rotate" };
 
 interface Drag {
   id: number;
-  what: "move" | Handle;
+  /** "move": the block body in plan; else a gumball part. */
+  what: "move" | GPart;
   start: MassingModel;
   block: Block;
   plane: THREE.Plane;
   from: THREE.Vector3;
+  /** Axis drags: the axis (massing coordinates, unit) through the pivot, and the start parameter. */
+  axis?: { p0: THREE.Vector3; u: THREE.Vector3; s0: number };
   moved: boolean;
 }
 
@@ -64,6 +71,7 @@ export class MassEditor {
   readonly group = new THREE.Group();
   private blocksGroup = new THREE.Group();
   private handles = new THREE.Group();
+  readonly gumball: Gumball;
   private ray = new THREE.Raycaster();
   private drag: Drag | null = null;
   private down: { x: number; y: number } | null = null;
@@ -95,6 +103,8 @@ export class MassEditor {
 
   constructor(private vp: Viewport, private host: EditorHost) {
     this.group.name = "massing-editor";
+    this.gumball = new Gumball(() => this.vp.renderer.domElement.getBoundingClientRect().height);
+    this.handles.add(this.gumball.group);
     this.group.add(this.blocksGroup, this.handles);
     this.group.visible = false;
     vp.overlayRoot.add(this.group);
@@ -114,14 +124,17 @@ export class MassEditor {
     const dom = this.vp.renderer.domElement;
     if (on) {
       window.addEventListener("pointerdown", this.onDown, true);
+      window.addEventListener("pointermove", this.onHover);
       window.addEventListener("keydown", this.onKey);
       dom.style.cursor = "";
       this.sync();
     } else {
       window.removeEventListener("pointerdown", this.onDown, true);
       window.removeEventListener("pointermove", this.onMove, true);
+      window.removeEventListener("pointermove", this.onHover);
       window.removeEventListener("pointerup", this.onUp, true);
       window.removeEventListener("keydown", this.onKey);
+      this.gumball.hover(null);
       this.drag = null;
       this.sync();
     }
@@ -146,7 +159,7 @@ export class MassEditor {
     const m = this.host.model();
     const off = this.host.offset();
     this.group.position.set(off[0], off[1], off[2]);
-    this.disposeChildren(this.handles);
+    this.gumball.group.visible = false;
     this.lastBuilt = 0;
     if (!this.active && !this.passive) {
       this.clearBlocks();
@@ -168,7 +181,10 @@ export class MassEditor {
     }
     for (const [id, d] of [...this.drawn]) if (!keep.has(id)) { this.disposeObjects(d.objs); this.drawn.delete(id); }
     const sb = blockById(m, sel);
-    if (sb) this.addHandles(sb);
+    if (sb) {
+      this.gumball.pose(sb.x, sb.y, sb.base, sb.rot);
+      this.gumball.group.visible = true;
+    }
     this.group.updateMatrixWorld(true);
     this.vp.invalidateShadows();
     this.vp.requestRender();
@@ -178,7 +194,7 @@ export class MassEditor {
     this.passive = false;
     this.setActive(false);
     this.clearBlocks();
-    this.disposeChildren(this.handles);
+    this.gumball.dispose();
     this.vp.overlayRoot.remove(this.group);
     for (const m of Object.values(this.mats)) m.dispose();
     this.vp.requestRender();
@@ -245,35 +261,6 @@ export class MassEditor {
     return g;
   }
 
-  private addHandles(b: Block) {
-    const { ux, uy } = axes(b);
-    const h = heightOf(b);
-    const s = Math.max(0.5, Math.min(2.5, Math.min(b.w, b.d, h) * 0.12));
-    const midZ = b.base + h / 2;
-    const square = new THREE.BoxGeometry(s, s, s);
-    const faces: [SideFace, [number, number], number][] = [["+x", ux, b.w / 2], ["-x", [-ux[0], -ux[1]], b.w / 2], ["+y", uy, b.d / 2], ["-y", [-uy[0], -uy[1]], b.d / 2]];
-    for (const [face, n, dist] of faces) {
-      const m = new THREE.Mesh(square, this.mats.handle);
-      m.position.set(b.x + n[0] * (dist + s), b.y + n[1] * (dist + s), midZ);
-      m.rotation.z = (b.rot * Math.PI) / 180;
-      m.renderOrder = 10;
-      m.userData.handle = { kind: "face", face } satisfies Handle;
-      this.handles.add(m);
-    }
-    const top = new THREE.Mesh(square, this.mats.handle);
-    top.position.set(b.x, b.y, topOf(b) + s);
-    top.renderOrder = 10;
-    top.userData.handle = { kind: "top" } satisfies Handle;
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(s * 0.7, 16, 12), this.mats.rotate);
-    // The rotate handle sits off the block's +x/+y corner.
-    const r = Math.hypot(b.w, b.d) / 2 + 2 * s;
-    const a = (b.rot * Math.PI) / 180 + Math.atan2(b.d, b.w);
-    ball.position.set(b.x + r * Math.cos(a), b.y + r * Math.sin(a), b.base + 0.05);
-    ball.renderOrder = 10;
-    ball.userData.handle = { kind: "rotate" } satisfies Handle;
-    this.handles.add(top, ball);
-  }
-
   private clearBlocks() {
     for (const d of this.drawn.values()) this.disposeObjects(d.objs);
     this.drawn.clear();
@@ -285,16 +272,6 @@ export class MassEditor {
       (o as THREE.Mesh).geometry?.dispose();
       this.blocksGroup.remove(o);
     }
-  }
-
-  private disposeChildren(g: THREE.Group) {
-    const geoms = new Set<THREE.BufferGeometry>();
-    for (const c of g.children) {
-      const gm = (c as THREE.Mesh).geometry;
-      if (gm) geoms.add(gm);
-    }
-    geoms.forEach((x) => x.dispose());
-    g.clear();
   }
 
   // ---------------------------------------------------------------- picking and dragging
@@ -317,38 +294,62 @@ export class MassEditor {
     return r;
   }
 
+  /** Hover highlight on the gumball (no drag running). */
+  private onHover = (e: PointerEvent) => {
+    if (this.drag || !this.gumball.group.visible) return;
+    let part: GPart | null = null;
+    if (e.target === this.vp.renderer.domElement) {
+      const p = this.ndc(e);
+      if (p) {
+        this.ray.setFromCamera(p, this.vp.camera);
+        part = this.gumball.pick(this.ray, this.vp.camera);
+      }
+    }
+    if (this.gumball.hover(part)) {
+      this.vp.renderer.domElement.style.cursor = part ? (part.kind === "rotate" ? "grab" : "pointer") : "";
+      this.vp.requestRender();
+    }
+  };
+
   private onDown = (e: PointerEvent) => {
     if (e.button !== 0 || e.target !== this.vp.renderer.domElement) return;
     const p = this.ndc(e);
     if (!p) return;
     this.ray.setFromCamera(p, this.vp.camera);
-    const hit = this.ray.intersectObjects(this.handles.children, false)[0] ?? this.ray.intersectObjects(this.blocksGroup.children, false)[0];
-    if (!hit) {
+    const part = this.gumball.pick(this.ray, this.vp.camera);
+    const hit = part ? null : this.ray.intersectObjects(this.blocksGroup.children, false)[0];
+    if (!part && !hit) {
       this.down = { x: e.clientX, y: e.clientY };
       window.addEventListener("pointerup", this.onUp, true);
       return;
     }
     const m = this.host.model();
-    const handle = hit.object.userData.handle as Handle | undefined;
-    const id = handle ? this.host.selected() : (hit.object.userData.blockId as number);
+    const id = part ? this.host.selected() : (hit!.object.userData.blockId as number);
     const b = blockById(m, id);
     if (!b || id == null) return;
+    // Ours: the view's own controls never see this press (left button is free in every scheme).
     e.stopPropagation();
     e.preventDefault();
-    if (!handle && this.host.selected() !== id) this.host.select(id);
-    const local = hit.point.clone().sub(new THREE.Vector3(...this.host.offset()));
-    let plane: THREE.Plane;
-    if (handle?.kind === "top") {
-      // Vertical plane through the handle, facing the camera.
-      const view = new THREE.Vector3();
-      this.vp.camera.getWorldDirection(view);
-      view.z = 0;
-      if (view.lengthSq() < 1e-9) view.set(0, 1, 0);
-      plane = new THREE.Plane().setFromNormalAndCoplanarPoint(view.normalize(), local);
+    if (!part && this.host.selected() !== id) this.host.select(id);
+    const r = this.localRay(e)!;
+    let plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -b.base);
+    let from = new THREE.Vector3();
+    let axis: Drag["axis"];
+    if (!part) {
+      from = hit!.point.clone().sub(new THREE.Vector3(...this.host.offset()));
+      plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -from.z);
+    } else if (part.kind === "rotate") {
+      r.intersectPlane(plane, from);
     } else {
-      plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -local.z);
+      const { ux, uy } = axes(b);
+      const u = part.axis === "z" ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(...(part.axis === "x" ? ux : uy), 0).multiplyScalar(part.sign);
+      const p0 = new THREE.Vector3(b.x, b.y, b.base);
+      const s0 = axisParam(r, p0, u);
+      if (s0 == null) return; // looking straight down this axis: nothing to drag
+      axis = { p0, u, s0 };
     }
-    this.drag = { id, what: handle ?? "move", start: m, block: b, plane, from: local, moved: false };
+    this.drag = { id, what: part ?? "move", start: m, block: b, plane, from, axis, moved: false };
+    if (part) this.gumball.hover(part);
     window.addEventListener("pointermove", this.onMove, true);
     window.addEventListener("pointerup", this.onUp, true);
   };
@@ -357,25 +358,40 @@ export class MassEditor {
     const d = this.drag;
     if (!d) return;
     const r = this.localRay(e);
-    const p = r?.intersectPlane(d.plane, new THREE.Vector3());
-    if (!p) return;
+    if (!r) return;
     e.stopPropagation();
     const free = e.altKey;
-    const dx = p.x - d.from.x, dy = p.y - d.from.y;
-    let next = d.start;
+    const snap = (v: number, step: number) => (free ? v : Math.round(v / step) * step);
     const b = d.block;
-    if (d.what === "move") next = moveBlock(d.start, d.id, dx, dy, free ? 0 : MOVE_SNAP);
-    else if (d.what.kind === "face") {
-      const { ux, uy } = axes(b);
-      const n = d.what.face[1] === "x" ? ux : uy;
-      const sgn = d.what.face[0] === "+" ? 1 : -1;
-      next = resizeFace(d.start, d.id, d.what.face, sgn * (dx * n[0] + dy * n[1]), free ? 0 : MOVE_SNAP);
-    } else if (d.what.kind === "top") next = setHeightByDrag(d.start, d.id, heightOf(b) + (p.z - d.from.z));
-    else {
-      const a0 = Math.atan2(d.from.y - b.y, d.from.x - b.x), a1 = Math.atan2(p.y - b.y, p.x - b.x);
-      next = rotateBlock(d.start, d.id, b.rot + ((a1 - a0) * 180) / Math.PI, free ? 0 : ROT_SNAP);
+    let next = d.start;
+    let moved = 0;
+    if (d.what === "move" || d.what.kind === "rotate") {
+      const p = r.intersectPlane(d.plane, new THREE.Vector3());
+      if (!p) return;
+      const dx = p.x - d.from.x, dy = p.y - d.from.y;
+      moved = Math.hypot(dx, dy);
+      if (d.what === "move") next = moveBlock(d.start, d.id, dx, dy, free ? 0 : MOVE_SNAP);
+      else {
+        const a0 = Math.atan2(d.from.y - b.y, d.from.x - b.x), a1 = Math.atan2(p.y - b.y, p.x - b.x);
+        next = rotateBlock(d.start, d.id, b.rot + ((a1 - a0) * 180) / Math.PI, free ? 0 : ROT_SNAP);
+      }
+    } else {
+      const s = d.axis ? axisParam(r, d.axis.p0, d.axis.u) : null;
+      if (s == null) return;
+      const t = s - d.axis!.s0;
+      moved = Math.abs(t);
+      const g = d.what;
+      if (g.kind === "move") {
+        if (g.axis === "z") next = setBlock(d.start, d.id, { base: Math.max(0, snap(b.base + t, MOVE_SNAP)) });
+        else {
+          // Snapped along the arrow, then moved exactly along it (the block's own axis).
+          const tt = snap(t, MOVE_SNAP);
+          next = moveBlock(d.start, d.id, tt * d.axis!.u.x, tt * d.axis!.u.y, 0);
+        }
+      } else if (g.axis === "z") next = setHeightByDrag(d.start, d.id, heightOf(b) + t);
+      else next = resizeFace(d.start, d.id, `${g.sign > 0 ? "+" : "-"}${g.axis}` as SideFace, t, free ? 0 : MOVE_SNAP);
     }
-    if (!d.moved && Math.hypot(dx, dy, p.z - d.from.z) < 1e-6) return;
+    if (!d.moved && moved < 1e-6) return;
     d.moved = true;
     this.stale.add(d.id);
     this.host.preview(next);
@@ -388,6 +404,8 @@ export class MassEditor {
     this.drag = null;
     if (d) {
       e.stopPropagation();
+      this.gumball.hover(null);
+      this.vp.requestRender();
       if (d.moved) this.host.commit(this.host.model());
       return;
     }
