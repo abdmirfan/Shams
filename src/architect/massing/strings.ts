@@ -41,6 +41,8 @@ export interface MStrings {
   noHook: string;
   saveFile: string;
   savedTo: string;
+  liveLink: string;
+  cleared: string;
   // results
   results: string;
   totals: string;
@@ -48,6 +50,9 @@ export interface MStrings {
   gfa: string;
   volume: string;
   envelope: string;
+  exposed: string;
+  partyWall: string;
+  overlap: string;
   compactness: string;
   radiation: string;
   period: string;
@@ -102,12 +107,17 @@ export const EN: MStrings = {
   noHook: "This version of Noor cannot put the massing into the scene directly. Save it as a model file and open that file: Sun hours and Radiation then work on it.",
   saveFile: "Save as model file",
   savedTo: "Saved: {file}",
+  liveLink: "A connected live link (Rhino, Revit, SketchUp…) replaces the massing with its own model on its next update; the blocks stay here and can be used as the model again.",
+  cleared: "Every block was deleted, so the massing model was taken out of the scene.",
   results: "Results",
-  totals: "Totals (analysis blocks)",
+  totals: "Totals (analysis blocks, summed block by block)",
   footprint: "Footprint",
   gfa: "Gross floor area",
   volume: "Volume",
   envelope: "Walls + roofs",
+  exposed: "Exposed walls + roofs (not inside another block)",
+  partyWall: "Party walls and covered roofs (inside another block)",
+  overlap: "Some analysis blocks overlap: footprint, floor area and volume count the overlap twice.",
   compactness: "Envelope / volume",
   radiation: "Incident radiation",
   period: "Period",
@@ -145,11 +155,11 @@ export const AR: MStrings = {
   height: "الارتفاع",
   rotation: "الدوران",
   base: "ارتفاع القاعدة عن الأرض",
-  x: "المركز x (شرق)",
-  y: "المركز y (شمال)",
+  x: "المركز ⁦x⁩ (شرق)",
+  y: "المركز ⁦y⁩ (شمال)",
   role: "الدور",
   roles: { analysis: "تحليل (تظهر عليها النتائج)", context: "سياق (تلقي ظلالاً فقط)" },
-  help: "في العرض ثلاثي الأبعاد: اسحب الكتلة لتحريكها، والمربع الأزرق لتحريك واجهة، والمربع العلوي لعدد الطوابق، والكرة الخضراء للتدوير. Alt: بلا التقاط. Delete و Ctrl+Z و Ctrl+Y.",
+  help: "في العرض ثلاثي الأبعاد: اسحب الكتلة لتحريكها، والمربع الأزرق لتحريك واجهة، والمربع العلوي لعدد الطوابق، والكرة الخضراء للتدوير. ⁦Alt⁩: بلا التقاط. ⁦Delete⁩ و ⁦Ctrl+Z⁩ و ⁦Ctrl+Y⁩.",
   modelTitle: "النموذج",
   isModel: "الكتل هي نموذج المشروع: تستعملها ساعات الشمس والإشعاع وكل اللوحات، وتُحفظ في المشروع.",
   notModel: "الكتل ليست نموذج المشروع بعد.",
@@ -163,12 +173,17 @@ export const AR: MStrings = {
   noHook: "لا يستطيع هذا الإصدار من نور وضع الكتل في المشهد مباشرة. احفظها ملفَّ نموذج ثم افتح ذلك الملف: تعمل عليه حينها ساعات الشمس والإشعاع.",
   saveFile: "حفظ كملف نموذج",
   savedTo: "حُفظ: {file}",
+  liveLink: "إذا كان رابط حي متصلاً (Rhino أو Revit أو SketchUp…) فإنه يستبدل الكتل بنموذجه عند تحديثه التالي؛ تبقى الكتل هنا ويمكن استعمالها نموذجاً مرة أخرى.",
+  cleared: "حُذفت كل الكتل، فأُخرج نموذج الكتل من المشهد.",
   results: "النتائج",
-  totals: "المجاميع (كتل التحليل)",
+  totals: "المجاميع (كتل التحليل، مجموع الكتل واحدة واحدة)",
   footprint: "مساحة الأثر",
   gfa: "إجمالي مساحة الطوابق",
   volume: "الحجم",
   envelope: "الجدران والسقوف",
+  exposed: "الجدران والسقوف المكشوفة (خارج الكتل الأخرى)",
+  partyWall: "الجدران المشتركة والسقوف المغطاة (داخل كتلة أخرى)",
+  overlap: "بعض كتل التحليل متداخلة: تُحسب مساحة الأثر ومساحة الطوابق والحجم في التداخل مرتين.",
   compactness: "الغلاف / الحجم",
   radiation: "الإشعاع الساقط",
   period: "الفترة",
@@ -183,9 +198,14 @@ export const AR: MStrings = {
   shaded: "ما تحجبه الكتل المجاورة",
   compass: { N: "الجدران الشمالية", E: "الجدران الشرقية", S: "الجدران الجنوبية", W: "الجدران الغربية", roof: "السقوف" },
   method:
-    "تقدير سريع للمقارنة بين البدائل: سماء بيريز للفترة (145 رقعة، كأداة الإشعاع) عند مركز كل خلية، مع حذف الرقع التي تحجبها الكتل الأخرى، وإضافة انعكاس الأرض (الانعكاسية 0.2) دون حجب. كتل السياق تلقي ظلالاً فقط. لأرقام التقارير شغّل أداة الإشعاع على النموذج.",
-  units: { m: "م", m2: "م²", m3: "م³", perM: "1/م", kwh: "كيلوواط·ساعة/م²", deg: "°" },
+    "تقدير سريع للمقارنة بين البدائل: سماء بيريز للفترة (⁦145⁩ رقعة، كأداة الإشعاع) عند مركز كل خلية، مع حذف الرقع التي تحجبها الكتل الأخرى، وإضافة انعكاس الأرض (الانعكاسية ⁦0.2⁩) دون حجب. كتل السياق تلقي ظلالاً فقط. لأرقام التقارير شغّل أداة الإشعاع على النموذج.",
+  units: { m: "م", m2: "م²", m3: "م³", perM: "⁦1⁩/م", kwh: "كيلوواط·ساعة/م²", deg: "°" },
 };
+
+/** Left-to-right isolate (U+2066 ... U+2069) for numbers, names and key chords in Arabic text; as is in English. */
+export function iso(ar: boolean, s: string | number): string {
+  return ar ? `\u2066${s}\u2069` : String(s);
+}
 
 export function fill(s: string, v: Record<string, string | number>): string {
   return s.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m));

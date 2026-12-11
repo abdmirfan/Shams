@@ -1,12 +1,14 @@
 /**
  * Registry entry for the massing editor (src/ui/analyses/index.ts, tab "sun").
  *
- * Host services used, each optional (DESIGN.md has the exact requests to the main build):
- *   services.replaceModel(file)   puts Massing.noorlink in as the project's model, keeping the
- *                                 view and carried settings, like a live-link update;
- *   services.weatherText / climateText   the climate file for the live radiation;
- *   services.saveFile             not usable (kinds are 3dm / ifc / epw): the fallback saves the
- *                                 .noorlink through the export save dialog (pickSaveTarget).
+ * Host services used, each optional (src/ui/analyses/services.ts):
+ *   services.replaceModel(file, { keepView: true })   puts Massing.noorlink in as the project's
+ *                                 model, keeping the view and carried settings, like a live-link
+ *                                 update ({ held } while an analysis runs: retried later);
+ *   services.clearModel()         takes it out when every block is deleted (false while busy);
+ *   services.saveFile(name, bytes, "noorlink")   "Save as model file" without replaceModel
+ *                                 (the export save dialog directly when even that is missing);
+ *   services.weatherText / climateText   the climate file for the live radiation.
  * Everything else comes from the AnalysisHost contract (viewport, model, site, markDirty).
  */
 import * as THREE from "three";
@@ -18,18 +20,13 @@ import { MassClient } from "./client";
 import { MassEditor } from "./editor";
 import { LAYERS } from "./mesh";
 import type { Block } from "./model";
-import { MassingPanel, mstr, type MassingDeps, type ReplaceResult } from "./panel";
+import { MassingPanel, mstr, type MassingDeps } from "./panel";
 import { isMassingReport, worldOffset, type Vec3 } from "./placement";
-
-/** The host service this module asks the main build for (structural: absent in older builds). */
-export interface MassingHostServices {
-  replaceModel?(file: File, opts?: { keepView?: boolean }): Promise<ReplaceResult>;
-}
 
 const MASS_LAYERS = new Set<string>(Object.values(LAYERS));
 
 export function massingDeps(host: AnalysisHost): MassingDeps {
-  const svc = host.services as AnalysisHost["services"] & MassingHostServices;
+  const svc = host.services;
   const client = new MassClient();
   const hidden = new Set<THREE.Object3D>();
   const report = () => host.model()?.userData.report as ImportReport | undefined;
@@ -53,8 +50,14 @@ export function massingDeps(host: AnalysisHost): MassingDeps {
       return projectClimateText(s.site.id, s.release ?? undefined);
     },
     compute: (req, text) => client.compute(req, text),
+    // The panel always names the file Massing.noorlink (MASSING_FILE): the host carries layer settings over when the file name matches,
+    // and placement.ts recognises the massing by it. Our own replace fires onModelChange too; the
+    // panel sees isMassing stay true and keeps its committed key.
     ...(svc.replaceModel ? { replaceModel: (file: File) => svc.replaceModel!(file, { keepView: true }) } : {}),
+    ...(svc.clearModel ? { clearModel: () => svc.clearModel!() } : {}),
+    abortCompute: () => client.abort(),
     saveModelFile: async (name, data) => {
+      if (svc.saveFile) return svc.saveFile(name, data, "noorlink");
       const t = await pickSaveTarget(name, { name: "Noor model (.noorlink)", ext: "noorlink" }, mstr().saveFile);
       if (!t) return null;
       await t.write(new Blob([data as BlobPart]));

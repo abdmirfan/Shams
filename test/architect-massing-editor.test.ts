@@ -118,12 +118,60 @@ describe("massing editor pointer math", () => {
     e.onUp(r.ev(6, 5));
     expect(r.log.at(-1)).toBe("select null");
     r.select(1);
-    const key = (k: string, mods: Record<string, boolean> = {}) => e.onKey({ key: k, target: null, ctrlKey: false, metaKey: false, shiftKey: false, preventDefault() {}, ...mods });
-    key("Delete");
-    key("z", { ctrlKey: true });
-    key("y", { ctrlKey: true });
-    key("Z", { ctrlKey: true, shiftKey: true });
+    const key = (k: string, code: string, mods: Record<string, unknown> = {}) => e.onKey({ key: k, code, target: null, ctrlKey: false, metaKey: false, shiftKey: false, preventDefault() {}, ...mods });
+    key("Delete", "Delete");
+    key("z", "KeyZ", { ctrlKey: true });
+    key("y", "KeyY", { ctrlKey: true });
+    key("Z", "KeyZ", { ctrlKey: true, shiftKey: true });
     expect(r.log.slice(-4)).toEqual(["remove 1", "undo", "redo", "redo"]);
+    // Arabic layout: e.key is the Arabic letter on that key, e.code is still KeyZ / KeyY (review S7).
+    key("ئ", "KeyZ", { ctrlKey: true });
+    key("غ", "KeyY", { ctrlKey: true });
+    expect(r.log.slice(-2)).toEqual(["undo", "redo"]);
+    // Delete on a focused button or inside a modal dialog is not the editor's.
+    const n = r.log.length;
+    const el = (closest: string | null, tagName = "DIV") => ({ tagName, isContentEditable: false, closest: (q: string) => (closest && q.includes(closest) ? {} : null) });
+    key("Delete", "Delete", { target: el("button", "BUTTON") });
+    key("Delete", "Delete", { target: el("[aria-modal='true']") });
+    key("Delete", "Delete", { target: el(null, "INPUT") });
+    expect(r.log.length).toBe(n);
+    key("Delete", "Delete", { target: el(null) });
+    expect(r.log.at(-1)).toBe("remove 1");
+  });
+
+  it("sync rebuilds only the blocks that changed; a drag rebuilds the dragged block (400 blocks)", () => {
+    let m = start;
+    for (let i = 1; i < 400; i++) m = addBlock(m, { x: (i % 20) * 20, y: Math.floor(i / 20) * 20, w: 10, d: 10, floors: 2 }).model;
+    expect(m.blocks.length).toBe(400);
+    const r = rig(m);
+    expect(r.ed.lastBuilt).toBe(400);
+    r.ed.sync();
+    expect(r.ed.lastBuilt).toBe(0);
+    r.select(1); // selection changes block 1 only
+    expect(r.ed.lastBuilt).toBe(1);
+    const t0 = performance.now();
+    const a = r.screen(new THREE.Vector3(4, 2, heightOf(start.blocks[0]))); // on the roof, off the top handle
+    r.drag(a, { x: a.x + 40, y: a.y }, 20);
+    const ms = (performance.now() - t0) / 20;
+    expect(r.ed.lastBuilt).toBeLessThanOrEqual(1);
+    expect(r.model.blocks[0].x).not.toBe(0);
+    // Generous bound for CI; measured well under 1 ms per move on a laptop.
+    expect(ms).toBeLessThan(50);
+  });
+
+  it("passive: drawn without handles while another tool is open", () => {
+    const r = rig(start);
+    r.select(1);
+    expect(r.handles().length).toBeGreaterThan(0);
+    r.ed.setActive(false);
+    const g = (r.ed as any).blocksGroup as THREE.Group;
+    expect(g.children.length).toBe(0);
+    r.ed.setPassive(true);
+    expect(g.children.length).toBe(2);
+    expect(r.handles().length).toBe(0);
+    expect(r.ed.group.visible).toBe(true);
+    r.ed.setPassive(false);
+    expect(r.ed.group.visible).toBe(false);
   });
 
   it("draws one mesh and one edge set per block, closed and casting shadows", () => {

@@ -15,7 +15,9 @@
  * The left button is free in every navigation scheme (src/viewport/navigation.ts), so a drag
  * on a block never fights the orbit; a drag that starts on nothing is left to the view.
  *
- * Runs on the UI thread: everything here is a few hundred triangles per block.
+ * Runs on the UI thread: everything here is a few hundred triangles per block, and sync()
+ * rebuilds only the blocks whose drawing changed (during a drag: the dragged block alone).
+ * The selected block keeps its radiation colours and is marked by an orange outline.
  */
 import * as THREE from "three";
 import type { Viewport } from "../../viewport/viewport";
@@ -66,6 +68,14 @@ export class MassEditor {
   private drag: Drag | null = null;
   private down: { x: number; y: number } | null = null;
   private active = false;
+  /** Drawn without handles or input while another tool is open (panel.updatePassive). */
+  private passive = false;
+  /** Per block: the key of what is drawn and its objects (reused while the key is unchanged). */
+  private drawn = new Map<number, { key: string; objs: THREE.Object3D[] }>();
+  /** Bumped with every new result or colour mode: every coloured block is redrawn. */
+  private resultSeq = 0;
+  /** Blocks (re)built by the last sync (tests and benchmarks). */
+  lastBuilt = 0;
   private result: SolarResult | null = null;
   private legendMax = 1;
   private colourBy = true;
@@ -90,10 +100,17 @@ export class MassEditor {
     vp.overlayRoot.add(this.group);
   }
 
+  setPassive(on: boolean) {
+    if (on === this.passive) return;
+    this.passive = on;
+    this.group.visible = this.active || on;
+    this.sync();
+  }
+
   setActive(on: boolean) {
     if (on === this.active) return;
     this.active = on;
-    this.group.visible = on;
+    this.group.visible = on || this.passive;
     const dom = this.vp.renderer.domElement;
     if (on) {
       window.addEventListener("pointerdown", this.onDown, true);
@@ -106,6 +123,7 @@ export class MassEditor {
       window.removeEventListener("pointerup", this.onUp, true);
       window.removeEventListener("keydown", this.onKey);
       this.drag = null;
+      this.sync();
     }
     this.vp.invalidateShadows();
   }
@@ -113,6 +131,7 @@ export class MassEditor {
   setResult(r: SolarResult | null, colourBy: boolean) {
     this.result = r;
     this.colourBy = colourBy;
+    this.resultSeq++;
     this.stale.clear();
     this.legendMax = r && r.max > 0 ? r.max : 1;
     this.sync();
@@ -122,16 +141,32 @@ export class MassEditor {
   get max() { return this.legendMax; }
   get dragging() { return this.drag !== null; }
 
-  /** Redraws every block and the handles of the selected one. */
+  /** Brings the drawing up to the model: rebuilds changed blocks only, and the selected block's handles. */
   sync() {
     const m = this.host.model();
     const off = this.host.offset();
     this.group.position.set(off[0], off[1], off[2]);
-    this.disposeChildren(this.blocksGroup);
     this.disposeChildren(this.handles);
-    if (!this.active) return;
-    const sel = this.host.selected();
-    for (const b of m.blocks) this.blocksGroup.add(...this.blockObjects(b, b.id === sel));
+    this.lastBuilt = 0;
+    if (!this.active && !this.passive) {
+      this.clearBlocks();
+      return;
+    }
+    const sel = this.active ? this.host.selected() : null;
+    const keep = new Set<number>();
+    for (const b of m.blocks) {
+      keep.add(b.id);
+      const coloured = this.colourBy && this.result && !this.stale.has(b.id);
+      const key = `${b.x},${b.y},${b.w},${b.d},${b.rot},${b.base},${b.floors},${b.floorHeight},${b.role}|${b.id === sel ? 1 : 0}|${coloured ? this.resultSeq : "-"}`;
+      const old = this.drawn.get(b.id);
+      if (old?.key === key) continue;
+      if (old) this.disposeObjects(old.objs);
+      const objs = this.blockObjects(b, b.id === sel);
+      this.blocksGroup.add(...objs);
+      this.drawn.set(b.id, { key, objs });
+      this.lastBuilt++;
+    }
+    for (const [id, d] of [...this.drawn]) if (!keep.has(id)) { this.disposeObjects(d.objs); this.drawn.delete(id); }
     const sb = blockById(m, sel);
     if (sb) this.addHandles(sb);
     this.group.updateMatrixWorld(true);
@@ -140,8 +175,9 @@ export class MassEditor {
   }
 
   dispose() {
+    this.passive = false;
     this.setActive(false);
-    this.disposeChildren(this.blocksGroup);
+    this.clearBlocks();
     this.disposeChildren(this.handles);
     this.vp.overlayRoot.remove(this.group);
     for (const m of Object.values(this.mats)) m.dispose();
@@ -153,7 +189,8 @@ export class MassEditor {
   private blockObjects(b: Block, selected: boolean): THREE.Object3D[] {
     const faces = this.colourBy && this.result && !this.stale.has(b.id) ? this.result.faces.filter((f) => f.block === b.id) : [];
     let mesh: THREE.Mesh;
-    if (faces.length && !selected) {
+    // The selected block keeps its colours too (a new block shows its own radiation at once); the outline marks it.
+    if (faces.length) {
       mesh = new THREE.Mesh(this.cellGeometry(b), this.mats.cells);
     } else {
       const { positions, indices } = blockMesh(b);
@@ -235,6 +272,19 @@ export class MassEditor {
     ball.renderOrder = 10;
     ball.userData.handle = { kind: "rotate" } satisfies Handle;
     this.handles.add(top, ball);
+  }
+
+  private clearBlocks() {
+    for (const d of this.drawn.values()) this.disposeObjects(d.objs);
+    this.drawn.clear();
+    this.blocksGroup.clear();
+  }
+
+  private disposeObjects(objs: THREE.Object3D[]) {
+    for (const o of objs) {
+      (o as THREE.Mesh).geometry?.dispose();
+      this.blocksGroup.remove(o);
+    }
   }
 
   private disposeChildren(g: THREE.Group) {
@@ -348,15 +398,26 @@ export class MassEditor {
   };
 
   private onKey = (e: KeyboardEvent) => {
-    const t = e.target as HTMLElement | null;
-    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+    if (!keyForEditor(e)) return;
     const mod = e.ctrlKey || e.metaKey;
-    const key = e.key.toLowerCase();
-    if (mod && key === "z" && !e.shiftKey) { e.preventDefault(); this.host.undo(); }
-    else if (mod && (key === "y" || (key === "z" && e.shiftKey))) { e.preventDefault(); this.host.redo(); }
+    // e.code is the physical key: Ctrl+Z works on an Arabic layout too (as viewport/assign.ts).
+    const z = e.code === "KeyZ", y = e.code === "KeyY";
+    if (mod && z && !e.shiftKey) { e.preventDefault(); this.host.undo(); }
+    else if (mod && (y || (z && e.shiftKey))) { e.preventDefault(); this.host.redo(); }
     else if ((e.key === "Delete" || e.key === "Backspace") && this.host.selected() != null) { e.preventDefault(); this.host.remove(this.host.selected()!); }
     else if (e.key === "Escape" && this.host.selected() != null) this.host.select(null);
   };
+}
+
+/**
+ * Keys reach the editor only from the 3D view or the page: not while typing in a field, nor on a
+ * button (Delete there must not delete the block), nor inside a dialog.
+ */
+export function keyForEditor(e: { target: EventTarget | null }): boolean {
+  const t = e.target as HTMLElement | null;
+  if (!t || typeof t.closest !== "function") return true;
+  if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable) return false;
+  return !t.closest("[aria-modal='true'], button, [role=dialog]");
 }
 
 /** Plain box (8 corners) for edge lines. */

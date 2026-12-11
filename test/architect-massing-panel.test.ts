@@ -2,15 +2,15 @@
 // settings saved in the project, the debounced live radiation (one run per burst of edits),
 // and putting the massing into the scene through the host's replaceModel service.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MassingPanel, normalizeSettings, COMMIT_DELAY, LIVE_DELAY, type MassingDeps, type ModelInfo, type ReplaceResult } from "../src/architect/massing/panel";
+import { analysisOverlap, blockLabel, qty, MassingPanel, normalizeSettings, COMMIT_DELAY, LIVE_DELAY, type EditorLike, type MassingDeps, type ModelInfo, type ReplaceResult } from "../src/architect/massing/panel";
 import { EN, AR } from "../src/architect/massing/strings";
-import { moveBlock } from "../src/architect/massing/ops";
-import { modelKey } from "../src/architect/massing/model";
+import { addBlock, moveBlock } from "../src/architect/massing/ops";
+import { cleanBlock, emptyModel, heightOf, modelKey } from "../src/architect/massing/model";
 import { MASSING_FILE } from "../src/architect/massing/mesh";
 import { readLinkHeader } from "../src/link/format";
 import type { SolarResult } from "../src/architect/massing/solar";
 
-function setup(opts: { info?: ModelInfo; replace?: (f: File) => Promise<ReplaceResult>; confirm?: boolean } = {}) {
+function setup(opts: { info?: ModelInfo; replace?: (f: File) => Promise<ReplaceResult>; confirm?: boolean; clear?: () => boolean; editor?: EditorLike } = {}) {
   let info: ModelInfo = opts.info ?? { fileName: null, isMassing: false, offset: [0, 0, 0] };
   const computes: { blocks: number; period: string }[] = [];
   const files: File[] = [];
@@ -25,6 +25,8 @@ function setup(opts: { info?: ModelInfo; replace?: (f: File) => Promise<ReplaceR
       return { period: req.period, cell: 2, faces: [], max: 0, ms: 1 } as SolarResult;
     },
     ...(opts.replace ? { replaceModel: async (f: File) => { files.push(f); return opts.replace!(f); } } : {}),
+    ...(opts.clear ? { clearModel: opts.clear } : {}),
+    ...(opts.editor ? { makeEditor: () => opts.editor! } : {}),
     hideModelLayers: () => {},
     viewCentre: () => [0, 0],
     confirm: () => opts.confirm ?? false,
@@ -151,6 +153,53 @@ describe("massing panel", () => {
     expect(yes.files.length).toBe(1);
   });
 
+  it("deleting every block takes the massing model out of the scene (clearModel), retried while busy", async () => {
+    let info: ModelInfo = { fileName: null, isMassing: false, offset: [0, 0, 0] };
+    let clears = 0, busy = true;
+    const t = setup({
+      replace: async () => { info = { fileName: MASSING_FILE, isMassing: true, offset: [0, 0, 0] }; t.setInfo(info); return { ok: true }; },
+      clear: () => { clears++; if (busy) return false; info = { fileName: null, isMassing: false, offset: [0, 0, 0] }; t.setInfo(info); return true; },
+    });
+    t.panel.add();
+    await vi.advanceTimersByTimeAsync(COMMIT_DELAY + 10);
+    expect(t.files.length).toBe(1);
+    t.panel.remove(1);
+    await vi.advanceTimersByTimeAsync(COMMIT_DELAY + 10);
+    expect(clears).toBe(1); // busy: refused
+    busy = false;
+    await vi.advanceTimersByTimeAsync(COMMIT_DELAY + 10);
+    expect(clears).toBe(2);
+    expect(t.panel.getSettings().committed).toBeNull();
+    t.panel.onModelChange(); // the host's modelChanged after clearModel
+    await vi.advanceTimersByTimeAsync(COMMIT_DELAY * 2);
+    expect(clears).toBe(2);
+    expect(t.files.length).toBe(1);
+  });
+
+  it("old colours are dropped at once when settings or the period change (N11)", () => {
+    const calls: (string | null)[] = [];
+    const editor: EditorLike = {
+      setActive() {}, setPassive() {}, sync() {}, dispose() {}, dragging: false, max: 1,
+      setResult: (r) => calls.push(r ? "result" : null),
+    };
+    const t = setup({ editor });
+    t.panel.setActive(true); // creates the editor
+    calls.length = 0;
+    t.panel.setPeriod("summer");
+    expect(calls[0]).toBeNull();
+    calls.length = 0;
+    t.panel.applySettings({});
+    expect(calls[0]).toBeNull();
+  });
+
+  it("overlapping analysis blocks are reported; stacked or apart ones are not (S6)", () => {
+    const a = cleanBlock({ id: 1, w: 10, d: 10, floors: 2 });
+    expect(analysisOverlap([a, cleanBlock({ id: 2, x: 5, w: 10, d: 10, floors: 2 })])).toBe(true);
+    expect(analysisOverlap([a, cleanBlock({ id: 2, x: 10, w: 10, d: 10, floors: 2 })])).toBe(false); // abutting
+    expect(analysisOverlap([a, cleanBlock({ id: 2, w: 6, d: 6, floors: 4, base: heightOf(a) })])).toBe(false); // tower on podium
+    expect(analysisOverlap([a, cleanBlock({ id: 2, x: 5, w: 10, d: 10, floors: 2, role: "context" })])).toBe(false);
+  });
+
   it("without the host service nothing is imported and the panel still edits", async () => {
     const { panel, files } = setup();
     panel.add();
@@ -170,5 +219,19 @@ describe("massing strings", () => {
       expect(ph(get(AR, k)), k).toEqual(ph(get(EN, k)));
       expect(String(get(AR, k)).length, k).toBeGreaterThan(0);
     }
+  });
+  it("Arabic: every Western digit, Latin key name and block name is in an isolate (S5)", () => {
+    for (const k of keys(AR)) {
+      const outside = String(get(AR, k)).replace(/[⁦⁧⁨][^⁩]*⁩/g, "");
+      expect(outside, k).not.toMatch(/\d/);
+      if (k !== "liveLink") expect(outside, k).not.toMatch(/Ctrl|Delete|Alt/); // product names in liveLink are words
+    }
+    const b = addBlock(emptyModel(), { name: "B1", floors: 3, floorHeight: 3.2 }).model.blocks[0];
+    const label = blockLabel(b, AR, true);
+    expect(label).toBe("⁨B1⁩ · ⁦3 × 3.2⁩\u00a0م");
+    expect(label.replace(/[⁦⁧⁨][^⁩]*⁩/g, "")).not.toMatch(/\d/);
+    expect(blockLabel(b, EN, false)).toBe("B1 · 3 × 3.2\u00a0m");
+    expect(qty(true, 1234.4, 0, AR.units.m2)).toBe("⁦1234⁩\u00a0م²");
+    expect(qty(false, 0.12345, 3, EN.units.perM)).toBe("0.123\u00a01/m");
   });
 });

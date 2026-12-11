@@ -4,22 +4,23 @@
  * model. The 3D editing itself is editor.ts. No heavy work here: geometry of a few boxes,
  * radiation in the massing worker, the model import in the app's import worker.
  *
- * The massing becomes the project's model through deps.replaceModel (a host service the main
- * build provides, see DESIGN.md); the blocks themselves are saved in the project with the
- * panel settings, so they stay editable. Without the service the editor still works on its
- * own drawing and offers to save the massing as a .noorlink model file.
+ * The massing becomes the project's model through deps.replaceModel (host service
+ * replaceModel, always as Massing.noorlink, keeping the view); deleting every block takes it
+ * out again (clearModel). The blocks themselves are saved in the project with the panel
+ * settings, so they stay editable. Without the service the editor still works on its own
+ * drawing and offers to save the massing as a .noorlink model file.
  */
 import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
 import { paletteCss } from "../../analysis/colors";
 import { emptyModel, heightOf, modelKey, parseMassing, serializeModel, type Block, type MassingModel } from "./model";
-import { addBlock, blockById, deleteBlock, duplicateBlock, freeSpot, History, setBlock } from "./ops";
+import { addBlock, blockById, deleteBlock, duplicateBlock, freeSpot, History, overlapsPlan, setBlock } from "./ops";
 import { blockStats, massingSnapshot, MASSING_FILE } from "./mesh";
 import { summarize, type MassPeriod, type SolarResult } from "./solar";
 import { LiveScheduler } from "./scheduler";
 import type { MassRequest } from "./client";
 import type { Vec3 } from "./placement";
-import { AR, EN, fill, type MStrings } from "./strings";
+import { AR, EN, fill, iso, type MStrings } from "./strings";
 
 export const mstr = (): MStrings => (lang() === "ar" ? AR : EN);
 
@@ -37,6 +38,8 @@ export interface ModelInfo {
 /** What the 3D editor offers the panel (editor.ts; absent in tests). */
 export interface EditorLike {
   setActive(on: boolean): void;
+  /** Draw the blocks (no handles, no editing) while the panel is not active. */
+  setPassive?(on: boolean): void;
   setResult(r: SolarResult | null, colourBy: boolean): void;
   sync(): void;
   dispose(): void;
@@ -55,6 +58,10 @@ export interface MassingDeps {
   compute(req: MassRequest, text: () => Promise<string | null>): Promise<SolarResult>;
   /** Puts the massing into the scene as the project's model (host service; absent: not offered). */
   replaceModel?(file: File): Promise<ReplaceResult>;
+  /** Takes the model out of the scene (host service); false while an analysis or import runs. */
+  clearModel?(): boolean;
+  /** Stops a running radiation job at once (MassClient.abort). */
+  abortCompute?(): void;
   /** Saves the massing as a model file through the save dialog; returns the label or null. */
   saveModelFile?(name: string, data: Uint8Array): Promise<string | null>;
   /** Hides (true) or shows the massing layers of the model while the editor draws its own. */
@@ -120,7 +127,8 @@ export class MassingPanel {
       (r) => {
         this.result = r;
         const cells = r.faces.reduce((n, f) => n + f.values.length, 0);
-        this.radStatus = fill(mstr().computed, { cells, cell: r.cell, ms: Math.round(r.ms) });
+        const ar = lang() === "ar";
+        this.radStatus = fill(mstr().computed, { cells: iso(ar, cells), cell: iso(ar, fmt(r.cell, 2)), ms: iso(ar, Math.round(r.ms)) });
         this.editor?.setResult(r, this.colour);
         this.queueRender();
       },
@@ -131,6 +139,8 @@ export class MassingPanel {
         this.queueRender();
       },
       LIVE_DELAY,
+      undefined,
+      deps.abortCompute ? { abort: () => deps.abortCompute!(), after: 300 } : null,
     );
   }
 
@@ -155,6 +165,7 @@ export class MassingPanel {
     this.colour = n.colour;
     this.committed = n.committed;
     this.result = null;
+    this.editor?.setResult(null, this.colour); // old colours must not show on these blocks
     this.cancelCommit();
     this.refresh();
   }
@@ -176,6 +187,17 @@ export class MassingPanel {
     this.editor?.setActive(on);
     if (on) this.refresh();
     else this.flushCommit();
+    this.updatePassive();
+  }
+
+  /**
+   * While another tool is open, the editor still draws the blocks when the scene's model is not
+   * (yet) this massing and nothing else is there: they do not vanish while a commit waits.
+   */
+  private updatePassive() {
+    const info = this.deps.modelInfo();
+    const inScene = info.isMassing && modelKey(this.history.model) === this.committed;
+    this.editor?.setPassive?.(!this.active && !inScene && (info.isMassing || info.fileName == null));
   }
 
   /** The model, its roles, the site or north changed. */
@@ -184,6 +206,7 @@ export class MassingPanel {
     if (!info.isMassing) this.committed = null;
     if (this.active) this.deps.hideModelLayers(info.isMassing);
     this.refresh();
+    this.updatePassive();
   }
 
   dispose() {
@@ -293,6 +316,7 @@ export class MassingPanel {
   setPeriod(p: MassPeriod) {
     this.period = p;
     this.result = null;
+    this.editor?.setResult(null, this.colour);
     this.deps.markDirty();
     this.scheduleRadiation(0);
     this.render();
@@ -357,7 +381,20 @@ export class MassingPanel {
     const m = this.history.model;
     const key = modelKey(m);
     const info = this.deps.modelInfo();
-    if (!m.blocks.length) return; // an empty massing has no geometry to import
+    if (!m.blocks.length) {
+      // Every block deleted: take the massing model out of the scene (an empty massing has no geometry).
+      if (!info.isMassing || !this.deps.clearModel) return;
+      if (this.deps.clearModel()) {
+        this.committed = null;
+        this.modelStatus = mstr().cleared;
+        this.deps.markDirty();
+      } else {
+        this.modelStatus = mstr().held;
+        this.scheduleCommit(); // busy: try again
+      }
+      this.render();
+      return;
+    }
     if (info.isMassing && key === this.committed) return;
     if (!info.isMassing && info.fileName != null) {
       if (!replaceOther || !this.deps.confirm(fill(mstr().replaceAsk, { file: info.fileName }))) return;
@@ -381,6 +418,7 @@ export class MassingPanel {
       this.updating = false;
       // Edits made while the import ran: another round.
       if (modelKey(this.history.model) !== this.committed && this.ownsModel() && this.deps.modelInfo().isMassing) this.scheduleCommit();
+      this.updatePassive();
       this.render();
     }
   }
@@ -440,7 +478,7 @@ export class MassingPanel {
             type: "button", class: "btn", "aria-pressed": String(b.id === this.sel),
             style: `width:100%;text-align:start;margin:2px 0;${b.id === this.sel ? "font-weight:600" : ""}`,
             onclick: () => { this.sel = b.id === this.sel ? null : b.id; this.editor?.sync(); this.render(); },
-          }, `${b.name} · ${b.floors} × ${fmt(b.floorHeight, 2)} ${T.units.m}${b.role === "context" ? ` · ${T.roles.context.split(" (")[0]}` : ""}`)))));
+          }, blockLabel(b, T, lang() === "ar"))))));
   }
 
   private blockFields(b: Block): HTMLElement {
@@ -458,7 +496,7 @@ export class MassingPanel {
       numField(T.depth, b.d, T.units.m, (v) => this.set({ d: v })),
       numField(T.floors, b.floors, "#", (v) => this.set({ floors: v }), 1, 1),
       numField(T.floorHeight, b.floorHeight, T.units.m, (v) => this.set({ floorHeight: v }), 0.1),
-      h("p", { class: "small", style: "margin:2px 0" }, `${T.height}: ${fmt(heightOf(b), 2)} ${T.units.m}`),
+      h("p", { class: "small", style: "margin:2px 0" }, `${T.height}: ${qty(lang() === "ar", heightOf(b), 2, T.units.m)}`),
       numField(T.rotation, b.rot, T.units.deg, (v) => this.set({ rot: v }), 5),
       numField(T.base, b.base, T.units.m, (v) => this.set({ base: v }), 0.5, 0),
       numField(T.x, b.x, T.units.m, (v) => this.set({ x: v })),
@@ -489,27 +527,48 @@ export class MassingPanel {
       out.append(h("p", { class: "muted small" }, T.notModel),
         h("button", { type: "button", class: "btn", disabled: !has || this.updating, onclick: () => void this.commitModel(false) }, T.update));
     }
+    if (this.deps.replaceModel && (info.isMassing || info.fileName == null)) out.append(h("p", { class: "muted small" }, T.liveLink));
     if (this.modelStatus) out.append(h("p", { class: "small", role: "status", "aria-live": "polite" }, this.modelStatus));
     return out;
   }
 
+  private overlapMemo: { key: string; v: boolean } | null = null;
+
+  /** Analysis blocks overlapping in plan and in height (memoised per model). */
+  private overlaps(m: MassingModel): boolean {
+    const key = modelKey(m);
+    if (this.overlapMemo?.key !== key) this.overlapMemo = { key, v: analysisOverlap(m.blocks) };
+    return this.overlapMemo.v;
+  }
+
   private resultsSection(m: MassingModel): HTMLElement {
     const T = mstr();
+    const ar = lang() === "ar";
     const an = m.blocks.filter((b) => b.role === "analysis");
     const tot = an.reduce((s, b) => {
       const x = blockStats(b);
       return { fp: s.fp + x.footprint, gfa: s.gfa + x.gfa, vol: s.vol + x.volume, env: s.env + x.envelope };
     }, { fp: 0, gfa: 0, vol: 0, env: 0 });
+    const rows = this.result ? summarize(this.result) : null;
+    // Exposed envelope (radiation cells outside other blocks): the compactness then leaves out party walls.
+    const exposed = rows ? rows.reduce((a, r) => a + r.area, 0) : null;
+    const buried = rows ? rows.reduce((a, r) => a + r.buried, 0) : 0;
+    const env = exposed ?? tot.env;
     const kv = (k: string, v: string) => [h("dt", {}, k), h("dd", { style: "margin:0 0 4px" }, v)];
     const out = h("div", {},
       h("h3", {}, T.results),
       h("h4", { style: "margin:4px 0" }, T.totals),
       h("dl", { class: "small" },
-        ...kv(T.footprint, `${fmt(tot.fp, 0)} ${T.units.m2}`),
-        ...kv(T.gfa, `${fmt(tot.gfa, 0)} ${T.units.m2}`),
-        ...kv(T.volume, `${fmt(tot.vol, 0)} ${T.units.m3}`),
-        ...kv(T.envelope, `${fmt(tot.env, 0)} ${T.units.m2}`),
-        ...kv(T.compactness, tot.vol > 0 ? `${fmt(tot.env / tot.vol, 3)} ${T.units.perM}` : "–")),
+        ...kv(T.footprint, qty(ar, tot.fp, 0, T.units.m2)),
+        ...kv(T.gfa, qty(ar, tot.gfa, 0, T.units.m2)),
+        ...kv(T.volume, qty(ar, tot.vol, 0, T.units.m3)),
+        ...kv(T.envelope, qty(ar, tot.env, 0, T.units.m2)),
+        ...(exposed != null ? kv(T.exposed, qty(ar, exposed, 0, T.units.m2)) : []),
+        ...(buried > 0.5 ? kv(T.partyWall, qty(ar, buried, 0, T.units.m2)) : []),
+        ...kv(T.compactness, tot.vol > 0 ? qty(ar, env / tot.vol, 3, T.units.perM) : "–")),
+    );
+    if (this.overlaps(m)) out.append(h("p", { class: "small", role: "note" }, T.overlap));
+    out.append(
       h("h4", { style: "margin:4px 0" }, T.radiation),
       h("label", { style: "display:flex;flex-direction:column;gap:4px;margin:4px 0" }, h("span", { class: "small" }, T.period),
         h("select", { style: "width:100%;min-width:0", onchange: (e: Event) => this.setPeriod((e.target as HTMLSelectElement).value as MassPeriod) },
@@ -519,20 +578,46 @@ export class MassingPanel {
     );
     if (this.result && this.colour) {
       out.append(h("div", { class: "small", style: "margin:4px 0" },
-        h("div", { style: `height:10px;border-radius:3px;background:${paletteCss("original", lang() === "ar" ? "to left" : "to right")}` }),
-        h("div", { style: "display:flex;justify-content:space-between" }, h("span", {}, "0"), h("span", {}, `${fmt(this.editor?.max ?? this.result.max, 0)} ${T.units.kwh}`))));
+        h("div", { style: `height:10px;border-radius:3px;background:${paletteCss("original", ar ? "to left" : "to right")}` }),
+        h("div", { style: "display:flex;justify-content:space-between" }, h("span", {}, iso(ar, "0")), h("span", {}, qty(ar, this.editor?.max ?? this.result.max, 0, T.units.kwh)))));
     }
-    if (this.result) {
-      const rows = summarize(this.result).filter((r) => r.area > 0);
+    if (rows) {
       out.append(h("table", { class: "small", style: "width:100%;border-collapse:collapse" },
         h("thead", {}, h("tr", {}, ...[T.orientation, `${T.area} (${T.units.m2})`, `${T.mean} (${T.units.kwh})`, T.shaded].map((c) => h("th", { style: "text-align:start;font-weight:600" }, c)))),
-        h("tbody", {}, ...rows.map((r) => h("tr", {},
-          h("td", {}, T.compass[r.compass]), h("td", {}, fmt(r.area, 0)), h("td", {}, fmt(r.mean, 0)), h("td", {}, `${fmt(100 * r.shaded, 0)}%`))))));
+        h("tbody", {}, ...rows.filter((r) => r.area > 0).map((r) => h("tr", {},
+          h("td", {}, T.compass[r.compass]), h("td", {}, iso(ar, fmt(r.area, 0))), h("td", {}, iso(ar, fmt(r.mean, 0))), h("td", {}, iso(ar, `${fmt(100 * r.shaded, 0)}\u00a0%`)))))));
     }
     if (this.radStatus) out.append(h("p", { class: "muted small", role: "status", "aria-live": "polite" }, this.radStatus));
     out.append(h("p", { class: "muted small" }, T.method));
     return out;
   }
+}
+
+/** A number with its unit; in Arabic the number is isolated (the unit follows in reading order). */
+export function qty(ar: boolean, v: number, digits: number, unit: string): string {
+  return `${iso(ar, fmt(v, digits))}\u00a0${unit}`;
+}
+
+/** The block list label: name · floors × floor height, role when context. Names may be Latin ("B1"): isolated in Arabic. */
+export function blockLabel(b: Block, T: MStrings, ar: boolean): string {
+  const ctx = b.role === "context" ? ` · ${T.roles.context.split(" (")[0]}` : "";
+  return `${ar ? `\u2068${b.name}\u2069` : b.name} · ${iso(ar, `${b.floors} × ${fmt(b.floorHeight, 2)}`)}\u00a0${T.units.m}${ctx}`;
+}
+
+/** Two analysis blocks overlap in plan and their height ranges overlap (their sums count it twice). */
+export function analysisOverlap(blocks: Block[]): boolean {
+  const an = blocks.filter((b) => b.role === "analysis");
+  for (let i = 0; i < an.length; i++) {
+    const a = an[i], az = [a.base, a.base + heightOf(a)];
+    for (let j = i + 1; j < an.length; j++) {
+      const b = an[j], bz = [b.base, b.base + heightOf(b)];
+      if (az[1] <= bz[0] + 1e-9 || bz[1] <= az[0] + 1e-9) continue;
+      // Cheap reject on the bounding circles before the separating-axis test.
+      if (Math.hypot(a.x - b.x, a.y - b.y) >= (Math.hypot(a.w, a.d) + Math.hypot(b.w, b.d)) / 2) continue;
+      if (overlapsPlan(a, b)) return true;
+    }
+  }
+  return false;
 }
 
 /** Western digits, fixed decimals without trailing zeros noise for whole numbers. */
