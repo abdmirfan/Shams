@@ -5,6 +5,7 @@
  * the imported file's own axes and units. A panel checks for each service and
  * hides what is missing. Owned by the main build.
  */
+import type { RoomStore } from "../../energy/room-store";
 import * as THREE from "three";
 import { builtinClimateText, loadBuiltinClimate, projectClimateText } from "../../climate/builtin";
 import type { FutureClimateInfo, ProjectFutureClimate } from "../../project/futureclimate";
@@ -75,6 +76,11 @@ export interface HostServices {
   carbonStore?(): CarbonCacheStore;
   /** The rhino3dm module (MIT), loaded once. */
   rhino?(): Promise<unknown>;
+  /**
+   * The app's one room store (src/energy/room-store.ts): rooms, windows and shades made from the
+   * model, shared by every analysis so they all see the same rooms and ids. Absent with no store.
+   */
+  rooms?: RoomStore;
   /** A world point in the imported file's own axes and units (identity before any import). */
   toFile?(p: THREE.Vector3): THREE.Vector3;
 }
@@ -91,6 +97,7 @@ export interface ServiceDeps {
   pickHint(): string;
   notGlass(): string;
   saveTitle(): string;
+  rooms?: RoomStore;
 }
 
 export function makeServices(d: ServiceDeps): HostServices {
@@ -100,6 +107,7 @@ export function makeServices(d: ServiceDeps): HostServices {
   const previewMat = new THREE.MeshLambertMaterial({ color: 0xc9a46a, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
 
   return {
+    ...(d.rooms ? { rooms: d.rooms } : {}),
     async climate() {
       // Always the project's own site and climate release (loaded once, then cached): the
       // most recently loaded file can be another city's after the site changed.
