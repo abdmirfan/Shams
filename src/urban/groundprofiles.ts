@@ -8,7 +8,8 @@
  * library's "grass" soil, ISO 10456 / ISO 13370 clay or silt), as under most of Baghdad, where
  * the water table is shallow.
  */
-import { energyRoughness } from "../materials/energy";
+import { CONSTRUCTIONS } from "../materials/data";
+import { energyRoughness, layerEquivalent, reversedConstruction } from "../materials/energy";
 import { getMaterial, prop } from "../materials/library";
 import type { GroundLayer, GroundProfile } from "./groundtemp";
 
@@ -78,5 +79,66 @@ export function groundProfile(id: string): ResolvedProfile {
   return {
     profile: { layers, solAbs, emissivity, roughness: evaporation === "water" ? "VerySmooth" : m ? energyRoughness(id).value : "MediumRough", evaporation },
     surfaceId: id, defaulted,
+  };
+}
+
+// ---------------------------------------------------------------- walls, roofs, glass (U1 stage 2)
+
+/** Inside surface resistance m²K/W (ISO 6946, horizontal heat flow), used for every building surface. */
+export const INSIDE_RSI = 0.13;
+/** Outside surface resistance m²K/W (ISO 6946) taken off a glazing unit's U to get its inside film. */
+const OUTSIDE_RSE = 0.04;
+
+export type BuildingSurfaceKind = "wall" | "roof" | "soffit";
+
+/** Default build-ups when the surface material is not the outer layer of a library construction. */
+export const DEFAULT_CONSTRUCTION: Record<BuildingSurfaceKind, string> = { wall: "wall-brick-240", roof: "roof-slab", soffit: "roof-slab" };
+
+export interface ResolvedBuildingProfile extends ResolvedProfile {
+  /** Construction used, or "glass". */
+  construction: string;
+}
+
+/**
+ * The profile of a building surface with an inside at `indoorT` (°C). Glass: one 6 mm pane whose
+ * inside film reproduces the unit's U value, solar absorptance 1 − τ_sol − ρ_sol of the unit.
+ * Otherwise the library construction whose outer layer is the surface material, or the default
+ * construction for its kind (a soffit is the roof slab seen from below); its equivalent layers
+ * (layerEquivalent: bridged layers and air gaps as ISO 6946 resistances) from outside to inside.
+ * The outside optics (absorptance, emissivity, roughness) are always the surface material's own.
+ */
+export function buildingProfile(materialId: string, kind: BuildingSurfaceKind, indoorT: number): ResolvedBuildingProfile {
+  const m = getMaterial(materialId);
+  const defaulted: string[] = [];
+  const glass = !!m?.glazing || prop(materialId, "vt") !== undefined;
+  if (glass) {
+    const u = prop(materialId, "uValue") ?? 5.8;
+    const tau = prop(materialId, "solTrans"), rho = prop(materialId, "solReflOut");
+    const solAbs = tau !== undefined && rho !== undefined ? Math.max(0, 1 - tau - rho) : 0.1;
+    if (tau === undefined || rho === undefined) defaulted.push(`${materialId}: glass absorptance`);
+    if (prop(materialId, "uValue") === undefined) defaulted.push(`${materialId}: U value`);
+    const t = 0.006, k = 1.0;
+    const rIn = Math.max(0.05, 1 / u - OUTSIDE_RSE - t / k);
+    return {
+      profile: { layers: [{ k, rho: 2500, c: 840, thickness: t }], solAbs, emissivity: 0.84, roughness: "VerySmooth", evaporation: "none", inner: { t: indoorT, h: 1 / rIn } },
+      surfaceId: materialId, defaulted, construction: "glass",
+    };
+  }
+  const want = kind === "soffit" ? "roof" : kind;
+  const own = CONSTRUCTIONS.find((c) => c.kind === want && !c.door && c.exposure !== "interior" && c.layers[0]?.material === materialId);
+  const cons = own ?? CONSTRUCTIONS.find((c) => c.id === DEFAULT_CONSTRUCTION[kind])!;
+  let eq = layerEquivalent(cons);
+  if (kind === "soffit") eq = reversedConstruction(eq);
+  const layers: GroundLayer[] = eq.layers.map((l) => {
+    if (l.type === "airGap") return { k: l.thickness / l.resistance, rho: 1.2, c: 1005, thickness: l.thickness };
+    if (l.density === undefined || l.specificHeat === undefined) defaulted.push(`${l.material}: heat capacity`);
+    return { k: l.conductivity, rho: l.density ?? 1500, c: l.specificHeat ?? 1000, thickness: l.thickness };
+  });
+  const solAbs = prop(materialId, "solAbs") ?? 0.7;
+  const emissivity = prop(materialId, "emissivity") ?? 0.9;
+  if (prop(materialId, "solAbs") == null || prop(materialId, "emissivity") == null) defaulted.push(`${materialId}: optics`);
+  return {
+    profile: { layers, solAbs, emissivity, roughness: m ? energyRoughness(materialId).value : "MediumRough", evaporation: "none", inner: { t: indoorT, h: 1 / INSIDE_RSI } },
+    surfaceId: materialId, defaulted, construction: cons.id,
   };
 }

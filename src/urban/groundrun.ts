@@ -22,11 +22,16 @@ export interface GroundRunWeather {
   dni: ArrayLike<number>;
   dhi: ArrayLike<number>;
   ghi?: ArrayLike<number>;
+  /** Direction the wind comes from, degrees clockwise from north (walls: windward or leeward). */
+  windDir?: ArrayLike<number>;
 }
 
 export interface GroundRunInput {
   pool: SunHoursPool;
-  /** Ground cells: points, normals (upward), profile index per cell. */
+  /**
+   * Cells: points, normals, profile index per cell. Ground cells face up; wall and roof cells
+   * (profiles with an inside boundary) may face any way.
+   */
   cells: { points: Float32Array; normals: Float32Array; profile: Uint8Array };
   profiles: GroundProfile[];
   weather: GroundRunWeather;
@@ -42,6 +47,10 @@ export interface GroundRunInput {
   leafOff?: Uint8Array;
   /** As SunHoursJob.maxAbs. */
   maxAbs?: number;
+  /** Ground level (m, model z): the wind on a wall or roof cell is taken at its height above it. */
+  groundZ?: number;
+  /** Albedo of the open ground, for the sunlight it reflects onto walls (EnergyPlus convention, default 0.2). */
+  groundAlbedo?: number;
   signal?: AbortSignal;
   onProgress?: (stage: "sky" | "sun" | "model", fraction: number) => void;
 }
@@ -82,6 +91,8 @@ export async function runGroundTemperature(a: GroundRunInput): Promise<GroundRun
   // Weather of the run hours.
   const tAir = new Float64Array(H), rh = new Float64Array(H), pr = new Float64Array(H), wind = new Float64Array(H), ir = new Float64Array(H), day = new Float64Array(H);
   let missingIr = 0;
+  // Wind direction (from), as a horizontal unit vector in model axes; zero when calm or unknown.
+  const windFrom = new Float32Array(2 * H);
   for (let h = 0; h < H; h++) {
     const y = hoyOf(h);
     tAir[h] = finite(w.dryBulb[y], NaN);
@@ -90,6 +101,11 @@ export async function runGroundTemperature(a: GroundRunInput): Promise<GroundRun
     wind[h] = Math.max(0, finite(w.windSpeed[y], 0));
     ir[h] = w.horIR[y];
     if (!Number.isFinite(ir[h])) missingIr++;
+    const wd = w.windDir?.[y];
+    if (wind[h] > 0 && wd !== undefined && Number.isFinite(wd) && wd >= 0 && wd <= 360) {
+      const t = (wd * Math.PI) / 180, v = toModelAxes([Math.sin(t), Math.cos(t), 0], a.north);
+      windFrom[2 * h] = v[0]; windFrom[2 * h + 1] = v[1];
+    }
     if (!Number.isFinite(tAir[h])) throw new Error("The climate file has missing air temperatures in the run period.");
   }
   if (missingIr) throw new Error("The climate file has no sky infrared radiation for the run period: the ground temperature needs it.");
@@ -101,13 +117,16 @@ export async function runGroundTemperature(a: GroundRunInput): Promise<GroundRun
   const runIndex = new Map<number, number>();
   for (let h = 0; h < H; h++) runIndex.set(hoyOf(h), h);
   const diffuse = new Float32Array(H * P);
+  // Unobstructed global horizontal of the same sky (sunlight reflected by the ground onto walls).
+  const ghi = new Float32Array(H);
   const sunV: number[] = [], sunH: number[] = [], dniL: number[] = [];
   const s0 = fromDayOfYear(startDoy), s1 = fromDayOfYear(outDoy);
   forEachSkyHour({ location: w.location, dni: w.dni, dhi: w.dhi, ghi: w.ghi } as never,
     { startMonth: s0.month, startDay: s0.day, endMonth: s1.month, endDay: s1.day, startHour: 0, endHour: 23 }, { density: 1 }, (hr) => {
       const h = runIndex.get(hr.hoy);
       if (h === undefined) return;
-      if (hr.dhi > 0) for (let p = 0; p < P; p++) diffuse[h * P + p] = hr.diffuse[p];
+      if (hr.dhi > 0) for (let p = 0; p < P; p++) { diffuse[h * P + p] = hr.diffuse[p]; ghi[h] += hr.diffuse[p] * Math.max(0, patches.altitude[p] > 0 ? Math.sin(patches.altitude[p]) : 0); }
+      if (hr.alt > 0 && hr.dni > 1e-4) ghi[h] += hr.dni * Math.sin(hr.alt);
       if (hr.alt > 0) day[h] = 1;
       if (hr.alt > 0 && hr.dni > 1e-4) {
         const v = toModelAxes(hr.sun, a.north);
@@ -133,6 +152,7 @@ export async function runGroundTemperature(a: GroundRunInput): Promise<GroundRun
     options, patchVectors: skyDirs.vectors, solidAngle: Float64Array.from(patches.solidAngle), diffuse,
     sunVectors: sunDirs.vectors, sunHour: Int32Array.from(sunH), dni: Float32Array.from(dniL), leafOff,
     outStart: 24 * spin, outHours: 24, offset,
+    windFrom, ghi, groundAlbedo: a.groundAlbedo ?? 0.2, groundZ: a.groundZ ?? 0,
   };
   const key = groundKey++;
   const Wp = Math.ceil(P / 32), Ws = Math.max(1, Math.ceil(sunDirs.count / 32));
@@ -159,12 +179,12 @@ export async function runGroundTemperature(a: GroundRunInput): Promise<GroundRun
     // Free the workers' copy of the setup also when the run fails or is cancelled.
     await a.pool.callAll("groundRelease", {}).catch(() => undefined);
   }
-  const surface = new Float32Array(n * 24), skyView = new Float32Array(n), absorbed = new Float32Array(n);
+  const surface = new Float32Array(n * 24), irradiance = new Float32Array(n * 24), skyView = new Float32Array(n), absorbed = new Float32Array(n);
   let o = 0, runs = 0;
   for (const p of parts) {
-    surface.set(p.surface, o * 24); skyView.set(p.skyView, o); absorbed.set(p.absorbed, o);
+    surface.set(p.surface, o * 24); irradiance.set(p.irradiance, o * 24); skyView.set(p.skyView, o); absorbed.set(p.absorbed, o);
     o += p.skyView.length; runs += p.runs;
   }
   const air = Float32Array.from({ length: 24 }, (_, i) => tAir[24 * spin + i]);
-  return { surface, skyView, absorbed, hours: 24, air, bottomT, runs, rayOffset: offset };
+  return { surface, irradiance, skyView, absorbed, hours: 24, air, bottomT, runs, rayOffset: offset };
 }

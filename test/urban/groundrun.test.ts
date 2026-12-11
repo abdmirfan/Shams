@@ -11,7 +11,7 @@ import { SunHoursPool } from "../../src/analysis/pool";
 import { forEachSkyHour, skyPatches } from "../../src/analysis/sky";
 import { parseEpw } from "../../src/climate/epw";
 import { dayOfYear } from "../../src/solar/time";
-import { GROUND_MATERIAL_IDS, groundProfile } from "../../src/urban/groundprofiles";
+import { buildingProfile, GROUND_MATERIAL_IDS, groundProfile } from "../../src/urban/groundprofiles";
 import { GROUND_SPINUP_DAYS, GROUND_WARMUP_DAYS, runGroundTemperature } from "../../src/urban/groundrun";
 import { groundSurfaceTemperature, TERRAIN } from "../../src/urban/groundtemp";
 import type { Tree } from "../../src/urban/trees";
@@ -171,4 +171,56 @@ describe("U4 ground temperature run", () => {
     expect(r.surface.length).toBe(24);
     expect(Number.isFinite(r.surface[13])).toBe(true);
   }, 120_000);
+
+  it("a west wall cell (U1 stage 2) = the 1-D wall model fed independently summed sun, sky, ground-reflected light and wind side", async () => {
+    const pl = pool(far());
+    const wall = buildingProfile("generic-wall", "wall", 25).profile;
+    const cells = { points: Float32Array.of(0, 0, 1.5), normals: Float32Array.of(-1, 0, 0), profile: Uint8Array.of(0) };
+    const SPIN = 4;
+    const wx = { ...weather, windDir: epw.windDir };
+    const r = await runGroundTemperature({ pool: pl, cells, profiles: [wall], weather: wx, north: 0, month: 7, day: 21, spinupDays: SPIN, groundZ: 0, groundAlbedo: 0.2 });
+    pl.dispose();
+    expect(Math.abs(r.skyView[0] - 0.5)).toBeLessThan(0.01); // 145 patches: 0.493
+    const spin = SPIN, H = 24 * (spin + 1), start = (dayOfYear({ month: 7, day: 21 }) - spin) * 24;
+    const G = new Float64Array(H), patches = skyPatches(1);
+    let sv = 0, full = 0;
+    for (let p = 0; p < patches.count; p++) {
+      sv += Math.max(0, -patches.vectors[3 * p]) * patches.solidAngle[p];
+      full += Math.max(0, patches.vectors[3 * p + 2]) * patches.solidAngle[p];
+    }
+    forEachSkyHour(weather as never, { startMonth: 7, startDay: 21 - spin, endMonth: 7, endDay: 21, startHour: 0, endHour: 23 }, { density: 1 }, (h) => {
+      const i = h.hoy - start;
+      if (i < 0 || i >= H) return;
+      let ghi = 0;
+      if (h.alt > 0 && h.dni > 1e-4) { G[i] += h.dni * Math.max(0, -h.sun[0]); ghi += h.dni * Math.sin(h.alt); }
+      if (h.dhi > 0) for (let p = 0; p < patches.count; p++) {
+        G[i] += h.diffuse[p] * Math.max(0, -patches.vectors[3 * p]);
+        ghi += h.diffuse[p] * Math.sin(patches.altitude[p]);
+      }
+      G[i] += 0.2 * ghi * 0.5;
+    });
+    const slice = (a: Float32Array) => Float64Array.from({ length: H }, (_, i) => a[start + i]);
+    const windward = Float64Array.from({ length: H }, (_, i) => {
+      const v = epw.windSpeed[start + i], d0 = epw.windDir[start + i];
+      if (!(v > 0)) return 1;
+      let d = Math.abs(d0 - 270) % 360;
+      if (d > 180) d = 360 - d;
+      return d <= 90 ? 1 : 0;
+    });
+    let mean = 0; for (const v of epw.dryBulb) mean += v; mean /= 8760;
+    const ref = groundSurfaceTemperature(wall, {
+      tAir: slice(epw.dryBulb), rh: slice(epw.rh), pressure: slice(epw.pressure), wind: slice(epw.windSpeed), ir: slice(epw.horIR),
+      day: Float64Array.from(G, (g) => (g > 0 ? 1 : 0)), tAir0: epw.dryBulb[start - 1],
+    }, G, sv / full, { bottomT: mean, terrain: TERRAIN.suburbs, warmupDays: GROUND_WARMUP_DAYS, cosTilt: 0, windward, windHeight: 1.5 }).surface;
+    let worst = 0, worstG = 0;
+    for (let i = 0; i < 24; i++) {
+      worst = Math.max(worst, Math.abs(r.surface[i] - ref[24 * spin + i]));
+      worstG = Math.max(worstG, Math.abs(r.irradiance[i] - G[24 * spin + i]));
+    }
+    const pk = Math.max(...r.surface.subarray(0, 24)), hr = r.surface.indexOf(pk);
+    process.stderr.write(`Wall cell vs independent forcing: worst ${worst.toFixed(4)} K, irradiance ${worstG.toFixed(3)} W/m²; peak ${pk.toFixed(1)} °C at ${hr}:00\n`);
+    expect(worst).toBeLessThan(0.05);
+    expect(worstG).toBeLessThan(0.5);
+    expect(hr).toBeGreaterThanOrEqual(14);
+  }, 60_000);
 });

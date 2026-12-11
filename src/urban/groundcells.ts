@@ -29,6 +29,13 @@ export interface GroundSetup {
   outHours: number;
   /** Ray offset the visibility passes used (m). */
   offset: number;
+  /** Per run hour, the direction the wind comes from (horizontal unit vector, model axes; 0,0 calm). */
+  windFrom?: Float32Array;
+  /** Per run hour, unobstructed global horizontal W/m², and the open ground's albedo: tilted cells get ρ·GHI·(1 − cos Σ)/2. */
+  ghi?: Float32Array;
+  groundAlbedo?: number;
+  /** Ground level (model z): wall and roof cells take the wind at their height above it. */
+  groundZ?: number;
 }
 
 export interface GroundChunk {
@@ -53,6 +60,8 @@ function hashSeries(a: Float64Array, extra: number): string {
 export interface GroundCellsResult {
   /** Hour-mean surface temperature °C, cell-major (cells × outHours). */
   surface: Float32Array;
+  /** Hour-mean shortwave reaching the cell W/m² (sun, sky, ground-reflected; trees applied), cells × outHours. */
+  irradiance: Float32Array;
   /** Sky view per cell (cosine-weighted, trees with leaves of the output day). */
   skyView: Float32Array;
   /** Shortwave absorbed over the output day, kWh/m², per cell. */
@@ -64,12 +73,13 @@ export interface GroundCellsResult {
 export function groundCells(s: GroundSetup, c: GroundChunk, trees: { index: TreeIndex; scratch: TreeRay } | null): GroundCellsResult {
   const n = c.profile.length, P = s.solidAngle.length, S = s.sunHour.length, H = s.hours;
   const Wp = Math.ceil(P / 32), Ws = Math.max(1, Math.ceil(S / 32));
-  const surface = new Float32Array(n * s.outHours), skyView = new Float32Array(n), absorbed = new Float32Array(n);
+  const surface = new Float32Array(n * s.outHours), irradiance = new Float32Array(n * s.outHours), skyView = new Float32Array(n), absorbed = new Float32Array(n);
   // Full-sky normalisation of the cosine-weighted sky view (open horizontal ground = 1).
   let full = 0;
   for (let p = 0; p < P; p++) full += Math.max(0, s.patchVectors[3 * p + 2]) * s.solidAngle[p];
   const G = new Float64Array(H);
-  const memo = new Map<string, { g: Float64Array; sky: number; out: Float64Array }[]>();
+  const windward = new Float64Array(H);
+  const memo = new Map<string, { g: Float64Array; sky: number; ww: Float64Array; cos: number; zw: number; out: Float64Array }[]>();
   let runs = 0;
   const outMonthLeafOff = s.leafOff[s.outStart] === 1;
   for (let i = 0; i < n; i++) {
@@ -106,21 +116,37 @@ export function groundCells(s: GroundSetup, c: GroundChunk, trees: { index: Tree
     const fSky = full > 0 ? sv / full : 0;
     skyView[i] = fSky;
     const prof = c.profile[i];
-    const key = `${prof}|${hashSeries(G, fSky)}`;
-    // Shared only when the series and sky view are exactly equal (the hash just finds candidates).
+    const pr = s.profiles[prof];
+    // Orientation: tilt for convection and the sky/air split; tilted cells also get the sunlight
+    // reflected by the open ground, and the hourly windward/leeward side.
+    const cosT = Math.abs(nz) > 0.999999 ? Math.sign(nz) : nz;
+    if (cosT < 1 && s.ghi) {
+      const f = ((s.groundAlbedo ?? 0.2) * (1 - cosT)) / 2;
+      for (let h = 0; h < H; h++) G[h] += f * s.ghi[h];
+    }
+    const hl = Math.hypot(nx, ny);
+    for (let h = 0; h < H; h++) {
+      const wx = s.windFrom ? s.windFrom[2 * h] : 0, wy = s.windFrom ? s.windFrom[2 * h + 1] : 0;
+      windward[h] = hl < 1e-9 || (wx === 0 && wy === 0) || nx * wx + ny * wy >= 0 ? 1 : 0;
+    }
+    // Wind height: ground cells as set (1.1 m); a wall or roof cell at its height above the ground.
+    const zw = pr.inner ? Math.max(1, Math.round((c.points[3 * i + 2] - (s.groundZ ?? 0)) * 10) / 10) : (s.options.windHeight ?? 1.1);
+    const key = `${prof}|${hashSeries(G, fSky)}|${cosT}|${zw}|${hashSeries(windward, 0)}`;
+    // Shared only when everything the model sees is exactly equal (the hash just finds candidates).
     const bucket = memo.get(key) ?? [];
-    let out = bucket.find((e) => e.sky === fSky && e.g.every((v, h) => v === G[h]))?.out;
+    let out = bucket.find((e) => e.sky === fSky && e.cos === cosT && e.zw === zw && e.g.every((v, h) => v === G[h]) && e.ww.every((v, h) => v === windward[h]))?.out;
     if (!out) {
-      const r = groundSurfaceTemperature(s.profiles[prof], s.weather, G, fSky, s.options);
+      const r = groundSurfaceTemperature(pr, s.weather, G, fSky, { ...s.options, cosTilt: cosT, windward, windHeight: zw });
       out = r.surface.subarray(s.outStart, s.outStart + s.outHours);
-      bucket.push({ g: Float64Array.from(G), sky: fSky, out });
+      bucket.push({ g: Float64Array.from(G), sky: fSky, ww: Float64Array.from(windward), cos: cosT, zw, out });
       memo.set(key, bucket);
       runs++;
     }
     surface.set(out, i * s.outHours);
+    for (let h = 0; h < s.outHours; h++) irradiance[i * s.outHours + h] = G[s.outStart + h];
     let abs = 0;
     for (let h = s.outStart; h < s.outStart + s.outHours; h++) abs += G[h];
     absorbed[i] = (abs * s.profiles[prof].solAbs) / 1000;
   }
-  return { surface, skyView, absorbed, runs };
+  return { surface, irradiance, skyView, absorbed, runs };
 }
