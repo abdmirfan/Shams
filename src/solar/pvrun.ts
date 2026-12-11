@@ -22,6 +22,8 @@
 import type { AnalysisGrid } from "../analysis/grid";
 import type { SunHoursPool } from "../analysis/pool";
 import { wordsPerCell } from "../analysis/radiation";
+import { effectiveRayOffset } from "../analysis/sunhours";
+import type { Tree } from "../urban/trees";
 import type { PvCellsResult, PvSystemSpec, PvWeather } from "./pvgrid";
 import { COLLECTORS, INVERTER, inverterAc, inverterDcRating, type CollectorType, MODULES, T_NOCT, totalLoss, WIND_TWO_STORY_M, type CollectorSpec, type Losses, type ModuleType, type Mounting } from "./pvmodel";
 
@@ -56,6 +58,10 @@ export interface PvRunInput {
   tFluid?: number;
   /** Ray start offset (m), default 0.1. */
   offset?: number;
+  /** Trees (U3): crowns filter the sky and the sun seen by each panel; trunks block. */
+  trees?: readonly Tree[];
+  /** Months 1–12 in which deciduous crowns are leafless (default none). */
+  leafOffMonths?: number[];
   signal?: AbortSignal;
   onProgress?: (stage: PvStage, fraction: number) => void;
 }
@@ -184,7 +190,16 @@ async function runPvInner(input: PvRunInput): Promise<PvRunResult> {
     soiling: thermal ? input.losses.soiling / 100 : undefined,
   };
   const key = nextKey++;
-  const setup = { fn: "pvSetup", args: { key, weather: input.weather, density: input.density, north: input.north, albedo: input.albedo, roofAlbedo: input.roofAlbedo ?? input.albedo, spec } };
+  // Trees: the tracing uses the visibility passes' ray offset (raised far from the origin as they do).
+  let treeArgs: { list: Tree[]; leafOff: Uint8Array; offset: number } | undefined;
+  if (input.trees?.length) {
+    let maxAbs = 0;
+    for (const g of input.grids) for (let i = 0; i < g.centroids.length; i++) { const v = Math.abs(g.centroids[i]); if (v > maxAbs) maxAbs = v; }
+    const leafOff = new Uint8Array(12);
+    for (const m of input.leafOffMonths ?? []) if (m >= 1 && m <= 12) leafOff[m - 1] = 1;
+    treeArgs = { list: input.trees.map((t) => ({ ...t })), leafOff, offset: effectiveRayOffset(input.offset ?? 0.1, maxAbs) };
+  }
+  const setup = { fn: "pvSetup", args: { key, weather: input.weather, density: input.density, north: input.north, albedo: input.albedo, roofAlbedo: input.roofAlbedo ?? input.albedo, spec, trees: treeArgs } };
 
   // ---- 1. setup (also gives the sun directions)
   progress("setup", 0);
@@ -301,8 +316,11 @@ async function runPvInner(input: PvRunInput): Promise<PvRunResult> {
     const args = {
       key, minSpecific, normals: panel.slice(3 * s, 3 * e), heights: heights.slice(s, e), capacity: cap, rack: rackFlag.slice(s, e),
       skyBits: skyBits.slice(s * Wsky, e * Wsky), sunBits: sunBits.slice(s * Wsun, e * Wsun),
+      ...(treeArgs ? { points: points.slice(3 * s, 3 * e) } : {}),
     };
-    return { args, transfer: [args.normals.buffer, args.heights.buffer, args.capacity.buffer, args.rack.buffer, args.skyBits.buffer, args.sunBits.buffer] };
+    const transfer: Transferable[] = [args.normals.buffer, args.heights.buffer, args.capacity.buffer, args.rack.buffer, args.skyBits.buffer, args.sunBits.buffer];
+    if (args.points) transfer.push(args.points.buffer);
+    return { args, transfer };
   }), { signal, onProgress: (f) => progress("yield", f) });
 
   // ---- results per cell

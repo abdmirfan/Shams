@@ -212,3 +212,24 @@ describe("PV runs on scenes", () => {
     }, 60_000);
   });
 });
+
+describe("trees (U3) in PV", () => {
+  // A crown so large that every upward ray from the roof (z = 6) crosses it once: crown base 1 m above the roof.
+  const sky = (tau: number, bare = 1, deciduous = false) => ({ x: 0, y: 0, z: 0, height: 20007, crownBase: 7, crownRadius: 1e4, shape: "ellipsoid" as const, trunkRadius: 0, tauLeaf: tau, tauBare: bare, deciduous });
+  it("roof under a crown covering its whole sky: POA scales by τ exactly; leaf-off months use the leafless τ", async () => {
+    const base = await run(sceneRoot());
+    const half = await run(sceneRoot(), { trees: [sky(0.5)] });
+    const decid = await run(sceneRoot(), { trees: [sky(0.5, 1, true)], leafOffMonths: [6] });
+    const none = await run(sceneRoot(), { trees: [{ ...sky(0.5), x: 500, y: 500, height: 8, crownBase: 2, crownRadius: 3 }] });
+    const up: [number, number, number] = [0, 0, 1];
+    const pBase = meanFacing(base.grids, base.r.poa, up), pHalf = meanFacing(half.grids, half.r.poa, up);
+    expect(pHalf / pBase).toBeCloseTo(0.5, 6);
+    expect(meanFacing(none.grids, none.r.poa, up)).toBe(pBase);
+    // June unchanged (leafless crown τ 1), other months lower.
+    const month = (r: typeof base, m: number) => { let s = 0, n = 0; r.grids.forEach((g, gi) => { for (let c = 0; c < g.count; c++) if (Math.abs(g.centroids[3 * c + 2] - 6) < 1e-3) { s += r.r.monthly[gi][12 * c + m]; n++; } }); return s / n; };
+    // Per-cell AC uses the system's mean inverter efficiency, which shifts a little when the
+    // crown dims the other eleven months, so June matches to 0.5 %, not exactly.
+    expect(Math.abs(month(decid, 5) / month(base, 5) - 1)).toBeLessThan(0.005);
+    expect(month(decid, 0)).toBeLessThan(0.6 * month(base, 0));
+  }, 120_000);
+});

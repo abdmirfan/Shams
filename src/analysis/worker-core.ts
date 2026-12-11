@@ -8,7 +8,7 @@ import type { ContextCopy, FromWorker, JobMessage, ToWorker, VisibilityJobMessag
 import { computeVisibility, integrateRadiation } from "./radiation";
 import { drawGrid, gridBuffers, gridDrawArrays, prepareAnalysis, type DrawArrays, type DrawGrid } from "./prepare";
 import { cumulativeSky, type SkyOptions, type SkyPeriod, type SkyWeather } from "./sky";
-import { DiffuseCache, orientToSky, pvCells, pvDirs, pvHours, pvSweep, type PvDirs, type PvHours, type PvSystemSpec, type PvWeather } from "../solar/pvgrid";
+import { DiffuseCache, orientToSky, pvCells, pvDirs, pvHours, pvSweep, type PvDirs, type PvHours, type PvSystemSpec, type PvTrees, type PvWeather } from "../solar/pvgrid";
 import { skyExposure } from "../urban/svf";
 import { envelopeAt, envelopeFrames, type EnvelopeSetup, type SunFrame } from "../urban/envelope";
 import { buildTreeIndex, integrateTreeFiltered, treeRayScratch, type Tree, type TreeIndex, type TreeRay } from "../urban/trees";
@@ -37,7 +37,7 @@ function copyDrawGrid(g: DrawGrid): DrawGrid {
 /** Grids of the last drawn result (one worker per pool slot, so one entry is enough). */
 let drawCache: { key: number; grids: DrawGrid[] } | null = null;
 /** Hourly tables of the current PV run (pvSetup), reused by its pvChunk calls. */
-let pvCache: { key: number; hours: PvHours; dirs: PvDirs; spec: PvSystemSpec; diffuse: DiffuseCache } | null = null;
+let pvCache: { key: number; hours: PvHours; dirs: PvDirs; spec: PvSystemSpec; diffuse: DiffuseCache; trees?: PvTrees } | null = null;
 let envCache: { key: number; frames: SunFrame[] } | null = null;
 /** Tree filtering run (urban/treerun.ts): the index and the run's directions and values. */
 let treeCache: {
@@ -67,18 +67,23 @@ export const CALLS: Record<string, (args: any) => unknown> = {
     return grids.map((g, i) => gridDrawArrays(g, a.values[i], a.smooth));
   },
   /** PV run setup: builds the hourly sky/sun/weather tables once per worker (~0.2 s for a year). */
-  pvSetup: (a: { key: number; weather: PvWeather; density: 1 | 2; north: number; albedo: number; roofAlbedo?: number; spec: PvSystemSpec }) => {
+  pvSetup: (a: { key: number; weather: PvWeather; density: 1 | 2; north: number; albedo: number; roofAlbedo?: number; spec: PvSystemSpec; trees?: { list: Tree[]; leafOff: Uint8Array; offset: number } }) => {
     if (pvCache?.key !== a.key) {
       const { hours, patches } = pvHours(a.weather, a.density, a.north, a.albedo, a.roofAlbedo ?? a.albedo);
-      pvCache = { key: a.key, hours, dirs: pvDirs(patches, a.north), spec: a.spec, diffuse: new DiffuseCache() };
+      let trees: PvTrees | undefined;
+      if (a.trees?.list.length) {
+        const index = buildTreeIndex(a.trees.list);
+        trees = { index, scratch: treeRayScratch(index), leafOff: a.trees.leafOff, offset: a.trees.offset };
+      }
+      pvCache = { key: a.key, hours, dirs: pvDirs(patches, a.north), spec: a.spec, diffuse: new DiffuseCache(), trees };
     }
     // Sun directions for the run's sun-visibility rays (a copy: the cache keeps its own).
     return { sunDirs: pvCache.hours.sunDirs.slice(), sunCount: pvCache.hours.sunCount, hours: pvCache.hours.count };
   },
   /** PV yield of one chunk of cells (solar/pvgrid.ts pvCells) with the tables of pvSetup. */
-  pvChunk: (a: { key: number; normals: Float32Array; heights: Float32Array; capacity: Float32Array; rack?: Uint8Array; skyBits: Uint32Array; sunBits: Uint32Array; minSpecific?: number }) => {
+  pvChunk: (a: { key: number; normals: Float32Array; heights: Float32Array; capacity: Float32Array; rack?: Uint8Array; skyBits: Uint32Array; sunBits: Uint32Array; minSpecific?: number; points?: Float32Array }) => {
     if (!pvCache || pvCache.key !== a.key) throw new Error("pvChunk: run tables not in this worker");
-    return pvCells(a, pvCache.hours, pvCache.dirs, pvCache.spec, pvCache.diffuse);
+    return pvCells(a, pvCache.hours, pvCache.dirs, pvCache.spec, pvCache.diffuse, pvCache.trees);
   },
   /** Panel face of each cell of a chunk (pvgrid.ts orientToSky), with the tables of pvSetup. */
   pvOrient: (a: { key: number; normals: Float32Array; skyBits: Uint32Array }) => {

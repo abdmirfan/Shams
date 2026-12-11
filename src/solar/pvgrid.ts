@@ -30,6 +30,7 @@
 import { radiationDirections } from "../analysis/radiation";
 import { forEachSkyHour, type SkyDensity, type SkyPatches, type SkyWeather } from "../analysis/sky";
 import { toModelAxes } from "./time";
+import { traceTrees, type TreeIndex, type TreeRay } from "../urban/trees";
 import { collectorHeat, iamPhysical, noctRisePerWm2, T_NOCT, WIND_TWO_STORY_M, type CollectorSpec } from "./pvmodel";
 
 export interface PvHours {
@@ -144,6 +145,18 @@ export interface PvCellsInput {
   sunBits: Uint32Array;
   /** Cells whose specific yield ends below this stay out of the system total (usable-area rule). Default 0. */
   minSpecific?: number;
+  /** Cell centres (needed only with trees). */
+  points?: Float32Array;
+}
+
+/** Trees for pvCells (urban/trees.ts): crowns filter the sky patches and the sun seen from the panel face. */
+export interface PvTrees {
+  index: TreeIndex;
+  scratch: TreeRay;
+  /** Leaf-off flag per month 0–11 (deciduous crowns leafless). */
+  leafOff: Uint8Array;
+  /** Ray offset of the visibility passes (m). */
+  offset: number;
 }
 
 export interface PvCellsResult {
@@ -221,7 +234,7 @@ export function rackMaskAngle(beta: number, gcr: number): number {
   return Math.atan2(gcr * Math.sin(beta), 1 - gcr * Math.cos(beta));
 }
 
-export function pvCells(input: PvCellsInput, hours: PvHours, dirs: PvDirs, spec: PvSystemSpec, cache = new DiffuseCache()): PvCellsResult {
+export function pvCells(input: PvCellsInput, hours: PvHours, dirs: PvDirs, spec: PvSystemSpec, cache = new DiffuseCache(), trees?: PvTrees): PvCellsResult {
   const cells = Math.floor(input.normals.length / 3);
   const P = dirs.skyCount;
   const Wsky = Math.ceil(dirs.count / 32), Wsun = Math.ceil(hours.sunCount / 32);
@@ -249,6 +262,12 @@ export function pvCells(input: PvCellsInput, hours: PvHours, dirs: PvDirs, spec:
   const rowWCache = new Map<string, Float64Array>();
   const soiling = spec.soiling ?? 0;
   const visIdx = new Int32Array(P), visG = new Float64Array(P), visE = new Float64Array(P);
+  // Tree transmittance of each visible patch, with leaves and leaf-off (1 without trees).
+  const visOn = new Float64Array(P), visOff = new Float64Array(P);
+  const withTrees = !!trees && trees.index.count > 0 && !!input.points;
+  if (withTrees && input.points!.length !== input.normals.length) throw new Error("pvCells: points and normals differ in length");
+  const leafOffH = new Uint8Array(H);
+  if (withTrees) for (let h = 0; h < H; h++) leafOffH[h] = trees!.leafOff[hours.month[h]];
   const dv = dirs.vectors, sd = hours.sunDirs;
   const thermal = spec.mode === "thermal";
   const tFluid = spec.tFluid ?? 50;
@@ -277,7 +296,8 @@ export function pvCells(input: PvCellsInput, hours: PvHours, dirs: PvDirs, spec:
       }
     }
     // Visible sky patches in front of the module, with cos and cos x IAM.
-    let nv = 0, gG = 0, gE = 0;
+    let nv = 0, gG = 0, gE = 0, filtered = false;
+    const ox = withTrees ? input.points![3 * c] + nx * trees!.offset : 0, oy = withTrees ? input.points![3 * c + 1] + ny * trees!.offset : 0, oz = withTrees ? input.points![3 * c + 2] + nz * trees!.offset : 0;
     const base = c * Wsky;
     for (let j = 0; j < dirs.count; j++) {
       const lower = j >= P;
@@ -289,7 +309,14 @@ export function pvCells(input: PvCellsInput, hours: PvHours, dirs: PvDirs, spec:
       if (!lower) {
         const w = rowW ? rowW[j] : 1; // part of the row that sees this patch past the row in front
         if (w <= 0) continue;
-        visIdx[nv] = j; visG[nv] = cs * w; visE[nv] = cs * ia * w; nv++;
+        visIdx[nv] = j; visG[nv] = cs * w; visE[nv] = cs * ia * w;
+        visOn[nv] = 1; visOff[nv] = 1;
+        if (withTrees) {
+          traceTrees(trees!.index, trees!.scratch, ox, oy, oz, dv[3 * j], dv[3 * j + 1], dv[3 * j + 2]);
+          visOn[nv] = trees!.scratch.on; visOff[nv] = trees!.scratch.off;
+          if (visOn[nv] !== 1 || visOff[nv] !== 1) filtered = true;
+        }
+        nv++;
       }
       else { const om = dirs.solidAngle[j - P]; gG += cs * om; gE += cs * om * ia; }
     }
@@ -314,8 +341,9 @@ export function pvCells(input: PvCellsInput, hours: PvHours, dirs: PvDirs, spec:
     const cap = input.capacity[c];
     const sunBase = c * Wsun;
     // Diffuse sky + ground on the plane for every hour, streaming one patch row at a time.
-    const ck = `${isRack ? "R" : "F"}${nx},${ny},${nz}|${input.skyBits.subarray(base, base + Wsky).join(",")}`;
-    const hit = cache.get(ck);
+    // Cells whose sky passes through crowns have their own series (not shared through the cache).
+    const ck = filtered ? "" : `${isRack ? "R" : "F"}${nx},${ny},${nz}|${input.skyBits.subarray(base, base + Wsky).join(",")}`;
+    const hit = filtered ? undefined : cache.get(ck);
     if (hit) { accG = hit.g; accE = hit.e; }
     else {
       accG = new Float64Array(H); accE = new Float64Array(H);
@@ -323,9 +351,12 @@ export function pvCells(input: PvCellsInput, hours: PvHours, dirs: PvDirs, spec:
       for (let h = 0; h < H; h++) { accG[h] = gG * gr[h]; accE[h] = gE * gr[h]; }
       for (let v = 0; v < nv; v++) {
         const row = visIdx[v] * H, wg = visG[v], we = visE[v];
-        for (let h = 0; h < H; h++) { const d = diff[row + h]; accG[h] += wg * d; accE[h] += we * d; }
+        if (filtered && (visOn[v] !== 1 || visOff[v] !== 1)) {
+          const fOn = visOn[v], fOff = visOff[v];
+          for (let h = 0; h < H; h++) { const d = diff[row + h] * (leafOffH[h] ? fOff : fOn); accG[h] += wg * d; accE[h] += we * d; }
+        } else for (let h = 0; h < H; h++) { const d = diff[row + h]; accG[h] += wg * d; accE[h] += we * d; }
       }
-      cache.set(ck, { g: accG, e: accE });
+      if (!filtered) cache.set(ck, { g: accG, e: accE });
     }
     let eSum = 0, poaSum = 0;
     for (let h = 0; h < H; h++) {
@@ -333,7 +364,14 @@ export function pvCells(input: PvCellsInput, hours: PvHours, dirs: PvDirs, spec:
       const s = hours.sunIndex[h];
       if (s >= 0 && input.sunBits[sunBase + (s >>> 5)] & (1 << (s & 31))) {
         const cs = nx * sd[3 * s] + ny * sd[3 * s + 1] + nz * sd[3 * s + 2];
-        if (cs > 0) { const b = hours.dni[h] * cs * (fsSeries ? 1 - fsSeries[h] : 1); gGl += b; gEf += b * iamLookup(iamT, cs); }
+        if (cs > 0) {
+          let f = 1;
+          if (withTrees) {
+            traceTrees(trees!.index, trees!.scratch, ox, oy, oz, sd[3 * s], sd[3 * s + 1], sd[3 * s + 2]);
+            f = leafOffH[h] ? trees!.scratch.off : trees!.scratch.on;
+          }
+          const b = hours.dni[h] * cs * (fsSeries ? 1 - fsSeries[h] : 1) * f; gGl += b; gEf += b * iamLookup(iamT, cs);
+        }
       }
       let p = 0; // kW per kWp (pv) or kW per m2 (thermal)
       if (gGl > 0) {
