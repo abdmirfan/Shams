@@ -167,10 +167,24 @@ function issue(out: RoomIssue[], objectId: string, code: RoomIssueCode, arg: str
 
 interface Mesh { v: Vec3[]; t: [number, number, number][] }
 
+/**
+ * Map from integer 3-D grid cells to lists, keyed by nested number maps. String keys ("x,y,z") made
+ * welding and T-junction search allocation-bound: fine alone, but 10-30x slower under a loaded machine's GC.
+ */
+class CellMap<T> {
+  private m = new Map<number, Map<number, Map<number, T[]>>>();
+  get(x: number, y: number, z: number): T[] | undefined { return this.m.get(x)?.get(y)?.get(z); }
+  push(x: number, y: number, z: number, v: T): void {
+    let my = this.m.get(x); if (!my) this.m.set(x, (my = new Map()));
+    let mz = my.get(y); if (!mz) my.set(y, (mz = new Map()));
+    const l = mz.get(z); if (l) l.push(v); else mz.set(z, [v]);
+  }
+}
+
 /** Welds the vertices an object's triangles use (spatial hash, 27 neighbour cells) and drops degenerate triangles. */
 export function weld(positions: Float32Array, index: Uint32Array, tol: number): Mesh {
   const v: Vec3[] = [];
-  const grid = new Map<string, number[]>();
+  const grid = new CellMap<number>();
   const seen = new Map<number, number>();
   const cell = (x: number) => Math.floor(x / tol);
   const at = (i: number): number => {
@@ -180,19 +194,19 @@ export function weld(positions: Float32Array, index: Uint32Array, tol: number): 
     const cx = cell(p[0]), cy = cell(p[1]), cz = cell(p[2]);
     let hit = -1;
     for (let dx = -1; dx <= 1 && hit < 0; dx++) for (let dy = -1; dy <= 1 && hit < 0; dy++) for (let dz = -1; dz <= 1 && hit < 0; dz++) {
-      for (const j of grid.get(`${cx + dx},${cy + dy},${cz + dz}`) ?? []) if (len(sub(v[j], p)) <= tol) { hit = j; break; }
+      const l = grid.get(cx + dx, cy + dy, cz + dz);
+      if (l) for (const j of l) if (len(sub(v[j], p)) <= tol) { hit = j; break; }
     }
     if (hit < 0) {
       hit = v.length;
       v.push(p);
-      const k = `${cx},${cy},${cz}`;
-      const list = grid.get(k);
-      if (list) list.push(hit); else grid.set(k, [hit]);
+      grid.push(cx, cy, cz, hit);
     }
     seen.set(i, hit);
     return hit;
   };
   const t: [number, number, number][] = [];
+  if (positions.length / 3 >= EDGE_KEY_BASE) throw new RangeError("Too many vertices in one object.");
   for (let i = 0; i + 2 < index.length; i += 3) {
     const a = at(index[i]), b = at(index[i + 1]), c = at(index[i + 2]);
     if (a === b || b === c || a === c) continue;
@@ -202,7 +216,9 @@ export function weld(positions: Float32Array, index: Uint32Array, tol: number): 
   return { v, t };
 }
 
-const ekey = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
+/** Edge key: both vertex numbers (below 2^26, checked in weld) packed exactly into one number. */
+const EDGE_KEY_BASE = 2 ** 26;
+const ekey = (a: number, b: number) => (a < b ? a * EDGE_KEY_BASE + b : b * EDGE_KEY_BASE + a);
 
 /**
  * Splits triangles at vertices that lie on their open edges (T-junctions),
@@ -211,24 +227,24 @@ const ekey = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
  */
 export function splitTJunctions(m: Mesh, tol: number): void {
   for (let iter = 0; iter < 8; iter++) {
-    const count = new Map<string, number>();
+    const count = new Map<number, number>();
     for (const [a, b, c] of m.t) for (const k of [ekey(a, b), ekey(b, c), ekey(c, a)]) count.set(k, (count.get(k) ?? 0) + 1);
     // Candidates: only vertices on open edges can be T-junctions of open edges.
     const open: [number, number][] = [];
-    for (const [k, n] of count) if (n === 1) { const [a, b] = k.split(",").map(Number); open.push([a, b]); }
+    for (const [k, n] of count) if (n === 1) open.push([Math.floor(k / EDGE_KEY_BASE), k % EDGE_KEY_BASE]);
     if (!open.length) return;
     const cand = [...new Set(open.flat())];
     // Uniform grid over the candidates, cell = median open-edge length (at least the tolerance).
     const lens = open.map(([a, b]) => len(sub(m.v[a], m.v[b]))).sort((x, y) => x - y);
     const cell = Math.max(tol, lens[lens.length >> 1]);
-    const grid = new Map<string, number[]>();
+    const grid = new CellMap<number>();
     const ci = (x: number) => Math.floor(x / cell);
-    for (const w of cand) { const p = m.v[w]; const k = `${ci(p[0])},${ci(p[1])},${ci(p[2])}`; const l = grid.get(k); if (l) l.push(w); else grid.set(k, [w]); }
+    for (const w of cand) { const p = m.v[w]; grid.push(ci(p[0]), ci(p[1]), ci(p[2]), w); }
     const near = (a: Vec3, b: Vec3): number[] => {
       const lo = [0, 1, 2].map((k) => ci(Math.min(a[k], b[k]) - tol)), hi = [0, 1, 2].map((k) => ci(Math.max(a[k], b[k]) + tol));
       if ((hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1) > 4096) return cand;
       const out: number[] = [];
-      for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) out.push(...(grid.get(`${x},${y},${z}`) ?? []));
+      for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) { const l = grid.get(x, y, z); if (l) for (const w of l) out.push(w); }
       return out;
     };
     let changed = false;
@@ -266,7 +282,7 @@ type ShellCheck = { shells: Shell[] } | { error: "not-closed" | "non-manifold" |
 
 /** Splits a mesh into closed shells, each oriented with normals pointing out. */
 export function closedShells(m: Mesh): ShellCheck {
-  const edges = new Map<string, number[]>();
+  const edges = new Map<number, number[]>();
   m.t.forEach((t, i) => { for (const k of [ekey(t[0], t[1]), ekey(t[1], t[2]), ekey(t[2], t[0])]) { const l = edges.get(k); if (l) l.push(i); else edges.set(k, [i]); } });
   for (const l of edges.values()) {
     if (l.length === 1) return { error: "not-closed" };
@@ -340,7 +356,7 @@ function edgesCross(ma: Mesh, A: Shell, mb: Mesh, B: Shell, box: Box, gap: numbe
   for (const { b } of tris) total += Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]);
   const cell = Math.max(1e-3, (2 * total) / tris.length);
   const near = boxGrid(tris.map(({ t, b }) => ({ box: b, item: t })), cell);
-  const seen = new Set<string>();
+  const seen = new Set<number>();
   for (const t of A.tris) for (let e = 0; e < 3; e++) {
     const a = t[e], b = t[(e + 1) % 3], k = ekey(a, b);
     if (seen.has(k)) continue;
@@ -425,7 +441,7 @@ interface Region { f: Frame; paths: PathsD; box: Box; pts: Vec3[] }
  * triangles that face the other way.
  */
 function regions(m: Mesh, tris: [number, number, number][], cosTol: number, planeTol: number, twoSided: boolean): Region[] {
-  const edges = new Map<string, number[]>();
+  const edges = new Map<number, number[]>();
   tris.forEach((t, i) => { for (const k of [ekey(t[0], t[1]), ekey(t[1], t[2]), ekey(t[2], t[0])]) { const l = edges.get(k); if (l) l.push(i); else edges.set(k, [i]); } });
   const area = tris.map(([a, b, c]) => cross(sub(m.v[b], m.v[a]), sub(m.v[c], m.v[a])));
   const nrm = area.map(unit);
@@ -731,19 +747,18 @@ function idRegistry() {
 
 /** Uniform grid of boxes for neighbour queries (glass on faces, room pairs). */
 function boxGrid<T>(items: { box: Box; item: T }[], cell: number) {
-  const grid = new Map<string, T[]>();
+  const grid = new CellMap<T>();
   const c = (x: number) => Math.floor(x / cell);
   for (const { box, item } of items) {
     for (let x = c(box.min[0]); x <= c(box.max[0]); x++) for (let y = c(box.min[1]); y <= c(box.max[1]); y++) for (let z = c(box.min[2]); z <= c(box.max[2]); z++) {
-      const k = `${x},${y},${z}`;
-      const l = grid.get(k);
-      if (l) l.push(item); else grid.set(k, [item]);
+      grid.push(x, y, z, item);
     }
   }
   return (box: Box, pad: number): T[] => {
     const out = new Set<T>();
     for (let x = c(box.min[0] - pad); x <= c(box.max[0] + pad); x++) for (let y = c(box.min[1] - pad); y <= c(box.max[1] + pad); y++) for (let z = c(box.min[2] - pad); z <= c(box.max[2] + pad); z++) {
-      for (const t of grid.get(`${x},${y},${z}`) ?? []) out.add(t);
+      const l = grid.get(x, y, z);
+      if (l) for (const t of l) out.add(t);
     }
     return [...out];
   };
