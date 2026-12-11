@@ -22,6 +22,7 @@ import { FUTURE_MODULE } from "../../architect/future/module";
 import { CARBON_MODULE } from "../../architect/carbon/module";
 import { OVERHEATING_MODULE } from "../../architect/overheating/module";
 import { COMPLIANCE_MODULE } from "../../architect/compliance/module";
+import { BOOKLET_MODULE } from "../../architect/booklet/module";
 
 export type AnalysisTab = "sun" | "climate" | "daylight" | "energy" | "urban" | "comfort" | "reports";
 
@@ -76,4 +77,4 @@ export interface AnalysisModule {
 }
 
 /** All V2 analysis panels, in display order within each tab. */
-export const ANALYSES: AnalysisModule[] = [SHADING_MODULE, CONDENSATION_MODULE, FUTURE_MODULE, OVERHEATING_MODULE, COMPLIANCE_MODULE, CARBON_MODULE];
+export const ANALYSES: AnalysisModule[] = [SHADING_MODULE, CONDENSATION_MODULE, FUTURE_MODULE, OVERHEATING_MODULE, COMPLIANCE_MODULE, CARBON_MODULE, BOOKLET_MODULE];
