@@ -31,13 +31,14 @@ import { SunHoursTool } from "./sunhours";
 import { RadiationTool } from "./radiation";
 import { sunHoursExport, type ResultExport } from "./results";
 import { AnalysisPanels, isAnalysisRail, railId, TAB_ICONS, type AnalysisRailId } from "./analyses/panels";
+import { makeServices } from "./analyses/services";
 import { ClimateTool } from "./climate";
 import { ExportTool } from "./export";
 import { classifyGpu, shortGpuName } from "./gpu";
 import type { BlobFile, ProjectState, RadiationSettings, SunHoursSettings } from "../project/format";
 import { ProjectController, type KeptModel, type PreparedModel, type ProjectHost } from "./project";
 import { setTaskHost, startTask } from "./progress";
-import { diskFile, toBlob, type DiskFile } from "../native/modelcache";
+import { diskFile, isCached, toBlob, type DiskFile, type ModelBytes } from "../native/modelcache";
 import { isTauri } from "../project/storage";
 import { FORMATS } from "../import/pipeline";
 import type { ProgressPhase } from "../import/types";
@@ -45,7 +46,7 @@ import type { ProgressPhase } from "../import/types";
 /** Files opened together with a model: .mtl for .obj colours, .bin and textures for .gltf. */
 const COMPANION_EXTS = ["mtl", "bin", "png", "jpg", "jpeg", "webp", "tga", "bmp"];
 const COMPANION = new RegExp(`\\.(${COMPANION_EXTS.join("|")})$`, "i");
-const isDisk = (f: File | DiskFile): f is DiskFile => typeof (f as DiskFile).path === "string" && !(f instanceof File);
+const isDisk = (f: File | DiskFile): f is DiskFile => !(f instanceof File) && ("path" in f || "cached" in f);
 
 type RailId = "model" | "site" | "sun" | "sunHours" | "radiation" | "daylight" | "climate" | "ventilation" | "export";
 const RAIL: { id: RailId; icon: string; ready: boolean }[] = [
@@ -219,6 +220,19 @@ export class App implements ProjectHost {
       requestRender: () => this.vp.requestRender(),
       // The project's poll notices the change through getProjectState (analyses settings).
       markDirty: () => this.vp.requestRender(),
+      services: makeServices({
+        vp: this.vp,
+        model: () => this.s.model?.root ?? null,
+        siteId: () => this.s.site.id,
+        release: () => this.climateRelease(),
+        hint: (text) => {
+          this.els.hint.hidden = text == null;
+          this.els.hint.textContent = text ?? "";
+        },
+        pickHint: () => t().services.pickGlass,
+        notGlass: () => t().services.notGlass,
+        saveTitle: () => t().services.saveTitle,
+      }),
     });
     this.gpu = this.vp.gpuName();
 
@@ -227,9 +241,10 @@ export class App implements ProjectHost {
     this.els.north = h("div", { class: "north-arrow", title: "N" });
     this.els.north.innerHTML = `<svg viewBox="0 0 40 40" width="40" height="40"><circle cx="20" cy="20" r="18" class="na-ring"/><path d="M20 5 L26 24 L20 20 L14 24 Z" class="na-ink"/><text x="20" y="35" text-anchor="middle" font-size="9" font-weight="700" class="na-ink">N</text></svg>`;
     this.els.banner = h("div", { class: "banner", hidden: true });
+    this.els.hint = h("div", { class: "banner view-hint", role: "status", hidden: true });
     this.els.header = h("div", { class: "result-header" });
     this.els.drop = h("div", { class: "dropzone", hidden: true });
-    this.els.view.append(this.els.viewbar, this.els.north, this.els.banner, this.els.header, this.els.drop);
+    this.els.view.append(this.els.viewbar, this.els.north, this.els.banner, this.els.hint, this.els.header, this.els.drop);
     setTaskHost(this.els.view); // progress cards of long tasks (progress.ts)
     // The view bar grows (e.g. the context-colour dropdown in Rendered mode) and wraps on small screens:
     // when it would run into the result header, the header drops below it.
@@ -1248,8 +1263,10 @@ export class App implements ProjectHost {
   }
 
   /** Imports a project's model without touching the scene (ProjectHost; see importStaged). */
-  prepareModel(name: string, data: Blob | Uint8Array, companions: BlobFile[] = [], parse?: ParseOptions): Promise<PreparedModel> {
-    return this.importStaged(new File([data as BlobPart], name), companions.map((c) => new File([c.data as BlobPart], c.name)), parse ?? this.parseOpts);
+  prepareModel(name: string, data: ModelBytes | Uint8Array, companions: { name: string; data: ModelBytes | Uint8Array }[] = [], parse?: ParseOptions): Promise<PreparedModel> {
+    // A project opened by the core: the model and companions are cache files the importer reads by path.
+    const file = (n: string, d: ModelBytes | Uint8Array): File | DiskFile => (isCached(d) ? { cached: d, name: n } : new File([d as BlobPart], n));
+    return this.importStaged(file(name, data), companions.map((c) => file(c.name, c.data)), parse ?? this.parseOpts);
   }
 
   /** 512 x 320 PNG of the viewport: renders one frame and copies it in the same frame. */

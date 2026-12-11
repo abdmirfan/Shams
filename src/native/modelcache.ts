@@ -12,13 +12,15 @@
  */
 import { PIECE } from "./core";
 
-/** A file the user picked in the open dialog or dropped on the window (its path is in the fs scope). */
-export interface DiskFile {
-  path: string;
-  name: string;
-}
-
 import type { ModelBytes } from "../import/types";
+
+/**
+ * A model file the core can read without the page holding it: one the user
+ * picked in the open dialog or dropped on the window (its path is in the fs
+ * scope), or a model-cache copy (unpacked from a project file, or imported
+ * before) under the name the importer goes by.
+ */
+export type DiskFile = { path: string; name: string } | { cached: CachedFile; name: string };
 
 /** A file in the model cache: its cache name (`<sha256>.<ext>`), size and hash. */
 export type CachedFile = Exclude<ModelBytes, Blob>;
@@ -51,8 +53,16 @@ export async function toBlob(d: ModelBytes, signal?: AbortSignal): Promise<Blob>
   return new Blob(parts);
 }
 
+/** Size in bytes of a disk file. */
+export async function diskSize(f: DiskFile): Promise<number> {
+  if ("cached" in f) return f.cached.size;
+  const fs = await import("@tauri-apps/plugin-fs");
+  return (await fs.stat(f.path)).size;
+}
+
 /** A picked or dropped file read into a File, in pieces (formats the core does not read). */
 export async function readDiskFile(f: DiskFile, signal?: AbortSignal): Promise<File> {
+  if ("cached" in f) return new File([await toBlob(f.cached, signal)], f.name);
   const fs = await import("@tauri-apps/plugin-fs");
   const handle = await fs.open(f.path, { read: true });
   try {

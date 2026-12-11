@@ -5,10 +5,13 @@
  */
 import { fmt, lang, t } from "../i18n";
 import { Autosaver, endSession, newestAutosave, startSession } from "../project/autosave";
-import { toBlob, type ModelBytes } from "../native/modelcache";
-import { readShamsAsync, safeFileName, ShamsFileError, writeShamsAsync, type BlobFile, type ProjectState, type ShamsFiles } from "../project/format";
+import { toBlob, type CachedFile, type ModelBytes } from "../native/modelcache";
+import { nativeEntries, readShamsAsync, safeFileName, shamsFiles, ShamsFileError, writeShamsAsync, type BlobFile, type ProjectState, type ShamsFiles } from "../project/format";
+import { allCached, nativeProjects, readProjectNative, writeProjectNative, type NativeProjectWrite } from "../project/nativefile";
+import { CoreError } from "../native/core";
+import type { ZipLane } from "../project/zip";
 import { startTask } from "./progress";
-import { bytesToDataUrl, getStorage, isTauri, type RecentEntry, type SaveResult } from "../project/storage";
+import { bytesToDataUrl, getStorage, isTauri, type ProjectBody, type RecentEntry, type SaveResult } from "../project/storage";
 import { SITES } from "../site";
 import { h } from "./dom";
 import { Home } from "./home";
@@ -24,7 +27,7 @@ export interface ProjectHost {
    * Imports model bytes like a dropped file, without touching the scene: the current project stays
    * as it is until `commit()` (a cancelled or failed import changes nothing).
    */
-  prepareModel(name: string, data: Blob | Uint8Array, companions?: BlobFile[], parse?: { ifcIncludeServices?: boolean }): Promise<PreparedModel>;
+  prepareModel(name: string, data: ModelBytes | Uint8Array, companions?: { name: string; data: ModelBytes | Uint8Array }[], parse?: { ifcIncludeServices?: boolean }): Promise<PreparedModel>;
   /** Back to an empty scene with default settings. */
   resetProject(): void;
   pickModelFile(): void;
@@ -47,6 +50,35 @@ async function modelForZip(m: KeptModel | null, signal?: AbortSignal): Promise<{
   return { data: await toBlob(m.data, signal), companions };
 }
 
+/**
+ * Deflate level of the model in projects the core writes. Measured on a
+ * 241 MB OBJ: level 6 took 5.6 s for 50 MB, level 3 1.6 s for 53 MB, level 1
+ * 1.0 s for 82 MB. Saves use 3 (a 2 GB model in ~15 s instead of ~50 s, 6 %
+ * larger); autosaves, every few minutes and up to ten kept, use 1.
+ */
+const MODEL_LEVEL: Record<ZipLane, number> = { user: 3, autosave: 1 };
+
+/**
+ * The project file for `state`: with the desktop app's core and a model in the
+ * model cache (or none), a write the core does from the cache (nothing of the
+ * model passes through the page); otherwise the zip worker's bytes.
+ */
+async function projectBody(native: boolean, state: ProjectState, thumb: Uint8Array | null, kept: KeptModel | null, lane: ZipLane, signal?: AbortSignal, onProgress?: (f: number | null) => void): Promise<ProjectBody> {
+  if (native && allCached(kept?.data, kept?.companions)) {
+    const entries = nativeEntries(state, (kept?.data as CachedFile | undefined) ?? null, thumb, (kept?.companions ?? []) as { name: string; data: CachedFile }[], MODEL_LEVEL[lane]);
+    const w: NativeProjectWrite = { native: true, write: (kind, path) => writeProjectNative(kind, path, entries, { signal, onProgress }) };
+    return w;
+  }
+  const m = await modelForZip(kept, signal);
+  return writeShamsAsync(state, m.data, thumb, m.companions, signal, lane);
+}
+
+/** A native open error as the open flow reports it: a damaged file is a ShamsFileError. */
+function openError(e: unknown): unknown {
+  if (e instanceof CoreError && (e.code === "notZip" || e.code === "refused")) return new ShamsFileError("notZip", e.message);
+  return e;
+}
+
 /** A model imported for a project being opened, not yet in the scene. */
 export type PreparedModel = { ok: true; commit(): void } | { ok: false; cancelled: boolean; error: string };
 
@@ -64,8 +96,11 @@ export class ProjectController {
   private autosaver: Autosaver;
   private chip = h("span", { class: "proj-name" });
   private busy = false;
+  /** Projects are written and read by the native core (desktop app with the core on). */
+  private native: Promise<boolean>;
 
   constructor(private host: ProjectHost, root: HTMLElement) {
+    this.native = this.storage.native ? nativeProjects() : Promise.resolve(false);
     this.home = new Home(
       this.storage,
       {
@@ -189,8 +224,7 @@ export class ProjectController {
     const state = this.stateNow();
     const thumb = await this.host.captureThumbnail();
     // Its own zip worker: cancelling a Save or Open never ends an autosave (re-review R4).
-    const m = await modelForZip(this.host.lastModel);
-    const bytes = await writeShamsAsync(state, m.data, thumb, m.companions, undefined, "autosave");
+    const bytes = await projectBody(await this.native, state, thumb, this.host.lastModel, "autosave");
     return {
       name: safeFileName(state.name),
       bytes,
@@ -211,20 +245,21 @@ export class ProjectController {
       const kept = this.host.lastModel;
       let written: ProjectState = state;
       const ctrl = new AbortController();
+      const native = await this.native;
+      let task: ReturnType<typeof startTask> | null = null;
       const res = await this.storage.save(
         (name) => {
           written = { ...state, name };
-          // Compressed in workers; the card shows while it runs (seconds with a big embedded model).
-          // Cancel ends the zip worker; nothing is written (storage writes only the finished bytes).
-          const task = startTask(T.tasks.saveProject, { onCancel: () => ctrl.abort() });
+          // Compressed in workers, or written by the core from the model cache; the card shows
+          // while it runs (seconds to minutes with a big embedded model). Cancel ends the zip
+          // worker or the core's write; nothing is written over the file (atomic writes).
+          task = startTask(T.tasks.saveProject, { onCancel: () => ctrl.abort() });
           task.update(T.tasks.stageCompress, null);
-          return modelForZip(kept, ctrl.signal)
-            .then((m) => writeShamsAsync(written, m.data, thumb, m.companions, ctrl.signal))
-            .finally(() => task.done());
+          return projectBody(native, written, thumb, kept, "user", ctrl.signal, (f) => task?.update(T.tasks.stageCompress, f));
         },
         safeFileName(state.name),
         { target: asNew ? null : this.ref?.id ?? null, dialogTitle: T.project.saveDialog, namePrompt: T.project.namePrompt },
-      );
+      ).finally(() => (task as ReturnType<typeof startTask> | null)?.done());
       if (!res) return;
       this.ref = res;
       this.name = res.name;
@@ -249,6 +284,13 @@ export class ProjectController {
 
   async openProject() {
     try {
+      if ((await this.native) && this.storage.pickPath) {
+        const p = await this.storage.pickPath({ dialogTitle: t().project.openDialog });
+        if (!p) return;
+        const parsed = await this.openParts(this.nativeParse(p.path), { id: p.id, path: p.path, fileName: p.fileName, name: baseName(p.fileName) });
+        if (parsed) await this.rememberOpened(p.id, p.path, parsed);
+        return;
+      }
       const picked = await this.storage.pickAndRead({ dialogTitle: t().project.openDialog });
       if (!picked) return;
       const parsed = await this.openBytes(picked.bytes, { id: picked.id, path: picked.path, fileName: picked.fileName, name: baseName(picked.fileName) });
@@ -261,9 +303,11 @@ export class ProjectController {
   /** Opens a recent entry; returns what was opened (null if it failed). */
   async openEntry(entry: RecentEntry): Promise<ShamsFiles | null> {
     try {
-      const bytes = await this.storage.read(entry.id);
       // An autosave opens as an unsaved copy; a normal project keeps its file.
-      return await this.openBytes(bytes, entry.autosave ? null : { id: entry.id, path: entry.path, fileName: entry.name, name: entry.name }, entry.autosave);
+      const ref = entry.autosave ? null : { id: entry.id, path: entry.path, fileName: entry.name, name: entry.name };
+      if (await this.native) return await this.openParts(this.nativeParse(entry.id), ref, entry.autosave);
+      const bytes = await this.storage.read(entry.id);
+      return await this.openBytes(bytes, ref, entry.autosave);
     } catch (e) {
       this.home.setNote(fmt(t().home.openFailed, { e: e instanceof Error ? e.message : String(e) }));
       return null;
@@ -287,24 +331,34 @@ export class ProjectController {
    * abandons the whole open: the previous project, its model and the file it is saved in stay as
    * they were, so a following Ctrl+S can never write a project without its model over the file.
    */
-  private async openBytes(bytes: Uint8Array, ref: SaveResult | null, keepDirty = false): Promise<ShamsFiles | null> {
+  private openBytes(bytes: Uint8Array, ref: SaveResult | null, keepDirty = false): Promise<ShamsFiles | null> {
+    return this.openParts((signal) => readShamsAsync(bytes, signal), ref, keepDirty);
+  }
+
+  /** Reading a project file with the core: the model and companions are unpacked into the model cache. */
+  private nativeParse(path: string): (signal: AbortSignal, onProgress: (f: number | null) => void) => Promise<ShamsFiles> {
+    return (signal, onProgress) =>
+      readProjectNative(path, { signal, onProgress }).then((p) => shamsFiles(p.small, p.cached), (e) => Promise.reject(openError(e)));
+  }
+
+  private async openParts(parse: (signal: AbortSignal, onProgress: (f: number | null) => void) => Promise<ShamsFiles>, ref: SaveResult | null, keepDirty = false): Promise<ShamsFiles | null> {
     if (this.busy) return null; // a Save or another Open is running
     this.busy = true;
     try {
-      return await this.openBytesNow(bytes, ref, keepDirty);
+      return await this.openNow(parse, ref, keepDirty);
     } finally {
       this.busy = false;
     }
   }
 
-  private async openBytesNow(bytes: Uint8Array, ref: SaveResult | null, keepDirty: boolean): Promise<ShamsFiles | null> {
+  private async openNow(parse: (signal: AbortSignal, onProgress: (f: number | null) => void) => Promise<ShamsFiles>, ref: SaveResult | null, keepDirty: boolean): Promise<ShamsFiles | null> {
     const T = t();
     let parsed;
     const ctrl = new AbortController();
     const task = startTask(T.tasks.openProject, { onCancel: () => ctrl.abort() });
     task.update(T.tasks.stageUnpack, null);
     try {
-      parsed = await readShamsAsync(bytes, ctrl.signal);
+      parsed = await parse(ctrl.signal, (f) => task.update(T.tasks.stageUnpack, f));
     } catch (e) {
       task.done();
       if ((e as Error)?.name === "AbortError") {

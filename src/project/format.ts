@@ -8,6 +8,8 @@
 import { unzipSync, zipSync, strFromU8, strToU8, type Zippable } from "fflate";
 import { unzipInWorker, zipInWorker, type ZipLane } from "./zip";
 import type { ZipEntry } from "./zip-core";
+import type { CachedFile, ModelBytes } from "../native/modelcache";
+import type { NativeEntry } from "./nativefile";
 import { cleanProjectMaterials, type ProjectMaterials } from "../materials/project";
 
 export const SCHEMA_VERSION = 4;
@@ -161,6 +163,22 @@ export function writeShamsAsync(state: ProjectState, model: Blob | Uint8Array | 
   return zipInWorker(entries, signal, lane);
 }
 
+/**
+ * The entries of a project file for the native writer (nativefile.ts): the
+ * same names, order and levels as writeShamsAsync, with the model and
+ * companions named by their model-cache files. `modelLevel` is the model's
+ * deflate level (lossless at any level; see project.ts MODEL_LEVEL).
+ */
+export function nativeEntries(state: ProjectState, model: CachedFile | null, thumbnailPng: Uint8Array | null, companions: { name: string; data: CachedFile }[] = [], modelLevel = 6): NativeEntry[] {
+  const entries: NativeEntry[] = [{ path: "project.json", data: projectJson(state), level: 6 }];
+  if (model && state.modelName) {
+    entries.push({ path: `model/${safeEntry(state.modelName)}`, data: model, level: modelLevel });
+    for (const c of companions) entries.push({ path: `companions/${safeEntry(c.name)}`, data: c.data, level: 6 });
+  }
+  if (thumbnailPng) entries.push({ path: "thumbnail.png", data: thumbnailPng, level: 0 });
+  return entries;
+}
+
 function projectJson(state: ProjectState): Uint8Array {
   const json: ProjectJson = { schemaVersion: SCHEMA_VERSION, appVersion: APP_VERSION, ...state };
   return strToU8(JSON.stringify(json, null, 2));
@@ -194,12 +212,15 @@ export function readShams(bytes: Uint8Array): ShamsContents {
   return shamsContents(files);
 }
 
-/** An opened project with the model and companions as Blobs (readShamsAsync). */
+/**
+ * An opened project with the model and companions as Blobs (readShamsAsync),
+ * or as model-cache files (the native reader, nativefile.ts).
+ */
 export interface ShamsFiles {
   state: ProjectState;
   modelName: string | null;
-  model: Blob | null;
-  companions: { name: string; data: Blob }[];
+  model: ModelBytes | null;
+  companions: { name: string; data: ModelBytes }[];
   thumbnail: Uint8Array | null;
 }
 
@@ -214,16 +235,21 @@ export async function readShamsAsync(bytes: Uint8Array, signal?: AbortSignal): P
     if ((e as { zipError?: boolean })?.zipError || !(e instanceof Error)) throw notZip();
     throw e;
   }
-  const names: Record<string, Uint8Array> = { ...parts.small };
+  return shamsFiles(parts.small, parts.blobs);
+}
+
+/** ShamsFiles from the small entries (bytes) and the large ones (Blobs or cache files). */
+export function shamsFiles(small: Record<string, Uint8Array>, large: Record<string, ModelBytes>): ShamsFiles {
+  const names: Record<string, Uint8Array> = { ...small };
   // Only the names matter to shamsContents for the large entries.
-  for (const k of Object.keys(parts.blobs)) names[k] = EMPTY;
+  for (const k of Object.keys(large)) names[k] = EMPTY;
   const c = shamsContents(names);
   return {
     state: c.state,
     modelName: c.modelName,
-    model: c.modelName != null ? parts.blobs[`model/${c.modelName}`] ?? null : null,
-    companions: c.companions.map((x) => ({ name: x.name, data: parts.blobs[`companions/${x.name}`] })),
-    thumbnail: parts.small["thumbnail.png"] ?? null,
+    model: c.modelName != null ? large[`model/${c.modelName}`] ?? null : null,
+    companions: c.companions.map((x) => ({ name: x.name, data: large[`companions/${x.name}`] ?? new Blob([x.bytes as BlobPart]) })),
+    thumbnail: small["thumbnail.png"] ?? null,
   };
 }
 const EMPTY = new Uint8Array(0);
