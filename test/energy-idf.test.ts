@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { libraryThermal } from "../src/energy/thermal";
 import { DEFAULT_NATURAL_VENTILATION } from "../src/energy/results";
 import { roomVolume } from "../src/energy/model";
+import { padOutletTemp, padWaterLitresPerHour } from "../src/energy/hvac/evaporative";
 
 const baghdad = parseEpw(readFileSync(new URL("../data/epw/2026.2b/IRQ_Baghdad_ERA5-Shams_2026.2b.epw", import.meta.url), "utf8"));
 
@@ -250,6 +251,9 @@ describe("IDF writer", () => {
     const n = run({ heater: "none", shutOffRh: 70 });
     expect(n.of("ZoneHVAC:Baseboard:Convective:Electric")).toHaveLength(0);
     expect(n.of("ZoneHVAC:EvaporativeCoolerUnit")[0][19]).toBe("70");
+    // Helpers for pre-design tools: outlet temperature and water use, as the EnergyPlus objects.
+    expect(padOutletTemp(45, 22, 0.7)).toBeCloseTo(28.9, 9);
+    expect(padWaterLitresPerHour(1, 0.006, 0.0125)).toBeCloseTo(35.1, 9);
     // Checks.
     const bad = fixture(); bad.hvacSystems = [{ ...base, effectiveness: 1.2, airChangesPerHour: 0, shutOffRh: 120 }];
     expect(checkModel(bad).join(" ")).toMatch(/effectiveness.*air changes.*humidity/);
