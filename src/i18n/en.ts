@@ -169,7 +169,7 @@ export const en = {
     busy: "Exporting… the view comes back when it finishes.",
     source: "Export", srcView: "3D view", srcChart: "Climate chart", pdfPage: "PDF page", chartTitle: "Export this chart",
     chartNote: "Exports the chart open in Climate charts ({c}), with its settings.",
-    transparentChartNote: "No background: the legend and tables keep a light card so they read on any board.",
+    transparentChartNote: "No background: the title, legend, tables and data credit keep a light card so they read on any board.",
     pdfChartNote: "One page with the chart, sharp at any size, with the climate data credit.",
     sheet: {
       title: "Sun study", view: "3D view", map: "Sun-hours map · plan, north up", stats: "Direct sun hours",
