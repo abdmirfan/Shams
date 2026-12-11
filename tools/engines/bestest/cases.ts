@@ -173,7 +173,7 @@ const single = { heat: flat(19.9), cool: flat(20.1) };
  * reduce the flow twice.
  */
 const night = { heat: flat(-50), cool: Array.from({ length: 24 }, (_, i) => (i >= 7 && i < 18 ? 27 : 100)), nightVent: true as const };
-const FAN_M3S = 1700 / 3600;
+export const FAN_M3S = 1700 / 3600;
 
 export const CASES: CaseDef[] = [
   { id: "600", title: "Low mass, south windows", ...lo },
@@ -210,9 +210,9 @@ export const UNSUPPORTED: Record<string, string> = {};
 /**
  * Infiltration 0.5 air changes per hour (Standard 140 section 5.2.1.6). Section 5.2.1.6.1 asks for
  * 0.414 only from programs that do not correct air density for altitude. EnergyPlus does (barometric
- * pressure from the weather file), so 0.414 would cut the mass flow twice, to 69 % of the specified flow.
+ * pressure from the weather file), so 0.414 would cut the flow twice, to 82.8 % of the specified 0.5 ACH.
  */
-const ACH = 0.5;
+export const ACH = 0.5;
 const INFILTRATION_M3S = (W * D * H * ACH) / 3600;
 /** EnergyPlus's "Flow/ExteriorArea" counts every surface facing outside air (windows included): walls, roof and the raised floor. */
 const EXTERIOR_AREA = 2 * (W + D) * H + 2 * W * D;

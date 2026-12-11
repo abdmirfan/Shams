@@ -6,6 +6,8 @@
  * glazing materials' panes (EnergyPlus models the glass layers; every
  * built-in glazing has them) and their whole-unit U, SHGC and VT (shown in
  * Noor; a custom glazing with only these goes to the simple glazing model).
+ * For glazing defined by panes, EnergyPlus's window model gives its own U and
+ * SHGC, which differ from the EN 673 / EN 410 values shown (Methods page).
  *
  * Nothing is invented: a construction whose layers lack a sourced density or
  * specific heat is refused with the names of what is missing, and the

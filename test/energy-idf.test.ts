@@ -11,6 +11,7 @@ import { designConditions } from "../src/energy/design-days";
 import { parseEpw } from "../src/climate/epw";
 import { readFileSync } from "node:fs";
 import { libraryThermal } from "../src/energy/thermal";
+import { cleanCustomMaterials, setProjectMaterials } from "../src/materials/library";
 import { DEFAULT_NATURAL_VENTILATION } from "../src/energy/results";
 import { roomVolume } from "../src/energy/model";
 import { padOutletTemp, padWaterLitresPerHour } from "../src/energy/hvac/evaporative";
@@ -358,6 +359,30 @@ describe("IDF writer", () => {
     expect(glazingLayersProblem({ panes: [{ ...pane, irBack: 0 }], gaps: [] })).toMatch(/emissivity/);
     expect(glazingLayersProblem({ panes: [pane, pane], gaps: [{ width: 0, gas: "Air" }] })).toMatch(/gap width/);
     expect(() => writeIdf({ model: fixture(), options: { mode: "ideal-loads" }, thermal: withLayers({ panes: [pane, pane], gaps: [] }), site })).toThrow(/gaps for 2 panes/);
+    expect(glazingLayersProblem({ panes: [], gaps: [] })).toMatch(/0 panes/);
+    expect(glazingLayersProblem({ panes: [pane, pane, pane, pane, pane], gaps: [{ width: 0.01, gas: "Air" }, { width: 0.01, gas: "Air" }, { width: 0.01, gas: "Air" }, { width: 0.01, gas: "Air" }] })).toMatch(/5 panes/);
+    expect(glazingLayersProblem({ panes: [{ ...pane, thickness: 0 }], gaps: [] })).toMatch(/thickness/);
+    expect(glazingLayersProblem({ panes: [{ ...pane, visTrans: 0.9, visReflBack: 0.2 }], gaps: [] })).toMatch(/transmittance/);
+    // Exactly 1 is accepted (EnergyPlus ran it), above is not.
+    expect(glazingLayersProblem({ panes: [{ ...pane, solTrans: 0.929, solReflFront: 0.071 }], gaps: [] })).toBeNull();
+  });
+
+  it("library glazing: panes as layers (low-e on face 2), custom glazing with only U, SHGC and VT as the simple model", () => {
+    const t = libraryThermal();
+    const lowe = t.glazing("glass-double-lowe").layers!;
+    expect(lowe.panes[0].irBack).toBe(0.1); // coating faces the gap
+    expect(lowe.panes[0].irFront).toBe(0.84);
+    expect(lowe.panes[1].irBack).toBe(0.84);
+    expect(lowe.gaps).toEqual([{ width: 0.012, gas: "Air" }]);
+    // A custom copy of a library glazing keeps only its values (its panes could contradict an edited U).
+    setProjectMaterials(cleanCustomMaterials([{ id: "custom-my-glass", names: { en: "My glass", ar: "زجاجي" }, category: "glazing", glazing: { panes: lowe.panes, gaps: [0.012] },
+      props: { uValue: { value: 2.5, sources: [{ id: "x", where: "test" }] }, shgc: { value: 0.5, sources: [{ id: "x", where: "test" }] }, vt: { value: 0.6, sources: [{ id: "x", where: "test" }] } } }]));
+    try {
+      const g = libraryThermal().glazing("custom-my-glass");
+      expect(g).toEqual({ u: 2.5, shgc: 0.5, vt: 0.6 });
+    } finally {
+      setProjectMaterials([]);
+    }
   });
 
   it("takes constructions and glazing from the material library", () => {

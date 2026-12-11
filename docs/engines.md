@@ -140,6 +140,7 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
 **Rooms**
 - Vertices are welded (1 mm) and T-junctions split; a vertex grid keeps this fast on big meshes.
 - Each closed, orientable shell becomes one room, oriented outward. Shells that only touch are separate rooms; a shell inside another one is "hollow".
+- A shell is a room only if it is person-sized: bounding-box height at least `MIN_ROOM_HEIGHT_M` (1.8 m) and volume/height at least `MIN_ROOM_FLOOR_M2` (1.5 m²). Smaller shells (fins, tanks) become attached shades with the issue `not-a-room` (main a678bb0).
 - Coplanar triangles within 1° become one face.
 - Face type comes from tilt: under 60° from up is a roof, over 130° a floor, otherwise a wall.
 - Refused objects get EN/AR issues.

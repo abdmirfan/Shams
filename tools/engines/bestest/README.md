@@ -65,7 +65,7 @@ Before release, check `reference.json` against the standard's own spreadsheet.
 **Loads and controls**
 - Internal gains: 200 W, 60 % radiant (new `radiantFraction` on equipment).
 - Infiltration: 0.5 ACH (Section 5.2.1.6). EnergyPlus's exterior area includes the raised floor.
-  - Section 5.2.1.6.1 asks for 0.414 ACH only from programs that do not correct air density for altitude. EnergyPlus does: it turns the volume flow into mass with the weather file's barometric pressure (83.7 kPa in Denver). Checked in the run: 0.5 ACH gives 0.0183 kg/s, 0.97 kg/m³ air.
+  - Section 5.2.1.6.1 asks for 0.414 ACH only from programs that do not correct air density for altitude. EnergyPlus does: it turns the volume flow into mass with the weather file's barometric pressure (83.7 kPa in Denver). Checked in the run: EnergyPlus reports 0.0183 kg/s of infiltration air for 0.5 ACH, about 83 % of what the same volume of sea-level air would weigh (0.022 kg/s).
 - Thermostat: 20 °C heating and 27 °C cooling.
   - 640/940 set back to 10 °C from 23:00 and ramp linearly back to 20 °C between 07:00 and 08:00. This uses 10-minute day schedules (new: a day may hold 48, 96 or 144 values).
   - 685/695/985/995 hold 19.9/20.1 °C.
@@ -90,7 +90,7 @@ Before release, check `reference.json` against the standard's own spreadsheet.
 | Free-floating maximum | 6 of 6 | +0.2 to +2.7 °C (low mass highest) |
 
 **What was wrong before (case 900 cooling 2.757 MWh, outside the limits; Noor ran warm in every case)**
-1. **Infiltration was cut twice for altitude.** The cases used 0.414 ACH (and a 1409 m³/h night fan), the sea-level-program inputs that Modelica Buildings needs with its sea-level air. EnergyPlus already uses Denver's pressure, so the air exchange was 69 % of the standard's. Fixed: 0.5 ACH and 1700 m³/h (Table 5-160, programs that correct for altitude). Annual heating moved from -5..-14 % to within a few % of EnergyPlus; 900 cooling to 2.651 MWh.
+1. **Infiltration was cut twice for altitude.** The cases used 0.414 ACH (and a 1409 m³/h night fan), the sea-level-program inputs that Modelica Buildings needs with its sea-level air. EnergyPlus already uses Denver's pressure, so the air exchange was 82.8 % of the standard's (0.414/0.5). Fixed: 0.5 ACH and 1700 m³/h (Table 5-160, programs that correct for altitude). Annual heating moved from -5..-14 % to within a few % of EnergyPlus; 900 cooling to 2.651 MWh.
 2. **Simple glazing runs warm.** EnergyPlus's simple glazing model, given the U, SHGC and VT of the same glass, gives 2-6.5 % more cooling than the layers (900: 2.651 against 2.527 MWh). Noor now gives EnergyPlus the layers of every glazing defined by its panes. This changes the app's results too, not only BESTEST.
 
 Nothing was tuned: inside convection stays TARP (EnergyPlus's adaptive algorithm moves 900 cooling to 2.32 MWh, below the limits), outside DOE-2, solar distribution full exterior.

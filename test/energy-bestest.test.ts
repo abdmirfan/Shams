@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkModel, writeIdf } from "../src/energy/idf";
 import { polygonArea, roomVolume } from "../src/energy/model";
-import { buildCase, CASES, SITE, thermal } from "../tools/engines/bestest/cases";
+import { ACH, buildCase, CASES, FAN_M3S, SITE, thermal } from "../tools/engines/bestest/cases";
 import type { ThermalData } from "../src/energy/idf";
 
 describe("BESTEST cases (Standard 140 Section 7)", () => {
@@ -44,9 +44,25 @@ describe("BESTEST cases (Standard 140 Section 7)", () => {
       expect(out.idf).toMatch(/Material:NoMass,\s*floor insulation 100[37]mm,\s*Rough,\s*25\.\d+,/);
       expect(out.idf).toMatch(/ElectricEquipment,(?:[^;]*,){8}\s*0\.6,/);
       expect(out.idf).toMatch(/Building,\s*[^,]+,\s*0,\s*Country,/);
+      // 0.5 ACH and the 1700 m³/h fan: EnergyPlus corrects air density for altitude itself (Standard 140 5.2.1.6.1).
+      expect(ACH).toBe(0.5);
+      expect(FAN_M3S * 3600).toBeCloseTo(1700, 6);
+      const infl = [...out.idf.matchAll(/ZoneInfiltration:DesignFlowRate,\s*[^,]+,\s*([^,]+),\s*[^,]+,\s*Flow\/ExteriorArea,\s*,\s*,\s*([\d.e-]+),/g)];
+      expect(infl.length).toBe(model.rooms.length);
+      const exterior = 2 * (8 + 6) * 2.7 + 2 * 48;
+      if (!c.sunspace) expect(Number(infl[0][2]) * exterior * 3600).toBeCloseTo(129.6 * 0.5, 3);
+      if (c.nightVent) {
+        const fan = out.idf.match(/ZoneVentilation:DesignFlowRate,\s*[^,]*_fan,\s*[^,]+,\s*[^,]+,\s*Flow\/Area,\s*,\s*([\d.e-]+),/);
+        expect(Number(fan![1]) * 48 * 3600).toBeCloseTo(1700, 2);
+      }
       // The standard's glass goes in as layers, not the simple glazing model.
       expect(out.idf).not.toContain("SimpleGlazingSystem");
       expect(out.idf).toMatch(/WindowMaterial:Glazing,\s*glz_glass-6\d0_pane1,\s*SpectralAverage,/);
+      if (c.glazing === "glass-660") {
+        // Low-e coating (εIR 0.047) on the back of the outer pane (face 2), argon gap, clear inner pane.
+        expect(out.idf).toMatch(/WindowMaterial:Glazing,\s*glz_glass-660_pane1,\s*SpectralAverage,\s*,\s*0\.00318,\s*0\.452,\s*0\.359,\s*0\.397,(?:\s*[\d.]+,){4}\s*0\.84,\s*0\.047,/);
+        expect(out.idf).toMatch(/WindowMaterial:Gas,\s*glz_glass-660_gap1,\s*Argon,\s*0\.012;/);
+      }
       const dir = process.env.NOOR_BESTEST_OUT;
       if (dir) {
         const d = join(dir, c.id);
