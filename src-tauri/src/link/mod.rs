@@ -10,8 +10,9 @@
 //! Noor's own app data folder.
 //!
 //! Commands: link_start, link_stop, link_status, link_snapshot_open,
-//! link_snapshot_read, link_snapshot_close. None of them blocks the window's
-//! thread: they are async or only touch small state.
+//! link_snapshot_read, link_snapshot_close. All are async (never on the
+//! window's thread): a commit can hold the model lock for a while on a very
+//! large model, and dropping a snapshot can free large buffers.
 
 pub mod http;
 pub mod model;
@@ -75,19 +76,94 @@ fn stopped() -> Status {
 }
 
 /// Writes live-link.json (port, token) for the plugins: a new file renamed over the old one.
+/// The file is made readable by this user only before the token goes in (on Windows a
+/// protected ACL: the app data folder may be a junction to a drive where other accounts can
+/// read). When that cannot be done the file is not written: the plugins then need the link
+/// code, and Noor says so (Status.discovery).
 fn write_discovery(app: &AppHandle, port: u16, token: &str) -> Option<PathBuf> {
     let dir = app.path().app_data_dir().ok()?;
-    std::fs::create_dir_all(&dir).ok()?;
+    match write_discovery_in(&dir, port, token) {
+        Ok(p) => Some(p),
+        Err(e) => {
+            eprintln!("[Noor] live link: discovery file not written ({e}); plugins need the link code");
+            None
+        }
+    }
+}
+
+fn write_discovery_in(dir: &std::path::Path, port: u16, token: &str) -> std::io::Result<PathBuf> {
+    use std::io::Write;
+    std::fs::create_dir_all(dir)?;
     let path = dir.join(DISCOVERY_FILE);
     let tmp = dir.join(format!("{DISCOVERY_FILE}.tmp"));
     let body = serde_json::json!({ "app": "Noor", "protocol": protocol::VERSION, "port": port, "token": token, "pid": std::process::id() });
-    std::fs::write(&tmp, serde_json::to_vec_pretty(&body).ok()?).ok()?;
-    std::fs::rename(&tmp, &path).ok()?;
-    Some(path)
+    let write = || -> std::io::Result<()> {
+        let _ = std::fs::remove_file(&tmp);
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        private::owner_only(&tmp, &f)?;
+        f.write_all(&serde_json::to_vec_pretty(&body).map_err(std::io::Error::other)?)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, &path)
+    };
+    write().inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })?;
+    Ok(path)
+}
+
+/// Owner-only permissions for the discovery file (empty when this is called).
+mod private {
+    use std::fs::File;
+    use std::io;
+    use std::path::Path;
+
+    #[cfg(unix)]
+    pub fn owner_only(_path: &Path, f: &File) -> io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        f.set_permissions(std::fs::Permissions::from_mode(0o600))
+    }
+
+    /// A protected DACL (no inherited entries): full access for the file's owner (OW, the
+    /// user Noor runs as) and SYSTEM, nobody else.
+    #[cfg(windows)]
+    pub fn owner_only(path: &Path, _f: &File) -> io::Result<()> {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Foundation::{LocalFree, ERROR_SUCCESS};
+        use windows_sys::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT};
+        use windows_sys::Win32::Security::{GetSecurityDescriptorDacl, ACL, DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
+        let wide = |s: &std::ffi::OsStr| s.encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let sddl = wide(std::ffi::OsStr::new("D:P(A;;FA;;;OW)(A;;FA;;;SY)"));
+        let name = wide(path.as_os_str());
+        // SAFETY: plain Win32 calls with NUL-terminated buffers that outlive them; the
+        // descriptor the system allocates is freed with LocalFree below.
+        unsafe {
+            let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+            if ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), SDDL_REVISION_1, &mut sd, std::ptr::null_mut()) == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let (mut present, mut defaulted) = (0, 0);
+            let mut dacl: *mut ACL = std::ptr::null_mut();
+            let got = GetSecurityDescriptorDacl(sd, &mut present, &mut dacl, &mut defaulted);
+            let r = if got == 0 || present == 0 {
+                Err(io::Error::last_os_error())
+            } else {
+                let e = SetNamedSecurityInfoW(name.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, std::ptr::null_mut(), std::ptr::null_mut(), dacl, std::ptr::null());
+                if e == ERROR_SUCCESS { Ok(()) } else { Err(io::Error::from_raw_os_error(e as i32)) }
+            };
+            LocalFree(sd as _);
+            r
+        }
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    pub fn owner_only(_path: &Path, _f: &File) -> io::Result<()> {
+        Err(io::Error::other("no owner-only permissions on this platform"))
+    }
 }
 
 /// Starts the link (a no-op when it runs): a new token, a port from 47960, live-link.json.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn link_start(app: AppHandle, state: State<'_, LinkState>) -> Result<Status, String> {
     crate::guard::sync(|| {
         let mut r = state.running.lock().map_err(|_| "link state poisoned")?;
@@ -101,6 +177,8 @@ pub fn link_start(app: AppHandle, state: State<'_, LinkState>) -> Result<Status,
         });
         let srv = Server::start(server::DEFAULT_PORT..server::DEFAULT_PORT + server::PORT_TRIES, token.clone(), notify)?;
         let file = write_discovery(&app, srv.port(), &token);
+        srv.shared.discovery.store(file.is_some(), Ordering::SeqCst);
+        srv.shared.changed();
         let status = srv.shared.status();
         *r = Some(Running { server: srv, file });
         Ok(status)
@@ -115,7 +193,7 @@ pub fn link_stop(app: AppHandle, state: State<'_, LinkState>) -> Status {
     stopped()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn link_status(state: State<'_, LinkState>) -> Status {
     state.running.lock().ok().and_then(|r| r.as_ref().map(|run| run.server.shared.status())).unwrap_or_else(stopped)
 }
@@ -170,9 +248,33 @@ pub fn link_snapshot_read(state: State<'_, LinkState>, id: String, offset: u64, 
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn link_snapshot_close(state: State<'_, LinkState>, id: String) {
     if let Ok(mut s) = state.snapshots.lock() {
         s.remove(&id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_discovery_file_is_for_this_user_only() {
+        let dir = std::env::temp_dir().join(format!("noor-link-disc-{}", std::process::id()));
+        let p = write_discovery_in(&dir, 47961, "0123456789abcdef0123456789abcdef").unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        assert_eq!((v["app"].as_str(), v["port"].as_u64(), v["protocol"].as_u64()), (Some("Noor"), Some(47961), Some(1)));
+        assert_eq!(v["pid"].as_u64(), Some(std::process::id() as u64));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        // Written again over the old one (a restart), still private.
+        let p2 = write_discovery_in(&dir, 47962, "f".repeat(32).as_str()).unwrap();
+        assert_eq!(p, p2);
+        assert!(!dir.join(format!("{DISCOVERY_FILE}.tmp")).exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

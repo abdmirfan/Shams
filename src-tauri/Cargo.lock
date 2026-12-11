@@ -3214,6 +3214,7 @@ dependencies = [
  "tauri-plugin-fs",
  "tauri-plugin-opener",
  "tauri-plugin-persisted-scope",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

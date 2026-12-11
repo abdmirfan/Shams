@@ -33,6 +33,9 @@ use std::time::{Duration, Instant};
 pub const MAX_MODEL_BYTES: u64 = 1_610_612_736;
 /// An open transaction nobody added to for this long is dropped.
 pub const TX_TTL: Duration = Duration::from_secs(300);
+/// A session that sent a frame this recently is "active": another program cannot take the
+/// link over without asking (`takeOver`), docs section 5.
+pub const ACTIVE_WINDOW: Duration = Duration::from_secs(30);
 
 /// One object record (or one piece of a Rhino block instance).
 #[derive(Clone, Debug)]
@@ -82,6 +85,9 @@ pub enum Outcome {
     Open,
     /// The transaction was applied: the new revision.
     Committed(u64),
+    /// The transaction changed nothing (the same bytes, tables and document details as
+    /// before): no new revision, so Noor does not import the model again.
+    Unchanged(u64),
     /// The plugin said goodbye.
     Closed,
 }
@@ -89,6 +95,10 @@ pub enum Outcome {
 #[derive(Default)]
 pub struct LinkModel {
     session: Option<String>,
+    /// The plugin instance that owns the session (begin frame `client`).
+    client: Option<String>,
+    /// When the session last sent a frame that was applied.
+    last_active: Option<Instant>,
     seq: u64,
     /// After a failed frame: only a full begin is accepted.
     needs_full: bool,
@@ -142,19 +152,67 @@ impl LinkModel {
     }
 
     /// A frame that failed before it reached the model (bad records): the transaction ends as
-    /// for any failed frame, and only a full sync is accepted next.
-    pub fn fail(&mut self, e: LinkError) -> Result<Outcome, LinkError> {
-        self.tx = None;
-        self.needs_full = true;
+    /// for any failed frame, and only a full sync is accepted next. A frame of another session
+    /// changes nothing (it must not break the session that owns the link).
+    pub fn fail(&mut self, frame: &Frame<'_>, e: LinkError) -> Result<Outcome, LinkError> {
+        if self.session.as_deref() == Some(frame.meta.session.as_str()) {
+            self.tx = None;
+            self.needs_full = true;
+        }
         Err(e)
+    }
+
+    /// Source details of the session that owns the link, while it is active (for `hello`).
+    pub fn active_link(&self, now: Instant) -> Option<&DocInfo> {
+        let active = self.tx.is_some() || self.last_active.is_some_and(|t| now.duration_since(t) < ACTIVE_WINDOW);
+        // During a full sync the new document's details are still in the transaction.
+        let info = self.tx.as_ref().and_then(|t| t.info.as_ref()).unwrap_or(&self.info);
+        (self.session.is_some() && active).then_some(info)
+    }
+
+    /// Whether a full begin of another session must be refused: the current session's owner
+    /// (another program) is still active and the new one did not ask to take over.
+    fn taken(&self, m: &protocol::FrameMeta, now: Instant) -> Option<LinkError> {
+        if m.take_over || (m.client.is_some() && m.client == self.client) {
+            return None;
+        }
+        let info = self.active_link(now)?;
+        let who = if info.app.is_empty() { info.source.clone() } else { info.app.clone() };
+        let doc = if info.document.is_empty() { String::new() } else { format!(" \u{2013} {}", info.document) };
+        Some(LinkError::new(409, "taken", format!("Noor is linked to {who}{doc}; disconnect it there first, or take the link over")))
     }
 
     /// As `apply`, with the records of an objects frame already parsed (by the caller, off any lock).
     pub fn apply_parsed(&mut self, frame: &Frame<'_>, body: &Arc<Vec<u8>>, records: Option<Vec<RecordInfo>>) -> Result<Outcome, LinkError> {
+        let m = &frame.meta;
+        let now = Instant::now();
+        let current = self.session.as_deref() == Some(m.session.as_str());
+        if !current {
+            // Frames of another session never touch this one: a full begin may replace it
+            // (unless its program is still active), anything else is told to resync.
+            if frame.kind != Kind::Begin || !m.full {
+                return Err(LinkError::resync("unknown session: send a full sync"));
+            }
+            if let Some(e) = self.taken(m, now) {
+                return Err(e);
+            }
+        }
         let r = self.apply_inner(frame, body, records);
-        if r.is_err() {
-            self.tx = None;
-            self.needs_full = true;
+        match &r {
+            Err(_) => {
+                self.tx = None;
+                self.needs_full = true;
+            }
+            Ok(Outcome::Closed) => {
+                self.client = None;
+                self.last_active = None;
+            }
+            Ok(_) => {
+                if frame.kind == Kind::Begin && m.full {
+                    self.client = m.client.clone();
+                }
+                self.last_active = Some(now);
+            }
         }
         r
     }
@@ -276,7 +334,7 @@ impl LinkModel {
                 self.stage_tables(m);
                 let tx = self.tx.take().ok_or_else(|| LinkError::resync("commit without begin"))?;
                 self.seq = m.seq;
-                self.commit(tx).map(Outcome::Committed)
+                self.commit(tx)
             }
             Kind::Bye => {
                 self.tx = None;
@@ -309,7 +367,7 @@ impl LinkModel {
     /// nothing changes when it fails. The model is changed in place (no copy of its tables).
     /// Every record was checked against the tables when it was staged, and a delta can only
     /// add or redefine table entries, never remove them, so the old objects stay valid.
-    fn commit(&mut self, tx: Tx) -> Result<u64, LinkError> {
+    fn commit(&mut self, tx: Tx) -> Result<Outcome, LinkError> {
         let removed: Vec<String> = if tx.full {
             Vec::new()
         } else {
@@ -318,15 +376,19 @@ impl LinkModel {
             v.dedup();
             v
         };
-        let new_bytes = if tx.full {
-            tx.bytes
+        let (gone_bytes, gone_tris) = if tx.full {
+            (self.bytes, self.triangles)
         } else {
-            let gone: u64 = removed.iter().filter_map(|k| self.objects.get(k)).map(|r| r.len() as u64).sum();
-            self.bytes - gone + tx.bytes
+            removed.iter().filter_map(|k| self.objects.get(k)).fold((0u64, 0u64), |(b, t), r| (b + r.len() as u64, t + r.triangles as u64))
         };
+        let new_bytes = self.bytes - gone_bytes + tx.bytes;
         if new_bytes > MAX_MODEL_BYTES {
             return Err(LinkError::new(413, "tooBig", "the model is larger than Noor's import limit (1.5 GB)"));
         }
+        if self.revision > 0 && self.same_as(&tx, &removed) {
+            return Ok(Outcome::Unchanged(self.revision));
+        }
+        let new_tris: u64 = tx.upserts.values().map(|r| r.triangles as u64).sum();
         if tx.full {
             self.layers = tx.layers;
             self.materials = tx.materials;
@@ -343,11 +405,37 @@ impl LinkModel {
         if let Some(info) = tx.info {
             self.info = info;
         }
-        self.bytes = self.objects.values().map(|r| r.len() as u64).sum();
-        self.triangles = self.objects.values().map(|r| r.triangles as u64).sum();
-        debug_assert_eq!(self.bytes, new_bytes);
+        // Kept up to date here (no pass over every object per commit).
+        self.bytes = new_bytes;
+        self.triangles = self.triangles - gone_tris + new_tris;
+        debug_assert_eq!(self.bytes, self.objects.values().map(|r| r.len() as u64).sum::<u64>());
+        debug_assert_eq!(self.triangles, self.objects.values().map(|r| r.triangles as u64).sum::<u64>());
         self.revision += 1;
-        Ok(self.revision)
+        Ok(Outcome::Committed(self.revision))
+    }
+
+    /// True when committing `tx` would leave the model byte for byte as it is: the same
+    /// document details, table entries and records (compared as the bytes received).
+    /// Plugins resend unchanged objects after many harmless edits (a Revit comment, a Rhino
+    /// object name, a full resync); those must not make Noor import the model again.
+    fn same_as(&self, tx: &Tx, removed: &[String]) -> bool {
+        if tx.info.as_ref().is_some_and(|i| *i != self.info) {
+            return false;
+        }
+        if tx.full {
+            if tx.layers != self.layers || tx.materials != self.materials || tx.upserts.len() != self.objects.len() {
+                return false;
+            }
+        } else {
+            if tx.layers.iter().any(|(i, l)| self.layers.get(i) != Some(l)) || tx.materials.iter().any(|(i, m)| self.materials.get(i) != Some(m)) {
+                return false;
+            }
+            // Everything removed comes back (same ids), and nothing new is added.
+            if removed.len() != tx.upserts.len() || removed.iter().any(|k| !tx.upserts.contains_key(k)) {
+                return false;
+            }
+        }
+        tx.upserts.iter().all(|(k, r)| self.objects.get(k).is_some_and(|o| o.bytes() == r.bytes()))
     }
 
     /// The model as a .noorlink snapshot (the records are shared, not copied). None when empty.
@@ -496,7 +584,7 @@ mod tests {
         p.extend(cube("C#1", 7, 1, [9.0, 3.0, 0.0]));
         send(m, 2, json!({"session": S, "seq": 1}), &p).unwrap();
         match send(m, 4, json!({"session": S, "seq": 2}), &[]).unwrap() {
-            Outcome::Committed(r) => r,
+            Outcome::Committed(r) | Outcome::Unchanged(r) => r,
             o => panic!("{o:?}"),
         }
     }
@@ -544,8 +632,84 @@ mod tests {
         assert_eq!(send(&mut m, 1, json!({"session": "other-session", "seq": 1}), &[]).unwrap_err().code, "resync");
         assert_eq!(ids(&m), ["A", "B", "C#0", "C#1"]);
         assert_eq!(m.revision, 1);
-        // A full sync recovers.
-        assert_eq!(full_sync(&mut m), 2);
+        // A full sync recovers (the same model again: no new revision).
+        assert_eq!(full_sync(&mut m), 1);
+        assert_eq!(send(&mut m, 1, json!({"session": S, "seq": 3}), &[]).unwrap(), Outcome::Open);
+    }
+
+    #[test]
+    fn identical_commits_make_no_new_revision() {
+        let mut m = LinkModel::default();
+        assert_eq!(full_sync(&mut m), 1);
+        let delta = |m: &mut LinkModel, seq: u64, meta: serde_json::Value, recs: &[u8], ids: &[&str]| {
+            send(m, 1, json!({"session": S, "seq": seq}), &[]).unwrap();
+            let mut meta = meta;
+            meta["session"] = json!(S);
+            meta["seq"] = json!(seq + 1);
+            if recs.is_empty() {
+                send(m, 1 + 2, json!({"session": S, "seq": seq + 1, "materials": meta.get("materials").cloned().unwrap_or(json!([]))}), &[]).unwrap();
+            } else {
+                send(m, 2, meta, recs).unwrap();
+            }
+            send(m, 3, json!({"session": S, "seq": seq + 2, "ids": ids}), &[]).unwrap();
+            send(m, 4, json!({"session": S, "seq": seq + 3}), &[]).unwrap()
+        };
+        // The same B again (a Revit comment edited, a Rhino object renamed): nothing changes.
+        assert_eq!(delta(&mut m, 3, json!({}), &cube("B", 7, 1, [5.0, 0.0, 0.0]), &[]), Outcome::Unchanged(1));
+        // Both pieces of C again: unchanged. Only one of them: C#1 is gone, a change.
+        let mut c = cube("C#0", 0, 0, [9.0, 0.0, 0.0]);
+        c.extend(cube("C#1", 7, 1, [9.0, 3.0, 0.0]));
+        assert_eq!(delta(&mut m, 7, json!({}), &c, &[]), Outcome::Unchanged(1));
+        // A table entry restated as it is: unchanged; redefined (a colour): a change.
+        assert_eq!(delta(&mut m, 11, json!({"materials": [mats()[0].clone()]}), &[], &[]), Outcome::Unchanged(1));
+        let mut red = mats()[0].clone();
+        red["color"] = json!([200, 0, 0]);
+        assert_eq!(delta(&mut m, 15, json!({"materials": [red]}), &[], &[]), Outcome::Committed(2));
+        // A new object, or a deleted one: a change.
+        assert_eq!(delta(&mut m, 19, json!({}), &cube("D", 0, 0, [0.0; 3]), &[]), Outcome::Committed(3));
+        assert_eq!(delta(&mut m, 23, json!({}), &[], &["D"]), Outcome::Committed(4));
+        // Deleting what does not exist: nothing changes.
+        assert_eq!(delta(&mut m, 27, json!({}), &[], &["nope"]), Outcome::Unchanged(4));
+        // Moved by a millimetre: a change.
+        assert_eq!(delta(&mut m, 31, json!({}), &cube("A", 0, 0, [0.001, 0.0, 0.0]), &[]), Outcome::Committed(5));
+        // New true north in a delta begin: a change, with no geometry at all.
+        send(&mut m, 1, json!({"session": S, "seq": 35, "trueNorth": [1.0, 0.0]}), &[]).unwrap();
+        assert_eq!(send(&mut m, 4, json!({"session": S, "seq": 36}), &[]).unwrap(), Outcome::Committed(6));
+        assert_eq!(m.info.true_north, Some([1.0, 0.0]));
+        // Counts kept incrementally agree with a recount.
+        assert_eq!(m.bytes, m.objects.values().map(|r| r.len() as u64).sum::<u64>());
+        assert_eq!(m.triangles, 48);
+    }
+
+    #[test]
+    fn a_second_program_cannot_take_an_active_link_without_asking() {
+        let mut m = LinkModel::default();
+        let begin = |session: &str, client: &str, take: bool| json!({"session": session, "seq": 0, "full": true, "source": "revit", "app": "Revit 2027", "document": "Tower.rvt", "client": client, "takeOver": take, "layers": tables(), "materials": mats()});
+        send(&mut m, 1, begin("rhino-session", "rhino-client", false), &[]).unwrap();
+        send(&mut m, 2, json!({"session": "rhino-session", "seq": 1}), &cube("A", 0, 0, [0.0; 3])).unwrap();
+        send(&mut m, 4, json!({"session": "rhino-session", "seq": 2}), &[]).unwrap();
+        // Revit tries: refused with "taken", and Rhino's session goes on untouched.
+        let e = send(&mut m, 1, begin("revit-session", "revit-client", false), &[]).unwrap_err();
+        assert_eq!((e.status, e.code), (409, "taken"));
+        assert!(e.message.contains("Revit 2027") && e.message.contains("Tower.rvt"), "{}", e.message);
+        assert_eq!(send(&mut m, 1, json!({"session": "rhino-session", "seq": 3}), &[]).unwrap(), Outcome::Open);
+        assert_eq!(send(&mut m, 4, json!({"session": "rhino-session", "seq": 4}), &[]).unwrap(), Outcome::Unchanged(1));
+        // A frame of a stranger does not break Rhino's session either.
+        assert_eq!(send(&mut m, 4, json!({"session": "stranger-1", "seq": 9}), &[]).unwrap_err().code, "resync");
+        assert_eq!(send(&mut m, 1, json!({"session": "rhino-session", "seq": 5}), &[]).unwrap(), Outcome::Open);
+        send(&mut m, 4, json!({"session": "rhino-session", "seq": 6}), &[]).unwrap();
+        // Rhino itself may always start again (a resync: same client, new session).
+        assert_eq!(send(&mut m, 1, begin("rhino-session-2", "rhino-client", false), &[]).unwrap(), Outcome::Open);
+        send(&mut m, 4, json!({"session": "rhino-session-2", "seq": 1}), &[]).unwrap();
+        // Revit asks to take over: allowed.
+        assert_eq!(send(&mut m, 1, begin("revit-session", "revit-client", true), &[]).unwrap(), Outcome::Open);
+        send(&mut m, 4, json!({"session": "revit-session", "seq": 1}), &[]).unwrap();
+        // An idle session (no frame for ACTIVE_WINDOW) can be replaced without asking.
+        m.last_active = Some(Instant::now() - ACTIVE_WINDOW - Duration::from_secs(1));
+        assert_eq!(send(&mut m, 1, begin("rhino-session-3", "rhino-client", false), &[]).unwrap(), Outcome::Open);
+        // After bye the link is free at once.
+        send(&mut m, 5, json!({"session": "rhino-session-3", "seq": 1}), &[]).unwrap();
+        assert_eq!(send(&mut m, 1, begin("revit-session-2", "revit-client", false), &[]).unwrap(), Outcome::Open);
     }
 
     #[test]
@@ -559,7 +723,7 @@ mod tests {
         assert!(!m.in_transaction());
         assert_eq!(ids(&m), ["A", "B", "C#0", "C#1"]);
         // A full sync must define its tables again: the old ones do not count.
-        send(&mut m, 1, json!({"session": "session-2", "seq": 0, "full": true, "source": "revit"}), &[]).unwrap();
+        send(&mut m, 1, json!({"session": "session-2", "seq": 0, "full": true, "source": "revit", "takeOver": true}), &[]).unwrap();
         assert!(send(&mut m, 2, json!({"session": "session-2", "seq": 1}), &cube("Z", 0, 0, [0.0; 3])).is_err());
         assert_eq!(m.revision, 1);
     }

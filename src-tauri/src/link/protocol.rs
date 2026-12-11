@@ -159,6 +159,13 @@ pub struct FrameMeta {
     /// Owner ids to delete (kind 3).
     #[serde(default)]
     pub ids: Vec<String>,
+    /// Begin frames: the plugin instance (stays the same across its resyncs, so a plugin may
+    /// always replace its own session; another one needs `takeOver`, docs section 5).
+    #[serde(default)]
+    pub client: Option<String>,
+    /// Begin frames: replace the session of another program that is still active.
+    #[serde(default)]
+    pub take_over: bool,
 }
 
 /// A parsed frame; `payload` borrows the request body.
@@ -252,8 +259,11 @@ fn check_meta(kind: Kind, m: &FrameMeta) -> Result<(), LinkError> {
     if kind != Kind::Delete && !m.ids.is_empty() {
         return Err(LinkError::bad("ids are only allowed in delete frames"));
     }
-    if kind != Kind::Begin && (m.full || m.source.is_some() || m.document.is_some()) {
-        return Err(LinkError::bad("full, source and document are only allowed in begin frames"));
+    if kind != Kind::Begin && (m.full || m.source.is_some() || m.document.is_some() || m.client.is_some() || m.take_over) {
+        return Err(LinkError::bad("full, source, document, client and takeOver are only allowed in begin frames"));
+    }
+    if m.client.as_deref().is_some_and(|c| !session_ok(c)) {
+        return Err(LinkError::bad("client must be 8-64 characters of A-Z, a-z, 0-9, - and _"));
     }
     Ok(())
 }

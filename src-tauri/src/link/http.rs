@@ -35,10 +35,16 @@ fn err(status: u16, message: &'static str) -> HttpError {
     HttpError { status, message }
 }
 
+/// Called before every read of the head: fails once the head's deadline has passed (and sets
+/// the socket's read timeout to the time left), so a client that trickles bytes cannot hold a
+/// connection for longer than the deadline, however slowly it sends.
+pub type Tick<'a> = &'a mut dyn FnMut() -> Result<(), HttpError>;
+
 /// Reads one line (up to LF) into `buf`, counting against `budget`.
-fn read_line<R: BufRead>(r: &mut R, budget: &mut usize) -> Result<String, HttpError> {
+fn read_line<R: BufRead>(r: &mut R, budget: &mut usize, tick: Tick<'_>) -> Result<String, HttpError> {
     let mut line = Vec::new();
     loop {
+        tick()?;
         let avail = r.fill_buf().map_err(|_| err(408, "read failed or timed out"))?;
         if avail.is_empty() {
             return Err(err(400, "connection closed in the request head"));
@@ -62,8 +68,13 @@ fn read_line<R: BufRead>(r: &mut R, budget: &mut usize) -> Result<String, HttpEr
 
 /// Reads the request line and headers.
 pub fn read_head<R: BufRead>(r: &mut R) -> Result<Head, HttpError> {
+    read_head_with(r, &mut || Ok(()))
+}
+
+/// As `read_head`, calling `tick` before every read (the server's head deadline).
+pub fn read_head_with<R: BufRead>(r: &mut R, tick: Tick<'_>) -> Result<Head, HttpError> {
     let mut budget = MAX_HEAD;
-    let line = read_line(r, &mut budget)?;
+    let line = read_line(r, &mut budget, tick)?;
     let mut parts = line.split(' ');
     let (method, path, version) = match (parts.next(), parts.next(), parts.next(), parts.next()) {
         (Some(m), Some(p), Some(v), None) => (m, p, v),
@@ -74,7 +85,7 @@ pub fn read_head<R: BufRead>(r: &mut R) -> Result<Head, HttpError> {
     }
     let mut headers = Vec::new();
     loop {
-        let l = read_line(r, &mut budget)?;
+        let l = read_line(r, &mut budget, tick)?;
         if l.is_empty() {
             break;
         }
@@ -86,7 +97,7 @@ pub fn read_head<R: BufRead>(r: &mut R) -> Result<Head, HttpError> {
         if k.is_empty() || k.contains(' ') {
             return Err(err(400, "bad header name"));
         }
-        if headers.iter().any(|(n, _): &(String, String)| *n == k) && matches!(k.as_str(), "host" | "content-length" | "authorization" | "origin") {
+        if headers.iter().any(|(n, _): &(String, String)| *n == k) && matches!(k.as_str(), "host" | "content-length" | "authorization" | "origin" | "x-noor-token" | "transfer-encoding" | "expect") {
             return Err(err(400, "repeated header"));
         }
         headers.push((k, v.trim().to_string()));
@@ -192,6 +203,20 @@ mod tests {
         assert_eq!(head(&format!("GET /{long} HTTP/1.1\r\n\r\n")).unwrap_err().status, 431);
         // Closed before the blank line.
         assert_eq!(head("GET / HTTP/1.1\r\nHost: a\r\n").unwrap_err().status, 400);
+        // Two tokens: refused, not "the first one wins".
+        assert_eq!(head("GET / HTTP/1.1\r\nX-Noor-Token: a\r\nx-noor-token: b\r\n\r\n").unwrap_err().status, 400);
+    }
+
+    #[test]
+    fn the_head_deadline_is_checked_before_every_read() {
+        // A tick that fails on its third call: the head (one line per read here) stops there.
+        let mut calls = 0;
+        let mut tick = || {
+            calls += 1;
+            if calls > 2 { Err(HttpError { status: 408, message: "request head took too long" }) } else { Ok(()) }
+        };
+        let mut r = BufReader::with_capacity(8, "GET / HTTP/1.1\r\nHost: a\r\n\r\n".as_bytes());
+        assert_eq!(read_head_with(&mut r, &mut tick).unwrap_err().status, 408);
     }
 
     #[test]

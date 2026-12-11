@@ -26,6 +26,10 @@
         { "path": "$DOCUMENT/**" },
         { "path": "$DESKTOP/**" },
         { "path": "$DOWNLOAD/**" }
+      ],
+      "deny": [
+        { "path": "$APPDATA/live-link.json" },
+        { "path": "$APPDATA/live-link.json.tmp" }
       ]
     }
   ]

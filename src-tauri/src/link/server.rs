@@ -11,8 +11,12 @@
 //!    cannot send it cross-site without a CORS preflight, which is never
 //!    answered), compared in constant time,
 //!
-//! and all of this is checked before its body is read. Bodies are capped (MAX_BODY), connections are
-//! capped (MAX_CONNECTIONS, extra ones get 503 at once) and every read and
+//! and all of this is checked before its body is read. The whole request
+//! head must arrive within HEAD_DEADLINE. Connections that have not passed
+//! these checks have their own slots (MAX_PENDING, the oldest is closed when
+//! a new one comes), separate from the slots of requests with a valid token
+//! (MAX_ACTIVE, extra ones get 503), so connections without the token cannot
+//! keep the plugins out. Bodies are capped (MAX_BODY) and every read and
 //! write has a timeout. Nothing from the network is ever a file path.
 //!
 //! The work of a frame (parsing, checking every index and coordinate) runs
@@ -24,17 +28,23 @@ use super::model::{Counts, DocInfo, LinkModel, Outcome};
 use super::protocol::{self, LinkError};
 use serde::Serialize;
 use serde_json::json;
-use std::io::{BufReader, ErrorKind};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::collections::VecDeque;
+use std::io::BufReader;
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// Largest request body: plugins send objects in batches of about 16-32 MB.
+/// Largest request body: plugins send objects in batches of about 8 MB.
 pub const MAX_BODY: usize = 256 << 20;
-pub const MAX_CONNECTIONS: usize = 4;
-/// Every socket read or write gives up after this long without progress.
+/// Requests with a valid token handled at once.
+pub const MAX_ACTIVE: usize = 4;
+/// Connections still sending their head (not yet checked).
+pub const MAX_PENDING: usize = 8;
+/// The whole request head (line and headers) must arrive within this.
+pub const HEAD_DEADLINE: Duration = Duration::from_secs(5);
+/// Every socket read or write of a body or answer gives up after this long without progress.
 pub const IO_TIMEOUT: Duration = Duration::from_secs(30);
 /// Default port and how many after it are tried when it is taken.
 pub const DEFAULT_PORT: u16 = 47960;
@@ -45,11 +55,15 @@ pub const PORT_TRIES: u16 = 10;
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub running: bool,
+    /// Different for every start of the link (revisions start again at 0 with it).
+    pub epoch: u64,
     pub port: u16,
     /// Shown in Noor so the user can paste it into a plugin; never sent over the network by Noor.
     pub token: String,
     /// "noor-<port>-<token>": the text to paste.
     pub code: String,
+    /// live-link.json was written (plugins find Noor without the code).
+    pub discovery: bool,
     /// A plugin session is open (begin seen, no bye since).
     pub connected: bool,
     /// A transaction is being received.
@@ -59,10 +73,13 @@ pub struct Status {
     pub counts: Counts,
     #[serde(flatten)]
     pub info: DocInfo,
-    /// Unix ms of the last commit / of the last request with a valid token.
+    /// Unix ms of the last commit that changed the model / of the last request with a valid token.
     pub last_update: u64,
     pub last_seen: u64,
+    /// The last frame Noor refused because of what it contained (not a resync): its code
+    /// (`badFrame`, `version`, `tooBig`) and the plugin-facing message (English, for the log).
     pub last_error: Option<String>,
+    pub last_error_code: Option<String>,
 }
 
 fn now_ms() -> u64 {
@@ -85,12 +102,21 @@ pub fn token_eq(a: &str, b: &str) -> bool {
     a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+#[derive(Default)]
+struct Seen {
+    last_update: u64,
+    last_seen: u64,
+    error: Option<(String, String)>,
+}
+
 /// State shared by the listener, the connections and the Tauri commands.
 pub struct Shared {
     pub model: Mutex<LinkModel>,
     pub token: String,
     pub port: u16,
-    last_seen: Mutex<(u64, u64, Option<String>)>,
+    pub epoch: u64,
+    pub discovery: AtomicBool,
+    seen: Mutex<Seen>,
     notify: Box<dyn Fn(Status) + Send + Sync>,
 }
 
@@ -100,12 +126,14 @@ impl Shared {
             Ok(m) => (m.counts(), m.info.clone(), m.revision, m.session().is_some(), m.in_transaction()),
             Err(_) => Default::default(),
         };
-        let (last_update, last_seen, last_error) = self.last_seen.lock().map(|g| g.clone()).unwrap_or_default();
+        let (last_update, last_seen, error) = self.seen.lock().map(|g| (g.last_update, g.last_seen, g.error.clone())).unwrap_or_default();
         Status {
             running: true,
+            epoch: self.epoch,
             port: self.port,
             token: self.token.clone(),
             code: format!("noor-{}-{}", self.port, self.token),
+            discovery: self.discovery.load(Ordering::SeqCst),
             connected,
             receiving,
             revision,
@@ -113,20 +141,28 @@ impl Shared {
             info,
             last_update,
             last_seen,
-            last_error,
+            last_error_code: error.as_ref().map(|e| e.0.clone()),
+            last_error: error.map(|e| e.1),
         }
     }
 
-    fn changed(&self) {
+    pub fn changed(&self) {
         (self.notify)(self.status());
     }
+}
+
+/// Connections still in their head, oldest first, so the oldest can be closed for a new one.
+#[derive(Default)]
+struct Pending {
+    next: u64,
+    list: VecDeque<(u64, TcpStream)>,
 }
 
 /// A running server; dropping it stops the listener (connections finish their exchange).
 pub struct Server {
     pub shared: Arc<Shared>,
     stop: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
+    threads: Vec<JoinHandle<()>>,
 }
 
 impl Server {
@@ -139,64 +175,101 @@ impl Server {
                 Err(e) => last = format!("port {port}: {e}"),
             }
         }
-        Err(format!("no free port for the live link ({last})"))
+        Err(format!("noFreePort: no free port for the live link ({last})"))
     }
 
     fn run(listener: TcpListener, token: String, notify: Box<dyn Fn(Status) + Send + Sync>) -> Result<Server, String> {
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-        listener.set_nonblocking(true).map_err(|e| e.to_string())?;
-        let shared = Arc::new(Shared { model: Mutex::new(LinkModel::default()), token, port, last_seen: Mutex::new((0, 0, None)), notify });
+        static EPOCHS: AtomicU64 = AtomicU64::new(0);
+        // Start time plus a counter: unique per start in this process, and never 0.
+        let epoch = now_ms().max(1) * 1000 + EPOCHS.fetch_add(1, Ordering::SeqCst) % 1000;
+        let shared = Arc::new(Shared {
+            model: Mutex::new(LinkModel::default()),
+            token,
+            port,
+            epoch,
+            discovery: AtomicBool::new(false),
+            seen: Mutex::new(Seen::default()),
+            notify,
+        });
         let stop = Arc::new(AtomicBool::new(false));
         let active = Arc::new(AtomicUsize::new(0));
-        let thread = {
+        let pending = Arc::new(Mutex::new(Pending::default()));
+        // The listener blocks in accept (no polling delay per frame); stop wakes it by
+        // connecting to it once.
+        let accept = {
             let (shared, stop) = (shared.clone(), stop.clone());
             std::thread::Builder::new()
                 .name("noor-link".into())
                 .spawn(move || {
-                    let mut last_expire = Instant::now();
-                    while !stop.load(Ordering::SeqCst) {
-                        match listener.accept() {
-                            Ok((stream, peer)) => {
-                                // Bound to 127.0.0.1: a peer is always local, but check anyway.
-                                if !peer.ip().is_loopback() {
-                                    continue;
-                                }
-                                if active.load(Ordering::SeqCst) >= MAX_CONNECTIONS {
-                                    let mut s = stream;
-                                    let _ = s.set_nonblocking(false);
-                                    let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
-                                    let _ = http::write_json(&mut s, 503, &json!({"ok": false, "code": "busy", "message": "too many connections"}));
-                                    continue;
-                                }
-                                active.fetch_add(1, Ordering::SeqCst);
-                                let (sh, act) = (shared.clone(), active.clone());
-                                let spawned = std::thread::Builder::new().name("noor-link-conn".into()).spawn(move || {
-                                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle(stream, &sh)));
-                                    act.fetch_sub(1, Ordering::SeqCst);
-                                });
-                                if spawned.is_err() {
-                                    active.fetch_sub(1, Ordering::SeqCst);
+                    for conn in listener.incoming() {
+                        if stop.load(Ordering::SeqCst) {
+                            break;
+                        }
+                        let Ok(stream) = conn else {
+                            std::thread::sleep(Duration::from_millis(50));
+                            continue;
+                        };
+                        // Bound to 127.0.0.1: a peer is always local, but check anyway.
+                        if !stream.peer_addr().is_ok_and(|a| a.ip().is_loopback()) {
+                            continue;
+                        }
+                        let id = {
+                            let Ok(mut p) = pending.lock() else { continue };
+                            while p.list.len() >= MAX_PENDING {
+                                if let Some((_, old)) = p.list.pop_front() {
+                                    let _ = old.shutdown(Shutdown::Both);
                                 }
                             }
-                            Err(e) if e.kind() == ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(40)),
-                            Err(_) => std::thread::sleep(Duration::from_millis(200)),
-                        }
-                        if last_expire.elapsed() > Duration::from_secs(10) {
-                            last_expire = Instant::now();
-                            if let Ok(mut m) = shared.model.lock() {
-                                let was = m.in_transaction();
-                                m.expire(Instant::now());
-                                if was && !m.in_transaction() {
-                                    drop(m);
-                                    shared.changed();
-                                }
+                            let id = p.next;
+                            p.next += 1;
+                            if let Ok(c) = stream.try_clone() {
+                                p.list.push_back((id, c));
+                            }
+                            id
+                        };
+                        let (sh, act, pend) = (shared.clone(), active.clone(), pending.clone());
+                        let spawned = std::thread::Builder::new().name("noor-link-conn".into()).spawn(move || {
+                            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle(stream, &sh, &act, &pend, id)));
+                            if let Ok(mut p) = pend.lock() {
+                                p.list.retain(|(i, _)| *i != id);
+                            }
+                        });
+                        if spawned.is_err() {
+                            if let Ok(mut p) = pending.lock() {
+                                p.list.retain(|(i, _)| *i != id);
                             }
                         }
                     }
                 })
                 .map_err(|e| e.to_string())?
         };
-        let server = Server { shared, stop, thread: Some(thread) };
+        // Open transactions that nobody adds to expire (the plugin went away mid-sync).
+        let expire = {
+            let (shared, stop) = (shared.clone(), stop.clone());
+            std::thread::Builder::new()
+                .name("noor-link-expire".into())
+                .spawn(move || {
+                    let mut ticks = 0u32;
+                    while !stop.load(Ordering::SeqCst) {
+                        std::thread::sleep(Duration::from_millis(250));
+                        ticks += 1;
+                        if !ticks.is_multiple_of(40) {
+                            continue;
+                        }
+                        let ended = shared.model.lock().map(|mut m| {
+                            let was = m.in_transaction();
+                            m.expire(Instant::now());
+                            was && !m.in_transaction()
+                        });
+                        if ended.unwrap_or(false) {
+                            shared.changed();
+                        }
+                    }
+                })
+                .map_err(|e| e.to_string())?
+        };
+        let server = Server { shared, stop, threads: vec![accept, expire] };
         server.shared.changed();
         Ok(server)
     }
@@ -210,8 +283,12 @@ impl Server {
     }
 
     fn halt(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-        if let Some(t) = self.thread.take() {
+        if self.stop.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        // Wake the blocking accept.
+        let _ = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, self.shared.port)), Duration::from_secs(1));
+        for t in self.threads.drain(..) {
             let _ = t.join();
         }
     }
@@ -239,9 +316,16 @@ fn check_head(h: &http::Head, shared: &Shared) -> Result<(), (u16, &'static str,
     }
 }
 
-fn handle(stream: TcpStream, shared: &Shared) {
-    let _ = stream.set_nonblocking(false); // accepted sockets inherit non-blocking on Windows
-    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+/// Counts a request in the active slots while it lives.
+struct Slot<'a>(&'a AtomicUsize);
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn handle(stream: TcpStream, shared: &Shared, active: &AtomicUsize, pending: &Mutex<Pending>, id: u64) {
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_nodelay(true);
     let Ok(mut write) = stream.try_clone() else { return };
@@ -252,20 +336,50 @@ fn handle(stream: TcpStream, shared: &Shared) {
     let fail = |w: &mut TcpStream, status: u16, code: &str, message: &str| {
         let _ = http::write_json(w, status, &json!({"ok": false, "code": code, "message": message}));
     };
-    let head = match http::read_head(&mut read) {
+    // One deadline for the whole head, however slowly it trickles in.
+    let deadline = Instant::now() + HEAD_DEADLINE;
+    let timer = write.try_clone();
+    let mut tick = || {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(HttpError { status: 408, message: "request head took too long" });
+        }
+        if let Ok(t) = &timer {
+            let _ = t.set_read_timeout(Some(left));
+        }
+        Ok(())
+    };
+    let head = http::read_head_with(&mut read, &mut tick);
+    if let Ok(mut p) = pending.lock() {
+        p.list.retain(|(i, _)| *i != id);
+    }
+    let _ = write.set_read_timeout(Some(IO_TIMEOUT));
+    let head = match head {
         Ok(h) => h,
         Err(HttpError { status, message }) => return fail(&mut write, status, "http", message),
     };
     if let Err((status, code, message)) = check_head(&head, shared) {
         return fail(&mut write, status, code, message);
     }
-    if let Ok(mut g) = shared.last_seen.lock() {
-        g.1 = now_ms();
+    if active.fetch_add(1, Ordering::SeqCst) >= MAX_ACTIVE {
+        active.fetch_sub(1, Ordering::SeqCst);
+        return fail(&mut write, 503, "busy", "Noor is busy with other requests; try again");
+    }
+    let _slot = Slot(active);
+    if let Ok(mut g) = shared.seen.lock() {
+        g.last_seen = now_ms();
     }
     match (head.method.as_str(), head.path.as_str()) {
         ("GET", "/v1/hello") => {
-            let (session, seq, revision) = shared.model.lock().map(|m| (m.session().map(str::to_string), m.seq(), m.revision)).unwrap_or((None, 0, 0));
-            reply(&mut write, 200, json!({"ok": true, "app": "Noor", "version": env!("CARGO_PKG_VERSION"), "protocol": protocol::VERSION, "session": session, "seq": seq, "revision": revision, "maxBody": MAX_BODY}));
+            let v = shared.model.lock().map(|m| {
+                let linked = m.active_link(Instant::now()).map(|i| json!({"source": i.source, "app": i.app, "document": i.document}));
+                json!({"ok": true, "app": "Noor", "version": env!("CARGO_PKG_VERSION"), "protocol": protocol::VERSION, "epoch": shared.epoch,
+                    "session": m.session(), "seq": m.seq(), "revision": m.revision, "maxBody": MAX_BODY, "linkedTo": linked})
+            });
+            match v {
+                Ok(v) => reply(&mut write, 200, v),
+                Err(_) => fail(&mut write, 500, "internal", "link state poisoned"),
+            }
         }
         ("POST", "/v1/push") => {
             let n = match http::content_length(&head, MAX_BODY) {
@@ -282,10 +396,13 @@ fn handle(stream: TcpStream, shared: &Shared) {
             match push(shared, &body) {
                 Ok(v) => reply(&mut write, 200, v),
                 Err(e) => {
-                    if let Ok(mut g) = shared.last_seen.lock() {
-                        g.2 = Some(e.to_string());
+                    // A resync or a refused take-over is part of the protocol, not a plugin fault.
+                    if !matches!(e.code, "resync" | "taken") {
+                        if let Ok(mut g) = shared.seen.lock() {
+                            g.error = Some((e.code.to_string(), e.message.clone()));
+                        }
+                        shared.changed();
                     }
-                    shared.changed();
                     fail(&mut write, e.status, e.code, &e.message);
                 }
             }
@@ -307,23 +424,26 @@ pub fn push(shared: &Shared, body: &Arc<Vec<u8>>) -> Result<serde_json::Value, L
     let (outcome, revision, seq) = {
         let mut m = shared.model.lock().map_err(|_| LinkError::new(500, "internal", "link state poisoned"))?;
         let o = match records {
-            Some(Err(e)) => m.fail(e),
+            Some(Err(e)) => m.fail(&frame, e),
             Some(Ok(r)) => m.apply_parsed(&frame, body, Some(r)),
             None => m.apply_parsed(&frame, body, None),
         }?;
         (o, m.revision, m.seq())
     };
-    if let Ok(mut g) = shared.last_seen.lock() {
+    if let Ok(mut g) = shared.seen.lock() {
         if matches!(outcome, Outcome::Committed(_)) {
-            g.0 = now_ms();
+            g.last_update = now_ms();
         }
-        g.2 = None;
+        // A refusal stays on show until the plugin's next transaction goes through.
+        if matches!(outcome, Outcome::Committed(_) | Outcome::Unchanged(_)) {
+            g.error = None;
+        }
     }
     // Begin, commit and bye change what Noor shows; objects/delete frames do not.
     if !matches!(frame.kind, protocol::Kind::Objects | protocol::Kind::Delete) {
         shared.changed();
     }
-    Ok(json!({"ok": true, "revision": revision, "seq": seq}))
+    Ok(json!({"ok": true, "revision": revision, "seq": seq, "changed": matches!(outcome, Outcome::Committed(_))}))
 }
 
 #[cfg(test)]
@@ -455,11 +575,97 @@ mod tests {
         // A gap asks for a resync, with 409.
         let (st, v) = post(p, TOKEN, &encode_frame(1, &json!({"session": s, "seq": 7}), &[]));
         assert_eq!((st, v["code"].as_str()), (409, Some("resync")));
-        assert!(srv.shared.status().last_error.unwrap().contains("resync"));
+        // A resync is part of the protocol, not a plugin fault: nothing to show.
+        assert_eq!(srv.shared.status().last_error, None);
+        // A bad frame is shown, with its code.
+        let (st, _) = post(p, TOKEN, &encode_frame(2, &json!({"session": s, "seq": 3}), b"junk"));
+        assert_eq!(st, 400);
+        let shown = srv.shared.status();
+        assert_eq!(shown.last_error_code.as_deref(), Some("badFrame"));
+        assert!(shown.epoch > 0 && !shown.discovery);
         // hello reports the session so a plugin can decide between full and delta.
         let (_, v) = raw(p, format!("GET /v1/hello HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nX-Noor-Token: {TOKEN}\r\n\r\n").as_bytes());
         assert_eq!(v["session"], s);
         assert_eq!(v["revision"], 1);
+    }
+
+    #[test]
+    fn connections_without_the_token_cannot_keep_a_plugin_out() {
+        let (srv, _) = server();
+        let p = srv.port();
+        // More half-sent heads than there are slots for them, held open.
+        let mut hogs = Vec::new();
+        for _ in 0..MAX_PENDING + 4 {
+            let mut s = TcpStream::connect(("127.0.0.1", p)).unwrap();
+            let _ = s.write_all(b"GET /v1/hello HTTP/1.1\r\n");
+            hogs.push(s);
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        // A plugin still gets in at once: the oldest unfinished head makes room for it.
+        let t0 = Instant::now();
+        let (st, v) = raw(p, format!("GET /v1/hello HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nX-Noor-Token: {TOKEN}\r\n\r\n").as_bytes());
+        assert_eq!(st, 200, "{v}");
+        assert!(t0.elapsed() < Duration::from_secs(2));
+        drop(hogs);
+    }
+
+    #[test]
+    fn a_head_that_trickles_in_is_cut_off_at_the_deadline() {
+        let (srv, _) = server();
+        let mut s = TcpStream::connect(("127.0.0.1", srv.port())).unwrap();
+        s.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+        let t0 = Instant::now();
+        let _ = s.write_all(b"GET /v1/hello HTTP/1.1\r\n");
+        let mut out = Vec::new();
+        // One header line every 500 ms: each read is quick, the whole head never ends.
+        while t0.elapsed() < HEAD_DEADLINE + Duration::from_secs(3) {
+            if s.write_all(b"X-Slow: 1\r\n").is_err() {
+                break;
+            }
+            let mut buf = [0u8; 512];
+            match s.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => out.extend_from_slice(&buf[..n]),
+                Err(_) => {}
+            }
+            if !out.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        let text = String::from_utf8_lossy(&out);
+        assert!(text.starts_with("HTTP/1.1 408"), "{text}");
+        assert!(t0.elapsed() < HEAD_DEADLINE + Duration::from_secs(2));
+    }
+
+    #[test]
+    fn every_start_has_its_own_epoch_and_hello_names_the_linked_program() {
+        let (a, _) = server();
+        let (b, _) = server();
+        assert_ne!(a.shared.epoch, b.shared.epoch);
+        let p = a.port();
+        let hello = || raw(p, format!("GET /v1/hello HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nX-Noor-Token: {TOKEN}\r\n\r\n").as_bytes()).1;
+        assert_eq!(hello()["linkedTo"], serde_json::Value::Null);
+        assert_eq!(hello()["epoch"].as_u64(), Some(a.shared.epoch));
+        let begin = encode_frame(1, &json!({"session": "revit-session", "seq": 0, "full": true, "source": "revit", "app": "Revit 2027", "document": "Tower.rvt"}), &[]);
+        assert_eq!(post(p, TOKEN, &begin).0, 200);
+        assert_eq!(hello()["linkedTo"]["document"], "Tower.rvt");
+        // The same model twice: the second commit says it changed nothing.
+        let s = "rhino-session";
+        let full = |take: bool| {
+            let begin = encode_frame(1, &json!({"session": s, "seq": 0, "full": true, "source": "rhino", "takeOver": take, "layers": [{"i": 0, "name": "W"}], "materials": [{"i": 0, "name": "M", "color": [1, 2, 3], "opacity": 1.0}]}), &[]);
+            let st = post(p, TOKEN, &begin);
+            if st.0 != 200 {
+                return st;
+            }
+            post(p, TOKEN, &encode_frame(2, &json!({"session": s, "seq": 1}), &cube("a", 0, 0, [0.0; 3])));
+            post(p, TOKEN, &encode_frame(4, &json!({"session": s, "seq": 2}), &[]))
+        };
+        assert_eq!(full(false).1["code"], "taken");
+        let (_, v) = full(true);
+        assert_eq!((v["revision"].as_u64(), v["changed"].as_bool()), (Some(1), Some(true)));
+        let (_, v) = full(false);
+        assert_eq!((v["revision"].as_u64(), v["changed"].as_bool()), (Some(1), Some(false)));
     }
 
     #[test]
