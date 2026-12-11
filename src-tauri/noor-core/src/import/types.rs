@@ -62,6 +62,11 @@ pub struct Layer {
     /// read normals, so they run on 12 instead of 36 bytes per triangle (M2.8);
     /// `expand_normals` restores the per-vertex array before the result leaves.
     pub flat_normals: bool,
+    /// Pieces from splitting a one-object layer, as (first index, index count)
+    /// arrays: their ids are "part<i>" and they have no names, so they are
+    /// not held as `objects` (a loose-triangle soup has one per triangle,
+    /// and two Strings each cost about 70 bytes; M2.8).
+    pub parts: Option<(Vec<u32>, Vec<u32>)>,
 }
 
 impl Layer {

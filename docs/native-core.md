@@ -189,8 +189,10 @@ heavy commit charge pages the whole machine first. So the import:
 - **estimates before parsing**: OBJ: a line scan counts `v` and the triangles of `f` lines;
   binary STL: the facet count (capped by the file size); ASCII STL: the `vertex` lines. Peak
   bytes = the file when it is on the heap (an upload; a mapped file costs none) + 4x the
-  longest OBJ line (one segment decoded and rewritten) or the ASCII STL text + 56 B per OBJ
-  vertex + 352 B per triangle + 64 B per vertex position while feature edges are drawn
+  longest OBJ line (one segment decoded and rewritten) or the ASCII STL text + the larger of
+  (56 B per OBJ vertex and normal + 88 B per triangle) while parsing and 150 B per triangle
+  after it (merge, split, BVH; M2.8, see "Peak memory per triangle" below) + 64 B per vertex
+  position and 96 B per triangle while feature edges are drawn
   (up to 1.5M triangles; STL counts 3 positions per triangle) + 1,280 B per `o`/`g` and per
   `usemtl` + 2x the text of those lines + 384 B per `.mtl` material + 3 bytes per invalid
   UTF-8 byte (each becomes U+FFFD) + the companions' bytes when they are on the heap (an
@@ -620,3 +622,54 @@ therefore drawn as chunks of at most 1 Mi triangles and 1 Mi vertices (at most
   that are uploaded, chunks included. If that is 60 % or more of the card's
   memory, a dismissable notice says so. The notice is a hint only: nothing is
   simplified, and analyses and exports always use the full model.
+
+## Peak memory per triangle (2 GB work, M2.8)
+
+Measured with `NOOR_CORE_MEMTRACE=1` (heap high-water mark per stage) on generated models:
+boxes of 12 triangles with shared corners, in objects of 50 (OBJ), as one welded mesh (binary
+STL and one-object OBJ), and a soup of loose triangles (binary STL). The file is mapped, so it
+is not in these numbers.
+
+| Model | Before | After | Time |
+|---|---|---|---|
+| 5M OBJ, objects of 50 | 793 MB (merge) | 507 MB (BVH) | 6 s |
+| 5M STL, one welded mesh | 1,262 MB (split) | 578 MB (split) | 9 s |
+| 5M STL, loose triangles | ~1,300 MB | 738 MB (weld) | 17 s |
+| 20M OBJ, objects of 50 (1 GB) | refused (7.3 GB estimated) | 2.03 GB | 25 s |
+| 40M OBJ, objects of 50 (2 GB) | refused (14.6 GB estimated) | 4.06 GB | 49 s |
+| 40M STL, one welded mesh (2 GB) | refused | 4.65 GB | 61 s |
+
+What changed, all with byte-identical results (native vs TypeScript parity tests):
+
+- **bigalloc.rs**: a heap block of 16 MB or more gets its own address-space reservation (much
+  larger than the block; reserved space costs no memory and no commit charge) and grows or
+  shrinks in place by committing or returning pages. Windows' heap moved a big block that could
+  not grow where it was, holding the old and new copies at once. Big vectors grow by an eighth
+  (`mem::grow`), not by doubling, since growing copies nothing.
+- **Merge**: each part is baked straight into its layer's arrays and freed; a layer's first
+  part's arrays become the layer's, baked and compacted in place. Before, every part was baked
+  into a copy and then all copies were joined while still alive.
+- **Flat normals**: when every triangle of a layer has three bit-equal normals (STL facets, OBJ
+  face normals), the layer keeps one normal per triangle through split and BVH, which never read
+  normals, and expands them in place at the end (`Layer::expand_normals`). 24 B per triangle
+  less at the peak, nothing lost.
+- **Split**: the welder and edge tables grow as points and edges come instead of being sized for
+  every corner up front (ids are given in order of first sight, so table sizes change only the
+  speed). The welder is freed before the edge pass; corner and edge tables are freed once read.
+  An edge is held as its first corner plus its low end (13 B instead of 17). Pieces of a split
+  layer are two arrays (`Layer::parts`), not one `ObjectRange` with two Strings each (a soup has
+  a piece per triangle).
+- **BVH**: node buffers are reserved up front only for subtrees built in one go; reserving the
+  estimate at every parallel level held one estimate per level at once.
+- **Estimate**: 150 B per triangle after parsing (connected meshes measure 103-127 B), and the
+  larger of the parsing and post-parsing peaks, not their sum. A soup of loose triangles needs up
+  to ~170 B: real models rarely are one, and an import that outgrows its budget is stopped by the
+  heap check in `Progress::cancelled` with `tooBigMemory` (test
+  `a_soup_over_its_budget_is_stopped_not_crashed`). The run-time cap no longer allows an
+  uploaded file twice (it is in the heap count the cap starts from).
+
+Not changed: the index array (12 B per triangle) is identity for unsplit layers; dropping it would
+change the page's geometry code. Split on one 40M-triangle mesh takes 43 s on one thread (welding
+and the edge pass); OBJ parsing is about 75 MB/s on one thread. Both are candidates for
+parallel work later, with the same results.
+

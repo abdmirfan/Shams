@@ -248,7 +248,7 @@ impl Collector {
                 continue;
             }
             let out = layers.len() as u32;
-            let mut l = Layer { name: name.clone(), position: Vec::new(), normal: Vec::new(), index: Vec::new(), groups: Vec::new(), materials: plan.materials, objects: mem::try_capacity(plan.order.len())?, edges: None, pieces: false, bvh: None, flat_normals: plan.flat };
+            let mut l = Layer { name: name.clone(), position: Vec::new(), normal: Vec::new(), index: Vec::new(), groups: Vec::new(), materials: plan.materials, objects: mem::try_capacity(plan.order.len())?, edges: None, pieces: false, bvh: None, flat_normals: plan.flat, parts: None };
             for &(mi, i) in &plan.order {
                 if progress.cancelled() {
                     return Err(ImportFail::aborted());

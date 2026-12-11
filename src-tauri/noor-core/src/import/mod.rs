@@ -33,13 +33,22 @@ pub const MAX_FILE_BYTES: u64 = 1_610_612_736;
 /// beyond 2 GB models (task 2) the memory estimate decides, this only bounds the offsets.
 pub const MAX_MAPPED_FILE_BYTES: u64 = 4 << 30;
 
-/// Peak core memory per triangle of an import (parse, merge, split and
-/// picking BVH), feature edges off. Measured by tests/estimate_calibration.rs
-/// at 2-4M triangles: 283 B for a triangle soup (binary/ASCII STL, OBJ with
-/// unshared vertices), 278 B for one large object of shared-vertex boxes,
-/// 166 B when the boxes come in objects of 50; plus headroom for hash-table
-/// rounding at other sizes (300 B seen at 3M). See docs/native-core.md section 5.
-pub const CORE_BYTES_PER_TRIANGLE: u64 = 352;
+/// Peak core memory per triangle once parsing is done (merge, split and
+/// picking BVH, feature edges off). Measured by tests/estimate_calibration.rs
+/// and at 5M triangles (2 GB work, M2.8; docs/native-core.md section 5):
+/// 103-127 B for connected meshes (boxes in objects, one welded object, an
+/// STL of welded boxes), with up to ~15 B more from hash-table rounding at
+/// other sizes. A soup of loose, unconnected triangles needs up to ~170 B
+/// (every corner its own point, every edge its own): that is rare in real
+/// models, and an import that outgrows its budget is still stopped by the
+/// heap check in `Progress::cancelled` with `tooBigMemory`, never a crash.
+/// Was 352 B when the merge doubled the model and split tables were sized
+/// for the worst case up front.
+pub const CORE_BYTES_PER_TRIANGLE: u64 = 150;
+/// Peak core memory per triangle while parsing: the parts as read (f32
+/// position and normal per corner, 72 B) plus growth room. Not at the same
+/// time as `CORE_BYTES_PER_TRIANGLE`: the estimate takes the larger.
+pub const CORE_PARSE_BYTES_PER_TRIANGLE: u64 = 88;
 /// Extra peak per vertex position while feature edges are drawn (models up
 /// to `collector::EDGE_TRIANGLE_LIMIT` triangles): the vertex and edge hash
 /// tables of edges.rs grow with the distinct corners and edges. Measured
@@ -47,6 +56,12 @@ pub const CORE_BYTES_PER_TRIANGLE: u64 = 352;
 /// triangles; 64 B per position with headroom. STL counts 3 per triangle;
 /// OBJ its `v` lines (shared corners cost once).
 pub const CORE_BYTES_PER_EDGE_POSITION: u64 = 64;
+/// Extra peak per triangle while feature edges are drawn: the edge lines
+/// themselves stay in the result through split and BVH (boxes: 12 lines of
+/// 24 B per 12 triangles), plus the edge pass's per-triangle tables.
+/// Measured 67 B over `CORE_BYTES_PER_TRIANGLE` for one welded object of
+/// boxes at 40k triangles (M2.8); 96 B with headroom.
+pub const CORE_EDGE_BYTES_PER_TRIANGLE: u64 = 96;
 /// Peak core memory per `v` line of an OBJ (f64 xyz with growth headroom).
 pub const CORE_BYTES_PER_OBJ_VERTEX: u64 = 56;
 /// Peak core memory per `vn` line (f64 xyz with growth headroom).
@@ -133,21 +148,21 @@ fn estimate_obj(bytes: &[u8], in_heap: bool, progress: Option<&Progress>) -> Res
     // it is in memory (an upload; a mapped file costs no heap), plus one segment decoded (up to 3x
     // for invalid UTF-8) and rewritten, and a joined line.
     let text = if in_heap { bytes.len() as u64 } else { 0 } + 4 * longest;
+    // The f64 vertex and normal lists live only while parsing.
     let bytes = text
-        + verts * CORE_BYTES_PER_OBJ_VERTEX
-        + normals * CORE_BYTES_PER_OBJ_NORMAL
         + groups * CORE_BYTES_PER_OBJ_GROUP
         + mats * CORE_BYTES_PER_OBJ_MATERIAL
         + names * CORE_NAME_COPIES
-        + triangle_bytes(tris, verts);
+        + triangle_bytes(tris, verts, verts * CORE_BYTES_PER_OBJ_VERTEX + normals * CORE_BYTES_PER_OBJ_NORMAL);
     Ok(Estimate { triangles: tris, bytes })
 }
 
 /// Peak for the triangles, with the feature-edge tables when the model is
 /// small enough for edges to be drawn (`positions`: distinct corners at most).
-fn triangle_bytes(tris: u64, positions: u64) -> u64 {
-    let edges = if tris <= collector::EDGE_TRIANGLE_LIMIT as u64 { positions.min(3 * tris) * CORE_BYTES_PER_EDGE_POSITION } else { 0 };
-    tris * CORE_BYTES_PER_TRIANGLE + edges
+/// `while_parsing`: what the reader holds besides the parts (an OBJ's f64 lists).
+fn triangle_bytes(tris: u64, positions: u64, while_parsing: u64) -> u64 {
+    let edges = if tris <= collector::EDGE_TRIANGLE_LIMIT as u64 { positions.min(3 * tris) * CORE_BYTES_PER_EDGE_POSITION + tris * CORE_EDGE_BYTES_PER_TRIANGLE } else { 0 };
+    (while_parsing + tris * CORE_PARSE_BYTES_PER_TRIANGLE).max(tris * CORE_BYTES_PER_TRIANGLE) + edges
 }
 
 /// What reading a companion adds to the heap beyond its own bytes: an .mtl
@@ -186,9 +201,11 @@ pub fn estimate_with(format: &str, bytes: &[u8], in_heap: bool, progress: Option
                 let n = bytes.windows(6).filter(|w| w == b"vertex").count() as u64;
                 n / 3 + 1
             };
-            // ASCII text may be decoded into a copy (invalid UTF-8).
+            // ASCII text may be decoded into a copy (invalid UTF-8), and its
+            // corners are read as f64 (72 B a triangle) before the parts are made.
             let text = heap + if binary { 0 } else { len };
-            Ok(Estimate { triangles: tris, bytes: text + triangle_bytes(tris, 3 * tris) })
+            let while_parsing = if binary { 0 } else { 72 * tris };
+            Ok(Estimate { triangles: tris, bytes: text + triangle_bytes(tris, 3 * tris, while_parsing) })
         }
     }
 }
@@ -297,7 +314,9 @@ pub fn import_mapped(name: &str, bytes: &[u8], sha256: &str, companions: &[(Stri
 fn import_ext(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool, companions: &[(String, &[u8])], options: Value, progress: &Progress, budget: u64) -> Result<Imported, ImportFail> {
     let mut est = Estimate::default();
     // The safety net: whatever the estimate said, the job stops near its budget (Progress::cancelled).
-    progress.set_memory_budget(budget);
+    // The budget covers a file on the heap too (the estimate counts it), and that file is already
+    // in the heap count the cap starts from: it is not allowed twice.
+    progress.set_memory_budget(if in_heap { budget.saturating_sub(bytes.len() as u64) } else { budget });
     import_inner(name, bytes, known_sha, in_heap, companions, options, progress, budget, &mut est).map_err(|e| {
         if e.code == "tooBigMemory" || (e.code == "aborted" && progress.over_memory()) {
             // A job stopped at run time needed more than its budget, whatever the estimate said:
@@ -425,7 +444,14 @@ fn import_inner(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool
                 l.index = r.index;
                 l.groups = r.groups;
                 if r.ranges.len() > 1 {
-                    l.objects = r.ranges.iter().enumerate().map(|(i, &(s, c))| types::ObjectRange { id: format!("part{i}"), name: String::new(), start: s, count: c }).collect();
+                    let mut starts = crate::mem::try_capacity(r.ranges.len())?;
+                    let mut counts = crate::mem::try_capacity(r.ranges.len())?;
+                    for &(s, c) in &r.ranges {
+                        starts.push(s);
+                        counts.push(c);
+                    }
+                    l.objects = Vec::new();
+                    l.parts = Some((starts, counts));
                 }
                 flipped += r.flipped;
             }
@@ -532,7 +558,7 @@ pub fn encode_with(mut imp: Imported, seconds: f64, cache: Option<Value>) -> Con
         lm.insert("groups".into(), json!(l.groups.iter().map(|g| json!({"start": g.start, "count": g.count, "materialIndex": g.material_index})).collect::<Vec<_>>()));
         lm.insert("materials".into(), Value::Array(l.materials.iter().map(material_json).collect()));
         // Split pieces (id "part<i>", no name) go as two arrays; source objects as JSON.
-        let parts = l.objects.len() > 1 && l.objects.iter().enumerate().all(|(k, o)| o.name.is_empty() && o.id == format!("part{k}"));
+        let parts = l.parts.is_some() || (l.objects.len() > 1 && l.objects.iter().enumerate().all(|(k, o)| o.name.is_empty() && o.id == format!("part{k}")));
         let has_edges = l.edges.is_some();
         w.f32s_owned(&format!("{p}position"), l.position);
         w.f32s_owned(&format!("{p}normal"), l.normal);
@@ -545,11 +571,13 @@ pub fn encode_with(mut imp: Imported, seconds: f64, cache: Option<Value>) -> Con
             w.u32s_owned(&format!("{p}order"), order);
         }
         if parts {
-            let s: Vec<u32> = l.objects.iter().map(|o| o.start).collect();
-            let c: Vec<u32> = l.objects.iter().map(|o| o.count).collect();
+            let (s, c): (Vec<u32>, Vec<u32>) = match l.parts {
+                Some(sc) => sc,
+                None => (l.objects.iter().map(|o| o.start).collect(), l.objects.iter().map(|o| o.count).collect()),
+            };
+            lm.insert("parts".into(), json!(s.len()));
             w.u32s_owned(&format!("{p}partStart"), s);
             w.u32s_owned(&format!("{p}partCount"), c);
-            lm.insert("parts".into(), json!(l.objects.len()));
         } else {
             lm.insert("objects".into(), json!(l.objects.iter().map(|o| json!({"id": o.id, "name": o.name, "start": o.start, "count": o.count})).collect::<Vec<_>>()));
         }
