@@ -13,7 +13,7 @@ import type { Vec3, WindowFrame } from "./frame";
 import { toLocalDir } from "./frame";
 import type { DeviceSpec, Element } from "./devices";
 import { elementsFor } from "./devices";
-import { checkCutoff, type CutoffCheck, type SunSample } from "./period";
+import { checkCutoff, SHADED_TOL, type CutoffCheck, type SunSample } from "./period";
 import { coverageLocal } from "./coverage";
 
 const DEG = 180 / Math.PI;
@@ -106,7 +106,8 @@ export interface SizeResult {
  * (test/architect-shading-perf.test.ts).
  */
 export function sizeParameter(frame: WindowFrame, build: (v: number) => DeviceSpec[], samples: SunSample[], maxValue: number, goal: SizeGoal = {}, tol = 1e-6): SizeResult {
-  const limit = goal.maxSunlit ?? 0;
+  // A goal of 0 % sunlit means "fully shaded" in the sense of checkCutoff (sunlit <= SHADED_TOL).
+  const limit = Math.max(goal.maxSunlit ?? 0, SHADED_TOL);
   const W = frame.width, H = frame.height;
   const cache = new Map<number, Element[]>();
   const elementsAt = (v: number) => {
@@ -149,13 +150,14 @@ export function sizeParameter(frame: WindowFrame, build: (v: number) => DeviceSp
   // Every sample meets the goal at D (a sample that passed at a smaller D still passes: monotone).
   // With a full cut-off goal the check is known (all 0); otherwise measure the worst moment.
   const front = order.length;
-  const check: CutoffCheck = limit === 0 ? { front, worst: 0, worstSample: null, sunlitShare: 0 } : checkCutoff(frame, elementsAt(D), samples);
+  // Full cut-off goal: every sample is fully shaded (sunlit <= SHADED_TOL), so the check is known.
+  const check: CutoffCheck = limit === SHADED_TOL ? { front, worst: 0, worstSample: null, sunlitShare: 0 } : checkCutoff(frame, elementsAt(D), samples);
   return { value: D, met: true, worst: check.worst, check };
 }
 
 /** The earlier plain bisection on the worst sample (kept as the reference for tests). */
 export function sizeParameterBisect(frame: WindowFrame, build: (v: number) => DeviceSpec[], samples: SunSample[], maxValue: number, goal: SizeGoal = {}, tol = 1e-6): number | null {
-  const limit = goal.maxSunlit ?? 0;
+  const limit = Math.max(goal.maxSunlit ?? 0, SHADED_TOL);
   const worstAt = (v: number) => {
     let els: Element[];
     try { els = elementsFor(build(v), frame.width, frame.height); } catch { els = elementsFor(build(1e-9), frame.width, frame.height); }

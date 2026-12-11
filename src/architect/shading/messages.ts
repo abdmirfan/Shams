@@ -15,6 +15,8 @@ import { fill, type AStrings } from "./strings";
 
 export const iso = (s: string | number) => `⁦${s}⁩`;
 export const pctIso = (f: number) => iso(`${Math.round(f * 100)} %`);
+/** A share as a percentage that never rounds a partial share to 0 % or 100 % (review A6.1). */
+export const sharePctIso = (f: number) => iso(`${f >= 1 ? 100 : f <= 0 ? 0 : Math.min(99, Math.max(1, Math.round(f * 100)))} %`);
 const r2 = (v: number) => (Math.round(v * 100) / 100).toString();
 const r3 = (v: number) => (Math.round(v * 1000) / 1000).toString();
 /** A length in metres, isolated: "1.25 m" / "1.25 م". */
@@ -65,7 +67,7 @@ export function sizeMessage(T: AStrings, out: SizeOutcome, kind: DeviceKind, fra
     return { text, warn: out.large === true };
   }
   const share = r.check.front ? 1 - r.check.sunlitShare : 1;
-  const tail = fill(T.notMetShare, { max, pct: pctIso(share) });
+  const tail = fill(T.notMetShare, { max, pct: sharePctIso(share) });
   if (out.reason === "extensions" && out.needExt) {
     return { text: `${fill(T.notMetExt, { left: mIso(T, out.needExt.left), right: mIso(T, out.needExt.right), max })} ${tail}`, warn: true };
   }

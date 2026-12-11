@@ -172,6 +172,21 @@ describe("sizing from settings", () => {
       }
     }
   }, 60000);
+  it("a not-met result never says the glass is fully shaded at 100 % (one tolerance for sizing and the count; review A6.1)", () => {
+    const s = defaultSettings();
+    s.window.facing = 270;
+    s.devices.kind = "louvresV";
+    const out = sizeDevice(s, BAGHDAD);
+    expect(out.result!.met).toBe(false);
+    expect(out.result!.worst).toBeGreaterThan(0);
+    // some sample is not fully shaded, so the share of fully shaded samples is below 1
+    expect(out.result!.check.sunlitShare).toBeGreaterThan(0);
+    for (const T of [EN, AR]) {
+      const text = sizeMessage(T, out, "louvresV", frameOf(s), s.periods.cutoff.timeBase).text;
+      expect(text).not.toMatch(/100 %/);
+      expect(text).toMatch(/(9\d|[1-8]?\d) %/);
+    }
+  }, 30000);
   it("reports not met and keeps 5 m when the device cannot shade", () => {
     const s = defaultSettings();
     s.devices.kind = "fins";

@@ -84,9 +84,16 @@ export interface CutoffCheck {
   worst: number;
   /** The sample where it happens (null when never sunlit). */
   worstSample: SunSample | null;
-  /** Share of front samples with any sun on the glass (sunlit > 0.1 %). */
+  /** Share of front samples with any sun on the glass (sunlit > SHADED_TOL, the sizing goal's tolerance). */
   sunlitShare: number;
 }
+
+/**
+ * A sample counts as fully shaded when its sunlit fraction of the glass is at most this (float
+ * noise of the exact coverage). The same tolerance is the sizing goal ("0 % sunlit", sizing.ts)
+ * and the "fully shaded at x % of the sun positions" count, so the two never disagree (review A6.1).
+ */
+export const SHADED_TOL = 1e-9;
 
 export function checkCutoff(frame: WindowFrame, elements: Element[], samples: SunSample[]): CutoffCheck {
   let front = 0, worst = 0, worstSample: SunSample | null = null, lit = 0;
@@ -94,7 +101,7 @@ export function checkCutoff(frame: WindowFrame, elements: Element[], samples: Su
     const c = coverageLocal(elements, toLocalDir(frame, s.vec), frame.width, frame.height);
     if (!c.front) continue;
     front++;
-    if (c.sunlit > 0.001) lit++;
+    if (c.sunlit > SHADED_TOL) lit++;
     if (c.sunlit > worst) { worst = c.sunlit; worstSample = s; }
   }
   return { front, worst, worstSample, sunlitShare: front ? lit / front : 0 };
