@@ -9,7 +9,7 @@
 import { roomFloorArea, type EnergyModel } from "./model";
 import { runningMeanOutdoor } from "./comfort-inputs";
 import { safeName } from "./idf";
-import { splitUnitName } from "./hvac/split";
+import { deliveredVariables } from "./hvac";
 import { runPeriodDays, type EndUseTotal, type EnergyResult, type ResultStamp, type RunOptions, type SurfaceSummary, type WindowSeries, type ZoneSeries } from "./results";
 
 export interface RawSeries { key: string; name: string; units: string; source: "eso" | "mtr"; values: Float32Array }
@@ -90,6 +90,13 @@ export function buildResult({ model, options, series, stamp, envelope, err }: Bu
   // Plain loops: Float32Array.from with a map function is an order of magnitude slower.
   const scale = (v: Float32Array, k: number) => { const o = new Float32Array(v.length); for (let i = 0; i < v.length; i++) o[i] = v[i] * k; return o; };
   const conditioned = options.mode !== "free-running";
+  // Sum of hourly series; an empty list (no heater) gives zeros, a missing series makes the whole sum missing.
+  const sumOf = (vs: (Float32Array | undefined)[]): Float32Array | undefined => {
+    if (vs.some((v) => !v)) return undefined;
+    const o = new Float32Array(8760);
+    for (const v of vs as Float32Array[]) for (let i = 0; i < o.length; i++) o[i] += v[i];
+    return o;
+  };
   const wanted = options.hourlyRooms ? new Set(options.hourlyRooms) : null;
 
   const zones: ZoneSeries[] = [];
@@ -100,11 +107,20 @@ export function buildResult({ model, options, series, stamp, envelope, err }: Bu
   for (const r of model.rooms) {
     const z: ZoneSeries = { roomId: r.id, airTemp: need(r.id, "Zone Mean Air Temperature"), operativeTemp: need(r.id, "Zone Operative Temperature"), relativeHumidity: need(r.id, "Zone Air Relative Humidity") };
     // Heat delivered to the room: by the ideal system, or by the room's real unit (run mode "hvac").
-    const [key, vh, vc] = options.mode === "hvac"
-      ? [splitUnitName(safeName(r.id)), "Zone Packaged Terminal Heat Pump Total Heating Energy", "Zone Packaged Terminal Heat Pump Total Cooling Energy"]
-      : [`${r.id}_ideal_loads`, "Zone Ideal Loads Zone Total Heating Energy", "Zone Ideal Loads Zone Total Cooling Energy"];
-    const h = conditioned ? find(key, vh) : undefined;
-    const c = conditioned ? find(key, vc) : undefined;
+    let h: Float32Array | undefined, c: Float32Array | undefined;
+    if (conditioned && options.mode === "hvac") {
+      const sys = (model.hvacSystems ?? []).find((x) => x.id === r.hvacSystemId);
+      if (r.conditioned && sys) {
+        const d = deliveredVariables(sys, safeName(r.id));
+        h = sumOf(d.heating.map(([k, v]) => find(k, v)));
+        c = sumOf(d.cooling.map(([k, v]) => find(k, v)));
+        // No heater: zero heat delivered, NaN outside the run period like every other series.
+        if (!d.heating.length && c) { const z = new Float32Array(c.length); for (let i = 0; i < z.length; i++) z[i] = Number.isNaN(c[i]) ? NaN : 0; h = z; }
+      }
+    } else if (conditioned) {
+      h = find(`${r.id}_ideal_loads`, "Zone Ideal Loads Zone Total Heating Energy");
+      c = find(`${r.id}_ideal_loads`, "Zone Ideal Loads Zone Total Cooling Energy");
+    }
     if (h && c) {
       // Per room as simulated; the building totals count the zone multiplier.
       z.heatingLoad = scale(h, 1 / J_PER_KWH);
@@ -151,6 +167,10 @@ export function buildResult({ model, options, series, stamp, envelope, err }: Bu
     for (let i = w0; i < w1; i++) m = Math.max(m, e[i] / J_PER_KWH);
     return { hvacElectricity: m };
   };
+  // Evaporative coolers' water (m³ per hour on the meter), over the window.
+  const waterMeter = options.mode === "hvac" ? meter("Cooling:Water") : undefined;
+  let water: EnergyResult["water"];
+  if (waterMeter) { let t = 0; for (let i = w0; i < w1; i++) t += waterMeter[i]; water = { evaporativeCoolers: t }; }
   const floorArea = model.rooms.reduce((s, r) => s + roomFloorArea(r) * r.multiplier, 0);
   const conditionedArea = model.rooms.filter((r) => r.conditioned).reduce((s, r) => s + roomFloorArea(r) * r.multiplier, 0);
   const annual = endUses.reduce((s, e) => s + e.annual, 0);
@@ -161,6 +181,7 @@ export function buildResult({ model, options, series, stamp, envelope, err }: Bu
     endUses,
     eui: annual / (conditionedArea || floorArea || 1),
     peaks: { heating: peakH.reduce((m, x) => Math.max(m, x), 0), cooling: peakC.reduce((m, x) => Math.max(m, x), 0), ...hvacPeak() },
+    ...(water ? { water } : {}),
     unmetHours: { heating: unmetH.reduce((s, x) => s + x, 0), cooling: unmetC.reduce((s, x) => s + x, 0) },
     envelope, windows,
     warnings: errWarnings(err),

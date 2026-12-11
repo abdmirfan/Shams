@@ -210,7 +210,25 @@ export interface SplitHeatPump {
   coolingCurveMaxOutdoorC?: number;
 }
 
-export type HvacSystem = SplitHeatPump;
+/**
+ * Evaporative air cooler (مبردة هواء, the Iraqi desert cooler): 100 % outdoor air blown through wet pads into the
+ * room, with an optional electric heater for winter. Details and sources: src/energy/hvac/evaporative.ts.
+ */
+export interface EvaporativeCooler {
+  id: string;
+  names: { en: string; ar: string };
+  template: "evaporative-cooler";
+  /** Saturation effectiveness of the wet pad, 0-1: (Tdb,out - Tsupply) / (Tdb,out - Twb,out). */
+  effectiveness: number;
+  /** Supply airflow in air changes per hour of the room's volume (20-40 recommended in hot, dry climates). */
+  airChangesPerHour: number;
+  /** Winter heating: an electric heater sized from the heating design day, or none. */
+  heater: "electric" | "none";
+  /** Room relative humidity (%) above which the cooler stops; null/absent = never. */
+  shutOffRh?: number | null;
+}
+
+export type HvacSystem = SplitHeatPump | EvaporativeCooler;
 
 export interface EnergyModel {
   schema: 1;

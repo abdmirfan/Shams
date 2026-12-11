@@ -84,3 +84,25 @@ no backup heater, the program's outdoor air entering separately on its own sched
 - Honeybee check (`validation/honeybee-hvac/RESULTS.md`): with Honeybee's settings and equal sizes every annual total matches to 0.01 %.
 - 4 default programs in Baghdad: 0 severe errors.
 - Open: ductless indoor-fan power (331 Pa prototype fan until a cited figure is found); efficiency does not vary with unit size; Iraqi installed-efficiency figures.
+
+**System 2, evaporative air cooler (مبردة هواء): built.** `src/energy/hvac/evaporative.ts`, dispatch `src/energy/hvac/index.ts`.
+One `ZoneHVAC:EvaporativeCoolerUnit` per room: 100 % outdoor air, on/off fan blowing through a direct pad
+(`EvaporativeCooler:Direct:ResearchSpecial`, fixed effectiveness, held at full effectiveness by a low outlet setpoint),
+relief through the zone exhaust node, cycling on the room's cooling setpoint (`ZoneCoolingLoadOnOffCycling`). No outdoor
+dry-bulb or wet-bulb limits. Optional electric heater (`ZoneHVAC:Baseboard:Convective:Electric`, autosized) and optional
+room-humidity shut-off. Results: total (enthalpy) cooling per room, heater heat, pump in cooling electricity, fan in fans,
+`EnergyResult.water.evaporativeCoolers` (m³, evaporation + blowdown, from the `Cooling:Water` meter).
+- Presets: `evaporative-wood-wool` (effectiveness 0.70) and `evaporative-honeycomb` (0.80), both 30 air changes/h of the room
+  volume and an electric heater. Sources: DOE Energy Saver and PNNL Building America (20-40 ACH; aspen about 70 %;
+  thick media 75-93 %), Kinney ACEEE 2004 (excelsior 50-80 %); fan = 90.1 prototype `Evap_Cooler_Supply_Fan` (0.55, 62.3 Pa);
+  pump 90 W per m³/s and blowdown ratio 3 (EnergyPlus suggested values).
+- Not compared with Honeybee: its evaporative template is a recirculating air loop with only minimum outdoor air and its
+  pad switched off above 28 °C dry-bulb at the inlet, so in Baghdad it would barely run. Checked instead against the
+  psychrometric balance (project files `validation/evaporative-cooler/`): pad effectiveness from node states 0.7000 on all
+  2875 full-run hours, fan heat 0.093 K (0.094 expected), water = evaporated x 1.505 (1.5 for concentration ratio 3).
+- 4 default programs in Baghdad: 0 warnings, 0 severe. Same building, split vs cooler (cooling + fans electricity):
+  about 8.1-8.9 MWh vs 0.85-1.2 MWh, with 1500-2600 occupied hours above the cooling setpoint for the cooler (a cooler cannot
+  reach 24-26 °C on hot afternoons: hottest hour 50.8 °C outdoor -> 32.1 °C supply).
+- Open: pump power for Iraqi coolers (EnergyPlus's 90 W per m³/s gives 150 W for a 6000 m³/h unit, likely high; no cited
+  figure); fan power of real Iraqi units; the program's outdoor air is still added separately while the cooler runs (small
+  next to 30 ACH).
