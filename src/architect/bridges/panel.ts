@@ -19,6 +19,8 @@ import type { BridgeJob, BridgeResult } from "./compute";
 import type { JunctionInput } from "./junctions";
 import { BridgeClient, CancelledError } from "./client";
 import { requiredFRsi, type Required } from "./criterion";
+import { CONDENSATION_KEYS, phiSiCr } from "../codepacks/wire";
+import { refsBlock } from "../codepacks/refs";
 import { errorText, flankRows, fRsiLines, htbLines, iso, meshLine, psiLines, sectionSvg, type Line } from "./format";
 import type { Climate12 } from "../condensation/glaser";
 import { JUNCTION_TYPES, type JunctionType, type Lintel } from "./junctions";
@@ -237,8 +239,9 @@ export class BridgePanel {
   /** Starts working out the requirement if its inputs changed; true when it did (the results need drawing). */
   private ensureRequirement(): boolean {
     const ck = this.deps.climateKey?.() ?? "";
-    const rules = { humidityClass: this.s.humidityClass, coolTo: this.s.cooled ? 24 : null };
-    const key = `${ck}|${rules.humidityClass}|${rules.coolTo}`;
+    // phi_si,cr from the active code packs (Noor's 0.8 unless a verified row says otherwise), as the condensation check uses.
+    const rules = { humidityClass: this.s.humidityClass, coolTo: this.s.cooled ? 24 : null, phiSiCr: phiSiCr() };
+    const key = `${ck}|${rules.humidityClass}|${rules.coolTo}|${rules.phiSiCr}`;
     if (this.req?.key === key) return false;
     const my = ++this.reqRun;
     this.req = { key, value: undefined };
@@ -272,6 +275,7 @@ export class BridgePanel {
     const s = this.s;
     const para = (l: Line) => h("p", { class: l.kind === "warn" ? "warn" : l.kind === "ok" ? "ok" : "muted", role: "note" }, l.text);
     if (label) el.append(h("p", { class: "muted small", "data-role": "weather-file" }, fill(T.weatherFile, { label: iso(label) })));
+    el.append(refsBlock(CONDENSATION_KEYS));
     for (const l of psiLines(r, T)) el.append(para(l));
     const rows = flankRows(r, T);
     el.append(

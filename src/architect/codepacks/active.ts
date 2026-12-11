@@ -4,6 +4,7 @@
  */
 import { DEFAULT_PACK, getPack } from "./registry";
 import { BUILDING_TYPES, ELEMENTS, type BuildingType, type CodePack, type Element } from "./types";
+import type { ZoneResult } from "./zones";
 
 export type ConstructionChoice = Partial<Record<Element, string>>;
 
@@ -50,6 +51,7 @@ export function normalizeCodePackSettings(s: unknown, known: (id: string) => Cod
 }
 
 let current: CodePackSettings = defaultCodePackSettings();
+let zone: ZoneResult | null = null;
 const listeners = new Set<() => void>();
 
 export const activeSettings = (): CodePackSettings => current;
@@ -59,11 +61,28 @@ export function activePacks(s: CodePackSettings = current, known: (id: string) =
   return [s.pack, ...s.extras].map((id) => known(id)).filter((p): p is CodePack => !!p);
 }
 
+/** What can change a bound limit or a code reference: everything but the envelope constructions. */
+const signature = (s: CodePackSettings, z: ZoneResult | null) => JSON.stringify([s.pack, s.extras, s.buildingType, s.options, z?.zone ?? null]);
+
+/**
+ * Stores a copy (callers keep mutating their own object). Listeners run only when something that
+ * can change another check changed: a construction choice never wakes the other panels.
+ */
 export function setActiveSettings(s: CodePackSettings) {
-  const changed = JSON.stringify(s) !== JSON.stringify(current);
-  current = s;
-  if (changed) for (const f of [...listeners]) f();
+  const before = signature(current, zone);
+  current = structuredClone(s);
+  if (signature(current, zone) !== before) notify();
 }
+
+/** The project's resolved climate zone (set by the code-pack panel), for zone-scoped rows. */
+export const activeZone = (): ZoneResult | null => zone;
+export function setActiveZone(z: ZoneResult | null) {
+  const before = signature(current, zone);
+  zone = z;
+  if (signature(current, zone) !== before) notify();
+}
+
+function notify() { for (const f of [...listeners]) f(); }
 
 /** Called when the choice changes; returns the unsubscribe function. */
 export function onActivePacks(f: () => void): () => void {

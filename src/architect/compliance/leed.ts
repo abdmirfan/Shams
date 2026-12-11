@@ -78,8 +78,9 @@ const atLeast = (x: number, min: number) => Math.round(x * 1e4) >= Math.round(mi
  * The thresholds as numbers, so a code pack with a verified LEED row can supply them
  * (src/architect/codepacks/bind.ts); the defaults are the constants above.
  */
-export interface LeedLimits { avg1: number; avg2: number; avg3: number; space: number; ase: number }
-export const LEED_DEFAULT_LIMITS: LeedLimits = { avg1: 0.4, avg2: 0.55, avg3: LEED_EXEMPLARY_SDA, space: LEED_SPACE_SDA, ase: LEED_ASE_LIMIT };
+/** avg3: 3-point band (New Construction); exemplary: Healthcare's exemplary-performance average (own key, same 75 % today). */
+export interface LeedLimits { avg1: number; avg2: number; avg3: number; exemplary: number; space: number; ase: number }
+export const LEED_DEFAULT_LIMITS: LeedLimits = { avg1: 0.4, avg2: 0.55, avg3: 0.75, exemplary: LEED_EXEMPLARY_SDA, space: LEED_SPACE_SDA, ase: LEED_ASE_LIMIT };
 
 function bands(projectType: LeedProjectType, L: LeedLimits) {
   return projectType === "healthcare" ? [{ min: L.avg2, points: 2 }, { min: L.avg1, points: 1 }] : [{ min: L.avg3, points: 3 }, { min: L.avg2, points: 2 }, { min: L.avg1, points: 1 }];
@@ -95,7 +96,7 @@ export function leedDaylight(i: AnnualDaylightInput, projectType: LeedProjectTyp
   if (projectType === "newConstruction") {
     if (allSpaces55 && pointsFromAverage === 2) points = 3;
     else if (allSpaces55 && pointsFromAverage === 3) exemplary = true;
-  } else exemplary = atLeast(avgSda, L.avg3) || (allSpaces55 && pointsFromAverage > 0);
+  } else exemplary = atLeast(avgSda, L.exemplary) || (allSpaces55 && pointsFromAverage > 0);
   const provisional: LeedResult["provisional"] = [];
   if (!i.blindsRuleApplied) provisional.push("blinds");
   if (i.gridSize > LEED_GRID_MAX + 1e-6) provisional.push("grid");

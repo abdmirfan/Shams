@@ -57,6 +57,9 @@ export class CondensationPanel {
     if (this.root) this.build();
   }
 
+  /** Code-pack limits changed: recalculate with the climate already read. */
+  recompute() { void this.compute(); }
+
   /** The site or climate changed. */
   refresh() {
     this.climateP = null;

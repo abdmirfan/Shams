@@ -15,7 +15,7 @@ import { pickSaveTarget } from "../../export/save";
 import { lang } from "../../i18n";
 import type { ComplianceInput } from "./adapter";
 import { CompliancePanel, pstr, type ComplianceDeps } from "./panel";
-import { onActivePacks } from "../codepacks/active";
+import { EN17037_KEYS, LEED_KEYS, packWatcher } from "../codepacks/wire";
 
 type Source = () => Promise<ComplianceInput | null> | ComplianceInput | null;
 let source: Source = () => null;
@@ -57,11 +57,12 @@ export const COMPLIANCE_MODULE: AnalysisModule = {
   create(host: AnalysisHost): AnalysisPanel {
     const panel = new CompliancePanel(complianceDeps(host));
     panels.add(panel);
-    const off = onActivePacks(() => void panel.compute());
+    // Shown again: setActive(true) recomputes anyway, so a stale mark needs nothing more.
+    const watch = packWatcher([...LEED_KEYS, ...EN17037_KEYS], () => void panel.compute());
     return {
       render: (el) => panel.renderPanel(el),
-      setActive: (on) => panel.setActive(on),
-      dispose: () => { off(); panels.delete(panel); panel.dispose(); },
+      setActive: (on) => { watch.shown(on); panel.setActive(on); },
+      dispose: () => { watch.off(); panels.delete(panel); panel.dispose(); },
       isRunning: () => false,
       getSettings: () => panel.getSettings(),
       applySettings: (s) => panel.applySettings(s),
