@@ -1,0 +1,5 @@
+# Build output and local caches of the plugins (never committed).
+bin/
+obj/
+*.user
+.vs/

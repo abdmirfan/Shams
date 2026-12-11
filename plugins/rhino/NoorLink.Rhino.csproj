@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Noor live link for Rhino 8 (Windows). Builds NoorLink.Rhino.rhp into bin\Release:
+      dotnet build -c Release
+    RhinoCommon comes from NuGet for compiling only; Rhino supplies it at run time.
+    Rhino 8 runs plug-ins on .NET 7/8 (the default runtime); a net7.0 plug-in loads in both.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net7.0</TargetFramework>
+    <TargetExt>.rhp</TargetExt>
+    <AssemblyName>NoorLink.Rhino</AssemblyName>
+    <RootNamespace>Noor.Link.Rhino</RootNamespace>
+    <Version>0.1.0</Version>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- .NET 7 is out of support; Rhino 8 still loads net7.0 plug-ins, so the warning is not an error. -->
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <NoWarn>$(NoWarn);NU1701</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The oldest Rhino 8 release this builds against, so any Rhino 8 service release loads it. -->
+    <PackageReference Include="RhinoCommon" Version="8.0.23304.9001" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../shared/*.cs" />
+  </ItemGroup>
+</Project>
