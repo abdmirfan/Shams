@@ -13,7 +13,7 @@ the target of 5 °C against measurements stated openly.
 
 ## Stages (each tested and reviewed before the next)
 
-1. **UTCI** (`src/comfort/utci.ts`). Bröde et al. 2012 operational polynomial, coefficients
+1. **UTCI** (`src/climate/utci.ts`, done: 210 terms, within 1e-10 °C of pythermalcomfort). Bröde et al. 2012 operational polynomial, coefficients
    entered as data with the source cited. Inputs: Ta, Tmrt, 10 m wind from the climate file
    (never a pedestrian wind), RH. Validity range checked per value (Ta −50..50 °C, Tmrt − Ta
    −30..70 K, wind 0.5..17 m/s, vapour pressure ≤ 5 kPa); out-of-range values are flagged and
