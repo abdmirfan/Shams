@@ -3,13 +3,13 @@
  * cases, every page's numbers against independent computations, EN/AR parity, the PDF writer,
  * the worker client. Pages, PDF and render smoke test: architect-booklet-render.test.ts.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { mahoney, recommendations, humidityGroup, amtBand, COMFORT_LIMITS, type MahoneyMonth } from "../src/architect/booklet/mahoney";
+import { mahoney, recommendations, humidityGroup, amtBand, COMFORT_LIMITS, REC_GROUP, type MahoneyMonth } from "../src/architect/booklet/mahoney";
 import { computeBooklet, exceededBy, shadingDesign, sunPath, FACADES, MAX_HSA, SHAMAL_SECTORS } from "../src/architect/booklet/compute";
-import { deriveGuidelines, RULES, RULE_SHORT, SHOW } from "../src/architect/booklet/guidelines";
-import { guidelineText, langFor, monthList, compass, nf } from "../src/architect/booklet/format";
+import { deriveGuidelines, GUIDE_REC_GROUPS, RULES, RULE_SHORT, SHOW, WINTER_SUN_OK } from "../src/architect/booklet/guidelines";
+import { closeIsolates, guidelineText, isoNums, langFor, monthList, compass, nf } from "../src/architect/booklet/format";
 import { AR, EN } from "../src/architect/booklet/strings";
 import { defaultSettings, normalizeSettings } from "../src/architect/booklet/settings";
 import { parseEpw, MONTH_START } from "../src/climate/epw";
@@ -221,10 +221,17 @@ describe("sun path and overhangs", () => {
     expect(jun.sunset - jun.sunrise).toBeGreaterThan(14);
     expect(S.days).toHaveLength(12);
   });
-  it("overhang: D/H = 1/tan(min VSA), VSA recomputed by hand at the critical time", () => {
-    const sh = shadingDesign(lat, lon, tz, [6, 7, 8]);
+  it("overhang: D/H = 1/tan(min VSA) over the overheated hours, VSA recomputed by hand at the critical time", () => {
+    // Synthetic file: every hour of June-August at 40 °C, the rest of the year cold.
+    const db = new Float32Array(8760).fill(0);
+    for (let i = MONTH_START[5]; i < MONTH_START[8]; i++) db[i] = 40;
+    const sh = shadingDesign(lat, lon, tz, db, Array(12).fill(30));
+    expect(sh.months).toEqual([6, 7, 8]);
     const s = sh.facades.S!;
     expect(s.ratio).toBeCloseTo(1 / Math.tan((s.vsaMin * Math.PI) / 180), 9);
+    expect(s.ratio90).toBeLessThanOrEqual(s.ratio);
+    expect(s.hours).toBeGreaterThan(0);
+    expect(s.hours).toBeLessThanOrEqual(sh.overheated);
     const p = sunPosition(Date.UTC(REF_YEAR, s.at.month - 1, s.at.day) + (s.at.hour - tz) * 3_600_000, lat, lon);
     const hsa = p.azimuth - 180;
     expect(Math.abs(hsa)).toBeLessThanOrEqual(MAX_HSA);
@@ -236,6 +243,26 @@ describe("sun path and overhangs", () => {
     // East and west need much deeper overhangs than south (low morning/evening sun).
     expect(sh.facades.W!.ratio).toBeGreaterThan(s.ratio * 2);
     expect(sh.southWinterSunlit).toBeCloseTo(Math.max(0, 1 - s.ratio * Math.tan((sh.decNoonAlt * Math.PI) / 180)), 9);
+    expect(sh.southWinterSunlit90).toBeGreaterThanOrEqual(sh.southWinterSunlit);
+  });
+  it("overhang: only hours above the month's limit count (one hot noon hour sizes it alone)", () => {
+    const db = new Float32Array(8760).fill(20);
+    const i = MONTH_START[6] + 14 * 24 + 12; // 15 July, 12:00-13:00
+    db[i] = 45;
+    const sh = shadingDesign(lat, lon, tz, db, Array(12).fill(30));
+    expect(sh.overheated).toBe(1);
+    expect(sh.months).toEqual([7]);
+    const s = sh.facades.S!;
+    expect(s.hours).toBe(1);
+    expect(s.at).toMatchObject({ month: 7, day: 15 });
+    expect(s.at.hour).toBeGreaterThan(12);
+    expect(s.at.hour).toBeLessThan(13);
+    // Near noon in July the sun is high: a shallow overhang suffices.
+    expect(s.ratio).toBeLessThan(0.3);
+    // Nothing overheated: no overhang, the winter sun is all in.
+    const none = shadingDesign(lat, lon, tz, new Float32Array(8760).fill(20), Array(12).fill(30));
+    expect(none.facades.S).toBeNull();
+    expect(none.southWinterSunlit).toBe(1);
   });
 });
 
@@ -274,6 +301,79 @@ describe("guidelines", () => {
         expect(t.text).not.toMatch(/NaN|undefined/);
       }
     }
+  });
+});
+
+
+// ------------------------------------------------------------------ golden numbers and every city
+
+describe("golden: Baghdad (ERA5-Shams 2026.2d)", () => {
+  it("Mahoney, heat hours, radiation and the south overhang", () => {
+    const m = B.mahoney;
+    expect(m.amt).toBeCloseTo(26.38, 2);
+    expect(m.amr).toBeCloseTo(38.49, 2);
+    expect(m.totals).toEqual({ H1: 0, H2: 0, H3: 0, A1: 11, A2: 6, A3: 3 });
+    expect(m.recs).toEqual([2, 5, 8, 11, 13, 15, 16]);
+    expect([B.extremes.h40, B.extremes.h45, B.extremes.h50]).toEqual([981, 234, 11]);
+    expect(B.extremes.hottest.t).toBeCloseTo(50.9, 3);
+    const a = B.radiation.annual;
+    expect(a.N).toBeCloseTo(513.9, 0);
+    expect(a.E).toBeCloseTo(1126.4, 0);
+    expect(a.S).toBeCloseTo(1431.6, 0);
+    expect(a.W).toBeCloseTo(1138.5, 0);
+    expect(a.H).toBeCloseTo(2022.7, 0);
+    expect(B.shading.facades.S!.ratio).toBeCloseTo(1.355, 2);
+    expect(B.shading.southWinterSunlit).toBeCloseTo(0.11, 1);
+  });
+});
+
+describe("every city: the text never says more than the numbers", () => {
+  const dir = join(root, "data/epw/2026.2d");
+  const files = readdirSync(dir).filter((f) => f.endsWith(".epw"));
+  it("18 files", () => expect(files.length).toBe(18));
+  const all = files.map((f) => ({ f, data: computeBooklet(readFileSync(join(dir, f), "utf8")).data }));
+  it("B1: winter sun is claimed only when the fixed overhang leaves ≥ 50 % of a south window sunlit on 21 Dec", () => {
+    for (const { f, data } of all) {
+      const g = data.guidelines.find((x) => x.id === "winterSun");
+      if (!g) continue;
+      const want = !data.shading.facades.S ? "winterSunNoShade" : data.shading.southWinterSunlit >= WINTER_SUN_OK ? "winterSunOk" : "winterSunLow";
+      expect(g.extra, f).toContain(want);
+      for (const code of ["en", "ar"] as const) {
+        const L = langFor(code);
+        const t = guidelineText(L, g).text;
+        const pre = (k: "winterSunOk" | "winterSunLow" | "winterSunNoShade") => L.S.extras[k].split("{")[0];
+        for (const k of ["winterSunOk", "winterSunLow", "winterSunNoShade"] as const) {
+          if (k === want) expect(t, `${f} ${code}`).toContain(pre(k)); else expect(t, `${f} ${code}`).not.toContain(pre(k));
+        }
+      }
+    }
+  });
+  it("B2: a guideline restates only Mahoney recommendations of its own subject that the schedule gave", () => {
+    for (const { f, data } of all) for (const g of data.guidelines) {
+      for (const r of g.recs ?? []) {
+        expect(data.mahoney.recs, `${f} ${g.id} ${r}`).toContain(r);
+        expect(GUIDE_REC_GROUPS[g.id] ?? [], `${f} ${g.id} ${r}`).toContain(REC_GROUP[r]);
+      }
+      if (g.id === "orientation") {
+        for (const code of ["en", "ar"] as const) expect(guidelineText(langFor(code), g).text).not.toMatch(/\b2\b|⁦2⁩/);
+      }
+    }
+  });
+});
+
+describe("isoNums / closeIsolates", () => {
+  it("isolates bare numbers with their unit, leaves isolated runs and identifiers alone", () => {
+    expect(isoNums("نحو 35 h")).toBe("نحو ⁦35⁩ h");
+    expect(isoNums("حتى 45 %")).toBe("حتى ⁦45 %⁩");
+    expect(isoNums("من 12–19 °C")).toBe("من ⁦12–19 °⁩C");
+    expect(isoNums("−3.3 و 1.35")).toBe("⁦−3.3⁩ و ⁦1.35⁩");
+    expect(isoNums("سبق ⁦1.35⁩ هنا")).toBe("سبق ⁦1.35⁩ هنا");
+    expect(isoNums("ERA5 و CMIP6")).toBe("ERA5 و CMIP6");
+    expect(isoNums("شمال - جنوب")).toBe("شمال - جنوب");
+  });
+  it("closes isolates a cut left open", () => {
+    expect(closeIsolates("ab ⁦12")).toBe("ab ⁦12⁩");
+    expect(closeIsolates("ab ⁦12⁩")).toBe("ab ⁦12⁩");
   });
 });
 

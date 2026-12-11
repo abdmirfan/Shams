@@ -79,7 +79,7 @@ export interface SeasonWind {
 /**
  * Shamal sectors of the 16-sector rose: WNW, NW, NNW (centres 292.5°, 315°, 337.5°, i.e. wind
  * from 281.25° to 348.75°). The summer shamal is the persistent north-westerly over Iraq and the
- * Gulf, strongest June-July (Yu, Notaro et al. 2016, "Climatology of summer Shamal wind in the
+ * Gulf (Yu, Notaro, Kalashnikova & Garay 2016, "Climatology of summer Shamal wind in the
  * Middle East", J. Geophys. Res. Atmos. 121, 289-305). The three-sector band is Noor's definition
  * for highlighting it on the rose, not a definition from that paper.
  */
@@ -108,13 +108,28 @@ export interface SunPathData {
   keyDays: { month: number; sunrise: number; noon: number; sunset: number; noonAlt: number }[];
 }
 
+export interface FacadeShade {
+  /** Smallest vertical shadow angle (°) over the overheated sunlit hours; D/H = 1 / tan(VSA) shades them all. */
+  vsaMin: number;
+  ratio: number;
+  /** When that smallest angle occurs (local standard time, decimal hours). */
+  at: { month: number; day: number; hour: number };
+  /** Overheated hours with the sun in front of this facade (within MAX_HSA of its normal). */
+  hours: number;
+  /** D/H that keeps the sun off for 90 % of those hours (the trade-off against winter sun). */
+  ratio90: number;
+}
+
 export interface ShadingDesign {
-  /** Months (1-12) whose mean daily maximum is above the Mahoney day comfort limit (day stress H). */
+  /** Months (1-12) that contain overheated sunlit hours. */
   months: number[];
-  /** Per facade: smallest vertical shadow angle (°) over those months, 08:00-16:00, sun in front of the facade; D/H = 1 / tan(VSA). */
-  facades: Record<"S" | "E" | "W", { vsaMin: number; ratio: number; at: { month: number; day: number; hour: number } } | null>;
-  /** Share of a south window lit by the sun at solar noon on 21 December with the south overhang above (0-1). */
+  /** Hours of the year whose dry-bulb temperature is above the Mahoney day comfort upper limit of their month, sun up. */
+  overheated: number;
+  facades: Record<"S" | "E" | "W", FacadeShade | null>;
+  /** Share of a south window lit by the sun at solar noon on 21 December with the full south overhang above (0-1); 1 without one. */
   southWinterSunlit: number;
+  /** The same with the 90 % overhang (ratio90). */
+  southWinterSunlit90: number;
   /** Noon altitude on 21 December, °. */
   decNoonAlt: number;
 }
@@ -285,36 +300,71 @@ export function sunPath(lat: number, lon: number, tz: number): SunPathData {
  * Horizontal overhang over a window, shadow-angle method (Olgyay and Olgyay 1957, "Solar Control
  * and Shading Devices", Princeton University Press): vertical shadow angle VSA = atan(tan(altitude)
  * / cos(HSA)), HSA = sun azimuth - facade azimuth. An overhang of depth D above a window of height
- * H shades it fully while VSA ≥ atan(H / D), so full shading over a period needs D / H = 1 /
- * tan(min VSA). Period: every day of the months with Mahoney day stress H, 08:00-16:00 local
- * standard time in 15-minute steps, sun up and within 45° of the facade normal (|HSA| ≤ 45°; more
- * oblique sun is stopped by side fins in Olgyay's combined "egg-crate" devices, so it does not size
- * the overhang). The 08:00-16:00 window and the 45° limit are Noor's choices, printed on the
- * methods page.
+ * H shades it fully while VSA ≥ atan(H / D), so shading a set of sun positions needs D / H =
+ * 1 / tan(min VSA).
+ *
+ * The positions are those of the overheated period, hour by hour as Olgyay plots it on the sun
+ * path: every hour record of the file whose dry-bulb temperature is above the Mahoney day comfort
+ * upper limit of its month (mahoney.ts, UN 1971 Table 3; Noor's choice of threshold), with the sun
+ * up and within 45° of the facade normal (|HSA| ≤ 45°: more oblique sun is stopped by side fins
+ * in Olgyay's combined devices, so it does not size the overhang; Noor's choice). Each hour record
+ * (h:00 to h+1:00 local standard time) is sampled at four quarter-hour midpoints and needs the
+ * largest D/H of its samples. Also given: the D/H that shades 90 % of those hours, as the
+ * trade-off against winter sun.
  */
 export const MAX_HSA = 45;
-export function shadingDesign(lat: number, lon: number, tz: number, months: number[]): ShadingDesign {
+export function shadingDesign(lat: number, lon: number, tz: number, dryBulb: ArrayLike<number>, dayUpper: number[]): ShadingDesign {
   const facadeAz = { S: 180, E: 90, W: 270 } as const;
-  const facades = { S: null, E: null, W: null } as ShadingDesign["facades"];
   const rad = Math.PI / 180;
-  for (const f of ["S", "E", "W"] as const) {
-    let best: ShadingDesign["facades"]["S"] = null;
-    for (const m of months) for (let day = 1; day <= MONTH_DAYS[m - 1]; day++) for (let q = 32; q <= 64; q++) {
-      const hr = q / 4;
-      const p = sunAt(m, day, hr, lat, lon, tz);
-      if (p.altitude <= 0) continue;
-      let hsa = p.azimuth - facadeAz[f];
-      hsa = ((hsa + 540) % 360) - 180;
-      if (Math.abs(hsa) > MAX_HSA) continue; // oblique sun: side fins' job, not the overhang's
-      const vsa = Math.atan(Math.tan(p.altitude * rad) / Math.cos(hsa * rad)) / rad;
-      if (!best || vsa < best.vsaMin) best = { vsaMin: vsa, ratio: 1 / Math.tan(vsa * rad), at: { month: m, day, hour: hr } };
+  const need: Record<"S" | "E" | "W", { r: number; vsa: number; at: FacadeShade["at"] }[]> = { S: [], E: [], W: [] };
+  const months = new Set<number>();
+  let overheated = 0;
+  for (let m = 1, i0 = 0; m <= 12; i0 += 24 * MONTH_DAYS[m - 1], m++) {
+    for (let day = 1; day <= MONTH_DAYS[m - 1]; day++) for (let h = 0; h < 24; h++) {
+      const i = i0 + (day - 1) * 24 + h;
+      const t = dryBulb[i];
+      if (!(t > dayUpper[m - 1])) continue;
+      const best = { S: null, E: null, W: null } as Record<"S" | "E" | "W", { r: number; vsa: number; hour: number } | null>;
+      let sunUp = false;
+      for (let q = 0; q < 4; q++) {
+        const hr = h + (q + 0.5) / 4;
+        const p = sunAt(m, day, hr, lat, lon, tz);
+        if (p.altitude <= 0) continue;
+        sunUp = true;
+        for (const f of ["S", "E", "W"] as const) {
+          const hsa = ((p.azimuth - facadeAz[f] + 540) % 360) - 180;
+          if (Math.abs(hsa) > MAX_HSA) continue;
+          const vsa = Math.atan(Math.tan(p.altitude * rad) / Math.cos(hsa * rad)) / rad;
+          const r = 1 / Math.tan(vsa * rad);
+          if (!best[f] || r > best[f]!.r) best[f] = { r, vsa, hour: hr };
+        }
+      }
+      if (!sunUp) continue;
+      overheated++;
+      months.add(m);
+      for (const f of ["S", "E", "W"] as const) {
+        const b = best[f];
+        if (b) need[f].push({ r: b.r, vsa: b.vsa, at: { month: m, day, hour: b.hour } });
+      }
     }
-    facades[f] = best;
+  }
+  const facades = { S: null, E: null, W: null } as ShadingDesign["facades"];
+  for (const f of ["S", "E", "W"] as const) {
+    const list = need[f];
+    if (!list.length) continue;
+    let top = list[0];
+    for (const x of list) if (x.r > top.r) top = x;
+    const sorted = list.map((x) => x.r).sort((a, b) => a - b);
+    const ratio90 = sorted[Math.max(0, Math.ceil(0.9 * sorted.length) - 1)];
+    facades[f] = { vsaMin: top.vsa, ratio: top.r, at: top.at, hours: list.length, ratio90 };
   }
   const t = sunTimes(REF_YEAR, 12, 21, lat, lon, tz);
   const decNoonAlt = sunAt(12, 21, t.solarNoon, lat, lon, tz).altitude;
-  const r = facades.S?.ratio ?? 0;
-  return { months, facades, decNoonAlt, southWinterSunlit: Math.max(0, Math.min(1, 1 - r * Math.tan(decNoonAlt * rad))) };
+  const lit = (r: number) => Math.max(0, Math.min(1, 1 - r * Math.tan(decNoonAlt * rad)));
+  return {
+    months: [...months].sort((a, b) => a - b), overheated, facades, decNoonAlt,
+    southWinterSunlit: lit(facades.S?.ratio ?? 0), southWinterSunlit90: lit(facades.S?.ratio90 ?? 0),
+  };
 }
 
 export function mahoneyInput(rows: MonthRow[]): MahoneyMonth[] {
@@ -331,8 +381,7 @@ export function computeFromData(d: EpwData, satellite = false): BookletData {
   const wind = [...SEASONS, "year" as const].map((s) => seasonWind(d, s));
   const radiation = facadeRadiation(d);
   const { lat, lon, tz } = d.location;
-  const hotMonths = mah.months.flatMap((m, i) => (m.day === "H" ? [i + 1] : []));
-  const shading = shadingDesign(lat, lon, tz, hotMonths);
+  const shading = shadingDesign(lat, lon, tz, d.dryBulb, mah.months.map((m) => m.limits[1]));
   let tSum = 0, tN = 0;
   for (let i = 0; i < HOURS; i++) if (finite(d.dryBulb[i])) { tSum += d.dryBulb[i]; tN++; }
   const rainSum = rows.reduce((a, r) => a + (finite(r.rain) ? r.rain : 0), 0);

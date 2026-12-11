@@ -4,7 +4,8 @@
  * Sources (the method, its tables and every threshold below):
  *  - United Nations, Department of Economic and Social Affairs (1971). "Climate and House
  *    Design". Design of Low-Cost Housing and Community Facilities, Vol. 1. New York: UN
- *    (ST/SOA/91). Tables 1-5 (the "Mahoney tables", after Carl Mahoney).
+ *    (ST/SOA/93, sales no. E.69.IV.11; Part 2 by O. Koenigsberger, C. Mahoney and M. Evans).
+ *    Tables 1-5 (the "Mahoney tables").
  *  - Koenigsberger, O.H., Ingersoll, T.G., Mayhew, A., Szokolay, S.V. (1973). "Manual of Tropical
  *    Housing and Building, Part 1: Climatic Design". London: Longman. Appendix on the Mahoney
  *    tables (same tables and thresholds).

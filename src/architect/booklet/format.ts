@@ -24,6 +24,41 @@ export const LRI = "⁦", PDI = "⁩";
 /** Left-to-right isolate in Arabic text; unchanged in English. */
 export const iso = (L: Lang, s: string) => (L.rtl ? `${LRI}${s}${PDI}` : s);
 
+const OPEN_ISO = /[\u2066\u2067\u2068]/g, CLOSE_ISO = /\u2069/g;
+/**
+ * Arabic text drawn on a page: every number run that is not already inside an isolate ("08:00",
+ * "40–80 %", "−1.2", "45°", "3.2") is wrapped in a left-to-right isolate, so hard-coded numbers in
+ * the string tables read as correctly as the ones filled in through num(). A space before % or °
+ * becomes a no-break space inside the isolate (line wrapping never splits it).
+ */
+export function isoNums(s: string): string {
+  let out = "", depth = 0, i = 0;
+  const NUM = /[−\-+]?\d[\d.,:]*(?:[–\-][−\-]?\d[\d.,:]*)*(?:[ \u00a0]?[%°])?/y;
+  while (i < s.length) {
+    const c = s[i];
+    if (c === "\u2066" || c === "\u2067" || c === "\u2068") { depth++; out += c; i++; continue; }
+    if (c === "\u2069") { depth = Math.max(0, depth - 1); out += c; i++; continue; }
+    if (depth === 0 && /[−\-+\d]/.test(c)) {
+      NUM.lastIndex = i;
+      const m = NUM.exec(s);
+      // A sign alone (a dash between words) is not a number.
+      if (m && /\d/.test(m[0]) && !/[A-Za-z\d]/.test(s[i - 1] ?? "")) {
+        out += `${LRI}${m[0].replace(" ", "\u00a0")}${PDI}`;
+        i += m[0].length;
+        continue;
+      }
+    }
+    out += c;
+    i++;
+  }
+  return out;
+}
+/** Closes isolates a cut (truncation) left open. */
+export function closeIsolates(s: string): string {
+  const open = (s.match(OPEN_ISO) ?? []).length - (s.match(CLOSE_ISO) ?? []).length;
+  return open > 0 ? s + PDI.repeat(open) : s;
+}
+
 /** Fixed decimals, Western digits, true minus sign. */
 export function nf(v: number, d = 0): string {
   if (!Number.isFinite(v)) return "–";
@@ -68,6 +103,7 @@ export function clock(L: Lang, hours: number): string {
 function val(L: Lang, v: GVal): string {
   if (typeof v === "number") return num(L, v, Number.isInteger(v) ? 0 : Math.abs(v * 10 - Math.round(v * 10)) < 1e-9 ? 1 : 2);
   if ("months" in v) return monthList(L, v.months);
+  if ("gt" in v) return iso(L, `>\u00a0${nf(v.gt)}`);
   return compass(L, v.deg);
 }
 
@@ -76,8 +112,10 @@ export function guidelineText(L: Lang, g: Guideline): { title: string; text: str
   const T = L.S.guides[g.id];
   const vars: Record<string, string> = {};
   for (const [k, v] of Object.entries(g.vars)) vars[k] = val(L, v);
-  if (typeof g.vars.rec === "number") vars.recText = L.S.recs[g.vars.rec as keyof BStrings["recs"]];
+  // A Mahoney recommendation number in vars ("rec", "wallRec", ...) also gives its words ("recText", "wallRecText").
+  for (const [k, v] of Object.entries(g.vars)) if (/(^r|R)ec$/.test(k) && typeof v === "number") vars[`${k}Text`] = L.S.recs[v as keyof BStrings["recs"]];
   const recs = (g.recs ?? []).map((n) => fill(L.S.mahoneyRec, { n: num(L, n) }));
   const rule = [...recs, ...g.rules.map((r) => iso(L, RULE_SHORT[r]))].join("; ");
-  return { title: fill(T.title, vars), text: fill(T.text, vars), rule };
+  const text = [fill(T.text, vars), ...(g.extra ?? []).map((x) => fill(L.S.extras[x], vars))].join(" ");
+  return { title: fill(g.title ? L.S.altTitles[g.title] : T.title, vars), text, rule };
 }

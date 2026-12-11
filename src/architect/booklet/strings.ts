@@ -5,7 +5,7 @@
  * Month names, compass points and Givoni zone names come from the app's tables (src/i18n).
  * {x} marks a value filled in by fill(); numbers are wrapped in bidi isolates by format.ts.
  */
-import type { GuidelineId } from "./guidelines";
+import type { AltTitleId, ExtraId, GuidelineId } from "./guidelines";
 import type { RecGroup, RecId } from "./mahoney";
 
 export interface BStrings {
@@ -28,6 +28,7 @@ export interface BStrings {
   stages: { climate: string; compute: string; page: string; pdf: string };
   cancelled: string;
   saved: string;
+  notSaved: string;
   failed: string;
   workerFailed: string;
   noClimate: string;
@@ -139,6 +140,8 @@ export interface BStrings {
   rule: string;
   mahoneyRec: string;
   guides: Record<GuidelineId, { title: string; text: string }>;
+  extras: Record<ExtraId, string>;
+  altTitles: Record<AltTitleId, string>;
   // page 8
   creditsTitle: string;
   dataTitle: string;
@@ -167,17 +170,18 @@ export const EN: BStrings = {
   language: "Booklet language",
   languages: { ui: "Same as the app", en: "English", ar: "العربية" },
   quality: "Resolution",
-  qualities: { "150": "150 DPI (smaller file)", "300": "300 DPI (print)" },
+  qualities: { "150": "150 DPI (smaller file)", "300": "300 DPI (print; about 5 MB on A3)" },
   build: "Make booklet (PDF)",
   building: "Making the site booklet",
   stages: { climate: "Reading the climate file", compute: "Computing", page: "Drawing page {n} of {total}", pdf: "Writing the PDF" },
   cancelled: "Cancelled.",
   saved: "Saved: {where}",
+  notSaved: "The booklet was made but not saved (the save dialog was cancelled).",
   failed: "The booklet could not be made: {why}",
   workerFailed: "The booklet's background worker could not start, so nothing was computed. Restart Noor and try again.",
   noClimate: "No climate file is available for this site.",
   climateUsed: "Climate file: {label}",
-  contents: "Pages",
+  contents: "Pages (8 or more: the guidelines can take more than one)",
   summary: "Key numbers",
   noModelNeeded: "Works from the project's climate file alone; no model is needed.",
   pageOf: "page {n} of {total}",
@@ -221,9 +225,9 @@ export const EN: BStrings = {
   hottestHour: "Hottest hour of the typical year: {t} °C on {date}, {time}",
   coldestHour: "Coldest hour of the typical year: {t} °C on {date}, {time}",
   pctTitle: "Design-day style percentiles (this file)",
-  cool04: "Exceeded 0.4 % of the year (35 h)",
-  cool1: "Exceeded 1 % (88 h)",
-  cool2: "Exceeded 2 % (175 h)",
+  cool04: "Exceeded 0.4 % of the year (≈ 35 h)",
+  cool1: "Exceeded 1 % (≈ 88 h)",
+  cool2: "Exceeded 2 % (≈ 175 h)",
   heat996: "Only 0.4 % of hours colder (99.6 %)",
   heat99: "Only 1 % of hours colder (99 %)",
   pctNote: "Definition as in ASHRAE Handbook – Fundamentals (2021) ch. 14: the dry-bulb temperature exceeded (cooling) or not reached (heating) by that share of the 8760 hours. ASHRAE derives its design values from many years of hourly records; these come from the single typical year of this file, so they are not ASHRAE design values.",
@@ -233,7 +237,7 @@ export const EN: BStrings = {
   shamalLine: "From the shamal sectors: {p} of hours, mean {v} m/s",
   prevailingLine: "Prevailing: {dir} ({p} of hours)",
   meanLine: "Mean speed {v} m/s · calm {c}",
-  windNote: "Bars point to where the wind comes from. Speed bands as on the app's wind rose; calm below 0.5 m/s. Shamal: the persistent north-westerly over Iraq, strongest in June–July (Yu et al. 2016); the WNW–NNW band is Noor's choice for highlighting it. ERA5 wind is a ~30 km mean at 10 m over open ground: streets and courtyards are calmer.",
+  windNote: "Bars point to where the wind comes from. Speed bands as on the app's wind rose; calm below 0.5 m/s. Shamal: the persistent summer north-westerly over Iraq (Yu, Notaro, Kalashnikova & Garay 2016); the WNW–NNW band is Noor's choice for highlighting it. ERA5 wind is a ~30 km mean at 10 m over open ground: streets and courtyards are calmer.",
   radTitle: "Solar radiation on walls and roof",
   radChart: "Monthly irradiation on unobstructed surfaces (kWh/m²)",
   radUnit: "kWh/m²",
@@ -293,7 +297,7 @@ export const EN: BStrings = {
     17: "Protection from heavy rain necessary",
   },
   noRec: "not indicated",
-  mahNote: "UN DESA (1971) Climate and House Design, Tables 1–5; Koenigsberger et al. (1973). Inputs from this file: mean daily maximum and minimum temperature and RH (the tables' morning and afternoon readings), monthly rainfall. H = hot, C = cold, – = comfortable. Humidity groups: 1 below 30 %, 2 30–50 %, 3 50–70 %, 4 above 70 % average RH.",
+  mahNote: "United Nations (1971) Climate and House Design, ST/SOA/93, Tables 1–5; Koenigsberger et al. (1973). Inputs from this file: mean daily maximum and minimum temperature and RH (the tables' morning and afternoon readings), monthly rainfall. H = hot, C = cold, – = comfortable. Humidity groups: 1 below 30 %, 2 30–50 %, 3 50–70 %, 4 above 70 % average RH.",
   guideTitle: "Design guidelines for this site",
   guideIntro: "Each guideline is shown only because the numbers of this site support it; the numbers and the rule it rests on are given with it.",
   because: "From this site:",
@@ -302,23 +306,23 @@ export const EN: BStrings = {
   guides: {
     orientation: {
       title: "Long sides to the north and south",
-      text: "In June–August an unobstructed west wall receives {sW} kWh/m² and an east wall {sE}, against {sS} on the south wall and {sN} on the north. In December–February the south wall receives {wS} kWh/m², more than east ({wE}) or west ({wW}). Keep the long façades and most glazing facing north and south; keep east and west walls short and mostly solid. Mahoney: A1 = {A1} months, A3 = {A3} months.",
+      text: "In June–August an unobstructed west wall receives {sW} kWh/m² and an east wall {sE}, against {sS} on the south wall and {sN} on the north. In December–February the south wall receives {wS} kWh/m², more than east ({wE}) or west ({wW}). Keep the long façades and most glazing facing north and south; keep east and west walls short and mostly solid.",
     },
     courtyard: {
       title: "Compact courtyard plan",
-      text: "Thermal storage is needed in {A1} months (A1) and protection from cold in only {A3} (A3): the Mahoney schedule gives compact courtyard planning. Group rooms around a small, deep courtyard that stays shaded by day.",
+      text: "Thermal storage is needed in {A1} months (A1) and protection from cold in only {A3} (A3): the Mahoney schedule gives compact courtyard planning. Group the rooms compactly around courtyards.",
     },
     southOverhang: {
       title: "Overhang over south windows",
-      text: "The shading period is {months} (months whose mean daily maximum is above the Mahoney day comfort limit). To keep the sun off a south window from 08:00 to 16:00 in those months, with the sun within 45° of the wall's normal, a horizontal overhang must project {ratio} × the window height (lowest vertical shadow angle {vsa}°): {depth} m for a {h} m high window, if it is as wide as the window plus side fins. On 21 December (noon altitude {decAlt}°) such an overhang still lets the sun onto {sunlit} % of the window.",
+      text: "Overheated hours, hour by hour from this file (air above the Mahoney day comfort limit of the month, sun up), fall in {months}; the sun is in front of the south wall in {hours} of them. To keep it off a south window in all of those hours (sun within 45° of the wall's normal), a horizontal overhang must project {ratio} × the window height (lowest vertical shadow angle {vsa}°): {depth} m for a {h} m high window, if it is as wide as the window plus side fins. On 21 December (noon altitude {decAlt}°) this overhang lets the sun onto only {sunlit} % of the window.",
     },
     ewScreens: {
       title: "Vertical screens, not overhangs, on east and west",
-      text: "Over the shading period ({months}) the morning sun on the east wall drops to a vertical shadow angle of {vsaE}° and the afternoon sun on the west wall to {vsaW}°: a horizontal overhang would have to project {rE} × (east) and {rW} × (west) the window height. Use vertical fins, deep reveals, mashrabiya-type screens or movable shutters there, and keep east and west windows small. The west wall gets {sW} kWh/m² in June–August, the south wall {sS}.",
+      text: "Over the shading period ({months}) the morning sun on the east wall drops to a vertical shadow angle of {vsaE}° and the afternoon sun on the west wall to {vsaW}°: a horizontal overhang would have to project {rE} × (east) and {rW} × (west) the window height. That sun comes from nearly in front of the wall, where fixed fins at right angles to it do not help: use movable or angled vertical louvres, mashrabiya-type screens or shutters there, and keep east and west windows small. The west wall gets {sW} kWh/m² in June–August, the south wall {sS}.",
     },
     mass: {
       title: "Heavy walls and roof",
-      text: "The mean daily range is {range} K in the {A1} months of indicator A1: thermal storage is needed (Mahoney: heavy external and internal walls, and roof {roof}). High thermal mass alone makes {massPct} % of the year's hours comfortable on the Givoni chart.",
+      text: "The mean daily range is {range} K in the {A1} months of indicator A1: thermal storage is needed (Mahoney walls: {wallRecText}; roofs: {roofRecText}). High thermal mass alone makes {massPct} % of the year's hours comfortable on the Givoni chart.",
     },
     nightVent: {
       title: "Night ventilation of a heavy building",
@@ -346,9 +350,17 @@ export const EN: BStrings = {
     },
     winterSun: {
       title: "Let the winter sun in",
-      text: "Days are below comfort in {A3} months ({months}) and passive solar heating covers {solarPct} % of the year's hours. In December–February the south wall receives {wS} kWh/m², the east {wE}, the west {wW} and the north {wN}: south glazing under a correctly sized overhang gains winter sun while staying shaded in summer.",
+      text: "Days are below comfort in {A3} months ({months}) and passive solar heating covers {solarPct} % of the year's hours. In December–February the south wall receives {wS} kWh/m², the east {wE}, the west {wW} and the north {wN}.",
     },
   },
+  extras: {
+    orientationMahoney: "The Mahoney schedule gives the same for this site (A1 = {A1}, A3 = {A3} months).",
+    overhangTrade: "Shading 90 % of those hours instead needs only {ratio90} × ({depth90} m), which lets the sun onto {sunlit90} % of the window at noon on 21 December.",
+    winterSunOk: "The south overhang sized for the overheated hours ({ratio} × the window height) still lets the sun onto {sunlit} % of a south window at noon on 21 December: south glazing gains winter sun and stays shaded when it is hot.",
+    winterSunLow: "But the fixed south overhang that shades the overheated hours ({ratio} × the window height) lets the sun onto only {sunlit} % of a south window at noon on 21 December: to gain this sun, use a movable or seasonal shade (awning, louvres, deciduous planting) instead of a deep fixed overhang.",
+    winterSunNoShade: "No overheated hours call for a south overhang here, so south glazing can take the winter sun.",
+  },
+  altTitles: { massLightRoof: "Heavy walls, light insulated roof" },
   creditsTitle: "Data credits and methods",
   dataTitle: "Data",
   methodsTitle: "Methods",
@@ -358,8 +370,8 @@ export const EN: BStrings = {
     "Wind: 16 sectors centred on north, calm below 0.5 m/s, seasons December–February, March–May, June–August, September–November.",
     "Radiation: Perez all-weather sky (Perez, Seals & Michalsky 1993) per hour on 145 Tregenza sky patches, summed per month (the same cumulative sky as the app's Radiation study, checked against Radiance gendaymtx within about 1 % per patch); unobstructed vertical and horizontal surfaces; ground reflectance 0.2.",
     "Psychrometrics: ASHRAE Handbook – Fundamentals (2017) ch. 1 at the file's mean station pressure; Givoni (1992) zones for hot developing countries.",
-    "Mahoney tables: UN DESA (1971) Tables 1–5 and Koenigsberger et al. (1973). Average RH is the mean of the mean daily maximum and minimum RH; A1 needs a mean range of 10 K or more, H1 below 10 K, A2 (second case) above 10 K.",
-    "Overhangs: shadow-angle method (Olgyay & Olgyay 1957). Shading period: months with Mahoney day stress H; 08:00–16:00 local standard time, sun within 45° of the wall's normal.",
+    "Mahoney tables: United Nations (1971) ST/SOA/93, Tables 1–5, and Koenigsberger et al. (1973). Average RH is the mean of the mean daily maximum and minimum RH; H1 needs a mean range below 10 K, A2 (second case) above 10 K; for A1 the tables do not say how to treat a range of exactly 10 K; Noor counts it as 10 K or more, as the University of Wisconsin-Milwaukee reproduction of the tables does.",
+    "Overhangs: shadow-angle method (Olgyay & Olgyay 1957) on the overheated period hour by hour: every hour of the file above the Mahoney day comfort limit of its month with the sun up, sampled every 15 minutes, sun within 45° of the wall's normal. The threshold and the 45° limit are Noor's choices.",
   ],
   thresholdsTitle: "Noor's own thresholds",
   thresholds: "A Givoni strategy is written up when it covers at least {strategy} % of the year's hours; a wind catcher when the summer prevailing direction has at least {wind} % of the hours; east/west overhangs are called impractical above {ratio} × the window height; the example window is {h} m high. These thresholds are Noor's choices, not part of the cited methods.",
@@ -382,17 +394,18 @@ export const AR: BStrings = {
   language: "لغة الكرّاسة",
   languages: { ui: "لغة البرنامج نفسها", en: "English", ar: "العربية" },
   quality: "الدقة",
-  qualities: { "150": "150 نقطة/بوصة (ملف أصغر)", "300": "300 نقطة/بوصة (للطباعة)" },
+  qualities: { "150": "150 نقطة/بوصة (ملف أصغر)", "300": "300 نقطة/بوصة (للطباعة؛ نحو ⁦5 MB⁩ على A3)" },
   build: "إنشاء الكرّاسة (PDF)",
   building: "إنشاء كرّاسة الموقع",
   stages: { climate: "قراءة الملف المناخي", compute: "الحساب", page: "رسم الصفحة {n} من {total}", pdf: "كتابة ملف PDF" },
   cancelled: "أُلغي.",
   saved: "حُفظ: {where}",
+  notSaved: "أُنشئت الكرّاسة لكنها لم تُحفظ (أُلغيت نافذة الحفظ).",
   failed: "تعذّر إنشاء الكرّاسة: {why}",
   workerFailed: "تعذّر تشغيل العملية الخلفية للكرّاسة، فلم يُحسب شيء. أعد تشغيل نور وحاول مرة أخرى.",
   noClimate: "لا يتوفر ملف مناخي لهذا الموقع.",
   climateUsed: "الملف المناخي: {label}",
-  contents: "الصفحات",
+  contents: "الصفحات (⁦8⁩ أو أكثر: قد تأخذ الإرشادات أكثر من صفحة)",
   summary: "أرقام رئيسية",
   noModelNeeded: "تعمل من الملف المناخي للمشروع وحده؛ لا حاجة إلى نموذج.",
   pageOf: "صفحة {n} من {total}",
@@ -436,9 +449,9 @@ export const AR: BStrings = {
   hottestHour: "أحرّ ساعة في السنة النموذجية: {t} °م في {date}، {time}",
   coldestHour: "أبرد ساعة في السنة النموذجية: {t} °م في {date}، {time}",
   pctTitle: "نسب مئوية على نمط أيام التصميم (لهذا الملف)",
-  cool04: "تُتجاوز في 0.4 % من السنة (35 ساعة)",
-  cool1: "تُتجاوز في 1 % (88 ساعة)",
-  cool2: "تُتجاوز في 2 % (175 ساعة)",
+  cool04: "تُتجاوز في 0.4 % من السنة (نحو 35 ساعة)",
+  cool1: "تُتجاوز في 1 % (نحو 88 ساعة)",
+  cool2: "تُتجاوز في 2 % (نحو 175 ساعة)",
   heat996: "0.4 % فقط من الساعات أبرد (99.6 %)",
   heat99: "1 % فقط من الساعات أبرد (99 %)",
   pctNote: "التعريف كما في دليل ASHRAE – الأساسيات (2021) الفصل 14: درجة الحرارة الجافة التي تتجاوزها (للتبريد) أو لا تبلغها (للتدفئة) تلك النسبة من ساعات السنة البالغة 8760. تستخرج ASHRAE قيمها التصميمية من سجلات ساعية لسنوات كثيرة؛ أما هذه فمن السنة النموذجية الواحدة في هذا الملف، فليست قيم ASHRAE التصميمية.",
@@ -448,7 +461,7 @@ export const AR: BStrings = {
   shamalLine: "من قطاعات رياح الشمال: {p} من الساعات، بمتوسط {v} م/ث",
   prevailingLine: "السائدة: {dir} ({p} من الساعات)",
   meanLine: "متوسط السرعة {v} م/ث · سكون {c}",
-  windNote: "تشير الأعمدة إلى الجهة التي تهب منها الرياح. فئات السرعة كما في وردة الرياح في البرنامج؛ السكون دون 0.5 م/ث. رياح الشمال: الرياح الشمالية الغربية الدائمة فوق العراق، وأشدها في حزيران وتموز (Yu وآخرون 2016)؛ ونطاق غ ش غ – ش ش غ اختيار من نور لإبرازها. رياح ERA5 متوسط لمساحة نحو 30 كم على ارتفاع 10 م فوق أرض مكشوفة: الشوارع والأفنية أهدأ.",
+  windNote: "تشير الأعمدة إلى الجهة التي تهب منها الرياح. فئات السرعة كما في وردة الرياح في البرنامج؛ السكون دون 0.5 م/ث. رياح الشمال: الرياح الشمالية الغربية الدائمة صيفًا فوق العراق (Yu وNotaro وKalashnikova وGaray 2016)؛ ونطاق غ ش غ – ش ش غ اختيار من نور لإبرازها. رياح ERA5 متوسط لمساحة نحو 30 كم على ارتفاع 10 م فوق أرض مكشوفة: الشوارع والأفنية أهدأ.",
   radTitle: "الإشعاع الشمسي على الجدران والسقف",
   radChart: "الإشعاع الشهري على سطوح مكشوفة (كيلوواط ساعة/م²)",
   radUnit: "كيلوواط ساعة/م²",
@@ -508,7 +521,7 @@ export const AR: BStrings = {
     17: "تلزم الحماية من الأمطار الغزيرة",
   },
   noRec: "غير مطلوبة",
-  mahNote: "UN DESA (1971) Climate and House Design، الجداول 1–5؛ Koenigsberger وآخرون (1973). المدخلات من هذا الملف: متوسط درجة الحرارة والرطوبة العظمى والصغرى اليومية (قراءتا الصباح وبعد الظهر في الجداول)، والمطر الشهري. ح = حار، ب = بارد، – = مريح. مجموعات الرطوبة: 1 أقل من 30 %، 2 من 30 إلى 50 %، 3 من 50 إلى 70 %، 4 أكثر من 70 % متوسط رطوبة.",
+  mahNote: "الأمم المتحدة (1971) Climate and House Design، ST/SOA/93، الجداول 1–5؛ Koenigsberger وآخرون (1973). المدخلات من هذا الملف: متوسط درجة الحرارة والرطوبة العظمى والصغرى اليومية (قراءتا الصباح وبعد الظهر في الجداول)، والمطر الشهري. ح = حار، ب = بارد، – = مريح. مجموعات الرطوبة: 1 أقل من 30 %، 2 من 30 إلى 50 %، 3 من 50 إلى 70 %، 4 أكثر من 70 % متوسط رطوبة.",
   guideTitle: "إرشادات تصميمية لهذا الموقع",
   guideIntro: "لا يظهر الإرشاد إلا لأن أرقام هذا الموقع تؤيده؛ وتُذكر معه الأرقام والقاعدة التي يستند إليها.",
   because: "من هذا الموقع:",
@@ -517,23 +530,23 @@ export const AR: BStrings = {
   guides: {
     orientation: {
       title: "الواجهات الطويلة نحو الشمال والجنوب",
-      text: "في حزيران–آب يتلقى الجدار الغربي المكشوف {sW} كيلوواط ساعة/م² والشرقي {sE}، مقابل {sS} للجدار الجنوبي و{sN} للشمالي. وفي كانون الأول–شباط يتلقى الجدار الجنوبي {wS} كيلوواط ساعة/م²، أكثر من الشرقي ({wE}) أو الغربي ({wW}). اجعل الواجهات الطويلة ومعظم الزجاج نحو الشمال والجنوب، والجدارين الشرقي والغربي قصيرين ومصمتين في معظمهما. ماهوني: A1 = {A1} أشهر، A3 = {A3} أشهر.",
+      text: "في حزيران–آب يتلقى الجدار الغربي المكشوف {sW} كيلوواط ساعة/م² والشرقي {sE}، مقابل {sS} للجدار الجنوبي و{sN} للشمالي. وفي كانون الأول–شباط يتلقى الجدار الجنوبي {wS} كيلوواط ساعة/م²، أكثر من الشرقي ({wE}) أو الغربي ({wW}). اجعل الواجهات الطويلة ومعظم الزجاج نحو الشمال والجنوب، والجدارين الشرقي والغربي قصيرين ومصمتين في معظمهما.",
     },
     courtyard: {
       title: "تخطيط متضام حول فناء",
-      text: "يلزم الخزن الحراري في {A1} أشهر (A1) والحماية من البرد في {A3} فقط (A3): فيعطي جدول ماهوني التخطيط المتضام حول أفنية. اجمع الغرف حول فناء صغير عميق يبقى مظللاً في النهار.",
+      text: "يلزم الخزن الحراري في {A1} أشهر (A1) والحماية من البرد في {A3} فقط (A3): فيعطي جدول ماهوني التخطيط المتضام حول أفنية. اجمع الغرف متضامّة حول الأفنية.",
     },
     southOverhang: {
       title: "مظلة أفقية فوق النوافذ الجنوبية",
-      text: "فترة التظليل {months} (الأشهر التي يتجاوز فيها متوسط العظمى اليومية حد راحة النهار عند ماهوني). لإبقاء الشمس عن نافذة جنوبية من 08:00 إلى 16:00 في تلك الأشهر، والشمس في حدود 45° من عمود الجدار، يجب أن تبرز المظلة الأفقية {ratio} × ارتفاع النافذة (أصغر زاوية ظل رأسية {vsa}°): أي {depth} م لنافذة ارتفاعها {h} م، إذا كانت بعرض النافذة مع زعانف جانبية. وفي 21 كانون الأول (ارتفاع الظهر {decAlt}°) تسمح هذه المظلة بوصول الشمس إلى {sunlit} % من النافذة.",
+      text: "الساعات شديدة الحرارة، ساعةً بساعة من هذا الملف (الهواء فوق حد راحة النهار عند ماهوني لذلك الشهر، والشمس فوق الأفق)، تقع في {months}؛ وتكون الشمس أمام الجدار الجنوبي في {hours} منها. لإبقائها عن نافذة جنوبية في كل تلك الساعات (والشمس في حدود 45° من عمود الجدار) يجب أن تبرز المظلة الأفقية {ratio} × ارتفاع النافذة (أصغر زاوية ظل رأسية {vsa}°): أي {depth} م لنافذة ارتفاعها {h} م، إذا كانت بعرض النافذة مع زعانف جانبية. وفي 21 كانون الأول (ارتفاع الظهر {decAlt}°) لا تسمح هذه المظلة بوصول الشمس إلا إلى {sunlit} % من النافذة.",
     },
     ewScreens: {
       title: "ستائر رأسية لا مظلات أفقية في الشرق والغرب",
-      text: "في فترة التظليل ({months}) تنخفض زاوية الظل الرأسية لشمس الصباح على الجدار الشرقي إلى {vsaE}° ولشمس العصر على الجدار الغربي إلى {vsaW}°: فالمظلة الأفقية يجب أن تبرز {rE} × (شرقًا) و{rW} × (غربًا) ارتفاع النافذة. استعمل هناك زعانف رأسية أو أعماقًا كبيرة للفتحات أو ستائر من نوع المشربية أو مصاريع متحركة، واجعل النوافذ الشرقية والغربية صغيرة. يتلقى الجدار الغربي {sW} كيلوواط ساعة/م² في حزيران–آب، والجنوبي {sS}.",
+      text: "في فترة التظليل ({months}) تنخفض زاوية الظل الرأسية لشمس الصباح على الجدار الشرقي إلى {vsaE}° ولشمس العصر على الجدار الغربي إلى {vsaW}°: فالمظلة الأفقية يجب أن تبرز {rE} × (شرقًا) و{rW} × (غربًا) ارتفاع النافذة. تأتي هذه الشمس من أمام الجدار تقريبًا، حيث لا تنفع الزعانف الثابتة العمودية عليه: استعمل هناك شرائح رأسية متحركة أو مائلة، أو ستائر من نوع المشربية، أو مصاريع، واجعل النوافذ الشرقية والغربية صغيرة. يتلقى الجدار الغربي {sW} كيلوواط ساعة/م² في حزيران–آب، والجنوبي {sS}.",
     },
     mass: {
       title: "جدران وسقف ثقيلة",
-      text: "المدى اليومي المتوسط {range} ك في أشهر المؤشر A1 البالغة {A1}: يلزم الخزن الحراري (ماهوني: جدران خارجية وداخلية ثقيلة، والسقف {roof}). والكتلة الحرارية العالية وحدها تجعل {massPct} % من ساعات السنة مريحة على مخطط جيفوني.",
+      text: "المدى اليومي المتوسط {range} ك في أشهر المؤشر A1 البالغة {A1}: يلزم الخزن الحراري (ماهوني للجدران: {wallRecText}؛ وللسقوف: {roofRecText}). والكتلة الحرارية العالية وحدها تجعل {massPct} % من ساعات السنة مريحة على مخطط جيفوني.",
     },
     nightVent: {
       title: "تهوية ليلية لمبنى ثقيل",
@@ -561,9 +574,17 @@ export const AR: BStrings = {
     },
     winterSun: {
       title: "أدخل شمس الشتاء",
-      text: "النهار دون الراحة في {A3} أشهر ({months}) ويغطي التسخين الشمسي السلبي {solarPct} % من ساعات السنة. في كانون الأول–شباط يتلقى الجدار الجنوبي {wS} كيلوواط ساعة/م²، والشرقي {wE}، والغربي {wW}، والشمالي {wN}: فالزجاج الجنوبي تحت مظلة محسوبة جيدًا يكسب شمس الشتاء ويبقى مظللاً في الصيف.",
+      text: "النهار دون الراحة في {A3} أشهر ({months}) ويغطي التسخين الشمسي السلبي {solarPct} % من ساعات السنة. في كانون الأول–شباط يتلقى الجدار الجنوبي {wS} كيلوواط ساعة/م²، والشرقي {wE}، والغربي {wW}، والشمالي {wN}.",
     },
   },
+  extras: {
+    orientationMahoney: "ويعطي جدول ماهوني الشيء نفسه لهذا الموقع (A1 = {A1}، A3 = {A3} أشهر).",
+    overhangTrade: "أما تظليل 90 % من تلك الساعات فيكفيه {ratio90} × ({depth90} م)، وهذه تسمح بوصول الشمس إلى {sunlit90} % من النافذة ظهر 21 كانون الأول.",
+    winterSunOk: "والمظلة الجنوبية المحسوبة للساعات شديدة الحرارة ({ratio} × ارتفاع النافذة) تسمح مع ذلك بوصول الشمس إلى {sunlit} % من النافذة الجنوبية ظهر 21 كانون الأول: فالزجاج الجنوبي يكسب شمس الشتاء ويبقى مظللاً في الحر.",
+    winterSunLow: "لكن المظلة الجنوبية الثابتة التي تظلل الساعات شديدة الحرارة ({ratio} × ارتفاع النافذة) لا تسمح بوصول الشمس إلا إلى {sunlit} % من النافذة الجنوبية ظهر 21 كانون الأول: لكسب هذه الشمس استعمل تظليلاً متحركًا أو موسميًا (مظلة قماشية، شرائح، نباتات متساقطة الأوراق) بدل مظلة ثابتة عميقة.",
+    winterSunNoShade: "لا تستدعي الساعات شديدة الحرارة هنا مظلة جنوبية، فيستطيع الزجاج الجنوبي أن يأخذ شمس الشتاء.",
+  },
+  altTitles: { massLightRoof: "جدران ثقيلة وسقف خفيف معزول" },
   creditsTitle: "مصادر البيانات وطرق الحساب",
   dataTitle: "البيانات",
   methodsTitle: "طرق الحساب",
@@ -573,8 +594,8 @@ export const AR: BStrings = {
     "الرياح: 16 قطاعًا يتوسطها الشمال، والسكون دون 0.5 م/ث، والفصول كانون الأول–شباط وآذار–أيار وحزيران–آب وأيلول–تشرين الثاني.",
     "الإشعاع: سماء Perez لكل الأحوال الجوية (Perez وSeals وMichalsky 1993) لكل ساعة على 145 رقعة من رقع Tregenza، مجموعة لكل شهر (السماء التراكمية نفسها في دراسة الإشعاع في البرنامج، وقد طوبقت مع gendaymtx من Radiance بفرق نحو 1 % لكل رقعة)؛ سطوح رأسية وأفقية مكشوفة؛ انعكاسية الأرض 0.2.",
     "السايكرومتري: دليل ASHRAE – الأساسيات (2017) الفصل 1 عند متوسط الضغط الجوي في الملف؛ ومناطق جيفوني (1992) للبلدان النامية الحارة.",
-    "جداول ماهوني: UN DESA (1971) الجداول 1–5 وKoenigsberger وآخرون (1973). متوسط الرطوبة هو متوسط الرطوبة العظمى والصغرى اليومية؛ يتطلب A1 مدى متوسطًا 10 ك أو أكثر، وH1 أقل من 10 ك، وA2 (الحالة الثانية) أكثر من 10 ك.",
-    "المظلات: طريقة زوايا الظل (Olgyay وOlgyay 1957). فترة التظليل: الأشهر ذات إجهاد نهار حار عند ماهوني؛ من 08:00 إلى 16:00 بالتوقيت المحلي القياسي، والشمس في حدود 45° من عمود الجدار.",
+    "جداول ماهوني: الأمم المتحدة (1971) ST/SOA/93، الجداول 1–5، وKoenigsberger وآخرون (1973). متوسط الرطوبة هو متوسط الرطوبة العظمى والصغرى اليومية؛ يتطلب H1 مدى متوسطًا أقل من 10 ك، وA2 (الحالة الثانية) أكثر من 10 ك؛ وتترك الجداول المدى 10 ك بالضبط غير محدد للمؤشر A1، فيُعدّ هنا 10 ك أو أكثر كما في نسخة جامعة ويسكونسن-ميلووكي من الجداول.",
+    "المظلات: طريقة زوايا الظل (Olgyay وOlgyay 1957) على الفترة شديدة الحرارة ساعةً بساعة: كل ساعة في الملف فوق حد راحة النهار عند ماهوني لشهرها والشمس فوق الأفق، بعينات كل 15 دقيقة، والشمس في حدود 45° من عمود الجدار. الحد وزاوية 45° اختيار من نور.",
   ],
   thresholdsTitle: "حدود اختارها نور",
   thresholds: "تُكتب استراتيجية جيفوني إذا غطت {strategy} % على الأقل من ساعات السنة؛ والملقف إذا كان للاتجاه السائد صيفًا {wind} % على الأقل من الساعات؛ وتُعدّ المظلات الشرقية والغربية غير عملية فوق {ratio} × ارتفاع النافذة؛ ونافذة المثال ارتفاعها {h} م. هذه الحدود اختيار من نور، وليست جزءًا من الطرق المذكورة.",
