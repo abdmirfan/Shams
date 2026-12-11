@@ -91,6 +91,8 @@ export interface ProjectState {
   sunHoursSettings?: SunHoursSettings;
   /** Options the model was read with (e.g. IFC furniture and services included), so re-opening reads it the same way. */
   importOptions?: { ifcIncludeServices?: boolean };
+  /** Settings of the V2 analysis panels (src/ui/analyses), by module id; each panel validates its own. */
+  analyses?: Record<string, unknown>;
 }
 
 /** Date and hour window of a custom period (month 1-12, day 1-31, hours 0-23). */
@@ -389,6 +391,11 @@ function validate(o: Record<string, any>): ProjectState {
   if (rad) state.radiationSettings = rad;
   const sun = cleanSunHours(o.sunHoursSettings);
   if (sun) state.sunHoursSettings = sun;
+  if (o.analyses && typeof o.analyses === "object" && !Array.isArray(o.analyses)) {
+    const a: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(o.analyses as Record<string, unknown>)) if (/^[\w.-]{1,64}$/.test(k) && v !== undefined) a[k] = v;
+    if (Object.keys(a).length) state.analyses = a;
+  }
   if (o.importOptions && typeof o.importOptions === "object" && typeof o.importOptions.ifcIncludeServices === "boolean") {
     state.importOptions = { ifcIncludeServices: o.importOptions.ifcIncludeServices };
   }

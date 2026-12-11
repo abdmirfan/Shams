@@ -30,6 +30,7 @@ import { guideButtonLabel, showGuide } from "./guide";
 import { SunHoursTool } from "./sunhours";
 import { RadiationTool } from "./radiation";
 import { sunHoursExport, type ResultExport } from "./results";
+import { AnalysisPanels, isAnalysisRail, railId, TAB_ICONS, type AnalysisRailId } from "./analyses/panels";
 import { ClimateTool } from "./climate";
 import { ExportTool } from "./export";
 import { classifyGpu, shortGpuName } from "./gpu";
@@ -63,7 +64,7 @@ interface State {
   site: Site;
   north: number;
   moment: Moment;
-  rail: RailId;
+  rail: RailId | AnalysisRailId;
   showSunPath: boolean;
   showShadows: boolean;
   playing: boolean;
@@ -112,7 +113,9 @@ export class App implements ProjectHost {
   /** Panel settings of a fresh start: a project saved before settings were stored (or a new project) gets these, not the last project's. */
   private defaultSettings!: { sun: SunHoursSettings; rad: RadiationSettings };
   /** Which analysis's results are on screen (and exported): the last of Sun Hours / Radiation opened. */
-  private activeResult: "sunHours" | "radiation" = "sunHours";
+  private activeResult: "sunHours" | "radiation" | AnalysisRailId = "sunHours";
+  /** V2 analysis panels (src/ui/analyses), made on first open. */
+  private analyses!: AnalysisPanels;
   private assign!: AssignTool;
   /** What the next import reads (IFC furniture and services); remembered, and saved in projects. */
   private parseOpts: ParseOptions = { ifcIncludeServices: localStorage.getItem("shams.ifcServices") === "1" };
@@ -206,6 +209,16 @@ export class App implements ProjectHost {
       climateRelease: () => this.climateRelease(),
       climate: () => this.climate,
       rerenderPanel: () => { if (this.s.rail === "export" || this.s.rail === "climate") this.renderPanel(); },
+    });
+    this.analyses = new AnalysisPanels({
+      viewport: this.vp,
+      model: () => this.s.model?.root ?? null,
+      site: () => ({ site: this.s.site, north: this.s.north, release: this.climateRelease() }),
+      startTask,
+      rerenderPanel: () => { if (isAnalysisRail(this.s.rail)) { this.renderPanel(); this.renderHeader(); } },
+      requestRender: () => this.vp.requestRender(),
+      // The project's poll notices the change through getProjectState (analyses settings).
+      markDirty: () => this.vp.requestRender(),
     });
     this.gpu = this.vp.gpuName();
 
@@ -334,7 +347,12 @@ export class App implements ProjectHost {
     const T = t();
     const el = this.els.rail;
     clear(el);
+    const items: { id: RailId | AnalysisRailId; icon: string; ready: boolean; label: string }[] = [];
     for (const r of RAIL) {
+      if (r.id === "export") for (const m of this.analyses.modules) items.push({ id: railId(m.id), icon: TAB_ICONS[m.tab], ready: true, label: m.title() });
+      items.push({ ...r, label: T.rail[r.id] });
+    }
+    for (const r of items) {
       el.append(
         h(
           "button",
@@ -342,15 +360,15 @@ export class App implements ProjectHost {
             class: `rail-btn${this.s.rail === r.id ? " active" : ""}${r.ready ? "" : " later"}`,
             onclick: () => {
               this.s.rail = r.id;
-              if (r.id === "sunHours" || r.id === "radiation") this.showResultsOf(r.id);
+              if (r.id === "sunHours" || r.id === "radiation" || isAnalysisRail(r.id)) this.showResultsOf(r.id);
               this.renderRail();
               this.renderPanel();
               this.renderHeader();
             },
-            title: T.rail[r.id],
+            title: r.label,
           },
           h("span", { class: "rail-icon" }, r.icon),
-          h("span", { class: "rail-label" }, T.rail[r.id]),
+          h("span", { class: "rail-label" }, r.label),
         ),
       );
     }
@@ -416,20 +434,26 @@ export class App implements ProjectHost {
     // Sun Hours and Radiation results are for their own period, not the time bar's moment.
     const resultLabel = this.s.rail === "sunHours" ? this.sunHours?.resultLabel : this.s.rail === "radiation" ? this.radiation?.resultLabel : null;
     if (resultLabel) {
-      this.els.header.append(h("b", {}, T.rail[this.s.rail]), ` · ${name} · ${resultLabel}`);
+      this.els.header.append(h("b", {}, this.railTitle()), ` · ${name} · ${resultLabel}`);
       return;
     }
     this.els.header.append(
-      h("b", {}, T.rail[this.s.rail]),
+      h("b", {}, this.railTitle()),
       ` · ${name} · ${m.day} ${T.months[m.month - 1]} · ${this.fmtTime(m.minutes / 60)}${this.s.timeOpts.base === "solar" ? ` (${T.time.solar})` : ""}`,
     );
+  }
+
+  /** Name of the open rail item in the current language. */
+  private railTitle(): string {
+    const r = this.s.rail;
+    return isAnalysisRail(r) ? this.analyses.module(r)?.title() ?? r : t().rail[r];
   }
 
   private renderPanel() {
     const el = this.els.panel;
     clear(el);
     const T = t();
-    el.append(h("h2", {}, T.rail[this.s.rail]));
+    el.append(h("h2", {}, this.railTitle()));
     this.climate?.setActive(this.s.rail === "climate");
     if (this.s.rail !== "model") this.assign?.setActive(false); // clicking assigns roles only while the Model panel is open
     if (this.s.rail === "model") this.panelModel(el);
@@ -442,6 +466,7 @@ export class App implements ProjectHost {
       this.exporter.renderChartPanel(el);
     }
     else if (this.s.rail === "export") this.exporter.renderPanel(el);
+    else if (isAnalysisRail(this.s.rail)) this.analyses.render(this.s.rail, el);
     else el.append(h("p", { class: "muted" }, T.comingSoon));
   }
 
@@ -639,6 +664,7 @@ export class App implements ProjectHost {
         // so choosing that city again gets the project's release back (climateRelease()).
         this.sunHours.reset(); // results were for the old city
         this.radiation.reset(); // and for its climate file
+        this.analyses.modelChanged();
         this.climate.reset(); // charts load the new city's climate file
         this.rebuildSunPath();
         this.updateSun();
@@ -652,6 +678,7 @@ export class App implements ProjectHost {
         this.s.north = v;
         this.sunHours.reset(); // results were for the old north angle
         this.radiation.reset();
+        this.analyses.modelChanged();
         localStorage.setItem("shams.north", String(v));
         this.sunPath.setNorth(v);
         this.updateSun();
@@ -1052,21 +1079,25 @@ export class App implements ProjectHost {
   }
 
   /** Show one analysis's results and legend, hide the other's (they would overlap on the same surfaces). */
-  private showResultsOf(kind: "sunHours" | "radiation") {
+  private showResultsOf(kind: "sunHours" | "radiation" | AnalysisRailId) {
     this.activeResult = kind;
     this.sunHours.setSuppressed(kind !== "sunHours");
     this.radiation.setSuppressed(kind !== "radiation");
+    // An analysis panel's results stay on screen (for Export, Site...) until another result tool takes over.
+    this.analyses.show(kind);
   }
 
   /** The results on screen, for Export (null if that analysis has none). */
   private activeResults(): ResultExport | null {
     const size = (m: number) => `${lenNum(m)} ${displayUnit()}`;
+    if (isAnalysisRail(this.activeResult)) return this.analyses.exportData();
     return this.activeResult === "radiation" ? this.radiation.exportData(size) : sunHoursExport(this.sunHours.exportData, size);
   }
 
   private afterModelChange() {
     this.sunHours?.reset();
     this.radiation?.reset();
+    this.analyses?.modelChanged();
     // The workers' copies of the old shadow geometry (hundreds of MB each at millions of
     // triangles) and the kept draw grids go now, not at the next run (review S3).
     void releaseAnalysisPool();
@@ -1078,6 +1109,7 @@ export class App implements ProjectHost {
         // Results were computed for the old split; never leave them on a context layer.
         this.sunHours?.reset();
         this.radiation?.reset();
+        this.analyses?.modelChanged();
         this.renderHeader();
         this.display.refresh();
         this.vp.invalidateShadows();
@@ -1126,6 +1158,7 @@ export class App implements ProjectHost {
       ...(this.radiation ? { radiationSettings: this.radiation.getSettings() } : {}),
       ...(this.sunHours ? { sunHoursSettings: this.sunHours.getSettings() } : {}),
       ...(rep?.options && Object.keys(rep.options).length ? { importOptions: { ...rep.options } } : {}),
+      ...(this.analyses?.settings() ? { analyses: this.analyses.settings() } : {}),
     };
   }
 
@@ -1164,6 +1197,7 @@ export class App implements ProjectHost {
     // Older project files have no panel settings: they open with the defaults, not with the previous project's.
     this.radiation?.applySettings(p.radiationSettings ?? this.defaultSettings.rad);
     this.sunHours?.applySettings(p.sunHoursSettings ?? this.defaultSettings.sun);
+    this.analyses?.apply(p.analyses);
     this.radiation?.reset();
     this.rebuildSunPath();
     this.updateSun();
@@ -1191,6 +1225,7 @@ export class App implements ProjectHost {
     void releaseAnalysisPool(); // the closed model's geometry leaves the workers
     this.sunHours?.applySettings(this.defaultSettings.sun);
     this.radiation?.applySettings(this.defaultSettings.rad);
+    this.analyses?.apply(undefined);
     s.north = 0;
     localStorage.setItem("shams.north", "0");
     s.moment = todayNoon(s.site.tz);
