@@ -70,7 +70,7 @@ const byId = <T extends { id: string }>(defaults: T[], extra: T[] = []) => {
 export function programScheduleIds(p: Program): string[] {
   const ids = [
     p.people?.scheduleId, p.people?.activityScheduleId, p.lighting?.scheduleId, p.equipment?.scheduleId,
-    p.infiltration?.scheduleId, p.ventilation?.scheduleId, p.setpoint?.heatingScheduleId, p.setpoint?.coolingScheduleId,
+    p.infiltration?.scheduleId, p.ventilation?.scheduleId, p.ventilationFan?.scheduleId, p.setpoint?.heatingScheduleId, p.setpoint?.coolingScheduleId,
   ];
   return [...new Set(ids.filter((x): x is string => !!x))];
 }

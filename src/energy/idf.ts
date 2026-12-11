@@ -340,6 +340,7 @@ export function checkModel(model: EnergyModel): string[] {
     if (l && !(frac(l.radiantFraction) && frac(l.visibleFraction) && (l.radiantFraction ?? 0.32) + (l.visibleFraction ?? 0.25) <= 1)) problems.push(`Program ${p.id}: lighting radiant and visible fractions must be 0-1 and add up to at most 1.`);
     if (e && !frac(e.radiantFraction)) problems.push(`Program ${p.id}: equipment radiant fraction must be 0-1.`);
     if (p.infiltration && (p.infiltration.perExteriorArea === undefined) === (p.infiltration.perExteriorWallArea === undefined)) problems.push(`Program ${p.id}: infiltration needs exactly one of per exterior area and per exterior wall area.`);
+    if (p.ventilationFan && !(p.ventilationFan.m3sPerArea >= 0)) problems.push(`Program ${p.id}: ventilation fan flow cannot be negative.`);
     if (p.ventilation && !(p.ventilation.ach === undefined || p.ventilation.ach >= 0)) problems.push(`Program ${p.id}: ventilation air changes cannot be negative.`);
   }
   for (const { room, face } of faces.values()) {
@@ -513,6 +514,10 @@ export function writeIdf(input: IdfInput): IdfOutput {
     if (prog.people) w.obj("People", [`${zone}_people`, zone, useSchedule(prog.people.scheduleId), "People/Area", null, prog.people.perArea, null, 0.3, "autocalculate", useSchedule(prog.people.activityScheduleId)]);
     if (prog.lighting) w.obj("Lights", [`${zone}_lights`, zone, useSchedule(prog.lighting.scheduleId), "Watts/Area", null, prog.lighting.wPerArea, null, 0, prog.lighting.radiantFraction ?? 0.32, prog.lighting.visibleFraction ?? 0.25, 1]);
     if (prog.equipment) w.obj("ElectricEquipment", [`${zone}_equipment`, zone, useSchedule(prog.equipment.scheduleId), "Watts/Area", null, prog.equipment.wPerArea, null, 0, prog.equipment.radiantFraction ?? 0.3, 0]);
+    if (prog.ventilationFan) {
+      // Ventilation type Intake with no pressure rise: outdoor air at the scheduled rate, no fan heat; the rate does not vary with wind or temperature.
+      w.obj("ZoneVentilation:DesignFlowRate", [`${zone}_fan`, zone, useSchedule(prog.ventilationFan.scheduleId), "Flow/Area", null, prog.ventilationFan.m3sPerArea, null, null, "Intake", 0, 1, 1, 0, 0, 0]);
+    }
     if (prog.infiltration) {
       const wall = prog.infiltration.perExteriorWallArea !== undefined;
       w.obj("ZoneInfiltration:DesignFlowRate", [`${zone}_infiltration`, zone, useSchedule(prog.infiltration.scheduleId), wall ? "Flow/ExteriorWallArea" : "Flow/ExteriorArea", null, null, wall ? prog.infiltration.perExteriorWallArea : prog.infiltration.perExteriorArea, null, 1, 0, 0, 0]);
