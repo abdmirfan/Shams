@@ -77,6 +77,9 @@ export const SOURCES: Record<string, string> = {
   ccwwg: "Jentsch, M.F., Bahaj, A.S., James, P.A.B. (2022). Climate change world weather file generator (CCWorldWeatherGen), manual version 1.9. University of Southampton.",
   meehl20: "Meehl, G.A. et al. (2020). Context for interpreting equilibrium climate sensitivity and transient climate response from the CMIP6 Earth system models. Science Advances 6, eaba1981 (Table 2).",
   ar6ch7sm: "Forster, P. et al. (2021). The Earth's Energy Budget, Climate Feedbacks, and Climate Sensitivity, Supplementary Material, Table 7.SM.5. In: Climate Change 2021: The Physical Science Basis (IPCC AR6 WGI).",
+  pvgis: "European Commission Joint Research Centre (n.d.). PVGIS 5.3, Photovoltaic Geographical Information System: hourly radiation (seriescalc), PVGIS-SARAH3 2005-2023. joint-research-centre.ec.europa.eu/pvgis",
+  sarah3: "Pfeifroth, U. et al. (2024). SARAH-3: satellite-based climate data records of surface solar radiation. Earth System Science Data 16, 5243-5265. Data: EUMETSAT CM SAF, doi:10.5676/EUM_SAF_CM/SARAH/V003; copyright 2023 EUMETSAT.",
+  kasten89: "Kasten, F., Young, A.T. (1989). Revised optical air mass tables and approximation formula. Applied Optics 28(22), 4735-4738.",
   clf26: "Waldman, B., Habchi, R., Palmeri, J. (2025, Table of Values 2026). CLF North American Material Baselines. Carbon Leadership Forum. CC BY-SA 4.0.",
   oekobaudat: "BMWSB / BBSR (n.d.). ÖKOBAUDAT, generic datasets (EN 15804). www.oekobaudat.de. Fetched on the user's computer; values unmodified.",
   ember26: "Ember (2026) and other sources, with major processing by Our World in Data. Carbon intensity of electricity generation (Iraq, 2024). CC BY 4.0.",
@@ -300,7 +303,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         title: "Weather data",
         method:
           weatherMethod("en"),
-        sources: ["era5", "iso15927", "cosgrove03", "iso2533", "boe07", "isdlite", "wmo40", "erbs82", "engerer2", "dirint"],
+        sources: ["era5", "iso15927", "cosgrove03", "iso2533", "boe07", "isdlite", "wmo40", "erbs82", "engerer2", "dirint", "pvgis", "sarah3", "kasten89"],
         limits: [
           "ERA5 radiation for Iraq can differ from ground measurements by 5 to 15 %, mainly because of dust. This is the weakest link in any radiation or climate result, and no calculation method removes it. (An estimate from our research notes; Noor has no ground measurements.)",
           "ERA5 is a model on a grid of about 30 km. It does not see the city's heat island, the river or the street.",
@@ -574,7 +577,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         title: "بيانات الطقس",
         method:
           weatherMethod("ar"),
-        sources: ["era5", "iso15927", "cosgrove03", "iso2533", "boe07", "isdlite", "wmo40", "erbs82", "engerer2", "dirint"],
+        sources: ["era5", "iso15927", "cosgrove03", "iso2533", "boe07", "isdlite", "wmo40", "erbs82", "engerer2", "dirint", "pvgis", "sarah3", "kasten89"],
         limits: [
           "قد يختلف إشعاع ERA5 في العراق عن القياسات الأرضية بنسبة [[5]] إلى [[15 %]]، وسببه الأساسي الغبار. وهذه أضعف حلقة في أي نتيجة إشعاع أو مناخ، ولا تزيلها أي طريقة حساب. (تقدير من ملاحظاتنا البحثية؛ وليست لدى نور قياسات أرضية.)",
           "ERA5 نموذج على شبكة بطول نحو [[30 km]]، فلا يرى الجزيرة الحرارية للمدينة ولا النهر ولا الشارع.",

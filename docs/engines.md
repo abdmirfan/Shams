@@ -125,6 +125,68 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
 - **Cancel.** A cancel may arrive before the run registers. It is then kept, and the run starts as cancelled. On Windows each run is in its own Job Object, so cancel ends the program and everything it started; OpenStudio's Ruby starts EnergyPlus, for example. If Noor crashes, Windows kills them too. After a normal exit, anything the program left running is ended as well.
 - **Power.** The computer is kept from sleeping while a run is going (`SetThreadExecutionState`), which covers technical-risk W1. Checkpoints for long runs belong to each engine's driver, such as per-building EnergyPlus runs or CFD time steps.
 
+## Rooms from the model (E1)
+
+`makeRooms(input, opts)` in `src/energy/rooms.ts` turns the imported objects into the energy model's rooms, windows and shades.
+- Plain data, run in a worker: `rooms-client.ts` `makeRoomsOffThread`.
+- Input from the scene: `room-input.ts` `collectRoomInput`.
+- `room-store.ts` `RoomStore` is the one shared source of rooms (host service `services.rooms`), so the EnergyPlus run, cross-ventilation and reports all see the same rooms and ids.
+
+**Input.** Each object comes with metres-world `positions` and `index` and a kind: room, glass, shade, context or ignore. Coordinates are expected near the origin, as the import recentres models.
+
+**Rooms**
+- Vertices are welded (1 mm) and T-junctions split; a vertex grid keeps this fast on big meshes.
+- Each closed, orientable shell becomes one room, oriented outward. Shells that only touch are separate rooms; a shell inside another one is "hollow".
+- Coplanar triangles within 1° become one face.
+- Face type comes from tilt: under 60° from up is a roof, over 130° a floor, otherwise a wall.
+- Refused objects get EN/AR issues.
+
+**Adjacency**
+- Opposite-facing faces of different rooms within 1 cm are intersected in 2D. The other face's corners are first snapped onto this face's corners within 1 cm, so rooms a few mm out of line share the whole wall, with no slivers.
+- Each shared part becomes a pair of `surface` faces, the same polygon reversed, typed from one side (a ceiling always meets a floor).
+- Pieces narrower than 1 cm are dropped.
+- Overlapping rooms are reported: sample points just inside one room that lie inside another, or an edge of one room passing through a face of the other (rooms crossing in a plus shape). Ray tests use a grid of each room's triangles.
+- Floors at or below the ground level are ground. By default the ground level is the lowest floor. With `groundZ` set, basement floors under it are ground too. Their walls stay outdoors: below-grade walls are not modelled yet.
+- `check-ground`: a room that stands on nothing has an outdoor floor level with another room's outdoor roof. That usually means a basement set the ground too low, so the user is asked to set the ground level. Upper floors that overhang stand partly on a room, so they never trigger it.
+- Validation: identical to Honeybee's `intersect_adjacency` and `solve_adjacency` on a 7-room test.
+
+**EnergyPlus rules**
+- Surfaces have no holes: a hole is cut through.
+- Outdoor faces and shades are split into convex pieces (Hertel-Mehlhorn, with an edge map so it stays near-linear).
+  - Corners within 0.1 mm of a straight line are dropped first. EnergyPlus reads them as folds ("non-planar", "upside down"), and a tessellated curve then stays one piece.
+  - Polygons that touch themselves fall back to exact horizontal slabs.
+  - The total area is checked, so area is always kept.
+- Windows are rectangles or triangles, never other 4-sided shapes: EnergyPlus would move those to an "equivalent rectangle". Other shapes are fanned from their centre, so a round pane gives even triangles.
+- Both reviews' scenarios all run in EnergyPlus 25.2 with 0 warnings and 0 severe errors:
+  - hexagonal and 64-sided round windows;
+  - straddling glass box and narrow corner slit;
+  - windows touching edges;
+  - 150-sided cylinder;
+  - rooms meeting at a point, and the same rotated 17° and 30°;
+  - 6 mm offset and 5 mm gap;
+  - L-shaped shade;
+  - overhang;
+  - crossing rooms;
+  - glass across a set-back.
+
+**Windows**
+- Glass placement:
+  - A glass region not parallel to the object's largest one and narrower than 0.3 m (2 × area / perimeter) is a pane's edge and is skipped.
+  - Every other region is placed, small lites included.
+  - Each region goes onto parallel walls or roofs within 0.5 m, nearest first. Each face takes the part it covers, so glass across a set-back reaches both walls.
+  - Never on floors or ground faces.
+- Glass between two rooms is left out, with an issue.
+- Glazing over 99 % of a face is shrunk to 99 %.
+- Windows are operable except curtain walls and skylights; `openFraction` is 0.5.
+
+**Speed**
+- 1,200 rooms: about 0.7 s.
+- 1,000 rooms with 1,000 glass boxes: well under the 6 s test limit (host grid).
+- An open 20k-triangle soup is refused in under 3 s.
+- A curved room of 4,800 triangles: under 1 s.
+
+2D clipping uses clipper2-ts (BSL-1.0) at 0.1 mm. Each corner of the original model keeps its exact coordinates.
+
 ## Tests
 
 - `cargo test -p noor-engines`: 53 tests, plus the env-gated `installed_pack` checks (the EnergyPlus one runs a real simulation through the runner).
