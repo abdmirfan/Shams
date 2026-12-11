@@ -222,3 +222,40 @@ describe("envelope check", () => {
     expect(noorValue(r, { roof: "nope" })!.of).toBe("roof-slab"); // unknown id falls back to the default
   });
 });
+
+describe("existing checks take limits as parameters (wiring)", () => {
+  it("LEED, TM59 (b), TM52 and the ISO 13788 mould criterion use the numbers they are given", async () => {
+    const { leedDaylight, LEED_DEFAULT_LIMITS } = await import("../src/architect/compliance/leed");
+    const { tm59b, tm52 } = await import("../src/architect/overheating/criteria");
+    const { glaser } = await import("../src/architect/condensation/glaser");
+    const a = { spaces: [{ id: "a", name: "A", area: 10, regularlyOccupied: true, sda: 0.5, ase: 0.12 }], gridSize: 0.5, workPlaneHeight: 0.762, occupancy: { start: 8, end: 18 }, blindsRuleApplied: true, source: "t" };
+    expect(leedDaylight(a).points).toBe(1);
+    expect(leedDaylight(a, "newConstruction", { ...LEED_DEFAULT_LIMITS, avg2: 0.5 }).points).toBe(2);
+    expect(leedDaylight(a, "newConstruction", { ...LEED_DEFAULT_LIMITS, ase: 0.15 }).aseOver).toEqual([]);
+    const top = new Float32Array(8760).fill(27);
+    expect(tm59b(top).pass).toBe(false);
+    expect(tm59b(top, { limitC: 28, maxHours: 32 }).pass).toBe(true);
+    const trm = new Float32Array(8760).fill(20);
+    const hot = new Float32Array(8760).fill(28.5); // Tmax(20, II) = 0.33×20 + 18.8 + 3 = 28.4: ΔT rounds to 0
+    expect(tm52(hot, null, trm, "II").c1!.pass).toBe(true);
+    expect(tm52(hot, null, trm, "II", { c1Share: 0.03, c2Max: 6, c3Max: 4 }).verdict).toBe("pass");
+    const climate = { te: Array(12).fill(0), rhe: Array(12).fill(80), pe: Array(12).fill(490) };
+    const layers = [{ name: "w", R: 0.5, sd: 1 }];
+    const f8 = glaser(layers, climate, { humidityClass: 3 }, 0.13).surface!.fMinMould;
+    const f7 = glaser(layers, climate, { humidityClass: 3, phiSiCr: 0.7 }, 0.13).surface!.fMinMould;
+    expect(f7).toBeGreaterThan(f8);
+  });
+
+  it("Code references say which value is used and from where", async () => {
+    const { setActiveSettings } = await import("../src/architect/codepacks/active");
+    const { refLines } = await import("../src/architect/codepacks/refs");
+    const { EN } = await import("../src/architect/codepacks/strings");
+    setActiveSettings({ ...defaultCodePackSettings(), pack: "eu-uk", buildingType: "dwelling" });
+    const l = refLines(["tm59.b.maxHours"], EN).join("\n");
+    expect(l).toContain("Noor's default");
+    expect(l).toContain("CIBSE TM59");
+    expect(l).toContain("needs purchased standard");
+    setActiveSettings(defaultCodePackSettings());
+    expect(refLines(["tm59.b.maxHours"], EN)[0]).toBe(EN.noPackChosen);
+  });
+});

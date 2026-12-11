@@ -74,21 +74,32 @@ export interface LeedResult {
 /** Band floors compare at 4 decimals of a share (0.01 pp) so 0.55 from float sums is not missed. */
 const atLeast = (x: number, min: number) => Math.round(x * 1e4) >= Math.round(min * 1e4);
 
-export function leedDaylight(i: AnnualDaylightInput, projectType: LeedProjectType = "newConstruction"): LeedResult {
+/**
+ * The thresholds as numbers, so a code pack with a verified LEED row can supply them
+ * (src/architect/codepacks/bind.ts); the defaults are the constants above.
+ */
+export interface LeedLimits { avg1: number; avg2: number; avg3: number; space: number; ase: number }
+export const LEED_DEFAULT_LIMITS: LeedLimits = { avg1: 0.4, avg2: 0.55, avg3: LEED_EXEMPLARY_SDA, space: LEED_SPACE_SDA, ase: LEED_ASE_LIMIT };
+
+function bands(projectType: LeedProjectType, L: LeedLimits) {
+  return projectType === "healthcare" ? [{ min: L.avg2, points: 2 }, { min: L.avg1, points: 1 }] : [{ min: L.avg3, points: 3 }, { min: L.avg2, points: 2 }, { min: L.avg1, points: 1 }];
+}
+
+export function leedDaylight(i: AnnualDaylightInput, projectType: LeedProjectType = "newConstruction", L: LeedLimits = LEED_DEFAULT_LIMITS): LeedResult {
   const spaces = i.spaces.filter((s) => s.regularlyOccupied && s.area > 0);
   const area = spaces.reduce((a, s) => a + s.area, 0);
   const avgSda = area > 0 ? spaces.reduce((a, s) => a + s.area * s.sda, 0) / area : 0;
-  const pointsFromAverage = LEED_SDA_BANDS[projectType].find((b) => atLeast(avgSda, b.min))?.points ?? 0;
-  const allSpaces55 = spaces.length > 0 && spaces.every((s) => atLeast(s.sda, LEED_SPACE_SDA));
+  const pointsFromAverage = bands(projectType, L).find((b) => atLeast(avgSda, b.min))?.points ?? 0;
+  const allSpaces55 = spaces.length > 0 && spaces.every((s) => atLeast(s.sda, L.space));
   let points = pointsFromAverage, exemplary = false;
   if (projectType === "newConstruction") {
     if (allSpaces55 && pointsFromAverage === 2) points = 3;
     else if (allSpaces55 && pointsFromAverage === 3) exemplary = true;
-  } else exemplary = atLeast(avgSda, LEED_EXEMPLARY_SDA) || (allSpaces55 && pointsFromAverage > 0);
+  } else exemplary = atLeast(avgSda, L.avg3) || (allSpaces55 && pointsFromAverage > 0);
   const provisional: LeedResult["provisional"] = [];
   if (!i.blindsRuleApplied) provisional.push("blinds");
   if (i.gridSize > LEED_GRID_MAX + 1e-6) provisional.push("grid");
   if (Math.abs(i.workPlaneHeight - LEED_WORKPLANE) > 0.005) provisional.push("workPlane");
   if (i.occupancy.start !== 8 || i.occupancy.end !== 18) provisional.push("hours");
-  return { projectType, spaces, area, avgSda, pointsFromAverage, allSpaces55, points, exemplary, aseOver: spaces.filter((s) => s.ase > LEED_ASE_LIMIT), provisional };
+  return { projectType, spaces, area, avgSda, pointsFromAverage, allSpaces55, points, exemplary, aseOver: spaces.filter((s) => s.ase > L.ase), provisional };
 }

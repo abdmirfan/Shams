@@ -128,8 +128,17 @@ export interface Tm52Result {
 
 const round = (x: number) => Math.round(x);
 
+/**
+ * The criteria limits as numbers, so a code pack with verified CIBSE rows can supply them
+ * (src/architect/codepacks/bind.ts); the defaults are the constants above.
+ */
+export interface Tm52Limits { c1Share: number; c2Max: number; c3Max: number }
+export const TM52_DEFAULT_LIMITS: Tm52Limits = { c1Share: TM52_C1_SHARE, c2Max: TM52_C2_MAX, c3Max: TM52_C3_MAX };
+export interface Tm59bLimits { limitC: number; maxHours: number }
+export const TM59B_DEFAULT_LIMITS: Tm59bLimits = { limitC: TM59B_LIMIT_C, maxHours: TM59B_MAX_HOURS };
+
 /** CIBSE TM52 criteria over the hours where the adaptive limit is defined. */
-export function tm52(top: ArrayLike<number>, occupied: ArrayLike<number> | null, trm: ArrayLike<number>, category: Category = "II"): Tm52Result {
+export function tm52(top: ArrayLike<number>, occupied: ArrayLike<number> | null, trm: ArrayLike<number>, category: Category = "II", L: Tm52Limits = TM52_DEFAULT_LIMITS): Tm52Result {
   let assessed = 0, valid = 0, hot = 0, c1 = 0, c3 = 0, maxDelta = -Infinity;
   const daily = new Float64Array(365);
   const dayValid = new Uint8Array(365);
@@ -144,7 +153,7 @@ export function tm52(top: ArrayLike<number>, occupied: ArrayLike<number> | null,
     dayValid[day] = 1;
     if (d >= 1) c1++;
     if (d > 0) daily[day] += d;
-    if (d > TM52_C3_MAX) c3++;
+    if (d > L.c3Max) c3++;
     if (d > maxDelta) maxDelta = d;
   }
   const outside = assessed - valid;
@@ -154,10 +163,10 @@ export function tm52(top: ArrayLike<number>, occupied: ArrayLike<number> | null,
   let maxDaily = 0, daysOver = 0, worstDay = -1;
   for (let d = 0; d < 365; d++) {
     if (!dayValid[d]) continue;
-    if (daily[d] > TM52_C2_MAX) daysOver++;
+    if (daily[d] > L.c2Max) daysOver++;
     if (daily[d] > maxDaily) { maxDaily = daily[d]; worstDay = d; }
   }
-  const limit = TM52_C1_SHARE * valid;
+  const limit = L.c1Share * valid;
   const r1 = { hours: c1, limit, pass: c1 <= limit };
   const r2 = { maxDaily, daysOver, worstDay, pass: daysOver === 0 };
   const r3 = { hours: c3, maxDelta, pass: c3 === 0 };
@@ -172,16 +181,16 @@ export function tm52(top: ArrayLike<number>, occupied: ArrayLike<number> | null,
 export interface Tm59bResult { nightHours: number; hoursOver: number; maxHours: number; pass: boolean }
 
 /** TM59 criterion (b): bedroom above 26 °C between 22:00 and 07:00, all year. */
-export function tm59b(top: ArrayLike<number>): Tm59bResult {
+export function tm59b(top: ArrayLike<number>, L: Tm59bLimits = TM59B_DEFAULT_LIMITS): Tm59bResult {
   let n = 0, over = 0;
   for (let h = 0; h < HOURS; h++) {
     const hod = h % 24;
     if (hod < 22 && hod >= 7) continue;
     if (!Number.isFinite(top[h])) continue;
     n++;
-    if (top[h] > TM59B_LIMIT_C) over++;
+    if (top[h] > L.limitC) over++;
   }
-  return { nightHours: n, hoursOver: over, maxHours: TM59B_MAX_HOURS, pass: over <= TM59B_MAX_HOURS };
+  return { nightHours: n, hoursOver: over, maxHours: L.maxHours, pass: over <= L.maxHours };
 }
 
 /** The site's running mean over 1 May–30 Sep: why TM52 does or does not apply here. */

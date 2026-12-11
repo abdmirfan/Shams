@@ -12,7 +12,7 @@
 import type { ComplianceInput } from "./adapter";
 import { dfTargets, nearestTableA3, provision, LEVELS, type EvMed, type Level, type ProvisionResult } from "./en17037";
 import { edgeSheet, type SheetRow } from "./edge";
-import { leedDaylight, type LeedProjectType, type LeedResult } from "./leed";
+import { leedDaylight, LEED_DEFAULT_LIMITS, type LeedLimits, type LeedProjectType, type LeedResult } from "./leed";
 import { fill, type PStrings } from "./strings";
 
 export type CardId = "leed" | "en17037" | "breeam" | "edge" | "iraq501";
@@ -40,6 +40,8 @@ export interface CardContext {
   glareChecked?: boolean;
   /** The project uses a future weather file (E_v,d,med still comes from the present-day file). */
   futureInUse?: boolean;
+  /** LEED thresholds (from the active code packs, src/architect/codepacks/wire.ts); default: leed.ts. */
+  leedLimits?: LeedLimits;
 }
 
 /** Number + unit kept as one left-to-right run inside Arabic text. */
@@ -57,7 +59,7 @@ export function leedCard(input: ComplianceInput, ctx: CardContext, T: PStrings):
   if (!a || !a.spaces.some((s) => s.regularlyOccupied && s.area > 0)) {
     return { card: { ...base, status: "needsInput", verdict: fill(T.needs, { what: T.leedNeeds }), computed: [], assumed: [] }, result: null };
   }
-  const r = leedDaylight(a, ctx.projectType);
+  const r = leedDaylight(a, ctx.projectType, ctx.leedLimits ?? LEED_DEFAULT_LIMITS);
   const why = r.provisional.map((k) => fill(T.leedProvisionalWhy[k], { h: a.workPlaneHeight.toFixed(3), s: a.occupancy.start, e: a.occupancy.end }));
   const tail = why.length ? fill(T.leedProvisional, { why: why.join("; ") }) : "";
   const glare = !!ctx.glareChecked;

@@ -10,6 +10,7 @@
 import type { AnalysisHost, AnalysisModule, AnalysisPanel } from "../../ui/analyses";
 import { loadBuiltinClimate } from "../../climate/builtin";
 import { CondensationPanel, cstr, type ClimateRh, type CondensationDeps } from "./panel";
+import { onActivePacks } from "../codepacks/active";
 
 /** true once HostClimate has `rh` (main build): then the host's climate service is used. */
 const USE_HOST_CLIMATE = true;
@@ -46,10 +47,11 @@ export const CONDENSATION_MODULE: AnalysisModule = {
   title: () => cstr().title,
   create(host: AnalysisHost): AnalysisPanel {
     const panel = new CondensationPanel(condensationDeps(host));
+    const off = onActivePacks(() => panel.refresh());
     return {
       render: (el) => panel.renderPanel(el),
       setActive: (on) => panel.setActive(on),
-      dispose: () => panel.dispose(),
+      dispose: () => { off(); panel.dispose(); },
       // Uses only the climate and the material library, never the model.
       isRunning: () => false,
       getSettings: () => panel.getSettings(),

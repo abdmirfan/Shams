@@ -13,6 +13,8 @@ import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
 import { runningMeanFor, validateInput, type OverheatingInput } from "./adapter";
 import { buildReport, type OverheatingReport } from "./report";
+import { OVERHEATING_KEYS, tm52Limits, tm59bLimits } from "../codepacks/wire";
+import { refsBlock } from "../codepacks/refs";
 import { adaptiveLines, exposureLines, hourlyCsvChunked, iso, siteLines, summaryCsv, tm59bLine, type Line } from "./format";
 import { AR, EN, fill, type OStrings } from "./strings";
 import { defaultSettings, normalizeSettings, parseThresholds, type OverheatingSettings } from "./settings";
@@ -128,7 +130,7 @@ export class OverheatingPanel {
       }
       const problems = validateInput(input);
       if (problems.length) throw new Error(fill(T.badInput, { why: problems.map((p) => `${p.zone} ${p.problem}`).join(T.listSep) }));
-      const rep = buildReport(input, this.s, climate.dryBulb);
+      const rep = buildReport(input, this.s, climate.dryBulb, { tm52: tm52Limits(), tm59b: tm59bLimits() });
       const trm = runningMeanFor(input, climate.dryBulb)!.trm;
       this.last = { rep, input, trm };
       this.show(el, rep, climate.label);
@@ -143,7 +145,7 @@ export class OverheatingPanel {
 
   private show(el: HTMLElement, rep: OverheatingReport, label: string) {
     const T = ostr();
-    el.append(h("p", { class: "muted small", "data-role": "source" }, fill(T.source, { source: iso(rep.source) })));
+    el.append(h("p", { class: "muted small", "data-role": "source" }, fill(T.source, { source: iso(rep.source) })), refsBlock(OVERHEATING_KEYS));
     if (!rep.freeRunning) el.append(h("p", { class: "warn" }, fill(T.notFreeRunning, { mode: rep.source })));
     el.append(h("h3", {}, T.siteTitle));
     this.lines(el, siteLines(rep.site, rep.trmFrom, iso(label), T));

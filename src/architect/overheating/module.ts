@@ -11,6 +11,7 @@ import { loadBuiltinClimate } from "../../climate/builtin";
 import { pickSaveTarget } from "../../export/save";
 import type { OverheatingInput } from "./adapter";
 import { OverheatingPanel, ostr, type OverheatingDeps } from "./panel";
+import { onActivePacks } from "../codepacks/active";
 
 type Source = () => Promise<OverheatingInput | null> | OverheatingInput | null;
 let source: Source = () => null;
@@ -50,10 +51,11 @@ export const OVERHEATING_MODULE: AnalysisModule = {
   create(host: AnalysisHost): AnalysisPanel {
     const panel = new OverheatingPanel(overheatingDeps(host));
     panels.add(panel);
+    const off = onActivePacks(() => void panel.compute());
     return {
       render: (el) => panel.renderPanel(el),
       setActive: (on) => panel.setActive(on),
-      dispose: () => { panels.delete(panel); panel.dispose(); },
+      dispose: () => { off(); panels.delete(panel); panel.dispose(); },
       isRunning: () => false,
       getSettings: () => panel.getSettings(),
       applySettings: (s) => panel.applySettings(s),

@@ -7,6 +7,7 @@ import { CATEGORY_UPPER, tMax, adaptiveValid } from "./adaptive";
 import { type OverheatingInput, type RoomRole, runningMeanFor } from "./adapter";
 import { countedMask, exposure, siteApplicability, tm52, tm59b, type Exposure, type SiteApplicability, type Tm52Result, type Tm59bResult, HOURS } from "./criteria";
 import type { OverheatingSettings } from "./settings";
+import { TM52_DEFAULT_LIMITS, TM59B_DEFAULT_LIMITS, type Tm52Limits, type Tm59bLimits } from "./criteria";
 
 export interface ZoneReport {
   zone: string;
@@ -41,15 +42,16 @@ export function tm59aVerdict(r: Tm52Result): "pass" | "fail" | "none" {
   return r.outsideHot > 0 ? "none" : "pass";
 }
 
-export function buildReport(input: OverheatingInput, s: OverheatingSettings, climateDryBulb?: ArrayLike<number> | null): OverheatingReport {
+/** limits: from the active code packs (src/architect/codepacks/wire.ts); default: criteria.ts. */
+export function buildReport(input: OverheatingInput, s: OverheatingSettings, climateDryBulb?: ArrayLike<number> | null, limits: { tm52: Tm52Limits; tm59b: Tm59bLimits } = { tm52: TM52_DEFAULT_LIMITS, tm59b: TM59B_DEFAULT_LIMITS }): OverheatingReport {
   const rm = runningMeanFor(input, climateDryBulb);
   if (!rm) throw new Error("no outdoor temperature: the running mean cannot be computed");
   const zones = input.zones.map((z): ZoneReport => {
     const role = z.role ?? "nonDomestic";
     const occ = z.occupied ?? null;
     const ex = exposure(z.operativeC, countedMask(occ, s.hours, s.period), s.thresholds);
-    const ad = tm52(z.operativeC, occ, rm.trm, role === "nonDomestic" ? s.category : "II");
-    const b = role === "bedroom" ? tm59b(z.operativeC) : null;
+    const ad = tm52(z.operativeC, occ, rm.trm, role === "nonDomestic" ? s.category : "II", limits.tm52);
+    const b = role === "bedroom" ? tm59b(z.operativeC, limits.tm59b) : null;
     // Not free-running: TM52 / TM59 (a) are not the right test, so they never turn a room red.
     const adaptiveFail = input.freeRunning && (role === "nonDomestic" ? ad.verdict === "fail" : tm59aVerdict(ad) === "fail");
     const anyOver = ex.rows.some((r) => r.hours > 0);
