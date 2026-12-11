@@ -24,8 +24,10 @@ export interface BookletDeps {
   climateKey(): string;
   /** The project's future weather file label when it is in use. */
   future(): string | null;
-  /** Asks where to save (before the long build), then writes. Null when the user cancels. */
-  pickTarget(fileName: string): Promise<{ label: string; write(b: Blob): Promise<void> } | null>;
+  /** Saves the finished PDF through the app's save dialog. The label shown to the user, or null when cancelled. */
+  save(fileName: string, pdf: Blob): Promise<string | null>;
+  /** The project's name ("" for an unsaved project): the default booklet title. */
+  projectName?(): string;
   startTask?(title: string, opts: { onCancel?: () => void }): TaskLike;
   onEdit?(): void;
 }
@@ -45,7 +47,13 @@ export class BookletPanel {
 
   getSettings(): BookletSettings { return { ...this.s }; }
   applySettings(s: unknown) { this.s = normalizeSettings(s); if (this.root) this.build(); }
-  isRunning() { return this.busy; }
+  /**
+   * False even while building: the booklet never reads the model on screen, so a live-link
+   * update need not wait for it (review N10).
+   */
+  isRunning() { return false; }
+  /** True while a booklet is being made. */
+  isBuilding() { return this.busy; }
   setActive(on: boolean) { if (on && this.root) this.build(); }
   /** The booklet does not use the model; a site or climate change only drops the shown summary. */
   refresh() { if (this.last && this.last.key !== this.deps.climateKey()) { this.last = null; if (this.root) this.build(); } }
@@ -84,13 +92,12 @@ export class BookletPanel {
       h("label", { style: field }, h("span", { class: "small" }, label),
         h("select", { style: "width:100%;min-width:0", onchange: (e: Event) => on((e.target as HTMLSelectElement).value) },
           ...opts.map(([v, t]) => h("option", { value: v, selected: v === value }, t))));
-    const site = this.deps.site();
     root.append(
       h("h2", {}, T.title),
       h("p", { class: "muted small" }, T.intro),
       h("p", { class: "muted small" }, T.noModelNeeded),
       h("h3", {}, T.titleBlock),
-      text(T.project, "project", site.name[lang() === "ar" ? "ar" : "en"]),
+      text(T.project, "project", this.defaultProject()),
       text(T.author, "author"),
       text(T.university, "university"),
       text(T.date, "date", today()),
@@ -126,14 +133,17 @@ export class BookletPanel {
     );
   }
 
+  /** Shown in the empty title field: the project's name, else the site's. */
+  private defaultProject(): string {
+    return this.deps.projectName?.() || this.deps.site().name[lang() === "ar" ? "ar" : "en"];
+  }
+
   private async make() {
     if (this.busy) return;
     const T = bstr();
     const s = { ...this.s };
     const bookLang: "en" | "ar" = s.lang === "ui" ? (lang() === "ar" ? "ar" : "en") : s.lang;
     const site = this.deps.site();
-    const target = await this.deps.pickTarget(bookletFileName(site.id, s.paper, bookLang));
-    if (!target) return;
     this.busy = true;
     this.status = "";
     this.build();
@@ -149,12 +159,13 @@ export class BookletPanel {
       const out = await buildBooklet({
         text, paper: s.paper, dpi: s.dpi, lang: bookLang, signal: ctrl.signal,
         client: (this.client ??= new BookletClient()),
-        meta: { project: s.project, author: s.author, university: s.university, date: s.date || today(), city: siteName, future: this.deps.future() },
+        meta: { project: s.project.trim() || this.deps.projectName?.() || "", author: s.author, university: s.university, date: s.date || today(), city: siteName, future: this.deps.future() },
         onProgress: (stage, f) => task?.update(stage, f),
       });
-      await target.write(out.blob);
       this.last = { key, data: out.data };
-      this.status = fill(T.saved, { where: target.label });
+      task?.done();
+      const where = await this.deps.save(bookletFileName(site.id, s.paper, bookLang), out.blob);
+      this.status = where == null ? T.notSaved : fill(T.saved, { where });
     } catch (e) {
       if (e instanceof AbortedError || e instanceof CancelledError || (e as Error)?.name === "AbortError") this.status = T.cancelled;
       else if (e instanceof BookletWorkerError) this.status = T.workerFailed;

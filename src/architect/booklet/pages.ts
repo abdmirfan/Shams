@@ -17,7 +17,7 @@ import type { BookletData, Facade } from "./compute";
 import { FACADES, SHAMAL_SECTORS } from "./compute";
 import { REC_GROUP, INDICATORS, type RecId, type Stress } from "./mahoney";
 import { RULES, SHOW, type RuleId } from "./guidelines";
-import { clock, compassShort, guidelineText, hourRange, iso, monthName, nf, num, pct, type Lang } from "./format";
+import { clock, closeIsolates, compassShort, guidelineText, hourRange, iso, isoNums, monthName, nf, num, pct, type Lang } from "./format";
 import { fill } from "./strings";
 
 export const INK = "#1d2430", MUTED = "#5a6270", LINE = "#c3c9d2", GRID = "#e4e7eb", ACCENT = "#c8611e", SOFT = "#f3f4f6";
@@ -45,6 +45,12 @@ export interface PageEnv {
   meta: BookMeta;
   page: number;
   total: number;
+  /** Pixels per mm of the output; with `offscreen`, heavy drawings are made once per page and copied into each band. */
+  pxPerMm?: number;
+  /** Makes a canvas for a drawing cached across the bands of one page (absent: drawn directly in every band). */
+  offscreen?: (w: number, h: number) => { canvas: CanvasImageSource; g: CanvasRenderingContext2D };
+  /** Per-page cache (one Map per page, shared by its bands). */
+  cache?: Map<string, unknown>;
 }
 
 type Step = (e: PageEnv) => void;
@@ -65,10 +71,12 @@ function T(e: PageEnv, s: string, x: number, y: number, o: TOpts = {}) {
   const g = e.g;
   font(g, o.size ?? 3, o.weight ?? 400);
   g.fillStyle = o.color ?? INK;
-  g.direction = e.L.rtl && !o.ltr ? "rtl" : "ltr";
+  const rtl = e.L.rtl && !o.ltr;
+  g.direction = rtl ? "rtl" : "ltr";
   g.textAlign = o.align ?? "start";
   g.textBaseline = "alphabetic";
-  g.fillText(s, x, y);
+  // Arabic: every number left-to-right, also the ones written into the string tables.
+  g.fillText(rtl ? isoNums(s) : s, x, y);
 }
 const startX = (e: PageEnv, r: Rect) => (e.L.rtl ? r.x + r.w : r.x);
 const endX = (e: PageEnv, r: Rect) => (e.L.rtl ? r.x : r.x + r.w);
@@ -94,12 +102,13 @@ function para(e: PageEnv, text: string, r: { x: number; w: number }, y: number, 
   g.direction = rtl ? "rtl" : "ltr";
   g.textAlign = "start";
   const lh = size * (o.lh ?? 1.38);
+  if (rtl) text = isoNums(text);
   for (const l of wrap(g, text, r.w)) { y += lh; g.fillText(l, rtl ? r.x + r.w : r.x, y - lh * 0.27); }
   return y;
 }
 function paraHeight(g: CanvasRenderingContext2D, text: string, w: number, size: number, weight = 400, lh = 1.38) {
   font(g, size, weight);
-  return wrap(g, text, w).length * size * lh;
+  return wrap(g, isoNums(text), w).length * size * lh;
 }
 function hline(g: CanvasRenderingContext2D, x0: number, x1: number, y: number, color = LINE, w = 0.2) {
   g.strokeStyle = color; g.lineWidth = w; g.setLineDash([]);
@@ -151,7 +160,7 @@ function table(e: PageEnv, r: { x: number; w: number }, y: number, colsSpec: Col
       font(g, size, bold ? 600 : 400);
       let t = s;
       while (t.length > 3 && g.measureText(t).width > w - 2 * pad) t = t.slice(0, -2);
-      if (t !== s) t += "…";
+      if (t !== s) t = closeIsolates(t) + "…"; // a cut inside an isolate must not leave it open
       T(e, t, x, yy + rh * 0.68, { size, weight: bold ? 600 : 400, align: phys });
     });
   };
@@ -573,12 +582,30 @@ function page5(): PageSpec {
       chartRect = landscape(e) ? { ...c, h: c.h * 0.78 } : { ...c, h: c.h * 0.72 };
       const r = chartRect, g = e.g;
       // The app's chart, drawn in its own logical units scaled into the rect.
-      const LW = 1100, LH = (LW * r.h) / r.w, k = r.w / LW;
-      g.save();
-      g.translate(r.x, r.y);
-      g.scale(k, k);
-      drawChart(g, "psychro", { source: e.src, lang: e.L.rtl ? "ar" : "en", credit: "" }, LW, LH, "light");
-      g.restore();
+      const LW = 1100, LH = (LW * r.h) / r.w;
+      const draw = (gg: CanvasRenderingContext2D, k: number) => {
+        gg.save();
+        gg.scale(k, k);
+        drawChart(gg, "psychro", { source: e.src, lang: e.L.rtl ? "ar" : "en", credit: "" }, LW, LH, "light");
+        gg.restore();
+      };
+      if (e.offscreen && e.cache && e.pxPerMm) {
+        // 8760 points and the zones: drawn once per page at output resolution (at most 8 Mpx),
+        // then copied into every band (review S11), not redrawn per band.
+        let img = e.cache.get("psychro") as CanvasImageSource | undefined;
+        if (!img) {
+          const s = Math.min(e.pxPerMm, Math.sqrt(8e6 / (r.w * r.h)));
+          const off = e.offscreen(Math.round(r.w * s), Math.round(r.h * s));
+          draw(off.g, (r.w * s) / LW);
+          e.cache.set("psychro", (img = off.canvas));
+        }
+        g.drawImage(img, r.x, r.y, r.w, r.h);
+      } else {
+        g.save();
+        g.translate(r.x, r.y);
+        draw(g, r.w / LW);
+        g.restore();
+      }
     },
     (e) => {
       const { L, data } = e;
@@ -663,26 +690,53 @@ function page6(): PageSpec {
 
 interface Block { title: string; text: string; rule: string }
 
-function blockHeight(g: CanvasRenderingContext2D, b: Block, w: number, k: number) {
-  return paraHeight(g, b.title, w, 3.1 * k, 600) + paraHeight(g, b.text, w, 2.55 * k) + paraHeight(g, b.rule, w - 3, 2.1 * k) + 5 * k;
+/** Height of one block as guidePage draws it (inner width = column width − 3 mm). */
+function blockHeight(g: CanvasRenderingContext2D, b: Block, w: number, ruleLabel: string) {
+  const iw = w - 3;
+  return paraHeight(g, b.title, iw, 3.1, 600) + paraHeight(g, b.text, iw, 2.55) + paraHeight(g, `${ruleLabel} ${b.rule}`, iw, 2.1) + 5;
 }
 
-/** Splits the guidelines over pages of this size (measured with the page's own fonts). */
+/**
+ * Column for each block, with the rule guidePage draws by: move to the next column when the
+ * block would overflow this one, or to balance the columns. null when a block overflows the last
+ * column (then the page holds too many blocks). A lone block that is taller than a column is
+ * allowed (it can go nowhere else).
+ */
+export function placeBlocks(heights: number[], colH: number, nCols: number): number[] | null {
+  const total = heights.reduce((a, b) => a + b, 0);
+  const out: number[] = [];
+  let ci = 0, used = 0, done = 0;
+  for (const h of heights) {
+    if (ci + 1 < nCols && used > 0 && (used + h > colH || done + h / 2 > total / 2)) { ci++; used = 0; }
+    if (used + h > colH && (used > 0 || heights.length > 1)) return null;
+    out.push(ci);
+    used += h;
+    done += h;
+  }
+  return out;
+}
+
+function guideGeometry(g: CanvasRenderingContext2D, L: Lang, W: number, H: number, first: boolean) {
+  const land = W > H;
+  const cw = land ? (W - 2 * M - 10) / 2 : W - 2 * M;
+  const intro = first ? paraHeight(g, L.S.guideIntro, W - 2 * M, 2.5) + 2 : 0;
+  return { cw, colH: H - 2 * M - HEAD - FOOT - intro, nCols: land ? 2 : 1 };
+}
+
+/** Splits the guidelines over pages of this size (measured with the page's own fonts and the same placement as guidePage). */
 export function paginateGuidelines(g: CanvasRenderingContext2D, L: Lang, data: BookletData, W: number, H: number): Block[][] {
   const blocks: Block[] = data.guidelines.map((x) => guidelineText(L, x));
-  const landscapeP = W > H;
-  const cw = landscapeP ? (W - 2 * M - 10) / 2 : W - 2 * M;
-  const ch = H - 2 * M - HEAD - FOOT - 14;
-  const cap = landscapeP ? 2 * ch : ch;
-  const pages: Block[][] = [[]];
-  let used = 0;
-  for (const b of blocks) {
-    const h = blockHeight(g, b, cw, 1);
-    if (used + h > cap && pages[pages.length - 1].length) { pages.push([]); used = 0; }
-    pages[pages.length - 1].push(b);
-    used += h;
+  const pages: Block[][] = [];
+  let i = 0;
+  while (i < blocks.length) {
+    const { cw, colH, nCols } = guideGeometry(g, L, W, H, pages.length === 0);
+    const hs = blocks.map((b) => blockHeight(g, b, cw, L.S.rule));
+    let n = 1;
+    while (i + n < blocks.length && placeBlocks(hs.slice(i, i + n + 1), colH, nCols)) n++;
+    pages.push(blocks.slice(i, i + n));
+    i += n;
   }
-  return pages;
+  return pages.length ? pages : [[]];
 }
 
 function guidePage(blocks: Block[], first: boolean): PageSpec {
@@ -694,16 +748,14 @@ function guidePage(blocks: Block[], first: boolean): PageSpec {
     let y = c.y;
     if (first) y = para(e, S.guideIntro, c, y, 2.5, { color: MUTED }) + 2;
     const columns = landscape(e) ? cols(e, { ...c, y, h: c.y + c.h - y }, [1, 1], 10) : [{ ...c, y, h: c.y + c.h - y }];
-    let ci = 0, yy = columns[0].y, done = 0;
-    const heights = blocks.map((b) => blockHeight(e.g, b, columns[0].w, 1));
-    const total = heights.reduce((a, b) => a + b, 0);
+    const heights = blocks.map((b) => blockHeight(e.g, b, columns[0].w, S.rule));
+    // Same placement as paginateGuidelines; if it ever disagrees, overflow into the last column.
+    const where = placeBlocks(heights, columns[0].h, columns.length) ?? heights.map(() => columns.length - 1);
+    let ci = -1, yy = 0;
     for (const [bi, b] of blocks.entries()) {
-      const col = columns[ci];
-      const h = heights[bi];
-      // Two columns on A3: move on when this block would overflow, or to balance the columns.
-      if (ci + 1 < columns.length && (yy + h > col.y + col.h || done + h / 2 > total / 2)) { ci++; yy = columns[ci].y; }
-      done += h;
+      if (where[bi] !== ci) { ci = where[bi]; yy = columns[ci].y; }
       const cc = columns[ci];
+      const h = heights[bi];
       e.g.fillStyle = ACCENT;
       e.g.fillRect(L.rtl ? cc.x + cc.w - 0.8 : cc.x, yy + 1, 0.8, h - 3);
       const inner = { x: L.rtl ? cc.x : cc.x + 3, w: cc.w - 3 };
@@ -754,6 +806,9 @@ function creditsPage(): PageSpec {
     let k = 1;
     const fits = () => { const r = parts(k, true); return landscape(e) ? !(r.col === 1 && r.y > c.y + c.h) : r.y <= c.y + c.h; };
     while (k > 0.6 && !fits()) k -= 0.05;
+    // Never cut licence text: if even the smallest size overflows, draw it anyway and say so
+    // (the render test fails on this warning for every bundled city, both languages and papers).
+    if (!fits()) console.warn(`booklet: the credits page overflows at ${Math.round(k * 100)} % text size`);
     parts(k, false);
   }] };
 }
@@ -764,7 +819,7 @@ export const EXTRA_REFS = [
   "Tregenza, P.R. (1987) Subdivision of the sky hemisphere for luminance measurements, Lighting Research & Technology 19(1), 13-14",
   "NOAA Global Monitoring Laboratory, Solar Calculator equations (after Meeus, J. (1998) Astronomical Algorithms, 2nd ed.)",
   "ASHRAE (2017, 2021) Handbook - Fundamentals, ch. 1 Psychrometrics and ch. 14 Climatic Design Information",
-  "Yu, Y., Notaro, M. et al. (2016) Climatology of summer Shamal wind in the Middle East, J. Geophys. Res. Atmos. 121, 289-305",
+  "Yu, Y., Notaro, M., Kalashnikova, O. V. & Garay, M. J. (2016) Climatology of summer Shamal wind in the Middle East, J. Geophys. Res. Atmos. 121, 289-305",
   "ISO 15927-4:2005 Hygrothermal performance of buildings - Calculation and presentation of climatic data - Part 4: Hourly data for assessing the annual energy use for heating and cooling",
 ];
 

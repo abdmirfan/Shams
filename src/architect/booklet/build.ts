@@ -71,7 +71,14 @@ export async function drawBook(res: BookletResult, o: {
   const pages = planPages(paginateGuidelines(measure, L, res.data, mm.w, mm.h));
   const Wpx = Math.round(mm.w * o.pxPerMm), Hpx = Math.round(mm.h * o.pxPerMm);
   const bandH = Math.max(32, Math.min(Hpx, Math.floor((o.bandPx ?? 3e6) / Wpx)));
+  const offscreen = (w: number, h: number) => {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    return { canvas: c, g: c.getContext("2d")! };
+  };
   for (let i = 0; i < pages.length; i++) {
+    const cache = new Map<string, unknown>();
     for (let y0 = 0; y0 < Hpx; y0 += bandH) {
       // One row of overlap with the band above: no hairline between bands in PDF viewers.
       const top = y0 > 0 ? y0 - 1 : 0;
@@ -80,7 +87,7 @@ export async function drawBook(res: BookletResult, o: {
       canvas.width = Wpx;
       canvas.height = h;
       const g = canvas.getContext("2d", { willReadFrequently: true })!;
-      const env: PageEnv = { g, W: mm.w, H: mm.h, L, data: res.data, src, meta: o.meta, page: i + 1, total: pages.length };
+      const env: PageEnv = { g, W: mm.w, H: mm.h, L, data: res.data, src, meta: o.meta, page: i + 1, total: pages.length, pxPerMm: o.pxPerMm, offscreen, cache };
       for (const step of pages[i].steps) {
         if (o.signal?.aborted) throw new AbortedError();
         g.setTransform(o.pxPerMm, 0, 0, o.pxPerMm, 0, -top);
@@ -91,6 +98,8 @@ export async function drawBook(res: BookletResult, o: {
       }
       await o.onBand(canvas, top, i, pages.length, Hpx);
     }
+    // Free the cached canvases' pixels now (duck-typed: no DOM classes in tests).
+    for (const v of cache.values()) if (v && typeof v === "object" && "width" in v && "height" in v) (v as HTMLCanvasElement).width = (v as HTMLCanvasElement).height = 0;
   }
   return pages.length;
 }

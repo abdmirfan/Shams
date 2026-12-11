@@ -3,7 +3,9 @@
  *
  * Climate text: host.services.weatherText() (the project's file as analyses use it, the future
  * file while one is in use), else climateText(), else the built-in file of the site and release.
- * Saving: the app's export save dialog (src/export/save.ts pickSaveTarget), asked before the build.
+ * Saving: host.services.saveFile(name, bytes, "pdf") after the build (the app's save dialog); without
+ * that service, the export save dialog directly (src/export/save.ts pickSaveTarget).
+ * Title: host.services.projectName() when the title field is empty.
  */
 import type { AnalysisHost, AnalysisModule, AnalysisPanel } from "../../ui/analyses";
 import { projectClimateText } from "../../climate/builtin";
@@ -28,7 +30,14 @@ export function bookletDeps(host: AnalysisHost): BookletDeps {
       const f = svc.futureClimate?.();
       return f && f.status === "applied" ? f.label : null;
     },
-    pickTarget: (fileName) => pickSaveTarget(fileName, { name: "PDF", ext: "pdf" }, bstr().build),
+    save: async (fileName, pdf) => {
+      if (svc.saveFile) return svc.saveFile(fileName, new Uint8Array(await pdf.arrayBuffer()), "pdf");
+      const target = await pickSaveTarget(fileName, { name: "PDF", ext: "pdf" }, bstr().build);
+      if (!target) return null;
+      await target.write(pdf);
+      return target.label;
+    },
+    projectName: () => svc.projectName?.() ?? "",
     startTask: (title, opts) => host.startTask(title, opts),
     onEdit: () => host.markDirty(),
   };
