@@ -14,7 +14,7 @@ import { envelopeAt, envelopeFrames, type EnvelopePiece, type EnvelopeSetup, typ
 import { buildTreeIndex, integrateTreeFiltered, treeRayScratch, type Tree, type TreeIndex, type TreeRay } from "../urban/trees";
 import { splitSkyByLeaf } from "../urban/treesky";
 import { groundCells, type GroundChunk, type GroundSetup } from "../urban/groundcells";
-import { mrtCells, mrtTables, type MrtChunk, type MrtSetup, type MrtTables } from "../urban/mrt";
+import { mrtCells, mrtTables, surfaceLwExcess, type MrtChunk, type MrtSetup, type MrtSurfaceChunk, type MrtTables } from "../urban/mrt";
 import { makeClosestHit, type ClosestHit } from "../urban/mrtrays";
 import { nearestTriangles } from "../urban/cellmaterial";
 import { petWorkerCalls } from "../urban/comfortpet";
@@ -105,7 +105,8 @@ export const CALLS: Record<string, (args: any, ctx: CallContext) => unknown> = {
     const m = mrtCache;
     if (!m || m.key !== a.key) throw new Error("mrtChunk: run tables not in this worker");
     if (m.occ !== ctx.occluder) { m.occ = ctx.occluder; m.hit = makeClosestHit(ctx.occluder); }
-    return mrtCells(m.setup, m.tables, a, m.hit!, m.trees);
+    // Surface cells (normals given): the longwave of what they see (review S3); persons: T_mrt.
+    return "normals" in a ? surfaceLwExcess(m.setup, m.tables, a as unknown as MrtSurfaceChunk, m.hit!, m.trees) : mrtCells(m.setup, m.tables, a, m.hit!, m.trees);
   },
   mrtRelease: () => { mrtCache = null; return true; },
   /** The triangle each cell lies on (urban/cellmaterial.ts); the positions arrive moved, not copied. */

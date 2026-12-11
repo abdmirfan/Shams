@@ -9,11 +9,11 @@ import type { SunHoursPool } from "../analysis/pool";
 import { emptyOccluder } from "../analysis/sunhours";
 import { UTCI_LIMITS, utciFromPoly, utciHourPoly, utciLimitFailed } from "../climate/utci";
 import { dayOfYear } from "../solar/time";
-import { runGroundTemperature, type GroundRunResult, type GroundRunWeather } from "./groundrun";
+import { runGroundTemperature, visibilityRows, type GroundRunResult, type GroundRunWeather } from "./groundrun";
 import type { GroundProfile, TERRAIN } from "./groundtemp";
 import { mrtCells, mrtTables, type MrtField, type MrtSetup } from "./mrt";
 import { makeClosestHit } from "./mrtrays";
-import { mrtSetupFor, runMeanRadiant } from "./mrtrun";
+import { mrtSetupFor, runMeanRadiant, runSurfaceLw } from "./mrtrun";
 import type { GlassSet } from "./glass";
 import type { Tree } from "./trees";
 
@@ -30,6 +30,14 @@ export const PERSON_HEIGHT = 1.1;
  * building): no person stands there and the cell is left out of what the persons see.
  */
 export const MIN_SKY = 1e-3;
+/**
+ * Longwave coupling (review S3): a surface cell is run again when, at some hour, the surfaces it sees
+ * send it more than this (W/m², times its emissivity) above the air temperature the first run took
+ * for them. 1 W/m² moves a surface by well under 0.1 K (its film and conduction take ~15–25 W/m²K).
+ */
+export const LW_COUPLING_MIN = 1;
+/** The coupling excess is rounded to this (W/m²; under 0.02 K of surface temperature). */
+export const LW_QUANTUM = 0.25;
 
 export interface ComfortCells {
   points: Float32Array;
@@ -65,8 +73,10 @@ export interface ComfortRunInput {
    */
   glass?: GlassSet | null;
   maxAbs?: number;
+  /** One longwave coupling pass of the surfaces (review S3; default true). */
+  coupling?: boolean;
   signal?: AbortSignal;
-  onProgress?: (stage: "ground" | "building" | "mrt", fraction: number) => void;
+  onProgress?: (stage: "ground" | "building" | "coupling" | "mrt", fraction: number) => void;
 }
 
 export interface ComfortRunResult {
@@ -93,6 +103,8 @@ export interface ComfortRunResult {
   missingHours: number;
   /** Share of the persons' rays that hit a surface without a cell (taken at air temperature). */
   unmatchedShare: number;
+  /** Surface cells run again in the longwave coupling pass (ground, building), and the largest change of a surface-hour K. */
+  coupled: { ground: number; building: number; maxChange: number };
 }
 
 const H = 24;
@@ -139,19 +151,20 @@ export function hourMeans(v: ArrayLike<number>, doy: number): Float32Array {
 }
 
 export async function runComfort(a: ComfortRunInput): Promise<ComfortRunResult> {
+  const coupling = a.coupling !== false;
   const common = {
     pool: a.pool, weather: a.weather, north: a.north, month: a.month, day: a.day, terrain: a.terrain,
     trees: a.trees, leafOff: a.leafOff, maxAbs: a.maxAbs, groundZ: a.groundZ, signal: a.signal, glass: a.glass,
   };
   const ground = await runGroundTemperature({
     ...common, cells: { points: a.ground.points, normals: a.ground.normals, profile: a.ground.profile }, profiles: a.ground.profiles,
-    spinupDays: a.spinupDays, openProfile: a.openProfile,
+    spinupDays: a.spinupDays, openProfile: a.openProfile, keepVisibility: coupling,
     onProgress: (_s, f) => a.onProgress?.("ground", f),
   });
   const building = a.building && a.building.profile.length
     ? await runGroundTemperature({
       ...common, cells: { points: a.building.points, normals: a.building.normals, profile: a.building.profile }, profiles: a.building.profiles,
-      spinupDays: BUILDING_SPINUP_DAYS, onProgress: (_s, f) => a.onProgress?.("building", f),
+      spinupDays: BUILDING_SPINUP_DAYS, keepVisibility: coupling, onProgress: (_s, f) => a.onProgress?.("building", f),
     })
     : null;
   // The field: the ground cells that see sky (indoor slabs left out: a ray hitting a wall's foot
@@ -179,21 +192,70 @@ export async function runComfort(a: ComfortRunInput): Promise<ComfortRunResult> 
   };
   kept.forEach((c, i) => put(a.ground, ground, c, i));
   for (let c = 0; c < nb; c++) put(a.building!, building!, c, nk + c);
+  const op = a.ground.profiles[a.openProfile];
+  const open = { temp: ground.open!.surface, irr: ground.open!.irradiance, albedo: op.solRefl ?? 1 - op.solAbs, emissivity: op.emissivity };
+  const w = a.weather;
+  const view = { pool: a.pool, field, open, weather: w, north: a.north, month: a.month, day: a.day, groundZ: a.groundZ, trees: a.trees, leafOff: a.leafOff, glass: a.glass, signal: a.signal };
+  const coupled = { ground: 0, building: 0, maxChange: 0 };
+  if (coupling && nf) {
+    // Longwave coupling, one pass (review S3). The first run took everything a surface sees that is
+    // not sky at air temperature; now each field cell traces its hemisphere against the field of the
+    // first run (the person's 290 directions) and the cells that get more than LW_COUPLING_MIN from
+    // what they see run again with that excess, same visibility, same spin-up. Not iterated: the
+    // second run's temperatures are not sent back to the first's neighbours.
+    // Level cells that see the whole sky see no surface: not traced (most of an open site).
+    const traced: number[] = [];
+    for (let i = 0; i < nf; i++) {
+      const sv = i < nk ? ground.skyView[kept[i]] : building!.skyView[i - nk];
+      if (!(field.normals[3 * i + 2] > 0.9999 && sv > 0.9999)) traced.push(i);
+    }
+    const tp = new Float32Array(3 * traced.length), tn = new Float32Array(3 * traced.length);
+    traced.forEach((i, j) => { tp.set(field.points.subarray(3 * i, 3 * i + 3), 3 * j); tn.set(field.normals.subarray(3 * i, 3 * i + 3), 3 * j); });
+    const lw = await runSurfaceLw({ ...view, cells: { points: tp, normals: tn }, offset: ground.rayOffset, onProgress: (f) => a.onProgress?.("coupling", 0.5 * f) });
+    // Field rows to run again and their row in lw: max over the day of ε·|excess| above LW_COUPLING_MIN.
+    const gRows: number[] = [], bRows: number[] = [], gAt: number[] = [], bAt: number[] = [];
+    traced.forEach((i, j) => {
+      let m = 0;
+      for (let h = 0; h < H; h++) m = Math.max(m, Math.abs(lw[j * H + h]));
+      if (m * field.emissivity[i] <= LW_COUPLING_MIN) return;
+      if (i < nk) { gRows.push(i); gAt.push(j); } else { bRows.push(i); bAt.push(j); }
+    });
+    const again = async (src: ComfortCells, run: GroundRunResult, fieldRows: number[], lwAt: number[], cellOf: (i: number) => number, spinupDays: number, f0: number) => {
+      if (!fieldRows.length) return;
+      const cells = fieldRows.map(cellOf), m = cells.length;
+      const points = new Float32Array(3 * m), normals = new Float32Array(3 * m), profile = new Uint8Array(m), lwExtra = new Float32Array(m * H);
+      cells.forEach((c, i) => {
+        points.set(src.points.subarray(3 * c, 3 * c + 3), 3 * i); normals.set(src.normals.subarray(3 * c, 3 * c + 3), 3 * i);
+        profile[i] = src.profile[c];
+        // To LW_QUANTUM: cells that see alike share one 1-D run (groundcells.ts memo).
+        for (let h = 0; h < H; h++) lwExtra[i * H + h] = Math.round(lw[lwAt[i] * H + h] / LW_QUANTUM) * LW_QUANTUM;
+      });
+      const r = await runGroundTemperature({
+        ...common, cells: { points, normals, profile }, profiles: src.profiles, spinupDays, lwExtra,
+        visibility: visibilityRows(run.visibility!, cells), onProgress: (_s, f) => a.onProgress?.("coupling", f0 + 0.25 * f),
+      });
+      cells.forEach((c, i) => {
+        const to = fieldRows[i];
+        for (let h = 0; h < H; h++) coupled.maxChange = Math.max(coupled.maxChange, Math.abs(r.surface[i * H + h] - run.surface[c * H + h]));
+        run.surface.set(r.surface.subarray(i * H, i * H + H), c * H);
+        field.temp.set(r.surface.subarray(i * H, i * H + H), to * H);
+      });
+    };
+    coupled.ground = gRows.length; coupled.building = bRows.length;
+    await again(a.ground, ground, gRows, gAt, (i) => kept[i], a.spinupDays, 0.5);
+    if (building) await again(a.building!, building, bRows, bAt, (i) => i - nk, BUILDING_SPINUP_DAYS, 0.75);
+  }
+  // The bits were for the coupling run only.
+  delete ground.visibility;
+  if (building) delete building.visibility;
   // Persons over the ground cells that see sky.
-  const cells: number[] = [];
-  for (let c = 0; c < ng; c++) if (ground.skyView[c] >= MIN_SKY) cells.push(c);
+  const cells = kept;
   const personCell = Uint32Array.from(cells);
   const persons = new Float32Array(3 * cells.length);
   cells.forEach((c, i) => {
     persons[3 * i] = a.ground.points[3 * c]; persons[3 * i + 1] = a.ground.points[3 * c + 1]; persons[3 * i + 2] = a.ground.points[3 * c + 2] + PERSON_HEIGHT;
   });
-  const op = a.ground.profiles[a.openProfile];
-  const open = { temp: ground.open!.surface, irr: ground.open!.irradiance, albedo: op.solRefl ?? 1 - op.solAbs, emissivity: op.emissivity };
-  const w = a.weather;
-  const mrt = await runMeanRadiant({
-    pool: a.pool, persons, field, open, weather: w, north: a.north, month: a.month, day: a.day, groundZ: a.groundZ,
-    trees: a.trees, leafOff: a.leafOff, glass: a.glass, signal: a.signal, onProgress: (f) => a.onProgress?.("mrt", f),
-  });
+  const mrt = await runMeanRadiant({ ...view, persons, onProgress: (f) => a.onProgress?.("mrt", f) });
   const doy = dayOfYear({ month: a.month, day: a.day });
   // Wind and humidity as hour means, like the air (the vapour pressure then belongs to the same hour).
   const air = mrt.air, wind = hourMeans(w.windSpeed, doy).map((v) => Math.max(0, v)), rh = hourMeans(w.rh, doy);
@@ -205,7 +267,7 @@ export async function runComfort(a: ComfortRunInput): Promise<ComfortRunResult> 
   const o = utciOf(ref, 1, air, wind, rh);
   return {
     personCell, tmrt: mrt.tmrt, utci, invalid, skyView: mrt.skyView, ground, building,
-    open: { surface: open.temp, tmrt: ref, utci: o.utci, invalid: o.invalid }, air, wind, rh, missingHours, unmatchedShare: mrt.unmatchedShare,
+    open: { surface: open.temp, tmrt: ref, utci: o.utci, invalid: o.invalid }, air, wind, rh, missingHours, unmatchedShare: mrt.unmatchedShare, coupled,
   };
 }
 

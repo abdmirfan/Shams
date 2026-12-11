@@ -121,6 +121,13 @@ export interface GroundOptions {
   cosTilt?: number;
   /** Per run hour, 1 when the surface faces the wind (within 90° of its outward normal), 0 leeward (default: all windward). */
   windward?: ArrayLike<number>;
+  /**
+   * Longwave from the surroundings above air temperature W/m² (before the surface's emissivity), by
+   * hour of day 0–23 (run hour 0 is 00:00), the same every day of the run: the coupling pass of
+   * outdoor comfort (review S3), where the first pass took everything that is not sky at air
+   * temperature.
+   */
+  lwExtra?: ArrayLike<number>;
 }
 
 /** ASHRAE terrain classes (EnergyPlus Engineering Reference, wind speed profile). */
@@ -279,12 +286,13 @@ export function groundSurfaceTemperature(
     const p = weather.pressure[h] > 0 ? weather.pressure[h] : 101325;
     const ea = (satPressure(tEnd) * Math.min(100, Math.max(0, weather.rh[h]))) / 100;
     const windward = opt.windward ? opt.windward[h] !== 0 : true;
+    const lwMore = opt.lwExtra ? eps * opt.lwExtra[h % 24] : 0;
     const rs = profile.evaporation === "water" ? 0 : profile.evaporation === "grass" ? (weather.day[h] ? 50 : 200) : Infinity;
     let sumT = 0;
     for (let s = 1; s <= steps; s++) {
       const ta = tPrevHour + ((tEnd - tPrevHour) * s) / steps;
       const taK = ta + 273.15;
-      const lwIn = eps * (skyLw * ir + (1 - skyLw) * SIGMA * taK ** 4);
+      const lwIn = eps * (skyLw * ir + (1 - skyLw) * SIGMA * taK ** 4) + lwMore;
       // Air properties for the latent term.
       const rhoA = p / (287.05 * taK), cpA = 1005;
       const gamma = (cpA * p) / (0.622 * 2.45e6); // Pa/K

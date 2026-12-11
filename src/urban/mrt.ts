@@ -245,13 +245,12 @@ export function mrtTables(s: MrtSetup): MrtTables {
 }
 
 /**
- * T_mrt of every person point and hour. What each direction sees is found once per person (it does
- * not change over the day); the sun is traced per hour with sun.
+ * What a ray from a point meets, for the MRT and the surfaces' longwave: the closest hit over the
+ * opaque model and the glass, and the cell it lands on (`sees`: the sky (nothing), open ground, a
+ * cell's front or back, or a surface with no cell; `sees.cell` the cell, or −1).
  */
-export function mrtCells(s: MrtSetup, tb: MrtTables, c: MrtChunk, hit: ClosestHit,
-  trees: { index: TreeIndex; scratch: TreeRay } | null): MrtChunkResult {
-  const n = c.points.length / 3, D = s.omega.length, P = s.patches, H = s.hours, S = s.sunHour.length;
-  const f = s.field, radius = 1.5 * f.size, { cos, w } = tb.planes;
+function rayMatcher(s: MrtSetup, tb: MrtTables, hit: ClosestHit) {
+  const f = s.field, radius = 1.5 * f.size;
   // A hit lies on a cell's plane to float precision on flat faces: first the cells on the hit's own
   // plane (2 cm + 1 % of a cell), then, for curved faceted surfaces whose next facet is tilted, any
   // facing cell within half a cell of the hit's plane. Either way the cell must see the hit point
@@ -278,22 +277,86 @@ export function mrtCells(s: MrtSetup, tb: MrtTables, c: MrtChunk, hit: ClosestHi
     }
     return -1;
   };
-  const tmrt = new Float32Array(n * H), skyView = new Float32Array(n);
-  const kind = new Uint8Array(D), ref = new Int32Array(D), tauOn = new Float64Array(D), tauOff = new Float64Array(D);
-  const kind2 = new Uint8Array(D), ref2 = new Int32Array(D), tauGlass = new Float64Array(D);
   // What a ray meets at t: the sky (nothing), open ground, a cell (front or back), or a surface with no cell.
-  let seen = -1;
-  const sees = (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, t: number, ground: boolean): number => {
-    seen = -1;
+  const sees = ((ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, t: number, ground: boolean): number => {
+    sees.cell = -1;
     // Below the horizon with nothing modelled (a person under the ground level): open ground.
     if (t === Infinity) return dz < 0 ? KIND_OPEN : KIND_SKY;
     const cell = matchCell(ox + dx * t, oy + dy * t, oz + dz * t, dx, dy, dz);
     if (cell >= 0) {
-      seen = cell;
+      sees.cell = cell;
       return f.normals[3 * cell] * dx + f.normals[3 * cell + 1] * dy + f.normals[3 * cell + 2] * dz < 0 ? KIND_CELL : KIND_BACK;
     }
     return ground ? KIND_OPEN : KIND_AIR;
-  };
+  }) as ((ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, t: number, ground: boolean) => number) & { cell: number };
+  sees.cell = -1;
+  return { glass, hitAll, sees };
+}
+
+/** Surface cells whose surroundings' longwave is wanted (surfaceLwExcess). */
+export interface MrtSurfaceChunk {
+  /** Cell centres and unit normals (model axes). */
+  points: Float32Array;
+  normals: Float32Array;
+  /** Ray offset off the face (m), as the visibility passes. */
+  offset: number;
+}
+
+/**
+ * Longwave coupling of the surface model (review S3): per surface cell and hour, the longwave from
+ * the surfaces it sees above what the 1-D model assumed for them (air temperature):
+ *   E_ns(h) = Σ_d w_d (L_d(h) − σT_a⁴/π) over the directions of the cell's hemisphere that hit a
+ *   surface (a cell's emitted and reflected longwave, the open ground's; a surface with no cell is at
+ *   air temperature and adds nothing), w_d = cos θ_d Ω_d scaled so the hemisphere sums to π.
+ * Directions that reach the sky add nothing (the 1-D model has them), nor do crowns (at air
+ * temperature; what is behind them counts by τ). W/m², cell-major (cells × hours).
+ */
+export function surfaceLwExcess(s: MrtSetup, tb: MrtTables, c: MrtSurfaceChunk, hit: ClosestHit,
+  trees: { index: TreeIndex; scratch: TreeRay } | null): Float32Array {
+  const n = c.points.length / 3, D = s.omega.length, H = s.hours;
+  const { hitAll, sees } = rayMatcher(s, tb, hit);
+  const out = new Float32Array(n * H), acc = new Float64Array(H);
+  for (let p = 0; p < n; p++) {
+    const nx = c.normals[3 * p], ny = c.normals[3 * p + 1], nz = c.normals[3 * p + 2];
+    const ox = c.points[3 * p] + c.offset * nx, oy = c.points[3 * p + 1] + c.offset * ny, oz = c.points[3 * p + 2] + c.offset * nz;
+    acc.fill(0);
+    let wsum = 0;
+    for (let d = 0; d < D; d++) {
+      const dx = s.dirs[3 * d], dy = s.dirs[3 * d + 1], dz = s.dirs[3 * d + 2];
+      const cs = nx * dx + ny * dy + nz * dz;
+      if (cs <= 0) continue;
+      const wd = cs * s.omega[d];
+      wsum += wd;
+      const tGround = dz < 0 ? (oz - s.groundZ) / -dz : Infinity;
+      let t = hitAll(ox, oy, oz, dx, dy, dz);
+      const ground = tGround > 0 && tGround < t;
+      if (ground) t = tGround;
+      const k = sees(ox, oy, oz, dx, dy, dz, t, ground);
+      if (k === KIND_SKY || k === KIND_AIR) continue;
+      let on = 1, off = 1;
+      if (trees) { traceTrees(trees.index, trees.scratch, ox, oy, oz, dx, dy, dz, t); on = trees.scratch.on; off = trees.scratch.off; }
+      for (let h = 0; h < H; h++) {
+        const L = k === KIND_OPEN ? tb.openLw[h] : tb.cellLw[sees.cell * H + h];
+        acc[h] += wd * (s.leafOff[h] ? off : on) * (L - tb.airRad[h]);
+      }
+    }
+    if (wsum > 0) for (let h = 0; h < H; h++) out[p * H + h] = (Math.PI * acc[h]) / wsum;
+  }
+  return out;
+}
+
+/**
+ * T_mrt of every person point and hour. What each direction sees is found once per person (it does
+ * not change over the day); the sun is traced per hour with sun.
+ */
+export function mrtCells(s: MrtSetup, tb: MrtTables, c: MrtChunk, hit: ClosestHit,
+  trees: { index: TreeIndex; scratch: TreeRay } | null): MrtChunkResult {
+  const n = c.points.length / 3, D = s.omega.length, P = s.patches, H = s.hours, S = s.sunHour.length;
+  const { cos, w } = tb.planes;
+  const { glass, hitAll, sees } = rayMatcher(s, tb, hit);
+  const tmrt = new Float32Array(n * H), skyView = new Float32Array(n);
+  const kind = new Uint8Array(D), ref = new Int32Array(D), tauOn = new Float64Array(D), tauOff = new Float64Array(D);
+  const kind2 = new Uint8Array(D), ref2 = new Int32Array(D), tauGlass = new Float64Array(D);
   const K = new Float64Array(6), L = new Float64Array(6);
   let upOmega = 0;
   for (let d = 0; d < P; d++) upOmega += s.omega[d];
@@ -309,7 +372,7 @@ export function mrtCells(s: MrtSetup, tb: MrtTables, c: MrtChunk, hit: ClosestHi
       const ground = tGround > 0 && tGround < t;
       if (ground) t = tGround;
       kind[d] = sees(ox, oy, oz, dx, dy, dz, t, ground);
-      ref[d] = seen;
+      ref[d] = sees.cell;
       if (kind[d] === KIND_AIR) unmatched++;
       // Glass first: behind it, what the opaque ray meets sends its sunlight (or the sky its light)
       // through the glass at τ_sol; the glass itself is what the person sees in longwave.
@@ -318,7 +381,7 @@ export function mrtCells(s: MrtSetup, tb: MrtTables, c: MrtChunk, hit: ClosestHi
         const ground2 = tGround > 0 && tGround < tOpaque, t2 = ground2 ? tGround : tOpaque;
         tauGlass[d] = glassTransmit(glass, ox, oy, oz, dx, dy, dz, t2);
         kind2[d] = sees(ox, oy, oz, dx, dy, dz, t2, ground2);
-        ref2[d] = seen;
+        ref2[d] = sees.cell;
       }
       if (trees) {
         traceTrees(trees.index, trees.scratch, ox, oy, oz, dx, dy, dz, t);

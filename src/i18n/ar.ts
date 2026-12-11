@@ -479,7 +479,7 @@ export const ar: Strings = {
     spinup: "أيام الطقس قبل اليوم (للأرض)", terrain: "تضاريس الموقع (للرياح على الأسطح)", terrainNames: { open: "أرض مفتوحة", suburbs: "ضواحٍ", city: "مركز مدينة" },
     cell: "حجم الخلية (م)", auto: "تلقائي",
     run: "احسب", rerun: "احسب مجدداً", cancel: "إلغاء",
-    stageClimate: "تحميل بيانات المناخ…", stageGrid: "إنشاء الخلايا…", stageMaterials: "تحديد المواد…", stageGround: "حرارة الأرض…", stageWalls: "حرارة الجدران والسقوف والزجاج…", stageMrt: "تتبّع ما يراه كل شخص…",
+    stageClimate: "تحميل بيانات المناخ…", stageGrid: "إنشاء الخلايا…", stageMaterials: "تحديد المواد…", stageGround: "حرارة الأرض…", stageWalls: "حرارة الجدران والسقوف والزجاج…", stageCoupling: "تبادل الحرارة الإشعاعية بين السطوح…", stageMrt: "تتبّع ما يراه كل شخص…",
     noGround: "لا أرض مكشوفة حول النموذج: لا مكان يقف فيه شخص.", noGeometry: "لا هندسة في النموذج.",
     noIR: "ملف المناخ بلا إشعاع السماء تحت الأحمر الذي يحتاجه هذا الحساب.",
     results: "النتائج",

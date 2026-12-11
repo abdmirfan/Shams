@@ -553,8 +553,9 @@ export class ComfortMapPanel implements AnalysisPanel {
         trees: treeList.length ? treeList : undefined, leafOff: leafOffMask(), maxAbs: prep.maxAbs, signal: ctrl.signal,
         glass: glassPos.length ? { positions: glassPos, tau: glassTau } : null,
         onProgress: (st, f) => {
-          if (st === "ground") this.setStage(T.stageGround, 0.1 + 0.35 * f);
-          else if (st === "building") this.setStage(T.stageWalls, 0.45 + 0.25 * f);
+          if (st === "ground") this.setStage(T.stageGround, 0.1 + 0.3 * f);
+          else if (st === "building") this.setStage(T.stageWalls, 0.4 + 0.15 * f);
+          else if (st === "coupling") this.setStage(T.stageCoupling, 0.55 + 0.15 * f);
           else this.setStage(T.stageMrt, 0.7 + 0.28 * f);
         },
       });

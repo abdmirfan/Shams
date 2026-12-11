@@ -117,4 +117,27 @@ the target of 5 °C against measurements stated openly.
   cell's irradiance every hour (worst 7e-8), sky view 0, paving peak 61.0 °C against 66.2; a person
   under it equals the open person with sun and sky × 0.6 and the canopy's longwave for the sky's
   (0.000 K). Panel (comfortmap-panel.test.ts, 11:00): under a 12 m generic-glass canopy 73.7 °C,
-  under the same opaque canopy 52.1, open 74.5.
+  under the same opaque canopy 52.1, open 74.5 (73.8 and 52.8 with the S3 coupling pass).
+- **S3, longwave between surfaces, one coupling pass** (`surfaceLwExcess` in `src/urban/mrt.ts`,
+  `runSurfaceLw` in `mrtrun.ts`, `runComfort`). The first surface run takes everything a surface
+  sees that is not sky at air temperature. Then each field cell (ground cells with persons and every
+  wall, roof and glass cell; level cells with the whole sky skipped) traces the 290 directions of its
+  hemisphere against the first run's field, as a person does, and gets
+  E_ns(h) = Σ w_d (L_d(h) − σT_a⁴/π), w_d = cos θ_d Ω_d normalised to π: the longwave from the surfaces
+  it sees (cells: emitted and reflected; open ground) above air temperature. Sky, surfaces with no
+  cell and tree crowns add nothing (what is behind a crown counts by τ). Cells where ε·max_h |E_ns|
+  is over 1 W/m² run the 1-D model again, same visibility (kept from the first run), same spin-up,
+  with ε·E_ns(hour of day) added to the absorbed longwave every hour (`GroundOptions.lwExtra`, rounded
+  to 0.25 W/m² so alike cells share a run). One Jacobi pass, not iterated: the second run's
+  temperatures are what the persons see, but are not sent back to the neighbours; the shown day's
+  excess stands for every spin-up day. `coupling: false` gives the first run alone. Checks
+  (coupling.test.ts): a level cell 0.5–20 m in front of a 10 m wall at 60 °C against the analytic
+  F = (1 − d/√(d²+H²))/2 within 6.1 W/m² (8 % at 0.5 m, under 2 W/m² from 2 m: the 290 directions'
+  own error), a wall cell over open ground F = 0.5 exact. Effect, west wall over aged asphalt,
+  Baghdad 21 July (1 m cells): wall at 1.5 m peak 56.6 → 58.7 °C, asphalt 0.5 m from the wall 63.0 →
+  63.6, 14.5 m away 71.3 → 71.2 (the wall, shaded at the asphalt's noon peak, is under the air),
+  largest change of a surface-hour 4.6 K; T_mrt at 16:00 0.5 m from the wall 70.1 → 71.0 °C, 4.5 m
+  67.3 → 68.0 (largest 1.06 K, 15:00). Cost: 780 cells all near the wall run twice, about 2.5×
+  (2.1 → 5.0–6.8 s on two in-process workers); an open site skips most cells. Other numbers moved
+  by it: the cube at 16:00 (comfort.test.ts) west 68.4 → 69.1 °C, east 43.0 → 43.3; the panel case
+  T_mrt west 69.2 → 69.9, east 42.4 → 42.7, UTCI west 49.7 → 49.8, east 44.2 → 44.3.

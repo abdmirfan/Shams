@@ -478,7 +478,7 @@ export const en = {
     spinup: "Days of weather before the day (ground)", terrain: "Site terrain (for the wind on surfaces)", terrainNames: { open: "Open country", suburbs: "Suburbs", city: "City centre" },
     cell: "Cell size (m)", auto: "automatic",
     run: "Calculate", rerun: "Calculate again", cancel: "Cancel",
-    stageClimate: "Loading climate data…", stageGrid: "Making the cells…", stageMaterials: "Finding the materials…", stageGround: "Ground temperatures…", stageWalls: "Wall, roof and glass temperatures…", stageMrt: "Tracing what each person sees…",
+    stageClimate: "Loading climate data…", stageGrid: "Making the cells…", stageMaterials: "Finding the materials…", stageGround: "Ground temperatures…", stageWalls: "Wall, roof and glass temperatures…", stageCoupling: "Surfaces warming each other…", stageMrt: "Tracing what each person sees…",
     noGround: "No open ground around the model: there is nowhere for a person to stand.", noGeometry: "The model has no geometry.",
     noIR: "The climate file has no sky infrared radiation, which this calculation needs.",
     results: "Results",

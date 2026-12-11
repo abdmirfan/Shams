@@ -126,3 +126,44 @@ export async function runMeanRadiant(a: MrtRunInput): Promise<MrtRunResult> {
   }
   return { tmrt, skyView, air: setup.tAir, unmatchedShare: rays ? unmatched / rays : 0 };
 }
+
+/**
+ * The longwave coupling pass of the surfaces (review S3) on the pool: per surface cell and hour of
+ * the day, the longwave from the surfaces it sees above air temperature W/m² (mrt.ts
+ * surfaceLwExcess), traced against the same field the persons see. Cell-major (cells × 24).
+ */
+export async function runSurfaceLw(a: Omit<MrtRunInput, "persons" | "onProgress"> & {
+  cells: { points: Float32Array; normals: Float32Array };
+  /** Ray offset off the face (m): the surface run's (GroundRunResult.rayOffset). */
+  offset: number;
+  onProgress?: (fraction: number) => void;
+}): Promise<Float32Array> {
+  const n = a.cells.points.length / 3, H = 24;
+  const out = new Float32Array(n * H);
+  if (!n) return out;
+  const setup = mrtSetupFor(a);
+  const key = mrtKey++;
+  // ~145 rays per cell (the hemisphere of the 290 directions): chunks of 512 cells.
+  const size = 512;
+  const chunks = [];
+  for (let s = 0; s < n; s += size) {
+    const e = Math.min(n, s + size);
+    chunks.push(() => {
+      // Off the face by the surface run's offset, as its visibility passes.
+      const args = { key, points: a.cells.points.slice(3 * s, 3 * e), normals: a.cells.normals.slice(3 * s, 3 * e), offset: a.offset };
+      return { args, transfer: [args.points.buffer, args.normals.buffer] };
+    });
+  }
+  let parts: Float32Array[];
+  try {
+    parts = await a.pool.mapChunks<Float32Array>(
+      { fn: "mrtSetup", args: { key, setup, trees: a.trees?.length ? a.trees : null } }, "mrtChunk", chunks,
+      { signal: a.signal, onProgress: a.onProgress, contexts: true },
+    );
+  } finally {
+    await a.pool.callAll("mrtRelease", {}).catch(() => undefined);
+  }
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}

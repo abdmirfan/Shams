@@ -59,6 +59,12 @@ export interface GroundRunInput {
   openProfile?: number;
   /** The model's glass, left out of the visibility occluder: sun and sky through it at τ_sol (glass.ts). */
   glass?: GlassSet | null;
+  /** Per cell, 24 hours of day: longwave of the surroundings above air temperature (coupling pass, GroundOptions.lwExtra). */
+  lwExtra?: Float32Array;
+  /** Return the visibility bits (GroundRunResult.visibility), for a later run of some of the cells. */
+  keepVisibility?: boolean;
+  /** Visibility bits of exactly these cells from an earlier run of the same day and model: nothing traced. */
+  visibility?: GroundVisibility;
   signal?: AbortSignal;
   onProgress?: (stage: "sky" | "sun" | "model", fraction: number) => void;
 }
@@ -74,6 +80,29 @@ export interface GroundRunResult extends Omit<GroundCellsResult, "runs"> {
   rayOffset: number;
   /** The open cell's surface temperature and irradiance (openProfile). */
   open?: { surface: Float32Array; irradiance: Float32Array };
+  /** With keepVisibility: the sky and sun bits per cell. */
+  visibility?: GroundVisibility;
+}
+
+/** Sky-patch and sun bits of a run's cells, skyWords and sunWords 32-bit words per cell. */
+export interface GroundVisibility {
+  sky: Uint32Array;
+  sun: Uint32Array;
+  skyWords: number;
+  sunWords: number;
+  /** Ray offset the bits were traced with (m). */
+  offset: number;
+}
+
+/** The visibility bits of some of the cells (indices into the run's cells), in that order. */
+export function visibilityRows(v: GroundVisibility, rows: ArrayLike<number>): GroundVisibility {
+  const sky = new Uint32Array(rows.length * v.skyWords), sun = new Uint32Array(rows.length * v.sunWords);
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    sky.set(v.sky.subarray(r * v.skyWords, (r + 1) * v.skyWords), i * v.skyWords);
+    sun.set(v.sun.subarray(r * v.sunWords, (r + 1) * v.sunWords), i * v.sunWords);
+  }
+  return { sky, sun, skyWords: v.skyWords, sunWords: v.sunWords, offset: v.offset };
 }
 
 const finite = (v: number, d: number) => (Number.isFinite(v) ? v : d);
@@ -148,9 +177,13 @@ export async function runGroundTemperature(a: GroundRunInput): Promise<GroundRun
   const sunDirs = { count: sunH.length, vectors: Float32Array.from(sunV) };
   // Visibility (radiation offset 0.1 m, one-sided: the ground's upper face).
   const job = { points: a.cells.points, normals: a.cells.normals, twoSided: false, maxAbs: a.maxAbs };
-  const skyBits = await a.pool.runVisibility({ ...job, dirs: skyDirs }, { signal: a.signal, onProgress: (f) => a.onProgress?.("sky", f) });
-  const offset = a.pool.lastStats?.offset ?? 0.1;
-  const sunBits = sunDirs.count
+  const Wp = Math.ceil(P / 32), Ws = Math.max(1, Math.ceil(sunDirs.count / 32));
+  if (a.visibility && (a.visibility.skyWords !== Wp || a.visibility.sunWords !== Ws || a.visibility.sky.length !== n * Wp))
+    throw new Error("runGroundTemperature: the visibility given is of another day or other cells");
+  const skyBits = a.visibility ? a.visibility.sky
+    : await a.pool.runVisibility({ ...job, dirs: skyDirs }, { signal: a.signal, onProgress: (f) => a.onProgress?.("sky", f) });
+  const offset = a.visibility ? a.visibility.offset : a.pool.lastStats?.offset ?? 0.1;
+  const sunBits = a.visibility ? a.visibility.sun : sunDirs.count
     ? await a.pool.runVisibility({ ...job, dirs: sunDirs }, { signal: a.signal, onProgress: (f) => a.onProgress?.("sun", f) })
     : new Uint32Array(n);
   const leafOff = new Uint8Array(H);
@@ -165,7 +198,6 @@ export async function runGroundTemperature(a: GroundRunInput): Promise<GroundRun
     windFrom, ghi, groundAlbedo: a.groundAlbedo ?? 0.2, groundZ: a.groundZ ?? 0, glass: a.glass ?? null,
   };
   const key = groundKey++;
-  const Wp = Math.ceil(P / 32), Ws = Math.max(1, Math.ceil(sunDirs.count / 32));
   const size = 512;
   const chunks = [];
   for (let s = 0; s < n; s += size) {
@@ -174,9 +206,9 @@ export async function runGroundTemperature(a: GroundRunInput): Promise<GroundRun
       const args = {
         key, points: a.cells.points.slice(3 * s, 3 * e), normals: a.cells.normals.slice(3 * s, 3 * e),
         skyBits: skyBits.slice(Wp * s, Wp * e), sunBits: sunDirs.count ? sunBits.slice(Ws * s, Ws * e) : new Uint32Array((e - s) * Ws),
-        profile: a.cells.profile.slice(s, e),
+        profile: a.cells.profile.slice(s, e), ...(a.lwExtra ? { lwExtra: a.lwExtra.slice(24 * s, 24 * e) } : {}),
       };
-      return { args, transfer: [args.points.buffer, args.normals.buffer, args.skyBits.buffer, args.sunBits.buffer, args.profile.buffer] };
+      return { args, transfer: [args.points.buffer, args.normals.buffer, args.skyBits.buffer, args.sunBits.buffer, args.profile.buffer, ...(args.lwExtra ? [args.lwExtra.buffer] : [])] };
     });
   }
   if (a.openProfile !== undefined) {
@@ -213,5 +245,8 @@ export async function runGroundTemperature(a: GroundRunInput): Promise<GroundRun
   }
   const air = Float32Array.from({ length: 24 }, (_, i) => tAir[24 * spin + i]);
   if (open) runs += 1;
-  return { surface, irradiance, skyView, absorbed, hours: 24, air, bottomT, runs, rayOffset: offset, open };
+  return {
+    surface, irradiance, skyView, absorbed, hours: 24, air, bottomT, runs, rayOffset: offset, open,
+    ...(a.keepVisibility ? { visibility: { sky: skyBits, sun: sunDirs.count ? sunBits : new Uint32Array(n * Ws), skyWords: Wp, sunWords: Ws, offset } } : {}),
+  };
 }
