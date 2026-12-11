@@ -2,7 +2,10 @@
 //!
 //!   noor-core-cli run <in.ncb> <out.ncb>     one ops.rs job (meta.op), for the TS oracle tests
 //!   noor-core-cli import-path <model> <out.ncb> [cache-dir] [companion...]
-//!                                            a model file on disk through the model cache (task 2)
+//!                                            a model file on disk through the model cache (task 2);
+//!                                            NOOR_CORE_OPEN_ANYWAY=1 imports as after "Open anyway"
+//!   noor-core-cli estimate <model.obj|model.stl>
+//!                                            the pre-import memory estimate of a file (MiB), and the budgets
 //!   noor-core-cli project-write <out.noor> <entry>=<file>[@0] ...
 //!                                            a .noor file from files (@N = deflate level, @0 stored), as the app saves one
 //!   noor-core-cli project-read <in.noor> <cache-dir>
@@ -44,7 +47,8 @@ fn main() {
                 (pb.file_name().and_then(|f| f.to_str()).unwrap_or("").to_string(), pb)
             }).collect();
             let name = model.file_name().and_then(|f| f.to_str()).unwrap_or("model").to_string();
-            match noor_core::import::run_path(&model, &name, &comps, serde_json::json!({}), &cache, &Progress::new()) {
+            let open_anyway = std::env::var("NOOR_CORE_OPEN_ANYWAY").is_ok_and(|v| v == "1");
+            match noor_core::import::run_path_with(&model, &name, &comps, serde_json::json!({}), &cache, &Progress::new(), open_anyway) {
                 Ok(out) => {
                     // Read back as the app's page does (core_blob_read: forward, in
                     // 8 MB pieces, each array freed once passed), so the file also
@@ -75,6 +79,23 @@ fn main() {
                     die(&e)
                 }
             }
+        }
+        Some("estimate") if args.len() >= 3 => {
+            let map = noor_core::modelfile::Mapped::open(std::path::Path::new(&args[2])).unwrap_or_else(|e| die(&e));
+            let fmt = if args[2].to_lowercase().ends_with(".obj") { "obj" } else { "stl" };
+            let t0 = Instant::now();
+            let e = noor_core::import::estimate_with(fmt, map.bytes(), false, None).unwrap_or_else(|e| die(&e.to_json()));
+            let b = noor_core::mem::import_budgets();
+            println!(
+                "{{\"triangles\":{},\"estimateMiB\":{},\"bytesPerTriangle\":{:.1},\"seconds\":{:.2},\"budgetMiB\":{},\"hardCapMiB\":{},\"availableMiB\":{}}}",
+                e.triangles,
+                e.bytes >> 20,
+                e.bytes as f64 / e.triangles.max(1) as f64,
+                t0.elapsed().as_secs_f64(),
+                b.comfortable >> 20,
+                b.hard >> 20,
+                b.available >> 20
+            );
         }
         Some("project-write") if args.len() >= 3 => {
             let mut entries = Vec::new();
@@ -124,12 +145,47 @@ fn die(msg: &str) -> ! {
     std::process::exit(1)
 }
 
+/// Peak resident memory of this process in MB: VmHWM on Linux, the peak working set on Windows
+/// (K32GetProcessMemoryInfo, exported by kernel32 since Windows 7); 0 where neither is known.
 fn rss_mb() -> f64 {
-    std::fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|s| s.lines().find(|l| l.starts_with("VmHWM:")).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse::<f64>().ok()))
-        .map(|kb| kb / 1024.0)
-        .unwrap_or(0.0)
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct ProcessMemoryCounters {
+            cb: u32,
+            page_fault_count: u32,
+            peak_working_set_size: usize,
+            working_set_size: usize,
+            quota_peak_paged_pool_usage: usize,
+            quota_paged_pool_usage: usize,
+            quota_peak_non_paged_pool_usage: usize,
+            quota_non_paged_pool_usage: usize,
+            pagefile_usage: usize,
+            peak_pagefile_usage: usize,
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetCurrentProcess() -> *mut std::ffi::c_void;
+            fn K32GetProcessMemoryInfo(process: *mut std::ffi::c_void, counters: *mut ProcessMemoryCounters, cb: u32) -> i32;
+        }
+        let cb = std::mem::size_of::<ProcessMemoryCounters>() as u32;
+        let mut c = ProcessMemoryCounters { cb, page_fault_count: 0, peak_working_set_size: 0, working_set_size: 0, quota_peak_paged_pool_usage: 0, quota_paged_pool_usage: 0, quota_peak_non_paged_pool_usage: 0, quota_non_paged_pool_usage: 0, pagefile_usage: 0, peak_pagefile_usage: 0 };
+        // SAFETY: the pseudo handle of the current process needs no closing; `c` is a
+        // PROCESS_MEMORY_COUNTERS of the size passed in `cb`.
+        let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, cb) };
+        if ok != 0 {
+            return c.peak_working_set_size as f64 / (1u64 << 20) as f64;
+        }
+        0.0
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|s| s.lines().find(|l| l.starts_with("VmHWM:")).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse::<f64>().ok()))
+            .map(|kb| kb / 1024.0)
+            .unwrap_or(0.0)
+    }
 }
 
 /// Sun vectors of 21 Dec / 21 Jun at Baghdad, 15-minute steps, from a

@@ -33,33 +33,55 @@ pub const MAX_FILE_BYTES: u64 = 1_610_612_736;
 /// beyond 2 GB models (task 2) the memory estimate decides, this only bounds the offsets.
 pub const MAX_MAPPED_FILE_BYTES: u64 = 4 << 30;
 
-/// Peak core memory per triangle once parsing is done (merge, split and
-/// picking BVH, feature edges off) for a connected mesh with flat normals.
-/// Measured at 5M triangles (2 GB work, M2.8 and its review): 102 B for boxes
-/// in objects (OBJ, no split), 122 B for one welded object (OBJ or STL, the
-/// split's peak), and up to 131 B at 2M, where the split's hash tables round
-/// up to a larger power of two; tests/estimate_calibration.rs checks 20k to
-/// 2M triangles.
-/// Was 352 B when the merge doubled the model and split tables were sized
-/// for the worst case, then 150 B for every model alike, which made a busy
-/// 16 GB laptop refuse 2 GB models that fit by ~1.8 GB (review note).
-pub const CORE_BYTES_PER_TRIANGLE: u64 = 140;
-/// The same for a soup of loose, unconnected triangles (every corner its own
-/// point, every edge its own): 158 B measured at 5M, 170 B at 2M. Between the two by how
-/// loose the file looks before parsing (`loose`: OBJ `v` lines per triangle,
-/// STL corners shared in samples). A model that still outgrows its budget is
-/// stopped by the heap check in `Progress::cancelled` with `tooBigMemory`,
-/// never a crash.
-pub const CORE_BYTES_PER_LOOSE_TRIANGLE: u64 = 175;
-/// More per triangle when the normals are smooth (a normal per corner, not
-/// one per triangle, until expand_normals): 24 B of f32, measured 145 B for
-/// one welded object with per-vertex `vn` against 122 B flat at 5M (review
-/// N4), 155 B for a smooth grid at 2M.
-pub const CORE_BYTES_PER_SMOOTH_TRIANGLE: u64 = 24;
-/// Peak core memory per triangle while parsing: the parts as read (f32
-/// position and normal per corner, 72 B) plus growth room. Not at the same
-/// time as `CORE_BYTES_PER_TRIANGLE`: the estimate takes the larger.
-pub const CORE_PARSE_BYTES_PER_TRIANGLE: u64 = 88;
+// The memory model (M2.9). The import's heap peak is the largest of three
+// moments, each built from what the code holds then, so it scales with the
+// model the way the code does (M2.8's flat 140-175 B per triangle came out
+// 1.4x too high for 40M triangles in objects, and low for a soup whose split
+// tables had just doubled):
+//
+// - parsing (`parse_bytes`): the OBJ's f64 `v`/`vn` lists and every object's
+//   f32 corners, all reserved exactly from a first pass, plus objects, names
+//   and the file when it is on the heap;
+// - the split of the largest one-object layer (`split_bytes`): the merged
+//   layers plus the welder's and edge pass's tables, whose hash tables are
+//   powers of two (sized here as the code sizes them) and whose records grow
+//   by an eighth once big (bigalloc);
+// - the picking BVH (`CORE_BVH_BYTES_PER_TRIANGLE` over the merged layers).
+//
+// Points and edges of the split layer come from samples (`Sample`): for an
+// OBJ the vertex indices of its faces, for an STL the corners' coordinates,
+// in windows spread over the file. A sample that misjudges a model is still
+// stopped by the heap check in `Progress::cancelled` with `tooBigMemory`,
+// never a crash (tests/memory_net.rs). tests/estimate_calibration.rs and the
+// memtrace table in docs/native-core.md check the model against measured
+// peaks from 20k to 40M triangles.
+
+/// Per triangle while parsing: f32 position and normal per corner (72 B),
+/// each object's arrays reserved exactly from the first pass (no growth room).
+pub const CORE_PARSE_BYTES_PER_TRIANGLE: u64 = 72;
+/// Per OBJ `v` line while parsing: f64 xyz, reserved exactly.
+pub const CORE_BYTES_PER_OBJ_VERTEX: u64 = 24;
+/// Per OBJ `vn` line while parsing: f64 xyz, reserved exactly.
+pub const CORE_BYTES_PER_OBJ_NORMAL: u64 = 24;
+/// Per triangle of a merged layer: f32 position per corner (36 B) and u32
+/// index (12 B); normals come on top (`CORE_FLAT_NORMAL_BYTES` or
+/// `CORE_SMOOTH_NORMAL_BYTES`).
+pub const CORE_MERGED_BYTES_PER_TRIANGLE: u64 = 48;
+/// A flat-shaded layer keeps one f32 normal per triangle until after the BVH
+/// (M2.8).
+pub const CORE_FLAT_NORMAL_BYTES: u64 = 12;
+/// Smooth normals (OBJ `vn` for at least one triangle in eight): one per corner.
+pub const CORE_SMOOTH_NORMAL_BYTES: u64 = 36;
+/// Per triangle while the picking BVH is built, over the merged layers: the
+/// triangle order (4 B), primitive bounds (24 B) and the nodes with a
+/// parallel join's copy. Measured 42-44 B from 5M to 40M triangles.
+pub const CORE_BVH_BYTES_PER_TRIANGLE: u64 = 46;
+/// Per connected piece of a split layer: its start and count (u32 each).
+pub const CORE_BYTES_PER_PIECE: u64 = 8;
+/// Headroom on the whole estimate: the model follows the code's own sizes,
+/// so this covers only what it leaves out (small vectors, the edges of a
+/// sample window that are not quite representative).
+pub const CORE_ESTIMATE_MARGIN: f64 = 0.03;
 /// Extra peak per vertex position while feature edges are drawn (models up
 /// to `collector::EDGE_TRIANGLE_LIMIT` triangles): the vertex and edge hash
 /// tables of edges.rs grow with the distinct corners and edges. Measured
@@ -70,25 +92,29 @@ pub const CORE_BYTES_PER_EDGE_POSITION: u64 = 64;
 /// Extra peak per triangle while feature edges are drawn: the edge lines
 /// themselves stay in the result through split and BVH (boxes: 12 lines of
 /// 24 B per 12 triangles), plus the edge pass's per-triangle tables.
-/// Measured 67 B over `CORE_BYTES_PER_TRIANGLE` for one welded object of
-/// boxes at 40k triangles (M2.8); 96 B with headroom.
+/// Measured 67 B over the post-parse peak for one welded object of boxes at
+/// 40k triangles (M2.8); 96 B with headroom.
 pub const CORE_EDGE_BYTES_PER_TRIANGLE: u64 = 96;
-/// Peak core memory per `v` line of an OBJ (f64 xyz with growth headroom).
-pub const CORE_BYTES_PER_OBJ_VERTEX: u64 = 56;
-/// Peak core memory per `vn` line (f64 xyz with growth headroom).
-pub const CORE_BYTES_PER_OBJ_NORMAL: u64 = 56;
-/// Peak core memory per `o`/`g` line: the loader's object, its part and its
-/// object range, names excluded (counted by `CORE_NAME_COPIES`). Measured
-/// 490-1060 B (empty groups; a group per triangle at 140k and 2M), plus
-/// headroom. Was 3072, which refused an 11 MB file of 140k groups that
-/// needs 170 MB (Windows triage).
-pub const CORE_BYTES_PER_OBJ_GROUP: u64 = 1280;
+/// Peak core memory per `o`/`g` line that starts an object with faces,
+/// besides its record in the loader's list (`obj::OBJ_RECORD_BYTES` in a
+/// vector that grows): its part and object range, names excluded (counted by
+/// `CORE_NAME_COPIES`). Measured 610 B (a group per triangle, 1M and 2M) to
+/// 667 B (objects of one box, 5M), plus headroom. Was 3072, which refused an
+/// 11 MB file of 140k groups that needs 170 MB (Windows triage), then 1280
+/// for the whole object.
+pub const CORE_BYTES_PER_OBJ_GROUP: u64 = 700;
+/// The same for an `o`/`g` line whose object gets no faces: measured 336 B
+/// (2M empty groups; 560 B with the record at 20k), plus headroom.
+pub const CORE_BYTES_PER_EMPTY_OBJ_GROUP: u64 = 360;
 /// Peak core memory per `usemtl` line (material record, part, group):
-/// measured 470-990 B, plus headroom.
-pub const CORE_BYTES_PER_OBJ_MATERIAL: u64 = 1280;
-/// Copies of an `o`/`g`/`usemtl` line's text held at the peak (object name,
-/// part id, object range): measured 1x, counted twice.
-pub const CORE_NAME_COPIES: u64 = 2;
+/// measured 470-980 B (a material change per triangle, 2M), plus headroom.
+pub const CORE_BYTES_PER_OBJ_MATERIAL: u64 = 1040;
+/// Copies of an `o`/`g`/`usemtl` line's text held at the peak: measured 1x
+/// (the part's name; 200-character names in 2M groups). The first
+/// `collector::MAX_LAYERS` objects also name their layers (layer, order, set,
+/// object range): `CORE_LAYER_NAME_COPIES` more of theirs.
+pub const CORE_NAME_COPIES: u64 = 1;
+pub const CORE_LAYER_NAME_COPIES: u64 = 4;
 /// Peak core memory per `newmtl` line of an .mtl companion (map entry, clones).
 pub const CORE_BYTES_PER_MTL_MATERIAL: u64 = 384;
 
@@ -119,25 +145,236 @@ pub fn decoded_len(bytes: &[u8]) -> u64 {
     }
 }
 
+/// Faces in one sample window, and windows spread over the file.
+pub const SAMPLE_WINDOW: usize = 1 << 16;
+pub const SAMPLE_WINDOWS: usize = 8;
+
+/// Distinct points and edges in the sample windows of a file. Each window
+/// counts on its own, so a point or edge shared with a face outside it
+/// counts as new: the ratios lean high, never low, for a file that is alike
+/// throughout (a grid seen in strips of rows looks a little looser than it is).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sample {
+    pub tris: u64,
+    pub points: u64,
+    pub edges: u64,
+}
+
+impl Sample {
+    /// Points per triangle (3 for a soup; 0.5 for a closed grid). No sample: a soup.
+    fn points_per_tri(&self) -> f64 {
+        if self.tris == 0 { 3.0 } else { (self.points as f64 / self.tris as f64).min(3.0) }
+    }
+    /// Edges per triangle (3 for a soup; 1.5 for a closed mesh).
+    fn edges_per_tri(&self) -> f64 {
+        if self.tris == 0 { 3.0 } else { (self.edges as f64 / self.tris as f64).min(3.0) }
+    }
+}
+
+/// One sample window: points by key (an OBJ vertex index, an STL corner's
+/// bytes), edges as pairs of point ids.
+struct Window<K> {
+    ids: std::collections::HashMap<K, u32>,
+    edges: std::collections::HashSet<u64>,
+    tris: u64,
+}
+
+impl<K: std::hash::Hash + Eq> Window<K> {
+    fn new() -> Self {
+        Window { ids: std::collections::HashMap::new(), edges: std::collections::HashSet::new(), tris: 0 }
+    }
+    fn id(&mut self, k: K) -> u32 {
+        let n = self.ids.len() as u32;
+        *self.ids.entry(k).or_insert(n)
+    }
+    /// A triangle's three edges (split.rs skips an edge whose ends weld together).
+    fn tri(&mut self, a: u32, b: u32, c: u32) {
+        self.tris += 1;
+        for (x, y) in [(a, b), (b, c), (c, a)] {
+            if x != y {
+                self.edges.insert((x.min(y) as u64) << 32 | x.max(y) as u64);
+            }
+        }
+    }
+    fn close(&mut self, s: &mut Sample) {
+        s.tris += self.tris;
+        s.points += self.ids.len() as u64;
+        s.edges += self.edges.len() as u64;
+        self.ids.clear();
+        self.edges.clear();
+        self.tris = 0;
+    }
+}
+
+/// What the scan before parsing found, for `peak_bytes`.
+#[derive(Clone, Copy, Debug, Default)]
+struct Shape {
+    tris: u64,
+    /// Held while parsing besides the parts: an OBJ's f64 lists, objects, materials and
+    /// names; an ASCII STL's text copy and f64 corners.
+    parse_extra: u64,
+    /// Triangles copied while an OBJ object is cut into its materials (the largest
+    /// material but the first of an object with several).
+    copied: u64,
+    smooth: bool,
+    /// Triangles of the largest layer that is split into pieces (one object, one material).
+    split: u64,
+    /// Most welded points that layer can have (OBJ `v` lines; 3 per triangle).
+    points_cap: u64,
+    sample: Sample,
+    /// Distinct vertex positions at most, for the feature-edge tables.
+    edge_positions: u64,
+}
+
+/// Smallest power of two at least `x` (and at least 16, where the tables start).
+fn pow2(x: u64) -> u64 {
+    x.max(16).next_power_of_two()
+}
+
+/// Capacity a vector reaches from `first` to hold `need` elements of `size`
+/// bytes, pushed one by one through `mem::grow`: an eighth more at a time once
+/// it is big (bigalloc), doubling below that.
+fn grown(first: u64, need: u64, size: u64) -> u64 {
+    let mut c = first.max(1);
+    while c < need {
+        c = if c * size >= crate::bigalloc::BIG as u64 { c + (c / 8).max(1) } else { (2 * c).max(c + 1) };
+    }
+    c
+}
+
+/// Peak bytes split.rs adds over the merged layers while it splits a layer
+/// of `n` triangles with `points` welded points and `edges` edges, phase by
+/// phase as connected_components and shell_pieces hold their tables.
+fn split_bytes(n: u64, points: u64, edges: u64) -> u64 {
+    // Welding: corner ids (12 B per triangle), the chained table (at most half full) and
+    // four i32 per point, which start at half a point per triangle.
+    let first = n / 2;
+    let welder = 12 * n + 4 * pow2((2 * first).max(2 * points)) + 16 * grown(first, points, 4);
+    // Edge pass: corner ids, corner edges, the triangles' piece ids (12 + 12 + 4 B), the
+    // open-addressed edge table (at most half full, starts at two slots per triangle), and
+    // per edge its low end and first corner (8 B), second triangle (4 B) and valence (1 B).
+    let records = 8 * grown(n, edges, 8) + 4 * grown(n, edges, 4) + grown(n, edges, 1);
+    let edge_pass = 28 * n + 4 * pow2(2 * n.max(edges)) + records;
+    // After it the table goes and the union-find arrays come (parent, fragments, parities).
+    let unions = 37 * n + records;
+    welder.max(edge_pass).max(unions)
+}
+
+/// Peak core bytes for a scanned model (the file itself not included).
+fn peak_bytes(s: &Shape) -> u64 {
+    let t = s.tris;
+    let parse = s.parse_extra + (t + s.copied) * CORE_PARSE_BYTES_PER_TRIANGLE;
+    let normals = if s.smooth { CORE_SMOOTH_NORMAL_BYTES } else { CORE_FLAT_NORMAL_BYTES };
+    let merged = t * (CORE_MERGED_BYTES_PER_TRIANGLE + normals);
+    // The split layer's points and edges from the sample, a little over (a table that doubles
+    // just past the sample's count), never more than the layer can have.
+    let n = s.split;
+    let points = ((s.sample.points_per_tri() * n as f64 * 1.02).ceil() as u64).min(s.points_cap.min(3 * n));
+    let edges = ((s.sample.edges_per_tri() * n as f64 * 1.02).ceil() as u64).min(3 * n);
+    // A piece has three points at least.
+    let pieces = n.min(points / 3);
+    let split = if n >= 2 { split_bytes(n, points, edges) } else { 0 };
+    let bvh = t * CORE_BVH_BYTES_PER_TRIANGLE + pieces * CORE_BYTES_PER_PIECE;
+    let post = merged + split.max(bvh);
+    let edges = if t <= collector::EDGE_TRIANGLE_LIMIT as u64 { s.edge_positions.min(3 * t) * CORE_BYTES_PER_EDGE_POSITION + t * CORE_EDGE_BYTES_PER_TRIANGLE } else { 0 };
+    ((parse.max(post) + edges) as f64 * (1.0 + CORE_ESTIMATE_MARGIN)).ceil() as u64
+}
+
+/// The vertex index an OBJ face token names (before any `/`), as the reader
+/// resolves it: 1-based, or negative from the last `v` so far.
+fn obj_index(token: &str, verts: u64) -> Option<u64> {
+    let t = token.split('/').next()?;
+    let v: i64 = t.parse().ok()?;
+    match v {
+        v if v > 0 => Some(v as u64 - 1),
+        v if v < 0 => verts.checked_sub(v.unsigned_abs()),
+        _ => None,
+    }
+}
+
 /// Counts what an OBJ holds without parsing it, line by line with the
 /// reader's own rules (re-review R-B1): split on `\n`, JS whitespace
 /// (form feed, NBSP, ...) between tokens, any line starting with `f` is a
-/// face, `o`/`g`/`usemtl` lines cost an object or material each.
+/// face, `o`/`g`/`usemtl` lines cost an object or material each. Objects as
+/// the loader makes them (an `o`/`g` line before any other renames the first
+/// object, faces before it included) give the layer that is split and the
+/// material cut; faces in `SAMPLE_WINDOWS` windows give points and edges.
 fn estimate_obj(bytes: &[u8], in_heap: bool, progress: Option<&Progress>) -> Result<Estimate, ImportFail> {
     let (mut tris, mut verts, mut normals, mut groups, mut mats, mut names) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
+    // A face whose corners name different `vn`: its layer keeps a normal per corner.
+    let mut smooth = false;
+    // Text of the `o`/`g` lines that may name a layer.
+    let mut layer_names = 0u64;
     let mut longest = 0u64;
+    // The current object: its triangles, the current material's, how many materials have
+    // faces and the largest of them but the first.
+    let (mut declared, mut obj, mut seg, mut segs, mut later) = (false, 0u64, 0u64, 0u32, 0u64);
+    // The loader gives a new object the last material of the one before (once any `usemtl`
+    // was seen); an object without a material yet puts the faces before its first `usemtl`
+    // in that material (no segment of their own).
+    let (mut mtl_seen, mut has_mtl) = (false, false);
+    // `o`/`g` lines whose object got no faces (cheaper: no part, no object range).
+    let mut empty = 0u64;
+    let (mut split, mut copied) = (0u64, 0u64);
+    let end_segment = |seg: &mut u64, segs: &mut u32, later: &mut u64| {
+        if *seg > 0 {
+            *segs += 1;
+            if *segs > 1 {
+                *later = (*later).max(*seg);
+            }
+        }
+        *seg = 0;
+    };
+    let mut sample = Sample::default();
+    let mut window: Window<u64> = Window::new();
+    let (mut sampling, mut next) = (false, 0usize);
+    let mut at = 0usize;
+    let mut ids: Vec<u32> = Vec::new();
     for (k, raw) in bytes.split(|&b| b == b'\n').enumerate() {
         longest = longest.max(raw.len() as u64);
         if k & 0x3FFF == 0x3FFF && progress.is_some_and(|p| p.cancelled()) {
             return Err(ImportFail::aborted());
         }
+        if !sampling && next < SAMPLE_WINDOWS && at >= bytes.len() * next / SAMPLE_WINDOWS {
+            sampling = true;
+            next += 1;
+        }
+        at += raw.len() + 1;
         let text = String::from_utf8_lossy(raw);
         let line = crate::jsnum::trim_start(&text);
         let Some(first) = line.chars().next() else { continue };
         match first {
             'f' => {
-                let n = line[1..].split(crate::jsnum::is_js_space).filter(|t| !t.is_empty()).count() as u64;
-                tris += n.saturating_sub(2);
+                let tokens = line[1..].split(crate::jsnum::is_js_space).filter(|t| !t.is_empty());
+                let n = tokens.clone().count() as u64;
+                let t = n.saturating_sub(2);
+                if !smooth && t > 0 {
+                    // `v/vt/vn`: the text of the third field (two spellings of one `vn` only over-count).
+                    let mut vn = tokens.clone().map(|tok| tok.splitn(3, '/').nth(2).unwrap_or(""));
+                    let first = vn.next().unwrap_or("");
+                    smooth = vn.any(|x| x != first);
+                }
+                tris += t;
+                obj += t;
+                seg += t;
+                if sampling && t > 0 {
+                    ids.clear();
+                    for tok in tokens {
+                        match obj_index(tok, verts) {
+                            Some(v) => ids.push(window.id(v)),
+                            None => break,
+                        }
+                    }
+                    if ids.len() as u64 == n {
+                        for j in 1..ids.len() - 1 {
+                            window.tri(ids[0], ids[j], ids[j + 1]);
+                        }
+                    }
+                    if window.tris >= SAMPLE_WINDOW as u64 {
+                        window.close(&mut sample);
+                        sampling = false;
+                    }
+                }
             }
             'v' => match line.split(crate::jsnum::is_js_space).next().unwrap_or("") {
                 "v" => verts += 1,
@@ -147,104 +384,131 @@ fn estimate_obj(bytes: &[u8], in_heap: bool, progress: Option<&Progress>) -> Res
             'o' | 'g' => {
                 groups += 1;
                 names += raw.len() as u64;
+                if groups <= collector::MAX_LAYERS as u64 {
+                    layer_names += raw.len() as u64;
+                }
+                // A new object, unless this names the first one (faces before it included).
+                if declared {
+                    end_segment(&mut seg, &mut segs, &mut later);
+                    if segs > 1 {
+                        copied = copied.max(later);
+                    } else {
+                        split = split.max(obj);
+                    }
+                    empty += (obj == 0) as u64;
+                    (obj, segs, later) = (0, 0, 0);
+                    has_mtl = mtl_seen;
+                }
+                declared = true;
             }
             'u' if line.starts_with("usemtl ") => {
                 mats += 1;
                 names += raw.len() as u64;
+                if has_mtl {
+                    end_segment(&mut seg, &mut segs, &mut later);
+                }
+                (mtl_seen, has_mtl) = (true, true);
             }
             _ => {}
         }
     }
+    end_segment(&mut seg, &mut segs, &mut later);
+    if segs > 1 {
+        copied = copied.max(later);
+    } else {
+        split = split.max(obj);
+    }
+    empty += (declared && obj == 0) as u64;
+    window.close(&mut sample);
     // The text is read in place, segment by segment (obj.rs read_obj_bytes): the file itself when
     // it is in memory (an upload; a mapped file costs no heap), plus one segment decoded (up to 3x
     // for invalid UTF-8) and rewritten, and a joined line.
     let text = if in_heap { bytes.len() as u64 } else { 0 } + 4 * longest;
-    // The f64 vertex and normal lists live only while parsing.
-    let bytes = text
-        + groups * CORE_BYTES_PER_OBJ_GROUP
-        + mats * CORE_BYTES_PER_OBJ_MATERIAL
-        + names * CORE_NAME_COPIES
-        + triangle_bytes(tris, verts, verts * CORE_BYTES_PER_OBJ_VERTEX + normals * CORE_BYTES_PER_OBJ_NORMAL, obj_loose(verts, tris), smooth_obj(normals, tris));
-    Ok(Estimate { triangles: tris, bytes })
+    let shape = Shape {
+        tris,
+        // The f64 vertex and normal lists live only while parsing.
+        parse_extra: verts * CORE_BYTES_PER_OBJ_VERTEX
+            + normals * CORE_BYTES_PER_OBJ_NORMAL
+            + obj::OBJ_RECORD_BYTES * grown(4, groups + 1, obj::OBJ_RECORD_BYTES)
+            + (groups - empty) * CORE_BYTES_PER_OBJ_GROUP
+            + empty * CORE_BYTES_PER_EMPTY_OBJ_GROUP
+            + mats * CORE_BYTES_PER_OBJ_MATERIAL
+            + names * CORE_NAME_COPIES
+            + layer_names * CORE_LAYER_NAME_COPIES,
+        copied,
+        smooth,
+        split,
+        points_cap: verts,
+        sample,
+        edge_positions: verts,
+    };
+    Ok(Estimate { triangles: tris, bytes: text + peak_bytes(&shape) })
 }
 
-/// Peak for the triangles, with the feature-edge tables when the model is
-/// small enough for edges to be drawn (`positions`: distinct corners at most).
-/// `while_parsing`: what the reader holds besides the parts (an OBJ's f64 lists).
-/// `loose`: 0 for a connected mesh, 1 for a soup of loose triangles.
-fn triangle_bytes(tris: u64, positions: u64, while_parsing: u64, loose: f64, smooth: bool) -> u64 {
-    let edges = if tris <= collector::EDGE_TRIANGLE_LIMIT as u64 { positions.min(3 * tris) * CORE_BYTES_PER_EDGE_POSITION + tris * CORE_EDGE_BYTES_PER_TRIANGLE } else { 0 };
-    let span = (CORE_BYTES_PER_LOOSE_TRIANGLE - CORE_BYTES_PER_TRIANGLE) as f64;
-    let per = CORE_BYTES_PER_TRIANGLE + (span * loose.clamp(0.0, 1.0)).ceil() as u64 + if smooth { CORE_BYTES_PER_SMOOTH_TRIANGLE } else { 0 };
-    (while_parsing + tris * CORE_PARSE_BYTES_PER_TRIANGLE).max(tris * per) + edges
-}
-
-/// How loose an OBJ looks from its counts: a welded mesh has about one `v`
-/// per two triangles (boxes 0.67), a soup three; 0 at one or fewer, 1 at three.
-fn obj_loose(verts: u64, tris: u64) -> f64 {
-    if tris == 0 {
-        return 0.0;
-    }
-    ((verts as f64 / tris as f64 - 1.0) / 2.0).clamp(0.0, 1.0)
-}
-
-/// Smooth normals: `vn` lines enough for a normal per vertex rather than a
-/// few shared ones (a flat model often has one `vn` per face direction).
-fn smooth_obj(normals: u64, tris: u64) -> bool {
-    normals > 0 && normals * 8 >= tris
-}
-
-/// Triangles sampled for the STL looseness, in `STL_WINDOWS` runs spread over the file.
-const STL_SAMPLE: usize = 1 << 15;
-const STL_WINDOWS: usize = 8;
-
-/// How loose an STL looks: in runs of neighbouring facets, the share of
-/// corners at a point not seen before in the run (a welded mesh ~0.2, a soup
-/// 1), mapped to 0 at 0.35 or less and 1 at 0.95 or more. STL has no
-/// shared vertices, so only a sample tells a soup from a mesh before parsing.
-fn stl_loose(bytes: &[u8], binary: bool) -> f64 {
-    use std::collections::HashSet;
-    let per = STL_SAMPLE / STL_WINDOWS;
-    let (mut corners, mut distinct) = (0usize, 0usize);
+/// Points and edges of an STL in `SAMPLE_WINDOWS` windows of `SAMPLE_WINDOW`
+/// neighbouring facets spread over the file (all of it when it is smaller).
+/// STL has no shared vertices: a corner is a point by its coordinates (the
+/// four bytes of each, or the text after `vertex`: exporters write a point
+/// the same way each time).
+pub fn stl_sample(bytes: &[u8], binary: bool) -> Sample {
+    let mut s = Sample::default();
     if binary {
         let n = (bytes.len().saturating_sub(84)) / 50;
         let n = n.min(u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as usize);
-        for w in 0..STL_WINDOWS {
-            let first = n.saturating_sub(per) * w / (STL_WINDOWS - 1).max(1);
-            let mut seen: HashSet<[u8; 12]> = HashSet::with_capacity(3 * per);
-            for t in first..(first + per).min(n) {
-                for k in 0..3 {
-                    let o = 84 + t * 50 + 12 + 12 * k;
+        let mut w: Window<[u8; 12]> = Window::new();
+        let mut from = 0usize;
+        for k in 0..SAMPLE_WINDOWS {
+            let first = (n.saturating_sub(SAMPLE_WINDOW) * k / (SAMPLE_WINDOWS - 1)).max(from);
+            let last = (first + SAMPLE_WINDOW).min(n);
+            for t in first..last {
+                let mut c = [0u32; 3];
+                for (j, id) in c.iter_mut().enumerate() {
+                    let o = 84 + t * 50 + 12 + 12 * j;
                     let mut p = [0u8; 12];
                     p.copy_from_slice(&bytes[o..o + 12]);
-                    corners += 1;
-                    distinct += seen.insert(p) as usize;
+                    *id = w.id(p);
                 }
+                w.tri(c[0], c[1], c[2]);
             }
+            w.close(&mut s);
+            from = last;
         }
     } else {
-        // ASCII: the text after `vertex` stands for the point (exporters write a point the same way each time).
-        let step = bytes.len() / STL_WINDOWS;
-        for w in 0..STL_WINDOWS {
-            let mut seen: HashSet<&[u8]> = HashSet::with_capacity(3 * per);
-            let mut taken = 0usize;
-            for line in bytes[w * step..].split(|&b| b == b'\n').skip(1) {
-                let t = line.trim_ascii();
-                if let Some(rest) = t.strip_prefix(b"vertex") {
-                    corners += 1;
-                    distinct += seen.insert(rest.trim_ascii()) as usize;
-                    taken += 1;
-                    if taken >= 3 * per {
-                        break;
+        // ASCII: three `vertex` lines per facet, windows starting at spread byte offsets.
+        let step = bytes.len() / SAMPLE_WINDOWS;
+        let mut w: Window<&[u8]> = Window::new();
+        let mut from = 0usize;
+        for k in 0..SAMPLE_WINDOWS {
+            let start = (k * step).max(from);
+            if start >= bytes.len() {
+                break;
+            }
+            let mut c = [0u32; 3];
+            let (mut j, mut end) = (0usize, start);
+            // Lines after the first (cut) one; `end` follows where the window stops.
+            let mut lines = bytes[start..].split(|&b| b == b'\n');
+            if let Some(cut) = lines.next() {
+                end += cut.len() + 1;
+            }
+            for line in lines {
+                end += line.len() + 1;
+                if let Some(rest) = line.trim_ascii().strip_prefix(b"vertex") {
+                    c[j] = w.id(rest.trim_ascii());
+                    j += 1;
+                    if j == 3 {
+                        w.tri(c[0], c[1], c[2]);
+                        j = 0;
+                        if w.tris >= SAMPLE_WINDOW as u64 {
+                            break;
+                        }
                     }
                 }
             }
+            w.close(&mut s);
+            from = end.min(bytes.len());
         }
     }
-    if corners == 0 {
-        return 1.0;
-    }
-    ((distinct as f64 / corners as f64 - 0.35) / 0.6).clamp(0.0, 1.0)
+    s
 }
 
 /// What reading a companion adds to the heap beyond its own bytes: an .mtl
@@ -283,11 +547,26 @@ pub fn estimate_with(format: &str, bytes: &[u8], in_heap: bool, progress: Option
                 let n = bytes.windows(6).filter(|w| w == b"vertex").count() as u64;
                 n / 3 + 1
             };
-            // ASCII text may be decoded into a copy (invalid UTF-8), and its
-            // corners are read as f64 (72 B a triangle) before the parts are made.
-            let text = heap + if binary { 0 } else { len };
-            let while_parsing = if binary { 0 } else { 72 * tris };
-            Ok(Estimate { triangles: tris, bytes: text + triangle_bytes(tris, 3 * tris, while_parsing, stl_loose(bytes, binary), false) })
+            // ASCII text is decoded into a copy when it is not valid UTF-8, and its corners are
+            // read as f64 (72 B a triangle, growing by an eighth) before the f32 parts (36 B, no
+            // normals) are made: 45 B a triangle over the parts. One object: one layer, split.
+            let ascii = if binary {
+                0
+            } else {
+                let copy = if std::str::from_utf8(bytes).is_ok() { 0 } else { decoded_len(bytes) };
+                copy + 45 * tris
+            };
+            let shape = Shape {
+                tris,
+                parse_extra: ascii,
+                copied: 0,
+                smooth: false,
+                split: tris,
+                points_cap: 3 * tris,
+                sample: stl_sample(bytes, binary),
+                edge_positions: 3 * tris,
+            };
+            Ok(Estimate { triangles: tris, bytes: heap + peak_bytes(&shape) })
         }
     }
 }
@@ -298,10 +577,59 @@ fn gb_up(bytes: u64) -> String {
     format!("{:.1}", (bytes as f64 / (1u64 << 30) as f64 * 10.0).ceil() / 10.0)
 }
 
+/// Gigabytes for a message, rounded down to a tenth (memory said to be free is never overstated).
+fn gb_down(bytes: u64) -> String {
+    format!("{:.1}", (bytes as f64 / (1u64 << 30) as f64 * 10.0).floor() / 10.0)
+}
+
+/// Millions of triangles for a message, at least 0.1.
+fn mtris(e: &Estimate) -> String {
+    let m = (e.triangles as f64 / 1e5).round() / 10.0;
+    if m >= 0.1 { format!("{m}") } else { "0.1".into() }
+}
+
 /// The `tooBigMemory` error with the model's size for the message.
 fn too_big(e: &Estimate) -> ImportFail {
-    let m = (e.triangles as f64 / 1e5).round() / 10.0;
-    ImportFail::out_of_memory().with("mtris", if m >= 0.1 { format!("{m}") } else { "0.1".into() }).with("gb", gb_up(e.bytes))
+    ImportFail::out_of_memory().with("mtris", mtris(e)).with("gb", gb_up(e.bytes))
+}
+
+/// The `needsMemoryOk` answer: the model fits under the hard cap but not the
+/// comfortable budget, so the page asks the user ("Open anyway") and imports
+/// again with `open_anyway`. `gb`: the estimate (rounded up); `freeGb`: the
+/// memory available now as the core reads it (rounded down).
+fn needs_ok(e: &Estimate, b: &Budget) -> ImportFail {
+    ImportFail::new("needsMemoryOk").with("mtris", mtris(e)).with("gb", gb_up(e.bytes)).with("freeGb", gb_down(b.available))
+}
+
+/// What an import may use. Up to `comfortable` (mem::import_budget) it runs
+/// without asking. Above that and up to `hard` (mem::hard_cap_from) it
+/// answers `needsMemoryOk` unless `open_anyway` (the user chose "Open
+/// anyway"), and then runs with `hard` as its run-time cap. Above `hard` it
+/// answers `tooBigMemory`. The page only says yes or no: the core works out
+/// both figures itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Budget {
+    pub comfortable: u64,
+    pub hard: u64,
+    /// Memory available now (for the question's "free now").
+    pub available: u64,
+    pub open_anyway: bool,
+}
+
+impl Budget {
+    /// One fixed budget: nothing to ask, above it `tooBigMemory` (tests, a caller's lower budget).
+    pub fn fixed(bytes: u64) -> Self {
+        Budget { comfortable: bytes, hard: bytes, available: bytes, open_anyway: false }
+    }
+    /// This machine's budgets now (mem::import_budgets).
+    pub fn system(open_anyway: bool) -> Self {
+        let b = crate::mem::import_budgets();
+        Budget { comfortable: b.comfortable, hard: b.hard, available: b.available, open_anyway }
+    }
+    /// The run-time heap cap.
+    pub fn cap(&self) -> u64 {
+        if self.open_anyway { self.hard } else { self.comfortable }
+    }
 }
 
 /// ParseOptions keys the native importer knows (only IFC uses any today).
@@ -378,35 +706,48 @@ pub struct Imported {
 /// parse.ts parseModel + finishParse + split.ts prepareLayers, for OBJ and
 /// STL, within `budget` bytes of peak memory (mem::import_budget).
 pub fn import(name: &str, bytes: &[u8], companions: &[(String, &[u8])], options: Value, progress: &Progress) -> Result<Imported, ImportFail> {
-    import_within(name, bytes, companions, options, progress, crate::mem::import_budget())
+    import_budgeted(name, bytes, companions, options, progress, Budget::system(false))
 }
 
-/// `import` with an explicit memory budget (tests).
+/// `import` with one fixed memory budget (tests).
 pub fn import_within(name: &str, bytes: &[u8], companions: &[(String, &[u8])], options: Value, progress: &Progress, budget: u64) -> Result<Imported, ImportFail> {
+    import_budgeted(name, bytes, companions, options, progress, Budget::fixed(budget))
+}
+
+/// `import` with explicit budgets.
+pub fn import_budgeted(name: &str, bytes: &[u8], companions: &[(String, &[u8])], options: Value, progress: &Progress, budget: Budget) -> Result<Imported, ImportFail> {
     import_ext(name, bytes, None, true, companions, options, progress, budget)
 }
 
 /// Import of a file mapped from the private model cache (task 2): its bytes are not on the heap
 /// and its SHA-256 was computed while copying it there.
-pub fn import_mapped(name: &str, bytes: &[u8], sha256: &str, companions: &[(String, &[u8])], options: Value, progress: &Progress) -> Result<Imported, ImportFail> {
-    import_ext(name, bytes, Some(sha256), false, companions, options, progress, crate::mem::import_budget())
+pub fn import_mapped(name: &str, bytes: &[u8], sha256: &str, companions: &[(String, &[u8])], options: Value, progress: &Progress, budget: Budget) -> Result<Imported, ImportFail> {
+    import_ext(name, bytes, Some(sha256), false, companions, options, progress, budget)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn import_ext(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool, companions: &[(String, &[u8])], options: Value, progress: &Progress, budget: u64) -> Result<Imported, ImportFail> {
+fn import_ext(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool, companions: &[(String, &[u8])], options: Value, progress: &Progress, budget: Budget) -> Result<Imported, ImportFail> {
     let mut est = Estimate::default();
-    // The safety net: whatever the estimate said, the job stops near its budget (Progress::cancelled).
-    // The budget covers a file on the heap too (the estimate counts it), and that file is already
+    // The safety net: whatever the estimate said, the job stops near its cap (Progress::cancelled).
+    // The cap covers a file on the heap too (the estimate counts it), and that file is already
     // in the heap count the cap starts from: it is not allowed twice. Nor are companions that came
     // in the request (review N3 of M2.8).
+    let cap = budget.cap();
     let held = bytes.len() as u64 + companions.iter().map(|(_, b)| b.len() as u64).sum::<u64>();
-    progress.set_memory_budget(if in_heap { budget.saturating_sub(held) } else { budget });
-    import_inner(name, bytes, known_sha, in_heap, companions, options, progress, budget, &mut est).map_err(|e| {
-        if e.code == "tooBigMemory" || (e.code == "aborted" && progress.over_memory()) {
-            // A job stopped at run time needed more than its budget, whatever the estimate said:
-            // the message's "{gb}" is never below the budget it ran out of (review N-f).
-            est.bytes = est.bytes.max(budget);
-            too_big(&est)
+    progress.set_memory_budget(if in_heap { cap.saturating_sub(held) } else { cap });
+    import_inner(name, bytes, known_sha, in_heap, companions, options, progress, &budget, &mut est).map_err(|e| {
+        let over = progress.over_memory();
+        if e.code == "tooBigMemory" || (e.code == "aborted" && over) {
+            // A job stopped at run time needed more than its cap, whatever the estimate said:
+            // the message's "{gb}" is never below the cap it ran out of (review N-f).
+            est.bytes = est.bytes.max(cap);
+            // Stopped by the heap check under the comfortable budget: the user may still choose
+            // to go up to the hard cap (a failed reservation is a real shortage: no question).
+            if over && !budget.open_anyway && est.bytes < budget.hard {
+                needs_ok(&est, &budget)
+            } else {
+                too_big(&est)
+            }
         } else {
             e
         }
@@ -414,7 +755,7 @@ fn import_ext(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool, 
 }
 
 #[allow(clippy::too_many_arguments)]
-fn import_inner(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool, companions: &[(String, &[u8])], options: Value, progress: &Progress, budget: u64, est: &mut Estimate) -> Result<Imported, ImportFail> {
+fn import_inner(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool, companions: &[(String, &[u8])], options: Value, progress: &Progress, budget: &Budget, est: &mut Estimate) -> Result<Imported, ImportFail> {
     if bytes.is_empty() {
         return Err(ImportFail::new("empty"));
     }
@@ -438,14 +779,20 @@ fn import_inner(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool
     // Companions: what is really held (review NB1): the bytes themselves when they came in the
     // request (in the heap; a mapped cache file is not), plus an .mtl's decoded text and materials.
     est.bytes += companions.iter().map(|(n, b)| if in_heap { b.len() as u64 } else { 0 } + estimate_companion(n, b)).sum::<u64>();
-    if est.bytes > budget {
+    // NOOR_CORE_MEMTRACE=1: heap high-water mark per stage on stderr (perf work, docs/native-core.md).
+    let trace = std::env::var_os("NOOR_CORE_MEMTRACE").is_some();
+    if trace {
+        eprintln!("memtrace estimate: {} MiB for {} triangles, budget {} MiB, hard cap {} MiB", est.bytes >> 20, est.triangles, budget.comfortable >> 20, budget.hard >> 20);
+    }
+    if est.bytes > budget.hard {
         return Err(ImportFail::out_of_memory());
+    }
+    if est.bytes > budget.comfortable && !budget.open_anyway {
+        return Err(needs_ok(est, budget));
     }
     let default_up = if format == "obj" { "y" } else { "z" };
     let mut timings = Vec::new();
     let mut t0 = std::time::Instant::now();
-    // NOOR_CORE_MEMTRACE=1: heap high-water mark per stage on stderr (perf work, docs/native-core.md).
-    let trace = std::env::var_os("NOOR_CORE_MEMTRACE").is_some();
     if trace {
         crate::mem::track_peak(true);
     }
@@ -716,9 +1063,12 @@ pub fn run(r: &Reader, progress: &Progress) -> Result<Container, String> {
     let companions = as_record(companions);
     let options = r.meta.get("options").cloned().unwrap_or(json!({}));
     let t0 = std::time::Instant::now();
-    // A caller may lower the budget (tests), never raise it.
-    let budget = r.meta.get("memoryBudget").and_then(|v| v.as_u64()).map_or_else(crate::mem::import_budget, |b| b.min(crate::mem::import_budget()));
-    match import_within(&name, bytes, &companions, options, progress, budget) {
+    // "Open anyway": the user agreed to go past the comfortable budget, up to the hard cap the
+    // core works out itself. A caller may lower the budget (tests), never raise it: one fixed budget.
+    let open_anyway = r.meta.get("openAnyway").and_then(|v| v.as_bool()) == Some(true);
+    let system = Budget::system(open_anyway);
+    let budget = r.meta.get("memoryBudget").and_then(|v| v.as_u64()).map_or(system, |b| Budget::fixed(b.min(system.comfortable)));
+    match import_budgeted(&name, bytes, &companions, options, progress, budget) {
         Ok(imp) => Ok(encode(imp, t0.elapsed().as_secs_f64())),
         Err(e) => Err(e.to_json()),
     }
@@ -757,6 +1107,12 @@ pub fn check_companions(sizes: impl IntoIterator<Item = u64>) -> Result<(), Impo
 /// entries `{model: {sha256, size, file}, companions: [{name, sha256, size, file}]}`
 /// that saving uses instead of the page holding the file.
 pub fn run_path(model: &std::path::Path, name: &str, companions: &[(String, std::path::PathBuf)], options: Value, cache_dir: &std::path::Path, progress: &Progress) -> Result<Container, String> {
+    run_path_with(model, name, companions, options, cache_dir, progress, false)
+}
+
+/// `run_path`, with `open_anyway` when the user agreed to use more than the comfortable memory
+/// budget after a `needsMemoryOk` answer (see `Budget`).
+pub fn run_path_with(model: &std::path::Path, name: &str, companions: &[(String, std::path::PathBuf)], options: Value, cache_dir: &std::path::Path, progress: &Progress, open_anyway: bool) -> Result<Container, String> {
     use crate::modelfile::{copy_into_cache, CopyError, Mapped};
     let fail = |e: String| if progress.cancelled() { ImportFail::aborted().to_json() } else { ImportFail::new("badFile").with("detail", e).to_json() };
     let copy_fail = |e: CopyError| match e {
@@ -803,14 +1159,15 @@ pub fn run_path(model: &std::path::Path, name: &str, companions: &[(String, std:
     let comps = as_record(comps);
     let borrowed: Vec<(String, &[u8])> = comps.iter().map(|(n, m)| (n.clone(), m.bytes())).collect();
     let map = Mapped::open(&cached.path).map_err(fail)?;
-    match import_mapped(name, map.bytes(), &cached.sha256, &borrowed, options, progress) {
-        Ok(imp) => {
-            let cache = json!({
-                "model": { "sha256": cached.sha256, "size": cached.size, "file": cached.path.file_name().and_then(|f| f.to_str()).unwrap_or("") },
-                "companions": comp_meta,
-            });
-            Ok(encode_with(imp, t0.elapsed().as_secs_f64(), Some(cache)))
-        }
+    let cache = json!({
+        "model": { "sha256": cached.sha256, "size": cached.size, "file": cached.path.file_name().and_then(|f| f.to_str()).unwrap_or("") },
+        "companions": comp_meta,
+    });
+    match import_mapped(name, map.bytes(), &cached.sha256, &borrowed, options, progress, Budget::system(open_anyway)) {
+        Ok(imp) => Ok(encode_with(imp, t0.elapsed().as_secs_f64(), Some(cache))),
+        // The cache copies are made: "Open anyway" imports them again by name ({cached, name})
+        // instead of copying and hashing the user's file a second time.
+        Err(e) if e.code == "needsMemoryOk" => Err(e.with("cache", cache).to_json()),
         Err(e) => Err(e.to_json()),
     }
 }
@@ -895,5 +1252,33 @@ mod cache_tests {
         std::fs::write(&other, b"3D Geometry").unwrap();
         assert!(super::cache_files(&[other], &cache, &p).err().unwrap().contains("aborted"));
         let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+
+    /// Over the comfortable budget but within the hard cap: needsMemoryOk with the estimate and
+    /// the memory free now; with open_anyway it imports; over the hard cap: tooBigMemory.
+    #[test]
+    fn needs_memory_ok_then_open_anyway() {
+        let mut obj = String::new();
+        for i in 0..2000 {
+            obj.push_str(&format!("v {i} 0 0\nv {i} 1 0\nv {i} 0 1\nf {} {} {}\n", 3 * i + 1, 3 * i + 2, 3 * i + 3));
+        }
+        let est = estimate("obj", obj.as_bytes()).bytes;
+        // A hard cap far above the estimate: the heap check counts the whole process, and other
+        // tests allocate in parallel.
+        let b = Budget { comfortable: est / 2, hard: 1 << 40, available: 5 << 30, open_anyway: false };
+        let run = |b: Budget| import_budgeted("m.obj", obj.as_bytes(), &[], json!({}), &Progress::new(), b);
+        let e = run(b).err().expect("asks first");
+        assert_eq!(e.code, "needsMemoryOk");
+        assert_eq!(e.params["freeGb"], json!("5.0"));
+        assert_eq!(e.params["gb"], json!(gb_up(est)));
+        assert!(run(Budget { open_anyway: true, ..b }).is_ok());
+        assert_eq!(run(Budget { hard: est / 2, ..b }).err().unwrap().code, "tooBigMemory");
+        assert_eq!(run(Budget::fixed(est / 2)).err().unwrap().code, "tooBigMemory");
+        assert!(run(Budget::fixed(1 << 40)).is_ok());
     }
 }

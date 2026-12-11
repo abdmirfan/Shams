@@ -16,6 +16,8 @@ export function futureDeps(host: AnalysisHost): FutureDeps {
     site: () => ({ id: s().site.id, name: lang() === "ar" ? s().site.name.ar : s().site.name.en }),
     climateKey: () => `${s().site.id}@${s().release ?? ""}`,
     saveEpw: svc.saveFile ? (name, text) => svc.saveFile!(name, text, "epw") : undefined,
+    projectFuture: svc.futureClimate ? () => svc.futureClimate!() : undefined,
+    useFuture: svc.useFutureClimate ? (settings) => svc.useFutureClimate!(settings) : undefined,
     onEdit: () => host.markDirty(),
   };
 }

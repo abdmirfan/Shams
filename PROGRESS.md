@@ -217,6 +217,22 @@ Shared material system (docs/ladybug-parity.md sections 11-12). Library version 
 - Opus re-review (`reviews/rereview-rooms-e1.md`) fixed: T-junction early exit removed, glass edges by orientation + width, glass assigned by area nearest first, ground below groundZ, check-ground only for rooms standing on nothing, edge-crossing overlap test, near-straight corners dropped, centre-fan windows, RoomStore restarts waiters, faster Hertel-Mehlhorn. Open nits: N3 (gap side), N4 (closure helper), N6 (averaged plane).
 - Next: PR to main on Irfan's OK. The main thread wires the UI (room role, issues list, `services.rooms`).
 
+## PAUSED 2026-12-11 08:07 Baghdad (Irfan asleep; resume only on his go)
+Main build state at the pause (main 0db560a):
+- In progress: 2 GB models on a 16 GB laptop. Laptop run (40M-triangle OBJ, 1.5 GB) showed the
+  import estimate about 1.4x too high (142 vs ~102 B/tri) and the budget counting standby memory
+  oddly, so the file was refused. Fix half done on branch `claude/memory-budget-wip` (bddc10e,
+  unreviewed, not building-checked): per-family recalibration (`tests/estimate_calibration.rs`,
+  OBJ group costs were mid-run), `needsMemoryOk` error + "Open anyway" dialog (`src/ui/memoryask.ts`)
+  up to a hard cap the core computes. Next: finish calibration (never underestimate any family),
+  tests, Opus review, then Windows run on the laptop (incl. peak RSS printing 0 there).
+- Waiting on Irfan (cards in the main thread): merge PR 4 (carbon, overheating, green-building
+  pre-check, future-climate button; head 8881f25) and then paste `reviews/carbon-credits-for-main.md`
+  notices + Methods; downloads (DESNZ, OEKOBAUDAT samples, CLF, PVGIS-SARAH3 for the ERA5 DNI/diffuse check).
+- Laptop queue: real-GPU check of the future-climate switch, daylight-on-runEngine checks,
+  live OEKOBAUDAT fetch, live-link manual tests. No laptop run is active.
+- After engines PR 3 + rooms branch merge: wire RoomStore (services.rooms, "room" role, rolechange).
+
 ## Known gaps / next steps
 - Tauri CSP: `script-src` has `'unsafe-eval'` because rhino3dm's embind glue builds functions with `new Function` (review B1); `'wasm-unsafe-eval'` is for all wasm (rhino3dm, web-ifc, Draco, meshopt). web-ifc runs single-threaded (no SharedArrayBuffer, no workers, no blob:); the Draco decoder starts its own blob: workers, already covered by `worker-src 'self' blob:`.
 - Windows build paused until Irfan says go; development and testing run in the cloud with a headless browser. Sun-hours validation against Ladybug is still to do on Windows.

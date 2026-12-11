@@ -1,0 +1,8 @@
+SYNTHETIC test table in the layout clf-convert.mjs expects; not CLF data,,,,,,
+,,,,,,
+Category,Product Type,Description,Geography,CLF Baseline GWP (kg CO2e per declared unit),Declared Unit,Density (kg/m3)
+Masonry,Clay brick,Fixture row,North America,"1,234.5",1 metric ton,
+,Concrete masonry unit,Fixture row,North America,300,1 m3,2000
+Insulation,Expanded polystyrene,Fixture row,USA,2.5,1 m2 @ RSI-1,
+Insulation,Gypsum board,Fixture row,USA,250,1 MSF 5/8 in,
+Wood,Note row without value,,,n/a,1 m3,

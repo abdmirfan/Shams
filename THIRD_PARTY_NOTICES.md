@@ -1504,6 +1504,52 @@ Models, institutions and data citations (CMIP6 Citation Service, via WCRP-CMIP/C
     Good, Peter et al. (2019). MOHC UKESM1.0-LL model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1567
 ```
 
+## Carbon tool data (Carbon panel, `src/architect/carbon/`)
+
+### CLF North American Material Baselines (bundled data file, CC BY-SA 4.0)
+
+- File: `data/carbon/clf-baselines/clf-baselines.json`. It has its own `LICENSE` and `README.md` in that folder.
+- Licence: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0), https://creativecommons.org/licenses/by-sa/4.0/
+- Attribution: Data: Carbon Leadership Forum, CLF North American Material Baselines (Waldman, B., Habchi, R. and Palmeri, J.; 2025 report, 2026 Table of Values), https://carbonleadershipforum.org/clf-north-american-material-baselines/, licensed under CC BY-SA 4.0.
+- Changes made by Noor:
+  - rows without a numeric baseline GWP left out;
+  - declared unit parsed into kind and amount;
+  - kg per declared unit taken from the row's density or mass where given;
+  - GWP per kg computed from those two.
+  - Values are otherwise unmodified.
+- Scope of the licence: ShareAlike applies to this data file only. Noor's code reads it as separate data and is not covered.
+- **Current state:** the file ships with `status: "not-converted"` and no entries until it is filled from the official 2026 spreadsheet with `tools/carbon/clf-convert.mjs`.
+
+### ÖKOBAUDAT (fetched on the user's machine, not redistributed)
+
+- Contains data from ÖKOBAUDAT, Federal Ministry for Housing, Urban Development and Building (BMWSB) / BBSR, www.oekobaudat.de.
+- The user's own copy of Noor fetches generic datasets from the official soda4LCA service (`https://www.oekobaudat.de/OEKOBAU.DAT/resource`) and keeps them only in the local cache.
+- Values are used unmodified, per declared unit. The dataset UUID, version and fetch date are shown with each value.
+- BMWSB/BBSR assume no responsibility for the accuracy of the data.
+- In-app label next to each value: "Data: ÖKOBAUDAT (BBSR), unmodified values".
+
+### Electricity carbon intensity (Ember via Our World in Data, CC BY 4.0)
+
+- Source line: Ember (2026) and other sources – with major processing by Our World in Data, "Carbon intensity of electricity generation".
+- Value used: Iraq, 2024, 683.1 gCO2e/kWh.
+- https://ourworldindata.org/grapher/carbon-intensity-electricity
+- Licensed under CC BY 4.0.
+
+### UK DESNZ GHG conversion factors 2026 (OGL v3.0)
+
+- Contains public sector information licensed under the Open Government Licence v3.0.
+- Source: UK Government GHG Conversion Factors for Company Reporting 2026, DESNZ, methodology report, Table 5 (p. 23): diesel (100 % mineral diesel) well-to-tank, 17.5 kgCO2e/GJ (NCV).
+- https://www.gov.uk/government/publications/greenhouse-gas-reporting-conversion-factors-2026
+
+### IPCC 2006 Guidelines (cited default factors)
+
+Source: IPCC (2006) Guidelines for National Greenhouse Gas Inventories, Vol. 2 (Energy):
+- Ch. 1, Table 1.2 (p. 1.18): NCV of gas/diesel oil, 43.0 TJ/Gg.
+- Ch. 1, Table 1.4 (p. 1.23): CO2 74 100 kg/TJ.
+- Ch. 2, Tables 2.2 and 2.5: CH4 and N2O.
+
+https://www.ipcc-nggip.iges.or.jp/public/2006gl/vol2.html
+
 ## Not included
 
 - SketchUp (.skp): the SketchUp SDK licence does not allow this use. Users export from SketchUp as DAE or OBJ.
