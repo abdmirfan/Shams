@@ -15,12 +15,15 @@ import { dayOfYear, sunAt, type Moment } from "../solar/time";
 import { runAnnual, type AnnualReducer } from "./annual";
 import { LM83_OCCUPANCY, spatialMetrics, type Occupancy, type PointMetrics } from "./metrics";
 import { floorSensors, type RadModel } from "./model";
-import { cleanupJob, runPointInTime, writeScene, type DaylightSky, type RadExec, type RadQuality } from "./run";
+import { cleanupJob, runPointInTime, step, writeScene, type DaylightSky, type RadExec, type RadQuality } from "./run";
 import { screenFloor, type FloorScreen } from "./screen";
+import { groupedGlassText, groupsPresent, sideRays, windowGroups } from "./blinds";
+import { modifierText, rotateNorthUp } from "./radscene";
+import type { BlindsSetup, BlindsSummary } from "./reduce";
 
 export type DaylightMode = "df" | "point" | "annual";
 export type PointSkyKind = "clear" | "intermediate" | "overcast" | "epw";
-export type StudyStage = "screen" | "sky" | "octree" | "rays" | "coefficients" | "sun" | "combine";
+export type StudyStage = "screen" | "groups" | "sky" | "octree" | "blinds" | "rays" | "coefficients" | "sun" | "combine";
 
 /** The daylight factor guideline of the summary: share of the floor with DF at or above this (%). */
 export const DF_TARGET = 2;
@@ -82,13 +85,23 @@ export interface StudyInput {
   sky?: DaylightSky;
   /** Annual: weather file text, and where the combine runs (the reducer holds occupancy and thresholds), made for the sensor count. */
   epwText?: string;
-  reducer?: (sensors: number) => AnnualReducer & { readonly metrics: PointMetrics };
+  reducer?: (sensors: number, blinds?: BlindsSetup) => AnnualReducer & { readonly metrics: PointMetrics };
+  /**
+   * Annual: operable blinds as IES LM-83 asks (blinds.ts), with the closed shade's diffuse transmittance.
+   * Omitted: blinds open all year.
+   */
+  blinds?: { shade: number };
   signal?: AbortSignal;
   onStage?: (stage: StudyStage, done: number, total: number, line?: string) => void;
 }
 
+/** What the window-group test found. */
+export interface WindowGroupsInfo { groups: number[]; exterior: number; triangles: number }
+
 export interface StudyOutput {
   mode: DaylightMode;
+  /** Annual with blinds asked for: whether they were applied (exterior glass found), the shade, the groups and the schedule. */
+  blinds?: { applied: boolean; shade: number; groups: WindowGroupsInfo | null; summary: BlindsSummary[] } | null;
   /** Which floor cells are sensors (null: all); the values below are for those, in cell order. */
   screen: FloorScreen | null;
   /** Sensor positions (model axes, with the work-plane height). */
@@ -141,13 +154,37 @@ async function study(i: StudyInput, job: { handedOver: boolean }): Promise<Study
   const { points, normals } = floorSensors(cells, count, i.height);
   const base = { exec: i.exec, jobId: i.jobId, modifiers: i.model.modifiers, scene: i.model.scene, sceneFiles, points, normals, northDeg: i.northDeg, quality: i.quality, signal: i.signal };
   if (i.mode === "annual") {
-    const reducer = i.reducer!(count);
+    // Window groups for the blinds: which glass is exterior, and which façade it faces.
+    let blinds: { glassText: string; glassFrom: number; groups: number[]; shade: number } | undefined;
+    let blindsSetup: BlindsSetup | undefined;
+    let glassGroups: WindowGroupsInfo | null = null;
+    if (i.blinds && i.model.glassTris.count > 0) {
+      i.onStage?.("groups", 0, 1);
+      const g = i.model.glassTris;
+      const opaque = sceneFiles.slice(0, i.model.glassFrom);
+      await step(i, { program: "oconv", args: ["opmat.rad", ...opaque], files: [{ name: "opmat.rad", text: modifierText(i.model.modifiers) }], stdoutFile: "opaque.oct", keep: true }, log);
+      const r = await step(i, { program: "rtrace", args: ["-h", "-oL", "-ab", "0", "opaque.oct"], stdin: sideRays(g), stdoutFile: "sides.txt", read: ["sides.txt"], keep: true }, log);
+      const text = r.files.find((f) => f.name === "sides.txt")?.text ?? r.stdout;
+      const dist = text.split("\n").map((l) => l.trim()).filter(Boolean).map(Number);
+      const group = windowGroups(g, dist);
+      const groups = groupsPresent(group);
+      glassGroups = { groups, exterior: group.reduce((a, k) => a + (k > 0 ? 1 : 0), 0), triangles: g.count };
+      if (groups.length) {
+        blinds = { glassText: groupedGlassText(g, group), glassFrom: i.model.glassFrom, groups, shade: i.blinds.shade };
+        blindsSetup = { groups, sensors: rotateNorthUp(points, i.northDeg), glass: g, glassGroup: group };
+      }
+      i.onStage?.("groups", 1, 1);
+    }
+    const reducer = i.reducer!(count, blindsSetup);
     job.handedOver = true;
     const run = await runAnnual({
-      ...base, epw: i.epwText!, groundReflectance: i.ground, reducer,
+      ...base, epw: i.epwText!, groundReflectance: i.ground, reducer, blinds,
       onProgress: (stage, done, total) => i.onStage?.(stage, done, total),
     });
-    return { mode: "annual", screen, points, df: null, lux: null, metrics: reducer.metrics, commands: [...log, ...run.commands], sunCount: run.sunCount, litHours: run.litHours };
+    return {
+      mode: "annual", screen, points, df: null, lux: null, metrics: reducer.metrics, commands: [...log, ...run.commands], sunCount: run.sunCount, litHours: run.litHours,
+      blinds: i.blinds ? { applied: !!blinds, shade: i.blinds.shade, groups: glassGroups, summary: run.blinds ?? [] } : null,
+    };
   }
   job.handedOver = true;
   const r = await runPointInTime({ ...base, sky: sky!, onProgress: (stage, line) => i.onStage?.(stage, 0, count, line) });

@@ -57,19 +57,20 @@ describe("registry and settings", () => {
   it("defaults: daylight factor, 0.75 m, 0.5 m, standard, ground 0.2, LM-83 hours", () => {
     expect(dl.defaultDaylightSettings()).toEqual({
       mode: "df", layers: null, keepOpen: false, height: 0.75, cellSize: 0.5, quality: "standard", ground: 0.2, sky: "clear", month: 3, day: 21, hour: 12, occStart: 8, occEnd: 18, metric: "da",
+      blinds: true, shade: "unknown", shadeT: 0.1,
     });
   });
 
   it("round-trips through the panel; undefined gives the defaults; junk is cleaned", () => {
     const h = fakeHost();
     const p = new dl.DaylightPanel(h.host);
-    const s = { mode: "annual" as const, layers: ["Floor"], keepOpen: true, height: 0.85, cellSize: 1, quality: "high" as const, ground: 0.3, sky: "epw" as const, month: 6, day: 30, hour: 9.5, occStart: 9, occEnd: 17, metric: "udiUseful" as const };
+    const s = { mode: "annual" as const, layers: ["Floor"], keepOpen: true, height: 0.85, cellSize: 1, quality: "high" as const, ground: 0.3, sky: "epw" as const, month: 6, day: 30, hour: 9.5, occStart: 9, occEnd: 17, metric: "udiUseful" as const, blinds: false, shade: "custom" as const, shadeT: 0.15 };
     p.applySettings(JSON.parse(JSON.stringify(s)));
     expect(p.getSettings()).toEqual(s);
     p.applySettings(undefined);
     expect(p.getSettings()).toEqual(dl.defaultDaylightSettings());
-    const c = dl.cleanDaylightSettings({ mode: "x", layers: [1, "A", ""], keepOpen: "yes", height: -3, cellSize: 0, quality: "ultra", ground: 7, sky: "foggy", month: 2, day: 31, hour: 30, occStart: -1, occEnd: 99, metric: "nope" });
-    expect(c).toEqual({ ...dl.defaultDaylightSettings(), layers: ["A"], height: 0, cellSize: 0.1, ground: 1, month: 2, day: 28, hour: 23.99, occStart: 0, occEnd: 24 });
+    const c = dl.cleanDaylightSettings({ mode: "x", layers: [1, "A", ""], keepOpen: "yes", height: -3, cellSize: 0, quality: "ultra", ground: 7, sky: "foggy", month: 2, day: 31, hour: 30, occStart: -1, occEnd: 99, metric: "nope", blinds: "yes", shade: "venetian", shadeT: 3 });
+    expect(c).toEqual({ ...dl.defaultDaylightSettings(), layers: ["A"], height: 0, cellSize: 0.1, ground: 1, month: 2, day: 28, hour: 23.99, occStart: 0, occEnd: 24, shadeT: 0.6 });
     expect(dl.cleanDaylightSettings("junk")).toEqual(dl.defaultDaylightSettings());
     p.dispose();
   });
@@ -85,7 +86,8 @@ describe("registry and settings", () => {
     }
     expect(methodsContent.en.sections.find((x) => x.id === "daylight")!.method).toMatch(/179 Σc wc \[ DCtot·Stot − DCdir·Sdir \+ SUN \]/);
     for (const k of ["lm83", "nabil05", "reinhart01"]) expect(SOURCES[k]).toBeTruthy();
-    expect(methodsContent.en.sections.find((x) => x.id === "daylight")!.limits.join(" ")).toMatch(/blinds is not applied yet/);
+    expect(methodsContent.en.sections.find((x) => x.id === "daylight")!.limits.join(" ")).toMatch(/LM-83-23\) could not be checked/);
+    expect(methodsContent.en.sections.find((x) => x.id === "daylight")!.method).toMatch(/Tn × τ_blind/);
   });
 });
 
@@ -539,7 +541,7 @@ describe("annual metrics", () => {
     const el = render(panel);
     expect(el.text()).toContain(en.daylight.metricNames.da);
     expect(el.text()).toContain("Spatial DA");
-    expect(el.text()).toContain("not applied yet");
+    expect(el.text()).toContain(en.daylight.blindsNone);
     expect(panel.exportData()!.legendTitle).toBe(en.daylight.legendMetric.da);
     expect(panel.exportData()!.legend.max).toBe(100);
     panel.applySettings({ ...panel.getSettings(), metric: "aseHours" });
@@ -557,7 +559,7 @@ describe("annual metrics", () => {
     expect(lines.some((l) => /^# Noor .* - daylight \(Radiance\); material library/.test(l))).toBe(true);
     expect(text).toContain("Weather file: Baghdad ERA5 test");
     expect(text).toContain("Quality: standard");
-    expect(text).toContain("not applied");
+    expect(text).toContain("Operable blinds: asked for, but no exterior glass was found");
     expect(text).toContain("Occupied hours: 8:00 to 18:00");
     const head = lines.find((l) => l.startsWith("x_m"))!;
     expect(head).toBe("x_m,y_m,z_m,area_m2,da_300lx_percent,cda_300lx_percent,udi_below_100lx_percent,udi_100_3000lx_percent,udi_above_3000lx_percent,ase_hours_over_1000lx_direct");
@@ -568,6 +570,45 @@ describe("annual metrics", () => {
     saved.length = 0;
     panel.dispose();
     void h;
+  }, 120_000);
+
+  it("operable blinds (default on): the south window is found, its blinds close in sunny hours, results, sheet and CSV say so", async () => {
+    // Window-side rays (rtrace -oL) escape to the sky only towards the south (−y); the floor screen's rays hit the ceiling.
+    const fake = fakeRadExec({ suns: 120, dc: 100, sun: 1, ceiling: (_x, _y, _z, _dx, dy) => (dy < -0.2 ? Infinity : 3) });
+    setRadianceExec(fake);
+    const { panel, p } = panelFor(roomModel().root);
+    panel.applySettings({ ...dl.defaultDaylightSettings(), mode: "annual" });
+    await panel.run();
+    expect(p.error).toBeNull();
+    const b = p.result.out.blinds;
+    expect(b.applied).toBe(true);
+    expect(b.shade).toBeCloseTo(0.05, 9);
+    expect(b.groups.groups).toEqual([5]);
+    expect(b.summary).toHaveLength(1);
+    expect(b.summary[0].closedHours).toBeGreaterThan(0);
+    // One chunk: the base (3 rcontrib), the south group open (3) and closed (1), and the trigger pass (1).
+    expect(fake.calls.filter((c) => c.program === "rcontrib")).toHaveLength(8);
+    expect(fake.folders.size).toBe(0);
+    const el = render(panel);
+    expect(el.text()).toContain(en.daylight.groupNames.S);
+    expect(el.text()).toMatch(new RegExp(`closed ${(100 * b.summary[0].closedShare).toFixed(1).replace(".", "\\.")} % of occupied hours \\(${b.summary[0].closedHours} h\\)`));
+    expect(panel.exportData()!.sheet!.method).toContain("Operable blinds as IES LM-83 asks");
+    const csv = el.button(en.daylight.downloadCsv)!;
+    csv.fire("click");
+    await vi.waitFor(() => expect(saved.length).toBe(1));
+    const text = saved[0].text;
+    expect(text).toContain("Operable blinds (IES LM-83): per window group");
+    expect(text).toContain("closed blind 5 % diffuse transmittance");
+    expect(text).toMatch(/Blinds S: closed [\d.]+ % of occupied hours/);
+    saved.length = 0;
+    // Blinds off: the plain run, and the panel says the blinds stay open.
+    panel.applySettings({ ...panel.getSettings(), blinds: false });
+    fake.calls.length = 0;
+    await panel.run();
+    expect(p.result.out.blinds).toBeNull();
+    expect(fake.calls.filter((c) => c.program === "rcontrib")).toHaveLength(3);
+    expect(render(panel).text()).toContain(en.daylight.blindsOff);
+    panel.dispose();
   }, 120_000);
 
   it("survives the shared pool recreating its workers mid-run (another study cancelled): the tables are sent again", async () => {

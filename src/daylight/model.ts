@@ -19,7 +19,7 @@ import { getMaterial } from "../materials/library";
 import { effectiveValue, materialTrianglesSliced, type MaterialTriangles } from "../materials/scene";
 import type { PropertyKey } from "../materials/types";
 import { emptyGlassReport, thinGlass, type ThinGlassReport } from "./glass";
-import { sceneChunks, type RadModifier } from "./radscene";
+import { northUp, sceneChunks, type RadModifier } from "./radscene";
 
 export interface DefaultedMaterial {
   id: string;
@@ -31,8 +31,12 @@ export interface DefaultedMaterial {
 
 export interface RadModel {
   modifiers: RadModifier[];
-  /** Scene text pieces of about 1 MB, north-up. */
+  /** Scene text pieces of about 1 MB, north-up: the opaque surfaces first, then the glass from `glassFrom` on. */
   scene: string[];
+  /** Index of the first glass-only piece of `scene` (scene.length when there is no glass). */
+  glassFrom: number;
+  /** The glass triangles written (thin-glass faces left out), north-up, for window groups (blinds.ts). */
+  glassTris: GlassTriangles;
   /** Triangles written to the scene. */
   triangles: number;
   /** Triangles with no area, left out. */
@@ -40,6 +44,14 @@ export interface RadModel {
   defaulted: DefaultedMaterial[];
   /** Thin glass solids written as one pane, and glass that may still be crossed twice. */
   glass: ThinGlassReport;
+}
+
+export interface GlassTriangles {
+  /** 9 floats per triangle, metres, north-up frame. */
+  positions: Float64Array;
+  /** Modifier index per triangle. */
+  modifier: Uint16Array;
+  count: number;
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
@@ -86,18 +98,48 @@ export async function radModelFromTriangles(tris: MaterialTriangles, northDeg: n
   const isGlass = modifiers.map((m) => m.kind === "glass");
   let glass = { skip: null as Uint8Array | null, report: emptyGlassReport() };
   if (isGlass.some(Boolean)) glass = await thinGlass(tris.positions, tris.count, modifier, isGlass, check);
-  const gen = sceneChunks({ positions: tris.positions, modifier, count: tris.count, skip: glass.skip }, northDeg, STEP_BYTES);
-  const scene: string[] = [];
-  let acc: string[] = [], size = 0, skipped = 0;
-  for (;;) {
-    const r = gen.next();
-    if (r.done) { skipped = r.value.skipped; break; }
-    acc.push(r.value); size += r.value.length;
-    if (size >= PIECE_BYTES) { scene.push(acc.join("")); acc = []; size = 0; }
-    await check();
+  // Opaque surfaces first, then the glass in pieces of its own: a study with window groups (blinds.ts)
+  // writes the glass again with a modifier per group and leaves these glass pieces out.
+  const opaqueSkip = new Uint8Array(tris.count), glassSkip = new Uint8Array(tris.count);
+  let glassCount = 0;
+  for (let t = 0; t < tris.count; t++) {
+    const g = isGlass[modifier[t]];
+    opaqueSkip[t] = g || glass.skip?.[t] ? 1 : 0;
+    glassSkip[t] = !g || glass.skip?.[t] ? 1 : 0;
+    if (!glassSkip[t]) glassCount++;
   }
-  if (acc.length) scene.push(acc.join(""));
-  return { modifiers, scene, triangles: tris.count - skipped - glass.report.dropped, skipped, defaulted, glass: glass.report };
+  const scene: string[] = [];
+  let skipped = 0;
+  const pieces = async (skip: Uint8Array) => {
+    const gen = sceneChunks({ positions: tris.positions, modifier, count: tris.count, skip }, northDeg, STEP_BYTES);
+    let acc: string[] = [], size = 0;
+    for (;;) {
+      const r = gen.next();
+      if (r.done) { skipped += r.value.skipped; break; }
+      acc.push(r.value); size += r.value.length;
+      if (size >= PIECE_BYTES) { scene.push(acc.join("")); acc = []; size = 0; }
+      await check();
+    }
+    if (acc.length) scene.push(acc.join(""));
+  };
+  await pieces(opaqueSkip);
+  const glassFrom = scene.length;
+  await pieces(glassSkip);
+  // The glass triangles themselves (north-up), for the window groups.
+  const { c, s } = northUp(northDeg);
+  const gp = new Float64Array(9 * glassCount), gm = new Uint16Array(glassCount);
+  for (let t = 0, j = 0; t < tris.count; t++) {
+    if (glassSkip[t]) continue;
+    for (let k = 0; k < 3; k++) {
+      const o = 9 * t + 3 * k, x = tris.positions[o], y = tris.positions[o + 1];
+      gp[9 * j + 3 * k] = c * x - s * y; gp[9 * j + 3 * k + 1] = s * x + c * y; gp[9 * j + 3 * k + 2] = tris.positions[o + 2];
+    }
+    gm[j++] = modifier[t];
+  }
+  return {
+    modifiers, scene, glassFrom, glassTris: { positions: gp, modifier: gm, count: glassCount },
+    triangles: tris.count - skipped - glass.report.dropped, skipped, defaulted, glass: glass.report,
+  };
 }
 
 /** The Radiance model of the whole model root: every triangle, analysis and context. */

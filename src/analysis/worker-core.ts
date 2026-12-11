@@ -18,7 +18,7 @@ import { mrtCells, mrtTables, type MrtChunk, type MrtSetup, type MrtTables } fro
 import { makeClosestHit, type ClosestHit } from "../urban/mrtrays";
 import { nearestTriangles } from "../urban/cellmaterial";
 import { petWorkerCalls } from "../urban/comfortpet";
-import { reduceChunk, reduceSetup, type ReduceSetup, type ReduceState } from "../daylight/reduce";
+import { reduceChunk, reduceSetup, type ReduceSetup, type ReduceState, reduceSchedule, reduceTrigger } from "../daylight/reduce";
 import type { ChunkCoefficients } from "../daylight/annual";
 import { computeSunHours, emptyOccluder, packOccluder, type PackedOccluder } from "./sunhours";
 
@@ -208,6 +208,17 @@ export const CALLS: Record<string, (args: any, ctx: CallContext) => unknown> = {
   dayReduceChunk: (a: { key: number; count: number; c: ChunkCoefficients }) => {
     if (!dayCache || dayCache.key !== a.key) throw new Error("dayReduceChunk: run tables not in this worker");
     return reduceChunk(dayCache.state, a.count, a.c);
+  },
+  /** Annual daylight with blinds, pass A: trigger counts of a chunk's suns per window group. */
+  dayReduceTrigger: (a: { key: number; first: number; count: number; sun: Float32Array[] }) => {
+    if (!dayCache || dayCache.key !== a.key) throw new Error("dayReduceTrigger: run tables not in this worker");
+    reduceTrigger(dayCache.state, a.first, a.count, a.sun);
+    return true;
+  },
+  /** Annual daylight with blinds: the schedule from the trigger counts. */
+  dayReduceSchedule: (a: { key: number }) => {
+    if (!dayCache || dayCache.key !== a.key) throw new Error("dayReduceSchedule: run tables not in this worker");
+    return reduceSchedule(dayCache.state);
   },
   /** Frees the sky tables of the finished run (~50 MB). */
   dayReduceRelease: () => { dayCache = null; return true; },

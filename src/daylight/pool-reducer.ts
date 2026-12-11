@@ -12,7 +12,7 @@
 import type { SunHoursPool } from "../analysis/pool";
 import type { AnnualReducer, ChunkCoefficients, SkyFiles } from "./annual";
 import { emptyMetrics, type MetricSettings, type Occupancy, type PointMetrics } from "./metrics";
-import { storeMetrics } from "./reduce";
+import { storeMetrics, type BlindsSetup, type BlindsSummary } from "./reduce";
 
 let keySeq = 0;
 
@@ -29,12 +29,19 @@ export interface PoolReducer extends AnnualReducer {
   release(): Promise<void>;
 }
 
-export function poolReducer(pool: Pick<SunHoursPool, "call" | "callAll">, o: { sensors: number; occupancy: Occupancy; metrics: MetricSettings; signal?: AbortSignal }): PoolReducer {
+export function poolReducer(pool: Pick<SunHoursPool, "call" | "callAll">, o: { sensors: number; occupancy: Occupancy; metrics: MetricSettings; blinds?: BlindsSetup; signal?: AbortSignal }): PoolReducer {
   const key = ++keySeq;
   const metrics = emptyMetrics(o.sensors);
   let sky: SkyFiles | null = null;
   let resent = 0;
-  const setup = () => pool.call<{ sunCount: number; litHours: number }>("dayReduceSetup", { key, sky, occupancy: o.occupancy, metrics: o.metrics }, { signal: o.signal });
+  const setup = () => pool.call<{ sunCount: number; litHours: number }>("dayReduceSetup", { key, sky, occupancy: o.occupancy, metrics: o.metrics, blinds: o.blinds }, { signal: o.signal });
+  // With blinds the trigger counts and the schedule live in the worker with the tables: a worker that
+  // lost them (the pool was recreated) cannot rebuild them from the sky alone, so the run fails with a
+  // clear message instead of being retried with an empty schedule.
+  const noRetry = (e: unknown) => {
+    if (o.blinds && TABLES_GONE.test((e as Error)?.message ?? "")) throw new Error("Another analysis restarted the workers during the blind schedule; run the daylight study again.");
+    throw e;
+  };
   return {
     metrics,
     get resent() { return resent; },
@@ -42,7 +49,18 @@ export function poolReducer(pool: Pick<SunHoursPool, "call" | "callAll">, o: { s
       sky = files;
       return setup();
     },
+    async trigger(first: number, count: number, sun: Float32Array[]) {
+      await pool.call("dayReduceTrigger", { key, first, count, sun }, { signal: o.signal }).catch(noRetry);
+    },
+    async schedule() {
+      return pool.call<BlindsSummary[]>("dayReduceSchedule", { key }, { signal: o.signal }).catch(noRetry);
+    },
     async chunk(first: number, count: number, c: ChunkCoefficients) {
+      if (o.blinds) {
+        const m = await pool.call<PointMetrics>("dayReduceChunk", { key, count, c }, { signal: o.signal }).catch(noRetry);
+        storeMetrics(metrics, first, m);
+        return;
+      }
       for (let attempt = 0; ; attempt++) {
         try {
           const m = await pool.call<PointMetrics>("dayReduceChunk", { key, count, c }, { signal: o.signal });

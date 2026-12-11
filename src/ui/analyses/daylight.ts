@@ -32,8 +32,10 @@ import { getRadianceExec } from "../../daylight/exec";
 import { DEFAULT_METRICS, LM83_OCCUPANCY, type PointMetrics } from "../../daylight/metrics";
 import type { ThinGlassReport } from "../../daylight/glass";
 import { buildRadModel, type DefaultedMaterial } from "../../daylight/model";
+import { GROUP_NAMES, SHADE_PRESETS, type ShadeKind } from "../../daylight/blinds";
 import type { FloorScreen } from "../../daylight/screen";
 import { poolReducer } from "../../daylight/pool-reducer";
+import type { BlindsSetup } from "../../daylight/reduce";
 import { RTRACE_PARAMS, type RadQuality } from "../../daylight/run";
 import { RCONTRIB_PARAMS, SKY_DIRECT_PARAMS, SUN_PARAMS } from "../../daylight/annual";
 import {
@@ -84,12 +86,29 @@ export interface DaylightSettings {
   occStart: number;
   occEnd: number;
   metric: AnnualMetric;
+  /** Annual: operable blinds as IES LM-83 asks (closed per window group when the sun gets in). */
+  blinds: boolean;
+  /** The closed blind: a preset or a custom diffuse transmittance. */
+  shade: ShadeKind;
+  /** Custom closed-blind transmittance (used when shade is "custom"). */
+  shadeT: number;
 }
+
+/** Closed-blind transmittance range accepted for a custom blind. */
+export const SHADE_T_RANGE = { min: 0.01, max: 0.6 } as const;
+const SHADES: ShadeKind[] = ["unknown", "louvres", "custom"];
+
+/** A closed-blind transmittance as per cent text: "5", "12.8". */
+const shadePct = (t: number) => { const p = Math.round(1000 * t) / 10; return fnum(p, Number.isInteger(p) ? 0 : 1); };
+
+/** Diffuse transmittance of the closed blind the settings choose. */
+export const shadeTransmittance = (s: Pick<DaylightSettings, "shade" | "shadeT">) => (s.shade === "custom" ? s.shadeT : SHADE_PRESETS[s.shade]);
 
 export function defaultDaylightSettings(): DaylightSettings {
   return {
     mode: "df", layers: null, keepOpen: false, height: 0.75, cellSize: 0.5, quality: "standard", ground: 0.2,
     sky: "clear", month: 3, day: 21, hour: 12, occStart: LM83_OCCUPANCY.start, occEnd: LM83_OCCUPANCY.end, metric: "da",
+    blinds: true, shade: "unknown", shadeT: 0.1,
   };
 }
 
@@ -117,6 +136,9 @@ export function cleanDaylightSettings(raw: unknown): DaylightSettings {
     occStart: int(o.occStart, 0, 23, d.occStart),
     occEnd: int(o.occEnd, 1, 24, d.occEnd),
     metric: oneOf(o.metric, ANNUAL_METRICS, d.metric),
+    blinds: bool(o.blinds, d.blinds),
+    shade: oneOf(o.shade, SHADES, d.shade),
+    shadeT: num(o.shadeT, SHADE_T_RANGE.min, SHADE_T_RANGE.max, d.shadeT),
   };
 }
 
@@ -208,6 +230,8 @@ export class DaylightPanel implements AnalysisPanel {
   private task: TaskHandle | null = null;
   private stage = "";
   private progress = 0;
+  /** The run reported a blinds pass (annual with blinds), so the coefficients start later on the bar. */
+  private sawBlinds = false;
   private error: string | null = null;
   private message: { ok: boolean; text: string } | null = null;
   private active = true;
@@ -285,7 +309,7 @@ export class DaylightPanel implements AnalysisPanel {
       fileWord: T.fileWord,
       sheet: {
         title: S.title, map: S.map, stats: this.legendTitle(r), unitsValue: fmt(S.unitsValue, { r: this.unitOf(r), u: "{u}" }),
-        method: fmt(method, { s: fnum(r.size, 2), h: fnum(r.used.height, 2), q: T.qualityNames[r.used.quality], g: fnum(r.used.ground, 2), c: r.climateLabel ?? "–", k: r.skyLabel }),
+        method: fmt(method, { s: fnum(r.size, 2), h: fnum(r.used.height, 2), q: T.qualityNames[r.used.quality], g: fnum(r.used.ground, 2), c: r.climateLabel ?? "–", k: r.skyLabel, b: this.blindsSheet(r) }),
       },
       csv: {
         title: this.csvTitle(r),
@@ -349,7 +373,6 @@ export class DaylightPanel implements AnalysisPanel {
 
   /** The header of the CSV files: what produced the numbers. */
   private stamp(r: Result): string[] {
-    const T = t().daylight;
     const u = r.used;
     const lines = [
       `Noor ${APP_VERSION} - daylight (Radiance); material library ${LIBRARY_VERSION}`,
@@ -367,8 +390,9 @@ export class DaylightPanel implements AnalysisPanel {
     if (u.mode === "annual") {
       lines.push(
         `Occupied hours: ${u.occStart}:00 to ${u.occEnd}:00 every day; DA ${DEFAULT_METRICS.daLux} lx, UDI ${DEFAULT_METRICS.udiLow}-${DEFAULT_METRICS.udiHigh} lx, ASE ${DEFAULT_METRICS.aseLux} lx for more than 250 h (direct sun only)`,
-        T.blindsNote,
+        this.blindsStamp(r),
       );
+      for (const g of r.out.blinds?.summary ?? []) lines.push(`Blinds ${GROUP_NAMES[g.group]}: closed ${fnum(100 * g.closedShare, 1)} % of occupied hours (${fnum(g.closedHours)} h), ${fnum(g.zoneSensors)} sensors in its zone`);
       const a = r.annual;
       if (a) lines.push(`Summary: mean DA ${fnum(100 * a.da, 1)} %, mean cDA ${fnum(100 * a.cda, 1)} %, sDA ${fnum(100 * a.sda, 1)} %, ASE ${fnum(100 * a.ase, 1)} %`);
     } else if (r.stats) {
@@ -381,6 +405,22 @@ export class DaylightPanel implements AnalysisPanel {
     lines.push(`Glass: ${fnum(g.solids)} glass solids written as one pane each (${fnum(g.dropped)} triangles, ${fnum(g.droppedArea, 1)} m2 left out); glass possibly crossed twice ${fnum(g.ambiguousArea, 1)} m2; separate glass layers 0.1-0.3 m apart ${fnum(g.layeredArea, 1)} m2`);
     lines.push("Coordinates: metres, Noor model axes");
     return lines;
+  }
+
+  /** The sheet's sentence on the blinds (annual). */
+  private blindsSheet(r: Result): string {
+    const S = t().daylight.sheet;
+    const b = r.out.blinds;
+    if (!b) return S.blindsOff;
+    return b.applied ? fmt(S.blindsOn, { t: shadePct(b.shade) }) : S.blindsNone;
+  }
+
+  /** One CSV header line on the blinds. */
+  private blindsStamp(r: Result): string {
+    const b = r.out.blinds;
+    if (!b) return "Operable blinds: not modelled (open all year, on request)";
+    if (!b.applied) return "Operable blinds: asked for, but no exterior glass was found (open all year)";
+    return `Operable blinds (IES LM-83): per window group (facade orientation), closed in an occupied hour when more than 2 % of the group's zone gets over 1000 lx of direct sun through it; closed blind ${shadePct(b.shade)} % diffuse transmittance, no direct part; ASE with blinds open`;
   }
 
   private changed() {
@@ -410,7 +450,7 @@ export class DaylightPanel implements AnalysisPanel {
     el.append(...this.floorEls(model, busy));
     el.append(h("label", { class: "field" }, fmt(T.height, { u: displayUnit() }), numberEl(busy, Number(fromMetres(s.height).toFixed(3)), { min: 0, step: 0.05 }, (v) => (s.height = v == null ? 0.75 : Math.min(20, Math.max(0, toMetres(v)))), this.after)));
     if (s.mode === "point") el.append(...this.momentEls(busy));
-    if (s.mode === "annual") el.append(h("p", { class: "muted small" }, fmt(T.annualNote, { a: s.occStart, b: s.occEnd })), h("p", { class: "warn small" }, T.blindsNote));
+    if (s.mode === "annual") el.append(h("p", { class: "muted small" }, fmt(T.annualNote, { a: s.occStart, b: s.occEnd })), ...this.blindsEls(busy));
     el.append(this.advanced(busy), methodsLink("daylight"));
     if (busy) el.append(...this.busyEls());
     else el.append(h("button", { class: "btn primary wide", disabled: !ready, onclick: () => void this.run() }, this.result ? T.rerun : T.run));
@@ -434,6 +474,26 @@ export class DaylightPanel implements AnalysisPanel {
       }, busy));
     }
     out.push(toggle(T.keepOpen, s.keepOpen, (on) => { s.keepOpen = on; this.after(); }, busy), h("p", { class: "muted small" }, T.screenHint));
+    return out;
+  }
+
+  /** Annual: the LM-83 operable-blinds setting and the closed blind's transmittance. */
+  private blindsEls(busy: boolean): HTMLElement[] {
+    const T = t().daylight;
+    const s = this.s;
+    const out: HTMLElement[] = [
+      toggle(T.blinds, s.blinds, (on) => { s.blinds = on; this.clearResults(); this.after(); }, busy),
+      h("p", { class: s.blinds ? "muted small" : "warn small" }, s.blinds ? T.blindsHint : T.blindsOff),
+    ];
+    if (!s.blinds) return out;
+    out.push(h("label", { class: "field" }, T.shade, selectEl(busy, s.shade, SHADES.map((k) => [k, fmt(T.shadeNames[k], { t: k === "custom" ? "" : fnum(100 * SHADE_PRESETS[k]) })] as [ShadeKind, string]), (v) => { s.shade = v; this.clearResults(); }, this.after)));
+    if (s.shade === "custom") {
+      out.push(h("label", { class: "field" }, T.shadeT, numberEl(busy, Number((100 * s.shadeT).toFixed(1)), { min: 100 * SHADE_T_RANGE.min, max: 100 * SHADE_T_RANGE.max, step: 1 }, (v) => {
+        s.shadeT = v == null ? 0.1 : Math.min(SHADE_T_RANGE.max, Math.max(SHADE_T_RANGE.min, v / 100));
+        this.clearResults();
+      }, this.after)));
+    }
+    out.push(h("p", { class: "muted small" }, T.shadeHint));
     return out;
   }
 
@@ -503,7 +563,7 @@ export class DaylightPanel implements AnalysisPanel {
     rows.push(row(T.sensors, `${fnum(r.points.length / 3)} · ${len(r.size)}`), row(T.time, `${fnum(r.seconds, 1)} s`));
     if (r.climateLabel) rows.push(row(T.climate, r.climateLabel));
     out.push(h("table", { class: "kv" }, ...rows));
-    if (r.used.mode === "annual") out.push(h("p", { class: "warn small" }, T.blindsNote), h("p", { class: "muted small" }, T.aseNote));
+    if (r.used.mode === "annual") out.push(...this.blindsResultEls(r), h("p", { class: "muted small" }, T.aseNote));
     if (r.coarsened) out.push(h("p", { class: "warn" }, fmt(T.coarsened, { s: len(r.size) })));
     if (r.defaulted.length) {
       out.push(h("p", { class: "warn small" }, fmt(T.defaulted, { m: r.defaulted.map((d) => `${d.name[lang()]} (${d.property === "vt" ? T.propVt : T.propRefl} ${fnum(d.value, 2)})`).join(", ") })));
@@ -531,6 +591,20 @@ export class DaylightPanel implements AnalysisPanel {
       h("button", { class: "btn wide", disabled: busy || this.saving, onclick: () => void this.downloadCsv() }, T.downloadCsv),
       h("button", { class: "btn wide", onclick: () => { this.clearResults(); this.host.rerenderPanel(); } }, T.clear),
     );
+    return out;
+  }
+
+  /** Annual: how the blinds were handled, and how often each window group's blinds closed. */
+  private blindsResultEls(r: Result): HTMLElement[] {
+    const T = t().daylight;
+    const b = r.out.blinds;
+    if (!b) return [h("p", { class: "warn small" }, T.blindsOff)];
+    if (!b.applied) return [h("p", { class: "warn small", role: "alert" }, T.blindsNone)];
+    const out: HTMLElement[] = [h("h4", {}, fmt(T.blindsResult, { t: shadePct(b.shade) }))];
+    const rows = b.summary.map((g) => row(T.groupNames[GROUP_NAMES[g.group]], fmt(T.closedValue, { p: fnum(100 * g.closedShare, 1), n: fnum(g.closedHours) })));
+    out.push(h("table", { class: "kv" }, ...rows));
+    const base = b.groups ? b.groups.triangles - b.groups.exterior : 0;
+    if (base > 0) out.push(h("p", { class: "muted small" }, fmt(T.blindsInterior, { n: fnum(base) })));
     return out;
   }
 
@@ -574,10 +648,15 @@ export class DaylightPanel implements AnalysisPanel {
     const sensors = fmt(T.sensorsOf, { a: fnum(Math.min(done, total)), n: fnum(total) });
     switch (stage) {
       case "sky": this.setStage(T.stageSky, base + 0.04 * (done / Math.max(1, total))); break;
+      case "groups": this.setStage(T.stageGroups, base); break;
       case "octree": this.setStage(T.stageOctree, base + 0.05); break;
-      case "coefficients": this.setStage(`${T.stageCoefficients} ${sensors}`, base + 0.08 + (span - 0.08) * (done / total)); break;
-      case "sun": this.setStage(`${T.stageSun} ${sensors}`, base + 0.08 + (span - 0.08) * (done / total)); break;
-      case "combine": this.setStage(`${T.stageCombine} ${sensors}`, base + 0.08 + (span - 0.08) * (done / total)); break;
+      case "blinds": this.sawBlinds = true; this.setStage(`${T.stageBlinds} ${sensors}`, base + 0.08 + 0.15 * (done / total)); break;
+      case "coefficients": case "sun": case "combine": {
+        const from = base + (this.sawBlinds ? 0.23 : 0.08);
+        const label = { coefficients: T.stageCoefficients, sun: T.stageSun, combine: T.stageCombine }[stage];
+        this.setStage(`${label} ${sensors}`, from + (base + span - from) * (done / total));
+        break;
+      }
     }
   }
 
@@ -598,6 +677,7 @@ export class DaylightPanel implements AnalysisPanel {
     this.task = this.host.startTask(T.task, { onCancel: () => ctrl.abort() });
     this.task.update(T.stageGrid, null);
     const slicer = new Slicer();
+    this.sawBlinds = false;
     let reducer = null as ReturnType<typeof poolReducer> | null;
     const pool = (this.pool ??= analysisPool());
     try {
@@ -654,7 +734,7 @@ export class DaylightPanel implements AnalysisPanel {
         if (!climate?.text) throw new Error(T.noWeather);
         skyLabel = T.annualSkyLabel;
       }
-      const makeReducer = (sensors: number) => (reducer = poolReducer(pool, { sensors, occupancy: { start: s.occStart, end: s.occEnd }, metrics: DEFAULT_METRICS, signal: ctrl.signal }));
+      const makeReducer = (sensors: number, blinds?: BlindsSetup) => (reducer = poolReducer(pool, { sensors, occupancy: { start: s.occStart, end: s.occEnd }, metrics: DEFAULT_METRICS, blinds, signal: ctrl.signal }));
 
       // 4. Radiance.
       this.setStage(T.stageSky, 0.2);
@@ -667,6 +747,7 @@ export class DaylightPanel implements AnalysisPanel {
         },
         northDeg: north, mode: s.mode, quality: s.quality, ground: s.ground,
         sky, epwText: climate?.text, reducer: s.mode === "annual" ? makeReducer : undefined, signal: ctrl.signal,
+        blinds: s.mode === "annual" && s.blinds ? { shade: shadeTransmittance(s) } : undefined,
         onStage: (stage, done, total) => this.engineStage(s.mode, stage, done, total),
       });
       if (ctrl.signal.aborted) throw abortErr();

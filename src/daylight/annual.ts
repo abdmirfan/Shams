@@ -32,6 +32,8 @@
  */
 import { sensorText, modifierText, type RadModifier } from "./radscene";
 import { cleanupJob, step, writeScene, type RadExec, type RadExecResult } from "./run";
+import { groupModifierText, type GroupState } from "./blinds";
+import type { BlindsSummary } from "./reduce";
 
 export type AnnualQuality = "standard" | "high";
 
@@ -239,7 +241,13 @@ export interface AnnualInput {
   /** Sensors per rcontrib run (default SENSOR_CHUNK). */
   chunk?: number;
   signal?: AbortSignal;
-  onProgress?: (stage: "sky" | "octree" | "coefficients" | "sun" | "combine", done: number, total: number) => void;
+  onProgress?: (stage: "sky" | "octree" | "blinds" | "coefficients" | "sun" | "combine", done: number, total: number) => void;
+  /**
+   * Operable blinds (IES LM-83, blinds.ts): the glass written per window group (`glassText`, replacing
+   * the model's glass pieces, which start at scene index `glassFrom`), the groups present and the
+   * closed shade's diffuse transmittance. Needs a reducer.
+   */
+  blinds?: { glassText: string; glassFrom: number; groups: number[]; shade: number };
   /** Receives each chunk's hourly illuminance (sensors × 8760, lux): total and direct sun only. Required without a reducer. */
   onChunk?: (first: number, count: number, hourly: { total: Float32Array; sun: Float32Array }) => void;
   /**
@@ -253,12 +261,20 @@ export interface AnnualInput {
 export interface SkyFiles { total: Float32Array; direct: Float32Array; sunsMod: string; sunsRad: string }
 
 /** The coefficients of one sensor chunk, as rcontrib wrote them. */
-export interface ChunkCoefficients { dcTotal: Float32Array; dcDirect: Float32Array; sun: Float32Array }
+export interface ChunkCoefficients {
+  dcTotal: Float32Array; dcDirect: Float32Array; sun: Float32Array;
+  /** With blinds: per window group (order of the run's groups), clear glass (open) and the closed blind's sky coefficients. */
+  groups?: { dcTotal: Float32Array; dcDirect: Float32Array; sun: Float32Array; dcClosed: Float32Array }[];
+}
 
 export interface AnnualReducer {
   setup(sky: SkyFiles): Promise<{ sunCount: number; litHours: number }>;
   /** Called once per chunk, in order, and awaited before the next chunk is traced. */
   chunk(first: number, count: number, c: ChunkCoefficients): Promise<void>;
+  /** Blinds, pass A: a chunk's sun coefficients per window group, for the trigger counts. */
+  trigger?(first: number, count: number, sun: Float32Array[]): Promise<void>;
+  /** Blinds: ends pass A and sets the schedule. */
+  schedule?(): Promise<BlindsSummary[]>;
 }
 
 /** Hour-major sky tables, lit hours, sun hours and sun radiance from the raw files. */
@@ -281,6 +297,8 @@ export interface AnnualRun {
   commands: string[];
   sunCount: number;
   litHours: number;
+  /** With blinds: per window group, its area and how often its blinds were closed. */
+  blinds?: BlindsSummary[];
 }
 
 export async function runAnnual(a: AnnualInput): Promise<AnnualRun> {
@@ -295,6 +313,7 @@ export async function runAnnual(a: AnnualInput): Promise<AnnualRun> {
 }
 
 async function annual(a: AnnualInput, n: number): Promise<AnnualRun> {
+  if (a.blinds?.groups.length) return annualWithBlinds(a, n);
   const g = String(a.groundReflectance ?? 0.2);
   const log: string[] = [];
   const ctx = { exec: a.exec, jobId: a.jobId, signal: a.signal };
@@ -357,4 +376,110 @@ async function annual(a: AnnualInput, n: number): Promise<AnnualRun> {
     else a.onChunk!(first, count, combineHourly({ sensors: count, sky: sky!, dcTotal, dcDirect, sun, sunHour, sunRad }));
   }
   return { commands: log, sunCount: K, litHours };
+}
+
+/**
+ * Annual daylight with operable blinds (IES LM-83; docs/daylight-lm83-blinds.md):
+ *   E = base + Σ_g [closed_g(h) ? DCclosed_g·Stot : DCtot_g·Stot − DCdir_g·Sdir + SUN_g]
+ * The base run has every window group's glass black (light through openings and base glass); run g
+ * has only group g's glass clear (or, for DCclosed_g, a closed blind) and the others black. Pass A
+ * traces only the groups' suns to set the schedule; pass B traces everything and combines.
+ */
+async function annualWithBlinds(a: AnnualInput, n: number): Promise<AnnualRun> {
+  const b = a.blinds!;
+  if (!a.reducer?.trigger || !a.reducer.schedule) throw new Error("annual daylight with blinds needs a reducer with trigger and schedule");
+  const g = String(a.groundReflectance ?? 0.2);
+  const log: string[] = [];
+  const ctx = { exec: a.exec, jobId: a.jobId, signal: a.signal };
+  const P = 146;
+  const quality = a.quality ?? "standard";
+
+  // 1. Skies and suns (as without blinds).
+  a.onProgress?.("sky", 0, 3);
+  const gmtx = ["-h", "-of", "-O0", "-m", "1", "-g", g, g, g];
+  const st = await step(ctx, { program: "gendaymtx", args: [...gmtx, "weather.epw"], files: [{ name: "weather.epw", text: a.epw }], stdoutFile: "sky_total.smx", readBinary: ["sky_total.smx"], keep: true }, log);
+  a.onProgress?.("sky", 1, 3);
+  const sd = await step(ctx, { program: "gendaymtx", args: [...gmtx, "-d", "weather.epw"], stdoutFile: "sky_direct.smx", readBinary: ["sky_direct.smx"], keep: true }, log);
+  a.onProgress?.("sky", 2, 3);
+  const su = await step(ctx, { program: "gendaymtx", args: ["-n", "-D", "suns.rad", "-M", "suns.txt", "-O0", "weather.epw"], read: ["suns.txt", "suns.rad"], keep: true }, log);
+  a.onProgress?.("sky", 3, 3);
+  const raw: SkyFiles = {
+    total: floats(st, "sky_total.smx", P * HOURS * 3), direct: floats(sd, "sky_direct.smx", P * HOURS * 3),
+    sunsMod: su.files.find((f) => f.name === "suns.txt")?.text ?? "", sunsRad: su.files.find((f) => f.name === "suns.rad")?.text ?? "",
+  };
+  const { sunCount: K, litHours } = await a.reducer.setup(raw);
+
+  // 2. Octrees: one materials file per state; the opaque scene pieces and the grouped glass are shared.
+  const sceneNames = a.sceneFiles ?? await writeScene(ctx, a.scene);
+  const opaque = sceneNames.slice(0, b.glassFrom);
+  const states: { tag: string; st: GroupState; dome: boolean; suns: boolean }[] = [
+    { tag: "base", st: { open: -1 }, dome: true, suns: false },
+    { tag: "baseblack", st: { open: -1, black: true }, dome: true, suns: false },
+    { tag: "basesun", st: { open: -1, black: true }, dome: false, suns: true },
+  ];
+  for (const k of b.groups) {
+    states.push(
+      { tag: `g${k}`, st: { open: k }, dome: true, suns: false },
+      { tag: `g${k}black`, st: { open: k, black: true }, dome: true, suns: false },
+      { tag: `g${k}sun`, st: { open: k, black: true }, dome: false, suns: true },
+      { tag: `g${k}closed`, st: { open: k, closedShade: b.shade }, dome: true, suns: false },
+    );
+  }
+  a.onProgress?.("octree", 0, states.length);
+  // The dome and the grouped glass go into the job folder once (write-only request).
+  const w = await a.exec({ jobId: a.jobId, files: [{ name: "skydome.rad", text: SKY_DOME }, { name: "glassg.rad", text: b.glassText }], keep: true }, { signal: a.signal });
+  if (w.code !== 0) throw new Error(`writing the window groups failed (${w.code}): ${w.stderr.trim().split("\n").slice(-3).join(" | ")}`);
+  for (let i = 0; i < states.length; i++) {
+    const s = states[i];
+    const mat = `mat_${s.tag}.rad`;
+    const text = modifierText(a.modifiers, { black: s.st.black }) + groupModifierText(a.modifiers, b.groups, s.st);
+    const args = [...(s.dome ? ["skydome.rad"] : []), mat, ...opaque, "glassg.rad", ...(s.suns ? ["suns.rad"] : [])];
+    await step(ctx, { program: "oconv", args, files: [{ name: mat, text }], stdoutFile: `${s.tag}.oct`, keep: true }, log);
+    a.onProgress?.("octree", i + 1, states.length);
+  }
+
+  const chunk = Math.max(1, a.chunk ?? SENSOR_CHUNK);
+  const binArgs = ["-e", "MF:1", "-f", "reinhart.cal", "-b", "rbin", "-bn", "Nrbins", "-m", "sky_glow"];
+  const sky = (stdin: string, oct: string, out: string, params: string[], count: number) =>
+    step(ctx, { program: "rcontrib", args: ["-I+", "-h-", "-faf", ...params, ...binArgs, oct], stdin, stdoutFile: out, readBinary: [out], keep: true }, log)
+      .then((r) => floats(r, out, count * P * 3));
+  const suns = (stdin: string, oct: string, out: string, count: number) =>
+    step(ctx, { program: "rcontrib", args: ["-I+", "-h-", "-faf", ...SUN_PARAMS, "-M", "suns.txt", oct], stdin, stdoutFile: out, readBinary: [out], keep: true }, log)
+      .then((r) => floats(r, out, count * K * 3));
+  const stdinOf = (first: number, count: number) => sensorText(slice3(a.points, first, count), slice3(a.normals, first, count), a.northDeg);
+
+  // 3. Pass A: the groups' direct sun only, for the schedule.
+  for (let first = 0; first < n; first += chunk) {
+    const count = Math.min(chunk, n - first), stdin = stdinOf(first, count);
+    a.onProgress?.("blinds", first, n);
+    const perGroup: Float32Array[] = [];
+    for (const k of b.groups) perGroup.push(await suns(stdin, `g${k}sun.oct`, "sun_a.dmx", count));
+    await a.reducer.trigger(first, count, perGroup);
+  }
+  a.onProgress?.("blinds", n, n);
+  const summary = await a.reducer.schedule();
+
+  // 4. Pass B: every coefficient, combined with the schedule.
+  const params = RCONTRIB_PARAMS[quality], direct = SKY_DIRECT_PARAMS[quality];
+  for (let first = 0; first < n; first += chunk) {
+    const count = Math.min(chunk, n - first), stdin = stdinOf(first, count);
+    a.onProgress?.("coefficients", first, n);
+    const dcTotal = await sky(stdin, "base.oct", "dc_total.dmx", params, count);
+    const dcDirect = await sky(stdin, "baseblack.oct", "dc_direct.dmx", direct, count);
+    a.onProgress?.("sun", first, n);
+    const sun = await suns(stdin, "basesun.oct", "sun.dmx", count);
+    const groups: NonNullable<ChunkCoefficients["groups"]> = [];
+    for (const k of b.groups) {
+      a.onProgress?.("coefficients", first, n);
+      groups.push({
+        dcTotal: await sky(stdin, `g${k}.oct`, "dc_total.dmx", params, count),
+        dcDirect: await sky(stdin, `g${k}black.oct`, "dc_direct.dmx", direct, count),
+        sun: await suns(stdin, `g${k}sun.oct`, "sun.dmx", count),
+        dcClosed: await sky(stdin, `g${k}closed.oct`, "dc_closed.dmx", params, count),
+      });
+    }
+    a.onProgress?.("combine", first, n);
+    await a.reducer.chunk(first, count, { dcTotal, dcDirect, sun, groups });
+  }
+  return { commands: log, sunCount: K, litHours, blinds: summary };
 }

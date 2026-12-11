@@ -11,8 +11,10 @@ export interface FakeExecOptions {
   suns?: number;
   /** Illuminance factor per sensor: RGB value of rtrace is a + b * x. */
   rtrace?: (x: number, y: number, z: number) => number;
-  /** Floor screen (rtrace -oL): distance from the ray start to the first surface above it; Infinity = sky. Default 3 m everywhere. */
-  ceiling?: (x: number, y: number, z: number) => number;
+  /** Rays with -oL (floor screen, window sides): distance from the ray start (x, y, z) along (dx, dy, dz) to the first surface; Infinity = sky. Default 3 m everywhere. */
+  ceiling?: (x: number, y: number, z: number, dx: number, dy: number, dz: number) => number;
+  /** Coefficient of every sun in rcontrib's sun answer (default 0: no direct sun). */
+  sun?: number;
   /** Delay per request (ms), to let cancel and progress be exercised. */
   delayMs?: number;
   /** Coefficient of every sky patch in rcontrib's answer (default 100: about 1 960 lx in the daylight hours). */
@@ -93,7 +95,7 @@ export function fakeRadExec(o: FakeExecOptions = {}): FakeExec {
       case "rtrace": {
         if ((req.args ?? []).includes("-oL")) {
           const c = o.ceiling ?? (() => 3);
-          const text = sensors().map((p) => { const d = c(p[0], p[1], p[2]); return Number.isFinite(d) ? String(d) : "1.000000e+10"; }).join("\n") + "\n";
+          const text = sensors().map((p) => { const d = c(p[0], p[1], p[2], p[3], p[4], p[5]); return Number.isFinite(d) ? String(d) : "1.000000e+10"; }).join("\n") + "\n";
           return ok({ files: [{ name: req.stdoutFile ?? "floor.txt", text }] });
         }
         const f = o.rtrace ?? (() => 0.03);
@@ -111,7 +113,7 @@ export function fakeRadExec(o: FakeExecOptions = {}): FakeExec {
         const a = req.args ?? [];
         const per = a.includes("-M") ? minutes.length : 146;
         const grey = pattern(n * per * 3, [o.dc ?? 100, o.dc ?? 100, o.dc ?? 100]);
-        if (a.includes("-M")) grey.fill(0);
+        if (a.includes("-M")) grey.fill(o.sun ?? 0);
         return ok({ files: [{ name: req.readBinary![0], bytes: bytes(grey) }] });
       }
     }

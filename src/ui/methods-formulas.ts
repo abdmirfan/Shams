@@ -1365,8 +1365,36 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
               s(r`E^{\text{sun}}`, "illuminance from direct sun alone, no reflections (179 Σc wc SUN)", "الإضاءة من الشمس المباشرة وحدها دون انعكاسات ([[179 Σc wc SUN]])", "lx"),
               s(r`H_i`, "occupied hours with at least 1000 lx of direct sun", "ساعات الإشغال التي فيها [[1000]] لوكس على الأقل من الشمس المباشرة", "h"),
             ],
-            noteEn: "IES LM-83. The operable-blinds rule of LM-83 is not applied yet.",
-            noteAr: "IES LM-83. وقاعدة الستائر القابلة للتشغيل في LM-83 لم تُطبَّق بعد.",
+            noteEn: "IES LM-83. sDA is counted with the operable blinds below; ASE with the blinds open, as LM-83 prescribes.",
+            noteAr: "IES LM-83. تُحسب الاستقلالية المكانية مع الستائر القابلة للتشغيل أدناه، وASE والستائر مفتوحة كما يقضي LM-83.",
+          },
+        ],
+      },
+      {
+        en: "Operable blinds (IES LM-83)", ar: "الستائر القابلة للتشغيل (IES LM-83)",
+        eqs: [
+          {
+            en: "When a window group's blinds close", ar: "متى تُغلق ستائر مجموعة نوافذ",
+            tex: r`\mathrm{closed}_g(h) = \Big[\, \sum_{i\in Z_g} [E^{\text{sun}}_{g,i,h} > 1000] \;>\; 0.02\,|Z_g| \,\Big], \qquad h \in O`,
+            where: [
+              s(r`g`, "window group: exterior glass facing one of 8 compass sectors of 45°, or the roof (outward normal within 45° of up)", "مجموعة النوافذ: زجاج خارجي يواجه أحد [[8]] قطاعات من [[45°]]، أو السقف (عموده الخارجي ضمن [[45°]] من الأعلى)", "–"),
+              s(r`Z_g,\;|Z_g|`, "the group's zone: the sensors whose nearest exterior glass is in g, and their number", "منطقة المجموعة: الحسّاسات التي أقرب زجاج خارجي إليها في g، وعددها", "–"),
+              s(r`E^{\text{sun}}_{g,i,h}`, "direct sun at sensor i in hour h through the glass of g alone (179 Σc wc SUN_g)", "الشمس المباشرة عند الحسّاس i في الساعة h عبر زجاج g وحده ([[179 Σc wc SUN_g]])", "lx"),
+            ],
+            noteEn: "IES LM-83-12 §2.2.6 as quoted by its users. Hour by hour: the blinds reopen as soon as the condition no longer holds.",
+            noteAr: "IES LM-83-12 البند [[2.2.6]] كما ينقله مستخدموه. ساعة بساعة: تُفتح الستائر حالما يزول الشرط.",
+          },
+          {
+            en: "Illuminance with the blinds", ar: "الإضاءة مع الستائر",
+            tex: r`E(s,h) = E_{\text{base}}(s,h) + \sum_g \begin{cases} 179 \sum_c w_c\, \mathrm{DC}^{\text{tot}}_{g,\text{closed}}\, S^{\text{tot}} & \mathrm{closed}_g(h) \\ 179 \sum_c w_c \big( \mathrm{DC}^{\text{tot}}_g S^{\text{tot}} - \mathrm{DC}^{\text{dir}}_g S^{\text{dir}} + \mathrm{SUN}_g \big) & \text{otherwise} \end{cases}`,
+            where: [
+              s(r`E_{\text{base}}`, "the annual formula above with the glass of every group black (light through glass with no outside side only)", "معادلة الضوء السنوي أعلاه وزجاج كل المجموعات أسود (الضوء عبر الزجاج الذي لا جانب خارجياً له فقط)", "lx"),
+              s(r`\mathrm{DC}_g`, "coefficients with only g's glass clear, the other groups' glass black", "المعاملات وزجاج g وحده صافٍ وزجاج المجموعات الأخرى أسود", "sr"),
+              s(r`\mathrm{DC}^{\text{tot}}_{g,\text{closed}}`, "the same with g's glass replaced by the closed blind: a perfect diffuser of transmittance Tn · τ_blind and reflectance 0.08, no direct part", "الشيء نفسه وزجاج g مستبدل بالستارة المغلقة: ناشر تام بنفاذية [[Tn · τ_blind]] وانعكاسية [[0.08]]، بلا جزء مباشر", "sr"),
+              s(r`\tau_{\text{blind}}`, "0.05 for a blind of unknown type, 0.20 for white louvres (reflectance over 80 %), or your own value", "[[0.05]] لستارة غير معروفة النوع، و[[0.20]] للشرائح البيضاء (انعكاسية أكثر من [[80 %]])، أو قيمتك", "–"),
+            ],
+            noteEn: "LM-83-12 §2.2.7 as quoted by its users. Light is linear in the scene, so the base and the groups add up to the run without blinds when no blind closes (checked).",
+            noteAr: "LM-83-12 البند [[2.2.7]] كما ينقله مستخدموه. الضوء خطي في المشهد، فمجموع الأساس والمجموعات يساوي التشغيل بلا ستائر حين لا تُغلق أي ستارة (جرى التحقق من ذلك).",
           },
         ],
       },
