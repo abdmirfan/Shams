@@ -112,6 +112,9 @@ export class TreesPanel implements AnalysisPanel {
 
   // ---------------------------------------------------------------- AnalysisPanel
 
+  /** A run is in progress on the model on screen (finding trees in the model reads it). */
+  isRunning(): boolean { return this.finding !== null; }
+
   getSettings(): TreesSettings {
     return { ...serializeTrees(), preset: this.o.preset, spacing: this.o.spacing, template: { ...this.o.template } };
   }

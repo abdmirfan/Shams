@@ -224,6 +224,9 @@ export class SkyPanel implements AnalysisPanel {
 
   // ---------------------------------------------------------------- AnalysisPanel
 
+  /** A run is in progress on the model on screen. */
+  isRunning(): boolean { return this.running !== null; }
+
   getSettings(): SkySettings {
     return { ...this.s, line: this.line ? [[...this.line[0]], [...this.line[1]]] : null };
   }

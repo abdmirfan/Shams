@@ -91,7 +91,11 @@ describe("a run on a box", () => {
     try {
       setTreeState({ trees: [], leafOffMonths: [12, 1, 2] });
       panel.applySettings(opts);
-      await panel.run();
+      expect(panel.isRunning()).toBe(false);
+      const going = panel.run();
+      expect(panel.isRunning()).toBe(true);
+      await going;
+      expect(panel.isRunning()).toBe(false);
       const plain = groundMean();
       const tree = { id: 1, preset: "custom", x: 0, y: 0, z: 0, height: 10, crownBase: 3, crownRadius: 6, shape: "ellipsoid" as const, trunkRadius: 0.2, tauLeaf: 0.1, tauBare: 0.6, deciduous: true };
       setTreeState({ trees: [tree], leafOffMonths: [12, 1, 2] });

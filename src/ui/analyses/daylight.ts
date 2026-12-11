@@ -223,6 +223,9 @@ export class DaylightPanel implements AnalysisPanel {
 
   // ---------------------------------------------------------------- AnalysisPanel
 
+  /** A run is in progress on the model on screen. */
+  isRunning(): boolean { return this.running !== null; }
+
   getSettings(): DaylightSettings {
     return { ...this.s, layers: this.s.layers ? [...this.s.layers] : null };
   }

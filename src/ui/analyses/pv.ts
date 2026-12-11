@@ -338,6 +338,9 @@ export class PvPanel implements AnalysisPanel {
 
   // ---------------------------------------------------------------- AnalysisPanel
 
+  /** A run is in progress on the model on screen. */
+  isRunning(): boolean { return this.running !== null; }
+
   getSettings(): PvSettings {
     return { ...this.s, losses: { ...this.s.losses } };
   }

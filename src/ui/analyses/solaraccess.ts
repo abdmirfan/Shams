@@ -396,6 +396,9 @@ export class SolarAccessPanel implements AnalysisPanel {
 
   // ---------------------------------------------------------------- AnalysisPanel
 
+  /** A run is in progress on the model on screen. */
+  isRunning(): boolean { return this.running !== null; }
+
   getSettings(): SolarSettings {
     return {
       ...this.s, customStart: { ...this.s.customStart }, customEnd: { ...this.s.customEnd },
