@@ -232,3 +232,9 @@ Shared material system (docs/ladybug-parity.md sections 11-12). Library version 
 - Tile overlap margin is capped at a quarter of the tile (512 px in AO modes): at A1/600 DPI the AO reach can exceed it, so faint AO seams are possible there (not seen at A3/300).
 - storage.ts (.noor save) still appends ".noor" to a dialog path without the fallback that exports now have (save.ts `expectedPath`); verify on Windows whether the dialog already adds the extension.
 - Sheet notes column leaves white space above the title block when there is little text.
+
+## Architect tools thread: paused 2026-12-11 05:07Z (Irfan asleep)
+- PR 4 (branch claude/project-thread-zk6ppg, head 8881f25): carbon, A2, A3, future-climate button. Waiting for Irfan's OK; the main build merges it.
+- This branch (claude/thermal-bridges-1796965364): thermal-bridge tool f31b366 (src/architect/bridges). tsc clean, 343 tests pass. Opus review was stopped before it finished: re-run it on resume (report to reviews/review-thermal-bridges.md), fix the findings, then open PR 5.
+- Open: condensation plain-wall f_Rsi uses the lower-limit brick R, against ISO 6946 combined here (0.002 difference).
+- Next after that: CLF, DESNZ and ÖKOBAUDAT source files from the laptop; site booklet, massing editor, power-cut scenario, code packs.
