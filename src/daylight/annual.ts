@@ -151,6 +151,21 @@ export interface CombineInput {
   sun: Float32Array; // sensors × K × 3, coefficients per unit sun radiance
   sunHour: Int32Array; // K
   sunRad: Float32Array; // K × 3, radiance of each sun
+  /** Photopic luminance skies (skyLuminance), made once per run; made here when absent. */
+  lum?: SkyLuminance;
+}
+
+/** The sky matrices weighted to photopic luminance per hour and patch (the grey fast path's skies, 2 × 10 MB). */
+export interface SkyLuminance { total: Float64Array; direct: Float64Array }
+
+export function skyLuminance(sky: SkyMatrices): SkyLuminance {
+  const n = HOURS * sky.patches;
+  const total = new Float64Array(n), direct = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    total[i] = W[0] * sky.total[3 * i] + W[1] * sky.total[3 * i + 1] + W[2] * sky.total[3 * i + 2];
+    direct[i] = W[0] * sky.direct[3 * i] + W[1] * sky.direct[3 * i + 1] + W[2] * sky.direct[3 * i + 2];
+  }
+  return { total, direct };
 }
 
 /**
@@ -161,12 +176,8 @@ export interface CombineInput {
 export function combineHourly(c: CombineInput): { total: Float32Array; sun: Float32Array } {
   const P = c.sky.patches, n = c.sensors, K = c.sunHour.length;
   const total = new Float32Array(n * HOURS), sunOnly = new Float32Array(n * HOURS);
-  // Luminance skies (photopic weights) for the grey path.
-  const lumT = new Float64Array(HOURS * P), lumD = new Float64Array(HOURS * P);
-  for (let i = 0; i < HOURS * P; i++) {
-    lumT[i] = W[0] * c.sky.total[3 * i] + W[1] * c.sky.total[3 * i + 1] + W[2] * c.sky.total[3 * i + 2];
-    lumD[i] = W[0] * c.sky.direct[3 * i] + W[1] * c.sky.direct[3 * i + 1] + W[2] * c.sky.direct[3 * i + 2];
-  }
+  // Luminance skies (photopic weights) for the grey path: the run's, or made here.
+  const { total: lumT, direct: lumD } = c.lum ?? skyLuminance(c.sky);
   const greyT = new Float64Array(P), greyD = new Float64Array(P);
   for (let s = 0; s < n; s++) {
     const oT = s * P * 3;
