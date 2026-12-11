@@ -81,6 +81,12 @@ export interface HostServices {
    * model, shared by every analysis so they all see the same rooms and ids. Absent with no store.
    */
   rooms?: RoomStore;
+  /**
+   * SHA-256 of the open model as imported (the combined hash when the model is several linked
+   * files, else the file's own; the same values the project saves), or null with no model.
+   * Result stamps use it to say which model a result belongs to.
+   */
+  modelSha?(): string | null;
   /** A world point in the imported file's own axes and units (identity before any import). */
   toFile?(p: THREE.Vector3): THREE.Vector3;
 }
@@ -98,6 +104,7 @@ export interface ServiceDeps {
   notGlass(): string;
   saveTitle(): string;
   rooms?: RoomStore;
+  modelSha?(): string | null;
 }
 
 export function makeServices(d: ServiceDeps): HostServices {
@@ -108,6 +115,7 @@ export function makeServices(d: ServiceDeps): HostServices {
 
   return {
     ...(d.rooms ? { rooms: d.rooms } : {}),
+    ...(d.modelSha ? { modelSha: d.modelSha } : {}),
     async climate() {
       // Always the project's own site and climate release (loaded once, then cached): the
       // most recently loaded file can be another city's after the site changed.

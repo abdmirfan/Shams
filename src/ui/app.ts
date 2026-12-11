@@ -264,6 +264,11 @@ export class App implements ProjectHost {
       markDirty: () => this.vp.requestRender(),
       services: makeServices({
         rooms: this.rooms,
+        modelSha: () => {
+          const rep = this.s.model?.report as Record<string, unknown> | undefined;
+          const sha = rep?.sha256Combined ?? rep?.sha256;
+          return typeof sha === "string" ? sha : null;
+        },
         vp: this.vp,
         model: () => this.s.model?.root ?? null,
         siteId: () => this.s.site.id,
