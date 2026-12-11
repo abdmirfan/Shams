@@ -7,6 +7,16 @@
  */
 import { writeFileAtomic, type InvokeFn } from "./atomic";
 import { EXTENSION, LEGACY_EXTENSIONS } from "./format";
+import { isNativeWrite, type NativeProjectWrite } from "./nativefile";
+
+/** A project file's contents: its bytes, or (desktop app) a write the native core does at the path given. */
+export type ProjectBody = Uint8Array | NativeProjectWrite;
+
+/** The browser storage only takes bytes (the native writer exists only in the desktop app). */
+function bytesOnly(b: ProjectBody): Uint8Array {
+  if (isNativeWrite(b)) throw new Error("native project writes need the desktop app");
+  return b;
+}
 
 export interface RecentEntry {
   /** Native: the file path. Browser: a random id. */
@@ -51,7 +61,9 @@ export interface ProjectStorage {
    * Saves a project. `build(name)` makes the file once the name is known (the user may rename it
    * in the dialog, and the name is stored inside the file). Returns null if the user cancelled.
    */
-  save(build: (name: string) => Uint8Array | Promise<Uint8Array>, suggestedName: string, opts: SaveOptions): Promise<SaveResult | null>;
+  save(build: (name: string) => ProjectBody | Promise<ProjectBody>, suggestedName: string, opts: SaveOptions): Promise<SaveResult | null>;
+  /** Desktop app: asks the user for a .noor file without reading it (the core reads it). Null if cancelled. */
+  pickPath?(opts: OpenOptions): Promise<{ id: string; path: string; fileName: string } | null>;
   /** Asks the user for a .noor file. Null if cancelled. */
   pickAndRead(opts: OpenOptions): Promise<{ id: string; path?: string; fileName: string; bytes: Uint8Array } | null>;
   read(id: string): Promise<Uint8Array>;
@@ -60,7 +72,7 @@ export interface ProjectStorage {
   /** Removes from the list only; never deletes the project file. */
   removeRecent(id: string): Promise<void>;
   /** Writes `<name>.autosave.noor` and keeps at most MAX_AUTOSAVES. */
-  writeAutosave(name: string, bytes: Uint8Array, meta: Omit<RecentEntry, "id" | "autosave" | "path">): Promise<void>;
+  writeAutosave(name: string, bytes: ProjectBody, meta: Omit<RecentEntry, "id" | "autosave" | "path">): Promise<void>;
   /** Newest first. */
   listAutosaves(): Promise<RecentEntry[]>;
   reveal(id: string): Promise<void>;
@@ -131,7 +143,8 @@ export class TauriStorage implements ProjectStorage {
   private lock = new Mutex();
   constructor(private deps: TauriDeps = tauriDeps) {}
   private fs = () => this.deps.fs();
-  private write = (kind: "project" | "appdata", path: string, bytes: Uint8Array) => writeFileAtomic(kind, path, bytes, this.deps.invoke);
+  private write = (kind: "project" | "appdata", path: string, body: ProjectBody) =>
+    isNativeWrite(body) ? body.write(kind, path) : writeFileAtomic(kind, path, body, this.deps.invoke);
 
   private async dirs() {
     const p = await this.deps.path();
@@ -139,7 +152,7 @@ export class TauriStorage implements ProjectStorage {
     return { base, autosave: await p.join(base, "autosave"), recent: await p.join(base, "recent.json"), join: p.join, basename: p.basename };
   }
 
-  async save(build: (name: string) => Uint8Array | Promise<Uint8Array>, suggestedName: string, opts: SaveOptions): Promise<SaveResult | null> {
+  async save(build: (name: string) => ProjectBody | Promise<ProjectBody>, suggestedName: string, opts: SaveOptions): Promise<SaveResult | null> {
     let path = opts.target;
     if (!path) {
       const dialog = await this.deps.dialog();
@@ -158,12 +171,17 @@ export class TauriStorage implements ProjectStorage {
     return { id: path, path, fileName, name };
   }
 
-  async pickAndRead(opts: OpenOptions) {
+  async pickPath(opts: OpenOptions) {
     const dialog = await this.deps.dialog();
     const picked = await dialog.open({ title: opts.dialogTitle, multiple: false, directory: false, filters: [{ name: "Noor", extensions: ["noor", "shams"] }] });
     if (!picked || Array.isArray(picked)) return null;
     const { basename } = await this.dirs();
-    return { id: picked, path: picked, fileName: await basename(picked), bytes: await this.read(picked) };
+    return { id: picked, path: picked, fileName: await basename(picked) };
+  }
+
+  async pickAndRead(opts: OpenOptions) {
+    const p = await this.pickPath(opts);
+    return p ? { ...p, bytes: await this.read(p.path) } : null;
   }
 
   async read(id: string) {
@@ -204,7 +222,7 @@ export class TauriStorage implements ProjectStorage {
     return this.lock.run(async () => this.writeRecentFile((await this.readRecentFile()).filter((e) => e.id !== id)));
   }
 
-  writeAutosave(name: string, bytes: Uint8Array, meta: Omit<RecentEntry, "id" | "autosave" | "path">) {
+  writeAutosave(name: string, bytes: ProjectBody, meta: Omit<RecentEntry, "id" | "autosave" | "path">) {
     return this.lock.run(async () => {
       const fs = await this.fs();
       const d = await this.dirs();
@@ -290,7 +308,7 @@ class BrowserStorage implements ProjectStorage {
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
 
-  async save(build: (name: string) => Uint8Array | Promise<Uint8Array>, suggestedName: string, opts: SaveOptions): Promise<SaveResult | null> {
+  async save(build: (name: string) => ProjectBody | Promise<ProjectBody>, suggestedName: string, opts: SaveOptions): Promise<SaveResult | null> {
     let id = opts.target;
     let name = suggestedName;
     if (!id) {
@@ -300,7 +318,7 @@ class BrowserStorage implements ProjectStorage {
       id = crypto.randomUUID();
     }
     const fileName = `${name}${EXTENSION}`;
-    const bytes = await build(name);
+    const bytes = bytesOnly(await build(name));
     await this.tx("projects", "readwrite", (s) => s.put({ id, bytes, fileName }, id));
     this.download(bytes, fileName);
     return { id, fileName, name };
@@ -351,7 +369,8 @@ class BrowserStorage implements ProjectStorage {
     for (const e of all) if (!keep.has(e.id)) await this.tx("recent", "readwrite", (s) => s.delete(e.id));
   }
 
-  writeAutosave(name: string, bytes: Uint8Array, meta: Omit<RecentEntry, "id" | "autosave" | "path">) {
+  writeAutosave(name: string, body: ProjectBody, meta: Omit<RecentEntry, "id" | "autosave" | "path">) {
+    const bytes = bytesOnly(body);
     return this.lock.run(async () => {
       const id = `${name}.autosave${EXTENSION}`;
       await this.tx("autosaves", "readwrite", (s) => s.put({ id, bytes, fileName: id }, id));

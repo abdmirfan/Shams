@@ -31,6 +31,7 @@ pub mod mem;
 pub mod modelfile;
 pub mod ops;
 pub mod progress;
+pub mod projectfile;
 pub mod ray;
 pub mod wire;
 

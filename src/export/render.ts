@@ -121,6 +121,8 @@ function aoMarginPx(vp: Viewport, cam: ExportCamera, H: number): number {
 
 export async function renderView(env: RenderEnv, job: ViewJob): Promise<void> {
   const { vp } = env;
+  // Large models: every display chunk on the GPU first, or the image would miss parts of the model.
+  await vp.displayReady();
   const r = vp.renderer;
   const W = Math.round(job.width), H = Math.round(job.height);
   const cam = job.camera ?? vp.camera;

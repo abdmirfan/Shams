@@ -129,14 +129,15 @@ export async function nativeImportPath(model: DiskFile, companions: DiskFile[], 
   if (opts.signal?.aborted) throw new ImportError("aborted");
   const t0 = performance.now();
   try {
-    const d = await callCore("core_import_path", { model: { path: model.path }, companions: companions.map((c) => ({ path: c.path })), options: opts.parse ?? {} }, {}, {
+    const ref = (f: DiskFile) => ("cached" in f ? { cached: f.cached.cached, name: f.name } : { path: f.path });
+    const d = await callCore("core_import_path", { model: ref(model), companions: companions.map(ref), options: opts.parse ?? {} }, {}, {
       signal: opts.signal,
       onProgress: (stage, f) => { if (PHASES.has(stage as ProgressPhase)) opts.onProgress?.(stage as ProgressPhase, f ?? undefined); },
     });
     const parsed = parsedFromWire(d);
     const cache = d.meta.cache as CacheMeta;
-    const ref = (c: { sha256: string; size: number; file: string }): CachedFile => ({ cached: c.file, size: c.size, sha256: c.sha256 });
-    const source: ModelSource = { model: ref(cache.model), companions: cache.companions.map((c) => ({ name: c.name, data: ref(c) })) };
+    const kept = (c: { sha256: string; size: number; file: string }): CachedFile => ({ cached: c.file, size: c.size, sha256: c.sha256 });
+    const source: ModelSource = { model: kept(cache.model), companions: cache.companions.map((c) => ({ name: c.name, data: kept(c) })) };
     console.info(`[Noor] native import from disk: ${parsed.report.triangles} triangles in ${Math.round(performance.now() - t0)} ms (core ${Math.round(((d.meta.seconds as number) ?? 0) * 1000)} ms)`);
     return { parsed, source };
   } catch (e) {
