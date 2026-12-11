@@ -10,6 +10,7 @@ import { parseEpw } from "../../src/climate/epw";
 import { setRadianceExec, getRadianceExec, radianceAvailable } from "../../src/daylight/exec";
 import { ar } from "../../src/i18n/ar";
 import { en } from "../../src/i18n/en";
+import { createWorkerHandler } from "../../src/analysis/worker-core";
 import { FakeEl, fakeHost, fakePool, installDom } from "../urban/fakes";
 import { fakeRadExec } from "./fakeexec";
 import { roomModel } from "./room";
@@ -393,6 +394,31 @@ describe("annual metrics", () => {
     panel.dispose();
     void h;
   }, 120_000);
+
+  it("survives the shared pool recreating its workers mid-run (another study cancelled): the tables are sent again", async () => {
+    let p: Priv | null = null, rcontrib = 0;
+    const fake = fakeRadExec({
+      suns: 120, dc: 100,
+      // Before the second chunk's coefficients come back, another study's cancel terminates every worker.
+      // In-process workers share worker-core's module state, so a fresh worker's empty tables are made by a release.
+      onCall: (req) => {
+        if (req.program !== "rcontrib" || ++rcontrib !== 4) return;
+        (p!.pool as { dispose(): void }).dispose();
+        createWorkerHandler(() => {})({ type: "call", jobId: 0, fn: "dayReduceRelease", args: {} } as never);
+      },
+    });
+    setRadianceExec(fake);
+    const made = panelFor(roomModel().root);
+    p = made.p;
+    made.panel.applySettings({ ...dl.defaultDaylightSettings(), mode: "annual", cellSize: 0.25 });
+    await made.panel.run();
+    expect(p.error).toBeNull();
+    expect(fake.calls.filter((c) => c.program === "rcontrib").length).toBe(6); // 480 sensors: two chunks
+    expect(p.result.out.metrics.da).toHaveLength(480);
+    expect(p.result.annual.da).toBeCloseTo(1, 6);
+    expect(Array.from(p.result.out.metrics.da).every((v: number) => Math.abs(v - 1) < 1e-6)).toBe(true);
+    made.panel.dispose();
+  }, 60_000);
 
   it("a cancel stops the run quietly, leaves no result and no job folder", async () => {
     const fake = fakeRadExec({ delayMs: 30 });

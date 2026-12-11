@@ -17,6 +17,8 @@ export interface FakeExecOptions {
   dc?: number;
   /** Fails this program with a message (exit code 1). */
   failOn?: string;
+  /** Called with every request before it is answered (tests use it to disturb a run). */
+  onCall?: (req: RadExecRequest) => void;
   /** Serialises every request to JSON on the calling thread, as the desktop IPC does, and records the largest. */
   ipc?: boolean;
 }
@@ -63,6 +65,7 @@ export function fakeRadExec(o: FakeExecOptions = {}): FakeExec {
   const sunsRad = minutes.map((m) => `void light solar${m} 0 0 3 1000 1000 1000\nsolar${m} source sun${m} 0 0 4 0 0 1 0.533`).join("\n") + "\n";
   const exec = (async (req: RadExecRequest, opts: { signal?: AbortSignal }): Promise<RadExecResult> => {
     exec.calls.push(req);
+    o.onCall?.(req);
     if (o.ipc) {
       const t0 = performance.now();
       const n = JSON.stringify(req).length;
