@@ -157,13 +157,16 @@ fn reason(status: u16) -> &'static str {
 /// Writes a JSON response and closes the exchange (Connection: close).
 pub fn write_json<W: Write>(w: &mut W, status: u16, body: &serde_json::Value) -> io::Result<()> {
     let b = serde_json::to_vec(body).unwrap_or_default();
-    write!(
-        w,
+    // One buffer, one write: the socket has Nagle off, so `write!` straight to
+    // it sent every formatted piece as its own packet (Windows check, 2026-12-11).
+    let mut out = format!(
         "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
         reason(status),
         b.len()
-    )?;
-    w.write_all(&b)?;
+    )
+    .into_bytes();
+    out.extend_from_slice(&b);
+    w.write_all(&out)?;
     w.flush()
 }
 
