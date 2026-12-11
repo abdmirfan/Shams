@@ -695,6 +695,159 @@ export function fenceTriangles(line: ArrayLike<number>, z: number, closed = fals
   return out;
 }
 
+// ---------------------------------------------------------------- context on the site, and the ground
+
+/**
+ * A near-horizontal face has its normal within this angle (deg) of vertical. Used to tell the
+ * ground (and a building's underside resting on it) from walls and pitched roofs.
+ */
+export const GROUND_MAX_TILT = 10;
+/**
+ * A near-horizontal face whose highest vertex is at most this far (m) above the site's ground
+ * level is ground: paving, kerbs, a terrain or slab top modelled a little above or below the base.
+ * No flat roof is this low. The ground level is the higher of the base height and the lowest point
+ * of the context geometry over the site (see contextExclusion).
+ */
+export const GROUND_TOLERANCE = 0.3;
+/** Plan distance (m) within which a triangle only touches the site boundary (a party wall on the line): kept. */
+const SITE_EDGE_EPS = 0.01;
+
+/**
+ * The site's outline (and holes) in plan, for "does this context triangle stand on the site?".
+ * Overlap means the triangle's plan projection has points inside the site by more than 1 cm; a
+ * triangle that only touches the boundary (a neighbour's wall built on the property line) does not
+ * overlap. Tested: the triangle's vertices, edge midpoints and centroid inside the site; a site
+ * corner inside the triangle; a triangle edge properly crossing a site edge.
+ */
+export class SiteFootprint {
+  private rings: Float64Array[];
+  private x0 = Infinity; private y0 = Infinity; private x1 = -Infinity; private y1 = -Infinity;
+  constructor(polygon: ArrayLike<number>, holes: ArrayLike<number>[] = []) {
+    this.rings = [polygon, ...holes].filter((r) => r.length >= 6).map((r) => Float64Array.from(r));
+    for (const r of this.rings) for (let i = 0; i + 1 < r.length; i += 2) {
+      this.x0 = Math.min(this.x0, r[i]); this.x1 = Math.max(this.x1, r[i]);
+      this.y0 = Math.min(this.y0, r[i + 1]); this.y1 = Math.max(this.y1, r[i + 1]);
+    }
+  }
+
+  /** Inside the site (even–odd over the rings) and farther than the margin from every edge. */
+  insideBy(x: number, y: number, eps = SITE_EDGE_EPS): boolean {
+    let inside = false;
+    for (const r of this.rings) if (insidePolygon(x, y, r)) inside = !inside;
+    if (!inside) return false;
+    for (const r of this.rings) {
+      const n = r.length / 2;
+      for (let i = 0, j = n - 1; i < n; j = i++) if (segDist2(x, y, r[2 * j], r[2 * j + 1], r[2 * i], r[2 * i + 1]) <= eps * eps) return false;
+    }
+    return true;
+  }
+
+  /** Whether the plan projection of the triangle (a, b, c) overlaps the site's interior. */
+  overlaps(ax: number, ay: number, bx: number, by: number, cx: number, cy: number): boolean {
+    const e = SITE_EDGE_EPS;
+    if (Math.max(ax, bx, cx) <= this.x0 + e || Math.min(ax, bx, cx) >= this.x1 - e || Math.max(ay, by, cy) <= this.y0 + e || Math.min(ay, by, cy) >= this.y1 - e) return false;
+    if (this.insideBy(ax, ay) || this.insideBy(bx, by) || this.insideBy(cx, cy)) return true;
+    if (this.insideBy((ax + bx) / 2, (ay + by) / 2) || this.insideBy((bx + cx) / 2, (by + cy) / 2) || this.insideBy((cx + ax) / 2, (cy + ay) / 2)) return true;
+    if (this.insideBy((ax + bx + cx) / 3, (ay + by + cy) / 3)) return true;
+    // A site corner strictly inside the triangle (by more than the margin from each of its edges).
+    const area2 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    const sgn = area2 >= 0 ? 1 : -1;
+    const lab = Math.hypot(bx - ax, by - ay), lbc = Math.hypot(cx - bx, cy - by), lca = Math.hypot(ax - cx, ay - cy);
+    for (const r of this.rings) {
+      const n = r.length / 2;
+      for (let i = 0; i < n; i++) {
+        const px = r[2 * i], py = r[2 * i + 1];
+        if (Math.abs(area2) > 0 &&
+          sgn * ((bx - ax) * (py - ay) - (by - ay) * (px - ax)) > e * lab &&
+          sgn * ((cx - bx) * (py - by) - (cy - by) * (px - bx)) > e * lbc &&
+          sgn * ((ax - cx) * (py - cy) - (ay - cy) * (px - cx)) > e * lca) return true;
+      }
+      // A triangle edge properly crossing a site edge (each one's ends strictly on both sides of the other).
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const qx = r[2 * j], qy = r[2 * j + 1], sx = r[2 * i], sy = r[2 * i + 1];
+        if (properCross(ax, ay, bx, by, qx, qy, sx, sy, e) || properCross(bx, by, cx, cy, qx, qy, sx, sy, e) || properCross(cx, cy, ax, ay, qx, qy, sx, sy, e)) return true;
+      }
+    }
+    return false;
+  }
+}
+
+function segDist2(x: number, y: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+  return (x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2;
+}
+
+/** Segments ab and qs cross, with every end farther than eps from the other segment's line. */
+function properCross(ax: number, ay: number, bx: number, by: number, qx: number, qy: number, sx: number, sy: number, eps: number): boolean {
+  const lab = Math.hypot(bx - ax, by - ay), lqs = Math.hypot(sx - qx, sy - qy);
+  if (lab === 0 || lqs === 0) return false;
+  const o1 = ((bx - ax) * (qy - ay) - (by - ay) * (qx - ax)) / lab, o2 = ((bx - ax) * (sy - ay) - (by - ay) * (sx - ax)) / lab;
+  const o3 = ((sx - qx) * (ay - qy) - (sy - qy) * (ax - qx)) / lqs, o4 = ((sx - qx) * (by - qy) - (sy - qy) * (bx - qx)) / lqs;
+  return ((o1 > eps && o2 < -eps) || (o1 < -eps && o2 > eps)) && ((o3 > eps && o4 < -eps) || (o3 < -eps && o4 > eps));
+}
+
+/** Per-triangle facts for contextExclusion: plan overlap with the site, near-horizontal, highest z. */
+export const TRI_ON_SITE = 1, TRI_FLAT = 2;
+const COS_GROUND_TILT = Math.cos((GROUND_MAX_TILT * Math.PI) / 180);
+
+/** Classifies one triangle (9 floats at T[o]): TRI_ON_SITE | TRI_FLAT bits. */
+export function classifyTriangle(T: ArrayLike<number>, o: number, site: SiteFootprint): number {
+  const ax = T[o], ay = T[o + 1], az = T[o + 2], bx = T[o + 3], by = T[o + 4], bz = T[o + 5], cx = T[o + 6], cy = T[o + 7], cz = T[o + 8];
+  let f = site.overlaps(ax, ay, bx, by, cx, cy) ? TRI_ON_SITE : 0;
+  const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
+  const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+  const l = Math.hypot(nx, ny, nz);
+  if (l > 0 && Math.abs(nz) >= COS_GROUND_TILT * l) f |= TRI_FLAT;
+  return f;
+}
+
+/**
+ * Which context triangles the solar envelope leaves out by default (review PB1). Every context
+ * surface is protected (rights) and an obstacle (collection), but the importer gives the Context
+ * role to the ground, the terrain and existing buildings too; protecting the ground under the site
+ * makes every rights height 0 (a cell's own column gives d = 0), and on-site buildings are what the
+ * new building replaces. So:
+ *  - a triangle whose plan overlaps the site (TRI_ON_SITE, SiteFootprint.overlaps) is left out;
+ *  - a near-horizontal triangle (normal within GROUND_MAX_TILT of vertical) whose highest vertex is at
+ *    most GROUND_TOLERANCE above the ground level is ground and is left out, unless `protectGround`
+ *    (BRE 209 amenity areas: gardens). Ground level = max(baseZ, lowest z of the on-site triangles):
+ *    the base height, raised to the terrain under the site when that is higher (a model in real
+ *    elevations with the base left at 0).
+ * groundLevel gives that level; keepContextTriangle decides one triangle from its flags and highest z.
+ */
+export function groundLevel(baseZ: number, onSiteLowZ: number): number {
+  return Number.isFinite(onSiteLowZ) ? Math.max(baseZ, onSiteLowZ) : baseZ;
+}
+export function keepContextTriangle(flags: number, maxZ: number, groundZ: number, protectGround = false): "keep" | "onSite" | "ground" {
+  if (flags & TRI_ON_SITE) return "onSite";
+  if (!protectGround && flags & TRI_FLAT && maxZ <= groundZ + GROUND_TOLERANCE) return "ground";
+  return "keep";
+}
+
+/** The same filter on a flat triangle array (tests, scripts): kept triangles and the counts left out. */
+export function contextExclusion(T: Float32Array, polygon: ArrayLike<number>, opts: { holes?: ArrayLike<number>[]; baseZ: number; protectGround?: boolean }):
+  { tris: Float32Array; onSite: number; ground: number; groundZ: number } {
+  const site = new SiteFootprint(polygon, opts.holes);
+  const n = Math.floor(T.length / 9);
+  const flags = new Uint8Array(n);
+  let low = Infinity;
+  for (let k = 0; k < n; k++) {
+    flags[k] = classifyTriangle(T, 9 * k, site);
+    if (flags[k] & TRI_ON_SITE) low = Math.min(low, T[9 * k + 2], T[9 * k + 5], T[9 * k + 8]);
+  }
+  const groundZ = groundLevel(opts.baseZ, low);
+  const keep = new Uint8Array(n);
+  let onSite = 0, ground = 0, kept = 0;
+  for (let k = 0; k < n; k++) {
+    const v = keepContextTriangle(flags[k], Math.max(T[9 * k + 2], T[9 * k + 5], T[9 * k + 8]), groundZ, opts.protectGround);
+    if (v === "onSite") onSite++; else if (v === "ground") ground++; else { keep[k] = 1; kept++; }
+  }
+  const tris = new Float32Array(9 * kept);
+  for (let k = 0, at = 0; k < n; k++) if (keep[k]) { tris.set(T.subarray(9 * k, 9 * k + 9), at); at += 9; }
+  return { tris, onSite, ground, groundZ };
+}
+
 // ---------------------------------------------------------------- run on the pool
 
 export interface EnvelopeRunInput extends SunFilter {

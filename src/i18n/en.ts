@@ -272,6 +272,10 @@ export const en = {
     coarsened: "Cell size raised to {s} to stay within the cell limit.",
     show: "Show results", colours: "Colours", smooth: "Smooth colours", downloadCsv: "Download CSV", clear: "Clear results",
     legendSvf: "Sky view factor (0–1)", legendExposure: "Sky exposure (0–1)",
+    excludedRow: "Context triangles left out", excludedValue: "{a} over the site · {b} ground",
+    excludedHint: "Context surfaces over the site (ground, terrain, existing buildings there) are left out: the new building replaces them, and protecting the ground under the site would make every height 0. Near-horizontal faces at ground level (up to {z} m) are left out too; Advanced can protect the ground around the site.",
+    excludedHintGround: "Context surfaces over the site (ground, terrain, existing buildings there) are left out: the new building replaces them. The ground around the site is protected (Advanced).",
+    protectGround: "Protect the ground around the site (gardens, BRE 209 amenity areas)",
     saveTitle: "Save CSV", saved: "Saved: {f}", saveFailed: "Could not save: {e}", fileCells: "Sky view per cell", fileWord: "Sky view",
     sheet: {
       title: "Sky view study", map: "Sky view map · plan, north up", unitsValue: "lengths {u} · {r}",
@@ -325,6 +329,10 @@ export const en = {
     conservative: "Conservative: every neighbouring surface is protected at every listed sun position, even when it faces away from the sun or is already shaded. The envelope can be lower than strictly needed, never higher.",
     view: "Show", bindHighest: "Highest limited point (x, y)", bindPoint: "Selected point (x, y)", bindRights: "Rights height and binding sun", bindCollection: "Collection height and binding sun", bindCap: "height cap",
     bindGround: "ground", noBinding: "No point is limited by a sun position.", pointPick: "Pick a point to explain", pointCancel: "Cancel picking",
+    excludedRow: "Context triangles left out", excludedValue: "{a} over the site · {b} ground",
+    excludedHint: "Context surfaces over the site (ground, terrain, existing buildings there) are left out: the new building replaces them, and protecting the ground under the site would make every height 0. Near-horizontal faces at ground level (up to {z} m) are left out too; Advanced can protect the ground around the site.",
+    excludedHintGround: "Context surfaces over the site (ground, terrain, existing buildings there) are left out: the new building replaces them. The ground around the site is protected (Advanced).",
+    protectGround: "Protect the ground around the site (gardens, BRE 209 amenity areas)",
     saveTitle: "Save CSV", saved: "Saved: {f}", saveFailed: "Could not save: {e}", fileVsc: "Vertical sky component", fileEnvelope: "Solar envelope",
     sheet: {
       title: "Solar access study", mapVsc: "Vertical sky component map · plan, north up", mapEnvelope: "Solar envelope · heights above the base", unitsValue: "lengths {u} · {r}",

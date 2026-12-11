@@ -49,7 +49,7 @@ describe("registry and settings", () => {
     const p = new sa.SolarAccessPanel(h.host);
     const s = {
       verticalOnly: true, rays: 4096, cellSize: 0.5, envelope: "both" as const, period: "custom" as const, customStart: { month: 6, day: 21 }, customEnd: { month: 9, day: 23 },
-      hourFrom: 8, hourTo: 16, timestep: 2 as const, heightCap: 45, spacing: 2, baseHeight: 3.5, view: "collection" as const,
+      hourFrom: 8, hourTo: 16, timestep: 2 as const, heightCap: 45, spacing: 2, baseHeight: 3.5, view: "collection" as const, protectGround: true,
     };
     p.applySettings(JSON.parse(JSON.stringify(s)));
     expect(p.getSettings()).toEqual(s);
@@ -268,6 +268,34 @@ describe("solar envelope", () => {
     panel.render(el as never);
     expect(el.text()).toContain(en.solarAccess.bandVolume);
     panel.dispose();
+  }, 120_000);
+
+  it("a context ground plane and an existing building on the site are left out (review PB1)", async () => {
+    const run = async (extra: THREE.Object3D[]) => {
+      const root = scene();
+      root.add(...extra);
+      const h = fakeHost(root);
+      const panel = new sa.SolarAccessPanel(h.host);
+      (panel as unknown as Priv).pool = fakePool(2);
+      panel.applySettings({ ...sa.defaultSolarSettings(), spacing: 2 });
+      panel.setSite(SITE);
+      await panel.runEnvelope();
+      const env = (panel as unknown as { env: import("../../src/ui/analyses/solaraccess").EnvelopeRun }).env;
+      const el = new FakeEl("div");
+      panel.render(el as never);
+      panel.dispose();
+      return { env, text: el.text() };
+    };
+    const plain = await run([]);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshBasicMaterial());
+    ground.userData.role = "context";
+    const old = box(8, 8, 12, 0, 0, "context"); // an existing building on the site, to be replaced
+    const withGround = await run([ground, old]);
+    expect(plain.env.summary.rightsMax).toBeGreaterThan(5);
+    expect(Array.from(withGround.env.run.rights)).toEqual(Array.from(plain.env.run.rights));
+    expect(withGround.env.excluded.onSite).toBe(2 + 12); // the plane's two triangles and the whole box
+    expect(withGround.text).toContain(en.solarAccess.excludedRow);
+    expect(withGround.text).toContain("14 over the site");
   }, 120_000);
 
   it("needs a site; a site with fewer than 3 corners is not accepted", async () => {

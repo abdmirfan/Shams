@@ -13,7 +13,7 @@ import type { Slicer } from "./urbancommon";
 
 /** The engine's default cap on lattice points (siteLattice maxPoints); the panel coarsens the spacing to stay under it. */
 export { ENVELOPE_MAX_POINTS } from "../../urban/envelope";
-import { ENVELOPE_MAX_POINTS, envelopeMemoryEstimate } from "../../urban/envelope";
+import { classifyTriangle, ENVELOPE_MAX_POINTS, envelopeMemoryEstimate, groundLevel, keepContextTriangle, SiteFootprint, TRI_ON_SITE } from "../../urban/envelope";
 
 export interface DateRange { startMonth: number; startDay: number; endMonth: number; endDay: number }
 export interface PeriodSpec {
@@ -90,40 +90,86 @@ export function frameBytes(suns: number, triangles: number, workers: number, sit
 }
 export const FRAME_BUDGET_BYTES = CONTEXT_BUDGET_BYTES;
 
-/** World-space triangles (9 floats each) of every mesh with role "context", copied in slices. */
-export async function contextTriangles(root: THREE.Object3D, slicer: Slicer, signal?: AbortSignal): Promise<Float32Array> {
+export interface ContextTriangles {
+  /** World-space triangles (9 floats each) kept for the envelope. */
+  tris: Float32Array;
+  /** Context triangles in the model, and those left out: on the site, and ground (see contextExclusion in envelope.ts). */
+  total: number;
+  onSite: number;
+  ground: number;
+  /** Ground level used for the ground test (m). */
+  groundZ: number;
+}
+
+export interface ContextFilter { polygon: ArrayLike<number>; holes?: ArrayLike<number>[]; baseZ: number; protectGround?: boolean }
+
+/**
+ * World-space triangles (9 floats each) of every mesh with role "context", in slices. With a filter,
+ * the triangles over the site and the ground are left out (envelope.ts contextExclusion). Two passes
+ * over the meshes (classify, then fill) so only one array of the kept triangles is ever made (review S11):
+ * the first keeps 5 bytes per triangle (flags and highest z), not a copy.
+ */
+export async function contextTriangles(root: THREE.Object3D, slicer: Slicer, signal?: AbortSignal, filter?: ContextFilter): Promise<ContextTriangles> {
   root.updateMatrixWorld(true);
   const meshes: THREE.Mesh[] = [];
   root.traverse((o) => {
     const m = o as THREE.Mesh;
     if (m.isMesh && m.userData.role === "context" && m.geometry?.getAttribute("position")) meshes.push(m);
   });
-  const chunks: Float32Array[] = [];
-  let total = 0;
-  const v = new THREE.Vector3();
-  const STEP = 4000;
-  for (const m of meshes) {
-    const pos = m.geometry.getAttribute("position");
+  const counts = meshes.map((m) => {
     const idx = m.geometry.getIndex();
-    const nTri = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
-    const out = new Float32Array(9 * nTri);
-    for (let t0 = 0; t0 < nTri; t0 += STEP) {
-      for (let t = t0; t < Math.min(nTri, t0 + STEP); t++) {
-        for (let c = 0; c < 3; c++) {
-          const vi = idx ? idx.getX(3 * t + c) : 3 * t + c;
-          v.fromBufferAttribute(pos, vi).applyMatrix4(m.matrixWorld);
-          out[9 * t + 3 * c] = v.x; out[9 * t + 3 * c + 1] = v.y; out[9 * t + 3 * c + 2] = v.z;
+    return idx ? Math.floor(idx.count / 3) : Math.floor(m.geometry.getAttribute("position").count / 3);
+  });
+  const total = counts.reduce((a, b) => a + b, 0);
+  const v = new THREE.Vector3();
+  const tri = new Float32Array(9);
+  const STEP = 4000;
+  /** Calls f(global triangle number) with `tri` holding its world coordinates. */
+  const each = async (f: (g: number) => void) => {
+    let g0 = 0;
+    for (let mi = 0; mi < meshes.length; mi++) {
+      const m = meshes[mi], nTri = counts[mi];
+      const pos = m.geometry.getAttribute("position");
+      const idx = m.geometry.getIndex();
+      for (let t0 = 0; t0 < nTri; t0 += STEP) {
+        for (let t = t0; t < Math.min(nTri, t0 + STEP); t++) {
+          for (let c = 0; c < 3; c++) {
+            const vi = idx ? idx.getX(3 * t + c) : 3 * t + c;
+            v.fromBufferAttribute(pos, vi).applyMatrix4(m.matrixWorld);
+            tri[3 * c] = v.x; tri[3 * c + 1] = v.y; tri[3 * c + 2] = v.z;
+          }
+          f(g0 + t);
         }
+        await slicer.check(signal);
       }
-      await slicer.check(signal);
+      g0 += nTri;
     }
-    chunks.push(out);
-    total += out.length;
+  };
+  if (!filter) {
+    const all = new Float32Array(9 * total);
+    await each((g) => all.set(tri, 9 * g));
+    return { tris: all, total, onSite: 0, ground: 0, groundZ: NaN };
   }
-  const all = new Float32Array(total);
+  const site = new SiteFootprint(filter.polygon, filter.holes);
+  const flags = new Uint8Array(total), top = new Float32Array(total);
+  let low = Infinity;
+  await each((g) => {
+    flags[g] = classifyTriangle(tri, 0, site);
+    top[g] = Math.max(tri[2], tri[5], tri[8]);
+    if (flags[g] & TRI_ON_SITE) low = Math.min(low, tri[2], tri[5], tri[8]);
+  });
+  const groundZ = groundLevel(filter.baseZ, low);
+  let onSite = 0, ground = 0, kept = 0;
+  for (let g = 0; g < total; g++) {
+    const k = keepContextTriangle(flags[g], top[g], groundZ, filter.protectGround);
+    if (k === "onSite") onSite++;
+    else if (k === "ground") ground++;
+    else { flags[g] = 255; kept++; }
+  }
+  const out = new Float32Array(9 * kept);
   let at = 0;
-  for (const c of chunks) { all.set(c, at); at += c.length; }
-  return all;
+  await each((g) => { if (flags[g] === 255) { out.set(tri, at); at += 9; } });
+  return { tris: out, total, onSite, ground, groundZ };
 }
 
 // ------------------------------------------------------------------ mesh

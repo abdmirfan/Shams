@@ -15,7 +15,7 @@ import { STACKED_FACES } from "../../analysis/context";
 import { collectMeshInputs, drawGeometry } from "../../analysis/prepare";
 import type { Cell } from "../../export/csv";
 import { fmt, t } from "../../i18n";
-import { runEnvelope, runVsc, type EnvelopeResult } from "../../urban/envelope";
+import { GROUND_TOLERANCE, runEnvelope, runVsc, type EnvelopeResult } from "../../urban/envelope";
 import { SVF_RAYS } from "../../urban/svf";
 import { resultMaterial } from "../../viewport/resultmaterial";
 import { h } from "../dom";
@@ -65,13 +65,15 @@ export interface SolarSettings {
   baseHeight: number;
   /** Which envelope is drawn. */
   view: EnvelopeType;
+  /** Protect the ground around the site too (BRE 209 amenity areas, gardens); default off. */
+  protectGround: boolean;
 }
 
 export function defaultSolarSettings(): SolarSettings {
   return {
     verticalOnly: false, rays: SVF_RAYS, cellSize: 0, envelope: "rights", period: "winter",
     customStart: { month: 12, day: 21 }, customEnd: { month: 12, day: 21 }, hourFrom: 9, hourTo: 15, timestep: 4,
-    heightCap: 30, spacing: 1, baseHeight: 0, view: "rights",
+    heightCap: 30, spacing: 1, baseHeight: 0, view: "rights", protectGround: false,
   };
 }
 
@@ -105,6 +107,7 @@ export function cleanSolarSettings(raw: unknown): SolarSettings {
     baseHeight: num(o.baseHeight, -1000, 10000, d.baseHeight),
     // The drawn envelope must be one that was computed.
     view: envelope === "both" ? view : envelope,
+    protectGround: bool(o.protectGround, d.protectGround),
   };
 }
 
@@ -207,6 +210,8 @@ export interface EnvelopeRun {
   maxHeight: number;
   summary: EnvelopeSummary;
   triangles: number;
+  /** Context triangles left out: over the site, and ground (with the ground level used). */
+  excluded: { onSite: number; ground: number; groundZ: number };
   seconds: number;
   /** Selected lattice point (null = the highest limited one). */
   selected: number | null;
@@ -532,6 +537,7 @@ export class SolarAccessPanel implements AnalysisPanel {
       dateEls(T.customFrom, s.customStart), dateEls(T.customTo, s.customEnd),
       h("label", { class: "field" }, T.hourFrom, numberEl(busy, s.hourFrom, { min: 0, max: 23, step: 1 }, (v) => { s.hourFrom = Math.round(v ?? 9); s.hourTo = Math.max(s.hourFrom, s.hourTo); }, this.after)),
       h("label", { class: "field" }, T.hourTo, numberEl(busy, s.hourTo, { min: 0, max: 23, step: 1 }, (v) => (s.hourTo = Math.max(s.hourFrom, Math.round(v ?? 15))), this.after)),
+      toggle(T.protectGround, s.protectGround, (v) => { s.protectGround = v; this.after(); }, busy),
     ];
   }
 
@@ -564,8 +570,12 @@ export class SolarAccessPanel implements AnalysisPanel {
       row(T.freeCells, fmt(T.nOfM, { n: fnum(sm.rightsFree), m: fnum(sm.points) })));
     if (hasC) rows.push(row(T.collMax, `${fnum(sm.collectionMax, 1)} m`), row(T.collMean, `${fnum(sm.collectionMean, 1)} m`));
     if (hasR && hasC) rows.push(row(T.bandVolume, `${fnum(sm.bandVolume, 0)} m³`), row(T.conflicts, fmt(T.nOfM, { n: fnum(sm.conflicts), m: fnum(sm.points) })));
-    rows.push(row(T.sunPositions, fnum(e.suns.count)), row(T.latticeRow, `${fnum(sm.points)} · ${fnum(e.spacing, 2)} m`), row(T.triangles, fnum(e.triangles)), row(T.time, `${fnum(e.seconds, 1)} s`));
+    rows.push(row(T.sunPositions, fnum(e.suns.count)), row(T.latticeRow, `${fnum(sm.points)} · ${fnum(e.spacing, 2)} m`), row(T.triangles, fnum(e.triangles)),
+      row(T.excludedRow, fmt(T.excludedValue, { a: fnum(e.excluded.onSite), b: fnum(e.excluded.ground) })), row(T.time, `${fnum(e.seconds, 1)} s`));
     out.push(h("table", { class: "kv" }, ...rows));
+    if (e.excluded.onSite || e.excluded.ground) {
+      out.push(h("p", { class: "muted small" }, fmt(u.protectGround ? T.excludedHintGround : T.excludedHint, { z: fnum(e.excluded.groundZ + GROUND_TOLERANCE, 2) })));
+    }
     if (e.coarsened) out.push(h("p", { class: "warn" }, fmt(T.spacingRaised, { s: `${fnum(e.spacing, 2)} m` })));
     if (e.suns.count === 0) out.push(h("p", { class: "warn" }, T.noSun));
     out.push(...this.bindingEls(e));
@@ -694,8 +704,9 @@ export class SolarAccessPanel implements AnalysisPanel {
       const t0 = Date.now();
       const suns = await envelopeSuns({ lat: site.lat, lon: site.lon, tz: site.tz, northDeg: north }, periodSpec(s), slicer, ctrl.signal);
       this.setStage(T.stageContext, 0.1);
-      const ctx = await contextTriangles(model, slicer, ctrl.signal);
       const polyFlat = polygon.flatMap((p) => p);
+      const context = await contextTriangles(model, slicer, ctrl.signal, { polygon: polyFlat, baseZ: s.baseHeight, protectGround: s.protectGround });
+      const ctx = context.tris;
       const fit = fitSpacing(polyFlat, s.spacing);
       const nTri = ctx.length / 9;
       const sets = (s.envelope === "both" ? 2 : 1);
@@ -715,7 +726,7 @@ export class SolarAccessPanel implements AnalysisPanel {
       if (ctrl.signal.aborted) throw abortErr();
       this.env = {
         run, used: s, polygon, spacing: fit.spacing, coarsened: fit.coarsened, suns, baseZ: s.baseHeight, maxHeight: s.heightCap,
-        summary: summarize(run), triangles: nTri, seconds: (Date.now() - t0) / 1000, selected: null,
+        summary: summarize(run), triangles: nTri, excluded: { onSite: context.onSite, ground: context.ground, groundZ: context.groundZ }, seconds: (Date.now() - t0) / 1000, selected: null,
       };
       this.lastKind = "envelope";
       this.setStage(t().tasks.stageColours, null);
