@@ -34,6 +34,24 @@ export function overhangDepthClosedForm(frame: WindowFrame, samples: SunSample[]
 }
 
 /**
+ * Side extensions a horizontal overhang needs so the sill corners stay shaded for every
+ * sample where the sun is in front and up: (H + gap) * max(s_x / s_z) to the right and
+ * (H + gap) * max(-s_x / s_z) to the left. Together with overhangDepthClosedForm this is
+ * an exact full cut-off (every other glass point has a shorter ray to the overhang plane).
+ */
+export function overhangExtensionsClosedForm(frame: WindowFrame, samples: SunSample[], gap = 0): { left: number; right: number } {
+  let left = 0, right = 0;
+  for (const smp of samples) {
+    const s = toLocalDir(frame, smp.vec);
+    if (!(s[1] > 1e-9) || !(s[2] > 0)) continue;
+    const k = (frame.height + gap) / s[2];
+    if (s[0] > 0) right = Math.max(right, k * s[0]);
+    else left = Math.max(left, -k * s[0]);
+  }
+  return { left, right };
+}
+
+/**
  * Depth of a pair of perpendicular full-height fins (at the jambs) that shades the far jamb
  * for every sample: W / |tan(HSA)|, using the fin on the sun's side.
  */

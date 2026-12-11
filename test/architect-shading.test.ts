@@ -192,3 +192,16 @@ describe("radiation-benefit cells and summary", () => {
     expect(half.cutoff.worst).toBeGreaterThan(0);
   });
 });
+
+import { overhangExtensionsClosedForm } from "../src/architect/shading/sizing";
+describe("overhang side extensions", () => {
+  it("closed-form depth + extensions give an exact full cut-off; 1 cm less on either side does not", () => {
+    const f = verticalWindow(180, 1.5, 1.6);
+    const smp = cutoffSamples(BAGHDAD, DEFAULT_CUTOFF);
+    const d = overhangDepthClosedForm(f, smp, 0.1), e = overhangExtensionsClosedForm(f, smp, 0.1);
+    const worst = (l: number, r: number) => checkCutoff(f, elementsFor([{ type: "overhang", depth: d + 1e-6, gap: 0.1, extLeft: l, extRight: r }], 1.5, 1.6), smp).worst;
+    expect(worst(e.left + 1e-6, e.right + 1e-6)).toBe(0);
+    expect(worst(e.left - 0.01, e.right + 1e-6)).toBeGreaterThan(0);
+    expect(worst(e.left + 1e-6, e.right - 0.01)).toBeGreaterThan(0);
+  });
+});
