@@ -287,8 +287,22 @@ export class MassingPanel {
     this.change(r.model);
   }
 
+  /** Deletes a block; the next block in the list (else the previous one) becomes selected. */
   remove(id: number) {
-    this.change(deleteBlock(this.history.model, id));
+    const m = this.history.model;
+    const i = m.blocks.findIndex((b) => b.id === id);
+    if (i < 0) return;
+    const next = m.blocks[i + 1] ?? m.blocks[i - 1] ?? null;
+    if (this.sel === id) this.sel = next ? next.id : null;
+    this.change(deleteBlock(m, id));
+  }
+
+  /** Deletes every block in one undo step. */
+  removeAll() {
+    const m = this.history.model;
+    if (!m.blocks.length) return;
+    this.sel = null;
+    this.change({ ...m, blocks: [] });
   }
 
   undo() {
@@ -457,14 +471,16 @@ export class MassingPanel {
         btn(T.add, () => this.add(), false, true),
         btn(T.duplicate, () => this.duplicate(), this.sel == null),
         btn(T.remove, () => this.sel != null && this.remove(this.sel), this.sel == null),
+        btn(T.removeAll, () => this.removeAll(), !m.blocks.length),
         btn(T.undo, () => this.undo(), !this.history.canUndo),
         btn(T.redo, () => this.redo(), !this.history.canRedo)),
       h("p", { class: "muted small" }, T.help),
-      this.blockList(m),
     );
+    // The selected block's fields come first and the list (in its own scroll box) after them,
+    // so adding a block never moves a field the user is typing in.
     const b = blockById(m, this.sel);
     if (b) root.append(this.blockFields(b));
-    root.append(this.modelSection(), this.resultsSection(m));
+    root.append(this.blockList(m), this.modelSection(), this.resultsSection(m));
   }
 
   private blockList(m: MassingModel): HTMLElement {
@@ -472,7 +488,7 @@ export class MassingPanel {
     if (!m.blocks.length) return h("p", { class: "muted small" }, T.noBlocks);
     return h("div", {},
       h("h3", {}, T.blocks),
-      h("ul", { class: "small", style: "list-style:none;padding:0;margin:0" }, ...m.blocks.map((b) =>
+      h("ul", { class: "small", style: "list-style:none;padding:0;margin:0;max-height:12em;overflow-y:auto" }, ...m.blocks.map((b) =>
         h("li", {},
           h("button", {
             type: "button", class: "btn", "aria-pressed": String(b.id === this.sel),

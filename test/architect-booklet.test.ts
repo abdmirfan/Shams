@@ -9,8 +9,8 @@ import { describe, expect, it } from "vitest";
 import { mahoney, recommendations, humidityGroup, amtBand, COMFORT_LIMITS, REC_GROUP, type MahoneyMonth } from "../src/architect/booklet/mahoney";
 import { computeBooklet, exceededBy, shadingDesign, sunPath, FACADES, MAX_HSA, SHAMAL_SECTORS } from "../src/architect/booklet/compute";
 import { deriveGuidelines, GUIDE_REC_GROUPS, RULES, RULE_SHORT, SHOW, WINTER_SUN_OK } from "../src/architect/booklet/guidelines";
-import { closeIsolates, guidelineText, isoNums, langFor, monthList, compass, nf } from "../src/architect/booklet/format";
-import { AR, EN } from "../src/architect/booklet/strings";
+import { closeIsolates, guidelineText, isoNums, langFor, monthList, compass, nf, num } from "../src/architect/booklet/format";
+import { AR, EN, fill } from "../src/architect/booklet/strings";
 import { defaultSettings, normalizeSettings } from "../src/architect/booklet/settings";
 import { parseEpw, MONTH_START } from "../src/climate/epw";
 import { sunPosition } from "../src/solar/noaa";
@@ -365,7 +365,23 @@ describe("isoNums / closeIsolates", () => {
   it("isolates bare numbers with their unit, leaves isolated runs and identifiers alone", () => {
     expect(isoNums("نحو 35 h")).toBe("نحو ⁦35⁩ h");
     expect(isoNums("حتى 45 %")).toBe("حتى ⁦45 %⁩");
-    expect(isoNums("من 12–19 °C")).toBe("من ⁦12–19 °⁩C");
+    expect(isoNums("من 12–19 °C")).toBe("من ⁦12–19 °C⁩");
+  });
+  it("units and comparisons stay inside the number's isolate (laptop check of main ffad36e)", () => {
+    const L = langFor("ar");
+    // "{t} °م" with t filled through num(): the unit joins the number ("° 44م" before).
+    expect(isoNums(fill(AR.hottestHour, { t: num(L, 44), date: "x", time: "y" }))).toContain("⁦44 °م⁩");
+    expect(isoNums("ساعات ≥ 40 °م")).toBe("ساعات ⁦≥ 40 °م⁩");
+    expect(isoNums("إلى ⁦12⁩° ولشمس")).toBe("إلى ⁦12°⁩ ولشمس");
+    // "> 10 × (شرقًا) و> 10 ×": each comparison with its number and × in one run (one was mirrored).
+    const ew = B.guidelines.find((g) => g.id === "ewScreens")!;
+    const t = isoNums(guidelineText(L, { ...ew, vars: { ...ew.vars, rE: { gt: 10 }, rW: { gt: 10 } } }).text);
+    expect(t.split("⁦> 10 ×⁩").length - 1).toBe(2);
+    // No comparison sign, degree or × left outside an isolate in any guideline.
+    for (const g of B.guidelines) {
+      const out = isoNums(guidelineText(L, g).text).replace(/[⁦⁧⁨][^⁩]*⁩/g, "");
+      expect(out, g.id).not.toMatch(/[<>≤≥°×]/);
+    }
     expect(isoNums("−3.3 و 1.35")).toBe("⁦−3.3⁩ و ⁦1.35⁩");
     expect(isoNums("سبق ⁦1.35⁩ هنا")).toBe("سبق ⁦1.35⁩ هنا");
     expect(isoNums("ERA5 و CMIP6")).toBe("ERA5 و CMIP6");

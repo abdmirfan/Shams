@@ -8,7 +8,7 @@ import { lang, onLang } from "../../i18n";
 import { buildBooklet, bookletFileName, AbortedError } from "./build";
 import { BookletClient, BookletWorkerError, CancelledError } from "./client";
 import type { BookletData } from "./compute";
-import { guidelineText, langFor, num, pct } from "./format";
+import { guidelineText, iso, langFor, nf, num, pct } from "./format";
 import { defaultSettings, normalizeSettings, type BookletSettings } from "./settings";
 import { fill, AR, EN, type BStrings } from "./strings";
 
@@ -122,8 +122,8 @@ export class BookletPanel {
     const rows: [string, string][] = [
       [S.colHottest, num(L, X.hottest.t, 1)],
       [S.colH45, num(L, X.h45)],
-      [S.cool04, `${num(L, X.cool04, 1)} °C`],
-      [S.amt, `${num(L, d.mahoney.amt, 1)} °C`],
+      [S.cool04, iso(L, `${nf(X.cool04, 1)} °C`)],
+      [S.amt, iso(L, `${nf(d.mahoney.amt, 1)} °C`)],
       [L.A.climate.psy.zone.comfort, pct(L, (100 * giv.comfort) / tot)],
     ];
     return h("div", {},
