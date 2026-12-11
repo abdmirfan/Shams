@@ -379,6 +379,10 @@ def credit_text(processing):
     steps.append("nearest ERA5 grid point used" if processing["grid"].startswith("nearest")
                  else "values interpolated to site (bilinear)")
     steps.append("adjusted for elevation" if processing["elevation_adjustment"] else "not adjusted for elevation")
+    if processing.get("split_correction"):
+        steps.append("direct/diffuse split corrected per month to PVGIS-SARAH3 diffuse fractions 2005-2023 with global "
+                     "horizontal irradiance kept (PVGIS of the European Commission JRC; satellite data copyright 2023 "
+                     "EUMETSAT; CM SAF SARAH-3 doi:10.5676/EUM_SAF_CM/SARAH/V003)")
     if processing["station_correction"]:
         st = processing["station_correction"]["station"]
         steps.append(f"temperature and humidity corrected by quantile mapping against station {st['usaf']} "
