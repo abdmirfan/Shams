@@ -163,6 +163,11 @@ impl LinkModel {
     }
 
     /// Source details of the session that owns the link, while it is active (for `hello`).
+    /// The plugin instance that owns the current session (its begin frame's `client`), if it said.
+    pub fn client(&self) -> Option<&str> {
+        self.client.as_deref()
+    }
+
     pub fn active_link(&self, now: Instant) -> Option<&DocInfo> {
         let active = self.tx.is_some() || self.last_active.is_some_and(|t| now.duration_since(t) < ACTIVE_WINDOW);
         // During a full sync the new document's details are still in the transaction.

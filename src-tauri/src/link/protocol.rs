@@ -335,6 +335,14 @@ pub fn parse_record(b: &[u8], o: usize) -> Result<RecordInfo, LinkError> {
     if !id_ok(&id) {
         return Err(LinkError::bad("bad object id"));
     }
+    // From here on a refusal names the object, so the plugin's log says which one to fix.
+    let (vc, tc, materials) = record_body(r, p).map_err(|e| LinkError { message: format!("object {id}: {}", e.message), ..e })?;
+    Ok(RecordInfo { start: o, end, id, layer, vertices: vc, triangles: tc, materials })
+}
+
+/// The part of a record after its id: name, origin, counts, groups, positions, indices.
+/// Returns the vertex and triangle counts and the material indices used (unique, sorted).
+fn record_body(r: &[u8], p: usize) -> Result<(u32, u32, Vec<u32>), LinkError> {
     let (name, p) = utf8_field(r, p, MAX_NAME, "name")?;
     if name.chars().any(|c| c.is_control()) {
         return Err(LinkError::bad("object name has control characters"));
@@ -351,10 +359,14 @@ pub fn parse_record(b: &[u8], o: usize) -> Result<RecordInfo, LinkError> {
         (Some(a), Some(b), Some(c)) => (a, b, c),
         _ => return Err(LinkError::bad("counts run past the record")),
     };
-    if !(3..=MAX_VERTICES).contains(&vc) || !(1..=MAX_TRIANGLES).contains(&tc) || !(1..=MAX_GROUPS).contains(&gc) {
-        return Err(LinkError::bad("vertex, triangle or group count out of range"));
+    if !(3..=MAX_VERTICES).contains(&vc) || !(1..=MAX_TRIANGLES).contains(&tc) {
+        return Err(LinkError::bad(format!("{vc} vertices and {tc} triangles (at least 3 and 1, at most {MAX_VERTICES} and {MAX_TRIANGLES})")));
+    }
+    if !(1..=MAX_GROUPS).contains(&gc) {
+        return Err(LinkError::bad(format!("{gc} material runs (1 to {MAX_GROUPS}; sort the triangles by material)")));
     }
     let p = p + 12;
+    let len = r.len();
     let need = (p as u64) + 8 * gc as u64 + 12 * vc as u64 + 12 * tc as u64;
     if need != len as u64 {
         return Err(LinkError::bad(format!("record length {len} does not match its counts ({need})")));
@@ -389,7 +401,7 @@ pub fn parse_record(b: &[u8], o: usize) -> Result<RecordInfo, LinkError> {
             return Err(LinkError::bad("triangle index out of range"));
         }
     }
-    Ok(RecordInfo { start: o, end, id, layer, vertices: vc, triangles: tc, materials })
+    Ok((vc, tc, materials))
 }
 
 /// Parses every record of an objects frame's payload. `base` is the payload's offset in the body,
@@ -491,7 +503,7 @@ pub(crate) mod tests {
         let mut b = good.clone();
         let last = b.len() - 4;
         b[last..].copy_from_slice(&99u32.to_le_bytes());
-        assert_eq!(parse_record(&b, 0).unwrap_err().message, "triangle index out of range");
+        assert_eq!(parse_record(&b, 0).unwrap_err().message, "object a: triangle index out of range");
         // A NaN coordinate.
         let p: Vec<f32> = vec![0., 0., 0., f32::NAN, 0., 0., 0., 1., 0.];
         let b = encode_record("a", "", 0, [0.0; 3], &p, &[0, 1, 2], &[(0, 1)]);
@@ -510,6 +522,14 @@ pub(crate) mod tests {
             let b = encode_record(id, "", 0, [0.0; 3], &p, &[0, 1, 2], &[(0, 1)]);
             assert!(parse_record(&b, 0).is_err(), "{id:?}");
         }
+        // More material runs than MAX_GROUPS: refused, and the message names the object (review B1).
+        let n = MAX_GROUPS + 1;
+        let p: Vec<f32> = vec![0., 0., 0., 1., 0., 0., 0., 1., 0.];
+        let idx: Vec<u32> = (0..n).flat_map(|_| [0, 1, 2]).collect();
+        let groups: Vec<(u32, u32)> = (0..n).map(|k| (k % 2, 1)).collect();
+        let b = encode_record("wall-17", "", 0, [0.0; 3], &p, &idx, &groups);
+        let e = parse_record(&b, 0).unwrap_err();
+        assert!(e.message.starts_with("object wall-17: 4097 material runs"), "{}", e.message);
         // Huge counts are refused before any array is touched (no allocation from the header).
         let mut b = good.clone();
         let vc_at = 4 + 4 + 4 + 4 + 4 + 4 + 24; // len, layer, idLen, "a"+pad, nameLen, "cube", origin

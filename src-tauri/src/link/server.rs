@@ -372,7 +372,7 @@ fn handle(stream: TcpStream, shared: &Shared, active: &AtomicUsize, pending: &Mu
     match (head.method.as_str(), head.path.as_str()) {
         ("GET", "/v1/hello") => {
             let v = shared.model.lock().map(|m| {
-                let linked = m.active_link(Instant::now()).map(|i| json!({"source": i.source, "app": i.app, "document": i.document}));
+                let linked = m.active_link(Instant::now()).map(|i| json!({"source": i.source, "app": i.app, "document": i.document, "client": m.client()}));
                 json!({"ok": true, "app": "Noor", "version": env!("CARGO_PKG_VERSION"), "protocol": protocol::VERSION, "epoch": shared.epoch,
                     "session": m.session(), "seq": m.seq(), "revision": m.revision, "maxBody": MAX_BODY, "linkedTo": linked})
             });
@@ -650,6 +650,7 @@ mod tests {
         let begin = encode_frame(1, &json!({"session": "revit-session", "seq": 0, "full": true, "source": "revit", "app": "Revit 2027", "document": "Tower.rvt"}), &[]);
         assert_eq!(post(p, TOKEN, &begin).0, 200);
         assert_eq!(hello()["linkedTo"]["document"], "Tower.rvt");
+        assert_eq!(hello()["linkedTo"]["client"], serde_json::Value::Null); // that begin named no client
         // The same model twice: the second commit says it changed nothing.
         let s = "rhino-session";
         let full = |take: bool| {
