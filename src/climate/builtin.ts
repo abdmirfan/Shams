@@ -15,6 +15,7 @@
 import { lang } from "../i18n";
 import { siteById } from "../site";
 import { epwLabel, parseEpw, type EpwData } from "./epw";
+import { SARAH_CREDIT_SHORT } from "../export/credits";
 
 export interface ClimateSource {
   data: EpwData;
@@ -24,6 +25,8 @@ export interface ClimateSource {
   credit: string;
   /** Set when this is the project's future weather file: its short label, e.g. "SSP2-4.5 2050s". */
   future?: string;
+  /** Its direct/diffuse split was corrected to PVGIS-SARAH3 (release 2026.2d): exports add SARAH_CREDIT. */
+  satellite?: boolean;
 }
 
 /** Short CC-BY credit for chart footers (the full text is in the EPW header and on the methods page). */
@@ -206,7 +209,10 @@ export function loadBuiltinClimate(siteId = "baghdad", release?: string): Promis
 export function sourceFromText(text: string): ClimateSource {
   const data = parseEpw(text);
   const ours = /ERA5/i.test(data.location.source);
-  return { data, label: epwLabel(data), credit: ours ? ERA5_CREDIT_SHORT : "" };
+  // The split-corrected releases say so in COMMENTS 1 (tools/climate/split_correct.py NOTE).
+  const satellite = ours && text.slice(0, 4096).includes("PVGIS-SARAH3");
+  const credit = ours ? (satellite ? `${ERA5_CREDIT_SHORT}; ${SARAH_CREDIT_SHORT}` : ERA5_CREDIT_SHORT) : "";
+  return { data, label: epwLabel(data), credit, ...(satellite ? { satellite } : {}) };
 }
 
 /** The most recently loaded climate source (null before the first load finishes). */

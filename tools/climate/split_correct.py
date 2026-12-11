@@ -29,6 +29,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+import credit_header
 from config import SITES
 from solar import hourly_mean_cosz
 
@@ -83,7 +84,7 @@ def solve_month(ghi, dni, cosz, etrn, kd_target, iters=80):
     return dt, beam(dt)[0]
 
 
-def correct(path, kd, out_path, note):
+def correct(path, kd, out_path, note, release=None):
     head, rows = read_epw(path)
     loc = head[0].split(",")
     lat, lon, tz = float(loc[6]), float(loc[7]), float(loc[8])
@@ -105,12 +106,41 @@ def correct(path, kd, out_path, note):
     head = list(head)
     if not head[5].startswith("COMMENTS 1"):
         raise ValueError(f"{path}: line 6 is not COMMENTS 1")
-    head[5] = head[5] + " " + note.replace(",", ";")
+    if note:
+        head[5] = head[5] + " " + note.replace(",", ";")
+    if release:
+        old = re.search(r"Noor climate data release ([0-9.]+[a-z]?)", head[6])
+        if not old:
+            raise ValueError(f"{path}: COMMENTS 2 names no release")
+        head[6] = head[6].replace(old.group(0), f"Noor climate data release {release}", 1)
     Path(out_path).write_text("\n".join(head + [",".join(r) for r in rows]) + "\n", encoding="utf-8")
     kd_out = [float(dhi_i[month == m].sum() / max(ghi[month == m].sum(), 1e-9)) for m in range(1, 13)]
     return {"d_tau": taus, "kd": [round(k, 4) for k in kd_out],
             "dni_kWh_m2": round(float(dni_i.sum() / 1000), 1), "dhi_kWh_m2": round(float(dhi_i.sum() / 1000), 1),
             "ghi_kWh_m2": round(float(ghi.sum() / 1000), 1)}
+
+
+def side_files(base, out, release, kd, rep):
+    """The build report and monthly summary of the new file, from the base release's."""
+    b_rep = base.with_name(base.stem + "_report.json")
+    if b_rep.exists():
+        r = json.loads(b_rep.read_text(encoding="utf-8"))
+        r["release"] = release
+        r["processing"]["split_correction"] = {
+            "method": "per-month extra beam extinction exp(-d_tau*AM) (Kasten-Young air mass), GHI kept",
+            "targets": "PVGIS-SARAH3 2005-2023 monthly diffuse fraction, horizon off (PVGIS 5.3, EC JRC; CM SAF SARAH-3)",
+            "kd_target": kd, "kd_result": rep["kd"], "d_tau": rep["d_tau"], "base_release": r.get("release_base", base.stem.split("_")[-1])}
+        r["annual"]["dni_kWh_m2"], r["annual"]["dhi_kWh_m2"] = rep["dni_kWh_m2"], rep["dhi_kWh_m2"]
+        out.with_name(out.stem + "_report.json").write_text(json.dumps(r, indent=1), encoding="utf-8")
+    b_mon = base.with_name(base.stem + "_monthly.csv")
+    if b_mon.exists():
+        _, rows = read_epw(out)
+        m = pd.read_csv(b_mon)
+        month = np.array([int(r[1]) for r in rows])
+        for col, idx in (("dni_kWh_m2", DNI), ("dhi_kWh_m2", DHI)):
+            v = np.array([float(r[idx]) for r in rows])
+            m[col] = [round(float(v[month == k].sum() / 1000), 1) for k in m["month"]]
+        m.to_csv(out.with_name(out.stem + "_monthly.csv"), index=False)
 
 
 NOTE = ("Direct/diffuse split corrected to PVGIS-SARAH3 monthly diffuse fractions (2005-2023;"
@@ -133,7 +163,9 @@ def main():
             raise SystemExit(f"no target for {key}")
         base = next(Path(a.base).glob(f"IRQ_{site['name']}_ERA5-Shams_*.epw"))
         out = Path(a.out) / re.sub(r"_ERA5-Shams_[0-9.]+[a-z]?\.epw$", f"_ERA5-Shams_{a.release}.epw", base.name)
-        report[key] = correct(base, targets[key]["kd"], out, NOTE)
+        report[key] = correct(base, targets[key]["kd"], out, None, a.release)
+        side_files(base, out, a.release, targets[key]["kd"], report[key])
+        credit_header.fix(out)  # COMMENTS 1 from the new report: the CC-BY list of changes gains this step
         print(out.name, report[key]["dni_kWh_m2"], report[key]["dhi_kWh_m2"])
     (Path(a.out) / "split-correction.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
 

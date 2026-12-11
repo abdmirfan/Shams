@@ -207,6 +207,16 @@ Shared material system (docs/ladybug-parity.md sections 11-12). Library version 
 - Plugins: `plugins/rhino` (command `NoorLink`, compiles against RhinoCommon 8), `plugins/revit` (ribbon tab Noor; build on the laptop against `D:\Revit 2027`, manifest `NoorLink.addin` is the one file on C:), shared C# in `plugins/shared`, checks in `plugins/tests`.
 - Open: laptop tests of both plugins (docs/live-link.md section 13), Revit true-north sign check (section 8.2), Grasshopper later.
 
+## Engines thread: rooms from geometry, E1 (branch `claude/project-thread-9imgcm`)
+
+- Done:
+  - `makeRooms`, scene input, worker and client, `RoomStore`;
+  - all review fixes (`reviews/review-rooms-e1.md` in project files), with tests;
+  - the reviewer's EnergyPlus scenarios run clean;
+  - Honeybee comparison identical.
+- Opus re-review (`reviews/rereview-rooms-e1.md`) fixed: T-junction early exit removed, glass edges by orientation + width, glass assigned by area nearest first, ground below groundZ, check-ground only for rooms standing on nothing, edge-crossing overlap test, near-straight corners dropped, centre-fan windows, RoomStore restarts waiters, faster Hertel-Mehlhorn. Open nits: N3 (gap side), N4 (closure helper), N6 (averaged plane).
+- Next: PR to main on Irfan's OK. The main thread wires the UI (room role, issues list, `services.rooms`).
+
 ## PAUSED 2026-12-11 08:07 Baghdad (Irfan asleep; resume only on his go)
 Main build state at the pause (main 0db560a):
 - In progress: 2 GB models on a 16 GB laptop. Laptop run (40M-triangle OBJ, 1.5 GB) showed the

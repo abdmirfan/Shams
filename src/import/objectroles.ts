@@ -1080,6 +1080,12 @@ function triangleGlass(root: THREE.Object3D, s: LayerSource): Uint8Array | null 
 
 export type GlassState = "all" | "some" | "none";
 
+/** Per-triangle glass flags of a layer (1 = glass: material detection and clicked marks), or null when it has none. For room making (src/energy/room-input.ts). */
+export function layerTriangleGlass(root: THREE.Object3D, layer: string): Uint8Array | null {
+  const s = sourcesOf(root).get(layer);
+  return s ? triangleGlass(root, s) : null;
+}
+
 /** Automatic (material-based) glass state of an object, ignoring clicked marks. */
 function autoGlassState(s: LayerSource, index: number): GlassState {
   const mats = (s.mesh.userData.sourceMaterials ?? []) as SourceMaterial[];
