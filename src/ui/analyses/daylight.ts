@@ -212,7 +212,6 @@ export class DaylightPanel implements AnalysisPanel {
   private drawToken = 0;
   private saving = false;
   /** Longest slice of this thread's own work in the last run (ms), for tests. */
-  lastLongestSliceMs = 0;
 
   constructor(private host: AnalysisHost) {
     this.resultsRoot.name = "daylight-results";
@@ -630,8 +629,6 @@ export class DaylightPanel implements AnalysisPanel {
     } catch (err) {
       if ((err as Error)?.name !== "AbortError") this.error = (err as Error)?.message ?? String(err);
     } finally {
-      slicer.finish();
-      this.lastLongestSliceMs = slicer.maxMs;
       if (reducer) await reducer.release().catch(() => undefined);
       this.task?.done();
       this.task = null;
