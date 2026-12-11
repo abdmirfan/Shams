@@ -11,7 +11,8 @@
  * cells joined by " | " as "x=<pt>:<text>". The file's SHA-256 and page count head the output.
  */
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 function parsePages(spec, max) {
   const out = new Set();
@@ -60,7 +61,7 @@ async function main(argv) {
   }
   const text = parts.join("\n") + "\n";
   const out = opt("--out");
-  if (out) { writeFileSync(out, text); console.log(`wrote ${out}: ${pages.length} pages, sha256 ${sha}`); }
+  if (out) { mkdirSync(dirname(out), { recursive: true }); writeFileSync(out, text); console.log(`wrote ${out}: ${pages.length} pages, sha256 ${sha}`); }
   else process.stdout.write(text);
 }
 

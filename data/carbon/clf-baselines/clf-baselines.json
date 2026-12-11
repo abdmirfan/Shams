@@ -1,17 +1,7690 @@
 {
  "dataset": "CLF North American Material Baselines",
  "publisher": "Carbon Leadership Forum",
- "version": null,
- "revision": null,
- "status": "not-converted",
- "statusNote": "The 2026 Table of Values spreadsheet (rev. 2026-07-20) and the 2025 report PDF (figshare 10.6084/m9.figshare.30979495) could not be downloaded from the build environment on 2026-12-11: the CLF page serves the spreadsheet only through a JavaScript button, and the figshare file host was refused by the network proxy. No values were transcribed by hand or from text extraction, so this file holds no entries. Run tools/carbon/clf-convert.mjs on the official spreadsheet to fill it.",
- "sourcePage": "https://carbonleadershipforum.org/clf-north-american-material-baselines/",
- "scope": "A1-A3 (cradle to gate), GWP in kgCO2e per declared unit, North American industry averages",
+ "version": "2025",
+ "revision": "2025 report, v1",
+ "status": "converted",
+ "sourcePage": "https://carbonleadershipforum.org/2025-clf-north-american-material-baselines/",
+ "input": {
+  "file": "2025 CLF North American Material Baselines Report (PDF)",
+  "doi": "10.6084/m9.figshare.30979495.v1",
+  "sha256": "89a0f3056d499b57d3420801372bd5d91069ec888577a2690d2dbf71884919c2",
+  "pdfPages": 205,
+  "bytes": 18432039,
+  "tables": [
+   "ES.1",
+   "ES.2",
+   "ES.3"
+  ]
+ },
+ "scope": "A1-A3 (cradle to gate), GWP in kgCO2e per declared unit, North American industry and product averages",
  "licence": {
   "name": "Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)",
   "url": "https://creativecommons.org/licenses/by-sa/4.0/"
  },
- "attribution": "Data: Carbon Leadership Forum, CLF North American Material Baselines (Waldman, B., Habchi, R. and Palmeri, J.), https://carbonleadershipforum.org/clf-north-american-material-baselines/, licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). This data file is distributed under CC BY-SA 4.0.",
- "changes": "Changes by Noor: rows without a numeric baseline GWP left out; declared unit parsed into kind and amount; kg per declared unit taken from the row's density/mass where given; GWP per kg computed from those two. Values otherwise unmodified.",
- "entries": []
+ "attribution": "Data: Waldman, B., Habchi, R. and Palmeri, J. (2025). 2025 CLF North American Material Baselines Report. Carbon Leadership Forum. https://doi.org/10.6084/m9.figshare.30979495.v1, licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Changes by Noor: values of Tables ES.1, ES.2 and ES.3 read from the report PDF's text; rows without a numeric baseline (\"--\" or \"See …\") left out; ready-mixed concrete grid cells turned into one entry per region and strength; declared unit parsed into kind and amount; per-kg value computed where the declared unit is a mass. Values otherwise unmodified. This data file is distributed under CC BY-SA 4.0.",
+ "changes": "Changes by Noor: values of Tables ES.1, ES.2 and ES.3 read from the report PDF's text; rows without a numeric baseline (\"--\" or \"See …\") left out; ready-mixed concrete grid cells turned into one entry per region and strength; declared unit parsed into kind and amount; per-kg value computed where the declared unit is a mass. Values otherwise unmodified.",
+ "entries": [
+  {
+   "id": "cement-and-concrete-portland-cement-usa",
+   "category": "Cement and concrete",
+   "productType": "Portland cement, USA",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 919,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 0.919,
+   "notes": "Portland cement industry-average EPD (PCA, 2023c)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 7
+   }
+  },
+  {
+   "id": "cement-and-concrete-blended-hydraulic-cement-usa",
+   "category": "Cement and concrete",
+   "productType": "Blended hydraulic cement, USA",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 739,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 0.739,
+   "notes": "Blended hydraulic cement industry-average EPD (PCA, 2023a)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 7
+   }
+  },
+  {
+   "id": "cement-and-concrete-portland-limestone-cement-usa",
+   "category": "Cement and concrete",
+   "productType": "Portland-limestone cement, USA",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 844,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 0.844,
+   "notes": "Portland-limestone cement industry-average EPD (PCA, 2023d)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 7
+   }
+  },
+  {
+   "id": "cement-and-concrete-hydraulic-cement-usa-portland-portland-limestone-a",
+   "category": "Cement and concrete",
+   "productType": "Hydraulic cement, USA (portland, portland-limestone, and blended hydraulic cements)",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 873,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 0.873,
+   "notes": "Cement industry-average EPDs (PCA, 2023a; PCA, 2023c; PCA, 2023d). Production-weighted average of cement type values. Weighting based on USGS production volume data (National Minerals Information Center, 2024). Parent category baseline.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 7
+   }
+  },
+  {
+   "id": "cement-and-concrete-gu-cement-western-canada",
+   "category": "Cement and concrete",
+   "productType": "GU cement, Western Canada",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 796,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 0.796,
+   "notes": "Canadian cement industry-average EPD (CAC, 2023)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "cement-and-concrete-gu-cement-central-canada",
+   "category": "Cement and concrete",
+   "productType": "GU cement, Central Canada",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 854,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 0.854,
+   "notes": "Canadian cement industry-average EPD (CAC, 2023)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "cement-and-concrete-gu-cement-eastern-canada",
+   "category": "Cement and concrete",
+   "productType": "GU cement, Eastern Canada",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 898,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 0.898,
+   "notes": "Canadian cement industry-average EPD (CAC, 2023)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "cement-and-concrete-gul-cement-western-canada",
+   "category": "Cement and concrete",
+   "productType": "GUL cement, Western Canada",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 732,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 0.732,
+   "notes": "Canadian cement industry-average EPD (CAC, 2023)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "cement-and-concrete-gul-cement-central-canada",
+   "category": "Cement and concrete",
+   "productType": "GUL cement, Central Canada",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 798,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 0.798,
+   "notes": "Canadian cement industry-average EPD (CAC, 2023)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "cement-and-concrete-gul-cement-eastern-canada",
+   "category": "Cement and concrete",
+   "productType": "GUL cement, Eastern Canada",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 864,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 0.864,
+   "notes": "Canadian cement industry-average EPD (CAC, 2023)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "cement-and-concrete-masonry-cement",
+   "category": "Cement and concrete",
+   "productType": "Masonry cement",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 587,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 0.587,
+   "notes": "Masonry cement industry-average EPD (PCA, 2023b)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "cement-and-concrete-slag-cement",
+   "category": "Cement and concrete",
+   "productType": "Slag cement",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 147,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 0.147,
+   "notes": "Slag cement industry-average EPD (Slag Cement Association, 2021)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "cement-and-concrete-shotcrete-u-s-pacific-southwest-4000-psi",
+   "category": "Cement and concrete",
+   "productType": "Shotcrete, U.S. Pacific Southwest, 4000 psi",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 375,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Collection of shotcrete product EPDs — unweighted average.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "cement-and-concrete-shotcrete-u-s-pacific-southwest-5000-psi",
+   "category": "Cement and concrete",
+   "productType": "Shotcrete, U.S. Pacific Southwest, 5000 psi",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 439,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Collection of shotcrete product EPDs — unweighted average.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "cement-and-concrete-shotcrete-u-s-pacific-southwest-6000-psi",
+   "category": "Cement and concrete",
+   "productType": "Shotcrete, U.S. Pacific Southwest, 6000 psi",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 442,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Collection of shotcrete product EPDs — unweighted average.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "cement-and-concrete-shotcrete-u-s-pacific-northwest-4000-psi",
+   "category": "Cement and concrete",
+   "productType": "Shotcrete, U.S. Pacific Northwest, 4000 psi",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 362,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Collection of shotcrete product EPDs — unweighted average.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "cement-and-concrete-shotcrete-u-s-pacific-northwest-5000-psi",
+   "category": "Cement and concrete",
+   "productType": "Shotcrete, U.S. Pacific Northwest, 5000 psi",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 411,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Collection of shotcrete product EPDs — unweighted average.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "cement-and-concrete-shotcrete-u-s-pacific-northwest-6000-psi",
+   "category": "Cement and concrete",
+   "productType": "Shotcrete, U.S. Pacific Northwest, 6000 psi",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 402,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Collection of shotcrete product EPDs — unweighted average.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "cement-and-concrete-shotcrete-british-columbia-35-mpa",
+   "category": "Cement and concrete",
+   "productType": "Shotcrete, British Columbia, 35 MPa",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 300,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Collection of shotcrete product EPDs — unweighted average.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "cement-and-concrete-shotcrete-british-columbia-40-mpa",
+   "category": "Cement and concrete",
+   "productType": "Shotcrete, British Columbia, 40 MPa",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 313,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Collection of shotcrete product EPDs — unweighted average.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "cement-and-concrete-shotcrete-british-columbia-45-mpa",
+   "category": "Cement and concrete",
+   "productType": "Shotcrete, British Columbia, 45 MPa",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 337,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Collection of shotcrete product EPDs — unweighted average.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "masonry-cmu-usa-normal-weight-f-m-2000psi",
+   "category": "Masonry",
+   "productType": "CMU, USA, normal weight, f'm=2000psi",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 208,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "USA CMU industry-average EPD (CMHA, 2024)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "masonry-cmu-usa-normal-weight-f-m-2500psi",
+   "category": "Masonry",
+   "productType": "CMU, USA, normal weight, f'm=2500psi",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 232,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "USA CMU industry-average EPD (CMHA, 2024)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "masonry-cmu-usa-normal-weight-f-m-3000psi",
+   "category": "Masonry",
+   "productType": "CMU, USA, normal weight, f'm=3000psi",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 241,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "USA CMU industry-average EPD (CMHA, 2024)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 8
+   }
+  },
+  {
+   "id": "masonry-cmu-usa-medium-weight-manufactured-aggregate",
+   "category": "Masonry",
+   "productType": "CMU, USA, medium weight, manufactured aggregate",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 360,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "USA CMU industry-average EPD (CMHA, 2024)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 9
+   }
+  },
+  {
+   "id": "masonry-cmu-usa-medium-weight-natural-aggregate-and-industrial-byprodu",
+   "category": "Masonry",
+   "productType": "CMU, USA, medium weight, natural aggregate and industrial byproducts",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 244,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "USA CMU industry-average EPD (CMHA, 2024)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 9
+   }
+  },
+  {
+   "id": "masonry-cmu-usa-medium-weight",
+   "category": "Masonry",
+   "productType": "CMU, USA, medium weight",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 300,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "USA CMU industry-average EPD (CMHA, 2024). Unweighted average of medium-weight subtype values. Parent category baseline.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 9
+   }
+  },
+  {
+   "id": "masonry-cmu-usa-lightweight-manufactured-aggregate",
+   "category": "Masonry",
+   "productType": "CMU, USA, lightweight, manufactured aggregate",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 395,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "USA CMU industry-average EPD (CMHA, 2024)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 9
+   }
+  },
+  {
+   "id": "masonry-cmu-usa-lightweight-natural-aggregate-and-industrial-byproduct",
+   "category": "Masonry",
+   "productType": "CMU, USA, lightweight, natural aggregate and industrial byproducts",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 286,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "USA CMU industry-average EPD (CMHA, 2024)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 9
+   }
+  },
+  {
+   "id": "masonry-cmu-usa-lightweight",
+   "category": "Masonry",
+   "productType": "CMU, USA, lightweight",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 340,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "USA CMU industry-average EPD (CMHA, 2024). Unweighted average of lightweight subtype values. Parent category baseline.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 9
+   }
+  },
+  {
+   "id": "masonry-cmu-eastern-canada-normal-weight-all-cement-types",
+   "category": "Masonry",
+   "productType": "CMU, Eastern Canada, normal weight (all cement types)",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 200,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Canada CMU industry-average EPD (CCMPA, 2022). Unweighted average of \"GU SCM\" and \"GUL SCM\" subtypes. Parent category baseline.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 9
+   }
+  },
+  {
+   "id": "masonry-cmu-eastern-canada-normal-weight-gu-scm",
+   "category": "Masonry",
+   "productType": "CMU, Eastern Canada, normal weight, GU SCM",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 205,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Canada CMU industry-average EPD (CCMPA, 2022)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 9
+   }
+  },
+  {
+   "id": "masonry-cmu-eastern-canada-normal-weight-gul-scm",
+   "category": "Masonry",
+   "productType": "CMU, Eastern Canada, normal weight, GUL SCM",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 191,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Canada CMU industry-average EPD (CCMPA, 2022)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 9
+   }
+  },
+  {
+   "id": "masonry-cmu-eastern-canada-lightweight-all-cement-types",
+   "category": "Masonry",
+   "productType": "CMU, Eastern Canada, lightweight (all cement types)",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 170,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Canada CMU industry-average EPD (CCMPA, 2022). Unweighted average of \"GU SCM\" and \"GUL SCM\" subtypes. Parent category baseline.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 9
+   }
+  },
+  {
+   "id": "masonry-cmu-eastern-canada-lightweight-gu-scm",
+   "category": "Masonry",
+   "productType": "CMU, Eastern Canada, lightweight, GU SCM",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 177,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Canada CMU industry-average EPD (CCMPA, 2022)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 9
+   }
+  },
+  {
+   "id": "masonry-cmu-eastern-canada-lightweight-gul-scm",
+   "category": "Masonry",
+   "productType": "CMU, Eastern Canada, lightweight, GUL SCM",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 164,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Canada CMU industry-average EPD (CCMPA, 2022)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 9
+   }
+  },
+  {
+   "id": "masonry-cmu-western-canada-normal-weight-all-cement-types",
+   "category": "Masonry",
+   "productType": "CMU, Western Canada, normal weight (all cement types)",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 240,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Canada CMU industry-average EPD (CCMPA, 2022). Unweighted average of \"GU SCM\" and \"GUL SCM\" subtypes. Parent category baseline.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 9
+   }
+  },
+  {
+   "id": "masonry-cmu-western-canada-normal-weight-gu-scm",
+   "category": "Masonry",
+   "productType": "CMU, Western Canada, normal weight, GU SCM",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 252,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Canada CMU industry-average EPD (CCMPA, 2022)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 9
+   }
+  },
+  {
+   "id": "masonry-cmu-western-canada-normal-weight-gul-scm",
+   "category": "Masonry",
+   "productType": "CMU, Western Canada, normal weight, GUL SCM",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 232,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Canada CMU industry-average EPD (CCMPA, 2022)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 9
+   }
+  },
+  {
+   "id": "masonry-cmu-western-canada-lightweight-all-cement-types",
+   "category": "Masonry",
+   "productType": "CMU, Western Canada, lightweight (all cement types)",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 210,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Canada CMU industry-average EPD (CCMPA, 2022). Unweighted average of \"GU SCM\" and \"GUL SCM\" subtypes. Parent category baseline.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 9
+   }
+  },
+  {
+   "id": "masonry-cmu-western-canada-lightweight-gu-scm",
+   "category": "Masonry",
+   "productType": "CMU, Western Canada, lightweight, GU SCM",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 214,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Canada CMU industry-average EPD (CCMPA, 2022)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 9
+   }
+  },
+  {
+   "id": "masonry-cmu-western-canada-lightweight-gul-scm",
+   "category": "Masonry",
+   "productType": "CMU, Western Canada, lightweight, GUL SCM",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 198,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Canada CMU industry-average EPD (CCMPA, 2022)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 9
+   }
+  },
+  {
+   "id": "masonry-clay-brick",
+   "category": "Masonry",
+   "productType": "Clay brick",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 503,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Clay brick industry-average EPD (Brick Industry Association, 2020)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "steel-rebar-unfabricated",
+   "category": "Steel",
+   "productType": "Rebar, unfabricated",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 753,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 0.753,
+   "notes": "Rebar industry-average EPD (CRSI, 2022). CLF converted from the industry EPD's fabricated result to unfabricated GWP.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "steel-rebar-fabricated",
+   "category": "Steel",
+   "productType": "Rebar, fabricated",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 854,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 0.854,
+   "notes": "Rebar industry-average EPD (CRSI, 2022)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "steel-hot-rolled-sections-unfabricated",
+   "category": "Steel",
+   "productType": "Hot-rolled sections, unfabricated",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 901,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 0.901,
+   "notes": "Hot-rolled structural steel sections industry-average LCA report (JBE, 2025)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "steel-hot-rolled-sections-fabricated",
+   "category": "Steel",
+   "productType": "Hot-rolled sections, fabricated",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 1080,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 1.08,
+   "notes": "Hot-rolled structural steel sections industry-average LCA report (JBE, 2025)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "steel-steel-plate-unfabricated",
+   "category": "Steel",
+   "productType": "Steel plate, unfabricated",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 1480,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 1.48,
+   "notes": "Steel plate industry-average EPD (AISC, 2021b). CLF converted from the industry EPD's fabricated result to unfabricated GWP.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "steel-steel-plate-fabricated",
+   "category": "Steel",
+   "productType": "Steel plate, fabricated",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 1730,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 1.73,
+   "notes": "Steel plate industry-average EPD (STI, 2021)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "steel-hss-unfabricated",
+   "category": "Steel",
+   "productType": "HSS, unfabricated",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 1710,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 1.71,
+   "notes": "HSS industry-average EPD (STI, 2021)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "steel-hss-fabricated",
+   "category": "Steel",
+   "productType": "HSS, fabricated",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 1990,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 1.99,
+   "notes": "Fabricated HSS industry-average EPD (AISC, 2021a)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "steel-cold-formed-steel-framing",
+   "category": "Steel",
+   "productType": "Cold-formed steel framing",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 2440,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 2.44,
+   "notes": "Cold-formed steel framing industry-average EPD (SFIA, 2021)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "steel-steel-deck",
+   "category": "Steel",
+   "productType": "Steel deck",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 2330,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 2.33,
+   "notes": "Steel deck industry-average EPD (SDI, 2022)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "steel-open-web-steel-joist",
+   "category": "Steel",
+   "productType": "Open-web steel joist",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 1430,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 1.43,
+   "notes": "OWSJ industry-average EPD (SJI, 2022)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "aluminum-aluminum-extrusions-mill-finish",
+   "category": "Aluminum",
+   "productType": "Aluminum extrusions, mill finish",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 10300,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 10.3,
+   "notes": "Aluminum extrusions industry-average EPD (AEC, 2022a)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "aluminum-aluminum-extrusions-anodized",
+   "category": "Aluminum",
+   "productType": "Aluminum extrusions, anodized",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 10800,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 10.8,
+   "notes": "Aluminum extrusions industry-average EPD (AEC, 2022a)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "aluminum-aluminum-extrusions-painted",
+   "category": "Aluminum",
+   "productType": "Aluminum extrusions, painted",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 11700,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 11.7,
+   "notes": "Aluminum extrusions industry-average EPD (AEC, 2022a)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "aluminum-aluminum-extrusions-thermally-improved-anodized",
+   "category": "Aluminum",
+   "productType": "Aluminum extrusions, thermally improved, anodized",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 11800,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 11.8,
+   "notes": "Thermally improved aluminum extrusions industry-average EPD (AEC, 2022b)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "aluminum-aluminum-extrusions-thermally-improved-painted",
+   "category": "Aluminum",
+   "productType": "Aluminum extrusions, thermally improved, painted",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 12700,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 12.7,
+   "notes": "Thermally improved aluminum extrusions industry-average EPD (AEC, 2022b)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "aluminum-aluminum-sheet",
+   "category": "Aluminum",
+   "productType": "Aluminum sheet",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 3820,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 3.82,
+   "notes": "Aluminum sheet industry-average EPD (AA, 2022)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "wood-softwood-lumber",
+   "category": "Wood",
+   "productType": "Softwood Lumber",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 63.1,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "North American softwood lumber industry-average EPD (AWC & CWC, 2020e)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "wood-softwood-lumber-u-s-inland-northwest",
+   "category": "Wood",
+   "productType": "Softwood lumber, U.S. Inland Northwest",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 71.4,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "U.S. Inland Northwest softwood lumber industry-average EPD (AWC 2024a)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "wood-softwood-lumber-u-s-southern",
+   "category": "Wood",
+   "productType": "Softwood lumber, U.S. Southern",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 90.4,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "U.S. Southern softwood lumber industry-average EPD (AWC 2024c)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 10
+   }
+  },
+  {
+   "id": "wood-softwood-lumber-u-s-pacific-coast",
+   "category": "Wood",
+   "productType": "Softwood lumber, U.S. Pacific Coast",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 73.8,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "U.S. Pacific Coast softwood lumber industry-average EPD (AWC 2024b)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 11
+   }
+  },
+  {
+   "id": "wood-softwood-lumber-british-columbia",
+   "category": "Wood",
+   "productType": "Softwood lumber, British Columbia",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 45.9,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "British Columbia softwood lumber industry-average EPD (Forestry Innovation Investment, 2023b)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 11
+   }
+  },
+  {
+   "id": "wood-redwood-lumber",
+   "category": "Wood",
+   "productType": "Redwood Lumber",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 38,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Redwood lumber industry-average EPD (AWC, 2020)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 11
+   }
+  },
+  {
+   "id": "wood-laminated-strand-lumber-lsl",
+   "category": "Wood",
+   "productType": "Laminated strand lumber (LSL)",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 275,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "LSL industry-average EPD (AWC & CWC, 2021)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 11
+   }
+  },
+  {
+   "id": "wood-laminated-veneer-lumber-lvl",
+   "category": "Wood",
+   "productType": "Laminated veneer lumber (LVL)",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 361,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "LVL industry-average EPD (AWC & CWC, 2020c)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 11
+   }
+  },
+  {
+   "id": "wood-cross-laminated-timber-clt",
+   "category": "Wood",
+   "productType": "Cross laminated timber (CLT)",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 134,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Collection of North America CLT product EPDs, unweighted average.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 11
+   }
+  },
+  {
+   "id": "wood-clt-british-columbia",
+   "category": "Wood",
+   "productType": "CLT, British Columbia",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 101,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "BC CLT industry-average EPD (Forestry Innovation Investment, 2023c)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 11
+   }
+  },
+  {
+   "id": "wood-clt-eastern-canada",
+   "category": "Wood",
+   "productType": "CLT, Eastern Canada",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 96,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Collection of regional CLT product EPDs (Nordic Structures; 2023; Element5 LP - Modern Timber Buildings, 2022), unweighted average.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 11
+   }
+  },
+  {
+   "id": "wood-clt-southern-us",
+   "category": "Wood",
+   "productType": "CLT, Southern US",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 147,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Collection of regional CLT product EPDs (Mercer Mass Timber, 2025a; SmartLam North America, 2021a), unweighted average.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 11
+   }
+  },
+  {
+   "id": "wood-clt-western-us",
+   "category": "Wood",
+   "productType": "CLT, Western US",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 156,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Collection of regional CLT product EPDs (Mercer Mass Timber, 2025b; SmartLam North America, 2021b; Vaagen Timbers, 2021), unweighted average.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 11
+   }
+  },
+  {
+   "id": "wood-mass-ply-panel-mpp",
+   "category": "Wood",
+   "productType": "Mass ply panel (MPP)",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 259,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "MPP product EPD (Freres Lumber Company, 2020)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 11
+   }
+  },
+  {
+   "id": "wood-dowel-laminated-timber-dlt",
+   "category": "Wood",
+   "productType": "Dowel Laminated Timber (DLT)",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 121,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "DLT product EPD (StructureCraft, 2020)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 11
+   }
+  },
+  {
+   "id": "wood-glue-laminated-timber-glt",
+   "category": "Wood",
+   "productType": "Glue laminated timber (GLT)",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 137,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "North America GLT industry-average EPD (AWC & CWC, 2020b)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 11
+   }
+  },
+  {
+   "id": "wood-glt-british-columbia",
+   "category": "Wood",
+   "productType": "GLT, British Columbia",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 103,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "BC GLT industry-average EPD (Forestry Innovation Investment, 2023d)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 11
+   }
+  },
+  {
+   "id": "wood-softwood-plywood",
+   "category": "Wood",
+   "productType": "Softwood plywood",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 219,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Softwood plywood industry-average EPD (AWC & CWC, 2020a)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 11
+   }
+  },
+  {
+   "id": "wood-softwood-plywood-british-columbia",
+   "category": "Wood",
+   "productType": "Softwood plywood, British Columbia",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 132,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "BC softwood plywood industry-average EPD (Forestry Innovation Investment, 2023a)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 11
+   }
+  },
+  {
+   "id": "wood-oriented-strandboard-osb",
+   "category": "Wood",
+   "productType": "Oriented strandboard (OSB)",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 243,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "OSB industry-average EPD (AWC & CWC, 2020d)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 11
+   }
+  },
+  {
+   "id": "wood-wood-sheathing-includes-plywood-and-osb",
+   "category": "Wood",
+   "productType": "Wood sheathing (includes plywood and OSB)",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 231,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Softwood plywood and OSB industry-average EPDs (AWC & CWC, 2020a; 2020d). Baseline = unweighted average of industry EPD values for OSB and plywood. Parent category baseline.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 11
+   }
+  },
+  {
+   "id": "wood-wood-i-joist-300mm-11-7-8",
+   "category": "Wood",
+   "productType": "Wood I-joist, 300mm ( ≅ 11-7/8\")",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 1.97,
+   "declaredUnit": "1 m",
+   "unit": null,
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Wood I-joist industry-average EPD (AWC & CWC, 2020f). See Category Results for option to scale GWP for other joist sizes.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 11
+   }
+  },
+  {
+   "id": "insulation-expanded-polystyrene-eps-type-i",
+   "category": "Insulation",
+   "productType": "Expanded polystyrene (EPS) Type I",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 2.53,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "EPS industry-average EPD (EPS-IA, 2023). See EPD to scale results for other EPS types.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 12
+   }
+  },
+  {
+   "id": "insulation-fiberglass-board",
+   "category": "Insulation",
+   "productType": "Fiberglass board",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 5.02,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Fiberglass board industry-average EPD (NAIMA, 2023c)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 12
+   }
+  },
+  {
+   "id": "insulation-heavy-density-mineral-wool-board",
+   "category": "Insulation",
+   "productType": "Heavy density mineral wool board",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 6.82,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Heavy density mineral wool board industry-average EPD (NAIMA, 2023e)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 12
+   }
+  },
+  {
+   "id": "insulation-polyiso-aluminum-foil-facer",
+   "category": "Insulation",
+   "productType": "Polyiso, aluminum foil facer",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 4.1,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Polyiso wall insulation boards industry-average EPD (PIMA, 2020b)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 12
+   }
+  },
+  {
+   "id": "insulation-polyiso-grf-facer",
+   "category": "Insulation",
+   "productType": "Polyiso, GRF facer",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 2.11,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Polyiso roof insulation boards industry-average EPD (PIMA, 2020a)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 12
+   }
+  },
+  {
+   "id": "insulation-polyiso-cgf-facer",
+   "category": "Insulation",
+   "productType": "Polyiso, CGF facer",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 2.95,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Polyiso roof insulation boards industry-average EPD (PIMA, 2020a)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 12
+   }
+  },
+  {
+   "id": "insulation-polyiso-wall",
+   "category": "Insulation",
+   "productType": "Polyiso, wall",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 3.5,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Polyiso wall and roof insulation boards industry-average EPDs (PIMA, 2020a; 2020b). Baseline = unweighted average of industry EPD values for aluminum-foil-faced and CGF polyiso boards. Parent category baseline.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 12
+   }
+  },
+  {
+   "id": "insulation-polyiso-roof",
+   "category": "Insulation",
+   "productType": "Polyiso, roof",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 2.5,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Polyiso roof insulation boards industry-average EPD (PIMA, 2020a). Baseline = unweighted average of industry EPD values for GRF and CGF polyiso boards. Parent category baseline.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 12
+   }
+  },
+  {
+   "id": "insulation-extruded-polystyrene-xps-board-25-psi",
+   "category": "Insulation",
+   "productType": "Extruded polystyrene (XPS) board, ≤25 psi",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 8.9,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "XPS product EPD (Owens Corning, 2024). Includes modules A1–A3, B1, and C4 to account for blowing agent emissions.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 12
+   }
+  },
+  {
+   "id": "insulation-extruded-polystyrene-xps-board-40-psi",
+   "category": "Insulation",
+   "productType": "Extruded polystyrene (XPS) board, 40 psi",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 10.9,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "XPS product EPD (Owens Corning, 2024). Includes modules A1–A3, B1, and C4 to account for blowing agent emissions.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 12
+   }
+  },
+  {
+   "id": "insulation-extruded-polystyrene-xps-board-60-psi",
+   "category": "Insulation",
+   "productType": "Extruded polystyrene (XPS) board, 60 psi",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 14.1,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "XPS product EPD (Owens Corning, 2024). Includes modules A1–A3, B1, and C4 to account for blowing agent emissions.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 12
+   }
+  },
+  {
+   "id": "insulation-extruded-polystyrene-xps-board-100-psi",
+   "category": "Insulation",
+   "productType": "Extruded polystyrene (XPS) board, 100 psi",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 20.1,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "XPS product EPD (Owens Corning, 2024). Includes modules A1–A3, B1, and C4 to account for blowing agent emissions.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 12
+   }
+  },
+  {
+   "id": "insulation-fiberglass-blanket",
+   "category": "Insulation",
+   "productType": "Fiberglass blanket",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 1.06,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Fiberglass batt (faced) industry-average EPD (NAIMA, 2023a)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 12
+   }
+  },
+  {
+   "id": "insulation-mineral-wool-blanket",
+   "category": "Insulation",
+   "productType": "Mineral wool blanket",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 2.68,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Mineral wool light-density board industry-average EPD (NAIMA, 2023f)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 12
+   }
+  },
+  {
+   "id": "insulation-blanket-insulation-general",
+   "category": "Insulation",
+   "productType": "Blanket insulation (general)",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 1.9,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Fiberglass batt (faced) and mineral wool light-density board industry-average EPDs (NAIMA, 2023a; NAIMA, 2023f). Unweighted average. Parent category baseline.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 12
+   }
+  },
+  {
+   "id": "insulation-closed-cell-spray-polyurethane-foam-medium-density",
+   "category": "Insulation",
+   "productType": "Closed-cell spray polyurethane foam, medium density",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 2.63,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Medium density SPF, HFO industry-average EPD (SPFA, 2024a). Includes modules A1–A3 and A5 to account for blowing agent emissions during installation.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 12
+   }
+  },
+  {
+   "id": "insulation-closed-cell-spray-polyurethane-foam-roofing",
+   "category": "Insulation",
+   "productType": "Closed-cell spray polyurethane foam, roofing",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 3.87,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Roofing SPF, HFO industry-average EPD (SPFA, 2024c). Includes modules A1–A3 and A5 to account for blowing agent emissions during installation.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 12
+   }
+  },
+  {
+   "id": "insulation-open-cell-spray-polyurethane-foam",
+   "category": "Insulation",
+   "productType": "Open-cell spray polyurethane foam",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 1.17,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Open-cell SPF industry-average EPD (SPFA, 2024b)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 12
+   }
+  },
+  {
+   "id": "insulation-mineral-wool-loose-fill",
+   "category": "Insulation",
+   "productType": "Mineral wool loose fill",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 1.89,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Loose-fill mineral wool industry-average EPD (NAIMA, 2023g)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 12
+   }
+  },
+  {
+   "id": "insulation-fiberglass-loose-fill",
+   "category": "Insulation",
+   "productType": "Fiberglass loose fill",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 0.988,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Loose-fill fiberglass industry-average EPD (NAIMA, 2023d)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 13
+   }
+  },
+  {
+   "id": "insulation-cellulose-loose-fill",
+   "category": "Insulation",
+   "productType": "Cellulose loose fill",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 0.487,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Loose-fill cellulose industry-average EPD (CIMA, 2019)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 13
+   }
+  },
+  {
+   "id": "insulation-loose-fill-insulation-all-types",
+   "category": "Insulation",
+   "productType": "Loose-fill insulation (all types)",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 1.1,
+   "declaredUnit": "1 m2 @RSI-1",
+   "unit": {
+    "kind": "m2RSI",
+    "amount": 1,
+    "raw": "1 m2 @RSI-1"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Loose-fill mineral wool, fiberglass, and cellulose industry-average EPDs (NAIMA, 2023g; NAIMA, 2023d; CIMA, 2019). Unweighted average. Parent category baseline.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 13
+   }
+  },
+  {
+   "id": "fire-and-smoke-protection-spray-applied-fireproofing-standard-density",
+   "category": "Fire and smoke protection",
+   "productType": "Spray-applied fireproofing, standard density",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 388,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 0.388,
+   "notes": "Collection of applied fireproofing product EPDs, unweighted average.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 13
+   }
+  },
+  {
+   "id": "fire-and-smoke-protection-spray-applied-fireproofing-medium-density",
+   "category": "Fire and smoke protection",
+   "productType": "Spray-applied fireproofing, medium density",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 749,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 0.749,
+   "notes": "Collection of applied fireproofing product EPDs, unweighted average.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 13
+   }
+  },
+  {
+   "id": "fire-and-smoke-protection-spray-applied-fireproofing-high-density",
+   "category": "Fire and smoke protection",
+   "productType": "Spray-applied fireproofing, high density",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 902,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 0.902,
+   "notes": "Collection of applied fireproofing product EPDs, unweighted average.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 13
+   }
+  },
+  {
+   "id": "cladding-and-roofing-roll-formed-metal-panel-steel",
+   "category": "Cladding and roofing",
+   "productType": "Roll-formed metal panel - steel",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 1530,
+   "declaredUnit": "100 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 100,
+    "raw": "100 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Roll-formed metal panel industry-average EPD (MCA, 2020c)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 13
+   }
+  },
+  {
+   "id": "cladding-and-roofing-roll-formed-metal-panel-aluminum",
+   "category": "Cladding and roofing",
+   "productType": "Roll-formed metal panel - aluminum",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 1860,
+   "declaredUnit": "100 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 100,
+    "raw": "100 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Roll-formed metal panel industry-average EPD (MCA, 2020c)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 13
+   }
+  },
+  {
+   "id": "cladding-and-roofing-roll-formed-metal-panel-all",
+   "category": "Cladding and roofing",
+   "productType": "Roll-formed metal panel (all)",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 1700,
+   "declaredUnit": "100 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 100,
+    "raw": "100 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Roll-formed metal panel industry-average EPD (MCA, 2020c), unweighted average of metal types. Parent category baseline.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 13
+   }
+  },
+  {
+   "id": "cladding-and-roofing-mcm-panel-aluminum",
+   "category": "Cladding and roofing",
+   "productType": "MCM panel, aluminum",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 2800,
+   "declaredUnit": "100 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 100,
+    "raw": "100 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "MCM panel industry-average EPD (MCA, 2020b)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 13
+   }
+  },
+  {
+   "id": "cladding-and-roofing-insulated-metal-panel-imp-2-thick",
+   "category": "Cladding and roofing",
+   "productType": "Insulated metal panel (IMP), 2\" thick",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 10700,
+   "declaredUnit": "100 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 100,
+    "raw": "100 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "IMP industry-average EPD (MCA, 2020a)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 13
+   }
+  },
+  {
+   "id": "cladding-and-roofing-insulated-metal-panel-imp-4-thick",
+   "category": "Cladding and roofing",
+   "productType": "Insulated metal panel (IMP), 4\" thick",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 19100,
+   "declaredUnit": "100 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 100,
+    "raw": "100 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "IMP industry-average EPD (MCA, 2020a) and personal communication with MCA.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 13
+   }
+  },
+  {
+   "id": "cladding-and-roofing-insulated-metal-panel-imp-6-thick",
+   "category": "Cladding and roofing",
+   "productType": "Insulated metal panel (IMP), 6\" thick",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 27400,
+   "declaredUnit": "100 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 100,
+    "raw": "100 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "IMP industry-average EPD (MCA, 2020a) and personal communication with MCA.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 13
+   }
+  },
+  {
+   "id": "cladding-and-roofing-built-up-asphalt-roofing-bur-hot-asphalt",
+   "category": "Cladding and roofing",
+   "productType": "Built-up asphalt roofing (BUR), Hot Asphalt",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 2.57,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Industry-average EPD (ARMA, 2023d)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 13
+   }
+  },
+  {
+   "id": "cladding-and-roofing-bur-fastened-base-2-ply-felts-and-cap-in-hot-asph",
+   "category": "Cladding and roofing",
+   "productType": "BUR, Fastened Base, 2 Ply Felts and Cap in Hot Asphalt",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 3.06,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Industry-average EPD (ARMA, 2023e)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 13
+   }
+  },
+  {
+   "id": "cladding-and-roofing-sbs-modified-bitumen-roofing-membrane-installatio",
+   "category": "Cladding and roofing",
+   "productType": "SBS-modified bitumen roofing membrane, installation: cold adhesive",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 5.81,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Industry-average EPD (ARMA, 2023g)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 13
+   }
+  },
+  {
+   "id": "cladding-and-roofing-sbs-modified-bitumen-roofing-membrane-installatio-2",
+   "category": "Cladding and roofing",
+   "productType": "SBS-modified bitumen roofing membrane, installation: hot asphalt",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 5.81,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Industry-average EPD (ARMA, 2023h)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 13
+   }
+  },
+  {
+   "id": "cladding-and-roofing-sbs-modified-bitumen-roofing-membrane-installatio-3",
+   "category": "Cladding and roofing",
+   "productType": "SBS-modified bitumen roofing membrane, installation: hybrid self-adhered SBS base sheet and torch-applied SBS cap",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 5.54,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Industry-average EPD (ARMA, 2023i)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 13
+   }
+  },
+  {
+   "id": "cladding-and-roofing-sbs-modified-bitumen-roofing-membrane-installatio-4",
+   "category": "Cladding and roofing",
+   "productType": "SBS-modified bitumen roofing membrane, installation: self-adhered",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 5.2,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Industry-average EPD (ARMA, 2023j)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-sbs-modified-bitumen-roofing-membrane-installatio-5",
+   "category": "Cladding and roofing",
+   "productType": "SBS-modified bitumen roofing membrane, installation: torch applied",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 5.85,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Industry-average EPD (ARMA, 2023k)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-sbs-modified-bitumen-roofing-membrane",
+   "category": "Cladding and roofing",
+   "productType": "SBS-modified bitumen roofing membrane",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 5.64,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Collection of SBS-modified bitumen industry-average EPDs (ARMA, 2023g; 2023h; 2023i; 2023j; 2023k), unweighted average. Parent category baseline.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-app-modified-bitumen-roofing-membrane-installatio",
+   "category": "Cladding and roofing",
+   "productType": "APP-modified bitumen roofing membrane, installation: cold adhesive",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 9.22,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Industry-average EPD (ARMA, 2023b)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-app-modified-bitumen-roofing-membrane-installatio-2",
+   "category": "Cladding and roofing",
+   "productType": "APP-modified bitumen roofing membrane, installation: torch applied:",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 9.01,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Industry-average EPD (ARMA, 2023c)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-app-modified-bitumen-roofing-membrane",
+   "category": "Cladding and roofing",
+   "productType": "APP-modified bitumen roofing membrane",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 9.12,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Collection of APP-modified bitumen roof membrane industry-average EPDs (ARMA, 2023b; 2023c), unweighted average. Parent category baseline.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-sbs-app-modified-bitumen-roofing-membrane-hybrid-",
+   "category": "Cladding and roofing",
+   "productType": "SBS/APP-modified bitumen roofing membrane, hybrid self-adhered SBS base sheet and torch-applied APP",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 5.13,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Industry-average EPD (ARMA, 2023f)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-single-ply-pvc-membrane-roofing-40-mils",
+   "category": "Cladding and roofing",
+   "productType": "Single ply PVC membrane roofing, 40 mils",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 4.2,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "PVC single-ply roofing industry-average EPD (CFFA, 2020)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-single-ply-pvc-membrane-roofing-48-mils",
+   "category": "Cladding and roofing",
+   "productType": "Single ply PVC membrane roofing, 48 mils",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 5.2,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "PVC single-ply roofing industry-average EPD (CFFA, 2020)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-single-ply-pvc-membrane-roofing-60-mils",
+   "category": "Cladding and roofing",
+   "productType": "Single ply PVC membrane roofing, 60 mils",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 6.3,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "PVC single-ply roofing industry-average EPD (CFFA, 2020)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-single-ply-pvc-membrane-roofing-80-mils",
+   "category": "Cladding and roofing",
+   "productType": "Single ply PVC membrane roofing, 80 mils",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 8.3,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "PVC single-ply roofing industry-average EPD (CFFA, 2020)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-tpo-membrane-roofing-45-mil",
+   "category": "Cladding and roofing",
+   "productType": "TPO membrane roofing, 45 mil",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 3.32,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "TPO single-ply roofing industry-average EPD (SPRI, 2023)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-tpo-membrane-roofing-60-mil",
+   "category": "Cladding and roofing",
+   "productType": "TPO membrane roofing, 60 mil",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 4.29,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "TPO single-ply roofing industry-average EPD (SPRI, 2023)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-tpo-membrane-roofing-80-mil",
+   "category": "Cladding and roofing",
+   "productType": "TPO membrane roofing, 80 mil",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 6.05,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "TPO single-ply roofing industry-average EPD (SPRI, 2023)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-epdm-membrane-roofing-reinforced-45-mil",
+   "category": "Cladding and roofing",
+   "productType": "EPDM membrane roofing, reinforced, 45 mil",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 5.42,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Reinforced EPDM membrane industry-average EPD (SPRI, 2022b)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-epdm-membrane-roofing-reinforced-60-mil",
+   "category": "Cladding and roofing",
+   "productType": "EPDM membrane roofing, reinforced, 60 mil",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 7.1,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Reinforced EPDM membrane industry-average EPD (SPRI, 2022b)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-epdm-membrane-roofing-reinforced-75-mil",
+   "category": "Cladding and roofing",
+   "productType": "EPDM membrane roofing, reinforced, 75 mil",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 8.86,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Reinforced EPDM membrane industry-average EPD (SPRI, 2022b)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-epdm-membrane-roofing-non-reinforced-45-mil",
+   "category": "Cladding and roofing",
+   "productType": "EPDM membrane roofing, non-reinforced, 45 mil",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 4.73,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Non-reinforced EPDM membrane industry average EPD (SPRI, 2022a)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-epdm-membrane-roofing-non-reinforced-60-mil",
+   "category": "Cladding and roofing",
+   "productType": "EPDM membrane roofing, non-reinforced, 60 mil",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 6.14,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Non-reinforced EPDM membrane industry average EPD (SPRI, 2022a)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-epdm-membrane-roofing-non-reinforced-90-mil",
+   "category": "Cladding and roofing",
+   "productType": "EPDM membrane roofing, non-reinforced, 90 mil",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 9.56,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Non-reinforced EPDM membrane industry average EPD (SPRI, 2022a)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 14
+   }
+  },
+  {
+   "id": "cladding-and-roofing-asphalt-shingles",
+   "category": "Cladding and roofing",
+   "productType": "Asphalt shingles",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 3.61,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Asphalt shingle industry-average EPD (ARMA, 2023a)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 15
+   }
+  },
+  {
+   "id": "openings-flat-glass",
+   "category": "Openings",
+   "productType": "Flat glass",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 1430,
+   "declaredUnit": "1 metric ton",
+   "unit": {
+    "kind": "kg",
+    "amount": 1000,
+    "raw": "1 metric ton"
+   },
+   "kgPerUnit": 1000,
+   "gwpPerKg": 1.43,
+   "notes": "Flat glass industry-average EPD (NGA, 2019)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 15
+   }
+  },
+  {
+   "id": "finishes-gypsum-board-1-2-in",
+   "category": "Finishes",
+   "productType": "Gypsum board, 1/2 in",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 207,
+   "declaredUnit": "1000 ft2",
+   "unit": {
+    "kind": "m2",
+    "amount": 92.90304,
+    "raw": "1000 ft2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Gypsum board industry-average LCA report (ASMI, 2020)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 15
+   }
+  },
+  {
+   "id": "finishes-gypsum-board-5-8-in",
+   "category": "Finishes",
+   "productType": "Gypsum board, 5/8 in",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 277,
+   "declaredUnit": "1000 ft2",
+   "unit": {
+    "kind": "m2",
+    "amount": 92.90304,
+    "raw": "1000 ft2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Gypsum board industry-average EPD (GA, 2020)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 15
+   }
+  },
+  {
+   "id": "finishes-glass-mat-gypsum-board-1-2-in",
+   "category": "Finishes",
+   "productType": "Glass-mat gypsum board, 1/2 in",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 437,
+   "declaredUnit": "1000 ft2",
+   "unit": {
+    "kind": "m2",
+    "amount": 92.90304,
+    "raw": "1000 ft2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Glass-mat gypsum board industry-average EPD (GA, 2021)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 15
+   }
+  },
+  {
+   "id": "finishes-glass-mat-gypsum-board-5-8-in",
+   "category": "Finishes",
+   "productType": "Glass-mat gypsum board, 5/8 in",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 504,
+   "declaredUnit": "1000 ft2",
+   "unit": {
+    "kind": "m2",
+    "amount": 92.90304,
+    "raw": "1000 ft2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Glass-mat gypsum board industry-average EPD (GA, 2021)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 15
+   }
+  },
+  {
+   "id": "finishes-acoustic-ceiling-tile-nrc-0-75",
+   "category": "Finishes",
+   "productType": "Acoustic ceiling tile, NRC < 0.75",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 0.45,
+   "declaredUnit": "1 ft2",
+   "unit": {
+    "kind": "m2",
+    "amount": 0.09290304,
+    "raw": "1 ft2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Collection of ACT product EPDs — unweighted average.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 15
+   }
+  },
+  {
+   "id": "finishes-acoustic-ceiling-tile-0-75-nrc-0-90",
+   "category": "Finishes",
+   "productType": "Acoustic ceiling tile, 0.75 ≤ NRC ≤ 0.90",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 2.1,
+   "declaredUnit": "1 ft2",
+   "unit": {
+    "kind": "m2",
+    "amount": 0.09290304,
+    "raw": "1 ft2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Collection of ACT product EPDs — unweighted average.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 15
+   }
+  },
+  {
+   "id": "finishes-acoustic-ceiling-tile-nrc-0-90",
+   "category": "Finishes",
+   "productType": "Acoustic ceiling tile, NRC > 0.90",
+   "description": "Baseline method: Product",
+   "geography": "North America",
+   "gwpA1A3": 2.8,
+   "declaredUnit": "1 ft2",
+   "unit": {
+    "kind": "m2",
+    "amount": 0.09290304,
+    "raw": "1 ft2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Collection of ACT product EPDs — unweighted average.",
+   "source": {
+    "table": "Table ES.1",
+    "page": 15
+   }
+  },
+  {
+   "id": "finishes-ceramic-tile",
+   "category": "Finishes",
+   "productType": "Ceramic tile",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 14.1,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Ceramic tile industry-average EPD (TNCA, 2020)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 15
+   }
+  },
+  {
+   "id": "finishes-homogeneous-vinyl-flooring",
+   "category": "Finishes",
+   "productType": "Homogeneous vinyl flooring",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 7.48,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Homogeneous vinyl flooring industry-average EPD (RFCI, 2024a)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 15
+   }
+  },
+  {
+   "id": "finishes-heterogeneous-vinyl-flooring",
+   "category": "Finishes",
+   "productType": "Heterogeneous vinyl flooring",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 5.87,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Heterogeneous vinyl flooring industry-average EPD (RFCI, 2024b)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 15
+   }
+  },
+  {
+   "id": "finishes-rubber-flooring-3-2-mm",
+   "category": "Finishes",
+   "productType": "Rubber flooring, ≅ 3.2 mm",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 10.8,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Rubber Flooring industry-average EPD (RFCI, 2024e)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 15
+   }
+  },
+  {
+   "id": "finishes-luxury-vinyl-tile-lvt-glue-down",
+   "category": "Finishes",
+   "productType": "Luxury vinyl tile (LVT), glue down",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 9.78,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Glue-down luxury vinyl tile (LVT) industry-average EPD (RFCI, 2024c)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 15
+   }
+  },
+  {
+   "id": "finishes-luxury-vinyl-tile-lvt-loose-lay",
+   "category": "Finishes",
+   "productType": "Luxury vinyl tile (LVT), loose lay",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 11.6,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "Loose-lay luxury vinyl tile (LVT) industry-average EPD (RFCI, 2024d)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 15
+   }
+  },
+  {
+   "id": "finishes-rigid-core-flooring-spc",
+   "category": "Finishes",
+   "productType": "Rigid core flooring, SPC",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 8.24,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "SPC rigid core flooring industry-average EPD (RFCI, 2024f)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 15
+   }
+  },
+  {
+   "id": "finishes-vinyl-composition-tile-vct",
+   "category": "Finishes",
+   "productType": "Vinyl composition tile (VCT)",
+   "description": "Baseline method: Industry",
+   "geography": "North America",
+   "gwpA1A3": 4.63,
+   "declaredUnit": "1 m2",
+   "unit": {
+    "kind": "m2",
+    "amount": 1,
+    "raw": "1 m2"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "VCT industry-average EPD (RFCI, 2024i)",
+   "source": {
+    "table": "Table ES.1",
+    "page": 15
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-southwest-2500-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 2500 psi, Pacific Southwest",
+   "description": "",
+   "geography": "USA, Pacific Southwest",
+   "gwpA1A3": 257,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-southwest-3000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 3000 psi, Pacific Southwest",
+   "description": "",
+   "geography": "USA, Pacific Southwest",
+   "gwpA1A3": 279,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-southwest-4000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 4000 psi, Pacific Southwest",
+   "description": "",
+   "geography": "USA, Pacific Southwest",
+   "gwpA1A3": 323,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-southwest-5000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 5000 psi, Pacific Southwest",
+   "description": "",
+   "geography": "USA, Pacific Southwest",
+   "gwpA1A3": 378,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-southwest-6000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 6000 psi, Pacific Southwest",
+   "description": "",
+   "geography": "USA, Pacific Southwest",
+   "gwpA1A3": 401,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-southwest-8000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 8000 psi, Pacific Southwest",
+   "description": "",
+   "geography": "USA, Pacific Southwest",
+   "gwpA1A3": 456,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-southwest-9000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 9000 psi, Pacific Southwest",
+   "description": "",
+   "geography": "USA, Pacific Southwest",
+   "gwpA1A3": 437,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-southwest-10000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 10000 psi, Pacific Southwest",
+   "description": "",
+   "geography": "USA, Pacific Southwest",
+   "gwpA1A3": 471,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-southwest-3000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 3000 psi, lightweight, Pacific Southwest",
+   "description": "",
+   "geography": "USA, Pacific Southwest",
+   "gwpA1A3": 500,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-southwest-4000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 4000 psi, lightweight, Pacific Southwest",
+   "description": "",
+   "geography": "USA, Pacific Southwest",
+   "gwpA1A3": 546,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-southwest-5000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 5000 psi, lightweight, Pacific Southwest",
+   "description": "",
+   "geography": "USA, Pacific Southwest",
+   "gwpA1A3": 594,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-northwest-2500-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 2500 psi, Pacific Northwest",
+   "description": "",
+   "geography": "USA, Pacific Northwest",
+   "gwpA1A3": 235,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-northwest-3000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 3000 psi, Pacific Northwest",
+   "description": "",
+   "geography": "USA, Pacific Northwest",
+   "gwpA1A3": 261,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-northwest-4000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 4000 psi, Pacific Northwest",
+   "description": "",
+   "geography": "USA, Pacific Northwest",
+   "gwpA1A3": 316,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-northwest-5000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 5000 psi, Pacific Northwest",
+   "description": "",
+   "geography": "USA, Pacific Northwest",
+   "gwpA1A3": 386,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-northwest-6000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 6000 psi, Pacific Northwest",
+   "description": "",
+   "geography": "USA, Pacific Northwest",
+   "gwpA1A3": 408,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-northwest-8000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 8000 psi, Pacific Northwest",
+   "description": "",
+   "geography": "USA, Pacific Northwest",
+   "gwpA1A3": 487,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-northwest-9000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 9000 psi, Pacific Northwest",
+   "description": "",
+   "geography": "USA, Pacific Northwest",
+   "gwpA1A3": 378,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-northwest-10000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 10000 psi, Pacific Northwest",
+   "description": "",
+   "geography": "USA, Pacific Northwest",
+   "gwpA1A3": 470,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-northwest-3000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 3000 psi, lightweight, Pacific Northwest",
+   "description": "",
+   "geography": "USA, Pacific Northwest",
+   "gwpA1A3": 518,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-northwest-4000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 4000 psi, lightweight, Pacific Northwest",
+   "description": "",
+   "geography": "USA, Pacific Northwest",
+   "gwpA1A3": 575,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-pacific-northwest-5000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 5000 psi, lightweight, Pacific Northwest",
+   "description": "",
+   "geography": "USA, Pacific Northwest",
+   "gwpA1A3": 632,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-rocky-mountains-2500-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 2500 psi, Rocky Mountains",
+   "description": "",
+   "geography": "USA, Rocky Mountains",
+   "gwpA1A3": 232,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-rocky-mountains-3000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 3000 psi, Rocky Mountains",
+   "description": "",
+   "geography": "USA, Rocky Mountains",
+   "gwpA1A3": 255,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-rocky-mountains-4000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 4000 psi, Rocky Mountains",
+   "description": "",
+   "geography": "USA, Rocky Mountains",
+   "gwpA1A3": 301,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-rocky-mountains-5000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 5000 psi, Rocky Mountains",
+   "description": "",
+   "geography": "USA, Rocky Mountains",
+   "gwpA1A3": 358,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-rocky-mountains-6000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 6000 psi, Rocky Mountains",
+   "description": "",
+   "geography": "USA, Rocky Mountains",
+   "gwpA1A3": 379,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-rocky-mountains-8000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 8000 psi, Rocky Mountains",
+   "description": "",
+   "geography": "USA, Rocky Mountains",
+   "gwpA1A3": 440,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-rocky-mountains-10000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 10000 psi, Rocky Mountains",
+   "description": "",
+   "geography": "USA, Rocky Mountains",
+   "gwpA1A3": 387,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-rocky-mountains-3000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 3000 psi, lightweight, Rocky Mountains",
+   "description": "",
+   "geography": "USA, Rocky Mountains",
+   "gwpA1A3": 484,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-rocky-mountains-4000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 4000 psi, lightweight, Rocky Mountains",
+   "description": "",
+   "geography": "USA, Rocky Mountains",
+   "gwpA1A3": 532,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-rocky-mountains-5000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 5000 psi, lightweight, Rocky Mountains",
+   "description": "",
+   "geography": "USA, Rocky Mountains",
+   "gwpA1A3": 580,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-south-central-2500-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 2500 psi, South Central",
+   "description": "",
+   "geography": "USA, South Central",
+   "gwpA1A3": 226,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-south-central-3000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 3000 psi, South Central",
+   "description": "",
+   "geography": "USA, South Central",
+   "gwpA1A3": 245,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-south-central-4000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 4000 psi, South Central",
+   "description": "",
+   "geography": "USA, South Central",
+   "gwpA1A3": 286,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-south-central-5000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 5000 psi, South Central",
+   "description": "",
+   "geography": "USA, South Central",
+   "gwpA1A3": 336,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-south-central-6000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 6000 psi, South Central",
+   "description": "",
+   "geography": "USA, South Central",
+   "gwpA1A3": 356,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-south-central-8000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 8000 psi, South Central",
+   "description": "",
+   "geography": "USA, South Central",
+   "gwpA1A3": 409,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-south-central-3000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 3000 psi, lightweight, South Central",
+   "description": "",
+   "geography": "USA, South Central",
+   "gwpA1A3": 468,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-south-central-4000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 4000 psi, lightweight, South Central",
+   "description": "",
+   "geography": "USA, South Central",
+   "gwpA1A3": 510,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-south-central-5000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 5000 psi, lightweight, South Central",
+   "description": "",
+   "geography": "USA, South Central",
+   "gwpA1A3": 555,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-north-central-2500-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 2500 psi, North Central",
+   "description": "",
+   "geography": "USA, North Central",
+   "gwpA1A3": 241,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-north-central-3000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 3000 psi, North Central",
+   "description": "",
+   "geography": "USA, North Central",
+   "gwpA1A3": 264,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-north-central-4000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 4000 psi, North Central",
+   "description": "",
+   "geography": "USA, North Central",
+   "gwpA1A3": 312,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-north-central-5000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 5000 psi, North Central",
+   "description": "",
+   "geography": "USA, North Central",
+   "gwpA1A3": 372,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-north-central-6000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 6000 psi, North Central",
+   "description": "",
+   "geography": "USA, North Central",
+   "gwpA1A3": 394,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-north-central-8000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 8000 psi, North Central",
+   "description": "",
+   "geography": "USA, North Central",
+   "gwpA1A3": 460,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-north-central-3000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 3000 psi, lightweight, North Central",
+   "description": "",
+   "geography": "USA, North Central",
+   "gwpA1A3": 487,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-north-central-4000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 4000 psi, lightweight, North Central",
+   "description": "",
+   "geography": "USA, North Central",
+   "gwpA1A3": 537,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-north-central-5000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 5000 psi, lightweight, North Central",
+   "description": "",
+   "geography": "USA, North Central",
+   "gwpA1A3": 591,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-southeastern-2500-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 2500 psi, Southeastern",
+   "description": "",
+   "geography": "USA, Southeastern",
+   "gwpA1A3": 247,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-southeastern-3000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 3000 psi, Southeastern",
+   "description": "",
+   "geography": "USA, Southeastern",
+   "gwpA1A3": 268,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-southeastern-4000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 4000 psi, Southeastern",
+   "description": "",
+   "geography": "USA, Southeastern",
+   "gwpA1A3": 309,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-southeastern-5000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 5000 psi, Southeastern",
+   "description": "",
+   "geography": "USA, Southeastern",
+   "gwpA1A3": 360,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-southeastern-6000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 6000 psi, Southeastern",
+   "description": "",
+   "geography": "USA, Southeastern",
+   "gwpA1A3": 382,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-southeastern-8000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 8000 psi, Southeastern",
+   "description": "",
+   "geography": "USA, Southeastern",
+   "gwpA1A3": 435,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-southeastern-9000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 9000 psi, Southeastern",
+   "description": "",
+   "geography": "USA, Southeastern",
+   "gwpA1A3": 534,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-southeastern-10000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 10000 psi, Southeastern",
+   "description": "",
+   "geography": "USA, Southeastern",
+   "gwpA1A3": 609,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-southeastern-12000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 12000 psi, Southeastern",
+   "description": "",
+   "geography": "USA, Southeastern",
+   "gwpA1A3": 593,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-southeastern-3000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 3000 psi, lightweight, Southeastern",
+   "description": "",
+   "geography": "USA, Southeastern",
+   "gwpA1A3": 478,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-southeastern-4000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 4000 psi, lightweight, Southeastern",
+   "description": "",
+   "geography": "USA, Southeastern",
+   "gwpA1A3": 521,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-southeastern-5000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 5000 psi, lightweight, Southeastern",
+   "description": "",
+   "geography": "USA, Southeastern",
+   "gwpA1A3": 562,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-great-lakes-2500-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 2500 psi, Great Lakes",
+   "description": "",
+   "geography": "USA, Great Lakes",
+   "gwpA1A3": 232,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-great-lakes-3000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 3000 psi, Great Lakes",
+   "description": "",
+   "geography": "USA, Great Lakes",
+   "gwpA1A3": 255,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-great-lakes-4000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 4000 psi, Great Lakes",
+   "description": "",
+   "geography": "USA, Great Lakes",
+   "gwpA1A3": 303,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-great-lakes-5000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 5000 psi, Great Lakes",
+   "description": "",
+   "geography": "USA, Great Lakes",
+   "gwpA1A3": 363,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-great-lakes-6000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 6000 psi, Great Lakes",
+   "description": "",
+   "geography": "USA, Great Lakes",
+   "gwpA1A3": 383,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-great-lakes-8000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 8000 psi, Great Lakes",
+   "description": "",
+   "geography": "USA, Great Lakes",
+   "gwpA1A3": 452,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-great-lakes-3000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 3000 psi, lightweight, Great Lakes",
+   "description": "",
+   "geography": "USA, Great Lakes",
+   "gwpA1A3": 499,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-great-lakes-4000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 4000 psi, lightweight, Great Lakes",
+   "description": "",
+   "geography": "USA, Great Lakes",
+   "gwpA1A3": 551,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-great-lakes-5000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 5000 psi, lightweight, Great Lakes",
+   "description": "",
+   "geography": "USA, Great Lakes",
+   "gwpA1A3": 603,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-eastern-2500-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 2500 psi, Eastern",
+   "description": "",
+   "geography": "USA, Eastern",
+   "gwpA1A3": 240,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-eastern-3000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 3000 psi, Eastern",
+   "description": "",
+   "geography": "USA, Eastern",
+   "gwpA1A3": 264,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-eastern-4000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 4000 psi, Eastern",
+   "description": "",
+   "geography": "USA, Eastern",
+   "gwpA1A3": 314,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-eastern-5000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 5000 psi, Eastern",
+   "description": "",
+   "geography": "USA, Eastern",
+   "gwpA1A3": 378,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-eastern-6000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 6000 psi, Eastern",
+   "description": "",
+   "geography": "USA, Eastern",
+   "gwpA1A3": 399,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-eastern-8000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 8000 psi, Eastern",
+   "description": "",
+   "geography": "USA, Eastern",
+   "gwpA1A3": 472,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-eastern-9000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 9000 psi, Eastern",
+   "description": "",
+   "geography": "USA, Eastern",
+   "gwpA1A3": 410,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-eastern-10000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 10000 psi, Eastern",
+   "description": "",
+   "geography": "USA, Eastern",
+   "gwpA1A3": 429,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-eastern-12000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 12000 psi, Eastern",
+   "description": "",
+   "geography": "USA, Eastern",
+   "gwpA1A3": 353,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-eastern-3000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 3000 psi, lightweight, Eastern",
+   "description": "",
+   "geography": "USA, Eastern",
+   "gwpA1A3": 517,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-eastern-4000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 4000 psi, lightweight, Eastern",
+   "description": "",
+   "geography": "USA, Eastern",
+   "gwpA1A3": 573,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-eastern-5000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 5000 psi, lightweight, Eastern",
+   "description": "",
+   "geography": "USA, Eastern",
+   "gwpA1A3": 628,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-national-2500-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 2500 psi, National",
+   "description": "",
+   "geography": "USA",
+   "gwpA1A3": 240,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-national-3000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 3000 psi, National",
+   "description": "",
+   "geography": "USA",
+   "gwpA1A3": 262,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-national-4000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 4000 psi, National",
+   "description": "",
+   "geography": "USA",
+   "gwpA1A3": 308,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-national-5000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 5000 psi, National",
+   "description": "",
+   "geography": "USA",
+   "gwpA1A3": 365,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-national-6000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 6000 psi, National",
+   "description": "",
+   "geography": "USA",
+   "gwpA1A3": 385,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-national-8000-psi",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 8000 psi, National",
+   "description": "",
+   "geography": "USA",
+   "gwpA1A3": 446,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-national-3000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 3000 psi, lightweight, National",
+   "description": "",
+   "geography": "USA",
+   "gwpA1A3": 492,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-national-4000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 4000 psi, lightweight, National",
+   "description": "",
+   "geography": "USA",
+   "gwpA1A3": 540,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-usa-national-5000-psi-lw",
+   "category": "Ready-mixed concrete (USA)",
+   "productType": "Ready-mixed concrete, 5000 psi, lightweight, National",
+   "description": "",
+   "geography": "USA",
+   "gwpA1A3": 588,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.2",
+    "page": 16
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-with-aeas-20-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 20 MPa, with AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 194,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-with-aeas-25-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 25 MPa, with AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 231,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-with-aeas-30-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 30 MPa, with AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 270,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-with-aeas-32-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 32 MPa, with AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 285,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-with-aeas-35-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 35 MPa, with AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 311,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-with-aeas-40-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 40 MPa, with AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 344,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-with-aeas-45-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 45 MPa, with AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 356,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-with-aeas-50-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 50 MPa, with AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 345,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-with-aeas-55-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 55 MPa, with AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 402,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-with-aeas-60-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 60 MPa, with AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 422,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-without-aeas-15-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 15 MPa, without AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 179,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-without-aeas-20-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 20 MPa, without AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 195,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-without-aeas-25-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 25 MPa, without AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 220,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-without-aeas-30-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 30 MPa, without AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 259,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-without-aeas-32-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 32 MPa, without AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 272,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-without-aeas-35-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 35 MPa, without AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 294,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-without-aeas-40-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 40 MPa, without AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 329,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-without-aeas-45-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 45 MPa, without AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 335,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-without-aeas-50-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 50 MPa, without AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 359,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-without-aeas-55-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 55 MPa, without AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 377,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-british-columbia-without-aeas-60-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 60 MPa, without AEAs, British Columbia",
+   "description": "",
+   "geography": "Canada, British Columbia",
+   "gwpA1A3": 400,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-alberta-with-aeas-20-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 20 MPa, with AEAs, Alberta",
+   "description": "",
+   "geography": "Canada, Alberta",
+   "gwpA1A3": 273,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-alberta-with-aeas-25-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 25 MPa, with AEAs, Alberta",
+   "description": "",
+   "geography": "Canada, Alberta",
+   "gwpA1A3": 318,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-alberta-with-aeas-30-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 30 MPa, with AEAs, Alberta",
+   "description": "",
+   "geography": "Canada, Alberta",
+   "gwpA1A3": 369,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-alberta-with-aeas-32-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 32 MPa, with AEAs, Alberta",
+   "description": "",
+   "geography": "Canada, Alberta",
+   "gwpA1A3": 397,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-alberta-with-aeas-35-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 35 MPa, with AEAs, Alberta",
+   "description": "",
+   "geography": "Canada, Alberta",
+   "gwpA1A3": 410,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-alberta-with-aeas-40-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 40 MPa, with AEAs, Alberta",
+   "description": "",
+   "geography": "Canada, Alberta",
+   "gwpA1A3": 427,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-alberta-with-aeas-45-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 45 MPa, with AEAs, Alberta",
+   "description": "",
+   "geography": "Canada, Alberta",
+   "gwpA1A3": 465,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-alberta-with-aeas-50-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 50 MPa, with AEAs, Alberta",
+   "description": "",
+   "geography": "Canada, Alberta",
+   "gwpA1A3": 488,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-alberta-with-aeas-55-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 55 MPa, with AEAs, Alberta",
+   "description": "",
+   "geography": "Canada, Alberta",
+   "gwpA1A3": 466,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-alberta-without-aeas-20-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 20 MPa, without AEAs, Alberta",
+   "description": "",
+   "geography": "Canada, Alberta",
+   "gwpA1A3": 261,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-alberta-without-aeas-25-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 25 MPa, without AEAs, Alberta",
+   "description": "",
+   "geography": "Canada, Alberta",
+   "gwpA1A3": 306,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-alberta-without-aeas-30-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 30 MPa, without AEAs, Alberta",
+   "description": "",
+   "geography": "Canada, Alberta",
+   "gwpA1A3": 334,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-alberta-without-aeas-32-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 32 MPa, without AEAs, Alberta",
+   "description": "",
+   "geography": "Canada, Alberta",
+   "gwpA1A3": 314,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-alberta-without-aeas-35-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 35 MPa, without AEAs, Alberta",
+   "description": "",
+   "geography": "Canada, Alberta",
+   "gwpA1A3": 328,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-alberta-without-aeas-40-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 40 MPa, without AEAs, Alberta",
+   "description": "",
+   "geography": "Canada, Alberta",
+   "gwpA1A3": 418,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-alberta-without-aeas-50-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 50 MPa, without AEAs, Alberta",
+   "description": "",
+   "geography": "Canada, Alberta",
+   "gwpA1A3": 447,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-saskatchewan-with-aeas-25-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 25 MPa, with AEAs, Saskatchewan",
+   "description": "",
+   "geography": "Canada, Saskatchewan",
+   "gwpA1A3": 313,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-saskatchewan-with-aeas-30-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 30 MPa, with AEAs, Saskatchewan",
+   "description": "",
+   "geography": "Canada, Saskatchewan",
+   "gwpA1A3": 346,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-saskatchewan-with-aeas-32-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 32 MPa, with AEAs, Saskatchewan",
+   "description": "",
+   "geography": "Canada, Saskatchewan",
+   "gwpA1A3": 380,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-saskatchewan-with-aeas-35-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 35 MPa, with AEAs, Saskatchewan",
+   "description": "",
+   "geography": "Canada, Saskatchewan",
+   "gwpA1A3": 417,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-saskatchewan-with-aeas-40-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 40 MPa, with AEAs, Saskatchewan",
+   "description": "",
+   "geography": "Canada, Saskatchewan",
+   "gwpA1A3": 442,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-saskatchewan-with-aeas-45-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 45 MPa, with AEAs, Saskatchewan",
+   "description": "",
+   "geography": "Canada, Saskatchewan",
+   "gwpA1A3": 474,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-saskatchewan-without-aeas-25-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 25 MPa, without AEAs, Saskatchewan",
+   "description": "",
+   "geography": "Canada, Saskatchewan",
+   "gwpA1A3": 296,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-saskatchewan-without-aeas-30-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 30 MPa, without AEAs, Saskatchewan",
+   "description": "",
+   "geography": "Canada, Saskatchewan",
+   "gwpA1A3": 317,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-saskatchewan-without-aeas-32-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 32 MPa, without AEAs, Saskatchewan",
+   "description": "",
+   "geography": "Canada, Saskatchewan",
+   "gwpA1A3": 338,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-saskatchewan-without-aeas-35-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 35 MPa, without AEAs, Saskatchewan",
+   "description": "",
+   "geography": "Canada, Saskatchewan",
+   "gwpA1A3": 358,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-saskatchewan-without-aeas-40-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 40 MPa, without AEAs, Saskatchewan",
+   "description": "",
+   "geography": "Canada, Saskatchewan",
+   "gwpA1A3": 414,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-saskatchewan-without-aeas-45-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 45 MPa, without AEAs, Saskatchewan",
+   "description": "",
+   "geography": "Canada, Saskatchewan",
+   "gwpA1A3": 458,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-manitoba-with-aeas-20-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 20 MPa, with AEAs, Manitoba",
+   "description": "",
+   "geography": "Canada, Manitoba",
+   "gwpA1A3": 204,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-manitoba-with-aeas-25-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 25 MPa, with AEAs, Manitoba",
+   "description": "",
+   "geography": "Canada, Manitoba",
+   "gwpA1A3": 230,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-manitoba-with-aeas-30-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 30 MPa, with AEAs, Manitoba",
+   "description": "",
+   "geography": "Canada, Manitoba",
+   "gwpA1A3": 253,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-manitoba-with-aeas-32-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 32 MPa, with AEAs, Manitoba",
+   "description": "",
+   "geography": "Canada, Manitoba",
+   "gwpA1A3": 277,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-manitoba-with-aeas-35-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 35 MPa, with AEAs, Manitoba",
+   "description": "",
+   "geography": "Canada, Manitoba",
+   "gwpA1A3": 298,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-manitoba-with-aeas-40-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 40 MPa, with AEAs, Manitoba",
+   "description": "",
+   "geography": "Canada, Manitoba",
+   "gwpA1A3": 309,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-manitoba-with-aeas-45-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 45 MPa, with AEAs, Manitoba",
+   "description": "",
+   "geography": "Canada, Manitoba",
+   "gwpA1A3": 362,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-manitoba-with-aeas-50-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 50 MPa, with AEAs, Manitoba",
+   "description": "",
+   "geography": "Canada, Manitoba",
+   "gwpA1A3": 396,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-manitoba-without-aeas-20-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 20 MPa, without AEAs, Manitoba",
+   "description": "",
+   "geography": "Canada, Manitoba",
+   "gwpA1A3": 202,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-manitoba-without-aeas-25-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 25 MPa, without AEAs, Manitoba",
+   "description": "",
+   "geography": "Canada, Manitoba",
+   "gwpA1A3": 223,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-manitoba-without-aeas-30-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 30 MPa, without AEAs, Manitoba",
+   "description": "",
+   "geography": "Canada, Manitoba",
+   "gwpA1A3": 246,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-manitoba-without-aeas-35-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 35 MPa, without AEAs, Manitoba",
+   "description": "",
+   "geography": "Canada, Manitoba",
+   "gwpA1A3": 268,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-manitoba-without-aeas-40-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 40 MPa, without AEAs, Manitoba",
+   "description": "",
+   "geography": "Canada, Manitoba",
+   "gwpA1A3": 290,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-manitoba-without-aeas-45-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 45 MPa, without AEAs, Manitoba",
+   "description": "",
+   "geography": "Canada, Manitoba",
+   "gwpA1A3": 333,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-manitoba-without-aeas-50-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 50 MPa, without AEAs, Manitoba",
+   "description": "",
+   "geography": "Canada, Manitoba",
+   "gwpA1A3": 367,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-ontario-with-aeas-20-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 20 MPa, with AEAs, Ontario",
+   "description": "",
+   "geography": "Canada, Ontario",
+   "gwpA1A3": 227,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-ontario-with-aeas-25-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 25 MPa, with AEAs, Ontario",
+   "description": "",
+   "geography": "Canada, Ontario",
+   "gwpA1A3": 261,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-ontario-with-aeas-30-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 30 MPa, with AEAs, Ontario",
+   "description": "",
+   "geography": "Canada, Ontario",
+   "gwpA1A3": 293,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-ontario-with-aeas-32-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 32 MPa, with AEAs, Ontario",
+   "description": "",
+   "geography": "Canada, Ontario",
+   "gwpA1A3": 326,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-ontario-with-aeas-35-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 35 MPa, with AEAs, Ontario",
+   "description": "",
+   "geography": "Canada, Ontario",
+   "gwpA1A3": 334,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-ontario-with-aeas-40-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 40 MPa, with AEAs, Ontario",
+   "description": "",
+   "geography": "Canada, Ontario",
+   "gwpA1A3": 362,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-ontario-with-aeas-45-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 45 MPa, with AEAs, Ontario",
+   "description": "",
+   "geography": "Canada, Ontario",
+   "gwpA1A3": 379,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-ontario-with-aeas-50-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 50 MPa, with AEAs, Ontario",
+   "description": "",
+   "geography": "Canada, Ontario",
+   "gwpA1A3": 457,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-ontario-without-aeas-20-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 20 MPa, without AEAs, Ontario",
+   "description": "",
+   "geography": "Canada, Ontario",
+   "gwpA1A3": 220,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-ontario-without-aeas-25-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 25 MPa, without AEAs, Ontario",
+   "description": "",
+   "geography": "Canada, Ontario",
+   "gwpA1A3": 254,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-ontario-without-aeas-30-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 30 MPa, without AEAs, Ontario",
+   "description": "",
+   "geography": "Canada, Ontario",
+   "gwpA1A3": 264,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-ontario-without-aeas-32-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 32 MPa, without AEAs, Ontario",
+   "description": "",
+   "geography": "Canada, Ontario",
+   "gwpA1A3": 264,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-ontario-without-aeas-35-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 35 MPa, without AEAs, Ontario",
+   "description": "",
+   "geography": "Canada, Ontario",
+   "gwpA1A3": 295,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-ontario-without-aeas-40-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 40 MPa, without AEAs, Ontario",
+   "description": "",
+   "geography": "Canada, Ontario",
+   "gwpA1A3": 326,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-ontario-without-aeas-45-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 45 MPa, without AEAs, Ontario",
+   "description": "",
+   "geography": "Canada, Ontario",
+   "gwpA1A3": 350,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-ontario-without-aeas-50-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 50 MPa, without AEAs, Ontario",
+   "description": "",
+   "geography": "Canada, Ontario",
+   "gwpA1A3": 336,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-ontario-without-aeas-55-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 55 MPa, without AEAs, Ontario",
+   "description": "",
+   "geography": "Canada, Ontario",
+   "gwpA1A3": 355,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-ontario-without-aeas-60-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 60 MPa, without AEAs, Ontario",
+   "description": "",
+   "geography": "Canada, Ontario",
+   "gwpA1A3": 361,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-ontario-without-aeas-70-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 70 MPa, without AEAs, Ontario",
+   "description": "",
+   "geography": "Canada, Ontario",
+   "gwpA1A3": 354,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-quebec-with-aeas-20-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 20 MPa, with AEAs, Quebec",
+   "description": "",
+   "geography": "Canada, Quebec",
+   "gwpA1A3": 278,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-quebec-with-aeas-25-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 25 MPa, with AEAs, Quebec",
+   "description": "",
+   "geography": "Canada, Quebec",
+   "gwpA1A3": 299,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-quebec-with-aeas-30-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 30 MPa, with AEAs, Quebec",
+   "description": "",
+   "geography": "Canada, Quebec",
+   "gwpA1A3": 343,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-quebec-with-aeas-32-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 32 MPa, with AEAs, Quebec",
+   "description": "",
+   "geography": "Canada, Quebec",
+   "gwpA1A3": 363,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-quebec-with-aeas-35-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 35 MPa, with AEAs, Quebec",
+   "description": "",
+   "geography": "Canada, Quebec",
+   "gwpA1A3": 393,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-quebec-with-aeas-40-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 40 MPa, with AEAs, Quebec",
+   "description": "",
+   "geography": "Canada, Quebec",
+   "gwpA1A3": 397,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-quebec-with-aeas-45-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 45 MPa, with AEAs, Quebec",
+   "description": "",
+   "geography": "Canada, Quebec",
+   "gwpA1A3": 414,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-quebec-with-aeas-50-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 50 MPa, with AEAs, Quebec",
+   "description": "",
+   "geography": "Canada, Quebec",
+   "gwpA1A3": 411,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-quebec-with-aeas-60-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 60 MPa, with AEAs, Quebec",
+   "description": "",
+   "geography": "Canada, Quebec",
+   "gwpA1A3": 445,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-quebec-without-aeas-20-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 20 MPa, without AEAs, Quebec",
+   "description": "",
+   "geography": "Canada, Quebec",
+   "gwpA1A3": 264,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-quebec-without-aeas-25-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 25 MPa, without AEAs, Quebec",
+   "description": "",
+   "geography": "Canada, Quebec",
+   "gwpA1A3": 287,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-quebec-without-aeas-30-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 30 MPa, without AEAs, Quebec",
+   "description": "",
+   "geography": "Canada, Quebec",
+   "gwpA1A3": 307,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-quebec-without-aeas-35-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 35 MPa, without AEAs, Quebec",
+   "description": "",
+   "geography": "Canada, Quebec",
+   "gwpA1A3": 345,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-quebec-without-aeas-40-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 40 MPa, without AEAs, Quebec",
+   "description": "",
+   "geography": "Canada, Quebec",
+   "gwpA1A3": 364,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-quebec-without-aeas-45-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 45 MPa, without AEAs, Quebec",
+   "description": "",
+   "geography": "Canada, Quebec",
+   "gwpA1A3": 381,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-quebec-without-aeas-50-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 50 MPa, without AEAs, Quebec",
+   "description": "",
+   "geography": "Canada, Quebec",
+   "gwpA1A3": 404,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-quebec-without-aeas-60-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 60 MPa, without AEAs, Quebec",
+   "description": "",
+   "geography": "Canada, Quebec",
+   "gwpA1A3": 425,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-quebec-without-aeas-80-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 80 MPa, without AEAs, Quebec",
+   "description": "",
+   "geography": "Canada, Quebec",
+   "gwpA1A3": 486,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-atlantic-with-aeas-20-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 20 MPa, with AEAs, Atlantic",
+   "description": "",
+   "geography": "Canada, Atlantic",
+   "gwpA1A3": 344,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-atlantic-with-aeas-25-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 25 MPa, with AEAs, Atlantic",
+   "description": "",
+   "geography": "Canada, Atlantic",
+   "gwpA1A3": 361,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-atlantic-with-aeas-30-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 30 MPa, with AEAs, Atlantic",
+   "description": "",
+   "geography": "Canada, Atlantic",
+   "gwpA1A3": 394,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-atlantic-with-aeas-32-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 32 MPa, with AEAs, Atlantic",
+   "description": "",
+   "geography": "Canada, Atlantic",
+   "gwpA1A3": 439,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-atlantic-with-aeas-35-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 35 MPa, with AEAs, Atlantic",
+   "description": "",
+   "geography": "Canada, Atlantic",
+   "gwpA1A3": 447,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-atlantic-with-aeas-40-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 40 MPa, with AEAs, Atlantic",
+   "description": "",
+   "geography": "Canada, Atlantic",
+   "gwpA1A3": 474,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-atlantic-with-aeas-45-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 45 MPa, with AEAs, Atlantic",
+   "description": "",
+   "geography": "Canada, Atlantic",
+   "gwpA1A3": 529,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-atlantic-with-aeas-50-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 50 MPa, with AEAs, Atlantic",
+   "description": "",
+   "geography": "Canada, Atlantic",
+   "gwpA1A3": 551,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-atlantic-without-aeas-20-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 20 MPa, without AEAs, Atlantic",
+   "description": "",
+   "geography": "Canada, Atlantic",
+   "gwpA1A3": 337,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-atlantic-without-aeas-25-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 25 MPa, without AEAs, Atlantic",
+   "description": "",
+   "geography": "Canada, Atlantic",
+   "gwpA1A3": 354,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-atlantic-without-aeas-30-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 30 MPa, without AEAs, Atlantic",
+   "description": "",
+   "geography": "Canada, Atlantic",
+   "gwpA1A3": 379,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-atlantic-without-aeas-35-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 35 MPa, without AEAs, Atlantic",
+   "description": "",
+   "geography": "Canada, Atlantic",
+   "gwpA1A3": 422,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-atlantic-without-aeas-40-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 40 MPa, without AEAs, Atlantic",
+   "description": "",
+   "geography": "Canada, Atlantic",
+   "gwpA1A3": 449,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-atlantic-without-aeas-45-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 45 MPa, without AEAs, Atlantic",
+   "description": "",
+   "geography": "Canada, Atlantic",
+   "gwpA1A3": 502,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-atlantic-without-aeas-50-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 50 MPa, without AEAs, Atlantic",
+   "description": "",
+   "geography": "Canada, Atlantic",
+   "gwpA1A3": 536,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  },
+  {
+   "id": "ready-mixed-concrete-canada-atlantic-without-aeas-60-mpa",
+   "category": "Ready-mixed concrete (Canada)",
+   "productType": "Ready-mixed concrete, 60 MPa, without AEAs, Atlantic",
+   "description": "",
+   "geography": "Canada, Atlantic",
+   "gwpA1A3": 580,
+   "declaredUnit": "1 m3",
+   "unit": {
+    "kind": "m3",
+    "amount": 1,
+    "raw": "1 m3"
+   },
+   "kgPerUnit": null,
+   "gwpPerKg": null,
+   "notes": "",
+   "source": {
+    "table": "Table ES.3",
+    "page": 17
+   }
+  }
+ ]
 }

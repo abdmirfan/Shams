@@ -159,16 +159,17 @@ describe("CLF bundled data file", () => {
     expect(CLF.attribution).toMatch(/CC BY-SA 4\.0/);
     expect(CLF.changes).toMatch(/Changes by Noor/);
     expect(readFileSync(join(root, "data/carbon/clf-baselines/LICENSE"), "utf8")).toMatch(/CC BY-SA 4\.0/);
-    expect(readFileSync(join(root, "data/carbon/clf-baselines/README.md"), "utf8")).toMatch(/clf-convert\.mjs/);
+    expect(readFileSync(join(root, "data/carbon/clf-baselines/README.md"), "utf8")).toMatch(/clf-pdf-convert\.mjs/);
   });
-  it("every entry is traceable to a sheet row; status says why it is empty", () => {
+  it("every entry is traceable to a report table and page (or a sheet row); status says why it is empty", () => {
     if (CLF.status === "not-converted") {
       expect(CLF.entries).toEqual([]);
       expect(CLF.statusNote).toMatch(/could not be downloaded/);
     } else {
       expect(CLF.version).toBeTruthy();
       for (const e of CLF.entries) {
-        expect(e.source.row).toBeGreaterThan(0);
+        expect(e.source.table).toBeTruthy();
+        expect((e.source.page ?? 0) + (e.source.row ?? 0)).toBeGreaterThan(0);
         expect(Number.isFinite(e.gwpA1A3)).toBe(true);
         if (e.gwpPerKg != null) close(e.gwpPerKg, e.gwpA1A3 / e.kgPerUnit!);
       }
@@ -495,5 +496,43 @@ describe("ÖKOBAUDAT parser against the live structure (laptop fetch 2026-12-11,
     expect(f.values.C1).toBe(0);
     expect(f.values.C2).toBeCloseTo(3.937, 6);
     expect(f.values.D).toBeCloseTo(25.127, 6);
+  });
+});
+
+
+// ------------------------------------------------------------------ CLF 2025 report conversion
+import { convertPdfDump } from "../tools/carbon/clf-pdf-convert.mjs";
+import { CARBON_MAP as MAP2 } from "../src/architect/carbon/mapping";
+
+describe("CLF 2025 report (Tables ES.1-ES.3) converted from the PDF text dump", () => {
+  const dump = readFileSync(join(root, "data/carbon/clf-baselines/source/clf-2025-pages.txt"), "utf8");
+  const doc = convertPdfDump(dump) as unknown as ClfFile & { input: { sha256: string } };
+  const by = (id: string) => doc.entries.find((e) => e.id === id)!;
+  it("the bundled file is exactly what the converter makes from the committed dump", () => {
+    expect(JSON.parse(JSON.stringify(doc))).toEqual(JSON.parse(readFileSync(join(root, "data/carbon/clf-baselines/clf-baselines.json"), "utf8")));
+    expect(doc.input.sha256).toBe("89a0f3056d499b57d3420801372bd5d91069ec888577a2690d2dbf71884919c2");
+  });
+  it("agrees with values read independently from the PDF on the laptop (laptop-extracts.md, 2026-12-11)", () => {
+    const want: Record<string, number> = {
+      "steel-rebar-unfabricated": 753, "steel-rebar-fabricated": 854, "steel-hot-rolled-sections-unfabricated": 901, "steel-hot-rolled-sections-fabricated": 1080,
+      "steel-steel-plate-unfabricated": 1480, "steel-steel-plate-fabricated": 1730, "steel-hss-unfabricated": 1710, "steel-hss-fabricated": 1990,
+      "steel-cold-formed-steel-framing": 2440, "steel-steel-deck": 2330, "openings-flat-glass": 1430, "finishes-gypsum-board-1-2-in": 207, "finishes-gypsum-board-5-8-in": 277,
+    };
+    for (const [id, v] of Object.entries(want)) expect(by(id)?.gwpA1A3, id).toBe(v);
+    const national = ["2500", "3000", "4000", "5000", "6000", "8000"].map((p) => by(`ready-mixed-concrete-usa-national-${p}-psi`).gwpA1A3);
+    expect(national).toEqual([240, 262, 308, 365, 385, 446]);
+    expect(["3000", "4000", "5000"].map((p) => by(`ready-mixed-concrete-usa-national-${p}-psi-lw`).gwpA1A3)).toEqual([492, 540, 588]);
+    expect(doc.entries.some((e) => /usa-national-(9000|10000|12000)/.test(e.id))).toBe(false); // "--" in the table
+  });
+  it("counts and units: 156 ES.1 rows with a value, 92 ES.2 and 117 ES.3 cells; superscripts give m2/m3/RSI units", () => {
+    const n = (t: string) => doc.entries.filter((e) => e.source.table === t).length;
+    expect([n("Table ES.1"), n("Table ES.2"), n("Table ES.3")]).toEqual([156, 92, 117]);
+    expect(by("insulation-expanded-polystyrene-eps-type-i")).toMatchObject({ declaredUnit: "1 m2 @RSI-1", unit: { kind: "m2RSI", amount: 1 } });
+    expect(by("masonry-clay-brick")).toMatchObject({ gwpA1A3: 503, declaredUnit: "1 m3", unit: { kind: "m3", amount: 1 } });
+    expect(by("cladding-and-roofing-insulated-metal-panel-imp-6-thick").gwpA1A3).toBe(27400);
+    expect(doc.entries.filter((e) => !e.unit).map((e) => e.declaredUnit)).toEqual(["1 m"]); // the I-joist, per metre
+  });
+  it("every mapping default exists and has a usable unit", () => {
+    for (const [mat, m] of Object.entries(MAP2)) if (m.clfDefault) expect(clfFactor(by(m.clfDefault), doc), mat).not.toBeNull();
   });
 });

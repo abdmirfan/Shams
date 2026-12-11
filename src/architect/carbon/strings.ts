@@ -50,6 +50,7 @@ export interface KStrings {
   userNeeds: { value: string; source: string };
   userHint: string;
   clfEmpty: string;
+  clfSuggested: string;
   clfRows: string;
   oekoSearch: string;
   oekoSearchBtn: string;
@@ -174,6 +175,7 @@ export const EN: KStrings = {
   userNeeds: { value: "enter a value above zero", source: "name its source" },
   userHint: "Your value covers A1-A3 only: C1-C4 and D stay empty (–) for this material.",
   clfEmpty: "The bundled CLF file holds no values in this build (the spreadsheet could not be converted yet).",
+  clfSuggested: "Suggested for this material",
   clfRows: "CLF row",
   oekoSearch: "Search ÖKOBAUDAT generic datasets",
   oekoSearchBtn: "Search",
@@ -211,7 +213,7 @@ export const EN: KStrings = {
   tkmSource: "Factor source",
   useDesnz: "Use DESNZ 2026 factor",
   addLeg: "Add leg",
-  a4Off: "A4 not counted (no transport factor entered).",
+  a4Off: "A4 not counted (no transport leg with a distance and a factor).",
   opTitle: "Operational carbon (electricity)",
   annualKwh: "Electricity use (kWh per year)",
   annualKwhHint: "Enter the building's annual electricity until the energy simulation provides it.",
@@ -303,6 +305,7 @@ export const AR: KStrings = {
   userNeeds: { value: "أدخل قيمة أكبر من الصفر", source: "اذكر مصدرها" },
   userHint: "قيمتك تغطي A1-A3 فقط: تبقى C1-C4 وD فارغة (–) لهذه المادة.",
   clfEmpty: "ملف CLF المرفق لا يحوي قيماً في هذا الإصدار (لم يُحوَّل الجدول بعد).",
+  clfSuggested: "المقترح لهذه المادة",
   clfRows: "صف CLF",
   oekoSearch: "البحث في مجموعات ÖKOBAUDAT العامة",
   oekoSearchBtn: "بحث",
@@ -340,7 +343,7 @@ export const AR: KStrings = {
   tkmSource: "مصدر المعامل",
   useDesnz: "استخدم معامل DESNZ 2026",
   addLeg: "إضافة مرحلة",
-  a4Off: "A4 غير محسوب (لم يُدخل معامل نقل).",
+  a4Off: "A4 غير محسوب (لا توجد مرحلة نقل لها مسافة ومعامل).",
   opTitle: "الكربون التشغيلي (الكهرباء)",
   annualKwh: "استهلاك الكهرباء (كيلوواط·ساعة سنوياً)",
   annualKwhHint: "أدخل الكهرباء السنوية للمبنى إلى أن توفّرها محاكاة الطاقة.",

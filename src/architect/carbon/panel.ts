@@ -9,7 +9,7 @@ import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
 import { CONSTRUCTIONS, getConstruction, getMaterial, prop } from "../../materials/library";
 import { boqCarbon, type BoqResult, type LayerIssue } from "./compute";
-import { CLF, clfFactor, clfMatches } from "./clf";
+import { CLF, clfFactor, clfMatches, type ClfEntry } from "./clf";
 import { CARBON_CREDITS } from "./credits";
 import { coverageNotes, fsi, iso, kg, missingMaterials, num, opRows, resultRows, sourceLines, summedLabel, unitText, EMBODIED } from "./format";
 import { carbonMapping } from "./mapping";
@@ -233,7 +233,7 @@ export class CarbonPanel {
         const k = (e.target as HTMLSelectElement).value as MaterialChoice["source"];
         // Starts empty and unusable: no value counts until a positive number and its source are entered.
         if (k === "user") this.setChoice(id, { source: "user", value: null, unit: "kg", amount: 1, note: "", region: "" });
-        else if (k === "clf") { const first = clfMatches(map?.clf ?? [])[0] ?? CLF.entries[0]; this.setChoice(id, first ? { source: "clf", id: first.id } : { source: "none" }); }
+        else if (k === "clf") { const first = clfMatches(map?.clf ?? [], CLF, map?.clfDefault)[0] ?? CLF.entries[0]; this.setChoice(id, first ? { source: "clf", id: first.id } : { source: "none" }); }
         else if (k === "oekobaudat") { this.open.add(`oeko:${id}`); this.build(); }
         else this.setChoice(id, { source: k } as MaterialChoice);
       },
@@ -243,7 +243,9 @@ export class CarbonPanel {
     if (choice.source === "clf") {
       const opts = CLF.entries;
       row.append(h("select", { style: "width:100%;min-width:0", "aria-label": T.clfRows, onchange: (e: Event) => this.setChoice(id, { source: "clf", id: (e.target as HTMLSelectElement).value }) },
-        ...opts.map((e) => h("option", { value: e.id, selected: e.id === choice.id, disabled: !clfFactor(e) }, `${e.category} · ${e.productType} · ${e.geography} · ${e.declaredUnit}`))));
+        // Grouped by category (365 rows); the mapping's matches come first in their own group.
+        ...clfGroups(opts, clfMatches(map?.clf ?? [], CLF, map?.clfDefault), T.clfSuggested).map(([label, list]) =>
+          h("optgroup", { label }, ...list.map((e) => h("option", { value: e.id, selected: e.id === choice.id, disabled: !clfFactor(e) }, `${e.productType} · ${e.geography} · ${e.declaredUnit}`))))));
     }
     if (choice.source === "user") row.append(this.userInputs(id, choice, T));
     if (choice.source === "oekobaudat" || this.open.has(`oeko:${id}`)) row.append(this.oekoSearch(id, map?.oekobaudat ?? [], T, choice));
@@ -409,4 +411,13 @@ function useDefault(leg: { mode: TransportMode; factor: number | null; factorSou
   const d = DESNZ_2026_TRANSPORT[leg.mode];
   leg.factor = d.factor;
   leg.factorSource = d.source;
+}
+
+/** CLF rows for the picker: the suggested rows first, then every row grouped by category. */
+function clfGroups(all: readonly ClfEntry[], suggested: readonly ClfEntry[], suggestedLabel: string): [string, ClfEntry[]][] {
+  const groups: [string, ClfEntry[]][] = suggested.length ? [[suggestedLabel, [...suggested]]] : [];
+  const by = new Map<string, ClfEntry[]>();
+  for (const e of all) { if (suggested.includes(e)) continue; const k = e.category || "—"; by.set(k, [...(by.get(k) ?? []), e]); }
+  for (const [k, list] of by) groups.push([k, list]);
+  return groups;
 }
