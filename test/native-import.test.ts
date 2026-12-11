@@ -117,6 +117,9 @@ describe.skipIf(!HAVE)("native import vs TypeScript", () => {
       degenerate: "v 0 0 0\nv 1 0 0\nv 2 0 0\nv 0 1 0\nf 1 2 3\nf 1 1 4\nf 1 2 4\n",
       onlyPoints: "v 0 0 0\nv 1 0 0\nv 1 1 0\n",
       onlyLines: "v 0 0 0\nv 1 0 0\nl 1 2\n",
+      // A first object whose faces are all zero-area: its material must not take
+      // a number, so Glass (first kept) is material 0 and Red material 1 (M2.8 merge).
+      emptyFirst: "mtllib m.mtl\nv 0 0 0\nv 1 0 0\nv 2 0 0\nv 0 1 0\nv 1 1 0\no A\nusemtl Red\nf 1 2 3\no B\nusemtl Glass\nf 1 2 4\no C\nusemtl Red\nf 2 5 4\no D\nusemtl Glass\nf 1 5 4\n",
       parts: "o site\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nf 1 3 2\nf 1 4 3\nf 5 6 7\nf 5 7 8\nf 1 2 6\nf 1 6 5\nf 2 3 7\nf 2 7 6\nf 3 4 8\nf 3 8 7\nf 4 1 5\nf 4 5 8\nv 5 5 0\nv 6 5 0\nv 6 6 0\nf 9 10 11\n",
     };
     const mtl = enc.encode("newmtl Red\nKd 1 0 0\nnewmtl Glass\nKd 0.6 0.8 0.9\nd 0.3\nnewmtl Wood\nKd 0.5 0.3 0.1\nTr 0.05\nPr 0.7\nPm 0\n");

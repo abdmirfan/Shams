@@ -385,7 +385,8 @@ fn import_inner(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool
         return Err(ImportFail::aborted());
     }
     lap("parse");
-    let out = collector.finish(progress)?;
+    // Flat-shaded layers keep one normal per triangle through split and BVH (M2.8).
+    let out = collector.finish_compact(progress)?;
     lap("merge");
     if out.triangles == 0 {
         if report.skipped_no_mesh > 0 {
@@ -449,6 +450,9 @@ fn import_inner(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool
         progress.set_done(done);
     }
 
+    for l in layers.iter_mut() {
+        l.expand_normals()?;
+    }
     lap("bvh");
     let num = |x: f64| serde_json::Number::from_f64(x).map(Value::Number).unwrap_or(Value::Null);
     let mut r = Map::new();
