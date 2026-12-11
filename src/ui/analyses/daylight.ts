@@ -29,6 +29,7 @@ import { fmt, lang, t } from "../../i18n";
 import { LIBRARY_VERSION } from "../../materials/library";
 import { getRadianceExec } from "../../daylight/exec";
 import { DEFAULT_METRICS, LM83_OCCUPANCY, type PointMetrics } from "../../daylight/metrics";
+import type { ThinGlassReport } from "../../daylight/glass";
 import { buildRadModel, floorSensors, type DefaultedMaterial } from "../../daylight/model";
 import { poolReducer } from "../../daylight/pool-reducer";
 import { RTRACE_PARAMS, type RadQuality } from "../../daylight/run";
@@ -178,6 +179,8 @@ interface Result {
   annual: AnnualSummary | null;
   defaulted: DefaultedMaterial[];
   triangles: number;
+  /** Thin glass solids written as one pane; glass that may still be crossed twice. */
+  glass: ThinGlassReport;
   size: number;
   coarsened: boolean;
   seconds: number;
@@ -351,6 +354,8 @@ export class DaylightPanel implements AnalysisPanel {
       lines.push(u.mode === "df" ? `Summary: mean DF ${fnum(r.stats.mean, 2)} %, ${fnum(100 * r.stats.share, 1)} % of the floor at or above ${DF_TARGET} %` : `Summary: mean ${fnum(r.stats.mean, 0)} lx, ${fnum(100 * r.stats.share, 1)} % of the floor at or above ${LUX_TARGET} lx`);
     }
     if (r.defaulted.length) lines.push(`Generic defaults used for: ${r.defaulted.map((d) => `${d.id} (${d.property})`).join(", ")}`);
+    const g = r.glass;
+    lines.push(`Glass: ${fnum(g.solids)} glass solids written as one pane each (${fnum(g.dropped)} triangles, ${fnum(g.droppedArea, 1)} m2 left out); glass possibly crossed twice ${fnum(g.ambiguousArea, 1)} m2; separate glass layers 0.1-0.3 m apart ${fnum(g.layeredArea, 1)} m2`);
     lines.push("Coordinates: metres, Noor model axes");
     return lines;
   }
@@ -480,6 +485,9 @@ export class DaylightPanel implements AnalysisPanel {
       out.push(h("p", { class: "warn small" }, fmt(T.defaulted, { m: r.defaulted.map((d) => `${d.name[lang()]} (${d.property === "vt" ? T.propVt : T.propRefl} ${fnum(d.value, 2)})`).join(", ") })));
     }
     out.push(h("p", { class: "muted small" }, fmt(T.sceneInfo, { n: fnum(r.triangles) })));
+    if (r.glass.solids) out.push(h("p", { class: "muted small" }, fmt(T.glassSolids, { n: fnum(r.glass.solids) })));
+    if (r.glass.ambiguousArea >= 0.01) out.push(h("p", { class: "warn small", role: "alert" }, fmt(T.glassAmbiguous, { a: fnum(r.glass.ambiguousArea, 1) })));
+    if (r.glass.layeredArea >= 0.01) out.push(h("p", { class: "muted small" }, fmt(T.glassLayered, { a: fnum(r.glass.layeredArea, 1) })));
 
     const sel = (value: string, choices: [string, string][], f: (v: string) => void) =>
       h("select", { class: "rad-select", onchange: (e: Event) => f((e.target as HTMLSelectElement).value) }, ...choices.map(([v, l]) => h("option", { value: v, selected: v === value }, l)));
@@ -618,7 +626,7 @@ export class DaylightPanel implements AnalysisPanel {
 
       const result: Result = {
         grids: [grid], used: s, out, points, areas: grid.areas, stats: null, annual: null,
-        defaulted: radModel.defaulted, triangles: radModel.triangles, size: grid.size, coarsened: grid.coarsened,
+        defaulted: radModel.defaulted, triangles: radModel.triangles, glass: radModel.glass, size: grid.size, coarsened: grid.coarsened,
         seconds: (Date.now() - t0) / 1000, skyLabel, climateLabel: climate?.label ?? null, sun,
         shown: [], legend: { min: 0, max: 1, ticks: [0, 1], palette: this.colorSet },
       };

@@ -510,6 +510,9 @@ export const en = {
     coarsened: "Sensor spacing raised to {s} to stay within the cell limit.",
     defaulted: "Generic defaults were used for materials without a value: {m}.", propVt: "VT", propRefl: "reflectance",
     sceneInfo: "{n} triangles sent to Radiance (analysis and context).",
+    glassSolids: "{n} windows modelled as glass solids (front and back face a few millimetres apart) were written as one pane each with their glazing's transmittance, so light crosses each window once.",
+    glassAmbiguous: "{a} m² of glass lies within 10 cm of other glass in part, or with another transmittance, and was kept as modelled: light through it may cross two panes and come out too low. Check those windows (one surface or one solid per window).",
+    glassLayered: "{a} m² of glass has another glass layer 10 to 30 cm away; the two are treated as separate windows (as in a box window or a double facade).",
     mapShows: "The map shows", show: "Show results", colours: "Colours", smooth: "Smooth colours", downloadCsv: "Download CSV", clear: "Clear results",
     saveTitle: "Save CSV", saved: "Saved: {f}", saveFailed: "Could not save: {e}", fileWord: "Daylight",
     sheet: {

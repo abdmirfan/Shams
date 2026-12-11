@@ -186,6 +186,23 @@ describe("daylight factor", () => {
     panel.dispose();
   }, 60_000);
 
+  it("a window drawn as a 24 mm glass solid goes to Radiance as one pane, and the results and CSV say so", async () => {
+    const fake = fakeRadExec();
+    setRadianceExec(fake);
+    const { h, panel, p } = panelFor(roomModel({ glassThickness: 0.024 }).root);
+    await panel.run();
+    expect(p.error).toBeNull();
+    const oconv = fake.calls.find((c) => c.program === "oconv")!;
+    const sceneText = oconv.files!.filter((f) => /^scene\d+\.rad$/.test(f.name)).map((f) => f.text).join("");
+    const glassMod = /void glass (m\d+)/.exec(oconv.files!.find((f) => f.name === "materials.rad")!.text)![1];
+    expect(sceneText.split("\n").filter((l) => l.startsWith(`${glassMod} polygon`))).toHaveLength(2);
+    expect(p.result.glass).toMatchObject({ solids: 1, dropped: 10, ambiguousArea: 0 });
+    expect(render(panel).text()).toContain(en.daylight.glassSolids.replace("{n}", "1"));
+    expect(panel.exportData()!.csv.comments.join("\n")).toMatch(/Glass: 1 glass solids written as one pane each \(10 triangles/);
+    void h;
+    panel.dispose();
+  }, 60_000);
+
   it("the north angle turns the scene and the sensors (north-up frame)", async () => {
     const fake = fakeRadExec();
     setRadianceExec(fake);
