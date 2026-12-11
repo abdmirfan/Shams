@@ -131,7 +131,7 @@ fn evict(blobs: &mut HashMap<String, Blob>) {
 }
 
 /// A result as the IPC answer: small ones directly, large ones kept as a blob.
-fn respond(state: &CoreState, out: Container) -> Result<Response, String> {
+pub(crate) fn respond(state: &CoreState, out: Container) -> Result<Response, String> {
     if out.len() <= PIECE {
         return Ok(Response::new(out.try_into_bytes().map_err(|_| "out of memory")?));
     }
@@ -155,7 +155,7 @@ struct ProgressEvent {
 }
 
 /// The request's NCB1 bytes: the raw body, or the uploaded blob named by the `noor-blob` header.
-fn body(state: &CoreState, request: &Request<'_>) -> Result<Vec<u8>, String> {
+pub(crate) fn body(state: &CoreState, request: &Request<'_>) -> Result<Vec<u8>, String> {
     if let Some(id) = header(request, "noor-blob") {
         let b = state.blobs.lock().map_err(|_| "blob table poisoned")?.remove(id).ok_or_else(|| format!("no upload {id}"))?;
         return Ok(b.data);
@@ -247,7 +247,7 @@ pub fn core_blob_free(state: State<'_, CoreState>, blob_id: String) {
     }
 }
 
-fn job_id(r: &Reader) -> Result<String, String> {
+pub(crate) fn job_id(r: &Reader) -> Result<String, String> {
     let id = r.meta.get("jobId").and_then(|v| v.as_str()).unwrap_or("").to_string();
     if !id_ok(&id) {
         return Err("bad jobId".into());
@@ -256,7 +256,7 @@ fn job_id(r: &Reader) -> Result<String, String> {
 }
 
 /// Runs `f` on a blocking thread with progress events and a cancel flag.
-async fn run_job<T: Send + 'static>(
+pub(crate) async fn run_job<T: Send + 'static>(
     app: &AppHandle,
     state: &CoreState,
     id: &str,
