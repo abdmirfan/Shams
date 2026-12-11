@@ -6,17 +6,21 @@
  * as in the assign tool (viewport/assign.ts), so orbit, pan and zoom keep
  * working. The click ray is intersected with the horizontal plane at the
  * height asked for. Keys while picking: Enter closes a polygon, Backspace
- * removes the last point, Esc cancels; a double-click closes a polygon.
+ * removes the last point, Esc cancels; a double-click closes a polygon. "polyline" is an open
+ * line of two or more points that Enter or a double-click finishes (street edge for the Trees panel).
  * The points in progress are drawn as a line with a dot at each point.
  */
 import * as THREE from "three";
 import type { Viewport } from "../../viewport/viewport";
 
-export type PickMode = "line" | "polygon" | "point";
+export type PickMode = "line" | "polygon" | "polyline" | "point";
 export type XY = [number, number];
 
 const CLICK_SLOP = 4; // px
 const MIN_POLYGON_POINTS = 3;
+const MIN_POLYLINE_POINTS = 2;
+/** Points needed before Enter or a double-click finishes a multi-point pick. */
+const minPoints = (m: PickMode) => (m === "polyline" ? MIN_POLYLINE_POINTS : MIN_POLYGON_POINTS);
 
 export interface PickSession {
   mode: PickMode;
@@ -24,7 +28,7 @@ export interface PickSession {
   z: () => number;
   /** The points changed (count shown in the panel). */
   onChange?: (pts: XY[]) => void;
-  /** The pick is complete: 2 points for "line", 1 for "point", at least 3 for "polygon". */
+  /** The pick is complete: 2 points for "line", 1 for "point", at least 3 for "polygon", at least 2 for "polyline". */
   onDone: (pts: XY[]) => void;
   onCancel?: () => void;
 }
@@ -171,11 +175,11 @@ export class GroundPicker {
 
   private onDouble = () => {
     const s = this.session;
-    if (!s || s.mode !== "polygon") return;
+    if (!s || (s.mode !== "polygon" && s.mode !== "polyline")) return;
     // The two clicks of the double-click each added a point at the same place: drop the repeat.
     const n = this.pts.length;
     if (n >= 2 && Math.hypot(this.pts[n - 1][0] - this.pts[n - 2][0], this.pts[n - 1][1] - this.pts[n - 2][1]) < 0.003 * Math.max(1, this.vp.sceneRadius)) this.pts.pop();
-    if (this.pts.length >= MIN_POLYGON_POINTS) this.finish();
+    if (this.pts.length >= minPoints(s.mode)) this.finish();
     else { this.redraw(); s.onChange?.(this.pts.slice()); }
   };
 
@@ -187,9 +191,9 @@ export class GroundPicker {
     if (e.code === "Escape") {
       e.preventDefault();
       this.cancel(true);
-    } else if ((e.code === "Enter" || e.code === "NumpadEnter") && s.mode === "polygon") {
+    } else if ((e.code === "Enter" || e.code === "NumpadEnter") && (s.mode === "polygon" || s.mode === "polyline")) {
       e.preventDefault();
-      if (this.pts.length >= MIN_POLYGON_POINTS) this.finish();
+      if (this.pts.length >= minPoints(s.mode)) this.finish();
     } else if (e.code === "Backspace") {
       e.preventDefault();
       this.pts.pop();
