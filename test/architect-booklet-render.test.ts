@@ -98,12 +98,16 @@ describe("render smoke test: every page, both languages, A4 and A3", () => {
       // Every guideline title is printed, and the shamal line on the wind page.
       for (const gl of B.guidelines) expect(all).toContain(guidelineText(L, gl).title);
       expect(all).toContain(L.S.shamalLine.split("{")[0]);
+      // The credits page says the pages are images (no text layer).
+      expect(all).toContain(L.S.rasterNote.split(" ").slice(0, 3).join(" "));
       // S4: in Arabic, every Western number drawn inside Arabic text sits in an isolate
       // (indicator codes such as A1 are a left-to-right run already; a line holding only a number needs none).
       if (code === "ar") for (const s of log) {
         if (!/[\u0600-\u06ff]/.test(s)) continue;
         const outside = s.replace(/[⁦⁧⁨][^⁩]*(⁩|$)/g, "");
         expect(outside, s).not.toMatch(/(?<![A-Za-z\d])\d/);
+        // Units and comparisons stay in the number's run ("° 44م", mirrored "<" before).
+        expect(outside.replace(/°م/g, ""), s).not.toMatch(/[<>≤≥°×]/); // a bare unit (column header) is fine
       }
     });
   }

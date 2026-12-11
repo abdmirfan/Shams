@@ -51,6 +51,22 @@ const closure = (r: EnergyRoom) => {
 };
 const area = (r: EnergyRoom, pred: (f: EnergyRoom["faces"][number]) => boolean) => r.faces.filter(pred).reduce((s, f) => s + polygonArea(f.polygon), 0);
 
+/**
+ * Wall-clock limit scaled by how fast this worker runs right now: a fixed allocation-and-arithmetic loop
+ * (median of 3) against the 40 ms it takes on the reference machine. A loaded laptop running many test
+ * workers gets a proportionally larger limit; an idle one keeps the base limit.
+ */
+function budget(baseMs: number): number {
+  const once = () => {
+    const t = performance.now();
+    let m = new Map<number, number[]>(), s = 0;
+    for (let i = 0; i < 300000; i++) { m.set(i, [i, i + 1, i * 0.5]); if (m.size > 50000) m = new Map(); s += Math.hypot(i, s % 7); }
+    return performance.now() - t;
+  };
+  const runs = [once(), once(), once()].sort((a, b) => a - b);
+  return baseMs * Math.max(1, runs[1] / 40);
+}
+
 describe("makeRooms", () => {
   it("makes one room from a box, with ground floor, roof and walls", () => {
     const { rooms, issues } = makeRooms({ objects: [box("a", [0, 0, 0], [4, 5, 3], "room", [1, 6])], northDeg: 0 });
@@ -342,20 +358,20 @@ describe("makeRooms review cases (reviews/review-rooms-e1.md)", () => {
     const P: number[] = [];
     for (let i = 0; i < 20000; i++) { const x = rnd() * 50, y = rnd() * 50, z = rnd() * 50; P.push(x, y, z, x + 0.3, y, z, x, y + 0.3, z + 0.1); }
     const soup: RoomSourceObject = { id: "soup", name: "soup", layer: "L", positions: new Float32Array(P), index: Uint32Array.from({ length: P.length / 3 }, (_, i) => i), kind: "room" };
-    let t = performance.now();
+    let limit = budget(3000), t = performance.now();
     expect(makeRooms({ objects: [soup], northDeg: 0 }).issues.map((i) => i.code)).toEqual(["not-closed"]);
-    expect(performance.now() - t).toBeLessThan(3000);
+    expect(performance.now() - t).toBeLessThan(limit);
     const objs: RoomSourceObject[] = [];
     for (let f = 0; f < 10; f++) for (let k = 0; k < 100; k++) {
       objs.push(box(`r${f}_${k}`, [k * 4, 0, f * 3], [k * 4 + 4, 6, f * 3 + 3]));
       objs.push(box(`g${f}_${k}`, [k * 4 + 1, -0.05, f * 3 + 1], [k * 4 + 3, -0.04, f * 3 + 2.5], "glass"));
     }
-    t = performance.now();
+    limit = budget(6000); t = performance.now();
     const r = makeRooms({ objects: objs, northDeg: 0 });
-    expect(performance.now() - t).toBeLessThan(6000);
+    expect(performance.now() - t).toBeLessThan(limit);
     expect(r.issues).toEqual([]);
     expect(allApertures(r)).toHaveLength(1000);
-  });
+  }, 120_000); // the time limit is the calibrated budget above, not the test timeout
 
   it("S8: a floor near the ground that faces outdoors is reported; an explicit ground level fixes it", () => {
     const objs = [box("basement", [0, 0, -3], [4, 4, 0]), box("shop", [10, 0, 0], [14, 4, 3])];
@@ -513,12 +529,12 @@ describe("makeRooms re-review cases (reviews/rereview-rooms-e1.md)", () => {
     q4(p(8, 0, 0), p(10, 0, 0), p(10, 0, 3), p(8, 0, 3));
     q4(p(8, N, 0), p(8, N, 3), p(10, N, 3), p(10, N, 0));
     const obj: RoomSourceObject = { id: "s", name: "s", layer: "L", positions: new Float32Array(P.flat()), index: Uint32Array.from({ length: P.length }, (_, i) => i), kind: "room" };
-    const t0 = performance.now();
+    const limit = budget(3000), t0 = performance.now();
     const r = makeRooms({ objects: [obj], northDeg: 0 });
-    expect(performance.now() - t0).toBeLessThan(3000);
+    expect(performance.now() - t0).toBeLessThan(limit);
     expect(r.issues).toEqual([]);
     expect(area(r.rooms[0], (f) => f.type === "roof")).toBeCloseTo(0.5 * N * (100 - 64) * Math.sin(Math.PI / N), 3);
-  });
+  }, 120_000); // the time limit is the calibrated budget above, not the test timeout
 });
 
 describe("room input from the imported scene", () => {

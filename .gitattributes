@@ -4,3 +4,7 @@ data/epw/**/*.epw -text
 
 # IFC is line-based text; tests edit it with LF anchors (Windows triage 2026-12-11).
 *.ifc text eol=lf
+
+# Credit texts are compared with strings in the code (test/architect-future-panel.test.ts):
+# LF on every checkout, or a Windows checkout fails that test.
+data/future/*.txt text eol=lf

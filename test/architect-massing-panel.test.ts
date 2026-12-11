@@ -60,6 +60,30 @@ describe("massing panel", () => {
     expect(dirty()).toBeGreaterThanOrEqual(6);
   });
 
+  it("Delete selects the next block (else the previous); Delete all is one undo step; copies start on the ground", () => {
+    const { panel } = setup();
+    panel.add(); panel.add(); panel.add();
+    panel.remove(2);
+    expect(panel.selected).toBe(3); // the next one
+    panel.remove(3);
+    expect(panel.selected).toBe(1); // none after it: the previous one
+    panel.remove(1);
+    expect(panel.selected).toBeNull();
+    panel.undo(); panel.undo(); panel.undo();
+    expect(panel.model().blocks.length).toBe(3);
+    panel.removeAll();
+    expect(panel.model().blocks.length).toBe(0);
+    panel.undo();
+    expect(panel.model().blocks.length).toBe(3); // one step back
+    panel.set({}); // no selection: nothing
+    (panel as any).sel = 1;
+    panel.set({ base: 20, floors: 6 });
+    panel.duplicate();
+    const copy = panel.model().blocks.at(-1)!;
+    expect(copy.base).toBe(0);
+    expect(copy.floors).toBe(6);
+  });
+
   it("a drag previews without history steps; its release is one step", () => {
     const { panel } = setup();
     panel.add();

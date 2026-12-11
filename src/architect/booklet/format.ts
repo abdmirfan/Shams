@@ -28,22 +28,28 @@ const OPEN_ISO = /[\u2066\u2067\u2068]/g, CLOSE_ISO = /\u2069/g;
 /**
  * Arabic text drawn on a page: every number run that is not already inside an isolate ("08:00",
  * "40–80 %", "−1.2", "45°", "3.2") is wrapped in a left-to-right isolate, so hard-coded numbers in
- * the string tables read as correctly as the ones filled in through num(). A space before % or °
- * becomes a no-break space inside the isolate (line wrapping never splits it).
+ * the string tables read as correctly as the ones filled in through num().
+ *
+ * The number's unit and comparison go into the same isolate, so the whole quantity is one
+ * left-to-right run: "≥ 40 °م" → "⁦≥ 40 °م⁩", "{t} °م" with t isolated → "⁦44 °م⁩", "> 10 ×" →
+ * "⁦> 10 ×⁩". Outside an isolate a degree sign or a comparison is neutral and takes the Arabic
+ * direction: "° 44م" and a mirrored "<" were the result (laptop check of main ffad36e).
+ * Spaces inside become no-break spaces (line wrapping never splits a quantity).
  */
 export function isoNums(s: string): string {
+  s = glueQuantities(s);
   let out = "", depth = 0, i = 0;
-  const NUM = /[−\-+]?\d[\d.,:]*(?:[–\-][−\-]?\d[\d.,:]*)*(?:[ \u00a0]?[%°])?/y;
+  const NUM = new RegExp(String.raw`(?:${CMP}[ \u00a0]?)?[−\-+]?\d[\d.,:]*(?:[–\-][−\-]?\d[\d.,:]*)*(?:[ \u00a0]?${UNIT})?`, "y");
   while (i < s.length) {
     const c = s[i];
     if (c === "\u2066" || c === "\u2067" || c === "\u2068") { depth++; out += c; i++; continue; }
     if (c === "\u2069") { depth = Math.max(0, depth - 1); out += c; i++; continue; }
-    if (depth === 0 && /[−\-+\d]/.test(c)) {
+    if (depth === 0 && /[−\-+\d<>≤≥]/.test(c)) {
       NUM.lastIndex = i;
       const m = NUM.exec(s);
       // A sign alone (a dash between words) is not a number.
       if (m && /\d/.test(m[0]) && !/[A-Za-z\d]/.test(s[i - 1] ?? "")) {
-        out += `${LRI}${m[0].replace(" ", "\u00a0")}${PDI}`;
+        out += `${LRI}${m[0].replace(/ /g, "\u00a0")}${PDI}`;
         i += m[0].length;
         continue;
       }
@@ -52,6 +58,19 @@ export function isoNums(s: string): string {
     i++;
   }
   return out;
+}
+
+/** Comparison signs and units that belong with a number. */
+const CMP = "[<>≤≥]";
+const UNIT = "(?:°م|°C|°|%|×)";
+/**
+ * Moves a comparison just before an isolate, and a unit just after it, inside the isolate:
+ * "≥ ⁦40⁩" → "⁦≥ 40⁩", "⁦44⁩ °م" → "⁦44 °م⁩".
+ */
+export function glueQuantities(s: string): string {
+  return s
+    .replace(new RegExp(`(${CMP})[ \u00a0]?\u2066`, "g"), (_m, op: string) => `\u2066${op}\u00a0`)
+    .replace(new RegExp(`\u2069([ \u00a0]?)(${UNIT})`, "g"), (_m, sp: string, u: string) => `${sp ? "\u00a0" : ""}${u}\u2069`);
 }
 /** Closes isolates a cut (truncation) left open. */
 export function closeIsolates(s: string): string {

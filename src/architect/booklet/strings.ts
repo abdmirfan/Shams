@@ -146,6 +146,7 @@ export interface BStrings {
   creditsTitle: string;
   dataTitle: string;
   methodsTitle: string;
+  rasterNote: string;
   methods: string[];
   thresholdsTitle: string;
   thresholds: string;
@@ -364,6 +365,7 @@ export const EN: BStrings = {
   creditsTitle: "Data credits and methods",
   dataTitle: "Data",
   methodsTitle: "Methods",
+  rasterNote: "The pages of this booklet are images: their text cannot be searched, selected or copied. Every number can be made again in Noor from the climate file named above.",
   methods: [
     "Temperature and humidity: monthly means of the 24 hourly values of each day (daily maximum and minimum, then averaged over the month). Hours of heat count hourly records at or above 40, 45 and 50 °C.",
     "Sun path: NOAA solar position equations (after Meeus, Astronomical Algorithms), refraction included, local standard time.",
@@ -588,6 +590,7 @@ export const AR: BStrings = {
   creditsTitle: "مصادر البيانات وطرق الحساب",
   dataTitle: "البيانات",
   methodsTitle: "طرق الحساب",
+  rasterNote: "صفحات هذه الكرّاسة صور: لا يمكن البحث في نصها ولا تحديده ولا نسخه. ويمكن إعادة حساب كل رقم فيها في نور من الملف المناخي المذكور أعلاه.",
   methods: [
     "الحرارة والرطوبة: متوسطات شهرية للقيم الساعية الأربع والعشرين في كل يوم (العظمى والصغرى اليومية، ثم متوسطها على الشهر). ساعات الحر تعدّ السجلات الساعية عند 40 و45 و50 °م أو فوقها.",
     "مسار الشمس: معادلات NOAA لموقع الشمس (عن ميوس، Astronomical Algorithms)، مع الانكسار الجوي، بالتوقيت المحلي القياسي.",

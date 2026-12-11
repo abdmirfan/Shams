@@ -156,6 +156,12 @@ describe("buildEnergyModel", () => {
         mkdirSync(join(d, "hvac"), { recursive: true });
         writeFileSync(join(d, "hvac", "in.idf"), hv.idf);
         for (const f of hv.files) writeFileSync(join(d, "hvac", f.name), f.text);
+        // And with evaporative coolers (wood-wool pads, electric heaters).
+        const ev = buildEnergyModel(rooms, { northDeg: 0, modelSha: "t", programId: prog.id, hvacSystemId: "evaporative-wood-wool" }).model;
+        const eo = writeIdf({ model: ev, options: { mode: "hvac" }, thermal: libraryThermal(), site, designDays });
+        mkdirSync(join(d, "evap"), { recursive: true });
+        writeFileSync(join(d, "evap", "in.idf"), eo.idf);
+        for (const f of eo.files) writeFileSync(join(d, "evap", f.name), f.text);
       }
     });
   }

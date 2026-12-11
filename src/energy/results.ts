@@ -110,6 +110,7 @@ export interface ZoneSeries {
   relativeHumidity: Float32Array;
   /** kWh of sensible + latent heat delivered to the room per hour (ideal-loads and hvac modes). */
   heatingLoad?: Float32Array;
+  /** Evaporative coolers: total (enthalpy) cooling, i.e. sensible cooling less the moisture they add. */
   coolingLoad?: Float32Array;
 }
 
@@ -173,6 +174,8 @@ export interface EnergyResult {
    * without the outdoor-air load the unit also handles). hvacElectricity: peak hourly HVAC electricity, kW (hvac mode).
    */
   peaks: { heating: number; cooling: number; hvacElectricity?: number };
+  /** Water bought, m³ over the year (or the run period's window): evaporative coolers' pads, blowdown included (hvac mode). */
+  water?: { evaporativeCoolers: number };
   /** Hours a room was more than 1.11 K (2 °F, the usual 90.1 Appendix G / LEED tolerance) above its cooling or below its heating setpoint while the system was meant to run. */
   unmetHours: { heating: number; cooling: number };
   envelope: SurfaceSummary[];

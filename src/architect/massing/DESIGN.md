@@ -59,6 +59,25 @@ restarted, the climate resent) when newer input is due. A broad phase tests, per
 only the blocks with a corner in front of the face's plane. The model import runs in the
 app's import worker, 1.2 s after edits pause (and at once when the panel is left).
 
+**Gumball.** The selected block carries a Rhino-style gumball (`gumball.ts`, own code, no
+TransformControls: Rhino shows arrows, scale boxes and the rotate arc at once, which
+TransformControls does in separate modes). Red / green arrows move along the block's own
+x / y, the blue arrow raises the base (never below 0); boxes on ±x, ±y scale the block about
+its centre, both faces moving (`scaleAxis`, as Rhino; taken from the laptop gumball), and with
+Shift move that face only with the opposite face fixed (`resizeFace`); the blue box sets whole
+floors; the blue ring
+rotates about Z only. 0.5 m / 5° snaps, Alt free; one undo step per drag; the typed fields
+stay. It is drawn in the editor group under `vp.overlayRoot` with depth test off, aligned to
+the block's rotation, and scaled to a constant 100 px arrow from each part's
+`onBeforeRender` (three builds the model-view matrix after it), so orbit and zoom need no
+viewport hook. Hover turns the part yellow and calls `requestRender`.
+
+**Navigation while dragging.** `Navigation` has no `enabled` flag, and none is needed: the
+left button is unassigned in every scheme (`navigation.ts SCHEMES`), and the editor takes
+the press in a window capture listener and stops it, so OrbitControls never sees a gumball
+drag. Touch is the same: OrbitControls starts from its own `pointerdown` on the canvas, which
+never arrives. No viewport hook is requested.
+
 **While the panel is shown** the editor draws the blocks itself and hides the model's
 `Massing` layers (restored when the panel is hidden), so a drag is live without an import
 per frame. Other panels and tools see the last imported massing. While another tool is
@@ -108,5 +127,5 @@ the panel only offers "Replace the model with the massing" behind a confirmation
   confirmation, EN / AR parity and Arabic isolates.
 - `test/architect-massing-editor.test.ts`: pointer math with a real camera: move with snap
   (with and without placement offset), face drag keeps the opposite face, roof drag whole
-  floors, rotate snap / Alt free, deselect, keys by `e.code` (Arabic layout) and not from
+  floors, rotate snap / Alt free, gumball arrows / boxes / ring (rotated block, constant screen size, hover), deselect, keys by `e.code` (Arabic layout) and not from
   buttons or dialogs, incremental sync with 400 blocks, passive drawing.
