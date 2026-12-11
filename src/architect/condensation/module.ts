@@ -1,11 +1,9 @@
 /**
  * Registry entry for the condensation check (src/ui/analyses/index.ts, tab "reports").
  *
- * Climate: the check needs hourly relative humidity. The host's climate service
- * (HostClimate, src/ui/analyses/services.ts) carries `rh` only in the main build's
- * newer version; until this branch has it, the panel reads the built-in file of the
- * project's site and release itself (never currentClimate(), which is whichever file any
- * panel loaded last). Switching to the host service is the one line USE_HOST_CLIMATE.
+ * Climate: the host's climate service (HostClimate, src/ui/analyses/services.ts), which
+ * loads the project's own site and release and carries hourly `rh`. If a host has no
+ * service or no `rh`, the panel reads the built-in file of that site and release itself.
  * A change of site is caught by climateKey (site id @ release), checked on every
  * calculation and when the panel is shown again.
  */
@@ -14,7 +12,7 @@ import { loadBuiltinClimate } from "../../climate/builtin";
 import { CondensationPanel, cstr, type ClimateRh, type CondensationDeps } from "./panel";
 
 /** true once HostClimate has `rh` (main build): then the host's climate service is used. */
-const USE_HOST_CLIMATE = false;
+const USE_HOST_CLIMATE = true;
 
 /** Narrows the host's climate to one with hourly relative humidity. */
 function withRh(c: unknown): c is ClimateRh & { label: string } {
@@ -52,6 +50,8 @@ export const CONDENSATION_MODULE: AnalysisModule = {
       render: (el) => panel.renderPanel(el),
       setActive: (on) => panel.setActive(on),
       dispose: () => panel.dispose(),
+      // Uses only the climate and the material library, never the model.
+      isRunning: () => false,
       getSettings: () => panel.getSettings(),
       applySettings: (s) => panel.applySettings(s),
       onModelChange: () => panel.refresh(),

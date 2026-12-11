@@ -44,6 +44,8 @@ export const SHADING_MODULE: AnalysisModule = {
     return {
       render: (el) => panel.renderPanel(el),
       dispose: () => panel.dispose(),
+      // Never reads the model during a run: a picked window is copied into the settings when picked.
+      isRunning: () => false,
       // Hidden behind another tool: take the preview solids away; shown again: redraw them.
       setActive: (on) => (on ? panel.refresh() : shadingDeps(host).preview?.(null)),
       getSettings: () => panel.getSettings(),
