@@ -3,14 +3,18 @@
  * library: opaque constructions through layerEquivalent() (equivalent
  * homogeneous layers that reproduce the ISO 6946 total resistance, so
  * EnergyPlus's steady-state U matches the U shown in Noor), glazing from the
- * glazing materials' whole-unit U, SHGC and VT.
+ * glazing materials' panes (EnergyPlus models the glass layers; every
+ * built-in glazing has them) and their whole-unit U, SHGC and VT (shown in
+ * Noor; a custom glazing with only these goes to the simple glazing model).
+ * For glazing defined by panes, EnergyPlus's window model gives its own U and
+ * SHGC, which differ from the EN 673 / EN 410 values shown (Methods page).
  *
  * Nothing is invented: a construction whose layers lack a sourced density or
  * specific heat is refused with the names of what is missing, and the
  * EnergyPlus defaults used for surface absorptances are listed (`defaulted`)
  * for the run log.
  */
-import { getConstruction, prop } from "../materials/library";
+import { getConstruction, getMaterial, prop } from "../materials/library";
 import { layerEquivalent } from "../materials/energy";
 import type { EnergyLayer, ThermalData } from "./idf";
 
@@ -45,7 +49,10 @@ export function libraryThermal(): LibraryThermal {
     glazing(id) {
       const u = prop(id, "uValue"), shgc = prop(id, "shgc"), vt = prop(id, "vt");
       if (u === undefined || shgc === undefined || vt === undefined) throw new Error(`Glazing ${id} needs U, SHGC and VT in the material library.`);
-      return { u, shgc, vt };
+      const spec = getMaterial(id)?.glazing;
+      if (!spec) return { u, shgc, vt };
+      // Shipped units have air gaps (GlazingSpec).
+      return { u, shgc, vt, layers: { panes: spec.panes.map((p) => ({ ...p })), gaps: spec.gaps.map((width) => ({ width, gas: "Air" as const })) } };
     },
     defaulted: () => [...used].sort(),
   };

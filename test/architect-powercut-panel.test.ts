@@ -381,3 +381,39 @@ describe("power-cut panel", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("power-cut progress (time-left estimate)", () => {
+  it("reports no fraction during the first run's unmeasured start-up, then measured shares only", async () => {
+    const { simulatePowerCut } = await import("../src/architect/powercut/run");
+    const { defaultSettings } = await import("../src/architect/powercut/scenario");
+    const MONTH0 = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+    const md = (d: number) => {
+      let m = 11;
+      while (MONTH0[m] > d) m--;
+      return `${String(m + 1).padStart(2, "0")}/${String(d - MONTH0[m] + 1).padStart(2, "0")}`;
+    };
+    const inner = fakeEngine([]);
+    // Like EnergyPlus: a "Starting" line on the first day, then a line only at each month start.
+    const engine = async (input: EnergyRunInput, opts: { signal?: AbortSignal; onProgress?: (l: string) => void }) => {
+      const p = runPeriodDays(input.options.runPeriod);
+      opts.onProgress?.(`Starting Simulation at ${md(p.first)}/2026 for RUNPERIOD 1`);
+      for (let d = p.first + 1; d <= p.last; d++) if (MONTH0.includes(d)) opts.onProgress?.(`Continuing Simulation at ${md(d)}/2026 for RUNPERIOD 1`);
+      return inner(input, {});
+    };
+    const seen: [string, number | null][] = [];
+    await simulatePowerCut({ ...defaultSettings(), baseline: true }, {
+      rooms: async () => ROOMS, modelSha: () => "a".repeat(64), northDeg: () => 0, weatherText: async () => EPW,
+      climateRelease: () => "2026.2b", engine: engine as never, thermal: () => libraryThermal(),
+    }, { signal: new AbortController().signal, onStage: (st, f) => seen.push([st, f]) });
+    const scen = seen.filter(([st]) => st === "scenario");
+    const base = seen.filter(([st]) => st === "baseline");
+    // The first run starts with no fraction (no estimate), and its "Starting" line adds none.
+    expect(scen[0][1]).toBeNull();
+    expect(scen.slice(1).every(([, f]) => f !== null && f > 0.05)).toBe(true);
+    // The second run starts at the share the first run measured (half the work done).
+    expect(base[0][1]).toBe(0.5);
+    // Never backwards.
+    const known = seen.map(([, f]) => f).filter((f): f is number => f !== null);
+    for (let i = 1; i < known.length; i++) expect(known[i]).toBeGreaterThanOrEqual(known[i - 1]);
+  });
+});

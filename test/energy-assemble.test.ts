@@ -142,7 +142,7 @@ describe("buildEnergyModel", () => {
       const { model } = buildEnergyModel(rooms, { northDeg: 0, modelSha: "t", programId: prog.id });
       expect(checkModel(model)).toEqual([]);
       const out = writeIdf({ model, options: { mode: "ideal-loads" }, thermal: libraryThermal(), site });
-      expect(out.idf).toContain("WindowMaterial:SimpleGlazingSystem");
+      expect(out.idf).toContain("WindowMaterial:Glazing,");
       expect(out.idf).toMatch(/Flow\/ExteriorWallArea/);
       if (prog.id === "apartment") expect(out.idf).toMatch(/DesignSpecification:OutdoorAir,[^;]*,\s*0\.35;/);
       const dir = process.env.NOOR_ASSEMBLE_OUT;

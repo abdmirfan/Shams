@@ -64,7 +64,7 @@ follow after these, in the same pattern.
 
 - Per system: Honeybee comparison as above, and route-B (HVACTemplate) cross-check for PTHP, VRF, fan coil.
 - ASHRAE Standard 140 HVAC equipment tests (space-cooling cases CE100-CE200 and CE300-CE545) if the test data can be obtained; data.ashrae.org is blocked from the cloud, so this needs Irfan's laptop or an allowed host.
-- Before E2 is called validated: the BESTEST 900 cooling failure is fixed properly (inside convection or glazing model, all 42 loads re-checked).
+- BESTEST 900 cooling failure: FIXED 2026-12-11 (infiltration altitude double-correction + glazing as layers; all 42 loads in limits, annual within ±1.5 % of EnergyPlus for cooling; see docs/engines.md). Open: high-mass peak cooling +11-20 %.
 
 ## Not in E2
 

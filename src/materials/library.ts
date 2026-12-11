@@ -28,8 +28,8 @@ function withGlazing(m: Material): Material {
     props: {
       ...m.props,
       vt: d(r.vt, "vt"),
-      shgc: d(r.shgc, "g", "EN 410 total solar energy transmittance g (= SHGC at normal incidence), centre of glass. NFRC/ISO 15099 SHGC can differ by about 0.01."),
-      uValue: d(r.uValue, "u", "EN 673 centre-of-glass U value (vertical, 15 K, 283 K mean). Frames add to the window's U value."),
+      shgc: d(r.shgc, "g", "EN 410 total solar energy transmittance g (= SHGC at normal incidence), centre of glass. Energy simulations use the panes in EnergyPlus's own window model, whose SHGC can differ by up to 0.02."),
+      uValue: d(r.uValue, "u", "EN 673 centre-of-glass U value (vertical, 15 K, 283 K mean). Frames add to the window's U value. Energy simulations use the panes in EnergyPlus's own window model (NFRC-type conditions), whose U differs: double clear 2.69 against 2.87 W/m²K here."),
       solTrans: d(r.solTrans, "g"),
       solReflOut: d(r.solReflOut, "g"),
       visReflOut: d(r.visReflOut, "vt"),

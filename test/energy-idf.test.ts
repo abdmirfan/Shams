@@ -5,12 +5,13 @@
 import { describe, expect, it } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkModel, envelopeSummary, exposedPerimeter, num, safeName, upperLeftFirst, writeIdf, type EnergyLayer, type ThermalData } from "../src/energy/idf";
+import { checkModel, envelopeSummary, glazingLayersProblem, exposedPerimeter, num, safeName, upperLeftFirst, writeIdf, type EnergyLayer, type ThermalData } from "../src/energy/idf";
 import { fixture, stubThermal } from "./energy-fixture";
 import { designConditions } from "../src/energy/design-days";
 import { parseEpw } from "../src/climate/epw";
 import { readFileSync } from "node:fs";
 import { libraryThermal } from "../src/energy/thermal";
+import { cleanCustomMaterials, setProjectMaterials } from "../src/materials/library";
 import { DEFAULT_NATURAL_VENTILATION } from "../src/energy/results";
 import { roomVolume } from "../src/energy/model";
 import { padOutletTemp, padWaterLitresPerHour } from "../src/energy/hvac/evaporative";
@@ -342,6 +343,48 @@ describe("IDF writer", () => {
     expect([12, 1, 2]).toContain(d.heating.month);
   });
 
+  it("writes glazing layers when given, the simple model otherwise, and refuses impossible panes", () => {
+    const base = stubThermal;
+    const pane = { name: "p", thickness: 0.006, conductivity: 0.9, solTrans: 0.775, solReflFront: 0.071, solReflBack: 0.071, visTrans: 0.881, visReflFront: 0.08, visReflBack: 0.08, irFront: 0.84, irBack: 0.84 };
+    const withLayers = (layers: unknown): ThermalData => ({ opaque: base.opaque, glazing: (id) => ({ ...base.glazing(id), layers: layers as never }) });
+    // Custom glazing (U, SHGC, VT only): simple glazing model.
+    expect(writeIdf({ model: fixture(), options: { mode: "ideal-loads" }, thermal: base, site }).idf).toContain("WindowMaterial:SimpleGlazingSystem");
+    // Triple glazing with argon.
+    const triple = writeIdf({ model: fixture(), options: { mode: "ideal-loads" }, thermal: withLayers({ panes: [pane, pane, pane], gaps: [{ width: 0.012, gas: "Argon" }, { width: 0.012, gas: "Argon" }] }), site }).idf;
+    expect(triple).not.toContain("SimpleGlazingSystem");
+    expect(triple.match(/WindowMaterial:Glazing,/g)).toHaveLength(3);
+    expect(triple).toMatch(/WindowMaterial:Gas,\s*\S+_gap2,\s*Argon,\s*0\.012;/);
+    expect(glazingLayersProblem({ panes: [pane, pane], gaps: [] })).toMatch(/gaps/);
+    expect(glazingLayersProblem({ panes: [{ ...pane, solTrans: 0.95 }], gaps: [] })).toMatch(/transmittance/);
+    expect(glazingLayersProblem({ panes: [{ ...pane, irBack: 0 }], gaps: [] })).toMatch(/emissivity/);
+    expect(glazingLayersProblem({ panes: [pane, pane], gaps: [{ width: 0, gas: "Air" }] })).toMatch(/gap width/);
+    expect(() => writeIdf({ model: fixture(), options: { mode: "ideal-loads" }, thermal: withLayers({ panes: [pane, pane], gaps: [] }), site })).toThrow(/gaps for 2 panes/);
+    expect(glazingLayersProblem({ panes: [], gaps: [] })).toMatch(/0 panes/);
+    expect(glazingLayersProblem({ panes: [pane, pane, pane, pane, pane], gaps: [{ width: 0.01, gas: "Air" }, { width: 0.01, gas: "Air" }, { width: 0.01, gas: "Air" }, { width: 0.01, gas: "Air" }] })).toMatch(/5 panes/);
+    expect(glazingLayersProblem({ panes: [{ ...pane, thickness: 0 }], gaps: [] })).toMatch(/thickness/);
+    expect(glazingLayersProblem({ panes: [{ ...pane, visTrans: 0.9, visReflBack: 0.2 }], gaps: [] })).toMatch(/transmittance/);
+    // Exactly 1 is accepted (EnergyPlus ran it), above is not.
+    expect(glazingLayersProblem({ panes: [{ ...pane, solTrans: 0.929, solReflFront: 0.071 }], gaps: [] })).toBeNull();
+  });
+
+  it("library glazing: panes as layers (low-e on face 2), custom glazing with only U, SHGC and VT as the simple model", () => {
+    const t = libraryThermal();
+    const lowe = t.glazing("glass-double-lowe").layers!;
+    expect(lowe.panes[0].irBack).toBe(0.1); // coating faces the gap
+    expect(lowe.panes[0].irFront).toBe(0.84);
+    expect(lowe.panes[1].irBack).toBe(0.84);
+    expect(lowe.gaps).toEqual([{ width: 0.012, gas: "Air" }]);
+    // A custom copy of a library glazing keeps only its values (its panes could contradict an edited U).
+    setProjectMaterials(cleanCustomMaterials([{ id: "custom-my-glass", names: { en: "My glass", ar: "زجاجي" }, category: "glazing", glazing: { panes: lowe.panes, gaps: [0.012] },
+      props: { uValue: { value: 2.5, sources: [{ id: "x", where: "test" }] }, shgc: { value: 0.5, sources: [{ id: "x", where: "test" }] }, vt: { value: 0.6, sources: [{ id: "x", where: "test" }] } } }]));
+    try {
+      const g = libraryThermal().glazing("custom-my-glass");
+      expect(g).toEqual({ u: 2.5, shgc: 0.5, vt: 0.6 });
+    } finally {
+      setProjectMaterials([]);
+    }
+  });
+
   it("takes constructions and glazing from the material library", () => {
     const m = fixture();
     m.constructionSets = [{ id: "c", names: { en: "Library", ar: "المكتبة" }, exteriorWall: "wall-brick-240", interiorWall: "partition-brick-120", roof: "roof-slab-insulated",
@@ -355,7 +398,13 @@ describe("IDF writer", () => {
     expect(mats.length).toBeGreaterThan(3);
     // Material names are unique even when one library material appears at two thicknesses.
     expect(new Set(mats.map((o) => o[1])).size).toBe(mats.length);
-    expect(objs.find((o) => o[0] === "WindowMaterial:SimpleGlazingSystem")![1]).toBe("glz_glass-double-clear_mat");
+    // A library glazing goes to EnergyPlus as its panes (IGDB clear 6 mm) and air gap, not the simple model.
+    expect(objs.some((o) => o[0] === "WindowMaterial:SimpleGlazingSystem")).toBe(false);
+    const panes = objs.filter((o) => o[0] === "WindowMaterial:Glazing");
+    expect(panes.map((o) => o[1])).toEqual(["glz_glass-double-clear_pane1", "glz_glass-double-clear_pane2"]);
+    expect(panes[0].slice(2, 15)).toEqual(["SpectralAverage", "", "0.006", "0.775", "0.071", "0.071", "0.881", "0.08", "0.08", "0", "0.84", "0.84", "0.9"]);
+    expect(objs.find((o) => o[0] === "WindowMaterial:Gas")).toEqual(["WindowMaterial:Gas", "glz_glass-double-clear_gap1", "Air", "0.012"]);
+    expect(objs.find((o) => o[0] === "Construction" && o[1] === "glz_glass-double-clear")).toEqual(["Construction", "glz_glass-double-clear", "glz_glass-double-clear_pane1", "glz_glass-double-clear_gap1", "glz_glass-double-clear_pane2"]);
     if (process.env.NOOR_EP_OUT) {
       const dir = join(process.env.NOOR_EP_OUT, "library");
       mkdirSync(dir, { recursive: true });

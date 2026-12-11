@@ -213,15 +213,18 @@ describe("massing editor pointer math", () => {
     key("ئ", "KeyZ", { ctrlKey: true });
     key("غ", "KeyY", { ctrlKey: true });
     expect(r.log.slice(-2)).toEqual(["undo", "redo"]);
-    // Delete on a focused button or inside a modal dialog is not the editor's.
+    // Delete inside a modal dialog or a field is not the editor's.
     const n = r.log.length;
     const el = (closest: string | null, tagName = "DIV") => ({ tagName, isContentEditable: false, closest: (q: string) => (closest && q.includes(closest) ? {} : null) });
-    key("Delete", "Delete", { target: el("button", "BUTTON") });
     key("Delete", "Delete", { target: el("[aria-modal='true']") });
     key("Delete", "Delete", { target: el(null, "INPUT") });
     expect(r.log.length).toBe(n);
     key("Delete", "Delete", { target: el(null) });
     expect(r.log.at(-1)).toBe("remove 1");
+    // A focused button (a view button just clicked) does pass Delete on (laptop round 3).
+    const m = r.log.length;
+    key("Delete", "Delete", { target: el(null, "BUTTON") });
+    expect(r.log.length).toBe(m + 1);
   });
 
   it("sync rebuilds only the blocks that changed; a drag rebuilds the dragged block (400 blocks)", () => {

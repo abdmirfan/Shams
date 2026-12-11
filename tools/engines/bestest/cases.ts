@@ -13,7 +13,7 @@
  * cases there are not run.
  */
 import { makeRooms, type RoomSourceObject } from "../../../src/energy/rooms";
-import type { EnergyLayer, ThermalData } from "../../../src/energy/idf";
+import type { EnergyGlassPane, EnergyGlazingLayers, EnergyLayer, ThermalData } from "../../../src/energy/idf";
 import { IRAQ_CALENDAR, type EnergyModel, type Schedule, type Vec3 } from "../../../src/energy/model";
 
 /** Denver TMY3 (USA_CO_Denver.Intl.AP.725650_TMY3.epw), as Standard 140-2023 uses it. */
@@ -49,17 +49,29 @@ const OPAQUE: Record<string, EnergyLayer[]> = {
 };
 
 /**
- * Whole-window U (W/m²K, with films at EnergyPlus's NFRC conditions), SHGC and VT of the standard's glazings,
- * as EnergyPlus 25.2 reports them for the detailed layers (glass600: 3.048 mm clear, τsol 0.834, ρsol 0.075,
- * εIR 0.84, k 1.0; 12 mm air or argon; glass660: 3.18 mm low-e). Noor gives EnergyPlus the simple glazing
- * model (U, SHGC, VT), as for any window a user picks. The values are EnergyPlus's own Envelope Summary for the
- * detailed layers (WindowMaterial:Glazing + Gas); README.md compares the detailed and simple runs. VT is not
- * given by the standard (visible properties were set equal to the solar ones) and does not affect the loads.
+ * The standard's glazings as layers (Section 5.2.1.10 and 5.3.3): glass600 is 3.048 mm clear float (τsol 0.834,
+ * ρsol 0.075 both faces, εIR 0.84, k 1.0 W/mK; visible properties set equal to the solar ones, as the standard
+ * gives none); glass660's outer pane is 3.18 mm low-e (τsol 0.452, ρsol 0.359 front / 0.397 back, εIR 0.84 /
+ * 0.047). EnergyPlus models these layers, as it does for every Noor glazing defined by its panes.
+ *
+ * U (W/m²K, with films at EnergyPlus's NFRC conditions), SHGC and VT are EnergyPlus's own Envelope Summary for
+ * these layers: shown only, and used by the "-simple" comparison runs (simple glazing model, as Noor uses for a
+ * custom glazing given only U, SHGC and VT).
  */
-export const GLAZING: Record<string, { u: number; shgc: number; vt: number }> = {
-  "glass-600": { u: 2.74, shgc: 0.76, vt: 0.7 },
-  "glass-660": { u: 1.38, shgc: 0.438, vt: 0.39 },
-  "glass-670": { u: 5.904, shgc: 0.859, vt: 0.834 },
+const pane = (name: string, thickness: number, solTrans: number, reflFront: number, reflBack: number, irFront: number, irBack: number): EnergyGlassPane => ({
+  name, thickness, conductivity: 1.0, solTrans, solReflFront: reflFront, solReflBack: reflBack, visTrans: solTrans, visReflFront: reflFront, visReflBack: reflBack, irFront, irBack,
+});
+const CLEAR = pane("glass600 3.048mm", 0.003048, 0.834, 0.075, 0.075, 0.84, 0.84);
+const LOWE = pane("glass660 low-e 3.18mm", 0.00318, 0.452, 0.359, 0.397, 0.84, 0.047);
+const LAYERS: Record<string, EnergyGlazingLayers> = {
+  "glass-600": { panes: [CLEAR, CLEAR], gaps: [{ width: 0.012, gas: "Air" }] },
+  "glass-660": { panes: [LOWE, CLEAR], gaps: [{ width: 0.012, gas: "Argon" }] },
+  "glass-670": { panes: [CLEAR], gaps: [] },
+};
+export const GLAZING: Record<string, { u: number; shgc: number; vt: number; layers: EnergyGlazingLayers }> = {
+  "glass-600": { u: 2.74, shgc: 0.76, vt: 0.7, layers: LAYERS["glass-600"] },
+  "glass-660": { u: 1.38, shgc: 0.438, vt: 0.39, layers: LAYERS["glass-660"] },
+  "glass-670": { u: 5.904, shgc: 0.859, vt: 0.834, layers: LAYERS["glass-670"] },
 };
 
 export const thermal: ThermalData = {
@@ -129,7 +141,7 @@ export interface CaseDef {
   shading?: "southOverhang" | "eastWest";
   /** Heating and cooling setpoints by hour (°C); null = free floating. */
   heat: number[] | null; cool: number[] | null;
-  /** Night ventilation fan (650/950 series): 1409 m³/h from 18:00 to 07:00. */
+  /** Night ventilation fan (650/950 series): 1700 m³/h from 18:00 to 07:00. */
   nightVent?: true;
   /**
    * Case 960: the 600 room (no windows) is the back zone; an unconditioned 8 x 2 x 2.7 m high-mass sunspace
@@ -154,12 +166,14 @@ const ff = { heat: null, cool: null };
 const single = { heat: flat(19.9), cool: flat(20.1) };
 
 /**
- * 650/950: heating off; cooling to 27 °C from 07:00 to 18:00 only; fan on from 18:00 to 07:00 at 1700 standard
- * m³/h, 1409 m³/h after the altitude adjustment (the same adjustment that makes 0.5 ACH into 0.414; Modelica
- * Buildings Case650, 2022 revision).
+ * 650/950: heating off; cooling to 27 °C from 07:00 to 18:00 only; fan on from 18:00 to 07:00 at 1700 m³/h
+ * (Standard 140 Table 5-160, programs that correct air density for altitude). EnergyPlus does: it turns
+ * volume into mass with the weather file's barometric pressure (83.7 kPa in Denver), so the sea-level
+ * input of 1409 m³/h (x 1.0156/1.2255, as Modelica Buildings uses with its sea-level air) would
+ * reduce the flow twice.
  */
 const night = { heat: flat(-50), cool: Array.from({ length: 24 }, (_, i) => (i >= 7 && i < 18 ? 27 : 100)), nightVent: true as const };
-const FAN_M3S = 1409 / 3600;
+export const FAN_M3S = 1700 / 3600;
 
 export const CASES: CaseDef[] = [
   { id: "600", title: "Low mass, south windows", ...lo },
@@ -193,14 +207,19 @@ export const CASES: CaseDef[] = [
 
 export const UNSUPPORTED: Record<string, string> = {};
 
-/** Infiltration 0.414 air changes per hour (0.5 at sea level, adjusted for Denver's altitude). */
-const INFILTRATION_M3S = (W * D * H * 0.414) / 3600;
+/**
+ * Infiltration 0.5 air changes per hour (Standard 140 section 5.2.1.6). Section 5.2.1.6.1 asks for
+ * 0.414 only from programs that do not correct air density for altitude. EnergyPlus does (barometric
+ * pressure from the weather file), so 0.414 would cut the flow twice, to 82.8 % of the specified 0.5 ACH.
+ */
+export const ACH = 0.5;
+const INFILTRATION_M3S = (W * D * H * ACH) / 3600;
 /** EnergyPlus's "Flow/ExteriorArea" counts every surface facing outside air (windows included): walls, roof and the raised floor. */
 const EXTERIOR_AREA = 2 * (W + D) * H + 2 * W * D;
 /** Case 960: back zone without its south wall (now the common wall); sunspace walls, roof and floor. */
 const BACK_EXTERIOR_AREA = EXTERIOR_AREA - W * H;
 const SUN_EXTERIOR_AREA = (W + 2 * SUN_D) * H + 2 * W * SUN_D;
-const SUN_INFILTRATION_M3S = (W * SUN_D * H * 0.414) / 3600;
+const SUN_INFILTRATION_M3S = (W * SUN_D * H * ACH) / 3600;
 
 const sched = (id: string, type: Schedule["type"], day: number[]): Schedule => ({ id, names: { en: id, ar: id }, type, days: { workday: day, weekend: day } });
 

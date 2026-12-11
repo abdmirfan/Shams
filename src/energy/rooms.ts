@@ -76,7 +76,8 @@ export interface RoomOptions {
 
 export type RoomIssueCode =
   | "not-closed" | "non-manifold" | "mixed-normals" | "hollow" | "too-detailed" | "tiny"
-  | "overlap" | "interior-glass" | "glass-off-room" | "window-shrunk" | "overlapping-glass" | "check-ground";
+  | "overlap" | "interior-glass" | "glass-off-room" | "window-shrunk" | "overlapping-glass" | "check-ground"
+  | "not-a-room";
 
 export interface RoomIssue {
   objectId: string;
@@ -90,6 +91,15 @@ export interface RoomResult {
   shades: EnergyShade[];
   issues: RoomIssue[];
 }
+
+/**
+ * A closed volume is a room only when a person fits in it: at least this tall (m) and with at least
+ * this floor area (volume / height, m²). Smaller solids (fins, hoods, tanks, columns, slabs) are
+ * shading objects; a model with no room role marked sends every solid as a room (laptop check: a
+ * villa's fins, water tanks and porch column became rooms of the power-cut study).
+ */
+export const MIN_ROOM_HEIGHT_M = 1.8;
+export const MIN_ROOM_FLOOR_M2 = 1.5;
 
 /** More triangles than this in one room object is refused (a room is a simple volume). */
 export const MAX_ROOM_TRIANGLES = 50_000;
@@ -155,6 +165,8 @@ const MSG: Record<RoomIssueCode, (a: string) => [string, string]> = {
     `نوافذ "${n}" تغطّي جداراً أو سقفاً كاملاً، فصُغّرت قليلاً (إلى ٩٩٪ منه): يحتاج EnergyPlus إلى جزء من الجدار حول النافذة.`],
   "check-ground": (n) => [`Some floors near the ground (for example in "${n}") were treated as open to outside air, because the ground is taken at the lowest floor. If the lowest rooms are a basement or the site slopes, set the ground level.`,
     `بعض الأرضيات القريبة من الأرض (مثلاً في "${n}") عوملت كأنها معرّضة للهواء الخارجي، لأن مستوى الأرض يؤخذ عند أوطأ أرضية. إذا كانت أوطأ الغرف سرداباً أو كان الموقع منحدراً، فحدّد مستوى الأرض.`],
+  "not-a-room": (n) => [`"${n}" is lower than ${MIN_ROOM_HEIGHT_M} m or has less than ${MIN_ROOM_FLOOR_M2} m² of floor, too small for a person, so it is used as a shading object, not a room.`,
+    `"${n}" أوطأ من ${MIN_ROOM_HEIGHT_M} م أو مساحة أرضيته أقل من ${MIN_ROOM_FLOOR_M2} م²، فهو أصغر من أن يشغله شخص، لذا استُخدم جسماً مُظلِّلاً لا غرفة.`],
   "overlapping-glass": (n) => [`Glass objects overlap on the same wall ("${n}"); the overlap was counted once.`,
     `أجسام زجاجية متداخلة على الجدار نفسه ("${n}")؛ حُسب التداخل مرة واحدة.`],
 };
@@ -781,6 +793,8 @@ export function makeRooms(input: RoomInput, opts: RoomOptions = {}): RoomResult 
   interface RawRoom { id: string; name: string; source: string; faces: RoomFace[]; m: Mesh; shell: Shell; box: Box }
   const rawRooms: RawRoom[] = [];
   const allFaces: RoomFace[] = [];
+  /** Room objects whose every volume is too small for a person: shading objects instead. */
+  const asShade = new Set<RoomSourceObject>();
   for (const o of input.objects) {
     if (o.kind !== "room") continue;
     const label = o.name || o.id;
@@ -792,12 +806,20 @@ export function makeRooms(input: RoomInput, opts: RoomOptions = {}): RoomResult 
     const shells = sc.shells;
     // Hollow: a point strictly inside one shell lies inside another (shells that only touch are two rooms).
     if (shells.length > 1 && shells.some((a) => shells.some((b) => a !== b && insideShell(m, a, interiorPoint(m, b, Math.max(weldM, 1e-3)))))) { issue(issues, o.id, "hollow", label); continue; }
+    const boxes = shells.map((s) => boxOf(s.tris.flat().map((i) => m.v[i])));
+    const vols = shells.map((s) => shellVolume(m, s));
+    const personSized = (k: number) => {
+      const h = boxes[k].max[2] - boxes[k].min[2];
+      return h >= MIN_ROOM_HEIGHT_M && vols[k] / h >= MIN_ROOM_FLOOR_M2;
+    };
+    if (vols.every((v) => v >= 0.1) && !shells.some((_, k) => personSized(k))) { issue(issues, o.id, "not-a-room", label); asShade.add(o); continue; }
     shells.forEach((s, k) => {
-      if (shellVolume(m, s) < 0.1) { issue(issues, o.id, "tiny", label); return; }
+      if (vols[k] < 0.1) { issue(issues, o.id, "tiny", label); return; }
+      if (!personSized(k)) { issue(issues, o.id, "not-a-room", label); return; }
       const room = rawRooms.length;
       const r: RawRoom = {
         id: claim("r-" + safeId(o.id) + (shells.length > 1 ? `-${k + 1}` : "")), name: shells.length > 1 ? `${label} (${k + 1})` : label, source: o.id,
-        faces: [], m, shell: s, box: boxOf(s.tris.flat().map((i) => m.v[i])),
+        faces: [], m, shell: s, box: boxes[k],
       };
       for (const g of regions(m, s.tris, cosTol, gap, false)) { const f = { region: g, room }; r.faces.push(f); allFaces.push(f); }
       rawRooms.push(r);
@@ -957,7 +979,7 @@ export function makeRooms(input: RoomInput, opts: RoomOptions = {}): RoomResult 
   // Shades: convex pieces, like outdoor faces (they cast shadows).
   const shades: EnergyShade[] = [];
   for (const o of input.objects) {
-    if (o.kind !== "shade" && o.kind !== "context") continue;
+    if (o.kind !== "shade" && o.kind !== "context" && !asShade.has(o)) continue;
     const m = weld(o.positions, o.index, weldM);
     let n = 0;
     for (const g of regions(m, m.t, cosTol, gap, true)) {
@@ -965,7 +987,7 @@ export function makeRooms(input: RoomInput, opts: RoomOptions = {}): RoomResult 
         if (isSliver(p, gap)) continue;
         for (const c of convexPieces(p)) {
           const id = claim(`s-${safeId(o.id)}-${++n}`);
-          shades.push({ id, name: `${o.name || o.id} ${n}`, polygon: c.map((q) => to3(g.f, q)), kind: o.kind === "shade" ? "attached" : "context" });
+          shades.push({ id, name: `${o.name || o.id} ${n}`, polygon: c.map((q) => to3(g.f, q)), kind: o.kind === "context" ? "context" : "attached" });
         }
       }
     }

@@ -302,7 +302,8 @@ export class MassingPanel {
     const m = this.history.model;
     if (!m.blocks.length) return;
     this.sel = null;
-    this.change({ ...m, blocks: [] });
+    // Nothing is left to collide with, so numbering starts again (new blocks are B1, B2, ...).
+    this.change({ ...m, blocks: [], next: 1 });
   }
 
   undo() {
@@ -414,7 +415,9 @@ export class MassingPanel {
       if (!replaceOther || !this.deps.confirm(fill(mstr().replaceAsk, { file: info.fileName }))) return;
     }
     this.updating = true;
-    this.modelStatus = mstr().updating;
+    // Routine catch-up of the massing model stays quiet (the "is the model" line holds steady);
+    // the first import, or replacing another model, says what it is doing.
+    if (!info.isMassing) this.modelStatus = mstr().updating;
     this.render();
     try {
       const r = await replace(new File([massingSnapshot(m) as BlobPart], MASSING_FILE));
@@ -493,7 +496,8 @@ export class MassingPanel {
           h("button", {
             type: "button", class: "btn", "aria-pressed": String(b.id === this.sel),
             style: `width:100%;text-align:start;margin:2px 0;${b.id === this.sel ? "font-weight:600" : ""}`,
-            onclick: () => { this.sel = b.id === this.sel ? null : b.id; this.editor?.sync(); this.render(); },
+            // Clicking the selected block keeps it selected (Esc or a click on empty ground deselects).
+            onclick: () => { this.sel = b.id; this.editor?.sync(); this.render(); },
           }, blockLabel(b, T, lang() === "ar"))))));
   }
 
@@ -533,7 +537,10 @@ export class MassingPanel {
       out.append(h("p", { class: "muted small" }, T.noHook));
       if (this.deps.saveModelFile) out.append(h("button", { type: "button", class: "btn", disabled: !has, onclick: () => void this.saveFile() }, T.saveFile));
     } else if (info.isMassing) {
-      const current = modelKey(this.history.model) === this.committed;
+      // An edit waiting for its automatic catch-up (or being imported now) still counts as the
+      // model: the line must not flip to "not the model" and back after every edit (laptop round 3).
+      const pending = this.commitTimer != null || this.updating;
+      const current = pending || modelKey(this.history.model) === this.committed;
       out.append(h("p", { class: "muted small" }, current ? T.isModel : T.notModel));
       if (!current) out.append(h("button", { type: "button", class: "btn", disabled: !has || this.updating, onclick: () => void this.commitModel(false) }, T.update));
     } else if (info.fileName) {

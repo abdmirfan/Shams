@@ -140,6 +140,7 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
 **Rooms**
 - Vertices are welded (1 mm) and T-junctions split; a vertex grid keeps this fast on big meshes.
 - Each closed, orientable shell becomes one room, oriented outward. Shells that only touch are separate rooms; a shell inside another one is "hollow".
+- A shell is a room only if it is person-sized: bounding-box height at least `MIN_ROOM_HEIGHT_M` (1.8 m) and volume/height at least `MIN_ROOM_FLOOR_M2` (1.5 m²). Smaller shells (fins, tanks) become attached shades with the issue `not-a-room` (main a678bb0).
 - Coplanar triangles within 1° become one face.
 - Face type comes from tilt: under 60° from up is a roof, over 130° a floor, otherwise a wall.
 - Refused objects get EN/AR issues.
@@ -217,10 +218,10 @@ Plan and progress: `docs/energy-hvac.md`. Run mode `"hvac"` writes each room's s
 ## BESTEST (ASHRAE Standard 140, Section 7)
 
 `tools/engines/bestest/` builds the standard's cases 600-995 through Noor's own pipeline: `makeRooms`, then `EnergyModel`, then `writeIdf`. It runs them in EnergyPlus and compares the results with the acceptance limits and the reference programs. The run command, sources and the full results table are in its README.md.
-- Result on 2026-12-11 (after the Opus review): 41 of 42 annual loads are inside the acceptance limits (650/950 night-ventilation cases added with `Program.ventilationFan`; 960 sunspace as two rooms with a matched concrete common wall: heat 2.451, cool 0.999 MWh, both in limits), with 0 severe errors. Case 900 cooling fails: 2.757 MWh against 2.35-2.60 (EnergyPlus's own run: 2.489). Inside convection is the likely cause (the adaptive algorithm gives 2.54); not changed, so Noor is not tuned to the test.
-- Compared with EnergyPlus's own Standard 140 result:
-  - heating is 5-14 % lower (23-27 % in 980/995, small loads);
-  - cooling is 1-13 % higher; with detailed glazing layers only 1.6-2.7 %, so most of the gap is the simple-glazing model.
+- Result on 2026-12-11, after the case 900 fix: all 42 annual loads are inside the acceptance limits, with 0 severe errors (900 cooling 2.527 MWh, limits 2.35-2.60). Against EnergyPlus's own Standard 140 result, annual cooling is within -1.0..+1.5 % and annual heating within -4..+4.5 % (most within ±1 %). Open: peak hourly cooling of the high-mass cases is 11-20 % above EnergyPlus's result.
+- The case 900 fix had two causes, both found by comparison, not tuning:
+  - the cases used the sea-level-program infiltration (0.414 ACH, night fan 1409 m³/h), but EnergyPlus already turns volume into mass with the weather file's pressure, so the air exchange was cut twice; now 0.5 ACH and 1700 m³/h (Standard 140 5.2.1.6.1, Table 5-160);
+  - EnergyPlus's simple glazing model ran 2-6.5 % warm in cooling against the same glass as layers. `writeIdf` now writes the panes and gaps (`WindowMaterial:Glazing` spectral averages + `WindowMaterial:Gas`) whenever `ThermalData.glazing` gives `layers`; `libraryThermal` does for every built-in glazing (IGDB panes). A custom glazing with only U, SHGC and VT still uses the simple model. This changes app results (Honeybee twins in project files used simple glazing; give them the same layers when re-run).
 - The 640/940 setback ramps 07:00-08:00 as the standard says, with ten-minute day schedules (`Schedule.days` takes 24, 48, 96 or 144 values).
 - Added for it:
   - `noMass` layers (`Material:NoMass`);
