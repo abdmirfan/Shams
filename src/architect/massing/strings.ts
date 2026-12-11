@@ -9,6 +9,7 @@ export interface MStrings {
   add: string;
   duplicate: string;
   remove: string;
+  removeAll: string;
   undo: string;
   redo: string;
   blocks: string;
@@ -76,6 +77,7 @@ export const EN: MStrings = {
   add: "Add block",
   duplicate: "Duplicate",
   remove: "Delete",
+  removeAll: "Delete all",
   undo: "Undo",
   redo: "Redo",
   blocks: "Blocks",
@@ -142,6 +144,7 @@ export const AR: MStrings = {
   add: "إضافة كتلة",
   duplicate: "نسخ",
   remove: "حذف",
+  removeAll: "حذف الكل",
   undo: "تراجع",
   redo: "إعادة",
   blocks: "الكتل",

@@ -34,14 +34,14 @@ export function deleteBlock(m: MassingModel, id: number): MassingModel {
   return blocks.length === m.blocks.length ? m : { ...m, blocks };
 }
 
-/** Copy of a block, offset so it does not sit on the original. */
+/** Copy of a block beside the original, on the ground (base 0): same size, floors and floor height. */
 export function duplicateBlock(m: MassingModel, id: number): { model: MassingModel; id: number } {
   const b = blockById(m, id);
   if (!b) return { model: m, id: -1 };
   const { name: _n, id: _i, ...rest } = b;
   const { ux } = axes(b);
   const step = b.w + 4;
-  return addBlock(m, { ...rest, x: b.x + ux[0] * step, y: b.y + ux[1] * step });
+  return addBlock(m, { ...rest, base: 0, x: b.x + ux[0] * step, y: b.y + ux[1] * step });
 }
 
 export function moveBlock(m: MassingModel, id: number, dx: number, dy: number, snap = 0): MassingModel {
