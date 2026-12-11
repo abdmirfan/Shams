@@ -9,7 +9,7 @@ import type { AnalysisGrid, Legend } from "../analysis";
 import { fmt, t } from "../i18n";
 import type { SunFormula } from "./repro";
 
-export type ResultKind = "sunHours" | "radiation";
+export type ResultKind = "sunHours" | "radiation" | "pv";
 
 export interface ResultExport {
   kind: ResultKind;

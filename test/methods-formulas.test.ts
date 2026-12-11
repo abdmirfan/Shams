@@ -19,6 +19,9 @@ import { sectorOf } from "../src/climate/stats";
 import { constructionUValue } from "../src/materials/uvalue";
 import { gapConductance, glazingPerformance, IGDB } from "../src/materials/glazing";
 import { effectiveRayOffset } from "../src/analysis/sunhours";
+import { COLLECTORS, collectorHeat, iamPhysical, inverterAc, noctRisePerWm2, PVWATTS_LOSSES, soilingLoss, totalLoss, windFactor, MODULES } from "../src/solar/pvmodel";
+import { rackCoverage } from "../src/solar/pvrun";
+import { optimumTilt } from "../src/solar/pvtilt";
 
 const RAD = Math.PI / 180;
 
@@ -206,5 +209,99 @@ describe("Methods equations reproduce the code", () => {
     const Nu = Math.max(1, 0.035 * (Gr * Pr) ** 0.38);
     const hr = 4 * 5.67e-8 * Tm ** 3 / (1 / 0.84 + 1 / 0.84 - 1);
     expect(gapConductance(s, 0.84, 0.84).hs).toBeCloseTo(hr + (Nu * lam) / s, 12);
+  });
+});
+
+describe("PV and solar hot-water equations reproduce the code", () => {
+  // Typed from the page (section "Solar energy"), not from pvmodel.ts.
+  const fresnel = (ni: number, nj: number, ci: number, cj: number) => ({
+    s: ((ni * ci - nj * cj) / (ni * ci + nj * cj)) ** 2,
+    p: ((ni * cj - nj * ci) / (ni * cj + nj * ci)) ** 2,
+  });
+  const iamPage = (cosT: number, n2: number) => {
+    const n1 = 1, n3 = 1.526, K = 4, L = 0.002;
+    const s1 = Math.sqrt(1 - cosT * cosT);
+    const s2 = s1 / n2, c2 = Math.sqrt(1 - s2 * s2);
+    const s3 = (n2 / n3) * s2, c3 = Math.sqrt(1 - s3 * s3);
+    const a = fresnel(n1, n2, cosT, c2), b = fresnel(n2, n3, c2, c3);
+    const tau = (x: "s" | "p") => ((1 - a[x]) * (1 - b[x])) / (1 - a[x] * b[x]) * Math.exp(-(K * L) / c3);
+    const r0a = ((n1 - n2) / (n1 + n2)) ** 2, r0b = ((n2 - n3) / (n2 + n3)) ** 2;
+    const tau0 = ((1 - r0a) * (1 - r0b)) / (1 - r0a * r0b) * Math.exp(-K * L);
+    return (tau("s") + tau("p")) / 2 / tau0;
+  };
+
+  it("incidence-angle modifier of the module glass, with and without the coating", () => {
+    for (const deg of [0, 15, 40, 60, 75, 85]) {
+      const c = Math.cos(deg * RAD);
+      expect(iamPhysical(c, 1.29)).toBeCloseTo(iamPage(c, 1.29), 12);
+      expect(iamPhysical(c)).toBeCloseTo(iamPage(c, 1.526), 12);
+    }
+  });
+
+  it("NOCT cell temperature, wind factor, and PVWatts DC power", () => {
+    for (const [tn, eta, v, z] of [[49, 0.19, 3.2, 8], [45, 0.21, 0, 1], [45, 0.18, 6.5, 12]] as const) {
+      const f = z > 3 ? 0.61 : 0.51;
+      expect(windFactor(z)).toBe(f);
+      const k = ((tn - 20) / 800) * (1 - eta / 0.9) * (9.5 / (5.7 + 3.8 * f * v));
+      expect(noctRisePerWm2(tn, eta, f * v)).toBeCloseTo(k, 14);
+      const Ta = 31, G = 870, Ge = 840, gamma = MODULES.standard.gamma;
+      const Tc = Ta + k * G;
+      const pdc = Math.max(0, (Ge / 1000) * (1 + gamma * (Tc - 25)));
+      // the kernel's own line: p = (gEf / 1000) * (1 + gamma * (tc - 25)) with tc = tAir + k * gGl
+      expect((Ge / 1000) * (1 + gamma * (Ta + noctRisePerWm2(tn, eta, f * v) * G - 25))).toBeCloseTo(pdc, 14);
+    }
+    expect([MODULES.standard.efficiency, MODULES.premium.efficiency, MODULES.thinFilm.efficiency]).toEqual([0.19, 0.21, 0.18]);
+    expect([MODULES.standard.gamma, MODULES.premium.gamma, MODULES.thinFilm.gamma]).toEqual([-0.0037, -0.0035, -0.0032]);
+  });
+
+  it("losses multiply, and the dust presets are the averages of the page", () => {
+    const L = { soiling: 13.6, shading: 0, snow: 1, mismatch: 2, wiring: 2, connections: 0.5, lid: 1.5, nameplate: 1, age: 3, availability: 3 };
+    let keep = 1;
+    for (const v of Object.values(L)) keep *= 1 - v / 100;
+    expect(totalLoss(L)).toBeCloseTo(1 - keep, 14);
+    expect(totalLoss(PVWATTS_LOSSES)).toBeCloseTo(0.14075660688264469, 12);
+    const d1 = 6.24, d7 = 11.8, d30 = 18.74;
+    expect(soilingLoss("daily")).toBeCloseTo(d1 / 2, 12);
+    expect(soilingLoss("weekly")).toBeCloseTo((1 / 7) * (d1 / 2 + 6 * ((d1 + d7) / 2)), 12);
+    expect(soilingLoss("monthly")).toBeCloseTo((1 / 30) * (d1 / 2 + 6 * ((d1 + d7) / 2) + 23 * ((d7 + d30) / 2)), 12);
+    expect(soilingLoss("pvwatts")).toBe(2);
+  });
+
+  it("inverter part-load curve and clipping", () => {
+    const pdc0 = 800;
+    for (const pdc of [10, 80, 400, 800, 960, 1500]) {
+      const z = pdc / pdc0;
+      const eta = (0.96 / 0.9637) * (-0.0162 * z - 0.0059 / z + 0.9858);
+      expect(inverterAc(pdc, pdc0)).toBeCloseTo(Math.min(0.96 * pdc0, eta * pdc), 12);
+    }
+    expect(inverterAc(0, pdc0)).toBe(0);
+    expect(inverterAc(-5, pdc0)).toBe(0);
+  });
+
+  it("collector efficiency curve", () => {
+    for (const [type, c] of Object.entries(COLLECTORS)) {
+      for (const [G, Ge, Ta] of [[900, 870, 30], [300, 280, 10], [100, 95, 35]]) {
+        const dT = c.tFluid - Ta;
+        const q = Math.max(0, c.eta0 * Ge - c.a1 * dT - c.a2 * dT * dT);
+        expect(collectorHeat(c, G, Ge, Ta, c.tFluid), type).toBeCloseTo(q, 12);
+      }
+      expect(collectorHeat(c, 0, 0, 20, c.tFluid)).toBe(0);
+    }
+    expect(COLLECTORS.glazedFlatPlate).toMatchObject({ eta0: 0.78, a1: 3.2, a2: 0.015, tFluid: 50 });
+    expect(COLLECTORS.evacuatedTube).toMatchObject({ eta0: 0.76, a1: 1.2, a2: 0.008, tFluid: 50 });
+    expect(COLLECTORS.unglazed).toMatchObject({ eta0: 0.9, a1: 20, a2: 0, tFluid: 30 });
+  });
+
+  it("rack coverage ratio and the optimum tilt", () => {
+    for (const [beta, phi] of [[20, 33.3], [30, 36], [10, 31], [45, 55]]) {
+      const h = (90 - phi - 23.44) * RAD;
+      expect(rackCoverage(beta, phi)).toBeCloseTo(Math.min(1, 1 / (Math.cos(beta * RAD) + Math.sin(beta * RAD) / Math.tan(h))), 12);
+    }
+    expect(rackCoverage(0, 33)).toBe(1);
+    expect(rackCoverage(30, 70)).toBe(0.2);
+    const p = 33.3;
+    expect(optimumTilt(p)).toBeCloseTo(1.3793 + 1.2011 * p - 0.014404 * p * p + 0.000080509 * p ** 3, 10);
+    expect(optimumTilt(-p)).toBe(optimumTilt(p));
+    expect(optimumTilt(80)).toBe(optimumTilt(65));
   });
 });

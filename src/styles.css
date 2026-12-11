@@ -438,3 +438,10 @@ dialog.material-detail form { margin-top: 14px; text-align: end; }
 
 /* Read by screen readers only. */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Solar energy panel */
+.pv-chart { margin: 4px 0 6px; color: var(--ink); }
+.pv-chart svg { display: block; width: 100%; height: auto; }
+.pv-advanced { margin: 8px 0; }
+.pv-advanced summary { cursor: pointer; font-size: 13px; }
+.pv-advanced h4 { margin: 8px 0 2px; }
