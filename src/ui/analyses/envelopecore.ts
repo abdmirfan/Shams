@@ -169,28 +169,55 @@ export async function contextTriangles(root: THREE.Object3D, slicer: Slicer, sig
 
 export interface EnvelopeMesh { positions: Float32Array; colors: Float32Array; indices: Uint32Array }
 
+/** A typed array that grows by doubling (the mesh's sizes are known only at the end). */
+class Grow<T extends Float32Array | Uint32Array> {
+  n = 0;
+  constructor(public a: T) {}
+  push3(x: number, y: number, z: number) {
+    if (this.n + 3 > this.a.length) this.grow(this.n + 3);
+    this.a[this.n++] = x; this.a[this.n++] = y; this.a[this.n++] = z;
+  }
+  private grow(min: number) {
+    const b = new (this.a.constructor as { new (n: number): T })(Math.max(min, 2 * this.a.length));
+    b.set(this.a);
+    this.a = b;
+  }
+  done(): T { return this.a.slice(0, this.n) as T; }
+}
+
 /**
  * Heightfield surface over the lattice points (z = baseZ + height), with skirts down to baseZ along its
- * boundary. Colours from the palette by height (0..maxValue), linear sRGB for vertex colours.
+ * boundary. Colours from the palette by height (0..maxValue), linear sRGB for vertex colours. Every loop
+ * yields through the slicer (250 000 points: the vertex colours alone took 60-75 ms; review S5).
  */
 export async function envelopeMesh(lat: SiteLattice, heights: ArrayLike<number>, baseZ: number, maxValue: number, palette: ColorSetName, slicer: Slicer, signal?: AbortSignal): Promise<EnvelopeMesh> {
   const n = lat.count;
-  const pos: number[] = [], col: number[] = [], idx: number[] = [];
+  const pos = new Grow(new Float32Array(3 * n + 3 * Math.ceil(n / 4) + 3)), col = new Grow(new Float32Array(3 * n + 3 * Math.ceil(n / 4) + 3));
+  const idx = new Grow(new Uint32Array(6 * n + 6));
   for (let i = 0; i < n; i++) {
-    pos.push(lat.points[2 * i], lat.points[2 * i + 1], baseZ + heights[i]);
+    pos.push3(lat.points[2 * i], lat.points[2 * i + 1], baseZ + heights[i]);
     const rgb = paletteRgb(maxValue > 0 ? heights[i] / maxValue : 0, palette);
-    col.push(srgbToLinear(rgb[0]), srgbToLinear(rgb[1]), srgbToLinear(rgb[2]));
+    col.push3(srgbToLinear(rgb[0]), srgbToLinear(rgb[1]), srgbToLinear(rgb[2]));
+    if ((i & 8191) === 8191) await slicer.check(signal);
   }
-  const edges = new Map<number, number>();
-  const edge = (a: number, b: number) => { const k = a < b ? a * n + b : b * n + a; edges.set(k, (edges.get(k) ?? 0) + 1); };
-  const tri = (a: number, b: number, c: number) => { idx.push(a, b, c); edge(a, b); edge(b, c); edge(c, a); };
+  // Edge use counts on the lattice grid (no Map: at 250 000 points its rehashing alone took ~60 ms in one go).
+  // Edge kinds from grid node g: H (g, g+1), V (g, g+nx), D (g, g+nx+1), A (g+1, g+nx).
   const { nx, ny, index } = lat;
+  const H = new Uint8Array(nx * ny), V = new Uint8Array(nx * ny), D = new Uint8Array(nx * ny), A = new Uint8Array(nx * ny);
   for (let j = 0; j + 1 < ny; j++) {
     for (let i = 0; i + 1 < nx; i++) {
-      const p00 = index[j * nx + i], p10 = index[j * nx + i + 1], p01 = index[(j + 1) * nx + i], p11 = index[(j + 1) * nx + i + 1];
+      const g = j * nx + i, g10 = g + 1, g01 = g + nx;
+      const p00 = index[g], p10 = index[g10], p01 = index[g01], p11 = index[g01 + 1];
       const valid = (p00 >= 0 ? 1 : 0) + (p10 >= 0 ? 1 : 0) + (p01 >= 0 ? 1 : 0) + (p11 >= 0 ? 1 : 0);
-      if (valid === 4) { tri(p00, p10, p11); tri(p00, p11, p01); }
-      else if (valid === 3) tri(...([p00, p10, p11, p01].filter((p) => p >= 0) as [number, number, number]));
+      if (valid === 4) {
+        idx.push3(p00, p10, p11); idx.push3(p00, p11, p01);
+        H[g]++; V[g10]++; D[g] += 2; H[g01]++; V[g]++;
+      } else if (valid === 3) {
+        if (p00 < 0) { idx.push3(p10, p11, p01); V[g10]++; H[g01]++; A[g]++; }
+        else if (p10 < 0) { idx.push3(p00, p11, p01); D[g]++; H[g01]++; V[g]++; }
+        else if (p11 < 0) { idx.push3(p00, p10, p01); H[g]++; A[g]++; V[g]++; }
+        else { idx.push3(p00, p10, p11); H[g]++; V[g10]++; D[g]++; }
+      }
     }
     if (j % 8 === 0) await slicer.check(signal);
   }
@@ -198,21 +225,27 @@ export async function envelopeMesh(lat: SiteLattice, heights: ArrayLike<number>,
   const bottom = new Int32Array(n).fill(-1);
   const bottomOf = (p: number) => {
     if (bottom[p] < 0) {
-      bottom[p] = pos.length / 3;
-      pos.push(lat.points[2 * p], lat.points[2 * p + 1], baseZ);
-      col.push(col[3 * p] * 0.6, col[3 * p + 1] * 0.6, col[3 * p + 2] * 0.6);
+      bottom[p] = pos.n / 3;
+      pos.push3(lat.points[2 * p], lat.points[2 * p + 1], baseZ);
+      col.push3(col.a[3 * p] * 0.6, col.a[3 * p + 1] * 0.6, col.a[3 * p + 2] * 0.6);
     }
     return bottom[p];
   };
-  let k = 0;
-  for (const [key, c] of edges) {
-    if (c !== 1) continue;
-    const a = Math.floor(key / n), b = key - a * n;
+  const skirt = (a: number, b: number) => {
     const ba = bottomOf(a), bb = bottomOf(b);
-    idx.push(a, b, bb, a, bb, ba);
-    if (++k % 4000 === 0) await slicer.check(signal);
+    idx.push3(a, b, bb); idx.push3(a, bb, ba);
+  };
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const g = j * nx + i;
+      if (H[g] === 1) skirt(index[g], index[g + 1]);
+      if (V[g] === 1) skirt(index[g], index[g + nx]);
+      if (D[g] === 1) skirt(index[g], index[g + nx + 1]);
+      if (A[g] === 1) skirt(index[g + 1], index[g + nx]);
+    }
+    if (j % 8 === 0) await slicer.check(signal);
   }
-  return { positions: Float32Array.from(pos), colors: Float32Array.from(col), indices: Uint32Array.from(idx) };
+  return { positions: pos.done(), colors: col.done(), indices: idx.done() };
 }
 
 export function meshGeometry(m: EnvelopeMesh): THREE.BufferGeometry {

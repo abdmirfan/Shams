@@ -349,6 +349,23 @@ export interface EnvelopeSetup extends SunFilter {
   southFacing?: { north: number; maxAngle?: number };
 }
 
+/**
+ * envelopeSetup as sent to a worker. Large triangle arrays go ahead in pieces (envelopePiece, all
+ * workers) and the setup names them: `pieces.protectedTris` / `pieces.obstacleTris` are piece-array
+ * numbers of the run `key`, and the setup's own arrays are then empty.
+ */
+export interface EnvelopeSetupMessage extends EnvelopeSetup {
+  pieces?: { protectedTris: number; obstacleTris: number };
+}
+
+/** One piece of a triangle array for the workers: array `which` of run `key`, `length` floats in all. */
+export interface EnvelopePiece { key: number; which: number; length: number; offset: number; data: Float32Array }
+
+/** Largest piece of triangles sent to the workers in one message (bytes). */
+export const ENVELOPE_PIECE_BYTES = 4 << 20;
+/** Bytes cloned on the UI thread in one task (one piece to every worker): ~1 ms per MB. */
+const ENVELOPE_TASK_BYTES = 8 << 20;
+
 export interface SunFrame {
   /** Index of this sun in the setup's sun list. */
   sun: number;
@@ -900,6 +917,8 @@ export interface EnvelopeRunInput extends SunFilter {
   southFacing?: { north: number; maxAngle?: number };
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
+  /** Largest piece (bytes) of the triangle arrays sent to the workers; default ENVELOPE_PIECE_BYTES. */
+  pieceBytes?: number;
 }
 
 export interface EnvelopeResult {
@@ -934,6 +953,35 @@ export interface EnvelopeResult {
 
 let envelopeKey = 1;
 
+/**
+ * The setup message of a run. Triangle arrays over `pieceBytes` in all are first sent to every worker in
+ * pieces, one piece to every worker per task, so no task clones more than ~8 MB on the UI thread
+ * (a single 255 MB setup clone took ~250 ms; review S4). Arrays shared by both sets go once.
+ */
+async function sendTriangles(pool: SunHoursPool, setup: EnvelopeSetup, pieceBytes: number, signal?: AbortSignal): Promise<EnvelopeSetupMessage> {
+  const R = setup.protectedTris, O = setup.obstacleTris;
+  const bytes = R.byteLength + (O === R ? 0 : O.byteLength);
+  if (bytes <= pieceBytes) return setup;
+  // Every worker of the run must exist now: call() makes them all (and frees any earlier run's tables).
+  await pool.call("envelopeRelease", {}, { signal });
+  const workers = Math.max(1, pool.workerCount);
+  const piece = Math.max(9 * 4 * 1024, Math.min(pieceBytes, Math.floor(ENVELOPE_TASK_BYTES / workers)));
+  const floats = Math.max(9, Math.floor(piece / 4 / 9) * 9);
+  const arrays = O === R ? [R] : [R, O];
+  for (let which = 0; which < arrays.length; which++) {
+    const A = arrays[which];
+    for (let off = 0; off < A.length || off === 0; off += floats) {
+      if (signal?.aborted) throw new DOMException("Run cancelled", "AbortError");
+      const data = A.slice(off, Math.min(A.length, off + floats));
+      const p: EnvelopePiece = { key: setup.key, which, length: A.length, offset: off, data };
+      await pool.callAll("envelopePiece", p);
+      if (A.length === 0) break;
+    }
+  }
+  const empty = new Float32Array(0);
+  return { ...setup, protectedTris: empty, obstacleTris: empty, pieces: { protectedTris: 0, obstacleTris: O === R ? 0 : 1 } };
+}
+
 export async function runEnvelope(input: EnvelopeRunInput): Promise<EnvelopeResult> {
   const lattice = siteLattice(input.polygon, input.spacing, undefined, input.holes ?? []);
   const n = lattice.count;
@@ -957,8 +1005,15 @@ export async function runEnvelope(input: EnvelopeRunInput): Promise<EnvelopeResu
     const pts = lattice.points.slice(2 * s, 2 * Math.min(n, s + CHUNK));
     chunks.push({ args: { key: setup.key, points: pts }, transfer: [pts.buffer] });
   }
-  const parts = await input.pool.mapChunks<EnvelopeChunkResult>({ fn: "envelopeSetup", args: setup }, "envelopeChunk", chunks,
-    { signal: input.signal, onProgress: input.onProgress });
+  let parts: EnvelopeChunkResult[];
+  try {
+    const msg = await sendTriangles(input.pool, setup, input.pieceBytes ?? ENVELOPE_PIECE_BYTES, input.signal);
+    parts = await input.pool.mapChunks<EnvelopeChunkResult>({ fn: "envelopeSetup", args: msg }, "envelopeChunk", chunks,
+      { signal: input.signal, onProgress: input.onProgress });
+  } finally {
+    // The per-sun tables and the triangle copies are not needed after the run (review S6).
+    await input.pool.callAll("envelopeRelease", {}).catch(() => undefined);
+  }
   const used = usedSunIndices(input.suns, filter);
   const rights = new Float32Array(n), collection = new Float32Array(n);
   const rightsSun = new Int32Array(n), collectionSun = new Int32Array(n), rightsFree = new Uint8Array(n);

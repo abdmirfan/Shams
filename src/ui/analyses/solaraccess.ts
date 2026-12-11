@@ -412,6 +412,8 @@ export class SolarAccessPanel implements AnalysisPanel {
 
   dispose() {
     this.running?.abort();
+    // Runs free the workers' envelope tables when they end; this covers a run cut short by the dispose.
+    this.pool?.callAll("envelopeRelease", {}).catch(() => undefined);
     this.drawToken++;
     this.picker?.dispose();
     this.picker = null;

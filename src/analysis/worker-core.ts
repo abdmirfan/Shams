@@ -10,7 +10,7 @@ import { drawGrid, gridBuffers, gridDrawArrays, prepareAnalysis, type DrawArrays
 import { cumulativeSky, type SkyOptions, type SkyPeriod, type SkyWeather } from "./sky";
 import { DiffuseCache, orientToSky, pvCells, pvDirs, pvHours, pvSweep, type PvDirs, type PvHours, type PvSystemSpec, type PvTrees, type PvWeather } from "../solar/pvgrid";
 import { skyExposure } from "../urban/svf";
-import { envelopeAt, envelopeFrames, type EnvelopeSetup, type SunFrame } from "../urban/envelope";
+import { envelopeAt, envelopeFrames, type EnvelopePiece, type EnvelopeSetup, type EnvelopeSetupMessage, type SunFrame } from "../urban/envelope";
 import { buildTreeIndex, integrateTreeFiltered, treeRayScratch, type Tree, type TreeIndex, type TreeRay } from "../urban/trees";
 import { computeSunHours, emptyOccluder, packOccluder, type PackedOccluder } from "./sunhours";
 
@@ -39,6 +39,8 @@ let drawCache: { key: number; grids: DrawGrid[] } | null = null;
 /** Hourly tables of the current PV run (pvSetup), reused by its pvChunk calls. */
 let pvCache: { key: number; hours: PvHours; dirs: PvDirs; spec: PvSystemSpec; diffuse: DiffuseCache; trees?: PvTrees } | null = null;
 let envCache: { key: number; frames: SunFrame[] } | null = null;
+/** Triangle arrays of an envelope run sent in pieces (envelopePiece), with the floats received so far. */
+let envTris: { key: number; arrays: Float32Array[]; got: number[]; seen: Set<number>[] } | null = null;
 /** Tree filtering run (urban/treerun.ts): the index and the run's directions and values. */
 let treeCache: {
   key: number; index: TreeIndex; scratch: TreeRay; dirs: { count: number; vectors: Float32Array };
@@ -113,10 +115,31 @@ export const CALLS: Record<string, (args: any) => unknown> = {
    * Solar envelope tables for one run (urban/envelope.ts), kept per worker under `key`: per counted sun only
    * the kept triangle indices; the frames share this message's triangle arrays (one copy per worker).
    */
-  envelopeSetup: (a: EnvelopeSetup) => {
-    envCache = { key: a.key, frames: envelopeFrames(a) };
+  envelopeSetup: (a: EnvelopeSetupMessage) => {
+    let setup: EnvelopeSetup = a;
+    if (a.pieces) {
+      const t = envTris;
+      const arr = (w: number) => {
+        if (!t || t.key !== a.key || !t.arrays[w] || t.got[w] !== t.arrays[w].length) throw new Error("envelopeSetup: triangles not in this worker");
+        return t.arrays[w];
+      };
+      setup = { ...a, protectedTris: arr(a.pieces.protectedTris), obstacleTris: arr(a.pieces.obstacleTris) };
+    }
+    envCache = { key: a.key, frames: envelopeFrames(setup) };
     return envCache.frames.length;
   },
+  /** One piece of a run's triangle array (urban/envelope.ts sendTriangles); the whole array is made on the first piece. */
+  envelopePiece: (a: EnvelopePiece) => {
+    if (!envTris || envTris.key !== a.key) envTris = { key: a.key, arrays: [], got: [], seen: [] };
+    const w = a.which;
+    if (!envTris.arrays[w]) { envTris.arrays[w] = new Float32Array(a.length); envTris.got[w] = 0; envTris.seen[w] = new Set(); }
+    envTris.arrays[w].set(a.data, a.offset);
+    // A piece sent twice (a retry) counts once.
+    if (!envTris.seen[w].has(a.offset)) { envTris.seen[w].add(a.offset); envTris.got[w] += a.data.length; }
+    return true;
+  },
+  /** Frees the envelope tables and triangle copies of the finished run. */
+  envelopeRelease: () => { envCache = null; envTris = null; return true; },
   envelopeChunk: (a: { key: number; points: Float64Array }) => {
     if (!envCache || envCache.key !== a.key) throw new Error("envelopeChunk: run tables not in this worker");
     return envelopeAt(envCache.frames, a.points);
