@@ -463,3 +463,11 @@ dialog.material-detail form { margin-top: 14px; text-align: end; }
 .trees-months { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 8px; }
 .trees-months .toggle { margin: 3px 0; }
 .trees-found { margin: 4px 0; padding-inline-start: 18px; }
+
+/* Live link block (Model panel, src/link/ui.ts) */
+.link-block { margin-top: 10px; }
+.link-state { display: flex; align-items: center; gap: 6px; }
+.link-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.link-dot.on { background: var(--accent); }
+.link-code-row { display: flex; gap: 6px; align-items: center; margin: 4px 0 8px; }
+.link-code { flex: 1; min-width: 0; font-size: 11px; overflow-wrap: anywhere; user-select: all; padding: 3px 5px; border-radius: 4px; background: color-mix(in srgb, var(--muted) 12%, transparent); }

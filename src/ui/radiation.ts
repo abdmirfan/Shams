@@ -102,6 +102,10 @@ export class RadiationTool {
     return s && isColorSetName(s) ? s : paletteFor("radiation");
   })();
   private running: AbortController | null = null;
+  /** A run is in progress (the live link does not replace the model meanwhile). */
+  get isRunning(): boolean {
+    return this.running !== null;
+  }
   private progress = 0;
   private stage = "";
   private error: string | null = null;

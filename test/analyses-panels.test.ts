@@ -13,6 +13,7 @@ function fake(id: string, log: string[]): AnalysisModule {
         render: (el) => { el.textContent = id; },
         setActive: (on) => log.push(`${id} ${on ? "on" : "off"}`),
         dispose: () => log.push(`dispose ${id}`),
+        isRunning: () => false,
         exportData: () => ({ kind: id } as never),
         onModelChange: () => log.push(`stale ${id}`),
         getSettings: () => settings,
@@ -24,22 +25,23 @@ function fake(id: string, log: string[]): AnalysisModule {
 }
 
 describe("analysis panels (registry host)", () => {
-  it("makes panels on first use, switches them and keeps their settings", () => {
+  it("makes panels on first use or when a project has their settings, switches them and keeps their settings", () => {
     const log: string[] = [];
     const a = new AnalysisPanels({} as never, [fake("pv", log), fake("svf", log)]);
     expect(a.settings()).toBeUndefined();
-    // Settings from a project wait for the panel to be made.
+    // A project with settings for a module makes its panel at once (they can matter to other
+    // analyses: trees in sun hours); a module this version lacks (old) keeps its settings.
     a.apply({ pv: { n: 5 }, svf: { n: 7 }, old: { kept: true } });
-    expect(log).toEqual([]);
+    expect(log).toEqual(["create pv", "apply pv {\"n\":5}", "create svf", "apply svf {\"n\":7}"]);
     a.show(railId("pv"));
-    expect(log).toEqual(["create pv", "apply pv {\"n\":5}", "pv on"]);
+    expect(log.slice(-2)).toEqual(["pv on", "svf off"]);
     expect(a.exportData()).toEqual({ kind: "pv" });
     a.show("sunHours");
-    expect(log.at(-1)).toBe("pv off");
+    expect(log.slice(-2)).toEqual(["pv off", "svf off"]);
     expect(a.exportData()).toBeNull();
     a.modelChanged();
-    expect(log.at(-1)).toBe("stale pv");
-    // Settings of panels never opened (svf) and of modules this version lacks (old) are kept.
+    expect(log.slice(-2)).toEqual(["stale pv", "stale svf"]);
+    // Settings of every panel and of modules this version lacks (old) are kept.
     expect(a.settings()).toEqual({ pv: { n: 5 }, svf: { n: 7 }, old: { kept: true } });
     const el = { textContent: "" } as HTMLElement;
     a.render(railId("svf"), el);

@@ -23,9 +23,15 @@
       "allow": [
         { "path": "$APPDATA" },
         { "path": "$APPDATA/**" },
+        { "path": "$APPLOCALDATA/autosave" },
+        { "path": "$APPLOCALDATA/autosave/**" },
         { "path": "$DOCUMENT/**" },
         { "path": "$DESKTOP/**" },
         { "path": "$DOWNLOAD/**" }
+      ],
+      "deny": [
+        { "path": "$APPDATA/live-link.json" },
+        { "path": "$APPDATA/live-link.json.tmp" }
       ]
     }
   ]

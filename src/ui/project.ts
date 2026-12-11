@@ -5,7 +5,7 @@
  */
 import { fmt, lang, t } from "../i18n";
 import { Autosaver, endSession, newestAutosave, startSession } from "../project/autosave";
-import { toBlob, type CachedFile, type ModelBytes } from "../native/modelcache";
+import { cacheNames, toBlob, touchCache, type CachedFile, type ModelBytes } from "../native/modelcache";
 import { nativeEntries, readShamsAsync, safeFileName, shamsFiles, ShamsFileError, writeShamsAsync, type BlobFile, type ProjectState, type ShamsFiles } from "../project/format";
 import { allCached, nativeProjects, readProjectNative, writeProjectNative, type NativeProjectWrite } from "../project/nativefile";
 import { CoreError } from "../native/core";
@@ -75,9 +75,31 @@ async function projectBody(native: boolean, state: ProjectState, thumb: Uint8Arr
 
 /** A native open error as the open flow reports it: a damaged file is a ShamsFileError. */
 function openError(e: unknown): unknown {
-  if (e instanceof CoreError && (e.code === "notZip" || e.code === "refused")) return new ShamsFileError("notZip", e.message);
+  if (e instanceof CoreError && e.code === "notZip") return new ShamsFileError("notZip", e.message);
   return e;
 }
+
+/**
+ * The user's words for an error the core answers a project write or read with
+ * (projectio.rs), or null for one without its own message (shown as it is).
+ */
+export function coreErrorText(e: unknown): string | null {
+  if (!(e instanceof CoreError)) return null;
+  const T = t().project.core;
+  switch (e.code) {
+    case "diskFull": {
+      const gb = Number(e.params.gb);
+      if (!(gb > 0)) return T.diskFullAny;
+      return fmt(e.params.drive === "data" ? T.diskFullData : T.diskFullProject, { gb: gb.toFixed(1) });
+    }
+    case "notAllowed": return T.notAllowed;
+    case "refused": return T.refused;
+    case "workingCopy": return Number(e.params.damaged) ? T.workingCopyDamaged : T.workingCopyGone;
+    default: return null;
+  }
+}
+
+const errorText = (e: unknown) => coreErrorText(e) ?? (e instanceof Error ? e.message : String(e));
 
 /** A model imported for a project being opened, not yet in the scene. */
 export type PreparedModel = { ok: true; commit(): void } | { ok: false; cancelled: boolean; error: string };
@@ -120,18 +142,28 @@ export class ProjectController {
       // write the half-opened project (re-review R4).
       isBusy: () => this.busy,
       // Non-blocking notice (EN + AR), once per run of failures: crash recovery has stopped.
-      onError: (e) => this.toast(fmt(t().project.autosaveFailed, { e: e instanceof Error ? e.message : String(e) }), true),
+      onError: (e) => this.toast(fmt(t().project.autosaveFailed, { e: errorText(e) }), true),
     });
     window.addEventListener("keydown", (e) => this.onKey(e));
   }
 
+  private async touchModel() {
+    const m = this.host.lastModel;
+    if (m) await touchCache(cacheNames(m.data, m.companions)).catch(() => []);
+  }
+
   /** Call once, after the App finished building its UI. */
   async start() {
-    const crashed = startSession();
+    // Desktop: the clean-close flag is cleared only by the close handler below, after the
+    // recovery copy is on disk (WebView2 may fire beforeunload even when that failed).
+    const crashed = startSession(isTauri() ? { addEventListener: () => {} } : window);
     this.savedFp = this.lastSeenFp = this.fingerprint();
     this.autosaver.markClean();
     this.autosaver.start();
     setInterval(() => this.poll(), 1000);
+    // Desktop: the model's working copy is marked as used every hour, so another Noor window
+    // starting up never prunes it while this one may still save from it.
+    if (isTauri()) setInterval(() => void this.touchModel(), 3600_000);
     this.refreshChip();
     await this.home.show();
     // WebView2 does not reliably fire beforeunload when the window closes, so
@@ -139,8 +171,18 @@ export class ProjectController {
     if (isTauri()) {
       const { getCurrentWindow } = await import("@tauri-apps/api/window");
       await getCurrentWindow().onCloseRequested(async () => {
-        await Promise.race([this.autosaver.flush(true).catch(() => false), new Promise((r) => setTimeout(r, 3000))]);
-        endSession();
+        // A Save in progress finishes first (closing mid-write would leave a big temporary file
+        // beside the project); then the recovery copy of unsaved changes. With a big model that
+        // can take a while, so a card says so. Only when it is on disk is this a clean close;
+        // otherwise the next start offers the newest recovery copy.
+        const card = this.saving || this.dirty ? startTask(t().project.closing) : null;
+        try {
+          if (this.saving) await this.saving.catch(() => undefined);
+          const ok = await Promise.race([this.autosaver.settle(), new Promise<boolean>((r) => setTimeout(() => r(false), 60_000))]);
+          if (ok) endSession();
+        } finally {
+          card?.done();
+        }
       });
       // Opened by double-clicking a .noor file in Explorer: open that project.
       const { invoke } = await import("@tauri-apps/api/core");
@@ -234,8 +276,21 @@ export class ProjectController {
 
   // ------------------------------------------------------------ save
 
+  /** The user's Save in progress (closing the app waits for it). */
+  private saving: Promise<void> | null = null;
+
   async save(asNew: boolean) {
     if (this.busy) return;
+    const run = this.saveNow(asNew);
+    this.saving = run;
+    try {
+      await run;
+    } finally {
+      if (this.saving === run) this.saving = null;
+    }
+  }
+
+  private async saveNow(asNew: boolean) {
     this.busy = true;
     const T = t();
     try {
@@ -274,7 +329,7 @@ export class ProjectController {
       this.toast(T.project.saved);
     } catch (e) {
       if ((e as Error)?.name === "AbortError") this.toast(T.project.saveCancelled);
-      else this.toast(fmt(T.project.saveFailed, { e: e instanceof Error ? e.message : String(e) }), true);
+      else this.toast(fmt(T.project.saveFailed, { e: errorText(e) }), true);
     } finally {
       this.busy = false;
     }
@@ -296,7 +351,7 @@ export class ProjectController {
       const parsed = await this.openBytes(picked.bytes, { id: picked.id, path: picked.path, fileName: picked.fileName, name: baseName(picked.fileName) });
       if (parsed) await this.rememberOpened(picked.id, picked.path, parsed);
     } catch (e) {
-      this.home.setNote(fmt(t().home.openFailed, { e: e instanceof Error ? e.message : String(e) }));
+      this.home.setNote(fmt(t().home.openFailed, { e: errorText(e) }));
     }
   }
 
@@ -309,7 +364,7 @@ export class ProjectController {
       const bytes = await this.storage.read(entry.id);
       return await this.openBytes(bytes, ref, entry.autosave);
     } catch (e) {
-      this.home.setNote(fmt(t().home.openFailed, { e: e instanceof Error ? e.message : String(e) }));
+      this.home.setNote(fmt(t().home.openFailed, { e: errorText(e) }));
       return null;
     }
   }
@@ -368,7 +423,7 @@ export class ProjectController {
       // A damaged file says so; anything else (out of memory, a crashed worker) is shown as it is.
       const msg = e instanceof ShamsFileError
         ? fmt(T.project.errors[e.code], { e: e.message })
-        : fmt(T.project.openError, { e: e instanceof Error ? e.message : String(e) });
+        : coreErrorText(e) ?? fmt(T.project.openError, { e: e instanceof Error ? e.message : String(e) });
       this.home.setNote(fmt(T.home.openFailed, { e: msg }));
       if (!this.home.isOpen) this.toast(msg, true);
       return null;
@@ -389,7 +444,7 @@ export class ProjectController {
     }
     // Keep a recovery copy of unsaved changes before they are replaced, then stop autosaving
     // until the new project is in.
-    await this.autosaver.flush(true);
+    await this.flushShown(true);
     this.autosaver.paused = true;
     try {
       this.host.resetProject();
@@ -412,8 +467,18 @@ export class ProjectController {
     return parsed;
   }
 
+  /** The recovery copy of unsaved changes, with a card while it is written (seconds with a big model; review N10). */
+  private async flushShown(force?: boolean) {
+    const card = this.dirty ? startTask(t().project.keeping) : null;
+    try {
+      await this.autosaver.flush(force);
+    } finally {
+      card?.done();
+    }
+  }
+
   async newProject() {
-    await this.autosaver.flush(); // recovery copy of unsaved changes
+    await this.flushShown(); // recovery copy of unsaved changes
     this.host.resetProject();
     this.name = "";
     this.created = new Date().toISOString();

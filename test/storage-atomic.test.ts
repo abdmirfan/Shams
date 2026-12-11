@@ -38,7 +38,11 @@ function fakeNative(failSave: (kind: string, path: string) => string | null = ()
     }
     throw new Error(`unexpected command ${cmd}`);
   };
-  return { disk, uploads, calls, invoke };
+  /** Files whose modification time is two hours back. */
+  const old = new Set<string>();
+  /** Sizes reported by stat instead of the stored bytes' length (big autosaves). */
+  const sizes = new Map<string, number>();
+  return { disk, uploads, calls, invoke, old, sizes };
 }
 
 function storage(native: ReturnType<typeof fakeNative>, picked: string | null = "D:\\Jobs\\tower.noor") {
@@ -49,12 +53,13 @@ function storage(native: ReturnType<typeof fakeNative>, picked: string | null = 
     readTextFile: async (p: string) => { const b = native.disk.get(p); if (!b) throw new Error("not found"); return new TextDecoder().decode(b); },
     readDir: async (dir: string) => [...native.disk.keys()].filter((k) => k.startsWith(dir + "\\")).map((k) => ({ name: k.slice(dir.length + 1), isFile: true, isDirectory: false, isSymlink: false })),
     remove: async (p: string) => void native.disk.delete(p),
-    stat: async () => ({ mtime: new Date() }),
+    // Files named "*.old.tmp"-style leftovers in the tests are dated two hours back.
+    stat: async (p: string) => ({ mtime: new Date(Date.now() - (native.old.has(p) ? 2 * 3600_000 : 0)), size: native.sizes.get(p) ?? native.disk.get(p)?.length ?? 0 }),
     exists: async (p: string) => native.disk.has(p),
   };
   const deps = {
     fs: async () => fs,
-    path: async () => ({ appDataDir: async () => APPDATA, join, basename: async (p: string) => p.split(/[\\/]/).pop()! }),
+    path: async () => ({ appDataDir: async () => APPDATA, appLocalDataDir: async () => APPDATA, join, basename: async (p: string) => p.split(/[\\/]/).pop()! }),
     dialog: async () => ({ save: async () => picked, open: async () => picked }),
     invoke: native.invoke,
   } as unknown as TauriDeps;
@@ -161,11 +166,29 @@ describe("atomic autosave and recent.json (R6)", () => {
     expect(dec(n.disk.get(`${APPDATA}\\recent.json`))).toBe(recentBefore);
   });
 
+  it("autosaves take at most MAX_AUTOSAVE_BYTES together; the newest is always kept", async () => {
+    const n = fakeNative();
+    const a = `${APPDATA}\\autosave\\A.autosave.noor`, b = `${APPDATA}\\autosave\\B.autosave.noor`;
+    n.disk.set(a, enc("a"));
+    n.sizes.set(a, 4.5 * 1024 ** 3);
+    n.old.add(a); // older than B
+    n.disk.set(b, enc("b"));
+    n.sizes.set(b, 1024 ** 3);
+    await storage(n).writeAutosave("House", enc("v1"), meta);
+    expect(n.disk.has(`${APPDATA}\\autosave\\House.autosave.noor`)).toBe(true);
+    expect(n.disk.has(b)).toBe(true);
+    expect(n.disk.has(a)).toBe(false); // 1 GB + 4.5 GB > 5 GB
+  });
+
   it("temporary files of an interrupted write are removed from the autosave folder", async () => {
     const n = fakeNative();
     n.disk.set(`${APPDATA}\\autosave\\Old.autosave.noor.1234-0.tmp`, enc("partial"));
+    n.old.add(`${APPDATA}\\autosave\\Old.autosave.noor.1234-0.tmp`);
+    // A fresh one may be another Noor window's write in progress: kept.
+    n.disk.set(`${APPDATA}\\autosave\\Other.autosave.noor.999-1.tmp`, enc("writing"));
     await storage(n).writeAutosave("House", enc("v1"), meta);
     expect(n.disk.has(`${APPDATA}\\autosave\\Old.autosave.noor.1234-0.tmp`)).toBe(false);
+    expect(n.disk.has(`${APPDATA}\\autosave\\Other.autosave.noor.999-1.tmp`)).toBe(true);
     expect(n.disk.has(`${APPDATA}\\autosave\\House.autosave.noor`)).toBe(true);
   });
 });

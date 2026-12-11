@@ -10,13 +10,20 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const ROOT = join(__dirname, "..", "src");
+/** Every panel.ts under src (analysis and report panels run on the UI thread), as paths relative to src. */
+const panels = (dir = ""): string[] =>
+  readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? panels(dir ? `${dir}/${e.name}` : e.name) : e.name === "panel.ts" ? [dir ? `${dir}/${e.name}` : e.name] : []);
 /** Modules that run on the UI thread. */
 const UI_THREAD = [
   ...["ui", "viewport", "project", "export"].flatMap((d) => readdirSync(join(ROOT, d)).filter((f) => f.endsWith(".ts")).map((f) => `${d}/${f}`)),
   ...readdirSync(join(ROOT, "climate", "charts")).filter((f) => f.endsWith(".ts")).map((f) => `climate/charts/${f}`),
   "main.ts", "import/importer.ts", "import/objectroles.ts", "analysis/pool.ts",
   ...readdirSync(join(ROOT, "native")).filter((f) => f.endsWith(".ts")).map((f) => `native/${f}`), // review B2
-].filter((f) => !["export/encode-core.ts", "export/encode-worker.ts", "project/zip-core.ts", "project/zip-worker.ts"].includes(f)); // the workers' own code
+  // Live link (docs/live-link.md): format.ts is the import worker's reader, the rest runs here.
+  ...readdirSync(join(ROOT, "link")).filter((f) => f.endsWith(".ts") && f !== "format.ts").map((f) => `link/${f}`),
+  ...panels(),
+].filter((f, i, all) => all.indexOf(f) === i).filter((f) => !["export/encode-core.ts", "export/encode-worker.ts", "project/zip-core.ts", "project/zip-worker.ts"].includes(f)); // the workers' own code
 
 /** Heavy calls and where (file:what) a UI-thread call is allowed on purpose. */
 const HEAVY = [
@@ -25,6 +32,7 @@ const HEAVY = [
   "suggestStackedGroups", "zipSync", "unzipSync", "zlibSync", "deflateSync", "writeShams", "readShams", "buildCsv",
   // review S12: also these
   "splitIntoPieces", "combineHourly", "pointMetrics", "buildSky", "toHourMajor", "packOccluder", "givoniHours", "givoniZonesAt", "givoniZoneMask", "MeshBVH.serialize",
+  "readLinkSnapshot",
 ];
 const ALLOWED: Record<string, string> = {
   // Sync versions kept for tests and tools; the app calls writeShamsAsync / readShamsAsync.

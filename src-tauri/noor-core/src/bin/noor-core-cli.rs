@@ -78,7 +78,18 @@ fn main() {
         }
         Some("project-write") if args.len() >= 3 => {
             let mut entries = Vec::new();
+            // "--reuse=<old.noor>": copy unchanged model entries from it compressed; "--verify" checks them first.
+            let mut reuse = None;
+            let mut verify = false;
             for a in &args[3..] {
+                if let Some(old) = a.strip_prefix("--reuse=") {
+                    reuse = Some(old.to_string());
+                    continue;
+                }
+                if a == "--verify" {
+                    verify = true;
+                    continue;
+                }
                 let (name, rest) = a.split_once('=').unwrap_or_else(|| die("entry=file expected"));
                 // "@N" picks the deflate level (0 stores); 6 otherwise.
                 let (file, level) = match rest.rsplit_once('@').and_then(|(f, l)| l.parse::<u32>().ok().map(|l| (f, l))) {
@@ -88,7 +99,8 @@ fn main() {
                 entries.push(noor_core::projectfile::Entry { path: name.to_string(), level, source: noor_core::projectfile::Source::File(file.into()) });
             }
             let f = std::fs::File::create(&args[2]).unwrap_or_else(|e| die(&format!("write {}: {e}", args[2])));
-            noor_core::projectfile::write(std::io::BufWriter::new(f), &entries, &Progress::new()).unwrap_or_else(|e| die(&e.to_string()));
+            let reuse = reuse.and_then(|old| noor_core::projectfile::Reuse::open(std::io::BufReader::new(std::fs::File::open(old).ok()?), verify));
+            noor_core::projectfile::write(std::io::BufWriter::new(f), &entries, reuse, &Progress::new()).unwrap_or_else(|e| die(&e.to_string()));
         }
         Some("project-read") if args.len() >= 4 => {
             let f = std::fs::File::open(&args[2]).unwrap_or_else(|e| die(&format!("read {}: {e}", args[2])));

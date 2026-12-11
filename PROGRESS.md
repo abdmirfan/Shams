@@ -201,6 +201,12 @@ Shared material system (docs/ladybug-parity.md sections 11-12). Library version 
 - **Laptop check (Windows)**: `NOOR_IPC_BENCH=1` and `NOOR_CORE_SELFTEST=1` (results in %TEMP%), then import/sun hours/radiation in the app vs `noor.native=off`. See docs/native-core.md section 8.
 - **Open**: split stage single-threaded (2.7 s at 5M); radiation `integrate` and grids still in TS workers (fast); glTF/3DM/IFC stay TS; per-chunk vs whole-run ray offset floor differs only beyond ~2.5 km from the origin.
 
+## Live link with Rhino 8 and Revit 2027 (branch `feature/live-links`, 2026-12-11, not merged)
+- Design, security, wire format, install steps and test plan: `docs/live-link.md`.
+- Noor side: `src-tauri/src/link/` (127.0.0.1 server, token, transactions, `.noorlink` snapshots), `src/link/` (Model panel block, updates through the normal import, settings kept by object id). Linked models save into `.noor` as `.noorlink`.
+- Plugins: `plugins/rhino` (command `NoorLink`, compiles against RhinoCommon 8), `plugins/revit` (ribbon tab Noor; build on the laptop against `D:\Revit 2027`, manifest `NoorLink.addin` is the one file on C:), shared C# in `plugins/shared`, checks in `plugins/tests`.
+- Open: laptop tests of both plugins (docs/live-link.md section 13), Revit true-north sign check (section 8.2), Grasshopper later.
+
 ## Known gaps / next steps
 - Tauri CSP: `script-src` has `'unsafe-eval'` because rhino3dm's embind glue builds functions with `new Function` (review B1); `'wasm-unsafe-eval'` is for all wasm (rhino3dm, web-ifc, Draco, meshopt). web-ifc runs single-threaded (no SharedArrayBuffer, no workers, no blob:); the Draco decoder starts its own blob: workers, already covered by `worker-src 'self' blob:`.
 - Windows build paused until Irfan says go; development and testing run in the cloud with a headless browser. Sun-hours validation against Ladybug is still to do on Windows.

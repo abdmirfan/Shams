@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Revit add-in manifest for the Noor live link. Copy this one file to
+    %AppData%\Autodesk\Revit\Addins\2027\NoorLink.addin
+  It only points Revit to the DLL, which stays on D: (built by "dotnet build -c Release" in
+  plugins\revit). If the repository is somewhere else, change the Assembly path below.
+-->
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>Noor live link</Name>
+    <Assembly>D:\Shams\plugins\revit\bin\Release\NoorLink.Revit.dll</Assembly>
+    <AddInId>8f2b6c1e-4a7d-4c55-9b0e-6d3e1f7a2c94</AddInId>
+    <FullClassName>Noor.Link.Revit.App</FullClassName>
+    <VendorId>NOOR</VendorId>
+    <VendorDescription>Noor climate design</VendorDescription>
+  </AddIn>
+</RevitAddIns>

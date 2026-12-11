@@ -58,6 +58,11 @@ export interface AnalysisPanel {
   getSettings?(): unknown;
   /** Settings read from a project (may come from an older version: validate). */
   applySettings?(s: unknown): void;
+  /**
+   * A run is in progress on the model on screen. Required: the live link never replaces the
+   * model while any panel says true, so a panel that forgot it would lose its run to an update.
+   */
+  isRunning(): boolean;
 }
 
 export interface AnalysisModule {

@@ -15,6 +15,9 @@ pub struct Progress {
     mem_cap: AtomicU64,
     /// The job was stopped because the heap passed `mem_cap`.
     over_memory: AtomicBool,
+    /// The job reached a point of no return (e.g. a save renamed over the
+    /// file): a cancel after it changes nothing, and the job's result stands.
+    committed: AtomicBool,
 }
 
 impl Progress {
@@ -50,6 +53,17 @@ impl Progress {
     /// Lets the job add at most `budget` bytes to the heap from now on.
     pub fn set_memory_budget(&self, budget: u64) {
         self.mem_cap.store(crate::mem::live_bytes().saturating_add(budget).max(1), Ordering::Relaxed);
+    }
+    /// Marks the point of no return; false (and nothing marked) if a cancel came first.
+    pub fn commit(&self) -> bool {
+        if self.cancelled() {
+            return false;
+        }
+        self.committed.store(true, Ordering::SeqCst);
+        true
+    }
+    pub fn is_committed(&self) -> bool {
+        self.committed.load(Ordering::SeqCst)
     }
     /// The job stopped because it passed its memory budget (not a user cancel).
     pub fn over_memory(&self) -> bool {

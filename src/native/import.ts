@@ -110,6 +110,34 @@ function importFailure(e: unknown, signal?: AbortSignal): null {
   return null;
 }
 
+/** A disk file as the core's file commands name it (core.rs granted_file). */
+const ref = (f: DiskFile) => ("cached" in f ? { cached: f.cached.cached, name: f.name } : { path: f.path });
+const kept = (c: { sha256: string; size: number; file: string }): CachedFile => ({ cached: c.file, size: c.size, sha256: c.sha256 });
+
+/**
+ * Copies model files into the model cache without importing them (formats the
+ * page parses: IFC, 3DM, glTF, ...), so a project saves them from the cache
+ * like an OBJ and the page never holds them for a save (review S7). Returns
+ * the cache references in the same order. Null when the core is not there or
+ * the copy failed (e.g. no room on the cache's drive): the caller then keeps
+ * the bytes it reads, as before. Cancel throws ImportError("aborted").
+ */
+export async function nativeCacheFiles(files: DiskFile[], opts: { signal?: AbortSignal; onProgress?: ProgressFn } = {}): Promise<CachedFile[] | null> {
+  if (!(await nativeCore())) return null;
+  if (opts.signal?.aborted) throw new ImportError("aborted");
+  try {
+    const d = await callCore("core_cache_files", { files: files.map(ref) }, {}, {
+      signal: opts.signal,
+      onProgress: (stage, f) => { if (stage === "read") opts.onProgress?.("read", f ?? undefined); },
+    });
+    return (d.meta.files as { sha256: string; size: number; file: string }[]).map(kept);
+  } catch (e) {
+    if ((e instanceof CoreError && (e.code === "cancelled" || e.code === "aborted")) || opts.signal?.aborted) throw new ImportError("aborted");
+    console.warn("[Noor] could not copy the model into the model cache; it is kept in memory for saving.", e);
+    return null;
+  }
+}
+
 interface CacheMeta {
   model: { sha256: string; size: number; file: string };
   companions: { name: string; sha256: string; size: number; file: string }[];
@@ -129,14 +157,12 @@ export async function nativeImportPath(model: DiskFile, companions: DiskFile[], 
   if (opts.signal?.aborted) throw new ImportError("aborted");
   const t0 = performance.now();
   try {
-    const ref = (f: DiskFile) => ("cached" in f ? { cached: f.cached.cached, name: f.name } : { path: f.path });
     const d = await callCore("core_import_path", { model: ref(model), companions: companions.map(ref), options: opts.parse ?? {} }, {}, {
       signal: opts.signal,
       onProgress: (stage, f) => { if (PHASES.has(stage as ProgressPhase)) opts.onProgress?.(stage as ProgressPhase, f ?? undefined); },
     });
     const parsed = parsedFromWire(d);
     const cache = d.meta.cache as CacheMeta;
-    const kept = (c: { sha256: string; size: number; file: string }): CachedFile => ({ cached: c.file, size: c.size, sha256: c.sha256 });
     const source: ModelSource = { model: kept(cache.model), companions: cache.companions.map((c) => ({ name: c.name, data: kept(c) })) };
     console.info(`[Noor] native import from disk: ${parsed.report.triangles} triangles in ${Math.round(performance.now() - t0)} ms (core ${Math.round(((d.meta.seconds as number) ?? 0) * 1000)} ms)`);
     return { parsed, source };
