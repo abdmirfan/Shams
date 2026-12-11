@@ -13,6 +13,8 @@ import { skyExposure } from "../urban/svf";
 import { envelopeAt, envelopeFrames, type EnvelopeSetup, type SunFrame } from "../urban/envelope";
 import { buildTreeIndex, integrateTreeFiltered, treeRayScratch, type Tree, type TreeIndex, type TreeRay } from "../urban/trees";
 import { splitSkyByLeaf } from "../urban/treesky";
+import { reduceChunk, reduceSetup, type ReduceSetup, type ReduceState } from "../daylight/reduce";
+import type { ChunkCoefficients } from "../daylight/annual";
 import { computeSunHours, emptyOccluder, packOccluder, type PackedOccluder } from "./sunhours";
 
 export type Post = (msg: FromWorker, transfer?: Transferable[]) => void;
@@ -45,6 +47,8 @@ let treeCache: {
   key: number; index: TreeIndex; scratch: TreeRay; dirs: { count: number; vectors: Float32Array };
   valsOn: Float64Array; valsOff: Float64Array; cosine: boolean; twoSided: boolean; offset: number; combine: "max" | "sum";
 } | null = null;
+/** Sky tables and settings of the current annual daylight run (dayReduceSetup), reused by its dayReduceChunk calls. */
+let dayCache: { key: number; state: ReduceState } | null = null;
 
 export const CALLS: Record<string, (args: any) => unknown> = {
   /** Tree index and run constants for integrateWithTrees (urban/treerun.ts). */
@@ -124,6 +128,19 @@ export const CALLS: Record<string, (args: any) => unknown> = {
     if (!envCache || envCache.key !== a.key) throw new Error("envelopeChunk: run tables not in this worker");
     return envelopeAt(envCache.frames, a.points);
   },
+  /** Annual daylight: sky tables of the run (src/daylight/reduce.ts), kept under `key`. */
+  dayReduceSetup: (a: ReduceSetup & { key: number }) => {
+    const r = reduceSetup(a);
+    dayCache = { key: a.key, state: r.state };
+    return { sunCount: r.sunCount, litHours: r.litHours };
+  },
+  /** Annual daylight: combine and metrics of one sensor chunk; only the per-sensor metrics come back. */
+  dayReduceChunk: (a: { key: number; count: number; c: ChunkCoefficients }) => {
+    if (!dayCache || dayCache.key !== a.key) throw new Error("dayReduceChunk: run tables not in this worker");
+    return reduceChunk(dayCache.state, a.count, a.c);
+  },
+  /** Frees the sky tables of the finished run (~50 MB). */
+  dayReduceRelease: () => { dayCache = null; return true; },
   /** Sky exposure per cell (urban/svf.ts). */
   skyExposure: (a: { bits: Uint32Array; normals: Float32Array; dirs: { count: number; vectors: Float32Array }; twoSided: boolean }) =>
     skyExposure(a.bits, a.normals, a.dirs, a.twoSided),

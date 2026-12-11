@@ -40,6 +40,11 @@ export interface PrepareInput {
   cellSize: number;
   /** Add a ground grid (cells inside building footprints dropped). */
   ground: boolean;
+  /**
+   * Keep only surface cells whose unit normal has z >= this (0.9 = floors and other upward faces), as the
+   * daylight panel's sensor grid does. The grid is dropped when no cell remains. Unset: all cells.
+   */
+  minNormalZ?: number;
 }
 
 export type PrepareStage = "blockers" | "grid" | "ground";
@@ -55,15 +60,16 @@ export interface Prepared {
 /**
  * Inputs for prepareAnalysis from a model root. Blockers: every mesh except
  * glass that lets sunlight through (userData.letsSunThrough, import/glass.ts);
- * analysis surfaces: every mesh whose role is not "context".
+ * analysis surfaces: every mesh whose role is not "context". `pick` leaves out meshes (daylight: only the
+ * chosen floor layers).
  */
-export function collectMeshInputs(root: THREE.Object3D): MeshInput[] {
+export function collectMeshInputs(root: THREE.Object3D, pick?: (mesh: THREE.Mesh) => boolean): MeshInput[] {
   root.updateMatrixWorld(true);
   const out: MeshInput[] = [];
   root.traverse((o) => {
     const m = o as THREE.Mesh;
     const pos = m.isMesh ? m.geometry?.getAttribute("position") : null;
-    if (!pos) return;
+    if (!pos || (pick && !pick(m))) return;
     const blocker = !m.userData.letsSunThrough;
     const analysis = m.userData.role !== "context";
     if (!blocker && !analysis) return;
@@ -106,7 +112,15 @@ export function prepareAnalysis(input: PrepareInput, onStage?: (s: PrepareStage)
   }
   const grids: AnalysisGrid[] = [];
   onStage?.("grid");
-  if (analysis.length) grids.push(surfaceGrid(analysis, input.cellSize));
+  if (analysis.length) {
+    let g = surfaceGrid(analysis, input.cellSize);
+    if (input.minNormalZ != null) {
+      const keep = new Array<boolean>(g.count);
+      for (let c = 0; c < g.count; c++) keep[c] = g.normals[3 * c + 2] >= input.minNormalZ;
+      g = filterGrid(g, keep);
+    }
+    if (g.count > 0 || input.minNormalZ == null) grids.push(g);
+  }
   if (input.ground && bvh && !box.isEmpty()) {
     onStage?.("ground");
     // Ground cells inside building footprints are always unlit: drop them so

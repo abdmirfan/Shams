@@ -15,6 +15,7 @@ import type { Site } from "../../site";
 import type { Viewport } from "../../viewport/viewport";
 import type { startTask } from "../progress";
 import type { ResultExport } from "../results";
+import { daylightModule } from "./daylight";
 import { pvModule } from "./pv";
 import type { HostServices } from "./services";
 import { skyModule } from "./sky";
@@ -69,4 +70,4 @@ export interface AnalysisModule {
 }
 
 /** All V2 analysis panels, in display order within each tab. */
-export const ANALYSES: AnalysisModule[] = [pvModule, skyModule, solarAccessModule, treesModule];
+export const ANALYSES: AnalysisModule[] = [pvModule, daylightModule, skyModule, solarAccessModule, treesModule];

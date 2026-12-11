@@ -74,7 +74,8 @@ function floats(r: RadExecResult, name: string, expected: number): Float32Array 
   const f = r.files.find((x) => x.name === name)?.bytes;
   if (!f) throw new Error(`${name} was not produced`);
   if (f.byteLength !== expected * 4) throw new Error(`${name}: ${f.byteLength} bytes, expected ${expected * 4}`);
-  // Copy into an aligned buffer (the bytes may sit at any offset of a larger buffer).
+  // A view when the bytes are aligned (no copy of a 15 MB sky matrix); else a copy into an aligned buffer.
+  if (f.byteOffset % 4 === 0) return new Float32Array(f.buffer, f.byteOffset, expected);
   return new Float32Array(f.slice().buffer);
 }
 
@@ -208,8 +209,41 @@ export interface AnnualInput {
   chunk?: number;
   signal?: AbortSignal;
   onProgress?: (stage: "sky" | "octree" | "coefficients" | "sun" | "combine", done: number, total: number) => void;
-  /** Receives each chunk's hourly illuminance (sensors × 8760, lux): total and direct sun only. */
-  onChunk: (first: number, count: number, hourly: { total: Float32Array; sun: Float32Array }) => void;
+  /** Receives each chunk's hourly illuminance (sensors × 8760, lux): total and direct sun only. Required without a reducer. */
+  onChunk?: (first: number, count: number, hourly: { total: Float32Array; sun: Float32Array }) => void;
+  /**
+   * Does the sky tables, the combine and the metrics somewhere else (a worker), so this function only
+   * moves bytes: with a reducer, onChunk is not called and nothing of sensors × 8760 is made here.
+   */
+  reducer?: AnnualReducer;
+}
+
+/** The raw sky and sun files of the run (gendaymtx output as read; matrices are patch-major, float32). */
+export interface SkyFiles { total: Float32Array; direct: Float32Array; sunsMod: string; sunsRad: string }
+
+/** The coefficients of one sensor chunk, as rcontrib wrote them. */
+export interface ChunkCoefficients { dcTotal: Float32Array; dcDirect: Float32Array; sun: Float32Array }
+
+export interface AnnualReducer {
+  setup(sky: SkyFiles): Promise<{ sunCount: number; litHours: number }>;
+  /** Called once per chunk, in order, and awaited before the next chunk is traced. */
+  chunk(first: number, count: number, c: ChunkCoefficients): Promise<void>;
+}
+
+/** Hour-major sky tables, lit hours, sun hours and sun radiance from the raw files. */
+export function buildSky(raw: SkyFiles): { sky: SkyMatrices; sunHour: Int32Array; sunRad: Float32Array } {
+  const P = 146;
+  const total = toHourMajor(raw.total, P);
+  const direct = toHourMajor(raw.direct, P);
+  const lit: number[] = [];
+  for (let h = 0; h < HOURS; h++) {
+    let any = false;
+    for (let i = 3 * h * P; i < 3 * (h + 1) * P && !any; i++) any = total[i] !== 0 || direct[i] !== 0;
+    if (any) lit.push(h);
+  }
+  const sunHour = sunHours(raw.sunsMod);
+  const sunRad = sunRadiance(raw.sunsRad, raw.sunsMod);
+  return { sky: { patches: P, total, direct, lit: Int32Array.from(lit) }, sunHour, sunRad };
 }
 
 export interface AnnualRun {
@@ -235,19 +269,18 @@ export async function runAnnual(a: AnnualInput): Promise<AnnualRun> {
   a.onProgress?.("sky", 2, 3);
   const su = await step(ctx, { program: "gendaymtx", args: ["-n", "-D", "suns.rad", "-M", "suns.txt", "-O0", "weather.epw"], read: ["suns.txt", "suns.rad"], keep: true }, log);
   a.onProgress?.("sky", 3, 3);
-  const total = toHourMajor(floats(st, "sky_total.smx", P * HOURS * 3), P);
-  const direct = toHourMajor(floats(sd, "sky_direct.smx", P * HOURS * 3), P);
-  const lit: number[] = [];
-  for (let h = 0; h < HOURS; h++) {
-    let any = false;
-    for (let i = 3 * h * P; i < 3 * (h + 1) * P && !any; i++) any = total[i] !== 0 || direct[i] !== 0;
-    if (any) lit.push(h);
+  const raw: SkyFiles = {
+    total: floats(st, "sky_total.smx", P * HOURS * 3), direct: floats(sd, "sky_direct.smx", P * HOURS * 3),
+    sunsMod: su.files.find((f) => f.name === "suns.txt")?.text ?? "", sunsRad: su.files.find((f) => f.name === "suns.rad")?.text ?? "",
+  };
+  // Hour-major tables, lit hours and suns: here, or (reducer) in the reducer's worker so the UI thread never walks 3.8 M values.
+  let sky: SkyMatrices | null = null, sunHour: Int32Array = new Int32Array(0), sunRad: Float32Array = new Float32Array(0), K: number, litHours: number;
+  if (a.reducer) {
+    ({ sunCount: K, litHours } = await a.reducer.setup(raw));
+  } else {
+    ({ sky, sunHour, sunRad } = buildSky(raw));
+    K = sunHour.length; litHours = sky.lit.length;
   }
-  const sky: SkyMatrices = { patches: P, total, direct, lit: Int32Array.from(lit) };
-  const sunsMod = su.files.find((f) => f.name === "suns.txt")?.text ?? "";
-  const sunHour = sunHours(sunsMod);
-  const sunRad = sunRadiance(su.files.find((f) => f.name === "suns.rad")?.text ?? "", sunsMod);
-  const K = sunHour.length;
 
   // 2. Octrees: sky dome + scene; scene + suns.
   a.onProgress?.("octree", 0, 3);
@@ -279,13 +312,9 @@ export async function runAnnual(a: AnnualInput): Promise<AnnualRun> {
     // The last step of the last chunk removes the job folder.
     const ds = await step(ctx, { program: "rcontrib", args: ["-I+", "-h-", "-faf", ...SUN_PARAMS, "-M", "suns.txt", "sun.oct"], stdin, stdoutFile: "sun.dmx", readBinary: ["sun.dmx"], keep: first + count < n }, log);
     a.onProgress?.("combine", first, n);
-    const hourly = combineHourly({
-      sensors: count, sky,
-      dcTotal: floats(dt, "dc_total.dmx", count * P * 3),
-      dcDirect: floats(dd, "dc_direct.dmx", count * P * 3),
-      sun: floats(ds, "sun.dmx", count * K * 3), sunHour, sunRad,
-    });
-    a.onChunk(first, count, hourly);
+    const dcTotal = floats(dt, "dc_total.dmx", count * P * 3), dcDirect = floats(dd, "dc_direct.dmx", count * P * 3), sun = floats(ds, "sun.dmx", count * K * 3);
+    if (a.reducer) await a.reducer.chunk(first, count, { dcTotal, dcDirect, sun });
+    else a.onChunk!(first, count, combineHourly({ sensors: count, sky: sky!, dcTotal, dcDirect, sun, sunHour, sunRad }));
   }
-  return { commands: log, sunCount: K, litHours: lit.length };
+  return { commands: log, sunCount: K, litHours };
 }

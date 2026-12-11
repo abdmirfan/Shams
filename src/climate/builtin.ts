@@ -22,6 +22,8 @@ export interface ClimateSource {
   label: string;
   /** Short attribution for charts. */
   credit: string;
+  /** The file's own text (daylight hands it to Radiance's gendaymtx). Absent in tests that build a source by hand. */
+  text?: string;
 }
 
 /** Short CC-BY credit for chart footers (the full text is in the EPW header and on the methods page). */
@@ -118,7 +120,7 @@ export function loadBuiltinClimate(siteId = "baghdad", release?: string): Promis
 export function sourceFromText(text: string): ClimateSource {
   const data = parseEpw(text);
   const ours = /ERA5/i.test(data.location.source);
-  return { data, label: epwLabel(data), credit: ours ? ERA5_CREDIT_SHORT : "" };
+  return { data, label: epwLabel(data), credit: ours ? ERA5_CREDIT_SHORT : "", text };
 }
 
 /** The most recently loaded climate source (null before the first load finishes). */
