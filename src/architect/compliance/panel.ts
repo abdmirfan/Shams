@@ -17,6 +17,8 @@ import { evMed } from "./en17037";
 import { edgeCsv, edgeJson, type SheetRow } from "./edge";
 import type { LeedProjectType } from "./leed";
 import { AR, EN, fill, type PStrings } from "./strings";
+import { EN17037_KEYS, LEED_KEYS, leedLimits } from "../codepacks/wire";
+import { refsBlock } from "../codepacks/refs";
 
 export const pstr = (): PStrings => (lang() === "ar" ? AR : EN);
 
@@ -116,10 +118,11 @@ export class CompliancePanel {
       const input: ComplianceInput = { ...(src ?? {}) };
       const place = this.deps.place?.();
       input.edge = { ...(place ?? {}), ...(input.edge ?? {}) };
-      const res = allCards(input, { projectType: this.s.projectType, lat: c.lat, climateLabel: c.label, ev: evMed(c.dhIllum, c.dhi), glareChecked: this.s.glareChecked, futureInUse: this.deps.futureInUse?.() ?? false }, T);
+      const res = allCards(input, { projectType: this.s.projectType, lat: c.lat, climateLabel: c.label, ev: evMed(c.dhIllum, c.dhi), glareChecked: this.s.glareChecked, futureInUse: this.deps.futureInUse?.() ?? false, leedLimits: leedLimits() }, T);
       this.last = res;
       clear(el);
       for (const card of res.cards) el.append(this.cardEl(card, res.edgeRows, T));
+      el.append(refsBlock([...LEED_KEYS, ...EN17037_KEYS]));
     } catch (e) {
       if (my !== this.run || this.disposed) return;
       this.climateP = null;

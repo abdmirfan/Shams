@@ -264,7 +264,7 @@ Main build state at the pause (main 10f8ad6):
 - storage.ts (.noor save) still appends ".noor" to a dialog path without the fallback that exports now have (save.ts `expectedPath`); verify on Windows whether the dialog already adds the extension.
 - Sheet notes column leaves white space above the title block when there is little text.
 
-## Architect tools thread (2026-12-11 09:50Z)
-- Thermal bridges (src/architect/bridges): built, reviewed (project files reviews/review-thermal-bridges.md), all should-fix items fixed; this PR.
-- Carbon data (CLF 2025 baselines from the report PDF, DESNZ A4 defaults): PR 6.
-- In progress: site-analysis booklet then massing editor (branch claude/site-booklet-*); power-cut scenario waits on the engines' buildEnergyModel; code packs after.
+## Architect tools thread (2026-12-11 12:05Z, PAUSED by Irfan)
+- Merged on main: thermal bridges, carbon (CLF 2025, DESNZ), panel scroll keep (PR 11), power-cut study (PR 12, src/architect/powercut, tab energy), site booklet + massing editor (PR 13), massing gumball + laptop GUI-check fixes (PR 16).
+- Code packs (src/architect/codepacks, data/codepacks): this PR (17). 40 rows verified by laptop blind double-read (ADL 2021/2026, AD O, Iraqi 501 Table 4-8/1). Still pending: 14 Al Sa'fat rows (v2.0 2020; Dubai marks it superseded by the 2nd edition Jan 2023: check whether tables changed before promoting), 4 EDGE rows (Part 1 Certification Guidance v3), 1 IECC row. Promote with tools/codepacks/verify-pdf.mjs on the laptop.
+- Traditional cooling (src/architect/cooling): DESIGN.md only, on branch claude/traditional-cooling-1796990142 (1326a28). Evaporative sizing waits for engines' padOutletTemp/padWaterLitresPerHour on main; sardab uses Kusuda-Achenbach (EPW files have no ground rows); badgir parked until analyses' src/ventilation/airflow.ts reaches main.

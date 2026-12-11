@@ -1,0 +1,470 @@
+{
+ "format": "noor-codepack",
+ "formatVersion": 1,
+ "id": "us",
+ "packVersion": "2026.12",
+ "name": {
+  "en": "United States",
+  "ar": "الولايات المتحدة"
+ },
+ "summary": {
+  "en": "ASHRAE 90.1 / 55 / 62.1 (paid), IECC 2021, LEED v4.1 daylight, IES LM-83; ASHRAE 169 climate zone computed from the project climate.",
+  "ar": "ASHRAE 90.1 / 55 / 62.1 (مدفوعة)، IECC 2021، ضوء النهار وفق LEED v4.1، IES LM-83؛ المنطقة المناخية ASHRAE 169 محسوبة من مناخ المشروع."
+ },
+ "climateZones": "ashrae169",
+ "requirements": [
+  {
+   "id": "ashrae.90-1.wall",
+   "check": "envelope.u",
+   "code": "ASHRAE 90.1",
+   "edition": "edition to be chosen when bought",
+   "clause": "5.5, Tables 5.5-0 to 5.5-8 (opaque elements)",
+   "label": {
+    "en": "External wall",
+    "ar": "جدار خارجي"
+   },
+   "quantity": "U-factor",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": null,
+   "status": "needs-purchase",
+   "source": {
+    "title": "ANSI/ASHRAE/IES Standard 90.1 Energy Standard for Sites and Buildings Except Low-Rise Residential Buildings",
+    "url": "https://www.ashrae.org/technical-resources/standards-and-guidelines/read-only-versions-of-ashrae-standards",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Paid standard; ASHRAE's free read-only viewer may be read but its tables are not transcribed",
+   "verifiedBy": null,
+   "applicability": {
+    "element": "wall",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "zones": {
+     "system": "ashrae169",
+     "list": [
+      "0A",
+      "0B",
+      "1A",
+      "1B",
+      "2A",
+      "2B",
+      "3A",
+      "3B",
+      "3C",
+      "4A",
+      "4B",
+      "4C",
+      "5A",
+      "5B",
+      "5C",
+      "6A",
+      "6B",
+      "7",
+      "8"
+     ]
+    }
+   },
+   "note": "Limits depend on the ASHRAE 169 climate zone (computed by Noor, see the zone line)."
+  },
+  {
+   "id": "ashrae.90-1.roof",
+   "check": "envelope.u",
+   "code": "ASHRAE 90.1",
+   "edition": "edition to be chosen when bought",
+   "clause": "5.5, Tables 5.5-0 to 5.5-8 (opaque elements)",
+   "label": {
+    "en": "Roof",
+    "ar": "سقف"
+   },
+   "quantity": "U-factor",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": null,
+   "status": "needs-purchase",
+   "source": {
+    "title": "ANSI/ASHRAE/IES Standard 90.1 Energy Standard for Sites and Buildings Except Low-Rise Residential Buildings",
+    "url": "https://www.ashrae.org/technical-resources/standards-and-guidelines/read-only-versions-of-ashrae-standards",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Paid standard; ASHRAE's free read-only viewer may be read but its tables are not transcribed",
+   "verifiedBy": null,
+   "applicability": {
+    "element": "roof",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "zones": {
+     "system": "ashrae169",
+     "list": [
+      "0A",
+      "0B",
+      "1A",
+      "1B",
+      "2A",
+      "2B",
+      "3A",
+      "3B",
+      "3C",
+      "4A",
+      "4B",
+      "4C",
+      "5A",
+      "5B",
+      "5C",
+      "6A",
+      "6B",
+      "7",
+      "8"
+     ]
+    }
+   },
+   "note": "Limits depend on the ASHRAE 169 climate zone (computed by Noor, see the zone line)."
+  },
+  {
+   "id": "ashrae.90-1.window",
+   "check": "envelope.u",
+   "code": "ASHRAE 90.1",
+   "edition": "edition to be chosen when bought",
+   "clause": "5.5, Tables 5.5-0 to 5.5-8 (fenestration)",
+   "label": {
+    "en": "Window",
+    "ar": "نافذة"
+   },
+   "quantity": "U-factor",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": null,
+   "status": "needs-purchase",
+   "source": {
+    "title": "ANSI/ASHRAE/IES Standard 90.1 Energy Standard for Sites and Buildings Except Low-Rise Residential Buildings",
+    "url": "https://www.ashrae.org/technical-resources/standards-and-guidelines/read-only-versions-of-ashrae-standards",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Paid standard; ASHRAE's free read-only viewer may be read but its tables are not transcribed",
+   "verifiedBy": null,
+   "applicability": {
+    "element": "window",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "zones": {
+     "system": "ashrae169",
+     "list": [
+      "0A",
+      "0B",
+      "1A",
+      "1B",
+      "2A",
+      "2B",
+      "3A",
+      "3B",
+      "3C",
+      "4A",
+      "4B",
+      "4C",
+      "5A",
+      "5B",
+      "5C",
+      "6A",
+      "6B",
+      "7",
+      "8"
+     ]
+    }
+   },
+   "note": "Limits depend on the ASHRAE 169 climate zone (computed by Noor, see the zone line)."
+  },
+  {
+   "id": "iecc2021.c402-1-4",
+   "check": "envelope.u",
+   "code": "IECC (commercial)",
+   "edition": "2021",
+   "clause": "Table C402.1.4",
+   "label": {
+    "en": "Opaque assembly maximum U-factors",
+    "ar": "الحد الأعلى لمعامل U للعناصر المعتمة"
+   },
+   "quantity": "U-factor",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "2021 International Energy Conservation Code (Commercial)",
+    "url": "https://codes.iccsafe.org/content/IECC2021P1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "ICC code: free read-only online; codes.iccsafe.org refused the automated fetch (client error)",
+   "verifiedBy": null,
+   "applicability": {
+    "element": "wall",
+    "buildingTypes": [
+     "nonDwelling"
+    ]
+   }
+  },
+  {
+   "id": "iecc2021.c301-3.zones",
+   "check": "zone.ashrae169",
+   "code": "IECC (commercial)",
+   "edition": "2021",
+   "clause": "C301.3, Table C301.3",
+   "label": {
+    "en": "Climate zone definitions (CDD10, HDD18; marine, dry, moist)",
+    "ar": "تعريفات المناطق المناخية"
+   },
+   "quantity": "climate zone",
+   "unit": "",
+   "comparison": "info",
+   "limit": null,
+   "status": "transcribed-pending",
+   "source": {
+    "title": "2021 IECC Code and Commentary, Chapter 3 [CE] sample (ICC free sample PDF)",
+    "url": "https://shop.iccsafe.org/media/wysiwyg/material/3810S21-Sample.pdf",
+    "page": "p. C3-3, Table C301.3 and Section C301.3 items 3-5",
+    "accessed": "2026-12-11"
+   },
+   "licence": "ICC free sample; thresholds cited as facts, text not reprinted",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
+   "note": "Noor computes the zone from these definitions (ASHRAE 169 uses the same thermal criteria). Daily mean = mean of 24 hourly values (basis not stated in the free text). As read: zone 1 is printed '5000 < CDD10 < 6000' and zones 3-5 'CDD10 < 3500' (zone 5's IP column also prints CDD50 < 6,300 where zones 3-4 print ≤): check on the printed page."
+  },
+  {
+   "id": "leed41.sda.avg1",
+   "check": "leed.sda.avg1",
+   "code": "LEED v4.1 BD+C",
+   "edition": "v4.1",
+   "clause": "EQ credit Daylight, Option 1",
+   "label": {
+    "en": "Average sDA300/50% for 1 point",
+    "ar": "متوسط sDA لنقطة واحدة"
+   },
+   "quantity": "share of floor area",
+   "unit": "share",
+   "comparison": "min",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "LEED v4.1 Building Design and Construction (rating system), EQ credit Daylight",
+    "url": "https://www.usgbc.org/sites/default/files/2020-11/LEED-v41-BD-C-Rating-System_7-2020.pdf",
+    "accessed": "2026-12-11"
+   },
+   "licence": "USGBC: free download; LEED® is a registered trademark of the U.S. Green Building Council; values cited only",
+   "verifiedBy": null,
+   "candidate": {
+    "value": 0.4,
+    "seen": "Noor default (compliance/leed.ts), checked against LEEDuser NC-v4.1 EQc7"
+   },
+   "note": "Free official PDF, but usgbc.org refused automated reading (robots). The compliance panel keeps its default, checked against LEEDuser (secondary source)."
+  },
+  {
+   "id": "leed41.sda.avg2",
+   "check": "leed.sda.avg2",
+   "code": "LEED v4.1 BD+C",
+   "edition": "v4.1",
+   "clause": "EQ credit Daylight, Option 1",
+   "label": {
+    "en": "Average sDA300/50% for 2 points",
+    "ar": "متوسط sDA لنقطتين"
+   },
+   "quantity": "share of floor area",
+   "unit": "share",
+   "comparison": "min",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "LEED v4.1 Building Design and Construction (rating system), EQ credit Daylight",
+    "url": "https://www.usgbc.org/sites/default/files/2020-11/LEED-v41-BD-C-Rating-System_7-2020.pdf",
+    "accessed": "2026-12-11"
+   },
+   "licence": "USGBC: free download; LEED® is a registered trademark of the U.S. Green Building Council; values cited only",
+   "verifiedBy": null,
+   "candidate": {
+    "value": 0.55,
+    "seen": "Noor default (compliance/leed.ts), checked against LEEDuser NC-v4.1 EQc7"
+   },
+   "note": "Free official PDF, but usgbc.org refused automated reading (robots). The compliance panel keeps its default, checked against LEEDuser (secondary source)."
+  },
+  {
+   "id": "leed41.sda.avg3",
+   "check": "leed.sda.avg3",
+   "code": "LEED v4.1 BD+C",
+   "edition": "v4.1",
+   "clause": "EQ credit Daylight, Option 1",
+   "label": {
+    "en": "Average sDA300/50% for 3 points",
+    "ar": "متوسط sDA لثلاث نقاط"
+   },
+   "quantity": "share of floor area",
+   "unit": "share",
+   "comparison": "min",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "LEED v4.1 Building Design and Construction (rating system), EQ credit Daylight",
+    "url": "https://www.usgbc.org/sites/default/files/2020-11/LEED-v41-BD-C-Rating-System_7-2020.pdf",
+    "accessed": "2026-12-11"
+   },
+   "licence": "USGBC: free download; LEED® is a registered trademark of the U.S. Green Building Council; values cited only",
+   "verifiedBy": null,
+   "candidate": {
+    "value": 0.75,
+    "seen": "Noor default (compliance/leed.ts), checked against LEEDuser NC-v4.1 EQc7"
+   },
+   "note": "Free official PDF, but usgbc.org refused automated reading (robots). The compliance panel keeps its default, checked against LEEDuser (secondary source)."
+  },
+  {
+   "id": "leed41.sda.exemplary",
+   "check": "leed.sda.exemplary",
+   "code": "LEED v4.1 BD+C",
+   "edition": "v4.1",
+   "clause": "EQ credit Daylight, Option 1",
+   "label": {
+    "en": "Healthcare: average sDA300/50% for exemplary performance",
+    "ar": "الرعاية الصحية: متوسط sDA للأداء المتميز"
+   },
+   "quantity": "share of floor area",
+   "unit": "share",
+   "comparison": "min",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "LEED v4.1 Building Design and Construction (rating system), EQ credit Daylight",
+    "url": "https://www.usgbc.org/sites/default/files/2020-11/LEED-v41-BD-C-Rating-System_7-2020.pdf",
+    "accessed": "2026-12-11"
+   },
+   "licence": "USGBC: free download; LEED® is a registered trademark of the U.S. Green Building Council; values cited only",
+   "verifiedBy": null,
+   "candidate": {
+    "value": 0.75,
+    "seen": "Noor default (compliance/leed.ts), checked against LEEDuser NC-v4.1 EQc7"
+   },
+   "note": "Free official PDF, but usgbc.org refused automated reading (robots). The compliance panel keeps its default, checked against LEEDuser (secondary source)."
+  },
+  {
+   "id": "leed41.sda.space",
+   "check": "leed.sda.space",
+   "code": "LEED v4.1 BD+C",
+   "edition": "v4.1",
+   "clause": "EQ credit Daylight, Option 1",
+   "label": {
+    "en": "Each regularly occupied space: sDA for the extra point",
+    "ar": "sDA لكل فراغ للنقطة الإضافية"
+   },
+   "quantity": "share of floor area",
+   "unit": "share",
+   "comparison": "min",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "LEED v4.1 Building Design and Construction (rating system), EQ credit Daylight",
+    "url": "https://www.usgbc.org/sites/default/files/2020-11/LEED-v41-BD-C-Rating-System_7-2020.pdf",
+    "accessed": "2026-12-11"
+   },
+   "licence": "USGBC: free download; LEED® is a registered trademark of the U.S. Green Building Council; values cited only",
+   "verifiedBy": null,
+   "candidate": {
+    "value": 0.55,
+    "seen": "Noor default (compliance/leed.ts), checked against LEEDuser NC-v4.1 EQc7"
+   },
+   "note": "Free official PDF, but usgbc.org refused automated reading (robots). The compliance panel keeps its default, checked against LEEDuser (secondary source)."
+  },
+  {
+   "id": "leed41.ase.max",
+   "check": "leed.ase.max",
+   "code": "LEED v4.1 BD+C",
+   "edition": "v4.1",
+   "clause": "EQ credit Daylight, Option 1",
+   "label": {
+    "en": "ASE1000,250 above which glare must be addressed",
+    "ar": "حد ASE الذي يستوجب معالجة الوهج"
+   },
+   "quantity": "share of floor area",
+   "unit": "share",
+   "comparison": "max",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "LEED v4.1 Building Design and Construction (rating system), EQ credit Daylight",
+    "url": "https://www.usgbc.org/sites/default/files/2020-11/LEED-v41-BD-C-Rating-System_7-2020.pdf",
+    "accessed": "2026-12-11"
+   },
+   "licence": "USGBC: free download; LEED® is a registered trademark of the U.S. Green Building Council; values cited only",
+   "verifiedBy": null,
+   "candidate": {
+    "value": 0.1,
+    "seen": "Noor default (compliance/leed.ts), checked against LEEDuser NC-v4.1 EQc7"
+   },
+   "note": "Free official PDF, but usgbc.org refused automated reading (robots). The compliance panel keeps its default, checked against LEEDuser (secondary source)."
+  },
+  {
+   "id": "ashrae55.info",
+   "check": "info",
+   "code": "ASHRAE 55",
+   "edition": "edition to be chosen when bought",
+   "clause": "—",
+   "label": {
+    "en": "Thermal environmental conditions for human occupancy",
+    "ar": "Thermal environmental conditions for human occupancy"
+   },
+   "quantity": "—",
+   "unit": "",
+   "comparison": "info",
+   "limit": null,
+   "status": "needs-purchase",
+   "source": {
+    "title": "ASHRAE 55: Thermal environmental conditions for human occupancy",
+    "url": "https://www.ashrae.org/technical-resources/standards-and-guidelines",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Paid standard: not transcribed",
+   "verifiedBy": null
+  },
+  {
+   "id": "ashrae62-1.info",
+   "check": "info",
+   "code": "ASHRAE 62.1",
+   "edition": "edition to be chosen when bought",
+   "clause": "—",
+   "label": {
+    "en": "Ventilation and acceptable indoor air quality",
+    "ar": "Ventilation and acceptable indoor air quality"
+   },
+   "quantity": "—",
+   "unit": "",
+   "comparison": "info",
+   "limit": null,
+   "status": "needs-purchase",
+   "source": {
+    "title": "ASHRAE 62.1: Ventilation and acceptable indoor air quality",
+    "url": "https://www.ashrae.org/technical-resources/standards-and-guidelines",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Paid standard: not transcribed",
+   "verifiedBy": null
+  },
+  {
+   "id": "ieslm-83.info",
+   "check": "info",
+   "code": "IES LM-83",
+   "edition": "edition to be chosen when bought",
+   "clause": "—",
+   "label": {
+    "en": "Approved method: spatial daylight autonomy and annual sunlight exposure",
+    "ar": "Approved method: spatial daylight autonomy and annual sunlight exposure"
+   },
+   "quantity": "—",
+   "unit": "",
+   "comparison": "info",
+   "limit": null,
+   "status": "needs-purchase",
+   "source": {
+    "title": "IES LM-83: Approved method: spatial daylight autonomy and annual sunlight exposure",
+    "url": "https://www.ies.org/standards/",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Paid standard: not transcribed",
+   "verifiedBy": null
+  }
+ ]
+}

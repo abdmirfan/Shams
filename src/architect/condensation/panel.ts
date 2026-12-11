@@ -16,6 +16,8 @@ import { checkConstruction, monthlyClimate, vapourLayers, type ConstructionCheck
 import { fill, AR, EN, type CStrings } from "./strings";
 import { chartSvg, criticalMonth, interfaceLabels, iso, monthRows, verdictLines } from "./format";
 import { defaultSettings, normalizeSettings, type CondensationSettings, type HumidityClass } from "./settings";
+import { CONDENSATION_KEYS, phiSiCr } from "../codepacks/wire";
+import { refsBlock } from "../codepacks/refs";
 
 export const cstr = (): CStrings => (lang() === "ar" ? AR : EN);
 
@@ -54,6 +56,9 @@ export class CondensationPanel {
     this.s = normalizeSettings(s);
     if (this.root) this.build();
   }
+
+  /** Code-pack limits changed: recalculate with the climate already read. */
+  recompute() { void this.compute(); }
 
   /** The site or climate changed. */
   refresh() {
@@ -133,7 +138,7 @@ export class CondensationPanel {
       if (my !== this.run || this.disposed) return;
       const check = checkConstruction(
         c, prop, monthlyClimate(climate.dryBulb, climate.rh),
-        { humidityClass: this.s.humidityClass, coolTo: this.s.cooled ? 24 : null }, vapourTight);
+        { humidityClass: this.s.humidityClass, coolTo: this.s.cooled ? 24 : null, phiSiCr: phiSiCr() }, vapourTight);
       this.show(el, c, check, climate.label);
     } catch (e) {
       if (my !== this.run || this.disposed) return;
@@ -151,6 +156,7 @@ export class CondensationPanel {
     clear(el);
     if (label) el.append(h("p", { class: "muted small", "data-role": "weather-file" }, fill(T.weatherFile, { label: iso(label) })));
     for (const l of verdictLines(check, interfaceLabels(c, name, T), name, T)) el.append(h("p", { class: l.kind === "warn" ? "warn" : l.kind === "ok" ? "ok" : "muted", role: "note" }, l.text));
+    el.append(refsBlock(CONDENSATION_KEYS));
     const r = check.result;
     if (!r) return;
     const rows = monthRows(r, T);

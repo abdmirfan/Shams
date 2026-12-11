@@ -11,6 +11,7 @@ import { loadBuiltinClimate } from "../../climate/builtin";
 import { pickSaveTarget } from "../../export/save";
 import type { OverheatingInput } from "./adapter";
 import { OverheatingPanel, ostr, type OverheatingDeps } from "./panel";
+import { OVERHEATING_KEYS, packWatcher } from "../codepacks/wire";
 
 type Source = () => Promise<OverheatingInput | null> | OverheatingInput | null;
 let source: Source = () => null;
@@ -50,10 +51,12 @@ export const OVERHEATING_MODULE: AnalysisModule = {
   create(host: AnalysisHost): AnalysisPanel {
     const panel = new OverheatingPanel(overheatingDeps(host));
     panels.add(panel);
+    // Shown again: setActive(true) recomputes anyway, so a stale mark needs nothing more.
+    const watch = packWatcher(OVERHEATING_KEYS, () => void panel.compute());
     return {
       render: (el) => panel.renderPanel(el),
-      setActive: (on) => panel.setActive(on),
-      dispose: () => { panels.delete(panel); panel.dispose(); },
+      setActive: (on) => { watch.shown(on); panel.setActive(on); },
+      dispose: () => { watch.off(); panels.delete(panel); panel.dispose(); },
       isRunning: () => false,
       getSettings: () => panel.getSettings(),
       applySettings: (s) => panel.applySettings(s),
