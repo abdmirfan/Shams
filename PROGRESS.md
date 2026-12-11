@@ -219,21 +219,24 @@ Shared material system (docs/ladybug-parity.md sections 11-12). Library version 
 - BESTEST (Standard 140 Section 7): `tools/engines/bestest/`, results in its README and project files `validation/bestest/`. Opus review done (project files reviews/review-bestest.md): 41 of 42 annual loads in limits (650/950 with the ventilation fan, 960 sunspace as two rooms), 900 cooling fails (+10.8 % vs E+). Next: terrain setting in the UI (main thread); E2 real HVAC.
 - Energy model builder: `buildEnergyModel` (src/energy/assemble.ts) + default programs from DOE prototypes (programs-data.ts, Iraqi week) + construction set iraq-typical. E+ clean on 4 programs.
 
-## PAUSED 2026-12-11 08:07 Baghdad (Irfan asleep; resume only on his go)
-Main build state at the pause (main 0db560a):
-- In progress: 2 GB models on a 16 GB laptop. Laptop run (40M-triangle OBJ, 1.5 GB) showed the
-  import estimate about 1.4x too high (142 vs ~102 B/tri) and the budget counting standby memory
-  oddly, so the file was refused. Fix half done on branch `claude/memory-budget-wip` (bddc10e,
-  unreviewed, not building-checked): per-family recalibration (`tests/estimate_calibration.rs`,
-  OBJ group costs were mid-run), `needsMemoryOk` error + "Open anyway" dialog (`src/ui/memoryask.ts`)
-  up to a hard cap the core computes. Next: finish calibration (never underestimate any family),
-  tests, Opus review, then Windows run on the laptop (incl. peak RSS printing 0 there).
-- Waiting on Irfan (cards in the main thread): merge PR 4 (carbon, overheating, green-building
-  pre-check, future-climate button; head 8881f25) and then paste `reviews/carbon-credits-for-main.md`
-  notices + Methods; downloads (DESNZ, OEKOBAUDAT samples, CLF, PVGIS-SARAH3 for the ERA5 DNI/diffuse check).
-- Laptop queue: real-GPU check of the future-climate switch, daylight-on-runEngine checks,
-  live OEKOBAUDAT fetch, live-link manual tests. No laptop run is active.
-- After engines PR 3 + rooms branch merge: wire RoomStore (services.rooms, "room" role, rolechange).
+## PAUSED 2026-12-11 14:59 Baghdad (Irfan: pause the whole project; resume only on his go)
+Main build state at the pause (main 10f8ad6):
+- Done today: memory estimate + "Open anyway" (f3b1de0; laptop 40M OBJ passed), climate release
+  2026.2d default (satellite-corrected direct/diffuse split, a8e46d3), rooms wired (bd1b0ff,
+  "room+glass"), carbon/bridges/condensation Methods + notices, sun-path size slider 50-400 %
+  (ProjectState.sunPathScale; dome fit from its ground origin), sun disc follows dome size,
+  transparent chart PNG cards + label halos, host services modelSha/replaceModel/clearModel/
+  projectName/saveFile pdf+noorlink, .gitattributes LF for data/future/*.txt.
+- Laptop GUI rounds 1-2 passed (Open anyway, 2026.2d credits, future climate, OEKOBAUDAT, slider,
+  carbon scroll, booklet EN/AR, massing replace). EnergyPlus 25.2 pack installed on D:. Round 3
+  (power-cut run, sun disc, halos, PR 16 gumball) was the last task before the pause.
+- Code packs: 40 rows verified from page images (laptop, pushed 93863ed on claude/code-packs-1796986209,
+  PR 17 open). Skipped at the pause: Al Sa'fat 2nd edition (Jan 2023) blind read + v2.0/EDGE Part 1
+  promotions (URLs in the reports thread note), and a full-suite laptop rerun after PR 19
+  (renormalize data/future first). Iraqi 508 and CIBSE TM59 2026 not obtainable (not online / login).
+- Open main-build items: table-shaped ResultExport (power-cut, overheating), multi-page PDF in
+  src/export/pdf.ts, "Import cancelled" line not re-translated on a language switch, ribbon UI,
+  face-level glass, full-app audit, native IFC/3DM for 2 GB, live-link manual tests. No installer.
 
 ## Known gaps / next steps
 - Tauri CSP: `script-src` has `'unsafe-eval'` because rhino3dm's embind glue builds functions with `new Function` (review B1); `'wasm-unsafe-eval'` is for all wasm (rhino3dm, web-ifc, Draco, meshopt). web-ifc runs single-threaded (no SharedArrayBuffer, no workers, no blob:); the Draco decoder starts its own blob: workers, already covered by `worker-src 'self' blob:`.
