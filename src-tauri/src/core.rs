@@ -308,7 +308,9 @@ pub(crate) async fn run_job<T: Send + 'static>(
         j.remove(id);
     }
     let out = out.and_then(|r| r);
-    if progress.cancelled() {
+    // A cancel after the job's point of no return (a save renamed over the file) changes nothing:
+    // its own result is reported, so the page never says "nothing was written" when it was.
+    if progress.cancelled() && !progress.is_committed() {
         return Err("cancelled".into());
     }
     out
@@ -467,9 +469,11 @@ pub fn model_cache_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     app.path().app_local_data_dir().map(|d| d.join("model-cache")).map_err(|e| e.to_string())
 }
 
-/// A file name as the user sees it ("house.obj"): no folders, not empty.
+/// A file name as the user sees it ("house.obj"): no folders, not empty. Only
+/// a label for the importer (format, companion names), never joined to a
+/// path, so a colon (possible in names from macOS) is fine (review N6).
 fn plain_name(n: &str) -> bool {
-    !n.is_empty() && n.len() <= 255 && !n.contains(['/', '\\', ':', '\0']) && n != "." && n != ".."
+    !n.is_empty() && n.len() <= 255 && !n.contains(['/', '\\', '\0']) && n != "." && n != ".."
 }
 
 /// A file named by the page: `{path}` the user picked in the open dialog or
@@ -492,7 +496,7 @@ fn granted_file(app: &AppHandle, cache: &std::path::Path, v: &serde_json::Value)
     let cached = v.get("cached").and_then(|c| c.as_str()).unwrap_or("");
     let name = v.get("name").and_then(|n| n.as_str()).unwrap_or("");
     if !noor_core::modelfile::is_cache_name(cached) || !plain_name(name) {
-        return Err("bad file reference".into());
+        return Err(noor_core::import::types::ImportFail::new("badFile").with("detail", "bad file reference").to_json());
     }
     let p = cache.join(cached);
     if !p.is_file() {
@@ -527,6 +531,31 @@ pub async fn core_import_path(app: AppHandle, state: State<'_, CoreState>, reque
     .await
 }
 
+/// Copies model files into the model cache without importing them (formats
+/// the page parses: IFC, 3DM, glTF, ...), so saving takes them from the cache
+/// (review S7). Body: meta {jobId, files: [{path} | {cached, name}]}. Answer
+/// meta {files: [{sha256, size, file}]}.
+#[tauri::command]
+pub async fn core_cache_files(app: AppHandle, state: State<'_, CoreState>, request: Request<'_>) -> Result<Response, String> {
+    crate::guard::guarded(async move {
+        let bytes = body(&state, &request)?;
+        let r = Reader::parse(&bytes)?;
+        let id = job_id(&r)?;
+        let cache = model_cache_dir(&app)?;
+        let list = r.meta.get("files").and_then(|c| c.as_array()).map(|a| a.as_slice()).unwrap_or(&[]);
+        if list.is_empty() || list.len() > 64 {
+            return Err("bad request".into());
+        }
+        let mut files = Vec::with_capacity(list.len());
+        for f in list {
+            files.push(granted_file(&app, &cache, f)?.1);
+        }
+        let out = run_job(&app, &state, &id, move |p| noor_core::import::cache_files(&files, &cache, p)).await?;
+        respond(&state, out)
+    })
+    .await
+}
+
 /// Reads up to PIECE bytes of a model-cache file (saving a project embeds the
 /// model from its cache copy: the bytes that were imported and hashed).
 #[tauri::command]
@@ -548,14 +577,39 @@ pub async fn model_cache_read(app: AppHandle, file: String, offset: u64, length:
 }
 
 /// Drops model-cache files unused for a week, then the oldest while the cache
-/// holds more than 20 GB (at start-up, off the UI thread).
+/// holds more than 20 GB, but never one used in the last two days (another
+/// Noor window may still save from it; review S2). At start-up, off the UI
+/// thread.
 pub fn prune_model_cache(app: &AppHandle) {
     if let Ok(dir) = model_cache_dir(app) {
         std::thread::spawn(move || {
-            let week = Duration::from_secs(7 * 24 * 3600);
-            noor_core::modelfile::prune(&dir, week, 20 << 30, &[]);
+            let day = Duration::from_secs(24 * 3600);
+            noor_core::modelfile::prune(&dir, 7 * day, 20 << 30, 2 * day, &[]);
         });
     }
+}
+
+/// Marks the model-cache files the open project uses as used now, so pruning
+/// in another Noor window never takes them (the page calls this every hour).
+/// Returns the names that are gone.
+#[tauri::command]
+pub async fn model_cache_touch(app: AppHandle, files: Vec<String>) -> Result<Vec<String>, String> {
+    if files.len() > 64 || !files.iter().all(|f| noor_core::modelfile::is_cache_name(f)) {
+        return Err("bad request".into());
+    }
+    let dir = model_cache_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        files
+            .into_iter()
+            .filter(|f| {
+                let p = dir.join(f);
+                noor_core::modelfile::touch(&p);
+                !p.is_file()
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Sun hours per cell on the current context. Body: points, normals, sun,

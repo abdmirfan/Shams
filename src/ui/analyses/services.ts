@@ -24,6 +24,10 @@ export interface HostClimate {
   dni: Float32Array;
   /** Dry-bulb temperature, °C, 8760 hours. */
   dryBulb: Float32Array;
+  /** Dew-point temperature, °C, 8760 hours. */
+  dewPoint: Float32Array;
+  /** Relative humidity, %, 8760 hours. */
+  rh: Float32Array;
   /** The climate file's label, e.g. "Baghdad ERA5 2026.2". */
   label: string;
 }
@@ -71,7 +75,7 @@ export function makeServices(d: ServiceDeps): HostServices {
   return {
     async climate() {
       const src = currentClimate() ?? (await loadBuiltinClimate(d.siteId(), d.release() ?? undefined));
-      return { dni: src.data.dni, dryBulb: src.data.dryBulb, label: src.label };
+      return { dni: src.data.dni, dryBulb: src.data.dryBulb, dewPoint: src.data.dewPoint, rh: src.data.rh, label: src.label };
     },
 
     pickGlass() {

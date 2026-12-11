@@ -458,6 +458,62 @@ trusted). Entries of 2 GiB and more get ZIP64 fields. Paths: written as
 save_file_atomic allows; read only for `.noor`/`.shams` files the user chose
 (fs scope, persisted), in Documents/Desktop/Downloads, or autosaves.
 
+### After the review of steps 2–5 (reviews/review-2gb-steps2-5.md)
+
+- **Reading hostile files (B1, S3).** The central directory is scanned first
+  (names, duplicates, counts) before anything is inflated. Only the first
+  `model/*` entry, up to 32 companions, `project.json` and `thumbnail.png`
+  are taken; other entries are skipped. Small entries total at most 64 MB and
+  are allocated with `mem::try_capacity`. A read that fails removes the cache
+  files it created, and nothing else.
+- **Saving reuses the file it replaces (S5).** Model and companion entries
+  carry the comment `noor-sha256:<sha> level:<L>`. When the file being
+  replaced has an entry with the same tag, it is raw-copied (no new deflate).
+  A user Save first inflates that entry once to check its CRC; an autosave
+  does not. A missing working copy is not an error when the old file
+  supplies the entry. A working copy whose hash no longer matches its name is
+  never saved (`workingCopy` error).
+- **Cancel has a commit point (S1).** `Progress::commit()` is called just
+  before the temporary file replaces the target. A cancel after that point
+  still reports success, because the file was replaced.
+- **Temporary files (S9).** Every atomic write first removes
+  `<file>.<pid>-<n>.tmp` siblings older than an hour. The close handler waits
+  for a running Save and the last autosave, up to 60 s, with a card.
+- **Autosaves (S5, N4)** live under the *local* app data folder
+  (`%LOCALAPPDATA%`, not roaming). Older roaming autosaves are moved at
+  start-up. `project_write` accepts only `autosave/*.autosave.noor` there.
+  Autosaves are capped at 5 GiB in total; the newest is always kept.
+- **Opening from the cache (S4).** A model or companion that is already a
+  cache file is used where it is (`Cached::existing`). It is not copied or
+  hashed again; its name is its hash.
+- **Pruning (S2, N3).** At start-up, the cache drops files unused for 7 days.
+  It then drops the oldest files while it holds more than 20 GB, but never a
+  file used in the last 2 days. Each window touches its model's cache files
+  every hour (`model_cache_touch`), so another window's start-up never takes
+  them.
+- **Formats parsed in the page (S7).** IFC, 3DM, glTF and the like are first
+  copied into the cache by `core_cache_files`. The page reads that copy, and
+  the model keeps cache references as its source. Saves then stay native for
+  every format.
+- **Errors (S6).** The core answers with codes, and the page shows each in
+  English or Arabic:
+  - `diskFull {gb, drive}`: `drive` is "project" or "data". For a write that
+    hit a full disk, `gb` is the stored size of the entries.
+  - `notAllowed`
+  - `refused`
+  - `workingCopy {damaged}`
+  - `notZip`
+- **Paths (S8, N5, N6).**
+  - Dropped folders are no longer added to the fs scope
+    (`scopeDroppedPaths: false`).
+  - Opening refuses odd Windows names (ADS, `NUL.noor`).
+  - The Documents/Desktop/Downloads check compares paths after resolving
+    links and junctions.
+  - A colon is allowed in model names, since a name is only a label.
+- **Not changed (N8).** On cancel, the zip writer still writes a central
+  directory into the temporary file before the file is deleted. It is a few
+  kilobytes, and forgetting the writer would leak the file handle on Windows.
+
 ## Large meshes on the GPU: display chunks (2 GB work, step 6)
 
 WebGL uploads each vertex attribute and each index as one GPU buffer. On
@@ -487,3 +543,31 @@ therefore drawn as chunks of at most 1 Mi triangles and 1 Mi vertices (at most
   from the model after a lost GPU context is restored.
 - Hover and selection tints on a chunked layer copy the object's own
   positions instead of borrowing (and so uploading) the layer's.
+
+### Simpler view while moving, and the graphics-memory warning (step 6)
+
+- **While the camera moves on a slow machine** (src/viewport/motion.ts), the
+  view goes "light" after 3 frames in a row that each take more than 1/24 s.
+  Only frames drawn back to back while navigating count. In the light view:
+  - the pixel ratio drops to 1;
+  - the edges are hidden (except in Wireframe);
+  - ambient occlusion is off.
+
+  The full view returns 250 ms after the last camera move. Exports switch to
+  it at once. A machine that keeps up never sees a change.
+  `node test/e2e/motion.mjs` (after `npx vite build`) drags the camera the
+  same way twice, once with every frame fast and once with every frame slow.
+  It checks, in Shaded and Rendered, that the still images afterwards are
+  identical byte for byte.
+- **Fixed on the way:** after any window resize or export on a high-DPI
+  screen, Rendered mode computed ambient occlusion at half resolution. The
+  resize hook resized the AO pass to CSS pixels after the composer had sized
+  it correctly.
+- **Graphics memory.** On Windows, `gpu_adapters` (src-tauri/src/gpu.rs,
+  DXGI) reports each adapter's dedicated and shared memory. The page picks
+  the adapter named in the WebGL renderer string, or else the largest. For an
+  integrated chip (under 1 GB dedicated), dedicated plus shared memory
+  counts. Once a model is drawn, `vp.displayBytes()` sums the geometry buffers
+  that are uploaded, chunks included. If that is 60 % or more of the card's
+  memory, a dismissable notice says so. The notice is a hint only: nothing is
+  simplified, and analyses and exports always use the full model.

@@ -10,6 +10,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const ROOT = join(__dirname, "..", "src");
+/** Every panel.ts under src (analysis and report panels run on the UI thread), as paths relative to src. */
+const panels = (dir = ""): string[] =>
+  readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? panels(dir ? `${dir}/${e.name}` : e.name) : e.name === "panel.ts" ? [dir ? `${dir}/${e.name}` : e.name] : []);
 /** Modules that run on the UI thread. */
 const UI_THREAD = [
   ...["ui", "viewport", "project", "export"].flatMap((d) => readdirSync(join(ROOT, d)).filter((f) => f.endsWith(".ts")).map((f) => `${d}/${f}`)),
@@ -18,7 +22,8 @@ const UI_THREAD = [
   ...readdirSync(join(ROOT, "native")).filter((f) => f.endsWith(".ts")).map((f) => `native/${f}`), // review B2
   // Live link (docs/live-link.md): format.ts is the import worker's reader, the rest runs here.
   ...readdirSync(join(ROOT, "link")).filter((f) => f.endsWith(".ts") && f !== "format.ts").map((f) => `link/${f}`),
-].filter((f) => !["export/encode-core.ts", "export/encode-worker.ts", "project/zip-core.ts", "project/zip-worker.ts"].includes(f)); // the workers' own code
+  ...panels(),
+].filter((f, i, all) => all.indexOf(f) === i).filter((f) => !["export/encode-core.ts", "export/encode-worker.ts", "project/zip-core.ts", "project/zip-worker.ts"].includes(f)); // the workers' own code
 
 /** Heavy calls and where (file:what) a UI-thread call is allowed on purpose. */
 const HEAVY = [

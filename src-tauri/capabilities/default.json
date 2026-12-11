@@ -23,6 +23,8 @@
       "allow": [
         { "path": "$APPDATA" },
         { "path": "$APPDATA/**" },
+        { "path": "$APPLOCALDATA/autosave" },
+        { "path": "$APPLOCALDATA/autosave/**" },
         { "path": "$DOCUMENT/**" },
         { "path": "$DESKTOP/**" },
         { "path": "$DOWNLOAD/**" }

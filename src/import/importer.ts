@@ -25,7 +25,7 @@ import type { ImportReport, LayerData, ModelSource, ObjectRange, ParsedModel, Pa
 import { ImportError, UNIT_SCALE } from "./types";
 import { canFallBackToMainThread } from "./fallback";
 import { layerRoleChanged, refreshGlass, registerLayer } from "./objectroles";
-import { nativeImport, nativeImportPath } from "../native/import";
+import { nativeCacheFiles, nativeImport, nativeImportPath } from "../native/import";
 import { diskSize, readDiskFile, type DiskFile } from "../native/modelcache";
 import { partAt, partRange, setPartsOn } from "./pieces";
 
@@ -230,9 +230,16 @@ export async function importDisk(model: DiskFile, companions: DiskFile[], opts: 
   }
   checkSize(await diskSize(model)); // refused before reading gigabytes into the page
   try {
-    const file = await readDiskFile(model, opts.signal);
-    const comps = await Promise.all(companions.map((c) => readDiskFile(c, opts.signal)));
-    return await importFile(file, { ...opts, companions: comps });
+    // Formats the page parses: the core copies the files into the model cache first, the page
+    // reads that copy, and the model keeps the cache references as its source, so saving and
+    // autosave take the model from the cache instead of the page (review S7).
+    const cached = await nativeCacheFiles([model, ...companions], opts);
+    const at = (f: DiskFile, i: number): DiskFile => (cached ? { cached: cached[i], name: f.name } : f);
+    const file = await readDiskFile(at(model, 0), opts.signal);
+    const comps = await Promise.all(companions.map((c, i) => readDiskFile(at(c, i + 1), opts.signal)));
+    const m = await importFile(file, { ...opts, companions: comps });
+    if (cached) m.source = { model: cached[0], companions: companions.map((c, i) => ({ name: c.name, data: cached[i + 1] })) };
+    return m;
   } catch (e) {
     if ((e as Error)?.name === "AbortError") throw new ImportError("aborted");
     throw e;

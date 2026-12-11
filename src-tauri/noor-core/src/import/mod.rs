@@ -631,7 +631,13 @@ pub fn run_path(model: &std::path::Path, name: &str, companions: &[(String, std:
     if size > MAX_MAPPED_FILE_BYTES {
         return Err(ImportFail::new("tooBig").with("gb", format!("{:.1}", MAX_MAPPED_FILE_BYTES as f64 / (1u64 << 30) as f64)).to_json());
     }
-    let cached = copy_into_cache(model, cache_dir, progress).map_err(copy_fail)?;
+    // A model already in the cache (a project's unpacked model, a re-import) is used where it is:
+    // cache files are named by the hash they were checked against when written (review S4).
+    let in_cache = |p: &std::path::Path| if p.parent() == Some(cache_dir) { crate::modelfile::Cached::existing(p) } else { None };
+    let cached = match in_cache(model) {
+        Some(c) => c,
+        None => copy_into_cache(model, cache_dir, progress).map_err(copy_fail)?,
+    };
     let mut comps: Vec<(String, Vec<u8>)> = Vec::new();
     let mut comp_meta = Vec::new();
     for (n, p) in companions {
@@ -639,7 +645,10 @@ pub fn run_path(model: &std::path::Path, name: &str, companions: &[(String, std:
         if size > MAX_COMPANION_BYTES {
             return Err(ImportFail::new("tooBig").with("gb", "0.25").to_json());
         }
-        let c = copy_into_cache(p, cache_dir, progress).map_err(copy_fail)?;
+        let c = match in_cache(p) {
+            Some(c) => c,
+            None => copy_into_cache(p, cache_dir, progress).map_err(copy_fail)?,
+        };
         let bytes = std::fs::read(&c.path).map_err(|e| fail(e.to_string()))?;
         comp_meta.push(json!({ "name": n, "sha256": c.sha256, "size": c.size, "file": c.path.file_name().and_then(|f| f.to_str()).unwrap_or("") }));
         comps.push((n.clone(), bytes));
@@ -656,5 +665,77 @@ pub fn run_path(model: &std::path::Path, name: &str, companions: &[(String, std:
             Ok(encode_with(imp, t0.elapsed().as_secs_f64(), Some(cache)))
         }
         Err(e) => Err(e.to_json()),
+    }
+}
+
+/// Copies files into the model cache (hashed on the way) without importing
+/// them: models the page parses itself (IFC, 3DM, glTF, ...), so a project
+/// saves them from the cache like an OBJ (review S7). A file already in the
+/// cache is used where it is. Answer meta `files`: [{sha256, size, file}] in
+/// the order given. A copy made before a failure is left for pruning.
+pub fn cache_files(files: &[std::path::PathBuf], cache_dir: &std::path::Path, progress: &Progress) -> Result<Container, String> {
+    use crate::modelfile::{copy_into_cache, Cached, CopyError};
+    let mut out = Vec::with_capacity(files.len());
+    for f in files {
+        let c = match if f.parent() == Some(cache_dir) { Cached::existing(f) } else { None } {
+            Some(c) => c,
+            None => copy_into_cache(f, cache_dir, progress).map_err(|e| match e {
+                CopyError::Cancelled => ImportFail::aborted().to_json(),
+                CopyError::DiskFull { needed } => ImportFail::new("diskFull").with("gb", gb_up(needed)).to_json(),
+                CopyError::Io(_) if progress.cancelled() => ImportFail::aborted().to_json(),
+                CopyError::Io(e) => ImportFail::new("badFile").with("detail", e).to_json(),
+            })?,
+        };
+        out.push(json!({ "sha256": c.sha256, "size": c.size, "file": c.path.file_name().and_then(|f| f.to_str()).unwrap_or("") }));
+    }
+    Ok(Writer::new(json!({ "files": out })).into_container())
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use crate::progress::Progress;
+
+    /// Review S4: importing a file that is already in the model cache (a
+    /// project's unpacked model) neither copies nor re-hashes it.
+    #[test]
+    fn a_model_in_the_cache_is_imported_where_it_is() {
+        let d = std::env::temp_dir().join(format!("noor-runpath-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let cache = d.join("cache");
+        std::fs::create_dir_all(&cache).unwrap();
+        let src = d.join("m.obj");
+        std::fs::write(&src, b"o a\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+        let c = crate::modelfile::copy_into_cache(&src, &cache, &Progress::new()).unwrap();
+        let before = std::fs::metadata(&c.path).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let out = super::run_path(&c.path, "m.obj", &[], serde_json::json!({}), &cache, &Progress::new()).unwrap();
+        let meta = crate::wire::Reader::parse(&out.try_into_bytes().unwrap()).unwrap().meta;
+        assert_eq!(meta["cache"]["model"]["sha256"], serde_json::json!(c.sha256));
+        assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 1, "no new file, no part file");
+        assert!(std::fs::metadata(&c.path).unwrap().modified().unwrap() >= before);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn files_are_cached_without_import_and_a_cached_one_is_not_copied_again() {
+        let d = std::env::temp_dir().join(format!("noor-cachefiles-{}", std::process::id()));
+        let cache = d.join("cache");
+        std::fs::create_dir_all(&d).unwrap();
+        let src = d.join("house.ifc");
+        std::fs::write(&src, b"ISO-10303-21;").unwrap();
+        let read = |out: crate::wire::Container| crate::wire::Reader::parse(&out.try_into_bytes().unwrap()).unwrap().meta["files"].clone();
+        let first = read(super::cache_files(std::slice::from_ref(&src), &cache, &Progress::new()).unwrap());
+        let name = first[0]["file"].as_str().unwrap().to_string();
+        assert!(name.ends_with(".ifc") && crate::modelfile::is_cache_name(&name));
+        assert_eq!(first[0]["size"], serde_json::json!(13));
+        let again = read(super::cache_files(&[cache.join(&name)], &cache, &Progress::new()).unwrap());
+        assert_eq!(again, first);
+        assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 1);
+        let p = Progress::new();
+        p.cancel();
+        let other = d.join("other.3dm");
+        std::fs::write(&other, b"3D Geometry").unwrap();
+        assert!(super::cache_files(&[other], &cache, &p).err().unwrap().contains("aborted"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
