@@ -311,6 +311,7 @@ namespace Noor.Link
             void IExportSink.Add(MeshPart p)
             {
                 if (p.TriangleCount == 0) return;
+                p.Name = Wire.CleanName(p.Name);
                 Wire.Validate(p);
                 if (Wire.RecordLength(p) > MaxRecord) { Problem = $"object {p.Id} is too large to send ({p.TriangleCount} triangles); it was skipped."; return; }
                 Wire.WriteRecord(writer, p);
@@ -485,7 +486,7 @@ namespace Noor.Link
             ObjectsSent += j.Objects;
             LastSync = DateTime.Now;
             if (j.Problem != null) Message?.Invoke(j.Problem + (j.Skipped > 1 ? $" ({j.Skipped} objects skipped)" : ""));
-            if (j.Full) Message?.Invoke($"Sent {j.Objects} objects to Noor.");
+            if (j.Full) Message?.Invoke($"Sending {j.Objects} objects to Noor."); // queued: Noor has not answered yet
         }
 
         /// <summary>Decides what a failure means. Returns true when the agent can go on (with a full sync).</summary>

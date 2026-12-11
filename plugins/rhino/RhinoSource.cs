@@ -196,12 +196,9 @@ namespace Noor.Link.Rhino
         {
             if (key.StartsWith("c:", StringComparison.Ordinal)) return Colour(key.Substring(2));
             if (!key.StartsWith("m:", StringComparison.Ordinal) || !Guid.TryParse(key.Substring(2), out var id)) return null;
-            for (int i = 0; i < doc.Materials.Count; i++)
-            {
-                var m = doc.Materials[i];
-                if (m != null && !m.IsDeleted && m.Id == id) return Describe(m);
-            }
-            return null; // deleted: its objects now show another material
+            int i = doc.Materials.Find(id, true);
+            var m = i >= 0 && i < doc.Materials.Count ? doc.Materials[i] : null;
+            return m != null && !m.IsDeleted ? Describe(m) : null; // deleted: its objects now show another material
         }
 
         void AddInstance(PartBuilder b, InstanceDefinition? def, Transform xf, Look look, IExportSink sink, double s, int depth)
@@ -294,16 +291,16 @@ namespace Noor.Link.Rhino
         /// Owners on a layer or any of its sublayers (hidden ones too: showing a layer must send them),
         /// and block instances with a piece on one of those layers, nested blocks included.
         /// </summary>
-        public List<string> OwnersOnLayerTree(int layerIndex)
+        public List<string> OwnersOnLayerTrees(IReadOnlyCollection<int> layerIndices)
         {
             var found = new List<string>();
-            if (layerIndex < 0 || layerIndex >= doc.Layers.Count) return found;
-            var root = doc.Layers[layerIndex];
-            var set = new HashSet<int> { layerIndex };
+            var roots = layerIndices.Where(i => i >= 0 && i < doc.Layers.Count).Select(i => doc.Layers[i]).Where(l => l != null).ToList();
+            if (roots.Count == 0) return found;
+            var set = new HashSet<int>(roots.Select(l => l.Index));
             for (int i = 0; i < doc.Layers.Count; i++)
             {
                 var l = doc.Layers[i];
-                if (l != null && !l.IsDeleted && l.IsChildOf(root)) set.Add(i);
+                if (l != null && !l.IsDeleted && roots.Any(r => l.IsChildOf(r))) set.Add(i);
             }
             // Per definition: does any piece (nested included) sit on these layers? Worked out once per call.
             var uses = new Dictionary<int, bool>();

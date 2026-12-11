@@ -1,6 +1,7 @@
 // Noor live link for Rhino 8: the plug-in, its one command (NoorLink) and the link that
 // follows the document's changes. docs/live-link.md section 8.1 explains the choices.
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -214,7 +215,10 @@ namespace Noor.Link.Rhino
 
         void Tick()
         {
-            if (!running || !agent.WantsStep(DateTime.UtcNow)) return;
+            if (!running) return;
+            bool layers;
+            lock (changedLayers) layers = changedLayers.Count > 0;
+            if (!layers && !agent.WantsStep(DateTime.UtcNow)) return;
             if (Interlocked.Exchange(ref scheduled, 1) == 1) return;
             RhinoApp.InvokeOnUiThread(new Action(Pump));
         }
@@ -227,6 +231,7 @@ namespace Noor.Link.Rhino
             if (Command.InCommand()) return;
             try
             {
+                MarkLayerObjects();
                 agent.Step(Budget);
             }
             catch (Exception e)
@@ -302,7 +307,24 @@ namespace Noor.Link.Rhino
             if (e.EventType == LayerTableEventType.Modified && e.OldState is Layer o && e.NewState is Layer n
                 && o.IsVisible == n.IsVisible && o.Name == n.Name && o.ParentLayerId == n.ParentLayerId
                 && o.Color == n.Color && o.RenderMaterialIndex == n.RenderMaterialIndex) return;
-            foreach (var id in source.OwnersOnLayerTree(e.LayerIndex)) agent.MarkChanged(id);
+            // Only noted here; the objects are found in the next step, with one walk for every
+            // layer changed meanwhile ("One layer on" changes dozens of layers at once).
+            lock (changedLayers) changedLayers.Add(e.LayerIndex);
+        }
+
+        /// <summary>Layers changed since the last step: their objects are marked with one walk over the document.</summary>
+        readonly HashSet<int> changedLayers = new HashSet<int>();
+
+        void MarkLayerObjects()
+        {
+            List<int> layers;
+            lock (changedLayers)
+            {
+                if (changedLayers.Count == 0) return;
+                layers = changedLayers.ToList();
+                changedLayers.Clear();
+            }
+            foreach (var id in source.OwnersOnLayerTrees(layers)) agent.MarkChanged(id);
         }
 
         // An edited material only redefines its table entry (no geometry is sent); a deleted one

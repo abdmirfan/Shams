@@ -245,6 +245,8 @@ static class Program
     {
         readonly System.Net.Sockets.TcpListener l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         public int Requests;
+        /// <summary>The frame kind (bytes 6–7 of the body) of each request, in order.</summary>
+        public readonly List<int> Kinds = new();
         public int Port => ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
         public FakeNoor(params int[] answers)
         {
@@ -259,13 +261,16 @@ static class Program
                         var st = c.GetStream();
                         var buf = new byte[1 << 16];
                         string got = "";
-                        while (!got.Contains("\r\n\r\n")) { int n = st.Read(buf, 0, buf.Length); if (n == 0) break; got += Encoding.ASCII.GetString(buf, 0, n); }
+                        while (!got.Contains("\r\n\r\n")) { int n = st.Read(buf, 0, buf.Length); if (n == 0) break; got += Encoding.Latin1.GetString(buf, 0, n); }
                         var m = System.Text.RegularExpressions.Regex.Match(got, "Content-Length: *(\\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                        int body = m.Success ? int.Parse(m.Groups[1].Value) : 0, have = got.Length - got.IndexOf("\r\n\r\n") - 4;
-                        while (have < body) { int n = st.Read(buf, 0, buf.Length); if (n == 0) break; have += n; }
+                        int body = m.Success ? int.Parse(m.Groups[1].Value) : 0;
+                        var bytes = new List<byte>(Encoding.Latin1.GetBytes(got.Substring(got.IndexOf("\r\n\r\n") + 4)));
+                        while (bytes.Count < body) { int n = st.Read(buf, 0, buf.Length); if (n == 0) break; bytes.AddRange(buf.AsSpan(0, n).ToArray()); }
+                        lock (Kinds) Kinds.Add(bytes.Count >= 8 ? BitConverter.ToUInt16(bytes.ToArray(), 6) : 0);
                         Interlocked.Increment(ref Requests);
                         int status = answers[Math.Min(k, answers.Length - 1)];
                         if (status == 0) continue; // keep the connection open, say nothing
+                        if (status == 1) { Thread.Sleep(300); status = 200; } // slow, then fine
                         string json = status == 200 ? "{\"ok\":true}" : "{\"ok\":false,\"code\":\"busy\",\"message\":\"busy\"}";
                         var head = $"HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {json.Length}\r\nConnection: close\r\n\r\n";
                         st.Write(Encoding.ASCII.GetBytes(head + json));
@@ -317,6 +322,29 @@ static class Program
                 agent.Bye();
                 sender.Dispose();
                 Check(sw.ElapsedMilliseconds < 1000, $"bye and close took {sw.ElapsedMilliseconds} ms with Noor silent");
+                // Connecting runs on the CAD's main thread: hello gives up after 5 s (re-review X4).
+                using var c = new Connection(new Endpoint(noor.Port, token));
+                sw.Restart();
+                try { c.Hello(); Check(false, "hello reports a Noor that does not answer"); }
+                catch (LinkException h) { Check(h.Code == "offline" && sw.ElapsedMilliseconds < 7000, $"hello gave up after {sw.ElapsedMilliseconds} ms ({h.Code})"); }
+            }
+            // Closing mid-update: what is committed and the bye still go; an update that was never
+            // committed is dropped (re-review X4).
+            using (var noor = new FakeNoor(1, 200))
+            {
+                var sender = new Sender(new Connection(new Endpoint(noor.Port, token)));
+                byte[] F(FrameKind k) => Wire.Frame(k, new Dictionary<string, object?> { ["session"] = "s" }, new ArraySegment<byte>(Array.Empty<byte>()));
+                sender.Enqueue(F(FrameKind.Commit)); // on the way (Noor is slow) while the rest waits
+                Thread.Sleep(100);
+                foreach (var k in new[] { FrameKind.Begin, FrameKind.Objects, FrameKind.Commit, FrameKind.Begin, FrameKind.Objects, FrameKind.Bye })
+                    sender.Enqueue(F(k));
+                sender.Dispose();
+                var until = DateTime.UtcNow.AddSeconds(5);
+                while (noor.Requests < 5 && DateTime.UtcNow < until) Thread.Sleep(20);
+                Thread.Sleep(200);
+                string got; lock (noor.Kinds) got = string.Join(",", noor.Kinds);
+                Check(got == "4,1,2,4,5", "frames sent after closing mid-update: " + got + " (want 4,1,2,4,5)");
+                Check(sender.QueuedBytes == 0, "nothing counted as queued afterwards, got " + sender.QueuedBytes);
             }
         }
         finally { Connection.RetryDelays = saved; }
@@ -329,6 +357,8 @@ static class Program
         public readonly Dictionary<string, (string Layer, double X, bool Glass, int Pieces)> Objects = new();
         public int Exports;
         public int[] ConcreteColour = { 200, 200, 200 };
+        /// <summary>Names to give objects instead of their id.</summary>
+        public readonly Dictionary<string, string> Names = new();
         public MaterialEntry? DescribeMaterial(string key) => key switch
         {
             "concrete" => new MaterialEntry { Name = "Concrete", Color = (int[])ConcreteColour.Clone() },
@@ -341,7 +371,8 @@ static class Program
         {
             Exports++;
             if (!Objects.TryGetValue(owner, out var o)) return;
-            int layer = sink.Layer(o.Layer, o.Layer == "Site" ? "context" : null);
+            // Layer "!": a layer index Noor's table does not have (only Noor can refuse that).
+            int layer = o.Layer == "!" ? 999 : sink.Layer(o.Layer, o.Layer == "Site" ? "context" : null);
             int mat = o.Glass
                 ? sink.Material("glass", () => new MaterialEntry { Name = "Glass", Color = new[] { 150, 200, 220 }, Opacity = 0.3, Glass = true })
                 : sink.Material("concrete", () => DescribeMaterial("concrete")!);
@@ -359,7 +390,7 @@ static class Program
                 var b = new PartBuilder();
                 for (int v = 0; v < 8; v++) b.AddVertex(o.X + CubeP[3 * v], k * 2 + CubeP[3 * v + 1], CubeP[3 * v + 2]);
                 for (int t = 0; t < CubeI.Length; t += 3) b.AddTriangle(CubeI[t], CubeI[t + 1], CubeI[t + 2], mat);
-                sink.Add(b.Build(o.Pieces == 1 ? owner : owner + "#" + k, owner, layer)!);
+                sink.Add(b.Build(o.Pieces == 1 ? owner : owner + "#" + k, Names.TryGetValue(owner, out var nm) ? nm : owner, layer)!);
             }
         }
     }
@@ -376,6 +407,21 @@ static class Program
             Thread.Sleep(5);
         }
         throw new TimeoutException("agent never settled");
+    }
+
+    static Dictionary<string, string> SnapshotNames(byte[] snap)
+    {
+        var d = new Dictionary<string, string>();
+        int at = RecordsStart(snap);
+        while (at < snap.Length)
+        {
+            int len = BitConverter.ToInt32(snap, at), idLen = BitConverter.ToInt32(snap, at + 8);
+            string id = Encoding.UTF8.GetString(snap, at + 12, idLen);
+            int nameAt = at + 12 + ((idLen + 3) & ~3);
+            d[id] = Encoding.UTF8.GetString(snap, nameAt + 4, BitConverter.ToInt32(snap, nameAt));
+            at += len;
+        }
+        return d;
     }
 
     static List<(string Id, int Layer, double X)> SnapshotRecords(byte[] snap)
@@ -472,7 +518,7 @@ static class Program
                 Check(layers["Site"].GetProperty("role").GetString() == "context" && layers.Count == 3, "layer table with roles");
                 Check(head.GetProperty("materials").EnumerateArray().Any(m => m.TryGetProperty("glass", out var g) && g.GetBoolean()), "glass material");
                 Check(Math.Abs(recs.First(r => r.Id == "w2").X - 3.5) < 1e-12, "origin is the object's centre in metres");
-                Check(messages.Any(m => m.Contains("Sent 4 objects")), "the user is told: " + string.Join(" | ", messages));
+                Check(messages.Any(m => m.Contains("Sending 4 objects")), "the user is told: " + string.Join(" | ", messages));
 
                 // Delta: w2 moves, win loses a piece, site is deleted, w1 becomes empty (hidden).
                 int exportsBefore = src.Exports;
@@ -548,11 +594,41 @@ static class Program
                 Check(c2.Hello().GetProperty("session").ValueKind == JsonValueKind.Null, "bye ends the session (Noor keeps the model)");
             });
 
+            Run("round trip: a bad name or a stray object does not stop the link (re-review N1)", () =>
+            {
+                var src = new FakeSource();
+                src.Objects["good"] = ("Walls", 0, false, 1);
+                src.Objects["tab"] = ("Walls", 2, false, 1);
+                src.Objects["arabic"] = ("Walls", 4, false, 1);
+                src.Objects["far"] = ("Walls", 2e9, false, 1);
+                src.Objects["#hash"] = ("Walls", 6, false, 1);
+                src.Names["tab"] = "Window\t01\n";
+                src.Names["arabic"] = new string('ن', 201); // 402 bytes
+                using var sender = new Sender(new Connection(ep));
+                var agent = new LinkAgent(src, sender);
+                var messages = new List<string>();
+                agent.Message += messages.Add;
+                int rev = Volatile.Read(ref revision) + 1;
+                Settle(agent, sender);
+                Check(agent.Stopped == null, "the link goes on: " + agent.Stopped?.Message);
+                var snap = WaitFor(rev);
+                var recs = SnapshotRecords(snap);
+                Check(string.Join(",", recs.Select(r => r.Id)) == "arabic,good,tab", "the good objects and the cleaned names arrive: " + string.Join(",", recs.Select(r => r.Id)));
+                var names = SnapshotNames(snap);
+                Check(names["tab"] == "Window01", "control characters dropped from a name: " + names["tab"]);
+                Check(names["arabic"] == new string('ن', 200), "a long name cut to 400 bytes on a character boundary");
+                Check(messages.Any(m => m.Contains("far") && m.Contains("stray")), "the stray object is skipped and named: " + string.Join(" | ", messages));
+                Check(Wire.CleanName("a\uD83D\uDE00" + new string('x', 396) + "\uD83D\uDE00") == "a\uD83D\uDE00" + new string('x', 395), "a pair of surrogates is never split");
+                agent.Bye();
+                var bye = Stopwatch.StartNew();
+                while (bye.ElapsedMilliseconds < 3000 && !sender.Idle) Thread.Sleep(10);
+            });
+
             Run("round trip: a frame Noor refuses is resent once, then the link stops", () =>
             {
                 var src = new FakeSource();
                 src.Objects["ok"] = ("Walls", 0, false, 1);
-                src.Objects["#bad"] = ("Walls", 3, false, 1); // an id Noor does not accept
+                src.Objects["bad"] = ("!", 3, false, 1); // a layer Noor does not know: only Noor can refuse it
                 using var sender = new Sender(new Connection(ep));
                 var agent = new LinkAgent(src, sender);
                 var messages = new List<string>();

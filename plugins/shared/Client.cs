@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -139,7 +140,8 @@ namespace Noor.Link
         }
 
         /// <summary>GET /v1/hello: checks the port and the token. Returns Noor's answer.</summary>
-        public JsonElement Hello() => Send(new HttpRequestMessage(HttpMethod.Get, "v1/hello"));
+        /// <remarks>Runs on the CAD's main thread when connecting, so it gives up after 5 s (not the 120 s of a frame).</remarks>
+        public JsonElement Hello() => Send(new HttpRequestMessage(HttpMethod.Get, "v1/hello"), TimeSpan.FromSeconds(5));
 
         /// <summary>Pauses before each new try when Noor does not answer or is busy (about 10 s in all).</summary>
         public static TimeSpan[] RetryDelays = { TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(6) };
@@ -176,12 +178,13 @@ namespace Noor.Link
             return Send(req);
         }
 
-        JsonElement Send(HttpRequestMessage req)
+        JsonElement Send(HttpRequestMessage req, TimeSpan? limit = null)
         {
             try
             {
+                using var cts = new CancellationTokenSource(limit ?? Timeout.InfiniteTimeSpan);
                 using (req)
-                using (var resp = http.Send(req))
+                using (var resp = http.Send(req, cts.Token))
                 {
                     using var s = resp.Content.ReadAsStream();
                     var buf = new MemoryStream();
@@ -263,8 +266,8 @@ namespace Noor.Link
             lock (gate)
             {
                 error = null;
+                foreach (var f in queue) queued -= f.Length; // not a frame on the way: Run counts it off
                 queue.Clear();
-                queued = 0;
             }
         }
 
@@ -350,6 +353,16 @@ namespace Noor.Link
             lock (gate)
             {
                 stopping = true;
+                // Frames of an update that will never be committed are dropped (re-review X4): what is
+                // queued up to the last commit still goes, then only the bye.
+                static FrameKind Kind(byte[] f) => f.Length >= 8 ? (FrameKind)BitConverter.ToUInt16(f, 6) : 0;
+                var all = queue.ToList();
+                int lastCommit = all.FindLastIndex(f => Kind(f) == FrameKind.Commit);
+                var keep = all.Where((f, i) => i <= lastCommit || Kind(f) == FrameKind.Bye).ToList();
+                queue.Clear();
+                foreach (var f in keep) queue.Enqueue(f);
+                // A frame on the way is still counted in `queued`; Run takes it off when it is done.
+                queued -= all.Sum(f => (long)f.Length) - keep.Sum(f => (long)f.Length);
                 Monitor.PulseAll(gate);
             }
         }

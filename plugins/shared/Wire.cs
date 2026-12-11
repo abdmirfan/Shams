@@ -131,6 +131,48 @@ namespace Noor.Link
 
         /// <summary>Noor's limits (protocol.rs): material runs per record, vertices and triangles per record.</summary>
         public const int MaxGroups = 4096, MaxVertices = 1 << 26, MaxTriangles = 1 << 26;
+        /// <summary>Noor's limits on an id and a name, in UTF-8 bytes, and on an origin, in metres.</summary>
+        public const int MaxId = 200, MaxName = 400;
+        public const double MaxOrigin = 1e9;
+
+        /// <summary>
+        /// An object name as Noor takes it: control characters (tabs, line breaks) dropped, cut to
+        /// at most 400 UTF-8 bytes without splitting a character. Names are only labels, so the
+        /// object is sent with the cleaned name rather than refused.
+        /// </summary>
+        public static string CleanName(string? name)
+        {
+            if (string.IsNullOrEmpty(name)) return "";
+            var sb = new StringBuilder(name.Length);
+            int bytes = 0;
+            for (int i = 0; i < name.Length; i++)
+            {
+                char c = name[i];
+                if (char.IsControl(c)) continue;
+                int n;
+                if (char.IsHighSurrogate(c) && i + 1 < name.Length && char.IsLowSurrogate(name[i + 1])) n = 4;
+                else if (char.IsSurrogate(c)) continue; // a lone half of a pair is not text
+                else n = c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+                if (bytes + n > MaxName) break;
+                bytes += n;
+                sb.Append(c);
+                if (n == 4) sb.Append(name[++i]);
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>Noor's rule for ids (protocol.rs id_ok): 1 to 200 bytes, no control characters, at most one '#', not first.</summary>
+        public static bool IdOk(string id)
+        {
+            if (string.IsNullOrEmpty(id) || Encoding.UTF8.GetByteCount(id) > MaxId || id[0] == '#') return false;
+            int hashes = 0;
+            foreach (var c in id)
+            {
+                if (char.IsControl(c)) return false;
+                if (c == '#' && ++hashes > 1) return false;
+            }
+            return true;
+        }
 
         /// <summary>
         /// Noor's own checks, run before sending: a count out of range, an index out of range or a coordinate
@@ -139,6 +181,8 @@ namespace Noor.Link
         /// </summary>
         public static void Validate(MeshPart p)
         {
+            if (!IdOk(p.Id)) throw new InvalidDataException($"object {p.Id}: the id is not one Noor takes (1 to {MaxId} bytes, no control characters, at most one '#', not first)");
+            if (p.Name != CleanName(p.Name)) throw new InvalidDataException($"object {p.Id}: the name has control characters or is longer than {MaxName} bytes");
             int vc = p.VertexCount, tc = p.TriangleCount;
             if (vc < 3 || tc < 1 || vc > MaxVertices || tc > MaxTriangles) throw new InvalidDataException($"object {p.Id}: {vc} vertices and {tc} triangles is out of range");
             if (p.Groups.Count < 1 || p.Groups.Count > MaxGroups) throw new InvalidDataException($"object {p.Id}: {p.Groups.Count} material runs (Noor takes 1 to {MaxGroups})");
@@ -152,6 +196,8 @@ namespace Noor.Link
             foreach (var v in p.Positions) if (!float.IsFinite(v) || Math.Abs(v) > 1e7f) throw new InvalidDataException($"object {p.Id}: coordinate out of range");
             foreach (var i in p.Indices) if (i < 0 || i >= vc) throw new InvalidDataException($"object {p.Id}: index out of range");
             if (!double.IsFinite(p.OriginX) || !double.IsFinite(p.OriginY) || !double.IsFinite(p.OriginZ)) throw new InvalidDataException($"object {p.Id}: origin not finite");
+            if (Math.Abs(p.OriginX) > MaxOrigin || Math.Abs(p.OriginY) > MaxOrigin || Math.Abs(p.OriginZ) > MaxOrigin)
+                throw new InvalidDataException($"object {p.Id}: more than {MaxOrigin:0e0} m from the model's origin (a stray object?)");
         }
     }
 
@@ -195,7 +241,7 @@ namespace Noor.Link
             double[] lo = { double.MaxValue, double.MaxValue, double.MaxValue }, hi = { double.MinValue, double.MinValue, double.MinValue };
             for (int i = 0; i < pts.Count; i += 3)
                 for (int k = 0; k < 3; k++) { lo[k] = Math.Min(lo[k], pts[i + k]); hi[k] = Math.Max(hi[k], pts[i + k]); }
-            var p = new MeshPart { Id = id, Name = name, Layer = layer, OriginX = (lo[0] + hi[0]) / 2, OriginY = (lo[1] + hi[1]) / 2, OriginZ = (lo[2] + hi[2]) / 2 };
+            var p = new MeshPart { Id = id, Name = Wire.CleanName(name), Layer = layer, OriginX = (lo[0] + hi[0]) / 2, OriginY = (lo[1] + hi[1]) / 2, OriginZ = (lo[2] + hi[2]) / 2 };
             var o = new[] { p.OriginX, p.OriginY, p.OriginZ };
             p.Positions = new float[pts.Count];
             for (int i = 0; i < pts.Count; i++) p.Positions[i] = (float)(pts[i] - o[i % 3]);
