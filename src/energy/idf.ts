@@ -59,7 +59,16 @@ export interface IdfInput {
   thermal: ThermalData;
   /** Site from the climate file header (used for design days and the IDF header; the run takes the EPW's own). */
   site: { name: string; latitude: number; longitude: number; timeZone: number; elevation: number };
-  /** Monthly building-surface ground temperatures, °C; omitted = EnergyPlus default (18 °C). */
+  /**
+   * Ground contact. "kiva" (default): EnergyPlus's Kiva 2-D ground model,
+   * driven by the climate file, for every floor on the ground (slab on grade,
+   * exposed perimeter from the walls standing on its edges; no ground
+   * temperatures needed). "fixed": the plain Ground boundary with
+   * `groundTemps` (monthly °C) or EnergyPlus's constant 18 °C, as Honeybee
+   * writes it (for like-for-like validation).
+   */
+  ground?: "kiva" | "fixed";
+  /** Monthly building-surface ground temperatures, °C ("fixed" ground only); omitted = EnergyPlus default (18 °C). */
   groundTemps?: number[];
   /**
    * Design-day conditions (design-days.ts). With them the ideal-loads system
@@ -206,6 +215,39 @@ function setConstruction(model: EnergyModel, room: EnergyRoom, f: EnergyFace): s
   return b === "ground" ? set.groundFloor : b === "outdoors" ? set.exposedFloor : set.interiorFloor;
 }
 
+/**
+ * Length of a floor's edges that carry an outside wall of the same room (the
+ * slab's exposed perimeter for Kiva). An edge counts when a wall with an
+ * outdoors boundary has both its end points on it (within 1 mm).
+ */
+export function exposedPerimeter(room: EnergyRoom, floor: EnergyFace): number {
+  const p = floor.polygon;
+  const near = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1e-3;
+  const onSegment = (q: number[], a: number[], b: number[]) => {
+    const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], aq = [q[0] - a[0], q[1] - a[1], q[2] - a[2]];
+    const l2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2;
+    const t = (aq[0] * ab[0] + aq[1] * ab[1] + aq[2] * ab[2]) / l2;
+    return t >= -1e-6 && t <= 1 + 1e-6 && near(q, [a[0] + t * ab[0], a[1] + t * ab[1], a[2] + t * ab[2]]);
+  };
+  let total = 0;
+  for (let i = 0; i < p.length; i++) {
+    const a = p[i], b = p[(i + 1) % p.length];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    // Covered length: walls standing on this edge, measured along it.
+    let covered = 0;
+    for (const w of room.faces) {
+      if (w.type !== "wall" || w.boundary.kind !== "outdoors") continue;
+      const on = w.polygon.filter((q) => onSegment(q, a, b));
+      if (on.length < 2) continue;
+      const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const ts = on.map((q) => ((q[0] - a[0]) * ab[0] + (q[1] - a[1]) * ab[1] + (q[2] - a[2]) * ab[2]) / len);
+      covered += Math.max(...ts) - Math.min(...ts);
+    }
+    total += Math.min(len, covered);
+  }
+  return total;
+}
+
 // ---------------------------------------------------------------- main
 
 /**
@@ -268,7 +310,8 @@ export function writeIdf(input: IdfInput): IdfOutput {
   w.obj("HeatBalanceAlgorithm", ["ConductionTransferFunction", 200]);
   w.obj("ShadowCalculation", ["PolygonClipping", "Periodic", 30, 15000]);
   w.obj("Site:Location", [safeName(site.name || "Site"), site.latitude, site.longitude, site.timeZone, site.elevation]);
-  if (input.groundTemps) {
+  const kiva = (input.ground ?? "kiva") === "kiva";
+  if (input.groundTemps && !kiva) {
     if (input.groundTemps.length !== 12) throw new Error("groundTemps needs 12 monthly values");
     w.obj("Site:GroundTemperature:BuildingSurface", input.groundTemps);
   }
@@ -348,6 +391,7 @@ export function writeIdf(input: IdfInput): IdfOutput {
   };
 
   // ------------------------------------------------ zones and surfaces
+  const kivaFloors: { name: string; perimeter: number }[] = [];
   for (const room of model.rooms) {
     const zone = safeName(room.id);
     w.obj("Zone", [zone, 0, 0, 0, 0, 1, room.multiplier, "autocalculate", "autocalculate", "autocalculate", null, null, "Yes"], room.name);
@@ -356,7 +400,9 @@ export function writeIdf(input: IdfInput): IdfOutput {
       // Of an interior pair, the face with the larger id gets the reversed layer order.
       const reversed = f.boundary.kind === "surface" && f.id > f.boundary.faceId;
       const cname = opaqueConstruction(cid, reversed);
-      const [obc, obcObj, sun, wind] = boundaryFields(f.boundary);
+      let [obc, obcObj, sun, wind] = boundaryFields(f.boundary);
+      const onKiva = kiva && f.boundary.kind === "ground" && f.type === "floor";
+      if (onKiva) { obc = "Foundation"; obcObj = "Slab_on_grade"; kivaFloors.push({ name: safeName(f.id), perimeter: exposedPerimeter(room, f) }); }
       w.obj("BuildingSurface:Detailed", [safeName(f.id), surfaceType(f), cname, zone, null, obc, obcObj, sun, wind, "autocalculate", ...vertices(f.polygon)]);
       for (const a of f.apertures) {
         w.obj("FenestrationSurface:Detailed", [safeName(a.id), "Window", glazingConstruction(a.glazingId), safeName(f.id), null, "autocalculate", null, 1, ...vertices(a.polygon)]);
@@ -366,6 +412,14 @@ export function writeIdf(input: IdfInput): IdfOutput {
         w.obj("FenestrationSurface:Detailed", [safeName(d.id), d.glass ? "GlassDoor" : "Door", dc, safeName(f.id), null, "autocalculate", null, 1, ...vertices(d.polygon)]);
       }
     }
+  }
+  if (kivaFloors.length) {
+    // Slab on grade, no footing wall or insulation of its own (the floor construction's layers carry any insulation);
+    // Kiva's default soil (conductivity 1.73 W/m·K, density 1842 kg/m³, specific heat 419 J/kg·K).
+    w.obj("Foundation:Kiva", ["Slab_on_grade"]);
+    for (const k of kivaFloors) w.obj("SurfaceProperty:ExposedFoundationPerimeter", [k.name, "TotalExposedPerimeter", k.perimeter]);
+    const none = kivaFloors.filter((k) => k.perimeter <= 0);
+    if (none.length) notes.push(`${none.length} ground floor(s) have no outside wall on their edges: Kiva treats them as fully interior slabs.`);
   }
   if (model.rooms.some((r) => r.faces.some((f) => f.type === "airBoundary"))) notes.push("Air boundaries are written as walls with their construction (EnergyPlus air-boundary mixing is a later stage).");
 

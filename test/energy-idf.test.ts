@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkModel, envelopeSummary, num, safeName, writeIdf, type EnergyLayer, type ThermalData } from "../src/energy/idf";
+import { checkModel, envelopeSummary, exposedPerimeter, num, safeName, writeIdf, type EnergyLayer, type ThermalData } from "../src/energy/idf";
 import { IRAQ_CALENDAR, type EnergyModel, type Schedule } from "../src/energy/model";
 import { boxRoom } from "./energy-model.test";
 import { designConditions } from "../src/energy/design-days";
@@ -165,6 +165,26 @@ describe("IDF writer", () => {
     const out = writeIdf({ model: fixture(), options: { mode: "free-running" }, thermal: stubThermal, site });
     expect(out.idf).not.toMatch(/IdealLoads|Thermostat/);
     expect(out.files.map((f) => f.name)).toEqual(["sch-equip.csv"]);
+  });
+
+  it("models ground floors with Kiva by default, fixed ground on request", () => {
+    const m = fixture();
+    const [a, b] = m.rooms;
+    // Room A: south 5 + west 6 + north 5 (east is the shared partition). Room B likewise (west shared).
+    expect(exposedPerimeter(a, a.faces.find((f) => f.name === "floor")!)).toBeCloseTo(16, 6);
+    expect(exposedPerimeter(b, b.faces.find((f) => f.name === "floor")!)).toBeCloseTo(16, 6);
+    const kiva = objects(writeIdf({ model: m, options: { mode: "ideal-loads" }, thermal: stubThermal, site }).idf);
+    expect(kiva.filter((o) => o[0] === "Foundation:Kiva")).toEqual([["Foundation:Kiva", "Slab_on_grade"]]);
+    const perims = kiva.filter((o) => o[0] === "SurfaceProperty:ExposedFoundationPerimeter");
+    expect(perims).toHaveLength(2);
+    for (const o of perims) { expect(o[2]).toBe("TotalExposedPerimeter"); expect(Number(o[3])).toBeCloseTo(16, 6); }
+    const floorA = kiva.find((o) => o[0] === "BuildingSurface:Detailed" && o[2] === "Floor" && o[4] === "room-a")!;
+    expect(floorA.slice(6, 8)).toEqual(["Foundation", "Slab_on_grade"]);
+    expect(kiva.some((o) => o[0] === "Site:GroundTemperature:BuildingSurface")).toBe(false);
+    const fixed = objects(writeIdf({ model: fixture(), options: { mode: "ideal-loads" }, thermal: stubThermal, site, ground: "fixed", groundTemps: Array(12).fill(21) }).idf);
+    expect(fixed.some((o) => o[0] === "Foundation:Kiva")).toBe(false);
+    expect(fixed.find((o) => o[0] === "BuildingSurface:Detailed" && o[2] === "Floor" && o[4] === "room-a")![6]).toBe("Ground");
+    expect(fixed.find((o) => o[0] === "Site:GroundTemperature:BuildingSurface")!.slice(1)).toEqual(Array(12).fill("21"));
   });
 
   it("design conditions for Baghdad from the typical year", () => {
