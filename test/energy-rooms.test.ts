@@ -255,11 +255,9 @@ describe.skipIf(!process.env.NOOR_EP_OUT)("makeRooms -> EnergyPlus input", () =>
 });
 
 describe("room input from the imported scene", () => {
-  it("collects rooms and glass in world metres and makes rooms off the UI thread", async () => {
+  const scene = async () => {
     const { importObj } = await import("../src/import/importer");
     const { prepareAssignable } = await import("../src/import/objectroles");
-    const { collectRoomInput } = await import("../src/energy/room-input");
-    const { makeRoomsOffThread } = await import("../src/energy/rooms-client");
     const boxObj = (name: string, x0: number, x1: number, base: number, mat: string, y0 = 0, y1 = 4, z1 = 3) => {
       const v = [[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
       const f = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
@@ -268,7 +266,14 @@ describe("room input from the imported scene", () => {
     const obj = "mtllib m.mtl\n" + boxObj("RoomA", 0, 5, 0, "Wall") + boxObj("RoomB", 5, 10, 8, "Wall") + boxObj("Pane", 1, 3, 16, "Glazing", -0.06, -0.05, 2);
     const m = importObj(obj, "rooms.obj", "newmtl Wall\nKd 0.8 0.8 0.8\nnewmtl Glazing\nKd 0.5 0.7 0.9\nd 1\n");
     prepareAssignable(m.root);
-    const { input, transfer } = collectRoomInput(m.root, (o) => (o.glass !== "none" ? "glass" : "room"), 0);
+    return m.root;
+  };
+  const kind = (o: { glass: string }) => (o.glass !== "none" ? "glass" as const : "room" as const);
+
+  it("collects rooms and glass in world metres and makes rooms off the UI thread", async () => {
+    const { collectRoomInput } = await import("../src/energy/room-input");
+    const { makeRoomsOffThread } = await import("../src/energy/rooms-client");
+    const { input, transfer } = collectRoomInput(await scene(), kind, 0);
     expect(input.objects.map((o) => [o.name, o.kind])).toEqual([["RoomA", "room"], ["RoomB", "room"], ["Pane", "glass"]]);
     expect(transfer).toHaveLength(6);
     const res = await makeRoomsOffThread(input, {}, undefined, transfer);
@@ -276,5 +281,30 @@ describe("room input from the imported scene", () => {
     expect(res.rooms.map((r) => +roomVolume(r).toFixed(3))).toEqual([60, 60]);
     expect(res.rooms[0].faces.filter((f) => f.boundary.kind === "surface")).toHaveLength(1);
     expect(res.rooms.flatMap((r) => r.faces.flatMap((f) => f.apertures)).map((a) => +polygonArea(a.polygon).toFixed(3))).toEqual([4]);
+  });
+
+  it("shares one result per model state and remakes rooms when roles change", async () => {
+    const { RoomStore } = await import("../src/energy/room-store");
+    const root = await scene();
+    const store = new RoomStore(kind, () => 0);
+    const seen: (number | null)[] = [];
+    store.subscribe((x) => seen.push(x?.version ?? null));
+    await expect(store.rooms()).rejects.toThrow("No model");
+    store.setRoot(root);
+    const [a, b] = await Promise.all([store.rooms(), store.rooms()]);
+    expect(a).toBe(b);
+    expect(store.current()).toBe(a);
+    expect(a.rooms).toHaveLength(2);
+    root.dispatchEvent({ type: "rolechange" } as never);
+    expect(store.current()).toBeNull();
+    const c = await store.rooms();
+    expect(c.version).toBe(a.version + 1);
+    expect(seen).toEqual([1, null, 2]);
+    const ctrl = new AbortController();
+    store.invalidate();
+    const p = store.rooms(ctrl.signal);
+    ctrl.abort();
+    await expect(p).rejects.toThrow("Cancelled");
+    expect((await store.rooms()).version).toBe(3);
   });
 });
