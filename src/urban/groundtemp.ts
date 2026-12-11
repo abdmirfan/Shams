@@ -1,0 +1,272 @@
+/**
+ * Ground and paving surface temperature (urban stage U4): a 1-D transient conduction model per
+ * ground cell, driven by the shortwave the cell receives (shade-aware, from the ray engine), the
+ * sky and surroundings' longwave, convection and (grass, water) evaporation.
+ *
+ * Method (own code from the published equations):
+ * - Layers from the surface down to `depth` (2 m): the profile's top layer(s), then moist soil.
+ *   Nodes sit on the surface, on every layer boundary and in between, spaced 4 mm at the surface
+ *   and growing by 1.25 per node (finer at every boundary); the bottom node is held at the
+ *   period's deep-soil temperature (annual mean air temperature of the climate file).
+ * - Backward-Euler (fully implicit) finite volumes on the nodes, 5-minute steps, tridiagonal
+ *   solve. The surface balance is linearised around the latest estimate and solved twice per step.
+ * - Surface balance (W/m², positive into the ground):
+ *     q = α·G + ε·[F_sky·IR + (1 − F_sky)·σ·T_air⁴] − ε·σ·T_s⁴ − h_c·(T_s − T_air) − LE
+ *   G: incident shortwave on the cell (hour mean); α = 1 − albedo; ε: thermal emissivity;
+ *   IR: the climate file's horizontal infrared from the sky; F_sky: the cell's cosine-weighted sky
+ *   view (obstructions radiate as black bodies at air temperature, as in EnergyPlus' exterior
+ *   longwave with ground and air at air temperature).
+ * - Convection: EnergyPlus' DOE-2 exterior model (Engineering Reference, "Outside Surface Heat
+ *   Balance"): h_c = h_n + R_f·(sqrt(h_n² + (a·V^b)²) − h_n), windward a = 3.26, b = 0.89; h_n from
+ *   Walton: surface warmer than the air (upward-facing) 9.482·|ΔT|^⅓ / (7.283 − |cos Σ|), cooler
+ *   1.810·|ΔT|^⅓ / (1.382 + |cos Σ|); R_f by roughness class (Walton 1981). V: the climate file's
+ *   10 m wind brought to `windHeight` with the EnergyPlus / ASHRAE power-law profile
+ *   V = V_met·(δ_met/z_met)^α_met·(z/δ)^α (met station open country α 0.14, δ 270 m, z 10 m).
+ * - Evaporation (grass and water only): LE = (ρ_a·c_p/γ)·(e_s(T_s) − e_a) / (r_a + r_s), with
+ *   r_a = ρ_a·c_p / h_c (the convective coefficient as a heat-transfer conductance) and r_s the
+ *   surface resistance: grass 50 s/m by day and 200 s/m at night (ASCE-EWRI 2005 standardized
+ *   short reference crop, irrigated), water 0. Saturation pressure: Tetens. Dew (LE < 0) is allowed.
+ * - Water is one well-mixed layer (a pool or fountain basin), over moist soil.
+ */
+import { ROUGHNESS_MULTIPLIER, type EnergyRoughness } from "../materials/energy";
+
+export const SIGMA = 5.670374419e-8;
+
+export interface GroundLayer {
+  /** Thermal conductivity W/m·K, density kg/m³, specific heat J/kg·K. */
+  k: number;
+  rho: number;
+  c: number;
+  /** Thickness m (the last layer is extended to the model depth). */
+  thickness: number;
+  /** Well-mixed (water): one node, no internal temperature gradient. */
+  mixed?: boolean;
+}
+
+export interface GroundProfile {
+  /** Top first. */
+  layers: GroundLayer[];
+  /** Shortwave absorptance (1 − albedo). */
+  solAbs: number;
+  /** Thermal emissivity. */
+  emissivity: number;
+  roughness: EnergyRoughness;
+  /** Evaporating surface: grass (irrigated lawn) or open water; none for dry surfaces. */
+  evaporation: "none" | "grass" | "water";
+}
+
+/** Hourly weather for the run hours (index 0 = the first hour of spin-up). EPW convention: value at the end of the hour. */
+export interface GroundWeather {
+  /** Air temperature °C. */
+  tAir: ArrayLike<number>;
+  /** Relative humidity %. */
+  rh: ArrayLike<number>;
+  /** Station pressure Pa. */
+  pressure: ArrayLike<number>;
+  /** 10 m wind m/s. */
+  wind: ArrayLike<number>;
+  /** Horizontal infrared radiation from the sky W/m². */
+  ir: ArrayLike<number>;
+  /** 1 when the sun is up during the hour (grass surface resistance day/night). */
+  day: ArrayLike<number>;
+  /** Air temperature at the end of the hour before the first run hour (°C), for interpolation. */
+  tAir0?: number;
+}
+
+export interface GroundOptions {
+  /** Model depth m (default 2). */
+  depth?: number;
+  /** Temperature held at the model depth °C. */
+  bottomT: number;
+  /** Time step s (default 300, must divide 3600): 10 min differed from 1 min by up to 0.21 K on a hot day, 5 min by less (tested). */
+  dt?: number;
+  /** Height where the wind is taken for convection, m (default 1.1). */
+  windHeight?: number;
+  /** Site terrain: power-law exponent and boundary-layer thickness (default "Suburbs": 0.22, 370 m). */
+  terrain?: { alpha: number; delta: number };
+  /** Initial temperature of all nodes (default: linear from the first air temperature to bottomT). */
+  initial?: number;
+  /** Fixed convection coefficient W/m²K in place of the DOE-2 model (checks against closed-form solutions). */
+  fixedConvection?: number;
+}
+
+/** ASHRAE terrain classes (EnergyPlus Engineering Reference, wind speed profile). */
+export const TERRAIN = {
+  open: { alpha: 0.14, delta: 270 },
+  suburbs: { alpha: 0.22, delta: 370 },
+  city: { alpha: 0.33, delta: 460 },
+} as const;
+
+/** The 10 m (open country) wind brought to height z over a terrain class. */
+export function localWind(v10: number, z: number, terrain: { alpha: number; delta: number } = TERRAIN.suburbs): number {
+  if (!(v10 > 0)) return 0;
+  return v10 * Math.pow(270 / 10, 0.14) * Math.pow(Math.max(z, 0.01) / terrain.delta, terrain.alpha);
+}
+
+/** DOE-2 exterior convection coefficient (W/m²K) of an upward-facing horizontal surface. */
+export function convectionDOE2(tSurf: number, tAir: number, wind: number, rf: number): number {
+  const dT = tAir - tSurf; // EnergyPlus sign: air minus surface
+  const a3 = Math.cbrt(Math.abs(dT));
+  // Upward-facing (cos Σ = 1): enhanced when the surface is warmer (dT < 0), reduced when cooler.
+  const hn = dT < 0 ? (9.482 * a3) / (7.283 - 1) : dT > 0 ? (1.81 * a3) / (1.382 + 1) : 1.31 * a3;
+  const f = 3.26 * Math.pow(Math.max(wind, 0), 0.89);
+  const hg = Math.sqrt(hn * hn + f * f);
+  return hn + rf * (hg - hn);
+}
+
+/** Saturation vapour pressure over water, Pa (Tetens, as in FAO-56 eq. 11). */
+export function satPressure(tC: number): number {
+  return 610.8 * Math.exp((17.27 * tC) / (tC + 237.3));
+}
+
+/** Node layout: depths, capacities per unit area (J/m²K) and conductances between nodes (W/m²K). */
+export interface GroundMesh { z: Float64Array; cap: Float64Array; cond: Float64Array }
+
+export function groundMesh(profile: GroundProfile, depth = 2): GroundMesh {
+  const z: number[] = [0];
+  const capHalf: [number, number][] = []; // per interval: rho*c*dz/2 to each end
+  const cond: number[] = [];
+  let top = 0;
+  profile.layers.forEach((l, li) => {
+    const bottom = li === profile.layers.length - 1 ? Math.max(depth, top + l.thickness) : Math.min(depth, top + l.thickness);
+    if (bottom <= top + 1e-9) return;
+    const t = bottom - top;
+    let cuts: number[];
+    if (l.mixed) cuts = [t];
+    else {
+      // Grow from both faces of the layer: 4 mm, x1.25, symmetric, so every boundary is finely resolved.
+      const steps: number[] = [];
+      let s = 0.004, acc = 0;
+      while (acc + s < t / 2) { steps.push(s); acc += s; s *= 1.25; }
+      const half = [...steps];
+      const rest = t - 2 * acc;
+      cuts = [];
+      let p = 0;
+      for (const d of half) { p += d; cuts.push(p); }
+      if (rest > 1e-9) { p += rest; cuts.push(p); }
+      for (let i = half.length - 1; i >= 0; i--) { p += half[i]; cuts.push(p); }
+      cuts[cuts.length - 1] = t;
+    }
+    let prev = 0;
+    for (const cpos of cuts) {
+      const dz = cpos - prev;
+      if (dz <= 1e-12) continue;
+      const k = l.mixed ? 1e3 : l.k; // well mixed: no internal resistance
+      cond.push(k / dz);
+      capHalf.push([(l.rho * l.c * dz) / 2, (l.rho * l.c * dz) / 2]);
+      z.push(top + cpos);
+      prev = cpos;
+    }
+    top = bottom;
+  });
+  const n = z.length;
+  const cap = new Float64Array(n);
+  capHalf.forEach(([a, b], i) => { cap[i] += a; cap[i + 1] += b; });
+  return { z: Float64Array.from(z), cap, cond: Float64Array.from(cond) };
+}
+
+export interface GroundRunResult {
+  /** Hour-mean surface temperature °C per run hour. */
+  surface: Float64Array;
+  /** Hour-mean surface fluxes W/m²: absorbed shortwave, net longwave, convection, latent (signed as gains to the surface), and conduction from the surface node downwards. */
+  balance?: { sw: Float64Array; lw: Float64Array; conv: Float64Array; latent: Float64Array; cond: Float64Array };
+}
+
+/**
+ * Runs one cell. `shortwave[h]`: incident shortwave on the surface W/m² (hour mean); `skyView`:
+ * the cell's cosine-weighted sky view (1 = open ground). Returns the hour-mean surface temperature.
+ */
+export function groundSurfaceTemperature(
+  profile: GroundProfile, weather: GroundWeather, shortwave: ArrayLike<number>, skyView: number, opt: GroundOptions,
+  withBalance = false,
+): GroundRunResult {
+  const mesh = groundMesh(profile, opt.depth ?? 2);
+  const n = mesh.z.length, last = n - 1;
+  const dt = opt.dt ?? 300;
+  const steps = Math.max(1, Math.round(3600 / dt));
+  const H = shortwave.length;
+  const zWind = opt.windHeight ?? 1.1;
+  const terrain = opt.terrain ?? TERRAIN.suburbs;
+  const rf = ROUGHNESS_MULTIPLIER[profile.roughness].rf;
+  const eps = profile.emissivity, alpha = profile.solAbs;
+  const fSky = Math.min(1, Math.max(0, skyView));
+  const T = new Float64Array(n);
+  const t0 = weather.tAir0 ?? weather.tAir[0];
+  for (let i = 0; i < n; i++) {
+    const f = mesh.z[i] / mesh.z[last];
+    T[i] = opt.initial ?? t0 + (opt.bottomT - t0) * f;
+  }
+  T[last] = opt.bottomT;
+  // Tridiagonal scratch.
+  const a = new Float64Array(n), b = new Float64Array(n), c = new Float64Array(n), d = new Float64Array(n), cp = new Float64Array(n), dp = new Float64Array(n);
+  const surface = new Float64Array(H);
+  const bal = withBalance ? { sw: new Float64Array(H), lw: new Float64Array(H), conv: new Float64Array(H), latent: new Float64Array(H), cond: new Float64Array(H) } : undefined;
+  let tPrevHour = t0;
+  for (let h = 0; h < H; h++) {
+    const tEnd = weather.tAir[h];
+    const G = Math.max(0, shortwave[h]);
+    const ir = weather.ir[h];
+    const wind = localWind(weather.wind[h], zWind, terrain);
+    const p = weather.pressure[h] > 0 ? weather.pressure[h] : 101325;
+    const ea = (satPressure(tEnd) * Math.min(100, Math.max(0, weather.rh[h]))) / 100;
+    const rs = profile.evaporation === "water" ? 0 : profile.evaporation === "grass" ? (weather.day[h] ? 50 : 200) : Infinity;
+    let sumT = 0;
+    for (let s = 1; s <= steps; s++) {
+      const ta = tPrevHour + ((tEnd - tPrevHour) * s) / steps;
+      const taK = ta + 273.15;
+      const lwIn = eps * (fSky * ir + (1 - fSky) * SIGMA * taK ** 4);
+      // Air properties for the latent term.
+      const rhoA = p / (287.05 * taK), cpA = 1005;
+      const gamma = (cpA * p) / (0.622 * 2.45e6); // Pa/K
+      const flux = (ts: number) => {
+        const tsK = ts + 273.15;
+        const hc = opt.fixedConvection ?? convectionDOE2(ts, ta, wind, rf);
+        let le = 0, dle = 0;
+        if (rs !== Infinity && hc > 0) {
+          const ra = (rhoA * cpA) / hc;
+          const k = (rhoA * cpA) / gamma / (ra + rs);
+          const es = satPressure(ts);
+          le = k * (es - ea);
+          dle = k * ((es * 17.27 * 237.3) / ((ts + 237.3) ** 2));
+        }
+        const q = alpha * G + lwIn - eps * SIGMA * tsK ** 4 - hc * (ts - ta) - le;
+        const dq = -4 * eps * SIGMA * tsK ** 3 - hc - dle;
+        return { q, dq, hc, le };
+      };
+      let guess = T[0];
+      const old = Float64Array.from(T);
+      for (let it = 0; it < 2; it++) {
+        const { q, dq } = flux(guess);
+        // Node 0: cap0/dt (T0' - T0) = cond0 (T1' - T0') + q + dq (T0' - guess)
+        for (let i = 0; i < n; i++) {
+          if (i === last) { a[i] = 0; b[i] = 1; c[i] = 0; d[i] = opt.bottomT; continue; }
+          const kw = i > 0 ? mesh.cond[i - 1] : 0, ke = mesh.cond[i];
+          const ci = mesh.cap[i] / dt;
+          a[i] = -kw; c[i] = -ke; b[i] = ci + kw + ke; d[i] = ci * old[i];
+          if (i === 0) { b[i] -= dq; d[i] += q - dq * guess; }
+        }
+        // Thomas algorithm.
+        cp[0] = c[0] / b[0]; dp[0] = d[0] / b[0];
+        for (let i = 1; i < n; i++) {
+          const m = b[i] - a[i] * cp[i - 1];
+          cp[i] = c[i] / m; dp[i] = (d[i] - a[i] * dp[i - 1]) / m;
+        }
+        T[last] = dp[last];
+        for (let i = last - 1; i >= 0; i--) T[i] = dp[i] - cp[i] * T[i + 1];
+        guess = T[0];
+      }
+      sumT += T[0];
+      if (bal) {
+        const ts = T[0], tsK = ts + 273.15, f = flux(ts);
+        bal.sw[h] += (alpha * G) / steps;
+        bal.lw[h] += (lwIn - eps * SIGMA * tsK ** 4) / steps;
+        bal.conv[h] += (-f.hc * (ts - ta)) / steps;
+        bal.latent[h] += -f.le / steps;
+        bal.cond[h] += (mesh.cond[0] * (T[0] - T[1])) / steps; // into the ground below the surface node
+      }
+    }
+    surface[h] = sumT / steps;
+    tPrevHour = tEnd;
+  }
+  return bal ? { surface, balance: bal } : { surface };
+}
