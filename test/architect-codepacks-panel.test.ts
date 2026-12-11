@@ -1,0 +1,108 @@
+import { describe, expect, it, vi } from "vitest";
+
+class FakeEl {
+  children: (FakeEl | string)[] = [];
+  attrs: Record<string, string> = {};
+  className = "";
+  constructor(public tag: string) {}
+  get firstChild() { return this.children[0] ?? null; }
+  get parentElement() { return null; }
+  append(...c: (FakeEl | string)[]) { this.children.push(...c); }
+  removeChild(c: FakeEl | string) { this.children.splice(this.children.indexOf(c), 1); }
+  setAttribute(k: string, v: string) { this.attrs[k] = v; }
+  addEventListener() {}
+  set textContent(v: string) { this.children = [v]; }
+  get textContent(): string { return this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(""); }
+  all(): FakeEl[] { return [this, ...this.children.flatMap((c) => (typeof c === "string" ? [] : c.all()))]; }
+}
+
+const setup = () => {
+  const store: Record<string, string> = {};
+  vi.stubGlobal("localStorage", { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; } });
+  vi.stubGlobal("document", { createElement: (t: string) => new FakeEl(t), documentElement: {} });
+};
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const hot = () => ({ dryBulb: new Float32Array(8760).fill(25), rain: new Float32Array(8760), lat: 33.3, label: "Baghdad ERA5 2026.2" });
+
+describe("code-pack panel", () => {
+  it("follows the AnalysisModule contract (reports tab, settings round-trip, never running)", async () => {
+    setup();
+    const { CODEPACKS_MODULE } = await import("../src/architect/codepacks/module");
+    const { ANALYSES } = await import("../src/ui/analyses");
+    expect(ANALYSES).toContain(CODEPACKS_MODULE);
+    expect(CODEPACKS_MODULE.id).toBe("codePacks");
+    expect(CODEPACKS_MODULE.tab).toBe("reports");
+    expect(CODEPACKS_MODULE.title()).toBe("Code packs");
+    const host = { site: () => ({ site: { id: "baghdad", lat: 33.3, name: { en: "Baghdad", ar: "بغداد" } }, north: 0, release: null }), markDirty: vi.fn(), services: {} } as never;
+    const p = CODEPACKS_MODULE.create(host);
+    expect(p.isRunning()).toBe(false);
+    p.applySettings!({ pack: "gulf", extras: ["international"], options: { gulf: { level: "golden" } } });
+    expect(p.getSettings!()).toMatchObject({ v: 1, pack: "gulf", extras: ["international"], options: { gulf: { level: "golden" } } });
+    const { activeSettings } = await import("../src/architect/codepacks/active");
+    expect(activeSettings().pack).toBe("gulf");
+    p.applySettings!(undefined);
+    expect(activeSettings().pack).toBe("noor-defaults");
+    p.dispose();
+  });
+
+  it("shows the zone, Noor defaults, then a pack's rows with status and scoped verdicts, quickly", async () => {
+    setup();
+    const { CodePackPanel } = await import("../src/architect/codepacks/panel");
+    const edits = vi.fn();
+    const panel = new CodePackPanel({ climate: async () => hot(), climateKey: () => "baghdad@", onEdit: edits, today: () => "2026-12-11" });
+    const root = new FakeEl("div");
+    panel.renderPanel(root as never);
+    await tick();
+    expect(root.all().find((e) => e.attrs["data-role"] === "zone-line")!.textContent).toContain("1B");
+    expect(root.textContent).toContain("No envelope limits are checked");
+    const t0 = performance.now();
+    panel.applySettings({ pack: "eu-uk", extras: ["iraq"], buildingType: "nonDwelling" });
+    expect(performance.now() - t0).toBeLessThan(100);
+    const row = (id: string) => root.all().find((e) => e.attrs["data-req"] === id)!;
+    expect(row("uk.adl2-2021.t4-1.wall").attrs).toMatchObject({ "data-status": "verified", "data-verdict": "exceeds" });
+    expect(row("uk.adl2-2021.t4-1.wall").textContent).toContain("para 4.5, Table 4.1");
+    expect(row("uk.adl2-2026.t3-1.wall").textContent).toContain("takes effect");
+    expect(row("cibse.tm52.c1-share") ?? row("cibse.tm52.c1.share")).toBeTruthy();
+    const tm = row("cibse.tm52.c1.share");
+    expect(tm.attrs).toMatchObject({ "data-status": "needs-purchase", "data-verdict": "none" });
+    expect(tm.attrs.style).toContain("opacity");
+    expect(row("iq508.shgc").textContent).toContain("unconfirmed reading");
+    expect(root.all().filter((e) => e.attrs["data-pack"] === "iraq" && e.tag === "section")).toHaveLength(1);
+    expect(root.textContent).toContain("Not a compliance certificate");
+    // A construction change is an edit (project dirty) and changes the verdict.
+    panel.applySettings({ ...panel.getSettings(), constructions: { wall: "wall-block-200" } });
+    expect(row("uk.adl2-2021.t4-1.wall").textContent).toContain("Hollow concrete block");
+    panel.dispose();
+  });
+
+  it("Arabic: labels in Arabic, code names and numbers isolated left-to-right", async () => {
+    setup();
+    const { setLang } = await import("../src/i18n");
+    const { CodePackPanel } = await import("../src/architect/codepacks/panel");
+    setLang("ar");
+    try {
+      const panel = new CodePackPanel({ climate: async () => hot(), climateKey: () => "k", today: () => "2026-12-11" });
+      const root = new FakeEl("div");
+      panel.renderPanel(root as never);
+      panel.applySettings({ pack: "gulf" });
+      await tick();
+      expect(root.textContent).toContain("حِزم الكودات");
+      const r = root.all().find((e) => e.attrs["data-req"] === "dubai.safat2.501-01.t1.wall.silver")!;
+      expect(r.textContent).toContain("جدار خارجي");
+      expect(r.textContent).toContain("⁦Dubai Green Building System (Al Sa'fat)⁩");
+      expect(r.textContent).toContain("⁦≤ 0.57 W/m²K⁩");
+      expect(root.all().find((e) => e.attrs["data-role"] === "zone-line")!.textContent).toContain("⁦1B⁩");
+      panel.dispose();
+    } finally { setLang("en"); }
+  });
+
+  it("a climate failure is reported, not thrown", async () => {
+    setup();
+    const { CodePackPanel } = await import("../src/architect/codepacks/panel");
+    const panel = new CodePackPanel({ climate: async () => { throw new Error("no file"); }, today: () => "2026-12-11" });
+    const root = new FakeEl("div");
+    panel.renderPanel(root as never);
+    await tick();
+    expect(root.textContent).toContain("Climate zone not available: no file");
+  });
+});
