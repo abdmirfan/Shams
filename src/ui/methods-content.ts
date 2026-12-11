@@ -132,7 +132,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           "Splitting relies on closed, watertight shells. Open or badly joined geometry stays joined to whatever it touches; group or split it by hand.",
           "Two coincident party-wall faces are interchangeable: either one may close either house. The pieces' shapes are right; which face belongs to which is arbitrary.",
           "Glass detection is by rules; a frame named 'window' or a tinted but opaque panel can be wrong. Check the pale-blue surfaces and click to fix them.",
-          "Glass is opaque to shadows and sun hours by default, as in Ladybug. With 'Glass lets sunlight through' it casts no shadow at all (full transmission, no reduction by its transmittance). The same setting applies to radiation. No study yet uses a partial transmittance for glass (Honeybee's visible transmittance 0.64 is kept for the planned Radiance daylight studies).",
+          "Glass is opaque to shadows and sun hours by default, as in Ladybug. With 'Glass lets sunlight through' it casts no shadow at all (full transmission, no reduction by its transmittance). The same setting applies to radiation. Only the daylight study (Radiance) uses a partial transmittance: each glazing's visible transmittance, or Honeybee's 0.64 of the generic window when the glazing has no value of its own (see Daylight).",
           "The IFC filter goes by class only. Rooftop equipment modelled as another services class is left out unless you include services; anything modelled as a proxy is always kept.",
         ],
       },
@@ -149,7 +149,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           "Glazing values are centre of glass at normal incidence; frames and angle dependence are not included.",
           "Emissivities are normal emissivities (as tabulated in CIBSE Guide C Table C3.7 and the other sources). For long-wave exchange over the whole hemisphere they are somewhat lower: the table's own ratio is 0.98 for rough and 0.95 for smooth non-metallic surfaces, so timber at 0.94 is about 0.89 to 0.92.",
           "Name matching is by keywords. A name such as 'Material 5' says nothing and gets a default; check the In use list and click to correct.",
-          "The analyses in this version do not use materials yet; the library and the per-surface assignment are in place for the radiation, daylight and urban comfort studies that follow.",
+          "Two analyses use the materials: daylight (the visible reflectance of opaque materials, with their specularity and roughness, and the visible transmittance of glazing) and ground temperature (the ground materials' build-ups and their solar and thermal properties). Sun hours, radiation and solar PV do not use them yet: glass there is opaque or fully transparent, as set above, and PV takes the ground and roof reflectance as settings.",
         ],
       },
       {
@@ -528,7 +528,6 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
       title: "Planned analyses",
       items: [
         "Sky dome and radiation rose (they reuse the radiation sky): next.",
-        "Daylight: coming in a later version.",
         "Ventilation: coming in a later version.",
       ],
     },
@@ -552,7 +551,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           "يعتمد التقسيم على أغلفة مغلقة محكمة. تبقى الهندسة المفتوحة أو سيئة الربط متصلة بما تلمسه؛ جمّعها أو افصلها يدوياً.",
           "وجها الجدار المشترك المتطابقان قابلان للتبادل: قد يُغلق أيٌّ منهما أيَّ بيت. أشكال القطع صحيحة، أما أي الوجهين لأي بيت فاعتباطي.",
           "كشف الزجاج قائم على قواعد؛ فقد يخطئ مع إطار اسمه window أو لوح ملوّن معتم. راجع الأسطح الزرقاء الفاتحة وانقر لتصحيحها.",
-          "الزجاج معتم للظلال وساعات الشمس افتراضياً كما في Ladybug. ومع خيار «الزجاج يُنفذ ضوء الشمس» لا يُلقي أي ظل (نفاذ كامل دون تخفيض بنفاذيته). ويسري الإعداد نفسه على الإشعاع. ولا تستخدم أي دراسة حالياً نفاذية جزئية للزجاج (تُحفظ نفاذية Honeybee المرئية البالغة 0.64 لدراسات الإضاءة الطبيعية المخطط لها بـ Radiance).",
+          "الزجاج معتم للظلال وساعات الشمس افتراضياً كما في Ladybug. ومع خيار «الزجاج يُنفذ ضوء الشمس» لا يُلقي أي ظل (نفاذ كامل دون تخفيض بنفاذيته). ويسري الإعداد نفسه على الإشعاع. ودراسة الإضاءة الطبيعية (Radiance) وحدها تستعمل نفاذية جزئية: النفاذية المرئية لكل زجاج، أو نفاذية Honeybee البالغة 0.64 للنافذة العامة إن لم تكن للزجاج قيمة خاصة به (انظر الإضاءة الطبيعية).",
           "مرشّح IFC يعتمد على الصنف فقط. معدات السطح المنمذجة بصنف خدمات آخر تُستبعد ما لم تُضمِّن الخدمات؛ وكل ما نُمذج كعنصر عام (Proxy) يبقى دائماً.",
         ],
       },
@@ -569,7 +568,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           "قيم الزجاج لمركز الزجاج عند السقوط العمودي؛ ولا تشمل الإطارات ولا تأثير زاوية السقوط.",
           "قيم الانبعاثية انبعاثية عمودية (كما في جدول CIBSE Guide C رقم C3.7 والمصادر الأخرى). وللتبادل الحراري طويل الموجة على نصف الكرة كله تكون أقل قليلاً: نسبة الجدول نفسه [[0.98]] للأسطح غير المعدنية الخشنة و[[0.95]] للملساء، فيصبح الخشب عند [[0.94]] نحو [[0.89]] إلى [[0.92]].",
           "مطابقة الأسماء بالكلمات المفتاحية. اسم مثل «Material 5» لا يدل على شيء فيأخذ قيمة افتراضية؛ راجع قائمة المواد المستخدمة وانقر للتصحيح.",
-          "لا تستعمل التحليلات في هذه النسخة المواد بعد؛ فالمكتبة والتعيين لكل سطح جاهزان لدراسات الإشعاع والإضاءة الطبيعية والراحة الحضرية القادمة.",
+          "تستعمل دراستان المواد: الإضاءة الطبيعية (الانعكاسية المرئية للمواد المعتمة مع لمعانها وخشونتها، والنفاذية المرئية للزجاج) وحرارة الأرض (طبقات مواد الأرض وخصائصها الشمسية والحرارية). أما ساعات الشمس والإشعاع والطاقة الشمسية الكهروضوئية فلا تستعملها بعد: الزجاج فيها معتم أو شفاف تماماً كما ضُبط أعلاه، وتأخذ الكهروضوئية انعكاسية الأرض والسطح إعدادين.",
         ],
       },
       {
@@ -914,7 +913,6 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
       title: "تحليلات مخطط لها",
       items: [
         "قبة السماء ووردة الإشعاع (تعيدان استخدام سماء الإشعاع): قريباً.",
-        "الإضاءة الطبيعية: في إصدار لاحق.",
         "التهوية: في إصدار لاحق.",
       ],
     },
