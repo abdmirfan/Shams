@@ -14,7 +14,8 @@
  * resolves to an opaque material by the automatic rules gets the generic
  * window instead; a material set by the user always wins.
  *
- * Nothing here is sent to Radiance or EnergyPlus yet (stage M1).
+ * The daylight study writes these triangles to Radiance (daylight/model.ts) and the ground temperature
+ * study reads the ground materials (urban/groundprofiles.ts); nothing goes to EnergyPlus yet.
  */
 import * as THREE from "three";
 import { layerStructure, layerWorldMatrix, sourceLayers } from "../import/objectroles";

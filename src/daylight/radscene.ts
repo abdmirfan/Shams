@@ -18,7 +18,8 @@
  *      void glass m<i> 0 0 3 tn tn tn
  *  - screens with openness (shanasheel): not yet; they are written as their
  *    solid material and flagged by the caller.
- * Geometry: one polygon per triangle (`m<i> polygon p<t> 0 0 9 x y z ...`).
+ * Geometry: one polygon per triangle (`m<i> polygon p<t> 0 0 9 x y z ...`), except the triangles
+ * the caller marks to leave out (the second face and the edges of a thin glass solid, glass.ts).
  * All names are ASCII and contain none of the characters the engine runner
  * refuses in scene files ('!', '/', '\', ':').
  *
@@ -45,6 +46,8 @@ export interface RadGeometry {
   /** Modifier index per triangle. */
   modifier: Uint16Array | Uint32Array;
   count: number;
+  /** Triangles to leave out (1), e.g. the second face of a thin glass solid (glass.ts). */
+  skip?: Uint8Array | null;
 }
 
 /** Radiance glass transmissivity from normal-incidence transmittance (Radiance reference manual, glass). */
@@ -113,6 +116,7 @@ export function* sceneChunks(g: RadGeometry, northDeg: number, chunkBytes = 1 <<
   const p = g.positions;
   for (let t = 0; t < g.count; t++) {
     const o = 9 * t;
+    if (g.skip?.[t]) continue;
     if (degenerate(p, o)) { skipped++; continue; }
     let line = `${modifierName(g.modifier[t])} polygon p${t} 0 0 9`;
     for (let k = 0; k < 3; k++) {

@@ -26,22 +26,24 @@
  * Hours: gendaymtx's (EPW records hh:00–hh+1:00, sun at hh:30 local standard
  * time). Solar sources are named solar<minute of year>; hour = ⌊minute / 60⌋.
  *
- * Sensors run in chunks (rcontrib output for 4 000+ suns is large); each chunk
+ * Sensors run in chunks of SENSOR_CHUNK (rcontrib output for 4 000+ suns is large); each chunk
  * is combined into hourly illuminance and handed to `onChunk`, so callers
  * compute metrics without the whole sensors × 8760 matrix in memory.
  */
 import { sensorText, modifierText, type RadModifier } from "./radscene";
-import { step, type RadExec, type RadExecResult } from "./run";
+import { cleanupJob, step, writeScene, type RadExec, type RadExecResult } from "./run";
 
 export type AnnualQuality = "standard" | "high";
 
 /**
  * rcontrib ambient parameters (sky coefficients, all bounces). No ambient cache in rcontrib, so -ad
  * sets the hemisphere samples per sensor; -lw is kept well below 1/ad so deeper bounces are not cut
- * by Russian roulette. Chosen by measurement (6 × 5 × 3 m room, Baghdad, sensor 2.5 m from a south
- * window with the winter sun at the window edge, the worst case for the sun-patch subtraction):
- * run-to-run spread of one hour ±12 % at -ad 8192 (both runs) → ±2 % at these values; overcast
- * hours ±1 % either way. About 0.5 s per sensor on one core.
+ * by Russian roulette. Chosen by measurement (6 × 5 × 3 m room, Baghdad, three sensors, winter noon,
+ * summer noon and the cloudiest hour). At these values, over 48 runs: the hour with the winter sun at
+ * the window edge as seen from the sensor (the worst case for the sun-patch subtraction) spreads ±8 %
+ * run to run (3012–3528 lx; ±12 % at -ad 8192), −6.9 % to +9.3 % from a high-quality point-in-time
+ * run; every other hour and sensor spreads at most ±2.6 % and is within 6.1 % of point-in-time. The
+ * residual at the window edge is DCtot's sampling of the sun patch. About 0.5 s per sensor on one core.
  */
 export const RCONTRIB_PARAMS: Record<AnnualQuality, string[]> = {
   standard: ["-ab", "6", "-ad", "32768", "-lw", "1e-6", "-lr", "-12", "-dt", "0", "-dc", "1", "-ds", "0.05", "-dr", "3", "-dp", "512", "-st", "0.15", "-ss", "1"],
@@ -58,7 +60,23 @@ export const SKY_DIRECT_PARAMS: Record<AnnualQuality, string[]> = {
   high: ["-ab", "1", "-ad", "524288", "-lw", "1e-8", "-dt", "0", "-dc", "1", "-ds", "0.02", "-st", "0.05", "-ss", "1"],
 };
 /** Exact suns: no ambient bounces, exact direct with no jitter. */
-const SUN_PARAMS = ["-ab", "0", "-dt", "0", "-dc", "1", "-dj", "0", "-ds", "0", "-dr", "3", "-dp", "512", "-st", "0", "-lw", "1e-4"];
+export const SUN_PARAMS = ["-ab", "0", "-dt", "0", "-dc", "1", "-dj", "0", "-ds", "0", "-dr", "3", "-dp", "512", "-st", "0", "-lw", "1e-4"];
+
+/**
+ * Sensors per rcontrib run. The sun coefficients of a chunk come back whole: 250 sensors × 4 400 suns ×
+ * RGB float32 is 13 MB per answer (1 000 sensors were 53 MB), and the worker's combine holds 250 ×
+ * 8 760 hours (18 MB) at a time. rcontrib's start (reading the octree) is repeated per chunk, which is
+ * small against about 2 minutes of tracing per chunk at standard quality.
+ */
+export const SENSOR_CHUNK = 250;
+
+/** xyz triples [first, first + count) of an array-like, as a Float64Array (no copy of the whole array). */
+function slice3(a: ArrayLike<number>, first: number, count: number): Float64Array {
+  if (ArrayBuffer.isView(a)) return Float64Array.from((a as unknown as Float64Array).subarray(3 * first, 3 * (first + count)));
+  const out = new Float64Array(3 * count);
+  for (let i = 0; i < 3 * count; i++) out[i] = a[3 * first + i];
+  return out;
+}
 
 const W = [0.265, 0.67, 0.065];
 const HOURS = 8760;
@@ -135,6 +153,21 @@ export interface CombineInput {
   sun: Float32Array; // sensors × K × 3, coefficients per unit sun radiance
   sunHour: Int32Array; // K
   sunRad: Float32Array; // K × 3, radiance of each sun
+  /** Photopic luminance skies (skyLuminance), made once per run; made here when absent. */
+  lum?: SkyLuminance;
+}
+
+/** The sky matrices weighted to photopic luminance per hour and patch (the grey fast path's skies, 2 × 10 MB). */
+export interface SkyLuminance { total: Float64Array; direct: Float64Array }
+
+export function skyLuminance(sky: SkyMatrices): SkyLuminance {
+  const n = HOURS * sky.patches;
+  const total = new Float64Array(n), direct = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    total[i] = W[0] * sky.total[3 * i] + W[1] * sky.total[3 * i + 1] + W[2] * sky.total[3 * i + 2];
+    direct[i] = W[0] * sky.direct[3 * i] + W[1] * sky.direct[3 * i + 1] + W[2] * sky.direct[3 * i + 2];
+  }
+  return { total, direct };
 }
 
 /**
@@ -145,12 +178,8 @@ export interface CombineInput {
 export function combineHourly(c: CombineInput): { total: Float32Array; sun: Float32Array } {
   const P = c.sky.patches, n = c.sensors, K = c.sunHour.length;
   const total = new Float32Array(n * HOURS), sunOnly = new Float32Array(n * HOURS);
-  // Luminance skies (photopic weights) for the grey path.
-  const lumT = new Float64Array(HOURS * P), lumD = new Float64Array(HOURS * P);
-  for (let i = 0; i < HOURS * P; i++) {
-    lumT[i] = W[0] * c.sky.total[3 * i] + W[1] * c.sky.total[3 * i + 1] + W[2] * c.sky.total[3 * i + 2];
-    lumD[i] = W[0] * c.sky.direct[3 * i] + W[1] * c.sky.direct[3 * i + 1] + W[2] * c.sky.direct[3 * i + 2];
-  }
+  // Luminance skies (photopic weights) for the grey path: the run's, or made here.
+  const { total: lumT, direct: lumD } = c.lum ?? skyLuminance(c.sky);
   const greyT = new Float64Array(P), greyD = new Float64Array(P);
   for (let s = 0; s < n; s++) {
     const oT = s * P * 3;
@@ -198,6 +227,8 @@ export interface AnnualInput {
   jobId: string;
   modifiers: RadModifier[];
   scene: string[];
+  /** The scene's files when they are already in the job folder (writeScene); the scene is not written again. */
+  sceneFiles?: string[];
   points: ArrayLike<number>;
   normals: ArrayLike<number>;
   northDeg: number;
@@ -205,7 +236,7 @@ export interface AnnualInput {
   epw: string;
   groundReflectance?: number;
   quality?: AnnualQuality;
-  /** Sensors per rcontrib run (default 1000). */
+  /** Sensors per rcontrib run (default SENSOR_CHUNK). */
   chunk?: number;
   signal?: AbortSignal;
   onProgress?: (stage: "sky" | "octree" | "coefficients" | "sun" | "combine", done: number, total: number) => void;
@@ -255,6 +286,15 @@ export interface AnnualRun {
 export async function runAnnual(a: AnnualInput): Promise<AnnualRun> {
   const n = a.points.length / 3;
   if (!(n >= 1) || a.normals.length !== a.points.length) throw new Error("sensors: points and normals must be xyz triples of equal length");
+  // The job folder holds 30 MB of sky matrices, three octrees and the scene: removed however the run ends.
+  try {
+    return await annual(a, n);
+  } finally {
+    await cleanupJob(a.exec, a.jobId);
+  }
+}
+
+async function annual(a: AnnualInput, n: number): Promise<AnnualRun> {
   const g = String(a.groundReflectance ?? 0.2);
   const log: string[] = [];
   const ctx = { exec: a.exec, jobId: a.jobId, signal: a.signal };
@@ -282,29 +322,29 @@ export async function runAnnual(a: AnnualInput): Promise<AnnualRun> {
     K = sunHour.length; litHours = sky.lit.length;
   }
 
-  // 2. Octrees: sky dome + scene; scene + suns.
+  // 2. Octrees: sky dome + scene; scene + suns. The scene goes into the job folder one piece per request.
   a.onProgress?.("octree", 0, 3);
-  const sceneNames = a.scene.map((_, i) => `scene${i}.rad`);
+  const sceneNames = a.sceneFiles ?? await writeScene(ctx, a.scene);
   await step(ctx, {
     program: "oconv", args: ["skydome.rad", "materials.rad", ...sceneNames],
-    files: [{ name: "skydome.rad", text: SKY_DOME }, { name: "materials.rad", text: modifierText(a.modifiers) }, ...a.scene.map((text, i) => ({ name: sceneNames[i], text }))],
+    files: [{ name: "skydome.rad", text: SKY_DOME }, { name: "materials.rad", text: modifierText(a.modifiers) }],
     stdoutFile: "sky.oct", keep: true,
   }, log);
   await step(ctx, {
     program: "oconv", args: ["skydome.rad", "black.rad", ...sceneNames],
     files: [{ name: "black.rad", text: modifierText(a.modifiers, { black: true }) }], stdoutFile: "skyblack.oct", keep: true,
   }, log);
-  await step(ctx, { program: "oconv", args: ["materials.rad", ...sceneNames, "suns.rad"], stdoutFile: "sun.oct", keep: true }, log);
+  // The exact suns see the black scene (glass kept), as the direct-sun phase does: SUN is direct light only.
+  await step(ctx, { program: "oconv", args: ["black.rad", ...sceneNames, "suns.rad"], stdoutFile: "sun.oct", keep: true }, log);
   a.onProgress?.("octree", 3, 3);
 
   // 3. Coefficients per sensor chunk, combined at once.
-  const chunk = Math.max(1, a.chunk ?? 1000);
+  const chunk = Math.max(1, a.chunk ?? SENSOR_CHUNK);
   const params = RCONTRIB_PARAMS[a.quality ?? "standard"];
   const binArgs = ["-e", "MF:1", "-f", "reinhart.cal", "-b", "rbin", "-bn", "Nrbins", "-m", "sky_glow"];
-  const pts = Array.from(a.points), nrm = Array.from(a.normals);
   for (let first = 0; first < n; first += chunk) {
     const count = Math.min(chunk, n - first);
-    const stdin = sensorText(pts.slice(3 * first, 3 * (first + count)), nrm.slice(3 * first, 3 * (first + count)), a.northDeg);
+    const stdin = sensorText(slice3(a.points, first, count), slice3(a.normals, first, count), a.northDeg);
     a.onProgress?.("coefficients", first, n);
     const dt = await step(ctx, { program: "rcontrib", args: ["-I+", "-h-", "-faf", ...params, ...binArgs, "sky.oct"], stdin, stdoutFile: "dc_total.dmx", readBinary: ["dc_total.dmx"], keep: true }, log);
     const dd = await step(ctx, { program: "rcontrib", args: ["-I+", "-h-", "-faf", ...SKY_DIRECT_PARAMS[a.quality ?? "standard"], ...binArgs, "skyblack.oct"], stdin, stdoutFile: "dc_direct.dmx", readBinary: ["dc_direct.dmx"], keep: true }, log);

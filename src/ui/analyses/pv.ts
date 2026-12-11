@@ -707,7 +707,8 @@ export class PvPanel implements AnalysisPanel {
       const run = await runPv({
         pool, grids, eligible, weather, north, maxAbs: prep.maxAbs, density: s.density, albedo: s.albedo, roofAlbedo: s.roofAlbedo ?? undefined, panelFilter: s.surfaces, mode: s.mode,
         module: s.module, efficiency: !thermal && s.efficiency != null ? s.efficiency : undefined,
-        mounting: s.racks ? "openRack" : "roofMount", rack,
+        // Flush cells are roof-mounted whether or not racks are on; rack cells use the open-rack T_NOCT in the kernel.
+        mounting: "roofMount", rack,
         losses: s.losses, dcAcRatio: s.dcAc, collectorType: s.collector, tFluid: thermal && s.tFluid != null ? s.tFluid : undefined,
         trees: treeState().trees, leafOffMonths: treeState().leafOffMonths,
         signal: ctrl.signal,

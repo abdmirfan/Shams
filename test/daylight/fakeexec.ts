@@ -11,12 +11,18 @@ export interface FakeExecOptions {
   suns?: number;
   /** Illuminance factor per sensor: RGB value of rtrace is a + b * x. */
   rtrace?: (x: number, y: number, z: number) => number;
+  /** Floor screen (rtrace -oL): distance from the ray start to the first surface above it; Infinity = sky. Default 3 m everywhere. */
+  ceiling?: (x: number, y: number, z: number) => number;
   /** Delay per request (ms), to let cancel and progress be exercised. */
   delayMs?: number;
   /** Coefficient of every sky patch in rcontrib's answer (default 100: about 1 960 lx in the daylight hours). */
   dc?: number;
   /** Fails this program with a message (exit code 1). */
   failOn?: string;
+  /** Called with every request before it is answered (tests use it to disturb a run). */
+  onCall?: (req: RadExecRequest) => void;
+  /** Serialises every request to JSON on the calling thread and answers in a later task, as the desktop IPC does; records the largest request. */
+  ipc?: boolean;
 }
 
 /** A Float32Array of `n` values made by repeating `pattern`. */
@@ -41,7 +47,18 @@ function skyMatrix(v: number): Float32Array {
 
 const bytes = (a: Float32Array) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
 
-export function fakeRadExec(o: FakeExecOptions = {}): RadExec & { calls: RadExecRequest[] } {
+export type FakeExec = RadExec & {
+  calls: RadExecRequest[];
+  /** Job ids passed to cleanup, in order. */
+  cleaned: string[];
+  /** Job folders that exist now (made by a request, removed by keep: false or cleanup), as the engine runner keeps them. */
+  folders: Set<string>;
+  /** With `ipc`: the longest request JSON (characters) and the longest time to make it (ms). */
+  maxJson: number;
+  maxJsonMs: number;
+};
+
+export function fakeRadExec(o: FakeExecOptions = {}): FakeExec {
   const suns = o.suns ?? 120;
   // Suns on hours 7..17 of evenly spread days.
   const minutes: number[] = [];
@@ -50,16 +67,35 @@ export function fakeRadExec(o: FakeExecOptions = {}): RadExec & { calls: RadExec
   const sunsRad = minutes.map((m) => `void light solar${m} 0 0 3 1000 1000 1000\nsolar${m} source sun${m} 0 0 4 0 0 1 0.533`).join("\n") + "\n";
   const exec = (async (req: RadExecRequest, opts: { signal?: AbortSignal }): Promise<RadExecResult> => {
     exec.calls.push(req);
+    o.onCall?.(req);
+    if (o.ipc) {
+      const t0 = performance.now();
+      const n = JSON.stringify(req).length;
+      exec.maxJsonMs = Math.max(exec.maxJsonMs, performance.now() - t0);
+      exec.maxJson = Math.max(exec.maxJson, n);
+    }
+    exec.folders.add(req.jobId);
+    // The desktop IPC answers in a later task (an event), never in the same microtask run.
+    if (o.ipc) await new Promise((r) => setTimeout(r, 0));
+    try { return await answer(req, opts); } finally { if (!req.keep) exec.folders.delete(req.jobId); }
+  }) as FakeExec;
+  const answer = async (req: RadExecRequest, opts: { signal?: AbortSignal }): Promise<RadExecResult> => {
     if (opts.signal?.aborted) throw Object.assign(new Error("cancelled"), { name: "AbortError" });
     if (o.delayMs) await new Promise((r) => setTimeout(r, o.delayMs));
     if (opts.signal?.aborted) throw Object.assign(new Error("cancelled"), { name: "AbortError" });
     const ok = (r: Partial<RadExecResult> = {}): RadExecResult => ({ code: 0, stdout: "", stderr: "", files: [], ...r });
-    if (o.failOn === req.program) return { code: 1, stdout: "", stderr: `${req.program}: fake failure`, files: [] };
+    if (o.failOn && o.failOn === req.program) return { code: 1, stdout: "", stderr: `${req.program}: fake failure`, files: [] };
+    if (!req.program) return ok(); // writes files only
     const sensors = () => (req.stdin ?? "").split("\n").filter(Boolean).map((l) => l.trim().split(/\s+/).map(Number));
     switch (req.program) {
       case "gensky": case "gendaylit": return ok({ stdout: "# fake sky\n", files: [] });
       case "oconv": return ok();
       case "rtrace": {
+        if ((req.args ?? []).includes("-oL")) {
+          const c = o.ceiling ?? (() => 3);
+          const text = sensors().map((p) => { const d = c(p[0], p[1], p[2]); return Number.isFinite(d) ? String(d) : "1.000000e+10"; }).join("\n") + "\n";
+          return ok({ files: [{ name: req.stdoutFile ?? "floor.txt", text }] });
+        }
         const f = o.rtrace ?? (() => 0.03);
         const text = sensors().map((p) => { const v = f(p[0], p[1], p[2]); return `${v} ${v} ${v}`; }).join("\n") + "\n";
         return ok({ files: [{ name: "illum.txt", text }] });
@@ -80,7 +116,12 @@ export function fakeRadExec(o: FakeExecOptions = {}): RadExec & { calls: RadExec
       }
     }
     return { code: 127, stdout: "", stderr: `fake: unknown program ${req.program}`, files: [] };
-  }) as RadExec & { calls: RadExecRequest[] };
+  };
   exec.calls = [];
+  exec.cleaned = [];
+  exec.folders = new Set();
+  exec.maxJson = 0;
+  exec.maxJsonMs = 0;
+  exec.cleanup = async (jobId: string) => { exec.cleaned.push(jobId); exec.folders.delete(jobId); };
   return exec;
 }

@@ -4,6 +4,7 @@
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { parseEpw } from "../../src/climate/epw";
 import { combineHourly, runAnnual, sunHours, sunRadiance, toHourMajor } from "../../src/daylight/annual";
 import { emptyMetrics, occupiedHours, pointMetrics, spatialMetrics, LM83_OCCUPANCY } from "../../src/daylight/metrics";
 import { sceneChunks, type RadModifier } from "../../src/daylight/radscene";
@@ -95,16 +96,50 @@ describe.skipIf(!haveRadiance)("annual vs point-in-time (Baghdad 2026.2)", () =>
     for (const h of hours) {
       const d = dirs.get(h)!;
       const alt = (Math.asin(d[2]) * 180) / Math.PI, az = ((Math.atan2(d[0], d[1]) * 180) / Math.PI + 360) % 360;
-      const p = await runPointInTime({ exec: nodeRadExec, jobId: `pit${h}`, modifiers: mods, scene, points, normals, northDeg: 0, sky: { kind: "perez", altitude: alt, azimuth: az, dni: +rows[h][14], dhi: +rows[h][15] } });
+      // The reference: the mean of 3 high-quality rtrace runs. At standard quality the reference alone
+      // varied ±6 % between runs at a sensor deep in the room, which made this test fail 2 runs in 5.
+      // rtrace seeds its random numbers with the clock second, so the runs are a second apart.
+      // By date, as the panel does: gendaylit places the same sun as gendaymtx and uses the day's extraterrestrial irradiance.
+      const L = parseEpw(epw).location;
+      const date = { month: +rows[h][1], day: +rows[h][2], hour: +rows[h][3] - 0.5, lat: L.lat, lon: L.lon, tz: L.tz };
+      const sky = { kind: "perez" as const, altitude: alt, azimuth: az, dni: +rows[h][14], dhi: +rows[h][15], date };
+      const ref = new Float64Array(3);
+      for (let k = 0; k < 3; k++) {
+        if (k) await new Promise((r) => setTimeout(r, 1050));
+        const p = await runPointInTime({ exec: nodeRadExec, jobId: `pit${h}x${k}`, modifiers: mods, scene, points, normals, northDeg: 0, sky, quality: "high" });
+        for (let s = 0; s < 3; s++) ref[s] += p.lux[s] / 3;
+      }
       for (let s = 0; s < 3; s++) {
-        const a = hourly!.total[s * 8760 + h], b = p.lux[s];
+        const a = hourly!.total[s * 8760 + h], b = ref[s];
         process.stderr.write(`hour ${h} sensor ${s}: annual ${a.toFixed(0)} lx, point-in-time ${b.toFixed(0)} lx, sun ${hourly!.sun[s * 8760 + h].toFixed(0)}\n`);
-        // Winter noon puts the sun at the window edge as seen from sensor 1: the patch-sun subtraction
-        // (DCtot·Stot − DCdir·Sdir) is noisiest there (measured run-to-run ±5 %, worst +13 %).
-        // Other hours agree within ~3–6 % (both sides are Monte Carlo; the reference rtrace too). Annual metrics spread over repeated runs (100 sensors):
+        // Measured over 48 annual runs against this reference (6 × 5 × 3 m room, Baghdad 2026.2):
+        //  - winter noon, sensor 1, the sun at the window edge: the patch-sun subtraction
+        //    (DCtot·Stot − DCdir·Sdir) is noisiest there: annual 3012–3528 lx (±8 % run to run) against
+        //    about 3230 lx, so −6.9 % to +9.3 %;
+        //  - every other hour and sensor: within 6.1 % (the cloudiest hour, sensor 2, is a steady 2–6 % low:
+        //    145 sky patches against the continuous sky), run to run within ±2.6 %.
+        // The limits are those maxima with a margin. Annual metrics over repeated runs (100 sensors):
         // DA ≤ 0.6 points, UDI ≤ 1.6 points, ASE hours identical.
-        expect(Math.abs(a - b) / Math.max(b, 50)).toBeLessThan(h === hours[0] ? 0.15 : 0.08);
+        expect(Math.abs(a - b) / Math.max(b, 50)).toBeLessThan(h === hours[0] && s === 1 ? 0.15 : 0.1);
       }
     }
   }, 900_000);
+
+  it("the exact sun is direct only: a glossy floor adds nothing to SUN (its reflection is in DCtot)", async () => {
+    const dir = "data/epw/2026.2";
+    const epw = readFileSync(`${dir}/${readdirSync(dir).find((f) => /Baghdad.*\.epw$/.test(f))}`, "utf8");
+    // An open floor with a specular finish, and a sensor 1 m above it facing down: it never sees the sun itself.
+    const geo = quad([-20, -20, 0], [20, -20, 0], [20, 20, 0], [-20, 20, 0]);
+    const mods: RadModifier[] = [{ kind: "plastic", reflectance: 0.5, specularity: 0.5, roughness: 0 }];
+    const scene = [...sceneChunks({ positions: Float32Array.from(geo), modifier: Uint16Array.from([0, 0]), count: 2 }, 0)];
+    let hourly: { total: Float32Array; sun: Float32Array } | null = null;
+    await runAnnual({ exec: nodeRadExec, jobId: `spec${Date.now()}`, modifiers: mods, scene, points: [0, 0, 1], normals: [0, 0, -1], northDeg: 0, epw, onChunk: (_f, _c, h) => { hourly = h; } });
+    let sun = 0, total = 0;
+    for (let h = 0; h < 8760; h++) { sun += hourly!.sun[h]; total += hourly!.total[h]; }
+    // SUN is rcontrib -I -ab 0: the sources' direct light at the sensor only, so a glossy plastic adds no
+    // reflected sun to it (that is in DCtot·Stot), whether sun.oct has the real or the black materials;
+    // this guards ASE's "direct sun only" against a change of materials or parameters.
+    expect(total).toBeGreaterThan(0);
+    expect(sun).toBe(0);
+  }, 300_000);
 });

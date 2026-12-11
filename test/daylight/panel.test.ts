@@ -10,6 +10,7 @@ import { parseEpw } from "../../src/climate/epw";
 import { setRadianceExec, getRadianceExec, radianceAvailable } from "../../src/daylight/exec";
 import { ar } from "../../src/i18n/ar";
 import { en } from "../../src/i18n/en";
+import { createWorkerHandler } from "../../src/analysis/worker-core";
 import { FakeEl, fakeHost, fakePool, installDom } from "../urban/fakes";
 import { fakeRadExec } from "./fakeexec";
 import { roomModel } from "./room";
@@ -55,19 +56,19 @@ describe("registry and settings", () => {
 
   it("defaults: daylight factor, 0.75 m, 0.5 m, standard, ground 0.2, LM-83 hours", () => {
     expect(dl.defaultDaylightSettings()).toEqual({
-      mode: "df", layers: null, height: 0.75, cellSize: 0.5, quality: "standard", ground: 0.2, sky: "clear", month: 3, day: 21, hour: 12, occStart: 8, occEnd: 18, metric: "da",
+      mode: "df", layers: null, keepOpen: false, height: 0.75, cellSize: 0.5, quality: "standard", ground: 0.2, sky: "clear", month: 3, day: 21, hour: 12, occStart: 8, occEnd: 18, metric: "da",
     });
   });
 
   it("round-trips through the panel; undefined gives the defaults; junk is cleaned", () => {
     const h = fakeHost();
     const p = new dl.DaylightPanel(h.host);
-    const s = { mode: "annual" as const, layers: ["Floor"], height: 0.85, cellSize: 1, quality: "high" as const, ground: 0.3, sky: "epw" as const, month: 6, day: 30, hour: 9.5, occStart: 9, occEnd: 17, metric: "udiUseful" as const };
+    const s = { mode: "annual" as const, layers: ["Floor"], keepOpen: true, height: 0.85, cellSize: 1, quality: "high" as const, ground: 0.3, sky: "epw" as const, month: 6, day: 30, hour: 9.5, occStart: 9, occEnd: 17, metric: "udiUseful" as const };
     p.applySettings(JSON.parse(JSON.stringify(s)));
     expect(p.getSettings()).toEqual(s);
     p.applySettings(undefined);
     expect(p.getSettings()).toEqual(dl.defaultDaylightSettings());
-    const c = dl.cleanDaylightSettings({ mode: "x", layers: [1, "A", ""], height: -3, cellSize: 0, quality: "ultra", ground: 7, sky: "foggy", month: 2, day: 31, hour: 30, occStart: -1, occEnd: 99, metric: "nope" });
+    const c = dl.cleanDaylightSettings({ mode: "x", layers: [1, "A", ""], keepOpen: "yes", height: -3, cellSize: 0, quality: "ultra", ground: 7, sky: "foggy", month: 2, day: 31, hour: 30, occStart: -1, occEnd: 99, metric: "nope" });
     expect(c).toEqual({ ...dl.defaultDaylightSettings(), layers: ["A"], height: 0, cellSize: 0.1, ground: 1, month: 2, day: 28, hour: 23.99, occStart: 0, occEnd: 24 });
     expect(dl.cleanDaylightSettings("junk")).toEqual(dl.defaultDaylightSettings());
     p.dispose();
@@ -150,15 +151,28 @@ describe("daylight factor", () => {
     // Sky and scene.
     const sky = fake.calls.find((c) => c.program === "gensky")!;
     expect(sky.args!.slice(0, 7)).toEqual(["-ang", "45", "0", "-c", "-B", "55.8659", "-g"]);
-    const oconv = fake.calls.find((c) => c.program === "oconv")!;
+    const oconv = fake.calls.find((c) => c.program === "oconv" && c.stdoutFile === "scene.oct")!;
     expect(oconv.args![0]).toBe("sky.rad");
-    const sceneText = oconv.files!.filter((f) => /^scene\d+\.rad$/.test(f.name)).map((f) => f.text).join("");
+    // The scene goes in first, once, one piece per request; the floor screen and the study read the pieces by name.
+    const writes = fake.calls.slice(0, fake.calls.findIndex((c) => !!c.program)).filter((c) => !c.program);
+    expect(fake.calls.filter((c) => !c.program)).toHaveLength(writes.length);
+    expect(writes.length).toBeGreaterThan(0);
+    expect(writes.every((c) => c.files!.length === 1 && /^scene\d+\.rad$/.test(c.files![0].name) && c.keep)).toBe(true);
+    expect(oconv.args).toEqual(["sky.rad", "materials.rad", ...writes.map((c) => c.files![0].name)]);
+    expect(oconv.files!.map((f) => f.name)).toEqual(["sky.rad", "materials.rad"]);
+    const sceneText = writes.map((c) => c.files![0].text).join("");
     expect(sceneText.split("\n").filter(Boolean)).toHaveLength(20);
     const mats = oconv.files!.find((f) => f.name === "materials.rad")!.text;
     expect(mats).toMatch(/void glass m\d+ 0 0 3/);
     expect(mats.match(/void plastic/g)!.length).toBeGreaterThanOrEqual(2);
     // Sensors: a 6 x 5 m floor at 0.5 m is 12 x 10 cells, 0.75 m above the floor, normal up.
-    const rt = fake.calls.find((c) => c.program === "rtrace")!;
+    // The floor screen: one ray straight up from 1 cm above each cell (all have a ceiling here).
+    const up = fake.calls.find((c) => c.program === "rtrace" && c.args!.includes("-oL"))!;
+    expect(up.args).toEqual(["-h", "-oL", "-ab", "0", "floor.oct"]);
+    const ups = up.stdin!.split("\n").filter(Boolean).map((l) => l.split(" ").map(Number));
+    expect(ups).toHaveLength(120);
+    expect(ups.every((l) => Math.abs(l[2] - 0.01) < 1e-6 && l[3] === 0 && l[4] === 0 && l[5] === 1)).toBe(true);
+    const rt = fake.calls.find((c) => c.program === "rtrace" && !c.args!.includes("-oL"))!;
     const lines = rt.stdin!.split("\n").filter(Boolean).map((l) => l.split(" ").map(Number));
     expect(lines).toHaveLength(120);
     expect(lines.every((l) => Math.abs(l[2] - 0.75) < 1e-6 && l[3] === 0 && l[4] === 0 && l[5] === 1)).toBe(true);
@@ -186,17 +200,38 @@ describe("daylight factor", () => {
     panel.dispose();
   }, 60_000);
 
+  it("a window drawn as a 24 mm glass solid goes to Radiance as one pane, and the results and CSV say so", async () => {
+    const fake = fakeRadExec();
+    setRadianceExec(fake);
+    const { h, panel, p } = panelFor(roomModel({ glassThickness: 0.024 }).root);
+    await panel.run();
+    expect(p.error).toBeNull();
+    const oconv = fake.calls.find((c) => c.program === "oconv" && c.stdoutFile === "scene.oct")!;
+    const sceneText = fake.calls.filter((c) => !c.program).map((c) => c.files![0].text).join("");
+    const glassMod = /void glass (m\d+)/.exec(oconv.files!.find((f) => f.name === "materials.rad")!.text)![1];
+    expect(sceneText.split("\n").filter((l) => l.startsWith(`${glassMod} polygon`))).toHaveLength(2);
+    expect(p.result.glass).toMatchObject({ solids: 1, dropped: 10, ambiguousArea: 0 });
+    expect(render(panel).text()).toContain(en.daylight.glassSolids.replace("{n}", "1"));
+    expect(panel.exportData()!.csv.comments.join("\n")).toMatch(/Glass: 1 glass solids written as one pane each \(10 triangles/);
+    void h;
+    panel.dispose();
+  }, 60_000);
+
   it("the north angle turns the scene and the sensors (north-up frame)", async () => {
     const fake = fakeRadExec();
     setRadianceExec(fake);
     const { panel } = panelFor(roomModel().root, { north: 90 });
     await panel.run();
-    const rt = fake.calls.find((c) => c.program === "rtrace")!;
-    const sx = rt.stdin!.split("\n").filter(Boolean).map((l) => l.split(" ").map(Number));
-    // Model x spans -3..3 and y -2.5..2.5; rotated by -90 degrees about Z the extents swap.
-    const xs = sx.map((l) => l[0]), ys = sx.map((l) => l[1]);
-    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(4);
-    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(5);
+    // The floor screen's rays and the sensors alike.
+    const rts = fake.calls.filter((c) => c.program === "rtrace");
+    expect(rts).toHaveLength(2);
+    for (const rt of rts) {
+      const sx = rt.stdin!.split("\n").filter(Boolean).map((l) => l.split(" ").map(Number));
+      // Model x spans -3..3 and y -2.5..2.5; rotated by -90 degrees about Z the extents swap.
+      const xs = sx.map((l) => l[0]), ys = sx.map((l) => l[1]);
+      expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(4);
+      expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(5);
+    }
     panel.dispose();
   }, 60_000);
 
@@ -219,6 +254,141 @@ describe("daylight factor", () => {
     c.panel.dispose();
   }, 60_000);
 
+  it("floor cells open to the sky or with little headroom get no sensor; the results and the CSV say how many; open cells can be kept", async () => {
+    // The room is recentred: x -3..3. West half open to the sky, a 1 m strip with 0.5 m clear, the rest under a ceiling.
+    const ceiling = (x: number) => (x < 0 ? Infinity : x < 1 ? 0.49 : 2.99);
+    const fake = fakeRadExec({ ceiling, rtrace: () => 0.3 });
+    setRadianceExec(fake);
+    const { panel, p } = panelFor(roomModel().root);
+    await panel.run();
+    expect(p.error).toBeNull();
+    const r = p.result;
+    expect(r.screen).toMatchObject({ open: 60, openArea: 15, low: 20, lowArea: 5, kept: 40, headroom: 2, openKept: false });
+    // Only the kept cells are sensors, on the map, in the summary and in the CSV.
+    const rt = fake.calls.find((c) => c.program === "rtrace" && !c.args!.includes("-oL"))!;
+    const sensors = rt.stdin!.split("\n").filter(Boolean).map((l) => l.split(" ").map(Number));
+    expect(sensors).toHaveLength(40);
+    expect(sensors.every((l) => l[0] > 1)).toBe(true);
+    expect(r.out.df).toHaveLength(40);
+    expect(r.points).toHaveLength(120);
+    expect(r.areas).toHaveLength(40);
+    const ex = panel.exportData()!;
+    expect(ex.grids[0].count).toBe(40);
+    expect(ex.values[0]).toHaveLength(40);
+    expect(ex.stats.cells).toBe(40);
+    const el = render(panel);
+    expect(el.text()).toContain("60 floor cells (15.0 m²) open to the sky");
+    expect(el.text()).toContain("20 floor cells (5.0 m²) with less than 2.0 m clear above them");
+    expect(el.text()).not.toContain("are under a ceiling");
+    expect(ex.csv.comments.join("\n")).toContain("Floor cells screened (one upward ray each): 60 open to the sky (15.0 m2) left out; 20 with less than 2.0 m clear above them (5.0 m2) left out");
+    expect(ex.csv.comments.join("\n")).toMatch(/sensors 40 at 0\.75 m/);
+    el.button(en.daylight.downloadCsv)!.fire("click");
+    await vi.waitFor(() => expect(saved.length).toBe(1));
+    const lines = saved[0].text.split(/\r?\n/);
+    const head = lines.findIndex((l) => l.startsWith("x_m"));
+    expect(lines.slice(head + 1).filter(Boolean)).toHaveLength(40);
+    saved.length = 0;
+    panel.dispose();
+
+    // Kept on request (a courtyard study): the open cells are sensors too, and the text says they are in the summary.
+    const f2 = fakeRadExec({ ceiling });
+    setRadianceExec(f2);
+    const b = panelFor(roomModel().root);
+    b.panel.applySettings({ ...dl.defaultDaylightSettings(), keepOpen: true });
+    await b.panel.run();
+    expect(b.p.error).toBeNull();
+    expect(b.p.result.screen).toMatchObject({ open: 60, low: 20, kept: 100, openKept: true });
+    expect(b.p.result.out.df).toHaveLength(100);
+    expect(render(b.panel).text()).toContain("are open to the sky (roofs, terraces, courtyards) and were kept");
+    b.panel.dispose();
+
+    // Few cells under a ceiling (a massing model, as the examples): the results say what that usually means.
+    setRadianceExec(fakeRadExec({ ceiling: (x) => (x < 2 ? Infinity : 3) }));
+    const c = panelFor(roomModel().root);
+    await c.panel.run();
+    expect(c.p.result.screen).toMatchObject({ kept: 20, open: 100 });
+    expect(render(c.panel).text()).toContain("Only 20 of 120 floor cells are under a ceiling");
+    c.panel.dispose();
+  }, 60_000);
+
+  it("annual: the reducer is made for the kept sensors only", async () => {
+    const fake = fakeRadExec({ suns: 120, dc: 100, ceiling: (x) => (x < 0 ? Infinity : 3) });
+    setRadianceExec(fake);
+    const { panel, p } = panelFor(roomModel().root);
+    panel.applySettings({ ...dl.defaultDaylightSettings(), mode: "annual" });
+    await panel.run();
+    expect(p.error).toBeNull();
+    expect(p.result.out.metrics.da).toHaveLength(60);
+    expect(p.result.annual.da).toBeCloseTo(1, 6);
+    expect(fake.calls.filter((c) => c.program === "rcontrib").every((c) => c.stdin!.split("\n").filter(Boolean).length === 60)).toBe(true);
+    expect(fake.cleaned).toHaveLength(1);
+    expect(fake.folders.size).toBe(0);
+    panel.dispose();
+  }, 60_000);
+
+  it("no floor cell left (a massing model: roofs only): a message that says why, and the job folder is removed", async () => {
+    const fake = fakeRadExec({ ceiling: (x) => (x < 0 ? Infinity : 0.2) });
+    setRadianceExec(fake);
+    const { panel, p } = panelFor(roomModel().root);
+    await panel.run();
+    expect(p.error).toBe(en.daylight.noRoomFloor.replace("{o}", "60").replace("{l}", "60").replace("{h}", "2.0"));
+    expect(p.result).toBeNull();
+    expect(fake.calls.some((c) => c.program === "gensky")).toBe(false);
+    expect(fake.cleaned).toHaveLength(1);
+    expect(fake.folders.size).toBe(0);
+    panel.dispose();
+  }, 60_000);
+
+  it("export stamps: sun formula, weather file, Radiance parameters of every phase, occupied hours, materials and glass lines", async () => {
+    const { csvReproComments } = await import("../../src/ui/repro");
+    // A CIE clear sky at a moment: NOAA sun, no weather file, rtrace parameters.
+    setRadianceExec(fakeRadExec());
+    const a = panelFor(roomModel().root);
+    a.panel.applySettings({ ...dl.defaultDaylightSettings(), mode: "point", sky: "clear" });
+    await a.panel.run();
+    let ex = a.panel.exportData()!;
+    expect(ex).toMatchObject({ sunFormula: "noaa", climateUsed: false, materialsUsed: true, decimals: 0 });
+    expect(ex.csv.comments).toContain("Weather file: not used (a CIE sky needs none)");
+    expect(ex.csv.comments.some((l) => l.startsWith("Radiance parameters (rtrace): -ab 6"))).toBe(true);
+    // A daylight factor run with a weather-hour sky left in the settings uses no weather file.
+    a.panel.applySettings({ ...dl.defaultDaylightSettings(), mode: "df", sky: "epw" });
+    await a.panel.run();
+    ex = a.panel.exportData()!;
+    expect(ex).toMatchObject({ sunFormula: "noaa", climateUsed: false, decimals: 2 });
+    expect(ex.csv.comments).toContain("Weather file: not used (the CIE standard overcast sky needs none)");
+    a.panel.dispose();
+    // Annual: gendaymtx's sun, the weather file, the parameters of DCtot, DCdir and SUN; the note follows the occupied hours.
+    setRadianceExec(fakeRadExec({ suns: 120 }));
+    const b = panelFor(roomModel().root);
+    b.panel.applySettings({ ...dl.defaultDaylightSettings(), mode: "annual", occStart: 9, occEnd: 17 });
+    expect(render(b.panel).text()).toContain("for the occupied hours 9:00 to 17:00");
+    await b.panel.run();
+    ex = b.panel.exportData()!;
+    expect(ex).toMatchObject({ sunFormula: "radiance", climateUsed: true });
+    const c = ex.csv.comments.join("\n");
+    expect(c).toMatch(/DCtot \(rcontrib\): -ab 6 -ad 32768/);
+    expect(c).toMatch(/DCdir \(rcontrib, black scene\): -ab 1 -ad 262144/);
+    expect(c).toMatch(/SUN \(rcontrib, black scene\): -ab 0 /);
+    b.panel.dispose();
+    // The common CSV lines: daylight uses the materials and the glass's own transmittance.
+    const used = csvReproComments({ sunFormula: "radiance", colourSet: "x", glassTransmits: true, materialsUsed: true, materials: ["Material library 1", "m1"] });
+    expect(used).toContain("Glass: each glazing passes its own visible transmittance (the model's 'Glass lets sunlight through' setting does not apply)");
+    expect(used).toContain("Materials in the model (used by this calculation):");
+    const other = csvReproComments({ sunFormula: "noaa", colourSet: "x", glassTransmits: false, materials: ["Material library 1", "m1"] });
+    expect(other).toContain("Glass lets sunlight through: off (glass blocks like any other surface)");
+    expect(other).toContain("Materials in the model (recorded for reference; this calculation does not use them):");
+  }, 60_000);
+
+  it("more floor cells than the screen takes: a clear message before any ray", async () => {
+    const fake = fakeRadExec();
+    setRadianceExec(fake);
+    const { panel, p } = panelFor(roomModel({ w: 200, d: 100 }).root);
+    await panel.run();
+    expect(p.error).toContain("80,000 floor cells is more than the 60,000 the Standard quality can screen");
+    expect(fake.calls).toHaveLength(0);
+    panel.dispose();
+  }, 60_000);
+
   it("more sensors than the cap: a clear message with the spacing that fits", async () => {
     setRadianceExec(fakeRadExec());
     const { panel, p } = panelFor(roomModel({ w: 100, d: 100 }).root);
@@ -229,11 +399,23 @@ describe("daylight factor", () => {
     panel.dispose();
   }, 60_000);
 
-  it("a failing Radiance program shows its message", async () => {
-    setRadianceExec(fakeRadExec({ failOn: "rtrace" }));
+  it("a failing Radiance program shows its message, and its job folder is removed", async () => {
+    const fake = fakeRadExec({ failOn: "rtrace" });
+    setRadianceExec(fake);
     const { panel, p } = panelFor(roomModel().root);
     await panel.run();
     expect(p.error).toMatch(/rtrace failed \(1\): rtrace: fake failure/);
+    expect(fake.cleaned).toEqual([fake.calls[0].jobId]);
+    expect(fake.folders.size).toBe(0);
+    for (const prog of ["gendaymtx", "rcontrib"]) {
+      const f = fakeRadExec({ failOn: prog });
+      setRadianceExec(f);
+      panel.applySettings({ ...dl.defaultDaylightSettings(), mode: "annual" });
+      await panel.run();
+      expect(p.error).toMatch(new RegExp(`${prog} failed`));
+      expect(f.cleaned).toHaveLength(1);
+      expect(f.folders.size).toBe(0);
+    }
     panel.dispose();
   }, 60_000);
 
@@ -291,6 +473,9 @@ describe("illuminance at a moment", () => {
     const sky = fake.calls.find((c) => c.program === "gendaylit")!;
     expect(sky.args![sky.args!.indexOf("-W") + 1]).toBe(String(epw.dni[hoy]));
     expect(sky.args![sky.args!.indexOf("-W") + 2]).toBe(String(epw.dhi[hoy]));
+    // By date (the day's extraterrestrial irradiance) at the middle of the hour, at the weather file's site.
+    const L = epw.location;
+    expect(sky.args!.slice(0, 9)).toEqual(["6", "21", "11.5", "-a", String(L.lat), "-o", String(-L.lon), "-m", String(-15 * L.tz)]);
     expect(p.result.skyLabel).toContain("11:00–12:00");
     expect(p.result.climateLabel).toBe("Baghdad ERA5 test");
     panel.applySettings({ ...panel.getSettings(), hour: 1 });
@@ -320,6 +505,10 @@ describe("annual metrics", () => {
     // The calls: skies, three octrees, three rcontrib per chunk.
     expect(fake.calls.filter((c) => c.program === "gendaymtx")).toHaveLength(3);
     expect(fake.calls.filter((c) => c.program === "rcontrib")).toHaveLength(3);
+    // One job, its folder removed at the end.
+    expect(new Set(fake.calls.map((c) => c.jobId)).size).toBe(1);
+    expect(fake.cleaned).toEqual([fake.calls[0].jobId]);
+    expect(fake.folders.size).toBe(0);
     // The map switches metric; the legend follows.
     const el = render(panel);
     expect(el.text()).toContain(en.daylight.metricNames.da);
@@ -355,8 +544,34 @@ describe("annual metrics", () => {
     void h;
   }, 120_000);
 
-  it("a cancel stops the run quietly and leaves no result", async () => {
-    setRadianceExec(fakeRadExec({ delayMs: 30 }));
+  it("survives the shared pool recreating its workers mid-run (another study cancelled): the tables are sent again", async () => {
+    let p: Priv | null = null, rcontrib = 0;
+    const fake = fakeRadExec({
+      suns: 120, dc: 100,
+      // Before the second chunk's coefficients come back, another study's cancel terminates every worker.
+      // In-process workers share worker-core's module state, so a fresh worker's empty tables are made by a release.
+      onCall: (req) => {
+        if (req.program !== "rcontrib" || ++rcontrib !== 4) return;
+        (p!.pool as { dispose(): void }).dispose();
+        createWorkerHandler(() => {})({ type: "call", jobId: 0, fn: "dayReduceRelease", args: {} } as never);
+      },
+    });
+    setRadianceExec(fake);
+    const made = panelFor(roomModel().root);
+    p = made.p;
+    made.panel.applySettings({ ...dl.defaultDaylightSettings(), mode: "annual", cellSize: 0.25 });
+    await made.panel.run();
+    expect(p.error).toBeNull();
+    expect(fake.calls.filter((c) => c.program === "rcontrib").length).toBe(6); // 480 sensors: two chunks
+    expect(p.result.out.metrics.da).toHaveLength(480);
+    expect(p.result.annual.da).toBeCloseTo(1, 6);
+    expect(Array.from(p.result.out.metrics.da).every((v: number) => Math.abs(v - 1) < 1e-6)).toBe(true);
+    made.panel.dispose();
+  }, 60_000);
+
+  it("a cancel stops the run quietly, leaves no result and no job folder", async () => {
+    const fake = fakeRadExec({ delayMs: 30 });
+    setRadianceExec(fake);
     const { h, panel, p } = panelFor(roomModel().root);
     panel.applySettings({ ...dl.defaultDaylightSettings(), mode: "annual" });
     const run = panel.run();
@@ -368,6 +583,10 @@ describe("annual metrics", () => {
     expect(p.result).toBeNull();
     expect(p.running).toBeNull();
     expect(h.tasks).toEqual([en.daylight.task]);
+    expect(fake.calls.length).toBeGreaterThan(1);
+    expect(fake.calls.at(-1)!.keep).toBe(true); // cancelled before the last step, which would have removed the folder
+    expect(fake.cleaned).toEqual([fake.calls[0].jobId]);
+    expect(fake.folders.size).toBe(0);
     panel.dispose();
   }, 60_000);
 });

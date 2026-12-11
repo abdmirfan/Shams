@@ -35,6 +35,8 @@ export interface ResultExport {
   sunFormula: SunFormula;
   /** Colour set name of the map (printed in exports). */
   colourSet: string;
+  /** The calculation uses the materials, glass with its own transmittance (daylight), not the model's glass setting. */
+  materialsUsed?: boolean;
   /** Ray start offset actually used, metres. */
   rayOffset: number;
   /** File-name word, e.g. "Sun hours". */

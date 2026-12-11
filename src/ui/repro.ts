@@ -14,6 +14,8 @@ export interface ReproInfo {
   sunFormula: SunFormula;
   colourSet: string;
   glassTransmits: boolean;
+  /** The calculation uses the materials (daylight): glass passes its own visible transmittance, whatever the glass setting. */
+  materialsUsed?: boolean;
   /** Material library version and one line per material in use (materials/scene.ts materialsStamp). */
   materials?: string[];
 }
@@ -32,7 +34,9 @@ export function csvReproComments(r: ReproInfo): string[] {
     ...(r.sha256Combined ? [`Model + companion files (${(r.companionFiles ?? []).join(", ")}) SHA-256: ${r.sha256Combined}`] : []),
     `Sun position: ${SUN_FORMULA_EN[r.sunFormula]}`,
     `Colour set: ${r.colourSet}`,
-    `Glass lets sunlight through: ${r.glassTransmits ? "on (glass is left out and passes 100 % of the sun, not Honeybee's visible transmittance of 0.64)" : "off (glass blocks like any other surface)"}`,
-    ...(r.materials?.length ? [r.materials[0], ...(r.materials.length > 1 ? ["Materials in the model (recorded for reference; this calculation does not use them):", ...r.materials.slice(1)] : [])] : []),
+    r.materialsUsed
+      ? "Glass: each glazing passes its own visible transmittance (the model's 'Glass lets sunlight through' setting does not apply)"
+      : `Glass lets sunlight through: ${r.glassTransmits ? "on (glass is left out and passes 100 % of the sun, not Honeybee's visible transmittance of 0.64)" : "off (glass blocks like any other surface)"}`,
+    ...(r.materials?.length ? [r.materials[0], ...(r.materials.length > 1 ? [r.materialsUsed ? "Materials in the model (used by this calculation):" : "Materials in the model (recorded for reference; this calculation does not use them):", ...r.materials.slice(1)] : [])] : []),
   ];
 }

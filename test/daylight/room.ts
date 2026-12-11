@@ -18,6 +18,8 @@ export interface RoomSpec {
   window?: { x0: number; x1: number; z0: number; z1: number } | null;
   /** Floor faces up (true) or down (flipped normals). */
   floorUp?: boolean;
+  /** Window glass drawn as a solid this thick (m), centred on the wall plane, instead of one face. */
+  glassThickness?: number;
   /** Extra layers by name, each a box [x0,x1,y0,y1,z1] on the ground, e.g. a neighbour. */
   boxes?: { name: string; x0: number; x1: number; y0: number; y1: number; z1: number }[];
 }
@@ -50,7 +52,14 @@ export function roomObj(spec: RoomSpec = {}): { obj: string; mtl: string } {
     );
   } else walls.push([[0, 0, 0], [W, 0, 0], [W, 0, H], [0, 0, H]]);
   layer("Walls", walls);
-  if (win) layer("Window", [[[win.x0, 0, win.z0], [win.x1, 0, win.z0], [win.x1, 0, win.z1], [win.x0, 0, win.z1]]]);
+  if (win && spec.glassThickness) {
+    const t = spec.glassThickness / 2, { x0, x1, z0, z1 } = win;
+    layer("Window", [
+      [[x0, -t, z0], [x1, -t, z0], [x1, -t, z1], [x0, -t, z1]], [[x0, t, z0], [x0, t, z1], [x1, t, z1], [x1, t, z0]],
+      [[x0, -t, z0], [x0, t, z0], [x1, t, z0], [x1, -t, z0]], [[x0, -t, z1], [x1, -t, z1], [x1, t, z1], [x0, t, z1]],
+      [[x0, -t, z0], [x0, -t, z1], [x0, t, z1], [x0, t, z0]], [[x1, -t, z0], [x1, t, z0], [x1, t, z1], [x1, -t, z1]],
+    ]);
+  } else if (win) layer("Window", [[[win.x0, 0, win.z0], [win.x1, 0, win.z0], [win.x1, 0, win.z1], [win.x0, 0, win.z1]]]);
   for (const bx of spec.boxes ?? []) {
     const { x0, x1, y0, y1, z1 } = bx;
     layer(bx.name, [

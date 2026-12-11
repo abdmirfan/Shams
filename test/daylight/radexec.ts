@@ -9,10 +9,13 @@ export const RAD_BIN = process.env.NOOR_RADIANCE_BIN ?? "";
 export const RAD_LIB = process.env.NOOR_RADIANCE_LIB ?? "";
 export const haveRadiance = !!RAD_BIN && existsSync(join(RAD_BIN, "rtrace"));
 
-export const nodeRadExec: RadExec = async (req) => {
-  const dir = join(tmpdir(), "noor-radjobs", req.jobId);
+const jobDir = (jobId: string) => join(tmpdir(), "noor-radjobs", jobId);
+
+export const nodeRadExec: RadExec = Object.assign(async (req: Parameters<RadExec>[0]) => {
+  const dir = jobDir(req.jobId);
   mkdirSync(dir, { recursive: true });
   for (const f of req.files ?? []) writeFileSync(join(dir, f.name), f.text);
+  if (!req.program) return { code: 0, stdout: "", stderr: "", files: [] }; // writes files only
   const r = spawnSync(join(RAD_BIN, req.program), req.args ?? [], {
     cwd: dir, input: req.stdin, maxBuffer: 1 << 30,
     env: { ...process.env, RAYPATH: `.:${RAD_LIB}` },
@@ -23,4 +26,9 @@ export const nodeRadExec: RadExec = async (req) => {
   for (const name of req.readBinary ?? []) if (existsSync(join(dir, name))) files.push({ name, bytes: new Uint8Array(readFileSync(join(dir, name))) });
   if (!req.keep && !process.env.NOOR_KEEP_RADJOBS) rmSync(dir, { recursive: true, force: true });
   return { code: r.status, stdout: req.stdoutFile ? "" : stdout, stderr: r.stderr?.toString() ?? "", files };
-};
+}, {
+  cleanup: async (jobId: string) => { if (!process.env.NOOR_KEEP_RADJOBS) rmSync(jobDir(jobId), { recursive: true, force: true }); },
+});
+
+/** True when the job's folder exists (tests check that a study leaves none behind). */
+export const jobFolderExists = (jobId: string) => existsSync(jobDir(jobId));

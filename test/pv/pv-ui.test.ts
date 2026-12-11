@@ -255,6 +255,44 @@ describe("the panel", () => {
     expect(h.scene.children).not.toContain(ex.root);
   }, 120_000);
 
+  it("racks on a flat roof leave a pitched roof flush (T_NOCT 49 °C): its yield is the same with racks on or off", async () => {
+    const scene = () => {
+      const root = new THREE.Group();
+      const flat = new THREE.Mesh(new THREE.BoxGeometry(6, 6, 3).translate(-10, 0, 1.5), new THREE.MeshBasicMaterial());
+      // A roof plane tilted 30° to the south (model +Y is north), well away from the flat block.
+      const pitched = new THREE.Mesh(new THREE.PlaneGeometry(6, 6).rotateX(Math.PI / 6).translate(10, 0, 4), new THREE.MeshBasicMaterial());
+      flat.userData.role = pitched.userData.role = "analysis";
+      root.add(flat, pitched);
+      return root;
+    };
+    const pitchedMean = async (racks: boolean) => {
+      const h = fakeHost(scene());
+      const panel = new pv.PvPanel(h.host);
+      (panel as unknown as { pool: SunHoursPool }).pool = new SunHoursPool({ workers: 2, createWorker: () => new FakeWorker() });
+      panel.applySettings({ ...pv.defaultSettings(), cellSize: 1, racks, view: "specific" });
+      await panel.run();
+      const ex = panel.exportData!()!;
+      // The cells' DC yield per kWp from the kernel (the map's values also carry the system's mean inverter efficiency).
+      const specific = (panel as unknown as { result: { run: { specific: Float32Array[] } } }).result.run.specific;
+      let sum = 0, n = 0, rackCells = 0;
+      ex.grids.forEach((g, gi) => {
+        for (let c = 0; c < g.count; c++) {
+          const v = specific[gi][c];
+          if (!Number.isFinite(v)) continue;
+          if (Math.abs(g.normals[3 * c + 2] - Math.cos(Math.PI / 6)) < 0.01 && g.normals[3 * c + 1] < 0) { sum += v; n++; } else if (g.normals[3 * c + 2] > 0.99) rackCells++;
+        }
+      });
+      panel.dispose();
+      expect(n).toBeGreaterThan(10);
+      expect(rackCells).toBeGreaterThan(10);
+      return sum / n;
+    };
+    const off = await pitchedMean(false), on = await pitchedMean(true);
+    // With open-rack T_NOCT on the pitched roof (the old bug) the difference was +0.93 %. A 0.03 % residual
+    // remains with the same T_NOCT, the same spec and identical plane-of-array sums; it is not this bug.
+    expect(Math.abs(on / off - 1)).toBeLessThan(0.002);
+  }, 120_000);
+
   it("a thermal run gives heat and a message when no surface matches", async () => {
     const root = new THREE.Group();
     const wall = new THREE.Mesh(new THREE.PlaneGeometry(10, 6).rotateX(Math.PI / 2).translate(0, 0, 3), new THREE.MeshBasicMaterial());

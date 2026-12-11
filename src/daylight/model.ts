@@ -8,11 +8,17 @@
  * transmittance. A property the material lacks takes the stated generic default (materials/scene.ts
  * effectiveValue); those materials are reported (`defaulted`) so the panel and the CSV can say so.
  * Triangles with the same modifier values share one modifier.
+ *
+ * Glass modelled as a solid (front and back face a few millimetres apart, as most exports do) would be
+ * two panes in series to Radiance; thinGlass (glass.ts) finds those solids and writes one face of each,
+ * so every window is one pane with its glazing's Tn, and reports what it left out and what it could not
+ * decide (`glass`).
  */
 import type * as THREE from "three";
 import { getMaterial } from "../materials/library";
 import { effectiveValue, materialTrianglesSliced, type MaterialTriangles } from "../materials/scene";
 import type { PropertyKey } from "../materials/types";
+import { emptyGlassReport, thinGlass, type ThinGlassReport } from "./glass";
 import { sceneChunks, type RadModifier } from "./radscene";
 
 export interface DefaultedMaterial {
@@ -27,10 +33,13 @@ export interface RadModel {
   modifiers: RadModifier[];
   /** Scene text pieces of about 1 MB, north-up. */
   scene: string[];
+  /** Triangles written to the scene. */
   triangles: number;
   /** Triangles with no area, left out. */
   skipped: number;
   defaulted: DefaultedMaterial[];
+  /** Thin glass solids written as one pane, and glass that may still be crossed twice. */
+  glass: ThinGlassReport;
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
@@ -73,7 +82,11 @@ export async function radModelFromTriangles(tris: MaterialTriangles, northDeg: n
   const { modifiers, ofMaterial, defaulted } = modifiersOf(tris.palette);
   const modifier = new Uint16Array(tris.count);
   for (let t = 0; t < tris.count; t++) modifier[t] = ofMaterial[tris.material[t]];
-  const gen = sceneChunks({ positions: tris.positions, modifier, count: tris.count }, northDeg, STEP_BYTES);
+  // The thin glass solid check (nothing to do without glass).
+  const isGlass = modifiers.map((m) => m.kind === "glass");
+  let glass = { skip: null as Uint8Array | null, report: emptyGlassReport() };
+  if (isGlass.some(Boolean)) glass = await thinGlass(tris.positions, tris.count, modifier, isGlass, check);
+  const gen = sceneChunks({ positions: tris.positions, modifier, count: tris.count, skip: glass.skip }, northDeg, STEP_BYTES);
   const scene: string[] = [];
   let acc: string[] = [], size = 0, skipped = 0;
   for (;;) {
@@ -84,7 +97,7 @@ export async function radModelFromTriangles(tris: MaterialTriangles, northDeg: n
     await check();
   }
   if (acc.length) scene.push(acc.join(""));
-  return { modifiers, scene, triangles: tris.count, skipped, defaulted };
+  return { modifiers, scene, triangles: tris.count - skipped - glass.report.dropped, skipped, defaulted, glass: glass.report };
 }
 
 /** The Radiance model of the whole model root: every triangle, analysis and context. */
