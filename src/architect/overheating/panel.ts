@@ -8,6 +8,7 @@
  * injected source (module.ts setOverheatingSource); without one, the panel lists what
  * it needs and still shows the site's running-mean numbers.
  */
+import { keepScroll } from "../keepscroll";
 import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
 import { runningMeanFor, validateInput, type OverheatingInput } from "./adapter";
@@ -72,6 +73,10 @@ export class OverheatingPanel {
   private changed() { this.deps.onEdit?.(); void this.compute(); }
 
   private build() {
+    keepScroll(this.root, () => this.rebuild());
+  }
+
+  private rebuild() {
     const root = this.root;
     if (!root) return;
     const T = ostr();

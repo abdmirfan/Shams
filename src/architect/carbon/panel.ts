@@ -5,6 +5,7 @@
  * strings.ts. The calculation is a few hundred multiplications (well under 1 ms), so it runs here;
  * the only slow step is the ÖKOBAUDAT download, which is asynchronous network I/O.
  */
+import { keepScroll } from "../keepscroll";
 import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
 import { CONSTRUCTIONS, getConstruction, getMaterial, prop } from "../../materials/library";
@@ -114,6 +115,10 @@ export class CarbonPanel {
   }
 
   private build() {
+    keepScroll(this.root, () => this.rebuild());
+  }
+
+  private rebuild() {
     const root = this.root;
     if (!root) return;
     const T = kstr();
