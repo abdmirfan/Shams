@@ -4,14 +4,20 @@
  * (closed six-face shell, the same box as the .3dm export), metres, Z up,
  * contained in a "Noor shading" storey under a site and building.
  *
- * PredefinedType (IFC4 IfcShadingDeviceTypeEnum has JALOUSIE, SHUTTER, AWNING,
- * USERDEFINED, NOTDEFINED): louvres -> JALOUSIE; overhangs, fins and screens ->
- * USERDEFINED with ObjectType OVERHANG / FIN / SCREEN. Pset_ShadingDeviceCommon
- * carries IsExternal and, for screens, SolarTransmittance = openness.
+ * PredefinedType (IFC4 IfcShadingDeviceTypeEnum: JALOUSIE, SHUTTER, AWNING,
+ * USERDEFINED, NOTDEFINED; AWNING is "a device extending from the top of a
+ * window or door to provide protection from the sun"): overhangs -> AWNING,
+ * louvres -> JALOUSIE; fins and screens -> USERDEFINED with ObjectType FIN /
+ * SCREEN. Pset_ShadingDeviceCommon carries IsExternal and, for screens,
+ * SolarTransmittance = openness. Every shell's faces point outward (positive
+ * volume) whatever the frame's handedness or the file mapping (review B2).
+ * The header declares the IFC4 Design Transfer View, which includes
+ * IfcFacetedBrep (the Reference View does not). The geometric context's
+ * TrueNorth and the site's RefLatitude / RefLongitude come from the site.
  * Revit imports IfcShadingDevice as a generic model; Rhino reads it via its IFC importer.
  */
 import type { Vec3 } from "./frame";
-import { BOX_QUADS, elementBox, type DeviceSet } from "./export3dm";
+import { BOX_QUADS, elementBox, northInFile, outwardBox, type DeviceSet, type GeoOptions } from "./export3dm";
 
 const B64 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$";
 
@@ -32,11 +38,15 @@ function randomGuid(): string {
   return ifcGuid(b);
 }
 
-/** STEP string literal with ISO 10303-21 escapes (\X2\ for non-ASCII, e.g. Arabic names). */
+/**
+ * STEP string literal with ISO 10303-21 escapes: \X2\ (4 hex digits per character) for
+ * non-ASCII characters of the Basic Multilingual Plane, e.g. Arabic names, and \X4\ (8 hex
+ * digits) for characters beyond it (emoji, rare CJK), never UTF-16 surrogates.
+ */
 export function stepString(s: string): string {
-  let out = "", wide: number[] = [];
+  let out = "", wide: number[] = [], kind = 0;
   const flush = () => {
-    if (wide.length) out += "\\X2\\" + wide.map((u) => u.toString(16).toUpperCase().padStart(4, "0")).join("") + "\\X0\\";
+    if (wide.length) out += `\\X${kind}\\` + wide.map((u) => u.toString(16).toUpperCase().padStart(kind * 2, "0")).join("") + "\\X0\\";
     wide = [];
   };
   for (const ch of s) {
@@ -44,8 +54,12 @@ export function stepString(s: string): string {
     if (c >= 32 && c < 127) {
       flush();
       out += ch === "'" ? "''" : ch === "\\" ? "\\\\" : ch;
-    } else if (c > 0xffff) wide.push(((c - 0x10000) >> 10) + 0xd800, ((c - 0x10000) & 0x3ff) + 0xdc00);
-    else wide.push(c);
+      continue;
+    }
+    const k = c > 0xffff ? 4 : 2;
+    if (k !== kind) flush();
+    kind = k;
+    wide.push(c);
   }
   flush();
   return `'${out}'`;
@@ -64,11 +78,23 @@ export interface IfcOptions {
   /** GUID source (default random); tests pass a counter. */
   guid?: () => string;
   toFile?: (p: Vec3) => Vec3;
+  /** True north and site location (TrueNorth, RefLatitude, RefLongitude). */
+  geo?: GeoOptions;
+}
+
+/** IfcCompoundPlaneAngleMeasure (degrees, minutes, seconds, millionths of a second; all one sign). */
+export function compoundAngle(deg: number): string {
+  const sign = deg < 0 ? -1 : 1;
+  let us = Math.round(Math.abs(deg) * 3600e6);
+  const d = Math.floor(us / 3600e6); us -= d * 3600e6;
+  const m = Math.floor(us / 60e6); us -= m * 60e6;
+  const sec = Math.floor(us / 1e6); us -= sec * 1e6;
+  return `(${[d, m, sec, us].map((v) => String(sign * v).replace(/^-0$/, "0")).join(",")})`;
 }
 
 const TYPE_OF: Record<string, [string, string | null]> = {
   louvres: ["JALOUSIE", null],
-  overhang: ["USERDEFINED", "OVERHANG"],
+  overhang: ["AWNING", null],
   fins: ["USERDEFINED", "FIN"],
   screen: ["USERDEFINED", "SCREEN"],
 };
@@ -83,7 +109,13 @@ export function devicesToIfc(sets: DeviceSet[], o: IfcOptions = {}): string {
   const zDir = add("IFCDIRECTION((0.,0.,1.))");
   const xDir = add("IFCDIRECTION((1.,0.,0.))");
   const axis = add(`IFCAXIS2PLACEMENT3D(${origin},${zDir},${xDir})`);
-  const ctx = add(`IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,${axis},$)`);
+  const geo = o.geo ?? {};
+  let north = "$";
+  if (geo.northDeg != null) {
+    const n = northInFile(geo.northDeg, toFile), l = Math.hypot(n[0], n[1]);
+    if (l > 1e-6) north = add(`IFCDIRECTION((${real(n[0] / l)},${real(n[1] / l)}))`);
+  }
+  const ctx = add(`IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,${axis},${north})`);
   const body = add(`IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,${ctx},$,.MODEL_VIEW.,$)`);
   const len = add("IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)");
   const area = add("IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.)");
@@ -92,7 +124,8 @@ export function devicesToIfc(sets: DeviceSet[], o: IfcOptions = {}): string {
   const units = add(`IFCUNITASSIGNMENT((${len},${area},${vol},${ang}))`);
   const project = add(`IFCPROJECT('${guid()}',$,${stepString("Noor shading devices")},$,$,$,$,(${ctx}),${units})`);
   const sitePl = add(`IFCLOCALPLACEMENT($,${axis})`);
-  const site = add(`IFCSITE('${guid()}',$,'Site',$,$,${sitePl},$,$,.ELEMENT.,$,$,$,$,$)`);
+  const ll = geo.lat != null && geo.lon != null && Number.isFinite(geo.lat) && Number.isFinite(geo.lon);
+  const site = add(`IFCSITE('${guid()}',$,'Site',$,$,${sitePl},$,$,.ELEMENT.,${ll ? compoundAngle(geo.lat!) : "$"},${ll ? compoundAngle(geo.lon!) : "$"},$,$,$)`);
   const bldPl = add(`IFCLOCALPLACEMENT(${sitePl},${axis})`);
   const bld = add(`IFCBUILDING('${guid()}',$,'Building',$,$,${bldPl},$,$,.ELEMENT.,$,$,$)`);
   const stPl = add(`IFCLOCALPLACEMENT(${bldPl},${axis})`);
@@ -108,7 +141,7 @@ export function devicesToIfc(sets: DeviceSet[], o: IfcOptions = {}): string {
     for (const e of set.elements) {
       const t = TYPE_OF[e.kind];
       if (!t) continue; // reveals are part of the wall, not a device
-      const c = elementBox(set.frame, e).map(toFile);
+      const c = outwardBox(elementBox(set.frame, e).map(toFile));
       const pts = c.map((p) => add(`IFCCARTESIANPOINT((${real(p[0])},${real(p[1])},${real(p[2])}))`));
       const faces = BOX_QUADS.map((q) => {
         const loop = add(`IFCPOLYLOOP((${q.map((i) => pts[i]).join(",")}))`);
@@ -135,7 +168,7 @@ export function devicesToIfc(sets: DeviceSet[], o: IfcOptions = {}): string {
   return [
     "ISO-10303-21;",
     "HEADER;",
-    "FILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');",
+    "FILE_DESCRIPTION(('ViewDefinition [DesignTransferView_V1.0]'),'2;1');",
     `FILE_NAME(${stepString(o.fileName ?? "noor-shading.ifc")},'${ts}',(''),(''),'Noor','Noor','');`,
     "FILE_SCHEMA(('IFC4'));",
     "ENDSEC;",

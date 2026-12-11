@@ -49,6 +49,9 @@ export interface SunSample {
   vec: Vec3;
   /** Hour of year, local standard clock time. */
   hoy: number;
+  /** Day of year (0-364) and hour of the day in the period's own time base (solar or clock), for labels. */
+  doy?: number;
+  hour?: number;
   altitude: number;
   azimuth: number;
 }
@@ -65,10 +68,10 @@ export function cutoffSamples(site: Site, p: CutoffPeriod): SunSample[] {
     const midnight = Date.UTC(REF_YEAR, md.month - 1, md.day) - site.tz * 3_600_000;
     const n = Math.floor((p.endHour - p.startHour) / step + 1e-9);
     for (let k = 0; k <= n; k++) {
-      const clock = p.startHour + k * step - shift;
+      const hour = p.startHour + k * step, clock = hour - shift;
       const pos = sunPosition(midnight + clock * 3_600_000, site.lat, site.lon);
       if (!(pos.altitude > 0)) continue;
-      out.push({ vec: toModelAxes(sunVector(pos.altitude, pos.azimuth), north), hoy: doy * 24 + clock, altitude: pos.altitude, azimuth: pos.azimuth });
+      out.push({ vec: toModelAxes(sunVector(pos.altitude, pos.azimuth), north), hoy: doy * 24 + clock, doy, hour, altitude: pos.altitude, azimuth: pos.azimuth });
     }
   }
   return out;

@@ -7,32 +7,30 @@
  * export buttons; everything else sits in a collapsible "Advanced" section.
  *
  * The maths is in settings.ts and the other files of this folder; this file
- * only draws and wires it. The panel never throws on bad input: RangeErrors
- * from the core are shown inline. Heavy parts run after a ~150 ms debounce and
- * yield to the browser between steps, and a newer change makes an older run
- * drop its result.
+ * only draws and wires it. Every heavy step (period summary, cut-off check,
+ * mask and chart, shade benefit, sizing) runs in a Web Worker through
+ * client.ts (review B1: the UI thread never blocks); a newer change cancels
+ * the job still running. The panel never throws on bad input: RangeErrors
+ * from the core are shown inline, in the panel's language.
  *
  * deps keeps the panel independent of the app: the host gives it the site,
  * the climate, a glass picker, a 3D preview hook, file saving and rhino3dm.
  */
 import { clear, h } from "../../ui/dom";
-import { onLang } from "../../i18n";
-import { onTheme, theme } from "../../theme";
-import { fromDayOfYear, hhmm } from "../../solar/time";
+import { lang, onLang } from "../../i18n";
 import { astr, fill } from "../i18n";
-import { windowFromTriangles, toLocalDir, type Vec3 } from "./frame";
-import { coverageLocal } from "./coverage";
-import { cutoffSamples, checkCutoff, type CutoffCheck } from "./period";
-import { designSummary, type DesignSummary } from "./summary";
-import { shadingMask } from "./mask";
-import { shadingChartSvg } from "./chart";
-import { shadeBenefit, type BenefitResult } from "./benefit";
+import { localError } from "./strings";
+import { iso, pctIso, periodText, sizeMessage, whenText } from "./messages";
+import { windowFromTriangles, type Vec3 } from "./frame";
+import type { CutoffCheck } from "./period";
 import { BOX_QUADS, devicesTo3dm, elementBox, type DeviceSet } from "./export3dm";
 import { devicesToIfc } from "./exportIfc";
-import type { Element } from "./devices";
+import { MAX_BLADES, type Element } from "./devices";
+import { CancelledError, ComputeClient } from "./client";
+import type { BenefitView, UpdateResult } from "./compute";
 import {
-  DEVICE_KINDS, MAX_SIZE, benefitQuad, cloneSettings, defaultSettings, elementsOf, finDepthOf, frameOf, isSizable,
-  normalizeSettings, siteOf, sizeDevice, trueFacing, type DeviceKind, type FinSides, type ShadingSettings,
+  DEVICE_KINDS, cloneSettings, defaultSettings, elementsOf, finDepthOf, frameOf, isSizable,
+  normalizeSettings, siteOf, trueFacing, type DeviceKind, type FinSides, type ShadingSettings,
 } from "./settings";
 
 export type { ShadingSettings } from "./settings";
@@ -58,12 +56,8 @@ export interface ShadingDeps {
 }
 
 const DEBOUNCE_MS = 150;
-const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 const r2 = (v: number) => (Math.round(v * 100) / 100).toString();
 const KEEP = "#d62828", REMOVE = "#2b6cb0";
-
-/** "87 %" kept as one left-to-right run inside Arabic text (RTL rule: bidi-isolate number + unit). */
-const pctIso = (f: number) => `\u2066${Math.round(f * 100)} %\u2069`;
 
 export class ShadingDesignerPanel {
   private s: ShadingSettings = defaultSettings();
@@ -73,7 +67,11 @@ export class ShadingDesignerPanel {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private run = 0;
   private disposed = false;
-  private hooked = false;
+  /** Listener set returned by onLang (it returns the Set, so the panel can remove itself on dispose). */
+  private langSet: Set<() => void> | null = null;
+  private readonly langFn = () => { if (!this.disposed && this.root) this.build(); };
+  private readonly updater = new ComputeClient();
+  private readonly sizer = new ComputeClient();
   private climateP: ReturnType<ShadingDeps["climate"]> | null = null;
   private sizeNote: { text: string; warn: boolean } | null = null;
   private pickNote: string | null = null;
@@ -88,6 +86,7 @@ export class ShadingDesignerPanel {
   }
 
   applySettings(s: ShadingSettings) {
+    // normalizeSettings bounds every number (counts, steps, angles, lengths), so a hand-edited file cannot freeze the panel.
     this.s = normalizeSettings(s);
     this.sizeNote = null;
     if (this.root) this.build();
@@ -99,25 +98,27 @@ export class ShadingDesignerPanel {
     this.schedule();
   }
 
-  /** Builds the panel into el and keeps it in step with the language and theme. */
+  /**
+   * Builds the panel into el and keeps it in step with the language. The chart and grids are
+   * drawn in currentColor, so a theme change needs no recalculation and no listener.
+   */
   renderPanel(el: HTMLElement) {
     this.root = el;
     this.disposed = false;
-    if (!this.hooked) {
-      this.hooked = true;
-      const again = () => { if (!this.disposed && this.root) this.build(); };
-      onLang(again);
-      onTheme(() => { if (!this.disposed && this.resultsEl) this.schedule(); });
-    }
+    if (!this.langSet) this.langSet = onLang(this.langFn) as unknown as Set<() => void>;
     this.build();
   }
 
-  /** Panel closed: stop work and clear the 3D preview. */
+  /** Panel closed: stop work, drop the listener and the workers, clear the 3D preview. */
   dispose() {
     this.disposed = true;
     this.run++;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    this.langSet?.delete(this.langFn);
+    this.langSet = null;
+    this.updater.dispose();
+    this.sizer.dispose();
     this.deps.preview?.(null);
   }
 
@@ -211,7 +212,7 @@ export class ShadingDesignerPanel {
       out.push(this.num(T.sill, () => w.sill, (v) => (w.sill = v), { min: 0 }));
     } else if (w.model) {
       const m = w.model;
-      out.push(h("p", { class: "muted small" }, fill(T.picked, { name: m.name }), ` (${r2(m.width)} x ${r2(m.height)} m)`));
+      out.push(h("p", { class: "muted small" }, fill(T.picked, { name: m.name }), " (", iso(fill(T.pickedSize, { w: r2(m.width), h: r2(m.height) })), ")"));
       if (m.fill < 0.95) out.push(h("p", { class: "warn", role: "note" }, T.notRect));
       out.push(this.toggle(T.flipOutside, w.flip, (v) => { w.flip = v; this.changed(); }));
       out.push(h("p", { class: "muted small" }, T.modelNorth));
@@ -233,7 +234,7 @@ export class ShadingDesignerPanel {
       this.pickNote = null;
       this.changed();
     } catch (e) {
-      this.pickNote = e instanceof RangeError ? fill(T.invalid, { msg: e.message }) : String(e);
+      this.pickNote = e instanceof RangeError ? fill(T.invalid, { msg: localError(e.message, lang() === "ar") }) : String(e);
     }
     this.build();
   }
@@ -251,7 +252,7 @@ export class ShadingDesignerPanel {
         break;
       case "eggcrate":
         out.push(this.num(T.overhangDepth, () => d.depth, (v) => (d.depth = v), { min: 0, after: () => this.updateFinReadout() }));
-        out.push(h("p", { class: "muted small fin-readout" }, `${T.finDepth}: ${r2(finDepthOf(this.s))}`));
+        out.push(h("p", { class: "muted small fin-readout" }, `${T.finDepth}: `, iso(r2(finDepthOf(this.s)))));
         break;
       case "louvresH":
       case "louvresV":
@@ -267,7 +268,7 @@ export class ShadingDesignerPanel {
 
   private updateFinReadout() {
     const el = this.root?.querySelector(".fin-readout");
-    if (el) el.textContent = `${astr().finDepth}: ${r2(finDepthOf(this.s))}`;
+    if (el) el.textContent = `${astr().finDepth}: ${iso(r2(finDepthOf(this.s)))}`;
   }
 
   private goalSection(): HTMLElement[] {
@@ -275,10 +276,10 @@ export class ShadingDesignerPanel {
     this.sizeMsgEl = h("p", { class: "muted small", role: "status" });
     this.showSizeNote();
     const btn = h("button", { class: "btn primary wide", onclick: () => void this.sizeIt(btn as HTMLButtonElement) }, T.sizeIt);
-    const period = `${c.startDay} ${T.months[c.startMonth - 1]} – ${c.endDay} ${T.months[c.endMonth - 1]}, ${hhmm(c.startHour)}–${hhmm(c.endHour)} ${c.timeBase === "clock" ? T.timeClock : T.timeSolar}`;
     return [
       h("p", {}, T.goalCutoff),
-      h("p", { class: "muted small" }, `${T.cutoffPeriod}: `, h("bdi", { dir: "ltr" }, period)),
+      h("p", { class: "muted small" }, `${T.cutoffPeriod}: ${periodText(T, c)}`),
+      h("p", { class: "muted small" }, fill(T.goalTolerance, { pct: iso(`${Math.round(this.s.goal.maxSunlit * 1000) / 10} %`) })),
       btn,
       this.sizeMsgEl,
     ];
@@ -296,17 +297,19 @@ export class ShadingDesignerPanel {
     if (!isSizable(this.s.devices.kind)) { this.sizeNote = { text: T.nothingToSize, warn: false }; this.showSizeNote(); return; }
     btn.disabled = true;
     btn.textContent = T.working;
-    await tick();
+    const asked = cloneSettings(this.s);
     try {
-      const out = sizeDevice(this.s, this.deps.site());
-      const r = out.result!;
+      const out = await this.sizer.run({ op: "size", settings: asked, base: this.deps.site() });
+      if (this.disposed) return;
       // Not met: keep the user's design instead of jumping to the largest size tried.
-      if (r.met) this.s = out.settings;
-      if (!r.met) this.sizeNote = { text: fill(T.notMet, { max: MAX_SIZE }), warn: true };
-      else if (this.s.devices.kind === "eggcrate") this.sizeNote = { text: fill(T.sizedEgg, { depth: r2(this.s.devices.depth), fin: r2(finDepthOf(this.s)) }), warn: false };
-      else this.sizeNote = { text: fill(T.sized, { depth: r2(this.s.devices.depth) }), warn: false };
+      if (out.result?.met) {
+        this.s = out.settings;
+        this.deps.onEdit?.();
+      }
+      this.sizeNote = sizeMessage(T, out, asked.devices.kind, frameOf(asked), asked.periods.cutoff.timeBase);
     } catch (e) {
-      this.sizeNote = { text: e instanceof RangeError ? fill(T.invalid, { msg: e.message }) : String(e), warn: true };
+      if (e instanceof CancelledError || this.disposed) return;
+      this.sizeNote = { text: e instanceof RangeError ? fill(T.invalid, { msg: localError(e.message, lang() === "ar") }) : String(e), warn: true };
     }
     const note = this.sizeNote;
     this.build();
@@ -321,15 +324,17 @@ export class ShadingDesignerPanel {
       out.push(this.num(label, () => d[key] as number, (v) => ((d as any)[key] = v), o));
     if (k === "overhang" || k === "eggcrate") { n(T.gap, "gap", { min: 0 }); n(T.extLeft, "extLeft", { min: 0 }); n(T.extRight, "extRight", { min: 0 }); n(T.tilt, "tilt", { step: 5, min: 0, max: 80 }); }
     if (k === "fins" || k === "eggcrate") {
-      if (k === "fins") n(T.gap, "gap", { min: 0 });
+      // The egg-crate's overhang gap and fin gap are independent (review nit).
+      n(T.gapFins, "gapFins", { min: 0 });
       n(T.extAbove, "extAbove", { min: 0 }); n(T.extBelow, "extBelow", { min: 0 }); n(T.angle, "angle", { step: 5, min: -80, max: 80 });
     }
     if (k === "eggcrate") n(T.finRatio, "finRatio", { min: 0.05, step: 0.05 });
     if (k === "louvresH" || k === "louvresV") {
-      n(T.count, "count", { min: k === "louvresV" ? 2 : 1, step: 1 });
+      n(T.count, "count", { min: k === "louvresV" ? 2 : 1, max: MAX_BLADES, step: 1 });
       n(T.standoff, "standoff", { min: 0 });
       n(T.tilt, "tilt", { step: 5, min: -80, max: 80 });
       n(T.ext, k === "louvresH" ? "extLeft" : "extAbove", { min: 0 });
+      out.push(h("p", { class: "muted small" }, T.louvreFrame));
     }
     if (k === "screen") { n(T.extAbove, "extAbove", { min: 0 }); n(T.extBelow, "extBelow", { min: 0 }); n(T.extSides, "extLeft", { min: 0 }); }
     n(T.thickness, "thickness", { min: 0, step: 0.01 });
@@ -385,18 +390,23 @@ export class ShadingDesignerPanel {
       const sets = this.deviceSets();
       const base = this.deps.site();
       const name = `noor-shading-${["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][Math.round(trueFacing(this.s, base) / 45) % 8]}.${kind}`;
-      const toFile = this.deps.toFile;
+      // A model window lives in Noor's world axes: map it back to the imported file's axes and
+      // position (metres). A typed-in window is not in any file: it is written in true-north axes.
+      const model = this.s.window.mode === "model";
+      const toFile = model ? this.deps.toFile : undefined;
+      const geo = { northDeg: siteOf(this.s, base).northDeg ?? 0, lat: base.lat, lon: base.lon };
       let saved: string | null | void;
       if (kind === "3dm") {
         const rhino = await this.deps.rhino!();
-        saved = await this.deps.save!(name, devicesTo3dm(rhino, sets, toFile), "3dm");
+        saved = await this.deps.save!(name, devicesTo3dm(rhino, sets, toFile, geo), "3dm");
       } else {
-        saved = await this.deps.save!(name, devicesToIfc(sets, { fileName: name, toFile }), "ifc");
+        saved = await this.deps.save!(name, devicesToIfc(sets, { fileName: name, toFile, geo }), "ifc");
       }
       if (saved === null) return; // cancelled in the save dialog: nothing to report
       this.exportNote = { text: fill(T.exportDone, { file: saved || name }), err: false };
     } catch (e) {
-      this.exportNote = { text: fill(T.exportFailed, { msg: e instanceof Error ? e.message : String(e) }), err: true };
+      const msg = e instanceof Error ? (e instanceof RangeError ? localError(e.message, lang() === "ar") : e.message) : String(e);
+      this.exportNote = { text: fill(T.exportFailed, { msg }), err: true };
     }
     const el = this.root?.querySelector(".export-note");
     if (el) { el.textContent = this.exportNote.text; el.className = this.exportNote.err ? "error" : "muted small export-note"; }
@@ -425,40 +435,28 @@ export class ShadingDesignerPanel {
     const T = astr();
     const stale = () => id !== this.run || this.disposed || el !== this.resultsEl;
     try {
-      const s = this.s;
+      const s = cloneSettings(this.s);
+      // Cheap checks on the UI thread: bad values show at once, and the preview follows the edit.
       const frame = frameOf(s), elements = elementsOf(s);
-      const site = siteOf(s, this.deps.site());
       this.sendPreview(frame, elements);
       el.replaceChildren(h("p", { class: "muted small" }, T.working));
-      await tick();
-      if (stale()) return;
-
-      let summary: DesignSummary | null = null, cutoff: CutoffCheck | null = null, climate: Awaited<ReturnType<ShadingDeps["climate"]>> | null = null;
+      let climate: Awaited<ReturnType<ShadingDeps["climate"]>> | null = null;
       try { climate = await this.climate(); } catch { climate = null; this.climateP = null; }
       if (stale()) return;
-      if (climate) { summary = designSummary(frame, elements, site, climate.dni, s.periods.cutoff, s.periods.winter); cutoff = summary.cutoff; }
-      else cutoff = checkCutoff(frame, elements, cutoffSamples(site, s.periods.cutoff));
-      await tick();
+      const res = await this.updater.run({
+        op: "update", settings: s, base: this.deps.site(), climate: climate && { dni: climate.dni, dryBulb: climate.dryBulb }, chartSize: 420,
+        labels: {
+          compass: [T.compass[0], T.compass[2], T.compass[4], T.compass[6]],
+          title: fill(T.chartTitle, { facing: T.facingNames[Math.round(trueFacing(s, this.deps.site()) / 45) % 8], device: T.kinds[s.devices.kind] }),
+          legendShaded: T.legendShaded, legendSunlit: T.legendSunlit, legendBehind: T.legendBehind, months: [...T.months],
+        },
+      });
       if (stale()) return;
-
-      // Chart dots: every 30 min on every 7th day is enough to read the pattern (the check itself uses every sample).
-      const samples = cutoffSamples(site, { ...s.periods.cutoff, stepMinutes: 30 }).filter((x) => Math.floor(x.hoy / 24) % 7 === 0).map((sample) => ({
-        sample, sunlit: coverageLocal(elements, toLocalDir(frame, sample.vec), frame.width, frame.height).sunlit,
-      }));
-      const mask = shadingMask(frame, elements, 2, site.northDeg ?? 0);
-      await tick();
-      if (stale()) return;
-
-      let benefit: BenefitResult | null = null;
-      if (s.thresholds.showBenefit && climate) {
-        benefit = shadeBenefit(frame, site, climate.dni, climate.dryBulb, { quad: benefitQuad(s), cu: s.thresholds.cu, cv: s.thresholds.cv, hot: s.thresholds.hot, cool: s.thresholds.cool });
-        await tick();
-        if (stale()) return;
-      }
-      el.replaceChildren(...this.resultNodes(summary, cutoff, climate !== null, samples, mask, benefit));
+      el.replaceChildren(...this.resultNodes(res, climate !== null));
     } catch (e) {
-      if (stale()) return;
-      el.replaceChildren(h("p", { class: "error", role: "alert" }, e instanceof RangeError ? fill(T.invalid, { msg: e.message }) : fill(T.invalid, { msg: String(e) })));
+      if (e instanceof CancelledError || stale()) return;
+      const msg = e instanceof RangeError ? localError(e.message, lang() === "ar") : e instanceof Error ? e.message : String(e);
+      el.replaceChildren(h("p", { class: "error", role: "alert" }, fill(T.invalid, { msg })));
     }
   }
 
@@ -471,62 +469,67 @@ export class ShadingDesignerPanel {
     })));
   }
 
-  private resultNodes(summary: DesignSummary | null, cutoff: CutoffCheck, hasClimate: boolean, samples: { sample: any; sunlit: number }[], mask: ReturnType<typeof shadingMask>, benefit: BenefitResult | null): HTMLElement[] {
+  private resultNodes(res: UpdateResult, hasClimate: boolean): HTMLElement[] {
     const T = astr(), s = this.s, out: HTMLElement[] = [];
-    const big = (label: string, value: string) => h("tr", {}, h("th", {}, label), h("td", {}, h("bdi", { dir: "ltr" }, value)));
+    const big = (label: string, value: string) => h("tr", {}, h("th", {}, label), h("td", {}, value));
+    const cutoff: CutoffCheck = res.cutoff, summary = res.summary;
+    const noSun = cutoff.front === 0;
     const met = cutoff.worst <= s.goal.maxSunlit;
     const rows: HTMLElement[] = [];
     if (summary) {
-      rows.push(big(T.summerBlocked, pctIso(summary.summer.blocked)));
-      rows.push(big(T.winterKept, pctIso(summary.winterKept)));
+      rows.push(big(`${T.summerBlocked} (${periodText(T, s.periods.cutoff)})`, summary.summerBlocked == null ? T.noBeam : pctIso(summary.summerBlocked)));
+      rows.push(big(T.winterKept, summary.winterKept == null ? T.noBeam : pctIso(summary.winterKept)));
     }
-    rows.push(big(T.cutoffMet, met ? T.met : T.notMetShort));
+    rows.push(big(T.cutoffMet, noSun ? T.noSunFront : met ? T.met : T.notMetShort));
     out.push(h("table", { class: "kv" }, ...rows));
-    if (cutoff.front === 0) out.push(h("p", { class: "muted small" }, T.noSunFront));
-    else if (!met && cutoff.worstSample) {
-      const doy = Math.floor(cutoff.worstSample.hoy / 24), md = fromDayOfYear(doy);
-      const when = `${md.day} ${T.months[md.month - 1]} ${hhmm(cutoff.worstSample.hoy - doy * 24)}`;
-      out.push(h("p", { class: "muted small" }, fill(T.worst, { when: `\u2066${when}\u2069`, pct: pctIso(cutoff.worst) })));
+    if (!noSun && !met && cutoff.worstSample) {
+      out.push(h("p", { class: "muted small" }, fill(T.worst, { when: whenText(T, cutoff.worstSample, s.periods.cutoff.timeBase), pct: pctIso(cutoff.worst) })));
     }
     if (!hasClimate) out.push(h("p", { class: "warn", role: "note" }, T.noClimate));
     out.push(h("p", { class: "muted small" }, T.directOnly));
     if (s.devices.kind === "screen") out.push(h("p", { class: "muted small" }, fill(T.opennessNote, { pct: pctIso(s.devices.openness) })));
-
-    const base = this.deps.site();
-    const site = siteOf(s, base);
-    const facing = trueFacing(s, base);
-    const svg = shadingChartSvg(site, mask, {
-      compass: [T.compass[0], T.compass[2], T.compass[4], T.compass[6]],
-      title: fill(T.chartTitle, { facing: T.facingNames[Math.round(facing / 45) % 8], device: T.kinds[s.devices.kind] }),
-      legendShaded: T.legendShaded, legendSunlit: T.legendSunlit, legendBehind: T.legendBehind, months: [...T.months],
-    }, { samples, facing, dark: theme() === "dark", size: 420 });
     // The SVG is our own generated string (labels are escaped in chart.ts), so innerHTML is safe here.
-    out.push(h("div", { class: "shading-chart", dir: "ltr", style: "max-width:100%", innerHTML: svg.replace(/ width="\d+" height="\d+"/, ' width="100%"') }));
-
-    if (benefit) out.push(this.benefitNode(benefit));
+    out.push(h("div", { class: "shading-chart", dir: "ltr", style: "max-width:100%", innerHTML: res.chartSvg.replace(/ width="\d+" height="\d+"/, ' width="100%"') }));
+    if (res.benefit) out.push(this.benefitNode(res.benefit));
     return out;
   }
 
-  private benefitNode(b: BenefitResult): HTMLElement {
-    const T = astr(), q = benefitQuad(this.s);
+  /**
+   * One grid per candidate plane, drawn as the note says (review should-fix 4):
+   * head plane seen from above with the wall at the bottom (the observer faces out, so local +x,
+   * "right seen from outside", runs to the LEFT); jamb planes seen from the middle of the window
+   * (left jamb: wall on the left; right jamb: wall on the right); the screen plane seen from
+   * outside (+x to the right).
+   */
+  private benefitNode(b: BenefitView): HTMLElement {
+    const T = astr();
+    const nodes: HTMLElement[] = [h("h3", {}, T.benefit)];
+    if (!(b.totalHot > 0)) nodes.push(h("p", { class: "muted small" }, T.benefitNoHot));
     let max = 0;
-    for (const v of b.net) max = Math.max(max, Math.abs(v));
-    const cw = 14, ch = 14, W = b.cu * cw, H = b.cv * ch;
-    const cells: string[] = [];
-    for (let j = 0; j < b.cv; j++) for (let i = 0; i < b.cu; i++) {
-      const v = max > 0 ? b.net[j * b.cu + i] / max : 0;
-      const a = Math.abs(v) < 0.05 ? 0 : Math.min(1, Math.abs(v));
-      // Row 0 is next to the wall: drawn at the bottom, as in the note.
-      cells.push(`<rect x="${i * cw}" y="${H - (j + 1) * ch}" width="${cw}" height="${ch}" fill="${v > 0 ? KEEP : REMOVE}" fill-opacity="${a.toFixed(2)}" stroke="#999" stroke-width="0.3"/>`);
+    for (const p of b.planes) for (const v of p.net) max = Math.max(max, Math.abs(v));
+    for (const { plane, net } of b.planes) {
+      const cw = 14, ch = 14, W = b.cu * cw, H = b.cv * ch;
+      const cells: string[] = [];
+      for (let j = 0; j < b.cv; j++) for (let i = 0; i < b.cu; i++) {
+        const v = max > 0 ? net[j * b.cu + i] / max : 0;
+        const a = Math.abs(v) < 0.05 ? 0 : Math.min(1, Math.abs(v));
+        // Row 0 is at the wall (head, jambs) or at the bottom (front): drawn at the bottom / left.
+        const col = plane.where === "head" || plane.where === "right" ? b.cu - 1 - i : i;
+        const x = col * cw, y = H - (j + 1) * ch;
+        cells.push(`<rect x="${x}" y="${y}" width="${cw}" height="${ch}" fill="${v > 0 ? KEEP : REMOVE}" fill-opacity="${a.toFixed(2)}" stroke="currentColor" stroke-opacity="0.3" stroke-width="0.3"/>`);
+      }
+      // Jamb planes: columns run outward from the wall (a->b), rows up (a->d).
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${cells.join("")}</svg>`;
+      const q = plane.quad;
+      const len = (a: Vec3, c: Vec3) => Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
+      const size = iso(`${r2(len(q[0], q[1]))} × ${r2(len(q[0], q[3]))} ${T.unitM}`);
+      nodes.push(h("div", { dir: "ltr", innerHTML: svg }), h("p", { class: "muted small" }, fill(T.benefitWhere[plane.where], { size })));
     }
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="${theme() === "dark" ? "#2a2c31" : "#fff"}"/>${cells.join("")}</svg>`;
-    return h("div", { class: "shading-benefit" },
-      h("h3", {}, T.benefit),
-      h("div", { dir: "ltr", innerHTML: svg }),
-      h("p", { class: "muted small" },
-        h("span", { style: `color:${KEEP}` }, "■ "), T.benefitKeep, "  ",
-        h("span", { style: `color:${REMOVE}` }, "■ "), T.benefitRemove),
-      h("p", { class: "muted small" }, fill(T.benefitPlane, { w: r2(q[1][0] - q[0][0]), d: r2(q[2][1]) })),
-      h("p", { class: "muted small" }, T.benefitNote));
+    nodes.push(h("p", { class: "muted small" },
+      h("span", { style: `color:${KEEP}` }, "■ "), T.benefitKeep, "  ",
+      h("span", { style: `color:${REMOVE}` }, "■ "), T.benefitRemove));
+    if (b.totalHot > 0) nodes.push(h("p", { class: b.missHot / b.totalHot > 0.25 ? "warn" : "muted small" }, fill(T.benefitMiss, { pct: pctIso(b.missHot / b.totalHot) })));
+    nodes.push(h("p", { class: "muted small" }, T.benefitNote));
+    return h("div", { class: "shading-benefit" }, ...nodes);
   }
 }

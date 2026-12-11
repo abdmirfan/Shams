@@ -30,8 +30,17 @@ export interface ChartOptions {
   samples?: { sample: SunSample; sunlit: number }[];
   /** Facing azimuth of the window (deg from true north), drawn as an arrow. */
   facing?: number;
+  /** Fixed light or dark colours (for PDF sheets and images). Ignored with `neutral`. */
   dark?: boolean;
+  /**
+   * Theme-neutral output for the panel: text and lines in currentColor (the panel's own text
+   * colour), no background, the "behind the glass" shade semi-transparent grey. A theme change
+   * then needs no recalculation (review nit).
+   */
+  neutral?: boolean;
 }
+
+let chartSeq = 0;
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -48,25 +57,30 @@ export function chartXY(alt: number, az: number, R: number, cx: number, cy: numb
 export function shadingChartSvg(site: Site, mask: ShadingMask | null, labels: ChartLabels, opt: ChartOptions = {}): string {
   const S = opt.size ?? 520, pad = 40, R = S / 2 - pad, cx = S / 2, cy = S / 2 + (labels.title ? 10 : 0);
   const H = S + (labels.title ? 20 : 0) + 34;
-  const ink = opt.dark ? "#e8e8e8" : "#222", faint = opt.dark ? "#666" : "#bbb", bg = opt.dark ? "#1b1d21" : "#fff";
+  const nt = opt.neutral === true;
+  const ink = nt ? "currentColor" : opt.dark ? "#e8e8e8" : "#222", faint = nt ? "currentColor" : opt.dark ? "#666" : "#bbb", bg = opt.dark ? "#1b1d21" : "#fff";
+  // Faint strokes and text: a lighter tint of the ink when neutral.
+  const fs = nt ? ' stroke-opacity="0.3"' : "", ft = nt ? ' fill-opacity="0.6"' : "";
+  // Unique per chart (two charts in one page must not share marker ids), also across worker restarts.
+  const markerId = `sd-arr-${(++chartSeq).toString(36)}-${Math.floor(Math.random() * 2 ** 31).toString(36)}`;
   const out: string[] = [];
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${S} ${H}" width="${S}" height="${H}" font-family="Inter, 'Noto Kufi Arabic', sans-serif" font-size="11">`);
-  out.push(`<rect width="${S}" height="${H}" fill="${bg}"/>`);
+  if (!nt) out.push(`<rect width="${S}" height="${H}" fill="${bg}"/>`);
   if (labels.title) out.push(`<text x="${cx}" y="18" text-anchor="middle" font-size="14" font-weight="600" fill="${ink}">${esc(labels.title)}</text>`);
   // Mask as one raster image (exact cell lookup per pixel, no seams between cells).
   if (mask) {
     const scale = 2, n = Math.ceil(2 * R * scale);
-    const png = maskPng(mask, n, opt.dark ?? false);
+    const png = maskPng(mask, n, nt ? "neutral" : opt.dark ?? false);
     out.push(`<image x="${(cx - R).toFixed(2)}" y="${(cy - R).toFixed(2)}" width="${(2 * R).toFixed(2)}" height="${(2 * R).toFixed(2)}" href="data:image/png;base64,${png}"/>`);
   }
   // Altitude rings and azimuth spokes.
   for (let a = 0; a < 90; a += 10) {
-    out.push(`<circle cx="${cx}" cy="${cy}" r="${stereoRadius(a, R).toFixed(2)}" fill="none" stroke="${a === 0 ? ink : faint}" stroke-width="${a === 0 ? 1.2 : 0.5}"/>`);
-    if (a > 0) out.push(`<text x="${(cx + 3).toFixed(1)}" y="${(cy - stereoRadius(a, R) + 10).toFixed(1)}" fill="${faint}" font-size="9">${a}°</text>`);
+    out.push(`<circle cx="${cx}" cy="${cy}" r="${stereoRadius(a, R).toFixed(2)}" fill="none" stroke="${a === 0 ? ink : faint}"${a === 0 ? "" : fs} stroke-width="${a === 0 ? 1.2 : 0.5}"/>`);
+    if (a > 0) out.push(`<text x="${(cx + 3).toFixed(1)}" y="${(cy - stereoRadius(a, R) + 10).toFixed(1)}" fill="${faint}"${ft} font-size="9">${a}°</text>`);
   }
   for (let az = 0; az < 360; az += 30) {
     const [x, y] = chartXY(0, az, R, cx, cy);
-    out.push(`<line x1="${cx}" y1="${cy}" x2="${x.toFixed(2)}" y2="${y.toFixed(2)}" stroke="${faint}" stroke-width="0.5"/>`);
+    out.push(`<line x1="${cx}" y1="${cy}" x2="${x.toFixed(2)}" y2="${y.toFixed(2)}" stroke="${faint}"${fs} stroke-width="0.5"/>`);
     const [lx, ly] = chartXY(0, az, R + 14, cx, cy);
     const k = az / 90;
     const text = Number.isInteger(k) ? labels.compass[k] : `${az}°`;
@@ -105,19 +119,20 @@ export function shadingChartSvg(site: Site, mask: ShadingMask | null, labels: Ch
   // Cut-off period sun positions.
   for (const { sample, sunlit } of opt.samples ?? []) {
     const [x, y] = chartXY(sample.altitude, sample.azimuth, R, cx, cy);
-    const col = sunlit > 0.001 ? "#d62828" : opt.dark ? "#9aa" : "#556";
-    out.push(`<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${sunlit > 0.001 ? 1.6 : 0.9}" fill="${col}"/>`);
+    const lit = sunlit > 0.001;
+    const col = lit ? "#d62828" : nt ? "currentColor" : opt.dark ? "#9aa" : "#556";
+    out.push(`<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${lit ? 1.6 : 0.9}" fill="${col}"${!lit && nt ? ' fill-opacity="0.6"' : ""}/>`);
   }
   if (opt.facing != null) {
     const [x, y] = chartXY(0, opt.facing, R * 0.25, cx, cy);
-    out.push(`<line x1="${cx}" y1="${cy}" x2="${x.toFixed(2)}" y2="${y.toFixed(2)}" stroke="${ink}" stroke-width="1.2" stroke-opacity="0.7" marker-end="url(#arr)"/>`);
+    out.push(`<line x1="${cx}" y1="${cy}" x2="${x.toFixed(2)}" y2="${y.toFixed(2)}" stroke="${ink}" stroke-width="1.2" stroke-opacity="0.7" marker-end="url(#${markerId})"/>`);
   }
   // Legend (two rows so long Arabic labels fit).
   const ly = H - 26;
   out.push(`<rect x="${pad}" y="${ly - 9}" width="12" height="12" fill="#2b6cb0" fill-opacity="0.55"/><text x="${pad + 16}" y="${ly + 1}" fill="${ink}">${esc(labels.legendShaded)}</text>`);
-  out.push(`<rect x="${S / 2}" y="${ly - 9}" width="12" height="12" fill="${opt.dark ? "#3a3d44" : "#e4e4e4"}"/><text x="${S / 2 + 16}" y="${ly + 1}" fill="${ink}">${esc(labels.legendBehind)}</text>`);
+  out.push(`<rect x="${S / 2}" y="${ly - 9}" width="12" height="12" fill="${nt ? "#808080" : opt.dark ? "#3a3d44" : "#e4e4e4"}"${nt ? ' fill-opacity="0.35"' : ""}/><text x="${S / 2 + 16}" y="${ly + 1}" fill="${ink}">${esc(labels.legendBehind)}</text>`);
   out.push(`<circle cx="${pad + 6}" cy="${ly + 14}" r="3" fill="#d62828"/><text x="${pad + 16}" y="${ly + 18}" fill="${ink}">${esc(labels.legendSunlit)}</text>`);
-  out.push(`<defs><marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="${ink}"/></marker></defs>`);
+  out.push(`<defs><marker id="${markerId}" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="${ink}"/></marker></defs>`);
   out.push(`</svg>`);
   return out.join("");
 }
@@ -139,9 +154,9 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
 }
 
 /** n x n RGBA PNG (base64) of the mask inside the horizon circle, by inverse stereographic lookup. */
-export function maskPng(mask: ShadingMask, n: number, dark: boolean): string {
+export function maskPng(mask: ShadingMask, n: number, dark: boolean | "neutral"): string {
   const row = 1 + n * 4, raw = new Uint8Array(row * n);
-  const behind = dark ? [58, 61, 68, 255] : [228, 228, 228, 255];
+  const behind = dark === "neutral" ? [128, 128, 128, 90] : dark ? [58, 61, 68, 255] : [228, 228, 228, 255];
   const R = n / 2;
   for (let y = 0; y < n; y++) {
     raw[y * row] = 0;
