@@ -591,7 +591,7 @@ export const CONSTRUCTIONS: Construction[] = [
       { material: "mortar-cement", thickness: 0.03 },
       { material: "terrazzo", thickness: 0.03 },
     ],
-    note: "Usual Iraqi ground floor laid on compacted fill, without insulation. The U value shown covers the layers and the inside surface only; the ground's own resistance depends on the floor's size and perimeter (ISO 13370) and is added by the energy engine.",
+    note: "Usual Iraqi ground floor laid on compacted fill, without insulation. No U value is shown: the real U of a floor on the ground depends on its size and perimeter (ISO 13370), so only the layers' resistance is given. An energy model must model the ground (EnergyPlus Foundation:Kiva or an F-factor ground floor); a plain Ground boundary holds the slab's underside at a fixed ground temperature and adds no ground resistance.",
   },
   {
     id: "floor-intermediate", kind: "floor", exposure: "interior",

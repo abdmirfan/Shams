@@ -69,6 +69,9 @@ export function constructionUValue(kind: SurfaceKind, layers: ConstructionLayer[
     if (!(typeof v === "number" && v > 0)) throw new Error(`no conductivity for material "${id}"`);
     return v;
   };
+  // An air layer only exists between two solid layers (ISO 6946 6.9; EnergyPlus Material:AirGap).
+  if (layers.length && (layers[0].material === AIR_GAP || layers[layers.length - 1].material === AIR_GAP))
+    throw new Error("an air layer must lie between two solid layers, not on a face");
   const rs = surfaceResistances(kind, exposure);
   const homogeneousR = (l: ConstructionLayer) => (l.material === AIR_GAP ? airGapR(l.thickness, kind) : l.thickness / k(l.material));
   // Lower limit: equivalent conductivity per layer.

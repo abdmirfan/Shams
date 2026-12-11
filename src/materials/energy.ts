@@ -90,7 +90,12 @@ export const ENERGY_DEFAULTS = { thermalAbsorptance: 0.9, solarAbsorptance: 0.7,
 
 export interface EnergyMaterialLayer {
   type: "material";
-  /** Unique within the construction, e.g. "brick-solid (bridged 15 % mortar-cement)". */
+  /**
+   * Unique across a whole energy model (IDF names are file-wide): plain layers are named by
+   * material and thickness, so equal layers share one Material object; bridged layers carry
+   * the construction id, since their equivalent conductivity is specific to it.
+   * e.g. "brick-solid 240mm", "brick-solid 240mm (bridged 15 % mortar-cement, wall-brick-240)".
+   */
   name: string;
   material: string;
   thickness: number; // m
@@ -134,9 +139,11 @@ export interface EnergyConstruction {
  * equivalent conductivity of the ISO 6946 lower limit, plus a share of the
  * difference between the combined-method total and the lower limit
  * (R_T − R''_T), shared among the bridged layers in proportion to their
- * lower-limit resistance. The homogeneous build-up then has exactly the ISO
- * 6946 total resistance R_T, so the engine's steady-state U equals the U
- * shown in Noor (to rounding of the engine's own surface coefficients).
+ * lower-limit resistance. The layers then carry the ISO 6946 layer
+ * resistance R_T − R_s exactly. The engine adds its own surface resistances
+ * (EnergyPlus: dynamic convection and radiation, not ISO's fixed 0.13/0.04),
+ * so its U differs from Noor's by that difference: up to 5–15 % for thin,
+ * low-resistance build-ups such as doors.
  */
 export function layerEquivalent(c: Construction): EnergyConstruction {
   const k = (id: string) => prop(id, "conductivity");
@@ -144,15 +151,10 @@ export function layerEquivalent(c: Construction): EnergyConstruction {
   const extra = u.rTotal - u.rLower;
   const bridgedR = c.layers.reduce((s, l, i) => s + (l.bridge ? u.layerR[i] : 0), 0);
   const missing: string[] = [];
-  const used = new Map<string, number>();
-  const unique = (base: string) => {
-    const n = (used.get(base) ?? 0) + 1;
-    used.set(base, n);
-    return n === 1 ? base : `${base} #${n}`;
-  };
+  const mm = (t: number) => `${Math.round(t * 10000) / 10}mm`;
   const layers = c.layers.map((l, i): EnergyLayer => {
     if (l.material === AIR_GAP) {
-      return { type: "airGap", name: unique(`air gap ${Math.round(l.thickness * 1000)} mm`), thickness: l.thickness, resistance: airGapR(l.thickness, c.kind) };
+      return { type: "airGap", name: `air gap ${mm(l.thickness)} ${c.kind}`, thickness: l.thickness, resistance: airGapR(l.thickness, c.kind) };
     }
     const r = l.bridge ? u.layerR[i] + (bridgedR > 0 ? (extra * u.layerR[i]) / bridgedR : 0) : u.layerR[i];
     let density = prop(l.material, "density"), specificHeat = prop(l.material, "specificHeat");
@@ -176,7 +178,7 @@ export function layerEquivalent(c: Construction): EnergyConstruction {
     const visRefl = prop(l.material, "visRefl");
     return {
       type: "material",
-      name: unique(l.bridge ? `${l.material} (bridged ${Math.round(l.bridge.fraction * 100)} % ${l.bridge.material})` : l.material),
+      name: l.bridge ? `${l.material} ${mm(l.thickness)} (bridged ${Math.round(l.bridge.fraction * 100)} % ${l.bridge.material}, ${c.id})` : `${l.material} ${mm(l.thickness)}`,
       material: l.material, thickness: l.thickness, conductivity: l.thickness / r,
       ...(density != null ? { density } : {}), ...(specificHeat != null ? { specificHeat } : {}),
       roughness: energyRoughness(l.material).value,
@@ -189,4 +191,13 @@ export function layerEquivalent(c: Construction): EnergyConstruction {
   });
   const rLayers = u.rTotal - surfaceResistances(c.kind, c.exposure);
   return { id: c.id, layers, uValue: u.uValue, rTotal: u.rTotal, rLayers, missing };
+}
+
+/**
+ * The same construction seen from the other side, for the second surface of an interzone pair
+ * (the ceiling of the room below an intermediate floor, the other face of a partition):
+ * EnergyPlus expects the layers reversed. Layer names are kept, so both use the same Material objects.
+ */
+export function reversedConstruction(e: EnergyConstruction): EnergyConstruction {
+  return { ...e, id: `${e.id} (reversed)`, layers: [...e.layers].reverse(), missing: [...e.missing] };
 }
