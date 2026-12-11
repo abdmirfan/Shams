@@ -6,7 +6,7 @@
  * hides what is missing. Owned by the main build.
  */
 import * as THREE from "three";
-import { currentClimate, loadBuiltinClimate } from "../../climate/builtin";
+import { loadBuiltinClimate } from "../../climate/builtin";
 import { browserEnv } from "../../import/env-browser";
 import { glassState, layerWorldMatrix, objectGeometry, pickObject } from "../../import/objectroles";
 import { pickSaveTarget } from "../../export/save";
@@ -40,7 +40,7 @@ export interface PickedGlass {
 }
 
 export interface HostServices {
-  /** The project's climate file (the one Radiation and the charts use). */
+  /** The project's climate file: its site and climate release (the one Radiation uses). */
   climate?(): Promise<HostClimate>;
   /** The user clicks one glass object in the viewport (Esc cancels: null). */
   pickGlass?(): Promise<PickedGlass | null>;
@@ -74,7 +74,9 @@ export function makeServices(d: ServiceDeps): HostServices {
 
   return {
     async climate() {
-      const src = currentClimate() ?? (await loadBuiltinClimate(d.siteId(), d.release() ?? undefined));
+      // Always the project's own site and climate release (loaded once, then cached): the
+      // most recently loaded file can be another city's after the site changed.
+      const src = await loadBuiltinClimate(d.siteId(), d.release() ?? undefined);
       return { dni: src.data.dni, dryBulb: src.data.dryBulb, dewPoint: src.data.dewPoint, rh: src.data.rh, label: src.label };
     },
 
