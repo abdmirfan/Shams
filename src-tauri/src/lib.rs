@@ -100,6 +100,7 @@ pub fn run() {
             radiance::radiance_cleanup,
             engines::engine_status,
             engines::engine_set_root,
+            engines::engine_pick_root,
             engines::engine_info,
             engines::engine_run,
             engines::engine_cancel,
