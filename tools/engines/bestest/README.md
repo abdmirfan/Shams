@@ -72,7 +72,7 @@ Before release, check `reference.json` against the standard's own spreadsheet.
 ## Result (EnergyPlus 25.2, 2026-12-11)
 
 **Acceptance limits**
-- 39 of the 40 annual heating and cooling loads are inside the acceptance limits (20 cases with heating or cooling).
+- 41 of the 42 annual heating and cooling loads are inside the acceptance limits (21 cases with heating or cooling; every case of the 600 and 900 series now runs; the in-depth diagnostic cases 195-440 and 800-810 are not built).
 - 900 cooling is outside: 2.757 MWh against the limits of 2.35-2.60. It is also above all six programs (2.27-2.71) and 10.8 % above EnergyPlus's own result.
 - EnergyPlus reports 0 severe errors in every case. The 4 warnings per case are psychrometric warnings on Denver's dry, low-pressure air; they appear in the free-floating cases too.
 
@@ -80,10 +80,10 @@ Before release, check `reference.json` against the standard's own spreadsheet.
 
 | Quantity | Inside the programs' range | Noor - EnergyPlus |
 |---|---|---|
-| Annual heating | 17 of 20 | -5 % to -14 %; -23 % and -27 % in 995/980 (loads under 1 MWh) |
-| Annual cooling | 6 of 20 | +1 % to +13 % (650 +4.5 %, 950 +11.9 %) |
-| Peak heating | 19 of 20 | -0.3 % to -10 % |
-| Peak cooling | 9 of 20 | -1 % to +23 % (shaded high-mass 910 highest) |
+| Annual heating | 17 of 21 | -5 % to -14 %; -23 % and -27 % in 995/980 (loads under 1 MWh) |
+| Annual cooling | 6 of 21 | +1 % to +13 % (650 +4.5 %, 950 +11.9 %, 960 +10.2 %) |
+| Peak heating | 20 of 21 | -0.3 % to -10 % |
+| Peak cooling | 10 of 21 | -1 % to +23 % (shaded high-mass 910 highest) |
 | Free-floating maximum | 1 of 6 | +1.0 to +7.3 °C |
 | Free-floating minimum and mean | 7 of 10 | within 1.7 °C |
 
@@ -109,8 +109,7 @@ The setback cases now match: with the morning ramp, peak heating is 4.54 kW in 6
 
 **Night ventilation (650, 950 and their free-floating versions)** run with Noor's ventilation fan (`Program.ventilationFan`, EnergyPlus ZoneVentilation:DesignFlowRate, intake, no fan heat): 1409 m³/h from 18:00 to 07:00 (1700 standard m³/h after the same altitude adjustment as the infiltration; Modelica Buildings Case650, 2022 revision), heating off, cooling to 27 °C from 07:00 to 18:00 only. Both annual cooling loads are inside the limits, with the same warm bias as the other cases.
 
-**Cases not run yet**
-- 960: sunspace (two zones).
+**Sunspace (960)** is two rooms made by `makeRooms` from two touching boxes: the 600 back zone (no windows, 200 W, 20/27 °C) and an unconditioned 8 × 2 × 2.7 m sunspace south of it (900 walls and floor, 600 roof, the two south windows, no gains). The 21.6 m² common wall (200 mm concrete, k 0.51) is matched as an inter-zone surface pair; each zone has its own program, construction set and 0.414 ACH. Back-zone heating is 2.451 MWh (limits 2.00-3.40, EnergyPlus 2.689) and cooling 0.999 MWh (0.62-1.81, EnergyPlus 0.907): both in limits, with the same warm bias.
 
 ## Results: Noor (simple glazing) against the reference
 
@@ -201,6 +200,11 @@ The setback cases now match: with the morning ramp, peak heating is 4.54 kW in 6
 | 950 | peakHeat kW | 0.000 |  |  | 0.000-0.000 | yes | 0.000 | +0.00 |
 | 950 | peakCool kW | 2.533 |  |  | 2.054-2.388 | no | 2.388 | +0.145 (+6.1 %) |
 | 950 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 960 | heat MWh | 2.451 | 2.00-3.40 | yes | 2.522-2.860 | no | 2.689 | -0.238 (-8.8 %) |
+| 960 | cool MWh | 0.999 | 0.62-1.81 | yes | 0.789-0.950 | no | 0.907 | +0.092 (+10.2 %) |
+| 960 | peakHeat kW | 2.129 |  |  | 2.085-2.300 | yes | 2.259 | -0.130 (-5.8 %) |
+| 960 | peakCool kW | 1.469 |  |  | 1.338-1.480 | yes | 1.480 | -0.011 (-0.8 %) |
+| 960 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
 | 980 | heat MWh | 0.300 | -0.61-1.28 | yes | 0.246-0.720 | yes | 0.411 | -0.111 (-26.9 %) |
 | 980 | cool MWh | 4.188 | 3.52-4.49 | yes | 3.501-3.995 | no | 3.712 | +0.476 (+12.8 %) |
 | 980 | peakHeat kW | 1.388 |  |  | 1.254-1.693 | yes | 1.538 | -0.150 (-9.8 %) |
