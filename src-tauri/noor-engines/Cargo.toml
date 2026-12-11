@@ -1,0 +1,27 @@
+[package]
+name = "noor-engines"
+version = "0.1.0"
+description = "Noor engine runner: runs the bundled simulation programs (Radiance, EnergyPlus, OpenStudio, later OpenFOAM, URBANopt, OpenDSS, OpenModelica) as separate processes, in an ASCII-only job folder, under a shared CPU/RAM budget, with cancel, progress, pinned engine packs and a result cache. No Tauri dependency, so it builds and tests anywhere."
+authors = ["Abd M. Irfan"]
+edition = "2021"
+publish = false
+license = "UNLICENSED"
+
+[lib]
+name = "noor_engines"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_JobObjects",
+  "Win32_System_Power",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+] }

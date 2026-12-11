@@ -2208,6 +2208,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "noor-engines"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "num-conv"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3205,6 +3215,7 @@ name = "shams"
 version = "0.2.0"
 dependencies = [
  "noor-core",
+ "noor-engines",
  "serde",
  "serde_json",
  "tauri",

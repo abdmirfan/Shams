@@ -38,6 +38,7 @@ src-tauri/gen/
 src-tauri/radiance/bin/
 src-tauri/radiance/lib/
 src-tauri/radiance/VERSION
+src-tauri/radiance/noor-pack.json
 .cache/radiance/
 
 # Local .NET SDK caches (never committed).

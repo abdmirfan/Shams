@@ -22,9 +22,10 @@ tauri-plugin-persisted-scope = "2.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 noor-core = { path = "noor-core" }
+noor-engines = { path = "noor-engines" }
 
 [workspace]
-members = ["noor-core"]
+members = ["noor-core", "noor-engines"]
 
 # The geometry core is built optimised even in debug builds of the app
 # (ray casting is 10-50x slower unoptimised).

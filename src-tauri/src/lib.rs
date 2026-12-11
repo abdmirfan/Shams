@@ -1,12 +1,13 @@
 //! Desktop shell for Noor. The app itself is the web UI in ../src; this
 //! wrapper adds the native window, file access and the .noor file type.
-//! Native engines: the bundled Radiance programs (radiance.rs) and the
+//! Native engines: the engine runner (engines.rs over noor-engines; Radiance
+//! through radiance.rs) and the
 //! geometry core noor-core (core.rs: BVH, sun hours/radiation rays, import).
 
 mod core;
+mod engines;
 mod guard;
 mod radiance;
-mod radiance_core;
 mod savefile;
 
 use std::sync::Mutex;
@@ -43,7 +44,7 @@ pub fn run() {
                 let _ = app.fs_scope().allow_file(f);
             }
             app.manage(LaunchFile(Mutex::new(file)));
-            app.manage(radiance::Jobs::default());
+            app.manage(engines::init(app.handle()));
             app.manage(savefile::SaveUploads::default());
             // IPC throughput measurement and core self-test (docs/native-core.md): only when asked
             // for at start-up; otherwise their commands refuse (review S6).
@@ -82,6 +83,11 @@ pub fn run() {
             radiance::radiance_run,
             radiance::radiance_cancel,
             radiance::radiance_cleanup,
+            engines::engine_status,
+            engines::engine_info,
+            engines::engine_run,
+            engines::engine_cancel,
+            engines::engine_cleanup,
             core::core_info,
             core::core_cancel,
             core::core_set_context,
