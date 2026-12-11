@@ -52,6 +52,9 @@ pub fn drive_of(p: &Path) -> Option<PathBuf> {
     }
 }
 
+/// Marks a folder as an engine root made by Noor.
+pub const ROOT_MARK: &str = "noor-engine-root.txt";
+
 /// A folder the user typed in Settings: an absolute path on a local drive
 /// (`X:\...`, or `/...` on Linux and macOS), not a drive's root, not a
 /// network share (Windows would send the user's password hash to it), and
@@ -61,7 +64,7 @@ pub fn check_chosen(p: &Path) -> Result<(), String> {
     let b = s.as_bytes();
     let windows_abs = b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
     let unix_abs = cfg!(unix) && s.starts_with('/') && !s.starts_with("//") && s.trim_end_matches('/').len() > 1;
-    let ok = is_safe_path(p) && (windows_abs || unix_abs) && !s.split(['\\', '/']).any(|c| c == "..")
+    let ok = is_safe_path(p) && (windows_abs || unix_abs) && !s.split(['\\', '/']).any(|c| c == ".." || c == "." || c.ends_with('.'))
         && s.trim_end_matches(['\\', '/']).len() > 2;
     if ok { Ok(()) } else {
         Err(format!("Choose a folder on this computer (for example D:\\NoorWork): a full path, not a drive's root or a network folder, with only English letters, digits, '-', '_' or '.', no spaces, and at most {MAX_ROOT_LEN} characters."))
@@ -100,7 +103,18 @@ pub fn probe(root: &Path) -> Result<(), String> {
     if !is_safe_path(root) {
         return Err(format!("not an ASCII-only short path: {}", root.display()));
     }
+    if crate::sys::is_remote(root) { return Err(format!("{} is on a network drive", root.display())); }
     std::fs::create_dir_all(root).map_err(|e| format!("cannot create {}: {e}", root.display()))?;
+    // Noor deletes old job folders and cache entries in the root, so a folder
+    // that holds anything else is not taken over (a chosen D:\Shams, say).
+    let mark = root.join(ROOT_MARK);
+    if !mark.is_file() {
+        let others: Vec<String> = std::fs::read_dir(root).map_err(|e| format!("cannot read {}: {e}", root.display()))?
+            .flatten().map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| !["jobs", "cache", "packs"].contains(&n.as_str())).collect();
+        if !others.is_empty() { return Err(format!("{} already holds other files ({}); choose an empty folder", root.display(), others.join(", "))); }
+        std::fs::write(&mark, "This folder holds Noor's engine runs, results cache and engine copies. Noor removes old files here by itself.\n").map_err(|e| format!("cannot write in {}: {e}", root.display()))?;
+    }
     // Another account's folder (made in advance on a shared drive) is not used.
     crate::sys::private_dir(root, false)?;
     for sub in ["jobs", "cache", "packs"] {
@@ -161,7 +175,7 @@ mod tests {
         assert!(!is_safe_path(Path::new("C:\\Users\\Ali Hassan\\Temp")));
         assert!(!is_safe_path(Path::new("C:\\Users\\Zoë\\Temp")));
         assert!(check_chosen(Path::new("D:\\NoorWork")).is_ok());
-        for bad in ["work", "C:", "C:\\", "C:x", "\\\\evil\\s", "//evil/s", "D:\\a\\..\\b", "D:\\Noor Work"] {
+        for bad in ["work", "C:", "C:\\", "C:x", "\\\\evil\\s", "//evil/s", "D:\\a\\..\\b", "D:\\Noor Work", "C:\\.", "D:\\x\\."] {
             assert!(check_chosen(Path::new(bad)).is_err(), "{bad}");
         }
         assert!(!is_safe_path(Path::new(&"a".repeat(MAX_ROOT_LEN + 1))));
@@ -218,6 +232,21 @@ mod tests {
         assert_eq!(prune_jobs(&base, Duration::ZERO, &["b".into()]), 1);
         assert!(!base.join("jobs").join("a").exists() && base.join("jobs").join("b").exists());
         assert_eq!(prune_jobs(&base, Duration::from_secs(3600), &[]), 0);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn folders_with_other_files_are_not_taken_over() {
+        let base = std::env::temp_dir().join(format!("noor-root-mark-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("mine")).unwrap();
+        std::fs::write(base.join("mine").join("thesis.docx"), b"x").unwrap();
+        assert!(probe(&base.join("mine")).unwrap_err().contains("thesis.docx"));
+        // An older root with only Noor's folders is adopted and marked.
+        std::fs::create_dir_all(base.join("old").join("jobs")).unwrap();
+        probe(&base.join("old")).unwrap();
+        assert!(base.join("old").join(ROOT_MARK).is_file());
+        probe(&base.join("old")).unwrap();
         let _ = std::fs::remove_dir_all(&base);
     }
 }

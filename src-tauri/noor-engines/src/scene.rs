@@ -44,7 +44,10 @@ pub struct SceneCheck {
     err: Option<String>,
 }
 
-const MAX_TOKEN: usize = 4096;
+/// Radiance reads words with `fgetword(buf, MAXSTR, fp)` (MAXSTR 128): a
+/// longer word is cut and its rest read as the next word, which would put
+/// this check out of step with Radiance. So no word may reach that length.
+const MAX_TOKEN: usize = 127;
 const MAX_COUNT: u64 = 1 << 24;
 
 impl SceneCheck {
@@ -77,7 +80,7 @@ impl SceneCheck {
                 0 => { self.fail("not a text scene".into()); return; }
                 _ => {}
             }
-            if self.tok.len() >= MAX_TOKEN { self.fail("word too long".into()); return; }
+            if self.tok.len() >= MAX_TOKEN { self.fail(format!("word longer than {MAX_TOKEN} characters (Radiance would split it)")); return; }
             self.tok.push(b);
         }
     }
@@ -114,7 +117,16 @@ impl SceneCheck {
                 self.field = if n > 0 { Field::Arg(part) } else { next_part(part) };
             }
             Field::Arg(part) => {
-                if part == Part::Strings { self.check_string(); }
+                match part {
+                    Part::Strings => self.check_string(),
+                    // Radiance refuses non-numbers here; refusing them too keeps both in step.
+                    Part::Ints | Part::Reals if !is_number(&self.tok, part == Part::Ints) => {
+                        let t = String::from_utf8_lossy(&self.tok).into_owned();
+                        self.fail(format!("expected a number, found \"{t}\""));
+                        return;
+                    }
+                    _ => {}
+                }
                 self.left -= 1;
                 if self.left == 0 { self.field = next_part(part); }
             }
@@ -139,6 +151,13 @@ impl SceneCheck {
             None => Ok(()),
         }
     }
+}
+
+/// Numbers as Radiance's isint/isflt accept them (no "inf" or "nan").
+fn is_number(t: &[u8], int: bool) -> bool {
+    let Ok(s) = std::str::from_utf8(t) else { return false };
+    if int { return s.parse::<i64>().is_ok(); }
+    s.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.' | b'e' | b'E')) && s.parse::<f64>().is_ok()
 }
 
 fn next_part(p: Part) -> Field {
@@ -202,12 +221,17 @@ mod tests {
             (b"void plastic m x 0 0", "count"),
             (b"void plastic m 99999999999 0 0", "count"),
             (b"void plastic m\0 0 0 0", "text"),
+            (b"void plastic m 0 0 5 .5 x .5 0 0", "number"),
+            (b"void plastic m 0 0 1 inf", "number"),
         ] {
             let e = check("s.rad", bad).unwrap_err();
             assert!(e.contains(why), "{} -> {e}", String::from_utf8_lossy(bad));
         }
         // A comment ends at the line end: a command on the next line is caught.
         assert!(check("s.rad", b"# c\n!touch pwned\n").unwrap_err().contains("shell"));
+        // A word Radiance would cut in two (H-1).
+        let long = format!("void plastic {} 0 0 0", "m".repeat(130));
+        assert!(check("s.rad", long.as_bytes()).unwrap_err().contains("longer"));
         // Streaming: a command split across reads is still seen.
         let mut c = SceneCheck::new("s.rad");
         c.feed(b"void plastic m 0 0 0\n ");

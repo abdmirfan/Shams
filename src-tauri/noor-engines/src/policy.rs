@@ -169,6 +169,13 @@ pub fn check_args(program: &str, args: &[String]) -> Result<(), String> {
         // '@file' reads more arguments from a file, which would skip these checks.
         if a.starts_with('!') { return Err(format!("Shell commands are not allowed: {a}")); }
         if a.starts_with('@') { return Err(format!("Option files are not allowed: {a}")); }
+        // Windows opens "x.txt.", "x.txt " and the short name "X~1.TXT" as x.txt: such
+        // aliases would let a file skip the checks made by its real name (B-A).
+        if !expression && (a.ends_with('.') && a != "." || a.ends_with(' ') || a.contains('~')) {
+            return Err(format!("Not a plain file name: {a:?}"));
+        }
+        // rcontrib -o with %s puts modifier names into output file names.
+        if program == "rcontrib" && a.contains("%s") { return Err("rcontrib output names may not use %s (modifier names); use %d".into()); }
         // An output named like a library or program (rcontrib -o x.dll) would be
         // loaded or run by the next step from the job folder (review N7).
         if !expression && is_blocked_name(a) { return Err(format!("Arguments may not name programs or libraries: {a}")); }
@@ -244,6 +251,10 @@ impl JobView<'_> {
         let f = std::fs::File::open(self.dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
         crate::scene::check_reader(name, std::io::BufReader::new(f))
     }
+    pub fn read(&self, name: &str) -> Result<Vec<u8>, String> {
+        if let Some(b) = self.input(name) { return Ok(b.to_vec()); }
+        std::fs::read(self.dir.join(name)).map_err(|e| format!("{name}: {e}"))
+    }
     pub fn sha256(&self, name: &str) -> Option<String> {
         use sha2::Digest;
         if let Some(b) = self.input(name) { return Some(crate::packs::hex(&sha2::Sha256::digest(b))); }
@@ -299,9 +310,11 @@ fn radiance_call(call: &Call) -> Result<Vec<String>, String> {
             }
         }
         "rtrace" | "rpict" | "rcontrib" => {
-            if let Some(last) = call.args.last().filter(|a| !a.starts_with('-')) {
-                trusted_octree(call, last)?;
-            }
+            // Without an octree argument rpict reads one from stdin (B-B): the last
+            // argument must be the octree, except for `-defaults` alone.
+            if call.args.len() == 1 && call.args[0] == "-defaults" { return Ok(scenes); }
+            let last = call.args.last().filter(|a| !a.starts_with('-')).ok_or_else(|| format!("{} needs an octree made by oconv in this job as its last argument", call.program))?;
+            trusted_octree(call, last)?;
         }
         _ => {}
     }
@@ -367,9 +380,17 @@ const ENERGYPLUS_OPTIONS: &[(&str, &str, bool)] = &[
     ("-D", "--design-day", false), ("-x", "--expandobjects", false), ("-v", "--version", false),
 ];
 
+/// The model a call will read, checked as it is on disk now, wherever it came
+/// from (an earlier step of the job may have left it; H-3).
+fn check_idf(call: &Call, name: &str) -> Result<(), String> {
+    if call.job.exists(name) { energyplus_text(name, &call.job.read(name)?) } else { Ok(()) }
+}
+
 fn energyplus_call(call: &Call) -> Result<Vec<String>, String> {
     if call.program == "ExpandObjects" {
-        return if call.args.is_empty() { Ok(Vec::new()) } else { Err("ExpandObjects takes no arguments".into()) };
+        if !call.args.is_empty() { return Err("ExpandObjects takes no arguments".into()); }
+        check_idf(call, "in.idf")?;
+        return Ok(Vec::new());
     }
     let mut inputs = 0;
     let mut i = 0;
@@ -386,10 +407,13 @@ fn energyplus_call(call: &Call) -> Result<Vec<String>, String> {
         }
         if a.starts_with('-') { return Err(format!("EnergyPlus option not allowed: {a}")); }
         if !a.to_ascii_lowercase().ends_with(".idf") { return Err(format!("EnergyPlus input must be an .idf file: {a}")); }
+        check_idf(call, a)?;
         inputs += 1;
         i += 1;
     }
     if inputs > 1 { return Err("EnergyPlus takes one input file".into()); }
+    // Without an input argument EnergyPlus reads in.idf.
+    if inputs == 0 { check_idf(call, "in.idf")?; }
     Ok(Vec::new())
 }
 
@@ -485,6 +509,8 @@ mod tests {
         made.insert(job2.sha256("scene.oct").unwrap(), vec!["sky.rad".to_string()]);
         assert!(call("rtrace", &strs(&["-ab", "2", "scene.oct"]), None, &job2, &made).is_ok());
         assert!(call("rtrace", &strs(&["-defaults"]), None, &job2, &none).is_ok());
+        // rpict without an octree argument would read one from stdin (B-B).
+        assert!(call("rpict", &strs(&["-vf", "v.vf", "-i"]), Some(b"#?RADIANCE"), &job2, &none).unwrap_err().contains("last argument"));
         // The scenes behind an octree are checked again (unfrozen octrees re-read them).
         let both = vec![oct[0].clone(), ("sky.rad".to_string(), b"!touch pwned".to_vec())];
         let job3 = JobView { inputs: &both, dir: &dir };
@@ -503,6 +529,12 @@ mod tests {
             assert!(call("energyplus", &strs(bad), None, &job, &none).is_err(), "{bad:?}");
         }
         assert!(call("ExpandObjects", &[], None, &job, &none).is_ok());
+        // An IDF an earlier step left is checked when it is run (H-3).
+        let left = vec![("in.idf".to_string(), b"PythonPlugin:Instance, x;".to_vec())];
+        let job4 = JobView { inputs: &left, dir: &dir };
+        assert!(call("energyplus", &strs(&["-w", "in.epw", "in.idf"]), None, &job4, &none).is_err());
+        assert!(call("energyplus", &strs(&["-w", "in.epw"]), None, &job4, &none).is_err());
+        assert!(call("ExpandObjects", &[], None, &job4, &none).is_err());
         assert!(call("ExpandObjects", &strs(&["x"]), None, &job, &none).is_err());
     }
 
@@ -517,6 +549,9 @@ mod tests {
         assert!(check_args("rcalc", &strs(&["-f", "a:b"])).is_err());
         assert!(check_args("gendaymtx", &strs(&["-e", "MF:1"])).is_err());
         assert!(check_args("rtrace", &strs(&["-e", "//host/share/err.txt"])).is_err());
+        // Windows aliases of a file name (B-A) and modifier names in output names (H-2).
+        for bad in ["x.txt.", "x.txt ", "X~1.TXT"] { assert!(check_args("oconv", &strs(&[bad])).is_err(), "{bad}"); }
+        assert!(check_args("rcontrib", &strs(&["-o", "out_%s.dat"])).is_err());
         for bad in ["\\\\host\\x", "!cmd", "~x", "a..b"] { assert!(check_args("rcalc", &strs(&["-e", bad])).is_err(), "{bad}"); }
         assert!(check_stdout_name(&RADIANCE, "scene.oct").is_ok() && check_stdout_name(&RADIANCE, "sky.rad").is_ok());
         assert!(check_stdout_name(&RADIANCE, "vcruntime140.dll").is_err());

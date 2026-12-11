@@ -328,48 +328,66 @@ fn ensure_copy(def: &EngineDef, root: &Path, bundle: &Pack, cancel: Option<&Atom
 /// for the next start.
 pub fn clean_old_copies(def: &EngineDef, root: &Path, bundled: &[PathBuf]) -> usize {
     let current: Vec<String> = bundled.iter().filter_map(|b| open(def, b).ok()).map(|b| copy_name(def, &b)).collect();
+    // Under the copy lock; if another Noor is copying right now, try at the next start.
+    let lock = root.join("packs").join(format!(".lock-{}", def.id));
+    let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&lock) else { return 0 };
+    if f.try_lock().is_err() { return 0; }
     let mut n = 0;
     for e in std::fs::read_dir(root.join("packs")).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().to_string();
         if !name.starts_with(&format!("{}-", def.id)) || current.contains(&name) || !e.path().join(COPY_MARK).is_file() { continue; }
         let known = open(def, &e.path()).is_ok_and(|p| KNOWN_PACKS.iter().any(|(id, s)| *id == def.id && s.eq_ignore_ascii_case(&p.sha256)));
-        if !known && std::fs::remove_dir_all(e.path()).is_ok() { n += 1; }
+        if known { continue; }
+        // Moved aside first, so a copy that cannot be deleted whole (a file in use)
+        // is not left half-deleted under its own name; clean_temp finishes it later.
+        let trash = root.join("packs").join(format!(".trash-{}", unique_suffix()));
+        if std::fs::rename(e.path(), &trash).is_ok() {
+            let _ = std::fs::remove_dir_all(&trash);
+            n += 1;
+        }
     }
     n
 }
 
-/// The program's file and the libraries beside it (which it loads), hashed
-/// against the pack manifest and held open until the run ends. On Windows
-/// they are opened without write or delete sharing, so nobody can swap them
-/// between this check and the program's start (review N6: a shared engine
-/// folder, or a time stamp set back to hide a swap). Unpinned packs: nothing.
-pub fn hold_program(def: &EngineDef, pack: &Pack, program: &str) -> Result<Vec<std::fs::File>, String> {
-    if !pack.pinned() { return Ok(Vec::new()); }
+/// The engine's programs and the libraries beside them, hashed against the
+/// pack manifest and held open (review N6: a shared engine folder, or a time
+/// stamp set back to hide a swap). All the engine's programs, since one can
+/// start another (`energyplus -x` runs ExpandObjects).
+///
+/// On Windows they are opened without write or delete sharing and stay open
+/// for the rest of the session, so nobody can change them while Noor runs:
+/// each file is hashed once per session. Elsewhere (development) they are
+/// hashed at every run. Unpinned packs: nothing.
+pub fn hold_program(def: &EngineDef, pack: &Pack, _program: &str) -> Result<(), String> {
+    static HELD: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, std::fs::File>>> = std::sync::Mutex::new(None);
+    if !pack.pinned() { return Ok(()); }
     let raw = std::fs::read(pack.dir.join(MANIFEST)).map_err(|e| e.to_string())?;
     if hex(&Sha256::digest(&raw)) != pack.sha256 { return Err(format!("{} pack {} changed while in use. Reinstall the engine pack.", def.name, pack.version)); }
     let m: Manifest = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
-    let exe = policy::program_path(def, &pack.dir, program);
-    let dir = exe.parent().unwrap_or(&pack.dir).to_path_buf();
+    let dir = if def.bin_dir.is_empty() { pack.dir.clone() } else { pack.dir.join(def.bin_dir) };
     let prefix = if def.bin_dir.is_empty() { String::new() } else { format!("{}/", def.bin_dir) };
     let is_lib = |n: &str| { let l = n.to_ascii_lowercase(); l.ends_with(".dll") || l.ends_with(".so") || l.contains(".so.") || l.ends_with(".dylib") };
-    let mut names = vec![policy::exe_name(program)];
+    let mut names: Vec<String> = pack.programs.iter().map(|p| policy::exe_name(p)).collect();
     for e in std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
         let n = e.file_name().to_string_lossy().to_string();
         if is_lib(&n) { names.push(n); }
     }
-    let mut held = Vec::with_capacity(names.len());
+    let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    let held = held.get_or_insert_with(Default::default);
     for n in names {
+        let path = dir.join(&n);
+        if cfg!(windows) && held.contains_key(&path) { continue; }
         let rel = format!("{prefix}{n}");
         let want = m.files.get(&rel).ok_or_else(|| format!("{} pack {}: {rel} is not part of the pack. Reinstall the engine pack.", def.name, pack.version))?;
-        let mut f = open_locked(&dir.join(&n)).map_err(|e| format!("{rel}: {e}"))?;
+        let mut f = open_locked(&path).map_err(|e| format!("{rel}: {e}"))?;
         let mut h = Sha256::new();
         std::io::copy(&mut f, &mut h).map_err(|e| format!("{rel}: {e}"))?;
         if !hex(&h.finalize()).eq_ignore_ascii_case(want) {
             return Err(format!("{} pack {} is damaged or changed: {rel} does not match its checksum. Reinstall the engine pack.", def.name, pack.version));
         }
-        held.push(f);
+        if cfg!(windows) { held.insert(path, f); }
     }
-    Ok(held)
+    Ok(())
 }
 
 #[cfg(windows)]

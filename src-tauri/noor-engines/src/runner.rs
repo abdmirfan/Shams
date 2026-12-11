@@ -178,12 +178,18 @@ impl Runner {
     }
 
     /// Stops new runs so the engine folder can be switched: refused while a
-    /// run is going on or a job keeps files for its next step. `reopen` undoes it.
+    /// run is going on. Jobs that keep files for a next step but are not
+    /// running are removed (an abandoned one would otherwise block the switch
+    /// until restart; a job in the middle of its steps then fails with a clear
+    /// error at its next step). `reopen` undoes the stop.
     pub fn close(&self) -> Result<(), String> {
         let active = self.active.lock().map_err(|_| "poisoned")?;
         if !active.is_empty() { return Err("Engine runs are in progress; wait for them to finish or cancel them first.".into()); }
-        let kept = self.kept.lock().map_err(|_| "poisoned")?.len();
-        if kept > 0 { return Err(format!("{kept} analysis job(s) keep files in the engine folder for a next step; let them finish or cancel them first.")); }
+        let kept: Vec<String> = self.kept.lock().map_err(|_| "poisoned")?.iter().cloned().collect();
+        for job in kept {
+            let _ = std::fs::remove_dir_all(self.jobs_dir().join(&job));
+            self.forget(&job);
+        }
         self.closed.store(true, Ordering::SeqCst);
         drop(active);
         Ok(())
@@ -438,9 +444,9 @@ impl Runner {
         std::fs::create_dir_all(work).map_err(|e| format!("Cannot create {}: {e}", work.display()))?;
         for (n, b) in &inputs { std::fs::write(work.join(n), b).map_err(|e| format!("Cannot write {n}: {e}"))?; }
         let before = if key.is_some() && req.keep { packs::snapshot(work) } else { Vec::new() };
-        // The program and the libraries beside it, hashed now and held open
-        // (on Windows, nobody can replace them) until the run ends.
-        let _held = packs::hold_program(def, &pack, &req.program)?;
+        // The engine's programs and libraries, checked against the pack (and on
+        // Windows held open, so nobody can replace them while Noor runs).
+        packs::hold_program(def, &pack, &req.program)?;
         on_event(Event::Started);
         let ev = on_event.clone();
         let spec = RunSpec {
@@ -452,9 +458,10 @@ impl Runner {
             stdout_file: req.stdout_file.as_ref().map(|f| work.join(f)),
             stdout_lines: def.stdout_progress,
         };
-        let out = process::run(spec, cancel.clone(), move |l| ev(Event::Line(l.to_string())))?;
-        drop(_held);
+        let out = process::run(spec, cancel.clone(), move |l| ev(Event::Line(l.to_string())));
+        // Also after a failed or cancelled run: what it wrote stays in a kept folder.
         sweep(work)?;
+        let out = out?;
         if out.cancelled { return cancelled(); }
         if out.code != Some(0) {
             let tail: Vec<&str> = out.stderr.lines().rev().take(12).collect();
@@ -790,9 +797,9 @@ mod tests {
         let mut q = req("j-keep", &[]);
         q.keep = true;
         r.run(q, quiet()).unwrap();
-        assert!(r.close().unwrap_err().contains("keep files"));
-        r.cleanup("j-keep").unwrap();
+        // An idle kept job does not block the switch: it is removed.
         r.close().unwrap();
+        assert!(!r.jobs_dir().join("j-keep").exists());
         assert!(r.run(req("j-new", &[]), quiet()).unwrap_err().contains("being changed"));
         r.reopen();
         assert!(r.run(req("j-new", &[]), quiet()).is_ok());
@@ -807,7 +814,7 @@ mod tests {
         assert_eq!(r.write_part("radiance", "j-p", "s.rad", 0, b"void plastic m 0 0 5 .5 .5 .5 0 0\n").unwrap(), 34);
         assert!(r.write_part("radiance", "j-p", "s.rad", 10, b"x").unwrap_err().contains("starts at 10"));
         r.write_part("radiance", "j-p", "s.rad", 34, b"!touch pwned\n").unwrap();
-        assert!(r.close().is_err(), "a staged job counts as kept");
+        assert!(r.kept.lock().unwrap().contains("j-p"), "a staged job counts as kept");
         assert!(r.write_part("radiance", "j-p", "x.dll", 0, b"MZ").is_err());
         // The failing run had keep: false, so it removed the folder and its parts.
         assert!(r.run(req("j-p", &[]), quiet()).unwrap_err().contains("shell"));
@@ -826,7 +833,6 @@ mod tests {
         assert_eq!(r.read_part("j-p", "o.txt", size - 5, 100).unwrap(), b"world");
         assert!(r.read_part("j-p", "../x", 0, 1).is_err());
         r.cleanup("j-p").unwrap();
-        r.close().unwrap();
         let _ = std::fs::remove_dir_all(&base);
     }
 
