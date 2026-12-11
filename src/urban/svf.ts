@@ -25,6 +25,8 @@
 import type { AnalysisGrid } from "../analysis/grid";
 import type { SunHoursPool } from "../analysis/pool";
 import { toModelAxes } from "../solar/time";
+import type { Tree } from "./trees";
+import { integrateWithTrees } from "./treerun";
 
 export const SVF_RAYS = 2048;
 
@@ -83,6 +85,10 @@ export interface SvfRunInput {
   /** Ground cells are lifted by this much (m) before casting: 0 = at the ground (+ ray offset), 1.1 = pedestrian (MRT). */
   groundHeight?: number;
   offset?: number;
+  /** Trees (U3): crowns filter the sky by their transmittance; trunks block. */
+  trees?: readonly Tree[];
+  /** Crowns with leaves (default) or deciduous crowns leafless. */
+  treeSeason?: "leaf" | "bare";
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
 }
@@ -102,7 +108,14 @@ export async function runSvf(input: SvfRunInput): Promise<Float32Array[]> {
     }
     const bits = await input.pool.runVisibility({ points, normals: g.normals, dirs, twoSided: !ground, offset: input.offset },
       { signal: input.signal, onProgress: (f) => input.onProgress?.((doneBefore + f * g.count) / Math.max(1, total)) });
-    if (input.measure === "svf") {
+    if (input.trees?.length) {
+      const nd = dirs.count, w = input.measure === "svf" ? svfWeights(nd) : new Float64Array(nd).fill(1 / nd), zero = new Float64Array(nd);
+      const bare = input.treeSeason === "bare";
+      out.push(await integrateWithTrees({
+        pool: input.pool, trees: input.trees, points, normals: g.normals, bits, dirs,
+        valsOn: bare ? zero : w, valsOff: bare ? w : zero, cosine: input.measure === "svf", twoSided: !ground, offset: input.offset, signal: input.signal,
+      }));
+    } else if (input.measure === "svf") {
       const [v] = await input.pool.call<Float32Array[]>("integrate", {
         bits: [bits], normals: [g.normals], twoSided: [!ground], dirs, vals: svfWeights(dirs.count), scale: 1,
       }, { signal: input.signal, transfer: [bits.buffer] });
