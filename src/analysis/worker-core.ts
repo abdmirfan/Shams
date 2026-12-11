@@ -9,6 +9,7 @@ import { computeVisibility, integrateRadiation } from "./radiation";
 import { drawGrid, gridBuffers, gridDrawArrays, prepareAnalysis, type DrawArrays, type DrawGrid } from "./prepare";
 import { cumulativeSky, type SkyOptions, type SkyPeriod, type SkyWeather } from "./sky";
 import { DiffuseCache, orientToSky, pvCells, pvDirs, pvHours, pvSweep, type PvDirs, type PvHours, type PvSystemSpec, type PvWeather } from "../solar/pvgrid";
+import { skyExposure } from "../urban/svf";
 import { computeSunHours, emptyOccluder, packOccluder, type PackedOccluder } from "./sunhours";
 
 export type Post = (msg: FromWorker, transfer?: Transferable[]) => void;
@@ -80,6 +81,9 @@ export const CALLS: Record<string, (args: any) => unknown> = {
     if (!pvCache || pvCache.key !== a.key) throw new Error("pvSweep: run tables not in this worker");
     return pvSweep(pvCache.hours, pvCache.dirs, pvCache.spec, a.north, a.tiltStep, a.azStep);
   },
+  /** Sky exposure per cell (urban/svf.ts). */
+  skyExposure: (a: { bits: Uint32Array; normals: Float32Array; dirs: { count: number; vectors: Float32Array }; twoSided: boolean }) =>
+    skyExposure(a.bits, a.normals, a.dirs, a.twoSided),
   /** Radiation per cell from visibility bits (radiation.ts), times `scale`. */
   integrate: (a: { bits: Uint32Array[]; normals: Float32Array[]; twoSided: boolean[]; dirs: { count: number; vectors: Float32Array }; vals: Float64Array; scale: number }) =>
     a.bits.map((b, i) => {
