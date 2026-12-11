@@ -8,7 +8,7 @@ Status: design, 2026-12-11. Owner: V2 analyses thread. Research: project files
 A map of how hot it feels at pedestrian height (1.1 m) over the site, for a chosen day, with the
 heat of sunlit paving and walls counted. This is where Noor can beat Ladybug, whose outdoor map
 puts the ground and walls at air temperature. Targets: UTCI within 0.05 °C of the published
-polynomial (pythermalcomfort as oracle); MRT within 4 °C RMSE of SOLWEIG-class references, and
+polynomial (pythermalcomfort as oracle); MRT aimed at within 4 °C RMSE of SOLWEIG-class references (no comparison run yet; wall and corner checked against a 400,000-direction quadrature: within 0.83 K), and
 the target of 5 °C against measurements stated openly.
 
 ## Stages (each tested and reviewed before the next)
@@ -32,13 +32,14 @@ the target of 5 °C against measurements stated openly.
    α_k 0.70, ε_p 0.95. From each person point, 290 directions (Tregenza 145 up, mirrored down)
    are traced once (closest hit). Each direction is sky (Perez patch radiance, sky infrared,
    through crowns at τ, crowns emitting at air temperature) or a surface hit: the hit point is
-   matched to the nearest surface cell facing the ray, whose hourly temperature (stage 2) and
-   irradiance × albedo (one bounce, Lambertian) give its longwave and shortwave radiance. Direct
-   sun on each of the 6 planes with a sun ray per hour (trees as τ). Plane irradiances K_i, L_i
+   matched to the nearest surface cell that faces the ray, lies on the hit's plane and sees the
+   hit point (review B1), whose hourly temperature (stage 2) and irradiance × albedo (one bounce,
+   Lambertian) give its longwave and shortwave radiance. Sides on the compass points; direct sun
+   on a vertical cylinder (f_cyl 0.28) and the up plane, a sun ray per hour (trees as τ) (review B2). Plane irradiances K_i, L_i
    are sums over directions with the cosine to each plane, the weights normalised per plane to
    π. Done (src/urban/mrt.ts, mrtrays.ts, mrtrun.ts): closed forms exact; 0.3 ms per person.
-4. **Panel**: "Felt temperature (UTCI)" for a chosen day: hour map, hours of strong heat stress
-   (UTCI ≥ 38 °C) in the day, "cooler than open ground by" against a computed open reference
+4. **Panel**: "Felt temperature (UTCI)" for a chosen day: hour map, hours of very strong heat
+   stress or worse (UTCI > 38 °C) in the day, "cooler than open ground by" against a computed open reference
    point, MRT among the map choices. Maps are continuous (the categories' bounds are uneven, so
    a stepped palette cannot show them); the share of area per stress category is a table.
    Sensor height fixed at 1.1 m, wind fixed at the file's 10 m, posture standing. Calm hours
@@ -46,6 +47,9 @@ the target of 5 °C against measurements stated openly.
    Done: src/urban/comfortrun.ts, src/ui/analyses/comfortmap.ts.
 5. **PET** (Advanced): Höppe's two-node model with the Walther & Goestchel 2018 corrections, one
    documented person shown in the settings. Becomes the recommended index once CFD wind exists.
+   Model done (src/climate/pet.ts, matches pythermalcomfort to 5e-5 K on 2121 points; no steady
+   state reported where none exists) and per person-hour in the workers (src/urban/comfortpet.ts).
+   Panel display still to do.
 6. **Periods**: heat-stress hours over June–September 9:00–18:00 (surface models run per day
    in sequence; rays reused).
 
