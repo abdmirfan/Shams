@@ -315,8 +315,10 @@ fn import_ext(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool, 
     let mut est = Estimate::default();
     // The safety net: whatever the estimate said, the job stops near its budget (Progress::cancelled).
     // The budget covers a file on the heap too (the estimate counts it), and that file is already
-    // in the heap count the cap starts from: it is not allowed twice.
-    progress.set_memory_budget(if in_heap { budget.saturating_sub(bytes.len() as u64) } else { budget });
+    // in the heap count the cap starts from: it is not allowed twice. Nor are companions that came
+    // in the request (review N3 of M2.8).
+    let held = bytes.len() as u64 + companions.iter().map(|(_, b)| b.len() as u64).sum::<u64>();
+    progress.set_memory_budget(if in_heap { budget.saturating_sub(held) } else { budget });
     import_inner(name, bytes, known_sha, in_heap, companions, options, progress, budget, &mut est).map_err(|e| {
         if e.code == "tooBigMemory" || (e.code == "aborted" && progress.over_memory()) {
             // A job stopped at run time needed more than its budget, whatever the estimate said:
@@ -368,7 +370,7 @@ fn import_inner(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool
     let mut lap = |label: &'static str| {
         timings.push((label, t0.elapsed().as_secs_f64()));
         if trace {
-            eprintln!("memtrace {label}: {:.2} s, peak {} MB, live {} MB", t0.elapsed().as_secs_f64(), crate::mem::peak_bytes() >> 20, crate::mem::live_bytes() >> 20);
+            eprintln!("memtrace {label}: {:.2} s, peak {} MiB, live {} MiB", t0.elapsed().as_secs_f64(), crate::mem::peak_bytes() >> 20, crate::mem::live_bytes() >> 20);
             crate::mem::reset_peak();
         }
         t0 = std::time::Instant::now();
@@ -443,15 +445,9 @@ fn import_inner(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool
             if let Some(r) = split::split_into_pieces(&l.position, &l.index, &l.groups, Some(progress))? {
                 l.index = r.index;
                 l.groups = r.groups;
-                if r.ranges.len() > 1 {
-                    let mut starts = crate::mem::try_capacity(r.ranges.len())?;
-                    let mut counts = crate::mem::try_capacity(r.ranges.len())?;
-                    for &(s, c) in &r.ranges {
-                        starts.push(s);
-                        counts.push(c);
-                    }
+                if r.starts.len() > 1 {
                     l.objects = Vec::new();
-                    l.parts = Some((starts, counts));
+                    l.parts = Some((r.starts, r.counts));
                 }
                 flipped += r.flipped;
             }
@@ -552,6 +548,8 @@ pub fn encode_with(mut imp: Imported, seconds: f64, cache: Option<Value>) -> Con
     let mut layers = Vec::new();
     let timings = std::mem::take(&mut imp.timings);
     for (i, l) in imp.layers.into_iter().enumerate() {
+        // A flat layer holds one normal per triangle until expand_normals (after the BVH).
+        debug_assert!(!l.flat_normals, "layer {i}: normals not expanded before encoding");
         let p = format!("l{i}.");
         let mut lm = Map::new();
         lm.insert("name".into(), json!(l.name));

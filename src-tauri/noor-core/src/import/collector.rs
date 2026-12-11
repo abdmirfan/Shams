@@ -232,6 +232,9 @@ impl Collector {
             if keeps[i] {
                 continue;
             }
+            if progress.cancelled() {
+                return Err(ImportFail::aborted());
+            }
             // Nothing of it is kept: only its removed triangles are counted.
             let p = slot.take().expect("part");
             let mut g = bake(&p, origin)?;
