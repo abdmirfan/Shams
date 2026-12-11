@@ -23,10 +23,12 @@
  * The output is deterministic: the same model and options give the same bytes
  * (the input hash in the result stamp depends on it).
  */
-import { azimuthDeg, polygonArea, roomFloorArea, tiltDeg, unitNormal, type Boundary, type EnergyFace, type EnergyModel, type EnergyRoom, type Polygon, type Schedule } from "./model";
+import { azimuthDeg, polygonArea, roomFloorArea, roomVolume, tiltDeg, unitNormal, type Boundary, type EnergyFace, type EnergyModel, type EnergyRoom, type Polygon, type Schedule } from "./model";
 import { runPeriodDays, type RunOptions } from "./results";
 import type { DesignConditions } from "./design-days";
 import { COOL_CURVE_FIT_MAX_C, DEFAULT_COOL_CURVE_MAX_C, writeSplitHeatPump } from "./hvac/split";
+import { writeEvaporativeCooler } from "./hvac/evaporative";
+import { systemOutputVariables } from "./hvac";
 
 export const IDF_VERSION = "25.2";
 
@@ -346,7 +348,12 @@ export function checkModel(model: EnergyModel): string[] {
   }
   for (const h of model.hvacSystems ?? []) {
     claim(h.id, `system ${h.names.en}`);
-    if (!(h.coolingCop > 0 && h.coolingCop < 15 && h.heatingCop > 0 && h.heatingCop < 15)) problems.push(`System ${h.id}: rated COPs must be between 0 and 15.`);
+    if (h.template === "split-heat-pump" && !(h.coolingCop > 0 && h.coolingCop < 15 && h.heatingCop > 0 && h.heatingCop < 15)) problems.push(`System ${h.id}: rated COPs must be between 0 and 15.`);
+    if (h.template === "evaporative-cooler") {
+      if (!(h.effectiveness > 0 && h.effectiveness <= 1)) problems.push(`System ${h.id}: pad effectiveness must be above 0 and at most 1.`);
+      if (!(h.airChangesPerHour > 0 && h.airChangesPerHour <= 120)) problems.push(`System ${h.id}: air changes per hour must be above 0 and at most 120.`);
+      if (h.shutOffRh != null && !(h.shutOffRh > 0 && h.shutOffRh <= 100)) problems.push(`System ${h.id}: shut-off humidity must be 0-100 %.`);
+    }
   }
   for (const r of model.rooms) {
     if (r.hvacSystemId && !(model.hvacSystems ?? []).some((h) => h.id === r.hvacSystemId)) problems.push(`Room ${r.name}: system ${r.hvacSystemId} not found.`);
@@ -567,11 +574,21 @@ export function writeIdf(input: IdfInput): IdfOutput {
   if (!conditioned && model.programs.some((p) => p.ventilation)) notes.push("Free-running: the programs' mechanical outdoor air is not simulated (it comes with the ideal-loads system); infiltration and opening windows are.");
   const hvac = options.mode === "hvac";
   if (hvac && !input.designDays) throw new Error("Run mode hvac needs design days (IdfInput.designDays): real equipment is sized from them.");
+  // Systems that serve a conditioned room (only these are written and noted).
+  const usedSystems = hvac ? (model.hvacSystems ?? []).filter((h) => model.rooms.some((r) => r.conditioned && r.hvacSystemId === h.id && model.programs.find((p) => p.id === r.programId)?.setpoint)) : [];
   if (hvac) {
-    const maxC = Math.max(...(model.hvacSystems ?? []).map((h) => h.coolingCurveMaxOutdoorC ?? DEFAULT_COOL_CURVE_MAX_C));
-    if (maxC > COOL_CURVE_FIT_MAX_C) notes.push(`Split-unit cooling performance is extrapolated from 46.1 °C (the curves' fitted range) to ${maxC} °C outdoor air, checked against measured units (Methods); hotter hours use the ${maxC} °C performance.`);
-    notes.push("Split-unit cooling curves are held at their limits below 21.1 °C outdoor air and outside 12.8-23.9 °C indoor wet-bulb.");
-    if (input.designDays && input.designDays.cooling.dryBulb > maxC) notes.push(`The cooling design day (${input.designDays.cooling.dryBulb} °C) is above ${maxC} °C: units are sized with the curves held at their limit.`);
+    const splits = usedSystems.filter((h) => h.template === "split-heat-pump");
+    if (splits.length) {
+      const maxC = Math.max(...splits.map((h) => h.coolingCurveMaxOutdoorC ?? DEFAULT_COOL_CURVE_MAX_C));
+      if (maxC > COOL_CURVE_FIT_MAX_C) notes.push(`Split-unit cooling performance is extrapolated from 46.1 °C (the curves' fitted range) to ${maxC} °C outdoor air, checked against measured units (Methods); hotter hours use the ${maxC} °C performance.`);
+      notes.push("Split-unit cooling curves are held at their limits below 21.1 °C outdoor air and outside 12.8-23.9 °C indoor wet-bulb.");
+      if (input.designDays && input.designDays.cooling.dryBulb > maxC) notes.push(`The cooling design day (${input.designDays.cooling.dryBulb} °C) is above ${maxC} °C: units are sized with the curves held at their limit.`);
+    }
+    if (usedSystems.some((h) => h.template === "evaporative-cooler")) {
+      notes.push("Evaporative coolers blow outdoor air through wet pads and cannot cool below the outdoor wet-bulb: on hot afternoons (dry or humid) the room stays above the cooling setpoint and those hours count as unmet. They run whenever the room is above its cooling setpoint, in any month. The program's outdoor air is added separately, also while the cooler runs.");
+      if (usedSystems.some((h) => h.template === "evaporative-cooler" && h.shutOffRh == null)) notes.push("Evaporative coolers keep running however humid the room gets (no humidity shut-off is set): check the room humidity results, especially in humid places such as Basra.");
+      if (usedSystems.some((h) => h.template === "evaporative-cooler" && h.heater === "none")) notes.push("Rooms with an evaporative cooler and no heater have no heating: every hour below the heating setpoint counts as unmet.");
+    }
     const missing = model.rooms.filter((r) => r.conditioned && !r.hvacSystemId).map((r) => r.name);
     if (missing.length) throw new Error(`Run mode hvac: these conditioned rooms have no system: ${missing.join(", ")}.`);
   }
@@ -603,14 +620,20 @@ export function writeIdf(input: IdfInput): IdfOutput {
       if (hvac) {
         const sys = model.hvacSystems!.find((x) => x.id === room.hvacSystemId)!;
         const oaNode = `${zone}_oa_inlet`;
-        const withOa = !!oa && sys.outdoorAir;
+        const withOa = !!oa && sys.template === "split-heat-pump" && sys.outdoorAir;
         oaNodes.push(oaNode);
-        const eq = writeSplitHeatPump((c, f, m) => w.obj(c, f, m), sys, {
-          zone, availability: avail, alwaysOn: "Always_On", alwaysOff: "Always_Off",
-          inletNode: `${zone}_supply`, exhaustNode: `${zone}_exhaust`, oaNode, outdoorAir: withOa,
-          outdoorAirSchedule: withOa ? useSchedule(prog.ventilation!.scheduleId) ?? null : null,
-        });
-        if (oa && !sys.outdoorAir) {
+        const emit = (c: string, f: (string | number | null | undefined)[], m?: string) => w.obj(c, f, m);
+        const eq = sys.template === "split-heat-pump"
+          ? [writeSplitHeatPump(emit, sys, {
+            zone, availability: avail, alwaysOn: "Always_On", alwaysOff: "Always_Off",
+            inletNode: `${zone}_supply`, exhaustNode: `${zone}_exhaust`, oaNode, outdoorAir: withOa,
+            outdoorAirSchedule: withOa ? useSchedule(prog.ventilation!.scheduleId) ?? null : null,
+          })]
+          : writeEvaporativeCooler(emit, sys, {
+            zone, availability: avail, alwaysOn: "Always_On", inletNode: `${zone}_supply`, exhaustNode: `${zone}_exhaust`, oaNode,
+            designFlow: roomVolume(room) * sys.airChangesPerHour / 3600,
+          });
+        if (oa && !withOa) {
           // Ductless unit: the program's outdoor air enters on its own schedule, unconditioned (windows, vents,
           // extract fans), the same quantity ideal-loads runs supply. Flow/Person uses the zone's design occupancy.
           const v = prog.ventilation!, sch = useSchedule(v.scheduleId) ?? "Always_On";
@@ -622,7 +645,7 @@ export function writeIdf(input: IdfInput): IdfOutput {
         }
         // Supply air 13.9 °C (57 °F) cooling and 50 °C heating, as the DOE prototypes and Honeybee size zone equipment.
         w.obj("Sizing:Zone", [zone, "SupplyAirTemperature", 13.8888889, null, "SupplyAirTemperature", 50, null, 0.008, 0.008, withOa ? oa : null, 1.25, 1.15, "DesignDay"]);
-        w.obj("ZoneHVAC:EquipmentList", [`${zone}_equipment_list`, "SequentialLoad", eq.type, eq.name, 1, 1]);
+        w.obj("ZoneHVAC:EquipmentList", [`${zone}_equipment_list`, "SequentialLoad", ...eq.flatMap((e, i) => [e.type, e.name, i + 1, i + 1, null, null])]);
         w.obj("ZoneHVAC:EquipmentConnections", [zone, `${zone}_equipment_list`, `${zone}_supply`, `${zone}_exhaust`, `${zone}_air_node`, `${zone}_return`]);
         continue;
       }
@@ -652,7 +675,7 @@ export function writeIdf(input: IdfInput): IdfOutput {
   const hourly = (v: string) => w.obj("Output:Variable", ["*", v, "Hourly"]);
   ["Site Outdoor Air Drybulb Temperature", "Zone Mean Air Temperature", "Zone Operative Temperature", "Zone Air Relative Humidity"].forEach(hourly);
   if (conditioned && !hvac) ["Zone Ideal Loads Zone Total Heating Energy", "Zone Ideal Loads Zone Total Cooling Energy"].forEach(hourly);
-  if (hvac) ["Zone Packaged Terminal Heat Pump Total Heating Energy", "Zone Packaged Terminal Heat Pump Total Cooling Energy"].forEach(hourly);
+  if (hvac) systemOutputVariables(usedSystems).forEach(hourly);
   if (conditioned) {
     ["Zone Heating Setpoint Not Met Time", "Zone Cooling Setpoint Not Met Time"].forEach(hourly);
     // An hour counts as unmet when the room is more than 1.11 K (2 °F) off its setpoint: the tolerance
@@ -671,6 +694,8 @@ export function writeIdf(input: IdfInput): IdfOutput {
   if (conditioned && !hvac) meters.push("DistrictHeatingWater:Facility", "DistrictCooling:Facility");
   // Real systems: delivered electricity by end use.
   if (hvac) meters.push("Heating:Electricity", "Cooling:Electricity", "Fans:Electricity", "Electricity:HVAC");
+  // Evaporative coolers' pad water (evaporation plus blowdown), m³.
+  if (usedSystems.some((h) => h.template === "evaporative-cooler")) meters.push("Cooling:Water");
   for (const m of meters) w.obj("Output:Meter", [m, "Hourly"]);
   w.obj("Output:SQLite", ["SimpleAndTabular"]);
   w.obj("OutputControl:Table:Style", ["CommaAndHTML", "None"]);
