@@ -2,65 +2,144 @@
 //! has no Tauri dependency; this file only finds the folders, turns runner
 //! events into `engine-progress` events and runs jobs on blocking threads.
 //!
-//! Commands: `engine_status`, `engine_info`, `engine_run`, `engine_cancel`,
-//! `engine_cleanup`. The older `radiance_*` commands (radiance.rs) are thin
+//! Commands: `engine_status`, `engine_set_root`, `engine_info`, `engine_run`,
+//! `engine_cancel`, `engine_cleanup`. The older `radiance_*` commands (radiance.rs) are thin
 //! wrappers over the same runner, so Radiance and every other engine share
 //! one job root, one CPU/RAM budget and one cancel table.
 
 use noor_engines::{root, Budget, EngineInfo, Event, JobRequest, JobResult, OnEvent, Runner, Scheduler, Usage};
 use serde::Serialize;
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
 
-/// The runner, or why none could start (no usable ASCII folder).
-pub struct EngineState(pub Result<Arc<Runner>, String>);
+/// The runner, or why none could start (no usable ASCII folder). Replaced
+/// when the user chooses another folder in Settings.
+pub struct EngineState {
+    runner: RwLock<Result<Arc<Runner>, String>>,
+    /// The folder the user chose, if any (else a default was used).
+    chosen: RwLock<Option<PathBuf>>,
+    app: tauri::AppHandle,
+}
 
 impl EngineState {
-    pub fn runner(&self) -> Result<Arc<Runner>, String> { self.0.clone() }
+    pub fn runner(&self) -> Result<Arc<Runner>, String> { self.runner.read().map_err(|_| "engine state poisoned".to_string())?.clone() }
 }
 
 /// Engines whose bundled packs ship inside the app's resources.
 const BUNDLED: &[&str] = &["radiance", "energyplus"];
+/// Settings files in the app's own data folder (per user).
+const ROOT_SETTING: &str = "engine-root.txt";
+const SECRET_FILE: &str = "engine-cache-secret.bin";
+
+fn data_dir(app: &tauri::AppHandle) -> Option<PathBuf> { app.path().app_local_data_dir().ok() }
+
+/// The per-user cache secret (cache.rs), made on first use. Without a data
+/// folder it lives for this session only (the cache then never hits across sessions).
+fn secret(app: &tauri::AppHandle) -> [u8; 32] {
+    let mut s = [0u8; 32];
+    let file = data_dir(app).map(|d| d.join(SECRET_FILE));
+    if let Some(b) = file.as_ref().and_then(|f| std::fs::read(f).ok()).filter(|b| b.len() == 32) {
+        s.copy_from_slice(&b);
+        return s;
+    }
+    if getrandom::fill(&mut s).is_err() {
+        // No OS randomness: a session-only secret from the clock and the address space.
+        let seed = format!("{:?}{:p}{}", std::time::SystemTime::now(), &s, std::process::id());
+        s.copy_from_slice(&noor_engines::cache::KeyBuilder::default().part("seed", seed.as_bytes()).finish().as_bytes()[..32]);
+        return s;
+    }
+    if let Some(f) = file {
+        let _ = std::fs::create_dir_all(f.parent().unwrap_or(Path::new(".")));
+        let _ = std::fs::write(&f, s);
+    }
+    s
+}
+
+fn start(app: &tauri::AppHandle, chosen: Option<PathBuf>) -> Result<Arc<Runner>, String> {
+    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from));
+    // A folder chosen in Settings must work: no silent fall-back to a default.
+    let root = match chosen {
+        Some(c) => root::probe(&c).map(|_| c)?,
+        None => root::choose(&root::candidates(None, exe_dir.as_deref(), data_dir(app).as_deref()))?,
+    };
+    let res = app.path().resource_dir().ok();
+    let mut bundled = HashMap::new();
+    for id in BUNDLED {
+        // Radiance ships at resources/radiance (tools/radiance/fetch.mjs); others at resources/engines/<id>.
+        let dirs: Vec<PathBuf> = res.iter().flat_map(|r| [r.join(id), r.join("engines").join(id)]).collect();
+        bundled.insert(id.to_string(), dirs);
+    }
+    let runner = Arc::new(Runner::new(root, bundled, Scheduler::new(Budget::for_machine()), secret(app)));
+    // Job folders left by a crash or a power cut (older than a day) and temp folders of
+    // interrupted pack copies, removed in the background.
+    let r2 = runner.clone();
+    std::thread::spawn(move || r2.housekeeping(Duration::from_secs(24 * 3600)));
+    Ok(runner)
+}
 
 /// Chooses the engine root and starts the runner (app setup). Never fails the
 /// app: without a root, engine commands report the reason.
 pub fn init(app: &tauri::AppHandle) -> EngineState {
-    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from));
-    let data_dir = app.path().app_local_data_dir().ok();
-    let cands = root::candidates(None, exe_dir.as_deref(), data_dir.as_deref());
-    let state = root::choose(&cands).map(|root| {
-        let res = app.path().resource_dir().ok();
-        let mut bundled = HashMap::new();
-        for id in BUNDLED {
-            // Radiance ships at resources/radiance (tools/radiance/fetch.mjs); others at resources/engines/<id>.
-            let dirs: Vec<PathBuf> = res.iter().flat_map(|r| [r.join(id), r.join("engines").join(id)]).collect();
-            bundled.insert(id.to_string(), dirs);
-        }
-        // Job folders left by a crash or a power cut: older than a day, removed in the background.
-        let r2 = root.clone();
-        std::thread::spawn(move || root::prune_jobs(&r2, Duration::from_secs(24 * 3600), &[]));
-        Arc::new(Runner::new(root, bundled, Scheduler::new(Budget::for_machine())))
-    });
-    EngineState(state)
+    let chosen = data_dir(app)
+        .and_then(|d| std::fs::read_to_string(d.join(ROOT_SETTING)).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    EngineState { runner: RwLock::new(start(app, chosen.clone())), chosen: RwLock::new(chosen), app: app.clone() }
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     root: Option<String>,
+    /// True when the folder was chosen in Settings (else a default).
+    chosen: bool,
     error: Option<String>,
     usage: Option<Usage>,
 }
 
 #[tauri::command]
 pub fn engine_status(state: tauri::State<'_, EngineState>) -> Status {
+    let chosen = state.chosen.read().map(|c| c.is_some()).unwrap_or(false);
     match state.runner() {
-        Ok(r) => Status { root: Some(r.root.display().to_string()), error: None, usage: Some(r.usage()) },
-        Err(e) => Status { root: None, error: Some(e), usage: None },
+        Ok(r) => Status { root: Some(r.root.display().to_string()), chosen, error: None, usage: Some(r.usage()) },
+        Err(e) => Status { root: None, chosen, error: Some(e), usage: None },
     }
+}
+
+/// Sets the folder for engine runs (Settings), or goes back to the default
+/// with `null`. The folder must be ASCII-only, short and without spaces; it is
+/// created and tested first. Refused while engine runs are going on. Returns
+/// the folder now in use.
+#[tauri::command]
+pub async fn engine_set_root(state: tauri::State<'_, EngineState>, path: Option<String>) -> Result<String, String> {
+    if let Ok(r) = state.runner() {
+        if !r.active_jobs().is_empty() { return Err("Engine runs are in progress; wait for them to finish or cancel them first.".into()); }
+    }
+    let chosen = path.map(|p| PathBuf::from(p.trim())).filter(|p| !p.as_os_str().is_empty());
+    if let Some(c) = &chosen {
+        if !root::is_safe_path(c) {
+            return Err(format!("Choose a folder whose path has only English letters, digits, '-', '_' or '.', no spaces, and at most {} characters (for example D:\\NoorWork).", root::MAX_ROOT_LEN));
+        }
+    }
+    let app = state.app.clone();
+    let c2 = chosen.clone();
+    let runner = tauri::async_runtime::spawn_blocking(move || start(&app, c2)).await.map_err(|e| e.to_string())??;
+    if let Some(d) = data_dir(&state.app) {
+        let f = d.join(ROOT_SETTING);
+        let saved = match &chosen {
+            Some(c) => std::fs::create_dir_all(&d).and_then(|_| std::fs::write(&f, c.to_string_lossy().as_bytes())),
+            None => std::fs::remove_file(&f).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }),
+        };
+        saved.map_err(|e| format!("The folder works but the setting could not be saved: {e}"))?;
+    }
+    let shown = runner.root.display().to_string();
+    *state.runner.write().map_err(|_| "engine state poisoned")? = Ok(runner);
+    *state.chosen.write().map_err(|_| "engine state poisoned")? = chosen;
+    Ok(shown)
 }
 
 #[tauri::command]
@@ -123,7 +202,13 @@ pub fn engine_cancel(state: tauri::State<'_, EngineState>, job_id: String) -> Re
     crate::guard::sync(|| state.runner()?.cancel(&job_id))
 }
 
+/// Removes a kept job folder (on a blocking thread: a big folder takes a while).
+pub async fn cleanup_job(state: tauri::State<'_, EngineState>, job_id: String) -> Result<(), String> {
+    let r = state.runner()?;
+    tauri::async_runtime::spawn_blocking(move || crate::guard::sync(|| r.cleanup(&job_id))).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
-pub fn engine_cleanup(state: tauri::State<'_, EngineState>, job_id: String) -> Result<(), String> {
-    crate::guard::sync(|| state.runner()?.cleanup(&job_id))
+pub async fn engine_cleanup(state: tauri::State<'_, EngineState>, job_id: String) -> Result<(), String> {
+    cleanup_job(state, job_id).await
 }

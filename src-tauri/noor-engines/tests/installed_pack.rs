@@ -1,9 +1,9 @@
 //! Checks a real installed engine pack (env-gated): the manifest that
 //! tools/radiance/fetch.mjs (or an engine pack tool) wrote must verify with
-//! the runner's own code, and the pack must run a trivial job.
+//! the runner's own code, and the pack holds nothing unlisted.
 //!
 //!   NOOR_RADIANCE_DIR=src-tauri/radiance cargo test -p noor-engines --test installed_pack
-//!   NOOR_ENERGYPLUS_DIR=D:\Noor\packs\energyplus-25.2.0 cargo test -p noor-engines --test installed_pack
+//!   NOOR_ENERGYPLUS_DIR=D:\Shams\toolchain\EnergyPlus-25.2.0 cargo test -p noor-engines --test installed_pack
 
 use noor_engines::{packs, policy};
 

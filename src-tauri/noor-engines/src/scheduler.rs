@@ -123,7 +123,11 @@ impl Scheduler {
             }
             if pos + 1 != last_pos {
                 last_pos = pos + 1;
+                // Reported without the lock held: the callback sends an event to the page.
+                drop(s);
                 on_wait(last_pos);
+                s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                continue;
             }
             s = self.cv.wait_timeout(s, Duration::from_millis(100)).unwrap_or_else(|e| e.into_inner()).0;
         }

@@ -17,11 +17,25 @@
 //! its pin is recorded) runs with sha256 "unpinned": results say so, and they
 //! are never cached.
 //!
-//! Where packs are looked for, first match wins:
-//!   1. the engine's development variable (NOOR_RADIANCE_DIR, NOOR_ENERGYPLUS_DIR);
-//!   2. `<root>/packs/<engine>-<version>/` (installed packs, newest first, or the requested version);
-//!   3. bundled folders the app passes in (its resources), copied into
-//!      `<root>/packs/` first when their own path is not ASCII-safe (root.rs).
+//! Which pack runs:
+//!   1. the engine's development variable (NOOR_RADIANCE_DIR, NOOR_ENERGYPLUS_DIR), if set;
+//!   2. otherwise the newest version (or the requested one) among the bundled
+//!      packs (the app's own resources) and the trusted installed packs in
+//!      `<root>/packs/`; on a tie the bundled pack wins.
+//!
+//! Trust: the root can be a shared folder (a lab PC), so a pack found there is
+//! used only when its manifest hash is one the app knows: a bundled pack's, or
+//! one listed in `KNOWN_PACKS` (packs Noor offers for download). A planted
+//! folder with its own manifest is ignored. Verification refuses files that
+//! are not in the manifest (a DLL beside a program would be loaded by it),
+//! apart from .md/.txt notes.
+//!
+//! A bundled pack whose own path is not ASCII-safe (a per-user install under
+//! an Arabic user name) is copied into `<root>/packs/<engine>-<version>-<id8>`
+//! first, under a lock (two runs often start together), into a fresh temp
+//! folder that is flushed to disk and then renamed. A copy that no longer
+//! matches its bundle is replaced; an app update brings a new copy, since the
+//! name carries the bundle's identity.
 
 use crate::policy::{self, EngineDef};
 use crate::root::is_safe_path;
@@ -92,12 +106,42 @@ pub fn open(def: &EngineDef, dir: &Path) -> Result<Pack, String> {
     }
 }
 
-/// Hashes every listed file and compares; checks that every program present is listed.
+/// Pinned packs Noor offers outside the app bundle: (engine, manifest SHA-256).
+/// A pack installed into `<root>/packs/` is used only if it is listed here or
+/// matches a bundled pack (see the module notes).
+pub const KNOWN_PACKS: &[(&str, &str)] = &[];
+
+/// Notes a pack may hold without listing them.
+fn is_note(rel: &str) -> bool {
+    let l = rel.to_ascii_lowercase();
+    l.ends_with(".md") || l.ends_with(".txt")
+}
+
+/// Every file under `dir` (relative path with '/', size, modified time in ns).
+pub fn snapshot(dir: &Path) -> Vec<(String, u64, u128)> {
+    fn walk(base: &Path, dir: &Path, out: &mut Vec<(String, u64, u128)>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
+            if m.is_dir() { walk(base, &p, out); continue; }
+            let rel = p.strip_prefix(base).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+            let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
+            out.push((rel, m.len(), t));
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out.sort();
+    out
+}
+
+/// Hashes every listed file and compares; checks that every program present
+/// is listed and that no other file (but notes) is in the folder.
 pub fn verify(def: &EngineDef, pack: &Pack) -> Result<(), String> {
     if !pack.pinned() { return Ok(()); }
     let m: Manifest = serde_json::from_slice(&std::fs::read(pack.dir.join(MANIFEST)).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     for (rel, want) in &m.files {
-        if rel.contains("..") || rel.starts_with('/') || rel.contains(':') { return Err(format!("Bad path in pack manifest: {rel}")); }
+        if rel.contains("..") || rel.starts_with('/') || rel.contains(':') || rel.contains('\\') { return Err(format!("Bad path in pack manifest: {rel}")); }
         let got = sha256_file(&pack.dir.join(rel))?;
         if !got.eq_ignore_ascii_case(want) {
             return Err(format!("{} pack {} is damaged or changed: {rel} does not match its checksum. Reinstall the engine pack.", def.name, pack.version));
@@ -107,6 +151,28 @@ pub fn verify(def: &EngineDef, pack: &Pack) -> Result<(), String> {
         let rel = if def.bin_dir.is_empty() { policy::exe_name(p) } else { format!("{}/{}", def.bin_dir, policy::exe_name(p)) };
         if !m.files.contains_key(&rel) { return Err(format!("{} pack {}: program {rel} is not in its manifest", def.name, pack.version)); }
     }
+    for (rel, _, _) in snapshot(&pack.dir) {
+        if rel != MANIFEST && !m.files.contains_key(&rel) && !is_note(&rel) {
+            return Err(format!("{} pack {}: {rel} is not part of the pack. Remove it or reinstall the engine pack.", def.name, pack.version));
+        }
+    }
+    Ok(())
+}
+
+/// `verify`, skipped while the folder's files (names, sizes, times) are
+/// exactly as they were at the last successful check in this process. A file
+/// swapped after the first check is noticed at the next run.
+pub fn verify_cached(def: &EngineDef, pack: &Pack) -> Result<(), String> {
+    type Seen = std::collections::HashMap<PathBuf, (String, Vec<(String, u64, u128)>)>;
+    static SEEN: std::sync::Mutex<Option<Seen>> = std::sync::Mutex::new(None);
+    if !pack.pinned() { return Ok(()); }
+    let snap = snapshot(&pack.dir);
+    {
+        let g = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        if g.as_ref().and_then(|m| m.get(&pack.dir)).is_some_and(|(sha, s)| *sha == pack.sha256 && *s == snap) { return Ok(()); }
+    }
+    verify(def, pack)?;
+    SEEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default).insert(pack.dir.clone(), (pack.sha256.clone(), snap));
     Ok(())
 }
 
@@ -129,48 +195,135 @@ pub fn version_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     std::cmp::Ordering::Equal
 }
 
-/// Copies a folder tree (used to bring a bundled pack onto an ASCII path).
+/// Copies a folder tree, flushing every file to disk (a power cut right after
+/// the rename must not leave empty files in a pack that looks complete).
 fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
     std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
     for e in std::fs::read_dir(from).map_err(|e| format!("{}: {e}", from.display()))? {
         let e = e.map_err(|e| e.to_string())?;
         let (src, dst) = (e.path(), to.join(e.file_name()));
-        if e.file_type().map_err(|e| e.to_string())?.is_dir() { copy_tree(&src, &dst)?; } else {
+        let ft = e.file_type().map_err(|e| e.to_string())?;
+        if ft.is_symlink() { continue; }
+        if ft.is_dir() { copy_tree(&src, &dst)?; } else {
             std::fs::copy(&src, &dst).map_err(|e| format!("{} -> {}: {e}", src.display(), dst.display()))?;
+            std::fs::OpenOptions::new().write(true).open(&dst).and_then(|f| f.sync_all()).map_err(|e| format!("{}: {e}", dst.display()))?;
         }
     }
     Ok(())
 }
 
-/// Finds the pack to run: `version` if given, else the first by the order in the module notes.
+/// A name no other thread or process uses at the same moment.
+pub fn unique_suffix() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+    format!("{}-{}-{t}", std::process::id(), N.fetch_add(1, Ordering::Relaxed))
+}
+
+/// An exclusive lock between processes: a file created with create_new,
+/// removed on drop. A lock older than `STALE` was left by a crash.
+struct FileLock(PathBuf);
+
+impl FileLock {
+    const STALE: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+    fn take(path: PathBuf) -> Result<FileLock, String> {
+        let t0 = std::time::Instant::now();
+        loop {
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(_) => return Ok(FileLock(path)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let age = std::fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+                    if age.is_some_and(|a| a > Self::STALE) { let _ = std::fs::remove_file(&path); continue; }
+                    if t0.elapsed() > Self::STALE { return Err(format!("{} is locked by another Noor", path.display())); }
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                }
+                Err(e) => return Err(format!("{}: {e}", path.display())),
+            }
+        }
+    }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) { let _ = std::fs::remove_file(&self.0); }
+}
+
+/// Copies of an unpinned bundle are compared by file list and sizes.
+fn same_tree(a: &Path, b: &Path) -> bool {
+    let strip = |v: Vec<(String, u64, u128)>| v.into_iter().map(|(r, n, _)| (r, n)).collect::<Vec<_>>();
+    strip(snapshot(a)) == strip(snapshot(b))
+}
+
+/// Is `copy` a sound copy of `bundle`?
+fn copy_ok(def: &EngineDef, bundle: &Pack, copy: &Path) -> Option<Pack> {
+    let p = open(def, copy).ok()?;
+    let good = if bundle.pinned() { p.sha256 == bundle.sha256 && verify_cached(def, &p).is_ok() } else { same_tree(&bundle.dir, copy) };
+    good.then_some(p)
+}
+
+/// The copy of an unsafe-path bundle in `<root>/packs/`, made if missing or damaged.
+fn ensure_copy(def: &EngineDef, root: &Path, bundle: &Pack) -> Result<Pack, String> {
+    static INSTALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let id8 = if bundle.pinned() { bundle.sha256[..8].to_string() } else {
+        let fp: String = snapshot(&bundle.dir).iter().map(|(r, n, t)| format!("{r}|{n}|{t}\n")).collect();
+        hex(&Sha256::digest(fp.as_bytes()))[..8].to_string()
+    };
+    let packs = root.join("packs");
+    let dst = packs.join(format!("{}-{}-{id8}", def.id, sanitize(&bundle.version)));
+    if let Some(p) = copy_ok(def, bundle, &dst) { return Ok(p); }
+    let _in_process = INSTALL.lock().unwrap_or_else(|e| e.into_inner());
+    std::fs::create_dir_all(&packs).map_err(|e| format!("{}: {e}", packs.display()))?;
+    let _lock = FileLock::take(packs.join(format!(".lock-{}", def.id)))?;
+    // Another run may have finished the copy while this one waited.
+    if let Some(p) = copy_ok(def, bundle, &dst) { return Ok(p); }
+    if dst.exists() && std::fs::remove_dir_all(&dst).is_err() {
+        // Partly deleted (a program in it may still be running on Windows): move it aside.
+        std::fs::rename(&dst, packs.join(format!(".trash-{}", unique_suffix())))
+            .map_err(|e| format!("{} is damaged and in use; close other engine runs and try again ({e})", dst.display()))?;
+    }
+    let tmp = packs.join(format!(".tmp-{}-{}", def.id, unique_suffix()));
+    let res = copy_tree(&bundle.dir, &tmp).and_then(|_| std::fs::rename(&tmp, &dst).map_err(|e| format!("{}: {e}", dst.display())));
+    if res.is_err() { let _ = std::fs::remove_dir_all(&tmp); }
+    res?;
+    copy_ok(def, bundle, &dst).ok_or_else(|| format!("The copy of {} in {} does not match the bundle", def.name, dst.display()))
+}
+
+/// Removes temp and trash folders that crashed installs left in `<root>/packs/`.
+pub fn clean_temp(root: &Path, older_than: std::time::Duration) -> usize {
+    let mut n = 0;
+    for e in std::fs::read_dir(root.join("packs")).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if !(name.starts_with(".tmp-") || name.starts_with(".trash-")) { continue; }
+        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a >= older_than);
+        if old && std::fs::remove_dir_all(e.path()).is_ok() { n += 1; }
+    }
+    n
+}
+
+/// Finds the pack to run: `version` if given, else the newest (see the module notes).
 pub fn locate(def: &EngineDef, root: &Path, bundled: &[PathBuf], version: Option<&str>) -> Result<Pack, String> {
     let want = |p: &Pack| version.is_none_or(|v| p.version == v);
     if let Some(d) = std::env::var_os(def.dev_env) {
         if let Ok(p) = open(def, Path::new(&d)) { if want(&p) { return Ok(p); } }
     }
-    let mut installed: Vec<Pack> = std::fs::read_dir(root.join("packs")).into_iter().flatten().flatten()
-        .filter(|e| e.file_name().to_string_lossy().starts_with(&format!("{}-", def.id)))
-        .filter_map(|e| open(def, &e.path()).ok())
-        .collect();
-    installed.sort_by(|a, b| version_cmp(&b.version, &a.version));
-    if let Some(p) = installed.iter().find(|p| want(p)) { return Ok(p.clone()); }
-    for b in bundled {
-        let Ok(p) = open(def, b) else { continue };
-        if !want(&p) { continue; }
-        if is_safe_path(&p.dir) && !path_has_space(&p.dir) { return Ok(p); }
-        // Bring it onto the ASCII root (once per version; a damaged earlier copy is replaced).
-        let dst = root.join("packs").join(format!("{}-{}", def.id, sanitize(&p.version)));
-        let tmp = root.join("packs").join(format!(".tmp-{}-{}", def.id, std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        copy_tree(&p.dir, &tmp)?;
-        let _ = std::fs::remove_dir_all(&dst);
-        std::fs::rename(&tmp, &dst).map_err(|e| format!("{}: {e}", dst.display()))?;
-        return open(def, &dst);
+    let bundles: Vec<Pack> = bundled.iter().filter_map(|b| open(def, b).ok()).collect();
+    let trusted = |p: &Pack| p.pinned() && (bundles.iter().any(|b| b.sha256 == p.sha256) || KNOWN_PACKS.iter().any(|(e, s)| *e == def.id && s.eq_ignore_ascii_case(&p.sha256)));
+    // (pack, is a bundle)
+    let mut cands: Vec<(Pack, bool)> = bundles.iter().filter(|p| want(p)).map(|p| (p.clone(), true)).collect();
+    for e in std::fs::read_dir(root.join("packs")).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if !name.starts_with(&format!("{}-", def.id)) { continue; }
+        if let Ok(p) = open(def, &e.path()) { if want(&p) && trusted(&p) { cands.push((p, false)); } }
     }
-    Err(match version {
-        Some(v) => format!("{} {v} is not installed", def.name),
-        None => format!("{} is not installed", def.name),
-    })
+    // Newest first; on equal versions a bundle first.
+    cands.sort_by(|a, b| version_cmp(&b.0.version, &a.0.version).then(b.1.cmp(&a.1)));
+    let Some((best, is_bundle)) = cands.into_iter().next() else {
+        return Err(match version {
+            Some(v) => format!("{} {v} is not installed", def.name),
+            None => format!("{} is not installed", def.name),
+        });
+    };
+    if !is_bundle || (is_safe_path(&best.dir) && !path_has_space(&best.dir)) { return Ok(best); }
+    ensure_copy(def, root, &best)
 }
 
 fn path_has_space(p: &Path) -> bool { p.to_string_lossy().contains(' ') }
@@ -179,19 +332,10 @@ fn sanitize(v: &str) -> String { v.chars().map(|c| if c.is_ascii_alphanumeric() 
 
 /// Writes a manifest for a folder (tools and tests): every file under it, hashed.
 pub fn write_manifest(def: &EngineDef, dir: &Path, version: &str, source: &str, licence: &str) -> Result<Manifest, String> {
-    fn walk(base: &Path, dir: &Path, out: &mut BTreeMap<String, String>) -> Result<(), String> {
-        for e in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
-            let e = e.map_err(|e| e.to_string())?;
-            let p = e.path();
-            if p.is_dir() { walk(base, &p, out)?; } else {
-                let rel = p.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/");
-                if rel != MANIFEST { out.insert(rel, sha256_file(&p)?); }
-            }
-        }
-        Ok(())
-    }
     let mut files = BTreeMap::new();
-    walk(dir, dir, &mut files)?;
+    for (rel, _, _) in snapshot(dir) {
+        if rel != MANIFEST { files.insert(rel.clone(), sha256_file(&dir.join(&rel))?); }
+    }
     let m = Manifest { engine: def.id.into(), version: version.into(), source: source.into(), licence: licence.into(), files };
     std::fs::write(dir.join(MANIFEST), serde_json::to_vec_pretty(&m).unwrap()).map_err(|e| e.to_string())?;
     Ok(m)
@@ -245,24 +389,83 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    fn base(tag: &str) -> PathBuf {
+        let b = std::env::temp_dir().join(format!("noor-locate-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&b);
+        std::fs::create_dir_all(b.join("root").join("packs")).unwrap();
+        b
+    }
+
+    fn pinned_bundle(dir: &Path, version: &str) {
+        fake_radiance(dir, version);
+        write_manifest(&RADIANCE, dir, version, "test", "BSD").unwrap();
+    }
+
     #[test]
-    fn locate_prefers_installed_and_copies_unsafe_bundles() {
-        let base = std::env::temp_dir().join(format!("noor-locate-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        let root = base.join("root");
-        std::fs::create_dir_all(root.join("packs")).unwrap();
+    fn unsafe_bundles_are_copied_and_updates_win() {
+        let b = base("copy");
+        let root = b.join("root");
         // A bundle on a path with a non-ASCII user name.
-        let bundle = base.join("Users").join("محمد").join("radiance");
-        fake_radiance(&bundle, "6.0.3");
-        let p = locate(&RADIANCE, &root, &[bundle.clone()], None).unwrap();
-        assert_eq!(p.dir, root.join("packs").join("radiance-6.0.3"));
-        assert!(is_safe_path(&p.dir));
+        let bundle = b.join("Users").join("محمد").join("radiance");
+        pinned_bundle(&bundle, "6.0.3");
+        let p = locate(&RADIANCE, &root, std::slice::from_ref(&bundle), None).unwrap();
+        assert!(p.dir.starts_with(root.join("packs")) && is_safe_path(&p.dir) && p.pinned(), "{:?}", p.dir);
         assert!(p.dir.join("lib").join("rayinit.cal").is_file());
-        // An installed newer pack wins; a requested version is honoured.
-        fake_radiance(&root.join("packs").join("radiance-6.1"), "6.1");
-        assert_eq!(locate(&RADIANCE, &root, &[bundle.clone()], None).unwrap().version, "6.1");
-        assert_eq!(locate(&RADIANCE, &root, &[bundle.clone()], Some("6.0.3")).unwrap().version, "6.0.3");
+        assert_eq!(locate(&RADIANCE, &root, std::slice::from_ref(&bundle), None).unwrap().dir, p.dir);
+        // A damaged copy is replaced (review B4).
+        std::fs::write(p.dir.join("lib").join("rayinit.cal"), b"zeroed").unwrap();
+        let q = locate(&RADIANCE, &root, std::slice::from_ref(&bundle), None).unwrap();
+        assert_eq!(std::fs::read(q.dir.join("lib").join("rayinit.cal")).unwrap(), b"{ }");
+        // An app update ships 6.1: it wins over the old copy.
+        std::fs::remove_dir_all(&bundle).unwrap();
+        pinned_bundle(&bundle, "6.1");
+        assert_eq!(locate(&RADIANCE, &root, std::slice::from_ref(&bundle), None).unwrap().version, "6.1");
+        // A requested version that is not there.
         assert!(locate(&RADIANCE, &root, &[bundle], Some("5.4")).unwrap_err().contains("5.4"));
-        let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    #[test]
+    fn planted_packs_and_extra_files_are_refused() {
+        let b = base("trust");
+        let root = b.join("root");
+        let bundle = b.join("bundle");
+        pinned_bundle(&bundle, "6.0.3");
+        // Someone else puts a newer pack with its own manifest into the shared root (review S1).
+        pinned_bundle(&root.join("packs").join("radiance-99"), "99");
+        assert_eq!(locate(&RADIANCE, &root, std::slice::from_ref(&bundle), None).unwrap().version, "6.0.3");
+        // A DLL dropped beside the programs fails verification; notes do not.
+        std::fs::write(bundle.join("README.md"), b"notes").unwrap();
+        let p = open(&RADIANCE, &bundle).unwrap();
+        verify(&RADIANCE, &p).unwrap();
+        std::fs::write(bundle.join("bin").join("zlib1.dll"), b"MZ").unwrap();
+        assert!(verify(&RADIANCE, &p).unwrap_err().contains("zlib1.dll"));
+        // verify_cached notices a file changed after an earlier good check.
+        std::fs::remove_file(bundle.join("bin").join("zlib1.dll")).unwrap();
+        verify_cached(&RADIANCE, &p).unwrap();
+        std::fs::write(bundle.join("lib").join("rayinit.cal"), b"{ x }").unwrap();
+        assert!(verify_cached(&RADIANCE, &p).is_err());
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    #[test]
+    fn concurrent_first_runs_share_one_copy() {
+        // Review B2: two runs (gendaymtx direct + diffuse) start together on a per-user install.
+        let b = base("race");
+        let root = b.join("root");
+        let bundle = b.join("Users").join("محمد").join("radiance");
+        pinned_bundle(&bundle, "6.0.3");
+        for i in 0..300 { std::fs::write(bundle.join("lib").join(format!("f{i}.cal")), b"{ }").unwrap(); }
+        write_manifest(&RADIANCE, &bundle, "6.0.3", "test", "BSD").unwrap();
+        let hs: Vec<_> = (0..4).map(|_| {
+            let (root, bundle) = (root.clone(), bundle.clone());
+            std::thread::spawn(move || locate(&RADIANCE, &root, &[bundle], None))
+        }).collect();
+        let dirs: Vec<PathBuf> = hs.into_iter().map(|h| h.join().unwrap().unwrap().dir).collect();
+        assert!(dirs.iter().all(|d| *d == dirs[0]));
+        verify(&RADIANCE, &open(&RADIANCE, &dirs[0]).unwrap()).unwrap();
+        let left: Vec<_> = std::fs::read_dir(root.join("packs")).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(left.len(), 1, "{left:?}");
+        let _ = std::fs::remove_dir_all(&b);
     }
 }

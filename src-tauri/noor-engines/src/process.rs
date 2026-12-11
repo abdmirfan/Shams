@@ -1,10 +1,10 @@
 //! Runs one program to the end or until cancelled, with stdin fed from
-//! memory, stdout to memory or a file, and each stderr/stdout progress line
-//! handed out as it arrives. The program and everything it starts are killed
+//! memory, stdout to memory or a file, and each stderr line (and stdout
+//! line, for engines that print progress there) handed out as it arrives. The program and everything it starts are killed
 //! on cancel (sys::Tree).
 
 use crate::sys::Tree;
-use std::io::{BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,7 +13,8 @@ use std::time::Duration;
 
 /// Largest stdout returned in memory (bigger results go to a file).
 pub const MAX_STDOUT: usize = 256 * 1024 * 1024;
-/// Stderr kept for the error message and the result (the rest is only streamed).
+/// Stderr kept for the error message and the result: the last 64 KB (the
+/// real error is at the end of a long run's output; the rest is only streamed).
 pub const MAX_STDERR: usize = 64 * 1024;
 
 pub struct RunSpec {
@@ -25,6 +26,8 @@ pub struct RunSpec {
     pub stdin: Option<Vec<u8>>,
     /// Write stdout to this file instead of returning it.
     pub stdout_file: Option<PathBuf>,
+    /// Also hand out stdout lines as progress (stdout is still returned).
+    pub stdout_lines: bool,
 }
 
 #[derive(Debug)]
@@ -35,37 +38,40 @@ pub struct RunOutput {
     pub cancelled: bool,
 }
 
-/// Splits a byte stream into lines on '\n' or '\r' (progress reporters
-/// rewrite one line with '\r') and hands each non-empty line out.
-fn pump_lines(src: impl Read, mut on_line: impl FnMut(&str), keep: usize) -> String {
-    let mut all = String::new();
-    let mut reader = BufReader::new(src);
-    let mut buf = [0u8; 8192];
-    let mut line = Vec::new();
-    let mut emit = |line: &mut Vec<u8>, all: &mut String| {
-        let s = String::from_utf8_lossy(line).trim().to_string();
-        line.clear();
-        if !s.is_empty() {
-            on_line(&s);
-            if all.len() < keep { all.push_str(&s); all.push('\n'); }
-        }
-    };
-    loop {
-        match reader.read(&mut buf) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => {
-                for &b in &buf[..n] {
-                    if b == b'\n' || b == b'\r' { emit(&mut line, &mut all); } else if line.len() < 64 * 1024 { line.push(b); }
-                }
-            }
+type LineSink = Arc<std::sync::Mutex<dyn FnMut(&str) + Send>>;
+
+/// Splits bytes into lines on '\n' or '\r' (progress reporters rewrite one
+/// line with '\r') and hands each non-empty line out.
+struct Lines { line: Vec<u8>, sink: LineSink, tail: Option<(std::collections::VecDeque<String>, usize, usize)> }
+
+impl Lines {
+    /// `keep`: bytes of the latest lines to keep (0 = none).
+    fn new(sink: LineSink, keep: usize) -> Lines { Lines { line: Vec::new(), sink, tail: (keep > 0).then(|| (Default::default(), 0, keep)) } }
+    fn feed(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            if b == b'\n' || b == b'\r' { self.emit(); } else if self.line.len() < 64 * 1024 { self.line.push(b); }
         }
     }
-    emit(&mut line, &mut all);
-    all
+    fn emit(&mut self) {
+        let s = String::from_utf8_lossy(&self.line).trim().to_string();
+        self.line.clear();
+        if s.is_empty() { return; }
+        if let Ok(mut f) = self.sink.lock() { f(&s); }
+        if let Some((q, size, keep)) = &mut self.tail {
+            *size += s.len() + 1;
+            q.push_back(s);
+            while *size > *keep && q.len() > 1 { *size -= q.pop_front().map_or(0, |l| l.len() + 1); }
+        }
+    }
+    fn finish(mut self) -> String {
+        self.emit();
+        self.tail.map(|(q, _, _)| q.into_iter().map(|l| l + "\n").collect()).unwrap_or_default()
+    }
 }
 
 /// Runs one program. `on_line` gets each stderr line as it arrives.
 pub fn run(spec: RunSpec, cancel: Arc<AtomicBool>, on_line: impl FnMut(&str) + Send + 'static) -> Result<RunOutput, String> {
+    let sink: LineSink = Arc::new(std::sync::Mutex::new(on_line));
     // Cancelled before the program starts (the cancel can arrive while the job is still being set up).
     if cancel.load(Ordering::SeqCst) {
         return Ok(RunOutput { code: None, stdout: Vec::new(), stderr: String::new(), cancelled: true });
@@ -98,18 +104,36 @@ pub fn run(spec: RunSpec, cancel: Arc<AtomicBool>, on_line: impl FnMut(&str) + S
         (Some(data), Some(mut pipe)) => Some(std::thread::spawn(move || { let _ = pipe.write_all(&data); })),
         _ => None,
     };
+    let out_lines = spec.stdout_lines.then(|| Lines::new(sink.clone(), 0));
     let stdout_thread = child.stdout.take().map(|mut out| std::thread::spawn(move || {
+        let mut lines = out_lines;
         let mut buf = Vec::new();
         let mut chunk = [0u8; 64 * 1024];
         loop {
             match out.read(&mut chunk) {
                 Ok(0) | Err(_) => break,
-                Ok(n) => { if buf.len() + n > MAX_STDOUT { return Err(()); } buf.extend_from_slice(&chunk[..n]); }
+                Ok(n) => {
+                    if buf.len() + n > MAX_STDOUT { return Err(()); }
+                    buf.extend_from_slice(&chunk[..n]);
+                    if let Some(l) = &mut lines { l.feed(&chunk[..n]); }
+                }
             }
         }
+        if let Some(l) = lines { l.finish(); }
         Ok(buf)
     }));
-    let stderr_thread = child.stderr.take().map(|err| std::thread::spawn(move || pump_lines(err, on_line, MAX_STDERR)));
+    let err_sink = sink.clone();
+    let stderr_thread = child.stderr.take().map(|mut err| std::thread::spawn(move || {
+        let mut lines = Lines::new(err_sink, MAX_STDERR);
+        let mut chunk = [0u8; 8192];
+        loop {
+            match err.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => lines.feed(&chunk[..n]),
+            }
+        }
+        lines.finish()
+    }));
 
     let mut cancelled = false;
     let status = loop {
@@ -127,7 +151,8 @@ pub fn run(spec: RunSpec, cancel: Arc<AtomicBool>, on_line: impl FnMut(&str) + S
     // Anything the program left running (a grandchild holding the pipes open) is ended too,
     // so the reader threads below finish.
     tree.finish();
-    drop(tree);
+    #[allow(clippy::drop_non_drop)]
+    drop(tree); // Windows: closes the Job Object handle
     if let Some(t) = stdin_thread { let _ = t.join(); }
     let stdout = match stdout_thread.map(|t| t.join()) {
         Some(Ok(Ok(b))) => b,
@@ -146,7 +171,7 @@ mod tests {
     use std::time::Instant;
 
     fn sh(script: &str) -> RunSpec {
-        RunSpec { exe: "/bin/sh".into(), args: vec!["-c".into(), script.into()], cwd: std::env::temp_dir(), env: vec![], stdin: None, stdout_file: None }
+        RunSpec { exe: "/bin/sh".into(), args: vec!["-c".into(), script.into()], cwd: std::env::temp_dir(), env: vec![], stdin: None, stdout_file: None, stdout_lines: false }
     }
 
     #[test]
@@ -160,6 +185,22 @@ mod tests {
         assert_eq!(out.stdout, b"hello sky");
         assert_eq!(*lines.lock().unwrap(), vec!["progress 10%", "progress 50%", "done"]);
         assert!(!out.cancelled);
+    }
+
+    #[test]
+    fn stderr_keeps_the_end_and_stdout_can_stream() {
+        // 100 KB of progress, then the real error: the error must survive.
+        let out = run(sh("i=0; while [ $i -lt 2000 ]; do echo \"progress line number $i of many\" 1>&2; i=$((i+1)); done; echo 'FATAL: the real error' 1>&2; exit 1"),
+            Arc::new(AtomicBool::new(false)), |_| {}).unwrap();
+        assert!(out.stderr.len() <= MAX_STDERR + 64, "{}", out.stderr.len());
+        assert!(out.stderr.trim_end().ends_with("FATAL: the real error"));
+        let lines = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let l2 = lines.clone();
+        let mut spec = sh("echo 'Initializing'; echo 'Continuing Simulation'");
+        spec.stdout_lines = true;
+        let out = run(spec, Arc::new(AtomicBool::new(false)), move |s| l2.lock().unwrap().push(s.to_string())).unwrap();
+        assert_eq!(out.stdout, b"Initializing\nContinuing Simulation\n");
+        assert_eq!(*lines.lock().unwrap(), vec!["Initializing", "Continuing Simulation"]);
     }
 
     #[test]

@@ -25,10 +25,10 @@ describe("runEngine", () => {
 
   it("sends text and binary files, decodes binary outputs", async () => {
     const { runEngine } = await import("../src/engines/runner");
-    const p = runEngine({ engine: "energyplus", jobId: "e1", program: "energyplus", files: [{ name: "in.idf", text: "Version,25.2;" }, { name: "w.bin", bytes: new Uint8Array([0, 1, 2, 255]) }], readBinary: ["b.sql"] });
+    const p = runEngine({ engine: "energyplus", jobId: "e1", program: "energyplus", files: [{ name: "in.idf", text: "Version,25.2;" }, { name: "w.epw", bytes: new Uint8Array([0, 1, 2, 255]) }], readBinary: ["b.sql"] });
     await tick();
     const sent = calls.find((c) => c.cmd === "engine_run")!.args.req;
-    expect(sent.files).toEqual([{ name: "in.idf", text: "Version,25.2;" }, { name: "w.bin", base64: "AAEC/w==" }]);
+    expect(sent.files).toEqual([{ name: "in.idf", text: "Version,25.2;" }, { name: "w.epw", base64: "AAEC/w==" }]);
     expect(sent.engine).toBe("energyplus");
     runResolve!(wireResult);
     const r = await p;
@@ -90,5 +90,15 @@ describe("runEngine", () => {
     const { toBase64, fromBase64 } = await import("../src/engines/runner");
     const b = new Uint8Array(200_000).map((_, i) => (i * 31) & 255);
     expect(Array.from(fromBase64(toBase64(b)))).toEqual(Array.from(b));
+  });
+});
+
+describe("setEngineRoot", () => {
+  it("sends the chosen folder, or null for the default", async () => {
+    calls.length = 0;
+    const { setEngineRoot } = await import("../src/engines/runner");
+    await setEngineRoot("D:\\Shams\\jobs");
+    await setEngineRoot(null);
+    expect(calls.map((c) => [c.cmd, c.args])).toEqual([["engine_set_root", { path: "D:\\Shams\\jobs" }], ["engine_set_root", { path: null }]]);
   });
 });

@@ -2,13 +2,13 @@
 //! License 2.0; see THIRD_PARTY_NOTICES.md), kept with their original shape
 //! for src/analysis/radiance.ts. They run through the shared engine runner
 //! (engines.rs, noor-engines): jobs live under the ASCII-only engine root
-//! (e.g. D:\Noor\jobs\<job>), not %TEMP% (which breaks on Arabic Windows user
+//! (see noor-engines/src/root.rs), not %TEMP% (which breaks on Arabic Windows user
 //! names), share the CPU/RAM budget with the other engines, and are killed
 //! with their whole process tree on cancel.
 //!
 //! Where the programs are: `NOOR_RADIANCE_DIR` if set (a Linux or source
-//! build for testing), installed packs in `<root>/packs/radiance-<version>`,
-//! else the app's resources at `radiance/` (bin/ and lib/, as
+//! build for testing), else the newest of the app's resources at `radiance/`
+//! and trusted installed packs in `<root>/packs/` (bin/ and lib/, as
 //! tools/radiance/fetch.mjs installs them; copied onto the engine root first
 //! if the install folder's path is not ASCII).
 
@@ -117,6 +117,6 @@ pub fn radiance_cancel(state: tauri::State<'_, EngineState>, job_id: String) -> 
 
 /// Removes a kept job folder.
 #[tauri::command]
-pub fn radiance_cleanup(state: tauri::State<'_, EngineState>, job_id: String) -> Result<(), String> {
-    crate::guard::sync(|| state.runner()?.cleanup(&job_id))
+pub async fn radiance_cleanup(state: tauri::State<'_, EngineState>, job_id: String) -> Result<(), String> {
+    crate::engines::cleanup_job(state, job_id).await
 }

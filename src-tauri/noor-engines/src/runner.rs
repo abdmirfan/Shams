@@ -3,7 +3,8 @@
 //!
 //! Steps of `run`:
 //! 1. check the request against the engine's policy (policy.rs);
-//! 2. find the pack (packs.rs) and, once per session, verify its checksums;
+//! 2. find the pack (packs.rs) and verify its checksums (again whenever a
+//!    file in it changed);
 //! 3. if caching was asked for and the pack is pinned, return a cached result;
 //! 4. wait for its share of CPU/RAM (scheduler.rs), then keep the computer
 //!    awake while it runs (sys.rs);
@@ -11,11 +12,16 @@
 //! 6. remove the job folder unless `keep` (several programs in one job, or
 //!    debugging) and store the result in the cache.
 //!
+//! Cache keys cover everything the program can read: the pack, program,
+//! arguments, stdin, the inputs, and every file an earlier kept step left in
+//! the job folder. A kept step's cache entry also holds every file the step
+//! wrote, so a hit leaves the folder exactly as a real run would.
+//!
 //! A cancel may arrive at any moment, also before the run is registered (the
 //! page sends it right after invoking): it is kept and the run then starts as
 //! cancelled. Cancelled runs end with the error "cancelled".
 
-use crate::cache::{Cache, Entry, KeyBuilder};
+use crate::cache::{Cache, KeyBuilder};
 use crate::packs::{self, Pack};
 use crate::policy::{self, EngineDef};
 use crate::process::{self, RunSpec};
@@ -27,6 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
+use sha2::Digest;
 
 #[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -124,28 +131,38 @@ pub struct Runner {
     pub cache: Cache,
     cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
     active: Mutex<HashSet<String>>,
-    verified: Mutex<HashSet<(PathBuf, String)>>,
 }
 
 const DEFAULT_DEMAND: Demand = Demand { threads: 1, mem_mb: 512, exclusive: false };
 pub const CACHE_BYTES: u64 = 4 << 30;
+/// Largest single file read back into memory (and sent to the page).
+pub const MAX_READ_FILE: u64 = 256 << 20;
+/// Largest total read back by one run.
+pub const MAX_READ_TOTAL: u64 = 512 << 20;
+/// Job folders bigger than this are not hashed into a cache key or stored:
+/// such a step runs every time.
+pub const MAX_CACHED_FOLDER: u64 = 1 << 30;
 
 impl Runner {
-    pub fn new(root: PathBuf, bundled: HashMap<String, Vec<PathBuf>>, scheduler: Arc<Scheduler>) -> Runner {
-        let cache = Cache { dir: root.join("cache"), max_bytes: CACHE_BYTES };
-        Runner { root, bundled, scheduler, cache, cancels: Mutex::default(), active: Mutex::default(), verified: Mutex::default() }
+    /// `secret`: the per-user cache secret (see cache.rs), kept by the app.
+    pub fn new(root: PathBuf, bundled: HashMap<String, Vec<PathBuf>>, scheduler: Arc<Scheduler>, secret: [u8; 32]) -> Runner {
+        let cache = Cache { dir: root.join("cache"), max_bytes: CACHE_BYTES, secret };
+        Runner { root, bundled, scheduler, cache, cancels: Mutex::default(), active: Mutex::default() }
     }
 
     pub fn jobs_dir(&self) -> PathBuf { self.root.join("jobs") }
 
+    /// Start-up cleaning (call on a background thread): job folders older
+    /// than `max_age` that no run uses, and temp folders crashed installs left.
+    pub fn housekeeping(&self, max_age: std::time::Duration) {
+        crate::root::prune_jobs(&self.root, max_age, &self.active_jobs());
+        packs::clean_temp(&self.root, std::time::Duration::from_secs(3600));
+    }
+
     fn pack(&self, def: &EngineDef, version: Option<&str>) -> Result<Pack, String> {
         let bundled = self.bundled.get(def.id).cloned().unwrap_or_default();
         let pack = packs::locate(def, &self.root, &bundled, version)?;
-        let key = (pack.dir.clone(), pack.sha256.clone());
-        if !self.verified.lock().map_err(|_| "poisoned")?.contains(&key) {
-            packs::verify(def, &pack)?;
-            self.verified.lock().map_err(|_| "poisoned")?.insert(key);
-        }
+        packs::verify_cached(def, &pack)?;
         Ok(pack)
     }
 
@@ -177,12 +194,15 @@ impl Runner {
         Ok(true)
     }
 
-    /// Removes a kept job folder.
+    /// Removes a kept job folder. The active table stays locked while the
+    /// folder is deleted, so a run of the same job cannot start meanwhile.
     pub fn cleanup(&self, job_id: &str) -> Result<(), String> {
         policy::check_job_id(job_id)?;
-        if self.active.lock().map_err(|_| "poisoned")?.contains(job_id) { return Err("job is running".into()); }
+        let active = self.active.lock().map_err(|_| "poisoned")?;
+        if active.contains(job_id) { return Err("job is running".into()); }
         let dir = self.jobs_dir().join(job_id);
         if dir.exists() { std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?; }
+        drop(active);
         Ok(())
     }
 
@@ -196,18 +216,23 @@ impl Runner {
         policy::check_args(&req.args)?;
         let mut inputs: Vec<(String, Vec<u8>)> = Vec::with_capacity(req.files.len());
         for f in &req.files {
-            policy::check_file_name(&f.name)?;
+            policy::check_input_name(def, &f.name)?;
             let bytes = match (&f.text, &f.base64) {
                 (Some(t), None) => t.clone().into_bytes(),
                 (None, Some(b)) => b64_decode(b).ok_or_else(|| format!("{}: bad base64", f.name))?,
                 _ => return Err(format!("{}: give text or base64", f.name)),
             };
-            if let Ok(t) = std::str::from_utf8(&bytes) { (def.check_text)(&f.name, t)?; }
+            (def.check_text)(&f.name, &bytes)?;
             inputs.push((f.name.clone(), bytes));
         }
-        if let Some(s) = &req.stdin { (def.check_text)("stdin", s)?; }
+        policy::check_unique_names(inputs.iter().map(|f| f.0.as_str()))?;
+        if let Some(s) = &req.stdin { (def.check_text)("stdin", s.as_bytes())?; }
         for f in req.read.iter().chain(&req.read_binary) { policy::check_file_name(f)?; }
-        if let Some(f) = &req.stdout_file { policy::check_file_name(f)?; }
+        policy::check_unique_names(req.read.iter().chain(&req.read_binary).map(String::as_str))?;
+        if let Some(f) = &req.stdout_file {
+            policy::check_file_name(f)?;
+            if inputs.iter().any(|i| i.0.eq_ignore_ascii_case(f)) { return Err(format!("{f} is both an input and the stdout file")); }
+        }
 
         // Register for cancel (reusing an early cancel) and as active.
         let cancel = self.cancels.lock().map_err(|_| "job table poisoned")?.entry(req.job_id.clone()).or_insert_with(|| Arc::new(AtomicBool::new(false))).clone();
@@ -217,10 +242,42 @@ impl Runner {
         }
         let work = self.jobs_dir().join(&req.job_id);
         let out = self.run_registered(def, &req, inputs, &cancel, &work, on_event);
+        // The folder goes before the job leaves the active table: a new run of the same
+        // job id cannot start while its files are being deleted.
+        if !req.keep { let _ = std::fs::remove_dir_all(&work); }
         if let Ok(mut j) = self.cancels.lock() { j.remove(&req.job_id); }
         if let Ok(mut a) = self.active.lock() { a.remove(&req.job_id); }
-        if !req.keep { let _ = std::fs::remove_dir_all(&work); }
         out
+    }
+
+    /// The cache key of a request, or None when it must run (no cache asked,
+    /// unpinned pack, or a job folder too big to hash).
+    fn cache_key(&self, def: &EngineDef, req: &JobRequest, pack: &Pack, inputs: &[(String, Vec<u8>)], work: &Path) -> Option<String> {
+        if !(req.cache && pack.pinned()) { return None; }
+        let mut k = KeyBuilder::default();
+        k.part("engine", def.id.as_bytes()).part("pack", pack.sha256.as_bytes()).part("program", req.program.as_bytes());
+        for a in &req.args { k.part("arg", a.as_bytes()); }
+        k.part("stdin", req.stdin.as_deref().unwrap_or("").as_bytes()).part("stdin?", &[req.stdin.is_some() as u8]);
+        // Names as Windows sees them (case-insensitive); inputs replace same-named folder files.
+        let mut files: Vec<(String, Vec<u8>)> = inputs.iter().map(|(n, b)| (n.to_ascii_lowercase(), packs::hex(&sha2::Sha256::digest(b)).into_bytes())).collect();
+        if work.exists() {
+            // Files an earlier kept step of this job left behind: the program can read them too.
+            let snap = packs::snapshot(work);
+            if snap.iter().map(|f| f.1).sum::<u64>() > MAX_CACHED_FOLDER { return None; }
+            for (rel, _, _) in snap {
+                let low = rel.to_ascii_lowercase();
+                if files.iter().any(|f| f.0 == low) { continue; }
+                let sha = packs::sha256_file(&work.join(&rel)).ok()?;
+                files.push((low, sha.into_bytes()));
+            }
+        }
+        files.sort();
+        for (n, sha) in &files { k.part("file", n.as_bytes()).part("sha", sha); }
+        k.part("stdoutFile", req.stdout_file.as_deref().unwrap_or("").as_bytes());
+        for r in &req.read { k.part("read", r.as_bytes()); }
+        for r in &req.read_binary { k.part("readBinary", r.as_bytes()); }
+        k.part("keep", &[req.keep as u8]);
+        Some(self.cache.seal(&k.finish()))
     }
 
     fn run_registered(&self, def: &EngineDef, req: &JobRequest, inputs: Vec<(String, Vec<u8>)>, cancel: &Arc<AtomicBool>, work: &Path, on_event: OnEvent) -> Result<JobResult, String> {
@@ -230,31 +287,19 @@ impl Runner {
         let stamp = Stamp { engine: def.id.into(), version: pack.version.clone(), sha256: pack.sha256.clone() };
         let t0 = Instant::now();
 
-        let key = (req.cache && pack.pinned()).then(|| {
-            let mut k = KeyBuilder::default();
-            k.part("engine", def.id.as_bytes()).part("pack", pack.sha256.as_bytes()).part("program", req.program.as_bytes());
-            for a in &req.args { k.part("arg", a.as_bytes()); }
-            k.part("stdin", req.stdin.as_deref().unwrap_or("").as_bytes()).part("stdin?", &[req.stdin.is_some() as u8]);
-            let mut sorted: Vec<&(String, Vec<u8>)> = inputs.iter().collect();
-            sorted.sort_by(|a, b| a.0.cmp(&b.0));
-            for (n, b) in sorted { k.part("file", n.as_bytes()).part("data", b); }
-            k.part("stdoutFile", req.stdout_file.as_deref().unwrap_or("").as_bytes());
-            for r in &req.read { k.part("read", r.as_bytes()); }
-            for r in &req.read_binary { k.part("readBinary", r.as_bytes()); }
-            k.finish()
-        });
-        if let Some(entry) = key.as_ref().and_then(|k| self.cache.get(k)) {
+        let key = self.cache_key(def, req, &pack, &inputs, work);
+        if let Some(hit) = key.as_ref().and_then(|k| self.cache.get(k)) {
             if req.keep {
-                // A following run in the same job may need the outputs on disk.
+                // The next step of the job finds the folder as a real run would have left it.
                 std::fs::create_dir_all(work).map_err(|e| format!("Cannot create {}: {e}", work.display()))?;
-                for (n, b) in &entry.files { std::fs::write(work.join(n), b).map_err(|e| e.to_string())?; }
                 for (n, b) in &inputs { std::fs::write(work.join(n), b).map_err(|e| e.to_string())?; }
+                for (n, p) in &hit.kept { std::fs::copy(p, work.join(n)).map_err(|e| format!("Cannot restore {n}: {e}"))?; }
             }
             return Ok(JobResult {
                 code: Some(0),
-                stdout: String::from_utf8_lossy(&entry.stdout).into_owned(),
-                stderr: entry.stderr,
-                files: out_files(req, entry.files),
+                stdout: String::from_utf8_lossy(&hit.stdout).into_owned(),
+                stderr: hit.stderr,
+                files: out_files(req, hit.files),
                 seconds: t0.elapsed().as_secs_f64(),
                 cached: true,
                 stamp,
@@ -267,6 +312,7 @@ impl Runner {
         if cancel.load(Ordering::SeqCst) { return cancelled(); }
         std::fs::create_dir_all(work).map_err(|e| format!("Cannot create {}: {e}", work.display()))?;
         for (n, b) in &inputs { std::fs::write(work.join(n), b).map_err(|e| format!("Cannot write {n}: {e}"))?; }
+        let before = if key.is_some() && req.keep { packs::snapshot(work) } else { Vec::new() };
         on_event(Event::Started);
         let ev = on_event.clone();
         let spec = RunSpec {
@@ -276,6 +322,7 @@ impl Runner {
             env: (def.env)(&pack.dir, work),
             stdin: req.stdin.clone().map(String::into_bytes),
             stdout_file: req.stdout_file.as_ref().map(|f| work.join(f)),
+            stdout_lines: def.stdout_progress,
         };
         let out = process::run(spec, cancel.clone(), move |l| ev(Event::Line(l.to_string())))?;
         if out.cancelled { return cancelled(); }
@@ -285,12 +332,27 @@ impl Runner {
             return Err(format!("{} failed (exit {:?}): {}", req.program, out.code, tail.join("\n")));
         }
         let mut files = Vec::new();
+        let mut total = 0u64;
         for name in req.read.iter().chain(&req.read_binary) {
-            let b = std::fs::read(work.join(name)).map_err(|e| format!("Cannot read {name}: {e}"))?;
+            let p = work.join(name);
+            let m = std::fs::symlink_metadata(&p).map_err(|e| format!("Cannot read {name}: {e}"))?;
+            if !m.is_file() { return Err(format!("Cannot read {name}: not a file")); }
+            total += m.len();
+            if m.len() > MAX_READ_FILE || total > MAX_READ_TOTAL {
+                return Err(format!("{name} is too large to read back ({} MB); read it in parts", m.len() >> 20));
+            }
+            let b = std::fs::read(&p).map_err(|e| format!("Cannot read {name}: {e}"))?;
             files.push((name.clone(), b));
         }
         if let Some(k) = &key {
-            let _ = self.cache.put(k, &Entry { stdout: out.stdout.clone(), files: files.clone(), stderr: out.stderr.clone() });
+            // A kept step stores every file it wrote or changed (top level of the job folder).
+            let kept: Option<Vec<(String, PathBuf)>> = if req.keep {
+                let after = packs::snapshot(work);
+                let size: u64 = after.iter().filter(|f| !before.contains(f)).map(|f| f.1).sum();
+                let nested = after.iter().any(|f| f.0.contains('/'));
+                (size <= MAX_CACHED_FOLDER && !nested).then(|| after.into_iter().filter(|f| !before.contains(f)).map(|f| (f.0.clone(), work.join(&f.0))).collect())
+            } else { Some(Vec::new()) };
+            if let Some(kept) = kept { let _ = self.cache.put(k, &out.stdout, &files, &kept, &out.stderr); }
         }
         Ok(JobResult {
             code: out.code,
@@ -381,7 +443,7 @@ mod tests {
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::write(pack.join("VERSION"), "6.1").unwrap();
         let bundled = HashMap::from([("radiance".to_string(), vec![pack])]);
-        (base, Runner::new(root, bundled, Scheduler::new(Budget { threads: 2, mem_mb: 4096 })))
+        (base, Runner::new(root, bundled, Scheduler::new(Budget { threads: 2, mem_mb: 4096 }), [3; 32]))
     }
 
     #[cfg(unix)]
@@ -399,7 +461,7 @@ mod tests {
         let events = Arc::new(Mutex::new(Vec::new()));
         let e2 = events.clone();
         let mut q = req("job-1", &["-m", "1"]);
-        q.files = vec![InFile { name: "in.txt".into(), text: Some("file".into()), base64: None }, InFile { name: "b.bin".into(), text: None, base64: Some(b64_encode(&[0, 1, 2])) }];
+        q.files = vec![InFile { name: "in.txt".into(), text: Some("file".into()), base64: None }, InFile { name: "b.dat".into(), text: None, base64: Some(b64_encode(&[0, 1, 2])) }];
         q.stdin = Some("sky\n".into());
         q.read = vec!["raypath.txt".into()];
         q.read_binary = vec!["out.txt".into()];
@@ -478,15 +540,75 @@ mod tests {
         let pack = r.bundled["radiance"][0].clone();
         packs::write_manifest(&policy::RADIANCE, &pack, "6.1", "test", "BSD").unwrap();
         let a = r.run(JobRequest { job_id: "c3".into(), ..q.clone() }, quiet()).unwrap();
-        let b = r.run(JobRequest { job_id: "c4".into(), keep: true, ..q.clone() }, quiet()).unwrap();
+        let b = r.run(JobRequest { job_id: "c4".into(), ..q.clone() }, quiet()).unwrap();
         assert!(!a.cached && b.cached);
         assert_eq!((a.stdout.as_str(), &a.files), (b.stdout.as_str(), &b.files));
         assert_eq!(a.stamp.sha256.len(), 64);
-        // keep + cached: outputs are on disk for the next step.
-        assert!(r.jobs_dir().join("c4").join("out.txt").is_file());
-        r.cleanup("c4").unwrap();
+        assert!(!r.jobs_dir().join("c4").exists());
         // Different args: a new run.
         assert!(!r.run(JobRequest { job_id: "c5".into(), args: vec!["-m".into(), "1".into()], ..q }, quiet()).unwrap().cached);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn kept_steps_cache_everything_they_wrote() {
+        let (base, r) = setup("kept");
+        packs::write_manifest(&policy::RADIANCE, &r.bundled["radiance"][0].clone(), "6.1", "test", "BSD").unwrap();
+        // An oconv-like step: stdout to a file, kept for the next step (review S5).
+        let mut q = req("k1", &["-m", "2"]);
+        q.cache = true;
+        q.keep = true;
+        q.stdout_file = Some("scene.oct".into());
+        let a = r.run(q.clone(), quiet()).unwrap();
+        let b = r.run(JobRequest { job_id: "k2".into(), ..q.clone() }, quiet()).unwrap();
+        assert!(!a.cached && b.cached);
+        for f in ["scene.oct", "out.txt"] {
+            assert_eq!(std::fs::read(r.jobs_dir().join("k1").join(f)).unwrap(), std::fs::read(r.jobs_dir().join("k2").join(f)).unwrap(), "{f}");
+        }
+        r.cleanup("k1").unwrap();
+        r.cleanup("k2").unwrap();
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn files_left_by_earlier_steps_are_part_of_the_key() {
+        // Review B3: two jobs whose kept first steps left different files must not share the second step's result.
+        let (base, r) = setup("b3");
+        packs::write_manifest(&policy::RADIANCE, &r.bundled["radiance"][0].clone(), "6.1", "test", "BSD").unwrap();
+        let mut outs = Vec::new();
+        for (job, text) in [("j-a", "AAA"), ("j-b", "BBB")] {
+            let mut step1 = req(job, &[]);
+            step1.keep = true;
+            step1.files = vec![InFile { name: "in.txt".into(), text: Some(text.into()), base64: None }];
+            r.run(step1, quiet()).unwrap();
+            let mut step2 = req(job, &["-x"]);
+            step2.cache = true;
+            let res = r.run(step2, quiet()).unwrap();
+            outs.push((res.stdout, res.cached));
+        }
+        assert!(outs[0].0.contains("AAA") && outs[1].0.contains("BBB"), "{outs:?}");
+        assert!(!outs[1].1);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bad_inputs_are_refused() {
+        let (base, r) = setup("bad");
+        let f = |n: &str| InFile { name: n.into(), text: Some("x".into()), base64: None };
+        let mut q = req("j", &[]);
+        q.files = vec![f("A.txt"), f("a.txt")];
+        assert!(r.run(q.clone(), quiet()).unwrap_err().contains("twice"));
+        q.files = vec![f("zlib1.dll")];
+        assert!(r.run(q.clone(), quiet()).unwrap_err().contains(".dll"));
+        // Non-UTF-8 scene text is still checked (review B1b).
+        q.files = vec![InFile { name: "s.rad".into(), text: None, base64: Some(b64_encode(b"# \xff\n!touch pwned\n")) }];
+        assert!(r.run(q.clone(), quiet()).unwrap_err().contains("Shell"));
+        q.files = vec![];
+        q.args = vec!["@opts".into()];
+        assert!(r.run(q, quiet()).is_err());
         let _ = std::fs::remove_dir_all(&base);
     }
 

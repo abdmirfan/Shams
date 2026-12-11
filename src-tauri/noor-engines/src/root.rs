@@ -9,13 +9,20 @@
 //! programs' own support files (RAYPATH, Energy+.idd), so packs that sit in such
 //! a folder are copied into the root before use (packs.rs).
 //!
-//! Layout: `<root>/jobs/<job id>/`, `<root>/cache/`, `<root>/packs/<engine>-<version>/`.
-//! Candidates, first usable wins (each is created and probed with a test file):
-//!   1. `NOOR_ENGINE_ROOT` (tests, labs, or a folder the user chose in settings);
-//!   2. `<drive of Noor's program folder>\Noor` (D:\Noor when Noor is on D:);
-//!   3. `<drive of the app data folder>\Noor`;
-//!   4. `%ProgramData%\Noor` (C:\ProgramData is ASCII on every Windows);
-//!   5. the temp folder + `noor`, if its path is safe (Linux, macOS, ASCII user names).
+//! Layout: `<root>/jobs/<job id>/`, `<root>/cache/`, `<root>/packs/<engine>-<version>-<id>/`.
+//! The user can choose the folder in Settings (any ASCII-only, short path
+//! without spaces). Otherwise the first usable default wins (each is created
+//! and probed with a test file); no default is a bare drive root:
+//!   1. `NOOR_ENGINE_ROOT` (tests, labs);
+//!   2. `<Noor's program folder>\work`, when that folder is ASCII-safe and
+//!      writable: a portable or per-user install (D:\Shams\app\work on a
+//!      machine that keeps Noor on D:). Program Files is never writable for a
+//!      normal user and has a space, so it is skipped;
+//!   3. `<app data folder>\engines`, when the user name is ASCII;
+//!   4. `%ProgramData%\Noor\u<user tag>` (ASCII on every Windows; one folder
+//!      per user, and packs and cache entries there are trusted only by
+//!      checksum and per-user secret, see packs.rs and cache.rs);
+//!   5. the temp folder + `noor`, if its path is safe (Linux, macOS).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -45,16 +52,23 @@ pub fn drive_of(p: &Path) -> Option<PathBuf> {
     }
 }
 
-/// The candidate roots in order (see the module notes).
-pub fn candidates(override_dir: Option<PathBuf>, exe_dir: Option<&Path>, data_dir: Option<&Path>) -> Vec<PathBuf> {
+/// A short ASCII tag for the user account (8 hex digits of a hash of the
+/// user name), for the per-user folder under ProgramData.
+pub fn user_tag() -> String {
+    use sha2::{Digest, Sha256};
+    let name = std::env::var_os("USERNAME").or_else(|| std::env::var_os("USER")).unwrap_or_default();
+    crate::packs::hex(&Sha256::digest(name.to_string_lossy().as_bytes()))[..8].to_string()
+}
+
+/// The candidate roots in order (see the module notes). `chosen`: the
+/// folder the user picked in Settings, tried first.
+pub fn candidates(chosen: Option<PathBuf>, exe_dir: Option<&Path>, data_dir: Option<&Path>) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    if let Some(d) = override_dir { out.push(d); }
+    if let Some(d) = chosen { out.push(d); }
     if let Some(d) = std::env::var_os("NOOR_ENGINE_ROOT") { out.push(PathBuf::from(d)); }
-    for dir in [exe_dir, data_dir].into_iter().flatten() {
-        // Built as text: on a non-Windows build (tests) Path::join would add '/'.
-        if let Some(drive) = drive_of(dir) { out.push(PathBuf::from(format!("{}Noor", drive.display()))); }
-    }
-    if let Some(pd) = std::env::var_os("ProgramData") { out.push(PathBuf::from(pd).join("Noor")); }
+    if let Some(d) = exe_dir { out.push(d.join("work")); }
+    if let Some(d) = data_dir { out.push(d.join("engines")); }
+    if let Some(pd) = std::env::var_os("ProgramData") { out.push(PathBuf::from(pd).join("Noor").join(format!("u{}", user_tag()))); }
     out.push(std::env::temp_dir().join("noor"));
     let mut seen = Vec::<String>::new();
     out.retain(|p| {
@@ -138,12 +152,16 @@ mod tests {
     }
 
     #[test]
-    fn candidates_order_and_dedup() {
-        let c = candidates(Some(PathBuf::from("E:\\Labs\\noor")), Some(Path::new("D:\\Shams\\app")), Some(Path::new("d:\\Users\\x")));
-        assert_eq!(c[0], PathBuf::from("E:\\Labs\\noor"));
-        let d: Vec<_> = c.iter().filter(|p| p.to_string_lossy().to_lowercase() == "d:\\noor").collect();
-        assert_eq!(d.len(), 1, "{c:?}");
+    fn candidates_order_and_no_drive_roots() {
+        let c = candidates(Some(PathBuf::from("E:/Labs/noor")), Some(Path::new("D:/Shams/app")), Some(Path::new("D:/Shams/app")));
+        assert_eq!(c[0], PathBuf::from("E:/Labs/noor"));
+        let i = if std::env::var_os("NOOR_ENGINE_ROOT").is_some() { 2 } else { 1 };
+        assert_eq!(c[i], Path::new("D:/Shams/app").join("work"));
+        assert_eq!(c[i + 1], Path::new("D:/Shams/app").join("engines"));
         assert!(c.last().unwrap().ends_with("noor"));
+        // No bare drive root (D:\Noor) any more.
+        assert!(c.iter().all(|p| p.components().count() > 2), "{c:?}");
+        assert_eq!(user_tag().len(), 8);
     }
 
     #[test]

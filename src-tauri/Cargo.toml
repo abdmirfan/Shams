@@ -23,6 +23,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 noor-core = { path = "noor-core" }
 noor-engines = { path = "noor-engines" }
+getrandom = "0.3"
 
 [workspace]
 members = ["noor-core", "noor-engines"]

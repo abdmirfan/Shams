@@ -5,7 +5,7 @@
  * and the noor-engines crate.
  *
  * What the runner guarantees, for every engine:
- * - jobs run in an ASCII-only folder (e.g. D:\Noor\jobs\<job>), never under
+ * - jobs run in an ASCII-only folder (Settings, or a default such as D:\Shams\app\work\jobs\<job>), never under
  *   %TEMP% (Arabic Windows user names break the engines there);
  * - one CPU/RAM budget for all runs: a run may wait its turn ("queued");
  * - cancel kills the program and everything it started;
@@ -89,8 +89,10 @@ export interface EngineInfo {
 }
 
 export interface EngineStatus {
-  /** The engine root, e.g. "D:\\Noor"; null with `error` when no ASCII folder could be used. */
+  /** The engine root, e.g. "D:\\Shams\\app\\work"; null with `error` when no ASCII folder could be used. */
   root: string | null;
+  /** True when the user chose the folder in Settings (else a default). */
+  chosen: boolean;
   error: string | null;
   usage: { total: { threads: number; memMb: number }; used: { threads: number; memMb: number }; running: number; queued: number } | null;
 }
@@ -124,6 +126,18 @@ export async function engineInfo(engine: EngineId): Promise<EngineInfo | null> {
   if (!isTauri()) return null;
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<EngineInfo>("engine_info", { engine }).catch((e) => ({ engine, name: engine, available: false, error: String(e), pack: null }));
+}
+
+/**
+ * Sets the folder for engine runs (Settings), or the default with null. The
+ * path must be ASCII-only, without spaces, at most 64 characters; it is
+ * created and tested first. Rejects while runs are going on, or with the
+ * reason the folder cannot be used. Resolves to the folder now in use.
+ */
+export async function setEngineRoot(path: string | null): Promise<string> {
+  if (!isTauri()) throw new Error("Engine runs need the desktop app");
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string>("engine_set_root", { path });
 }
 
 export async function engineCleanup(jobId: string): Promise<void> {

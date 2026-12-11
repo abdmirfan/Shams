@@ -33,41 +33,56 @@ Noor writes their inputs, runs them through **one runner**, and reads their outp
 Radiance and EnergyPlus open files through the Windows ANSI code page. A path containing an Arabic user name, such as `C:\Users\محمد\AppData\Local\Temp`, cannot be opened. This is technical-risk E1 (critical). So every job, the cache and every pack live under one short, ASCII-only folder:
 
 ```
-<root>\jobs\<job id>\                inputs, outputs, working directory of the run
-<root>\cache\<k0k1>\<key>\           stored outputs of pinned runs
-<root>\packs\<engine>-<version>\     installed or copied engine packs
+<root>\jobs\<job id>\                    inputs, outputs, working directory of the run
+<root>\cache\<k0k1>\<key>\               stored outputs of pinned runs
+<root>\packs\<engine>-<version>-<id8>\   copies of bundled packs, and packs installed by hand
 ```
 
-The root is chosen at app start. The first candidate that is ASCII-only, at most 64 characters, has no spaces, and passes a write/read/delete probe wins:
+The user can choose the folder in Settings (`engine_set_root`, `setEngineRoot()` in `src/engines/runner.ts`; `null` goes back to the default). It must be ASCII-only, at most 64 characters and without spaces, and it is created and probed before it is accepted; a chosen folder that stops working is reported, never silently replaced. The choice is saved in the app's data folder (`engine-root.txt`). Changing it is refused while runs are going on.
 
-1. `NOOR_ENGINE_ROOT`
-2. `<drive of noor.exe>\Noor`. Irfan's laptop: `D:\Noor`, because Noor runs from `D:\Shams\app`.
-3. `<drive of the app data folder>\Noor`
-4. `%ProgramData%\Noor`
-5. `<temp>\noor`, only if that path is safe
+Without a choice, the first default that is ASCII-only, at most 64 characters, has no spaces and passes a write/read/delete probe wins. None is a bare drive root:
 
-If none works, the engine commands return the list of reasons and the rest of the app works as before. Job folders older than a day are removed at start. These are left over from a crash or a power cut.
+1. `NOOR_ENGINE_ROOT` (tests, labs).
+2. `<noor.exe folder>\work`: a portable or per-user install on an ASCII path. Irfan's laptop: `D:\Shams\app\work`, so nothing lands on C:. Program Files has a space and is never writable for a normal user, so it is skipped.
+3. `<app data folder>\engines`, when the user name is ASCII.
+4. `%ProgramData%\Noor\u<user tag>`: ASCII on every Windows, one folder per user (tag = 8 hex digits of a hash of the user name).
+5. `<temp>\noor`, only if that path is safe (Linux, macOS).
 
-A bundled pack whose own folder is not ASCII-safe is copied into `<root>\packs\` before its first use. This applies to the per-user NSIS install under `C:\Users\<name>\AppData\Local\Noor`, and covers RAYPATH and `Energy+.idd` as well as the jobs.
+If none works, the engine commands return the list of reasons and the rest of the app works as before. At start, in the background: job folders older than a day that no run uses are removed (left by a crash or a power cut), and so are temp folders of interrupted pack copies.
 
-## Packs and pinning
+A bundled pack whose own folder is not ASCII-safe or has a space is copied into `<root>\packs\` before its first use. This applies to per-user installs under `C:\Users\<name>\AppData\Local\Noor` and to Program Files installs, and covers RAYPATH and `Energy+.idd` as well as the jobs. The copy is made under a lock (an in-process mutex plus a lock file, since two runs often start together), into a fresh temp folder whose files are flushed to disk, then renamed. Its name carries the bundle's identity (`id8` = the first 8 hex digits of its manifest hash), so an app update brings a new copy, and a copy that no longer matches its bundle is replaced.
+
+## Packs, pinning and trust
 
 Each pack folder contains `noor-pack.json`: `{engine, version, source, licence, files: {relative path: sha256}}`.
-- Before a pack's first run in a session, every listed file is hashed. A pack that doesn't match is refused, with a "reinstall" message. Every whitelisted program in the folder must be listed in the manifest.
+- Every listed file is hashed before a pack is first used, and again whenever any file in the folder changed (name, size or time). A pack that doesn't match is refused, with a "reinstall" message. Every whitelisted program in the folder must be listed, and no other file may be in the folder except `.md`/`.txt` notes: a DLL beside a program would be loaded by it.
 - The pack's identity is the SHA-256 of its manifest. It goes into every result's `stamp: {engine, version, sha256}`, which is how a result shows exactly which engine build produced it (technical-risk E6).
-- A folder without a manifest runs as `"unpinned"`: a development build or a Radiance install from before this change. Its results are never cached.
-- Several versions can sit side by side (`<engine>-<version>`). A request can ask for a version, so an old project re-runs on its own engine. Without a request, the newest installed pack wins over a bundled one.
+- A folder without a manifest runs as `"unpinned"`: a development build. Its results are never cached.
+- Which pack runs: the engine's development variable if set; else the newest version (or the requested one, so an old project can re-run on its own engine) among the bundled packs and the trusted packs in `<root>\packs\`. On equal versions the bundled pack wins.
+- Trust: the root may be a shared folder on a lab PC, so a pack found in `<root>\packs\` is used only if its manifest hash matches a bundled pack's or is listed in `KNOWN_PACKS` (`packs.rs`; the packs Noor offers for download). A planted folder with its own manifest is ignored.
 - `tools/radiance/fetch.mjs` writes the manifest for Radiance. To check a real install: `NOOR_RADIANCE_DIR=… cargo test -p noor-engines --test installed_pack -- --nocapture`. The same works with `NOOR_ENERGYPLUS_DIR`.
 
-**Decided 2026-12-11.** Engines other than Radiance come as optional packs on a drive the user chooses. They download on first use, and there will be an offline "full" installer for labs. This keeps the core installer small (technical-risk E5). The download and installer UI isn't built yet. Packs can already be placed by hand under `<root>\packs\`.
+**Decided 2026-12-11.** Engines other than Radiance come as optional packs on a drive the user chooses. They download on first use, and there will be an offline "full" installer for labs. This keeps the core installer small (technical-risk E5). The download and installer UI isn't built yet; a downloaded pack must be added to `KNOWN_PACKS` to be used.
+
+## Result cache
+
+- Only runs on pinned packs that ask for it (`cache: true`) are cached.
+- The key covers the pack, program, arguments, stdin, every input (names compared as Windows does, case-insensitive), every file an earlier kept step of the job left in the folder, the files read back, and `keep`. A job folder over 1 GB is not hashed: such a step always runs.
+- Keys are sealed with a per-user secret kept in the app's data folder, so nobody else using the same root can compute a key and plant an entry.
+- A kept step's entry also holds every file the step wrote or changed, so a cached step leaves the folder exactly as a real run would (the next step finds `scene.oct`).
+- Each stored file's length and SHA-256 are in the entry's `meta.json` and checked on every hit; files are flushed to disk before the entry is renamed into place. An entry damaged by a power cut is dropped, never returned.
+- 4 GB in all; least recently used entries go first.
 
 ## Safety rules (technical-risk E9)
 
-- Only whitelisted programs run. Radiance leaves out rfluxmtx and genskyvec, which paste arguments into shell lines.
-- Arguments may not contain paths: nothing absolute, no drive letters, no `..`. File names are plain names inside the job folder.
-- Input text is checked per engine:
-  - Radiance: no `!command` lines.
-  - EnergyPlus: no `PythonPlugin:*` or `ExternalInterface*` objects, which would load outside code.
+- Only whitelisted programs run. Radiance leaves out rfluxmtx and genskyvec, which paste arguments into shell lines. EnergyPlus runs `energyplus` and `ExpandObjects` only.
+- Arguments may not contain paths: nothing absolute, no drive letters, no `..`, no `~`. No `!command` arguments and no `@file` option files.
+- File names are plain ASCII names (letters, digits, `.`, `_`, `-`), not starting or ending with a dot, never a Windows device name (`CON`, `NUL`, `COM1`, …), and no two that differ only in case.
+- Inputs the page writes must have an extension the engine reads (Radiance scenes, materials, function files, points, views, weather, matrices; EnergyPlus `.idf`, `.epw`, `.csv`). Executables and libraries can never be written into a job folder.
+- Input text is checked byte by byte (a file that is not UTF-8 is checked the same):
+  - Radiance scene files (`.rad`, `.mat`, `.sky`, `.inp`, stdin): no `!` anywhere, and no token with `/`, `\`, `:` or a leading `~`, so no primitive can open a file outside the job folder or a network share (which would send the user's Windows password hash to it). Library files such as `skybright.cal` are found by plain name through RAYPATH.
+  - EnergyPlus `.idf`: no `PythonPlugin:*` or `ExternalInterface*` objects; no field with `\`, a leading `/` or `~`, a drive letter or `..`; in objects that open files (`Schedule:File`, `Schedule:File:Shading`, `Construction:WindowDataFile`, `Table:IndependentVariable`, `Table:Lookup`) file names are plain names.
+- Files read back are capped at 256 MB each and 512 MB per run.
 - Noor writes every engine input itself. A user-supplied IDF or scene is parsed and rewritten, never passed through.
 
 ## Budget, cancel, power
@@ -82,13 +97,14 @@ Each pack folder contains `noor-pack.json`: `{engine, version, source, licence, 
 
 ## Tests
 
-- `cargo test -p noor-engines`: 29 tests, plus the env-gated `installed_pack` check.
-  - Policy, root choice and pruning.
-  - Pack pinning, tampering, and copying from a non-ASCII path.
+- `cargo test -p noor-engines`: 36 tests, plus the env-gated `installed_pack` check.
+  - Policy, including every bypass the runner review found (commands after an object, after a lone CR, in non-UTF-8 text, `@file` options, epJSON, trailing dots, device names, case-only duplicates, DLL inputs, paths in scenes and `Schedule:File`); root choice and pruning.
+  - Packs: pinning, tampering, unlisted files, planted packs ignored, copying from a non-ASCII path, damaged copies replaced, app updates winning over old copies, four runs copying at once.
   - Scheduler: no over-budget runs, oversized requests, exclusive runs, first-come-first-served order, cancel while waiting.
   - Process: stdin, `\r` progress lines, exit codes, a grandchild that is killed with its parent, leftover children.
-  - Cache: keys, least-recently-used order, atomic writes.
-  - Runner end to end with a fake pack: outputs, base64, stamps, early and running cancel, cache only for pinned packs, duplicate job ids.
+  - Process: stderr keeps the last 64 KB (the real error survives long progress output); stdout lines stream as progress for EnergyPlus.
+  - Cache: keys, the per-user secret, least-recently-used order, kept files, damaged entries dropped.
+  - Runner end to end with a fake pack: outputs, base64, stamps, early and running cancel, cache only for pinned packs, kept steps restored from the cache, earlier steps' files in the key, refused inputs, duplicate job ids.
 - `cargo check -p noor-engines --target x86_64-pc-windows-gnu`: compiles the Windows code (Job Objects, power, memory).
 - `npx vitest run test/engine-runner.test.ts test/radiance-cancel.test.ts`: the TypeScript API with Tauri mocked.
 
@@ -96,3 +112,6 @@ Each pack folder contains `noor-pack.json`: `{engine, version, source, licence, 
 1. Engine root on a Windows account with an Arabic name (or an Arabic `TEMP`): a gendaymtx run and an EnergyPlus run must both succeed.
 2. Cancel kills EnergyPlus started under OpenStudio. Closing Noor mid-run leaves no `energyplus.exe` running.
 3. The bundled Radiance is copied to `<root>\packs` when Noor is installed per user.
+4. With no setting, the root is `D:\Shams\app\work` and nothing is created on C: (apart from the small settings files in the app's data folder, where WebView2 already keeps its data).
+
+**Known limits, not fixed yet.** The CPU/RAM budget is advisory (no Job Object memory limit, no run timeout). On Windows the program joins its Job Object right after it starts, so a child it starts in that first instant could escape a cancel; starting it suspended would close that gap.
