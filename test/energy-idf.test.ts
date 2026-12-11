@@ -238,4 +238,36 @@ describe("EnergyPlus results", () => {
     expect(res.warnings).toEqual(["Warning: GetHTSurfaceData: x (detail)"]);
     expect(errWarnings("")).toEqual([]);
   });
+
+  it("part-year runs: RunPeriod with lead-in, series placed in the year, totals over the window", async () => {
+    const { buildResult } = await import("../src/energy/read-results");
+    const m = fixture();
+    // 10 days from 1 July (day 181), 14 days of lead-in from 17 June (day 167, a ... day of the week).
+    const runPeriod = { startDay: 181, days: 10 };
+    const out = writeIdf({ model: m, options: { mode: "ideal-loads", runPeriod }, thermal: stubThermal, site });
+    expect(out.idf).toMatch(/RunPeriod,\s*Year,\s*6,\s*17,\s*,\s*7,\s*10,/);
+    const jan1 = m.calendar.jan1;
+    const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    expect(out.idf).toContain(days[(jan1 + 167) % 7]);
+    const cut = writeIdf({ model: m, options: { mode: "ideal-loads", runPeriod: { startDay: 3, days: 2 } }, thermal: stubThermal, site });
+    expect(cut.idf).toMatch(/RunPeriod,\s*Year,\s*1,\s*1,\s*,\s*1,\s*5,/);
+    expect(cut.notes.join(" ")).toMatch(/cut at 1 January/);
+    expect(() => writeIdf({ model: m, options: { mode: "ideal-loads", runPeriod: { startDay: 360, days: 10 } }, thermal: stubThermal, site })).toThrow(/31 December/);
+
+    const hours = 24 * 24; // 14 + 10 days
+    const v = (x: number) => new Float32Array(hours).fill(x);
+    const series = [{ key: "Environment", name: "Site Outdoor Air Drybulb Temperature", units: "C", source: "eso", values: v(30) }];
+    for (const r of m.rooms) for (const n of ["Zone Mean Air Temperature", "Zone Operative Temperature", "Zone Air Relative Humidity"]) series.push({ key: r.id, name: n, units: "C", source: "eso", values: v(25) });
+    series.push({ key: "ROOM-A_IDEAL_LOADS", name: "Zone Ideal Loads Zone Total Cooling Energy", units: "J", source: "eso", values: v(3.6e6) });
+    series.push({ key: "", name: "DistrictCooling:Facility", units: "J", source: "mtr", values: v(3.6e6) });
+    const res = buildResult({ model: m, options: { mode: "ideal-loads", runPeriod }, series: { environment: "RUN PERIOD 1", hours, series } as never, stamp: {} as never, envelope: [], err: "" });
+    expect(res.zones[0].operativeTemp).toHaveLength(8760);
+    expect(res.zones[0].operativeTemp[167 * 24 - 1]).toBeNaN();
+    expect(res.zones[0].operativeTemp[167 * 24]).toBe(25);
+    expect(res.zones[0].operativeTemp[191 * 24]).toBeNaN();
+    expect(res.endUses.find((e) => e.endUse === "cooling")!.annual).toBeCloseTo(240, 3); // 10 days x 24 h x 1 kWh, lead-in not counted
+    expect(res.outdoor.runningMean[181 * 24]).toBeCloseTo(30, 4);
+    expect(res.outdoor.runningMean[0]).toBeNaN();
+    expect(() => buildResult({ model: m, options: { mode: "ideal-loads" }, series: { environment: "x", hours, series } as never, stamp: {} as never, envelope: [], err: "" })).toThrow(/expected 8760/);
+  });
 });
