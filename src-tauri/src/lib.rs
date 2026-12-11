@@ -104,6 +104,7 @@ pub fn run() {
             core::core_sun_hours,
             core::core_visibility,
             core::core_footprint,
+            core::core_closest,
             core::core_import,
             core::core_import_path,
             core::core_cache_files,

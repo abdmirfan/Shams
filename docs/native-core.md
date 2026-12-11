@@ -18,7 +18,7 @@ UI, viewport, grids,                 core.rs: commands, job table, progress
 results, exports                       |
 src/native/core.ts  --NCB1 bytes-->    noor-core (pure Rust lib, no Tauri)
   capability check  <--NCB1 bytes--      bvh.rs     three-mesh-bvh build port
-  progress -> TaskHandle                 ray.rs     any-hit, sun hours, visibility, footprint
+  progress -> TaskHandle                 ray.rs     any-hit, closest hit, sun hours, visibility, footprint
   cancel -> core_cancel                  import/    OBJ/STL parse, merge, split, edges
                                          gen.rs     test model generators (port of generators.ts)
                                          jsnum.rs   JS number semantics (round, hypot, parseFloat)
@@ -291,6 +291,17 @@ Grid generation (surface cells, ground grid, planar regions) **stays in TS**
 (prepare worker): it is fast (<0.3 s at 500k), tightly bound to the role and
 UI state, and sending the cells is cheap. Rust takes the blocker BVH, the rays
 and the footprint test.
+
+**Closest hit (outdoor comfort MRT, view rays).** `core_closest` / op `closest` returns the
+distance to the first triangle along each ray (both faces, t > 1e-9; infinity for none), on the
+installed context, so an MRT run needs no worker copies of the model (analyses review S9.1).
+Arrays `origins`, `dirs` (f32 xyz); without meta `pairs` every origin is cast along every
+direction, origin-major (`dist[o * dirs + d]`), with it ray i is origin i along direction i.
+`dist` is f32. TS: `NativeRays.closestHits`. It is urban/mrtrays.ts makeClosestHit in Rust: the
+same box test, Möller–Trumbore and order of operations in f64, so the distances are identical
+after rounding to f32 (test/native-core.test.ts; ray.rs checks it bit for bit against a loop over
+all triangles on random geometry). Like the TS traversal, a ray lying exactly in a box's face
+plane is culled by the box test (measure zero).
 
 ## 8a. Import in Rust (milestone 4)
 
