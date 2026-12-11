@@ -809,6 +809,153 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
       },
     ],
   },
+
+  // ===================================================================== pv (src/solar/pvmodel.ts, pvgrid.ts, pvrun.ts, pvtilt.ts)
+  pv: {
+    groups: [
+      {
+        en: "Irradiance on the panel (per cell and hour)", ar: "الإشعاع على اللوح (لكل خلية ولكل ساعة)",
+        eqs: [
+          {
+            en: "Plane-of-array and effective irradiance", ar: "الإشعاع على مستوى اللوح والإشعاع الفعّال",
+            tex: r`\begin{aligned} G &= b\,V_s \max(\cos\theta_s, 0) + \sum_{j} V_j \cos\theta_j\, E_j + L_g \sum_{k} V_k \cos\theta_k\, \omega_k \\ G_e &= b\,V_s \max(\cos\theta_s, 0)\,K_{\theta_s} + \sum_{j} V_j \cos\theta_j\, K_{\theta_j}\, E_j + L_g \sum_{k} V_k \cos\theta_k\, K_{\theta_k}\, \omega_k \end{aligned}`,
+            where: [
+              s(r`b`, "direct normal irradiance of the hour (climate file)", "الإشعاع المباشر العمودي للساعة (الملف المناخي)", "W/m²"),
+              s(r`V_s, V_j, V_k`, "1 if the ray from the panel face to the sun, to sky patch j or to ground patch k is open, else 0", "[[1]] إذا كان الشعاع من وجه اللوح إلى الشمس أو إلى رقعة السماء j أو إلى رقعة الأرض k مفتوحاً، وإلا [[0]]", "–"),
+              s(r`\theta_s, \theta_j, \theta_k`, "angles between the panel normal and the sun, patch j, patch k", "الزوايا بين عمودي اللوح والشمس والرقعة j والرقعة k", "°"),
+              s(r`E_j`, "diffuse sky of the hour on a surface facing patch j (Perez all-weather sky, Radiation section)", "السماء المنتشرة للساعة على سطح يواجه الرقعة j (سماء بيريز لكل الأحوال، قسم الإشعاع)", "W/m²"),
+              s(r`L_g, \omega_k`, "uniform ground radiance, L_g = ρ·GHI/π, and solid angle of ground patch k (ρ = 0.2 unless changed)", "إشعاعية الأرض المنتظمة [[L_g = ρ·GHI/π]] والزاوية المجسمة لرقعة الأرض k (انعكاسية الأرض [[ρ = 0.2]] ما لم تُغيَّر)", "W/m²/sr, sr"),
+              s(r`K_\theta`, "incidence-angle modifier of the glass (next equations); 1 for an unglazed collector", "معامل زاوية السقوط للزجاج (المعادلات التالية)؛ يساوي [[1]] للمجمّع غير المزجّج", "–"),
+              s(r`G, G_e`, "global irradiance before reflection at the cover, and effective irradiance reaching the cells", "الإشعاع الكلي قبل الانعكاس على الغطاء، والإشعاع الفعّال الواصل إلى الخلايا", "W/m²"),
+            ],
+            noteEn: "The sun is at hh:30 of each hour (NOAA), the panel face is the face that sees more sky, and a ray starts 0.1 m off the surface.",
+            noteAr: "الشمس عند [[hh:30]] من كل ساعة (NOAA)، ووجه اللوح هو الوجه الذي يرى سماءً أكثر، ويبدأ الشعاع على بعد [[0.1 م]] من السطح.",
+          },
+        ],
+      },
+      {
+        en: "Reflection at the module glass", ar: "الانعكاس على زجاج اللوح",
+        eqs: [
+          {
+            en: "Refraction and Fresnel reflectance", ar: "الانكسار وانعكاسية فريزنل",
+            tex: r`\begin{aligned} \sin\theta_2 &= \frac{\sin\theta_1}{n_2}, \qquad \sin\theta_3 = \frac{n_2}{n_3}\sin\theta_2 \\ r^{s}_{ij} &= \left(\frac{n_i\cos\theta_i - n_j\cos\theta_j}{n_i\cos\theta_i + n_j\cos\theta_j}\right)^{2}, \qquad r^{p}_{ij} = \left(\frac{n_i\cos\theta_j - n_j\cos\theta_i}{n_i\cos\theta_j + n_j\cos\theta_i}\right)^{2} \\ r^{0}_{ij} &= \left(\frac{n_i - n_j}{n_i + n_j}\right)^{2} \end{aligned}`,
+            where: [
+              s(r`n_1, n_2, n_3`, "refractive index of air (1), of the anti-reflective coating (1.29; the glass index when there is no coating), of the glass (1.526)", "معامل انكسار الهواء ([[1]])، والطلاء المانع للانعكاس ([[1.29]]؛ ويساوي معامل الزجاج إذا لا طلاء)، والزجاج ([[1.526]])", "–"),
+              s(r`\theta_1, \theta_2, \theta_3`, "ray angle from the normal in air, in the coating, in the glass", "زاوية الشعاع عن العمودي في الهواء وفي الطلاء وفي الزجاج", "°"),
+              s(r`r^{s}_{ij}, r^{p}_{ij}`, "reflectance of interface i to j for the two polarisations; r⁰ at normal incidence", "انعكاسية السطح الفاصل i إلى j للاستقطابين؛ و[[r⁰]] عند السقوط العمودي", "–"),
+            ],
+          },
+          {
+            en: "Transmittance and incidence-angle modifier", ar: "النفاذية ومعامل زاوية السقوط",
+            tex: r`\begin{aligned} \tau_x &= \frac{(1 - r^{x}_{12})(1 - r^{x}_{23})}{1 - r^{x}_{12}\, r^{x}_{23}}\; e^{-K L/\cos\theta_3}, \qquad x \in \{s, p\} \\ \tau_0 &= \frac{(1 - r^{0}_{12})(1 - r^{0}_{23})}{1 - r^{0}_{12}\, r^{0}_{23}}\; e^{-K L}, \qquad K_\theta = \frac{(\tau_s + \tau_p)/2}{\tau_0} \end{aligned}`,
+            where: [
+              s(r`K, L`, "extinction coefficient and thickness of the glass (4 per metre, 2 mm)", "معامل الخمود وسماكة الزجاج ([[4]] لكل متر، [[2 ملم]])", "1/m, m"),
+              s(r`K_\theta`, "incidence-angle modifier: transmittance at θ₁ relative to normal incidence; 0 when cos θ₁ ≤ 0", "معامل زاوية السقوط: النفاذية عند θ₁ نسبةً إلى السقوط العمودي؛ ويساوي [[0]] إذا [[cos θ₁ ≤ 0]]", "–"),
+            ],
+            noteEn: "The physical model of De Soto, Klein and Beckman (2006) with an anti-reflective layer; it is applied to every sun, sky and ground direction with its own angle. Collectors use plain glass (no coating); an unglazed collector has no cover.",
+            noteAr: "النموذج الفيزيائي لـ De Soto وKlein وBeckman (2006) مع طبقة مانعة للانعكاس؛ ويُطبَّق على كل اتجاه للشمس والسماء والأرض بزاويته الخاصة. تستعمل المجمّعات زجاجاً عادياً بلا طلاء، ولا غطاء للمجمّع غير المزجّج.",
+          },
+        ],
+      },
+      {
+        en: "Cell temperature and DC power", ar: "حرارة الخلية وقدرة التيار المستمر",
+        eqs: [
+          {
+            en: "Cell temperature (SAM NOCT model)", ar: "حرارة الخلية (نموذج NOCT في SAM)",
+            tex: r`T_c = T_a + k\,G, \qquad k = \frac{T_N - 20}{800}\left(1 - \frac{\eta}{0.9}\right)\frac{9.5}{5.7 + 3.8\, f\, v}, \qquad f = \begin{cases} 0.51 & z \le 3 \\ 0.61 & z > 3 \end{cases}`,
+            where: [
+              s(r`T_a, v`, "air temperature and 10 m wind speed of the hour (climate file)", "حرارة الهواء وسرعة الرياح على ارتفاع [[10 م]] للساعة (الملف المناخي)", "°C, m/s"),
+              s(r`T_N`, "nominal operating cell temperature: 49 flush on the roof, 45 on open racks", "حرارة الخلية التشغيلية الاسمية: [[49]] للألواح الملاصقة للسقف، و[[45]] للحوامل المفتوحة", "°C"),
+              s(r`\eta`, "module efficiency at standard conditions", "كفاءة اللوح في الظروف القياسية", "–"),
+              s(r`z`, "height of the cell above the ground (wind factor f steps up above one storey, 3 m)", "ارتفاع الخلية فوق الأرض (يرتفع معامل الرياح f فوق طابق واحد، [[3 م]])", "m"),
+            ],
+          },
+          {
+            en: "DC power (PVWatts)", ar: "قدرة التيار المستمر (PVWatts)",
+            tex: r`\frac{P_{dc}}{P_0} = \max\!\left(0,\; \frac{G_e}{1000}\,\big[1 + \gamma\,(T_c - 25)\big]\right)`,
+            where: [
+              s(r`P_0`, "array rating at standard conditions (area × coverage × η × 1 kW/m²)", "قدرة المصفوفة في الظروف القياسية (المساحة × التغطية × η × [[1 كيلوواط/م²]])", "kWp"),
+              s(r`\gamma`, "power temperature coefficient: −0.0037 standard, −0.0035 premium, −0.0032 thin film (η 19, 21, 18 %)", "معامل حرارة القدرة: [[−0.0037]] قياسي، [[−0.0035]] ممتاز، [[−0.0032]] غشاء رقيق (η [[19]] و[[21]] و[[18 %]])", "1/°C"),
+            ],
+          },
+        ],
+      },
+      {
+        en: "System losses and inverter", ar: "فواقد المنظومة والعاكس",
+        eqs: [
+          {
+            en: "Losses multiply", ar: "الفواقد تُضرب",
+            tex: r`L = 1 - \prod_{i=1}^{10}\left(1 - \frac{L_i}{100}\right), \qquad P_{dc}^{\mathrm{sys}} = (1 - L)\sum_{c} P_{dc,c}`,
+            where: [
+              s(r`L_i`, "dust 3.1 / 8.2 / 13.6 % (cleaned daily / weekly / monthly; 2 % for PVWatts), shading 0 (traced by Noor), snow 0, mismatch 2, wiring 2, connections 0.5, light-induced degradation 1.5, nameplate 1, age 0, availability 3", "الغبار [[3.1]] / [[8.2]] / [[13.6 %]] (تنظيف يومي / أسبوعي / شهري؛ و[[2 %]] في PVWatts)، التظليل [[0]] (يتتبعه نور)، الثلج [[0]]، عدم التطابق [[2]]، الأسلاك [[2]]، التوصيلات [[0.5]]، التدهور بالضوء [[1.5]]، لوحة الاسم [[1]]، العمر [[0]]، الجاهزية [[3]]", "%"),
+              s(r`L`, "total loss (14.1 % with the PVWatts list; 21.9 % with monthly cleaning and traced shading)", "الفقد الكلي ([[14.1 %]] بقائمة PVWatts؛ و[[21.9 %]] مع تنظيف شهري وتظليل متتبَّع)", "–"),
+            ],
+          },
+          {
+            en: "Dust: average over a cleaning cycle", ar: "الغبار: المتوسط على دورة تنظيف",
+            tex: r`\begin{aligned} \bar{L}_1 &= \frac{d_1}{2}, \qquad \bar{L}_7 = \frac{1}{7}\left[\frac{d_1}{2} + 6\,\frac{d_1 + d_7}{2}\right] \\ \bar{L}_{30} &= \frac{1}{30}\left[\frac{d_1}{2} + 6\,\frac{d_1 + d_7}{2} + 23\,\frac{d_7 + d_{30}}{2}\right] \end{aligned}`,
+            where: [
+              s(r`d_1, d_7, d_{30}`, "measured efficiency loss after 1 day (6.24), 1 week (11.8) and 1 month (18.74) without cleaning, Baghdad (Saidan et al. 2016)", "فقد الكفاءة المقيس بعد يوم ([[6.24]]) وأسبوع ([[11.8]]) وشهر ([[18.74]]) دون تنظيف، بغداد (Saidan وآخرون 2016)", "%"),
+              s(r`\bar{L}_n`, "mean loss with cleaning every n days: straight lines between the measured points, 0 just after cleaning", "متوسط الفقد مع التنظيف كل n يوماً: خطوط مستقيمة بين النقاط المقيسة، و[[0]] بعد التنظيف مباشرة", "%"),
+            ],
+          },
+          {
+            en: "Inverter (PVWatts part-load curve)", ar: "العاكس (منحنى الحمل الجزئي في PVWatts)",
+            tex: r`\eta_{\mathrm{inv}} = \frac{\eta_{n}}{\eta_{r}}\left(-0.0162\,z - \frac{0.0059}{z} + 0.9858\right), \qquad z = \frac{P_{dc}}{P_{dc0}}, \qquad P_{ac} = \min\!\big(\eta_{n}\,P_{dc0},\; \eta_{\mathrm{inv}}\,P_{dc}\big)`,
+            where: [
+              s(r`\eta_n, \eta_r`, "nominal efficiency 0.96 and reference efficiency 0.9637", "الكفاءة الاسمية [[0.96]] والكفاءة المرجعية [[0.9637]]", "–"),
+              s(r`P_{dc0}`, "inverter rating on the DC side: array kWp divided by the DC/AC ratio R (1.2)", "قدرة العاكس من جهة التيار المستمر: kWp للمصفوفة مقسوماً على نسبة DC/AC ([[1.2]])", "kW"),
+            ],
+            noteEn: "P_ac is 0 when P_dc ≤ 0. It is applied to the whole system's hourly total, not cell by cell.",
+            noteAr: "تساوي [[P_ac]] صفراً إذا [[P_dc ≤ 0]]. ويُطبَّق على مجموع المنظومة الساعي كله لا خلية بخلية.",
+          },
+        ],
+      },
+      {
+        en: "Racks and the best tilt", ar: "الحوامل وأفضل ميل",
+        eqs: [
+          {
+            en: "Rows that do not shade each other", ar: "صفوف لا يظلّل بعضها بعضاً",
+            tex: r`\mathrm{GCR} = \min\!\left(1,\; \frac{1}{\cos\beta + \sin\beta/\tan h}\right), \qquad h = 90^\circ - |\varphi| - 23.44^\circ`,
+            where: [
+              s(r`\beta`, "rack tilt", "ميل الحامل", "°"),
+              s(r`h`, "sun altitude at solar noon on the winter solstice (GCR is 1 for β = 0 and 0.2 if h ≤ 1.15°)", "ارتفاع الشمس عند الظهر الشمسي في الانقلاب الشتوي (التغطية [[1]] إذا [[β = 0]]، و[[0.2]] إذا [[h ≤ 1.15°]])", "°"),
+              s(r`\mathrm{GCR}`, "panel area per m² of flat roof (also its share of the roof's kWp)", "مساحة الألواح لكل م² من السقف المسطح (وهي نصيبه من قدرة المنظومة)", "–"),
+            ],
+          },
+          {
+            en: "Optimum tilt for the latitude (Jacobson and Jadhav 2018)", ar: "الميل الأمثل لخط العرض (Jacobson وJadhav 2018)",
+            tex: r`\beta_{\mathrm{opt}} = 1.3793 + \varphi\,\big(1.2011 + \varphi\,(-0.014404 + 0.000080509\,\varphi)\big), \qquad \varphi = \min(|\varphi_{\text{site}}|, 65^\circ)`,
+            where: [s(r`\varphi_{\text{site}}`, "site latitude (Baghdad 33.3° gives 28.4°)", "خط عرض الموقع (بغداد [[33.3°]] تعطي [[28.4°]])", "°")],
+          },
+          {
+            en: "Usable cells", ar: "الخلايا الصالحة",
+            tex: r`u_c = \big[\, S_c \ge 0.8\, S^{*} \,\big]`,
+            where: [
+              s(r`S_c`, "yearly yield of cell c per kWp (PV) or per m² (hot water), shading included", "الإنتاج السنوي للخلية c لكل kWp (كهرباء) أو لكل م² (ماء ساخن)، مع التظليل", "kWh"),
+              s(r`S^{*}`, "best yield of an unshaded plane over tilts 0–90° (5° steps) and directions 0–350° (10° steps)", "أفضل إنتاج لمستوٍ غير مظلَّل على الميول [[0–90°]] (خطوة [[5°]]) والاتجاهات [[0–350°]] (خطوة [[10°]])", "kWh"),
+            ],
+            noteEn: "Only usable cells count in the system total (kWp, area, energy).",
+            noteAr: "الخلايا الصالحة وحدها تُحتسب في مجموع المنظومة (القدرة والمساحة والطاقة).",
+          },
+        ],
+      },
+      {
+        en: "Solar hot water", ar: "الماء الساخن بالطاقة الشمسية",
+        eqs: [
+          {
+            en: "Collector efficiency curve", ar: "منحنى كفاءة المجمّع",
+            tex: r`q = \max\!\big(0,\; \eta_0\, G_e - a_1\,\Delta T - a_2\,\Delta T^{2}\big), \qquad \Delta T = T_f - T_a`,
+            where: [
+              s(r`q`, "useful heat per m² of aperture in the hour (0 when G ≤ 0)", "الحرارة المفيدة لكل م² من فتحة المجمّع في الساعة ([[0]] إذا [[G ≤ 0]])", "W/m²"),
+              s(r`\eta_0, a_1, a_2`, "glazed flat plate 0.78, 3.2, 0.015; evacuated tube 0.76, 1.2, 0.008; unglazed 0.90, 20, 0 (IEA SHC 2004)", "اللوح المسطح المزجّج [[0.78]] و[[3.2]] و[[0.015]]؛ الأنابيب المفرغة [[0.76]] و[[1.2]] و[[0.008]]؛ غير المزجّج [[0.90]] و[[20]] و[[0]] (IEA SHC 2004)", "–, W/m²/K, W/m²/K²"),
+              s(r`T_f`, "mean fluid temperature: 50 (glazed, evacuated) or 30 (unglazed), editable", "متوسط حرارة المائع: [[50]] (المزجّج والمفرغ) أو [[30]] (غير المزجّج)، قابل للتعديل", "°C"),
+            ],
+          },
+        ],
+      },
+    ],
+  },
 };
 
 /** Every TeX string of the page, display equations and symbols (for the MathML generator and the test). */

@@ -12,8 +12,8 @@
 import { ERA5_CITATION, ERA5_CREDIT } from "../export/credits";
 import { otherReleaseNotes, weatherElevationLimit, weatherMethod } from "./methods-weather";
 
-export type SectionId = "model" | "materials" | "sun" | "sunHours" | "radiation" | "windrose" | "psychro" | "monthly" | "comfort" | "weather";
-export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "sunHours", "radiation", "windrose", "psychro", "monthly", "comfort", "weather"];
+export type SectionId = "model" | "materials" | "sun" | "sunHours" | "radiation" | "pv" | "windrose" | "psychro" | "monthly" | "comfort" | "weather";
+export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "sunHours", "radiation", "pv", "windrose", "psychro", "monthly", "comfort", "weather"];
 
 export interface Validation {
   /** Four column titles: what, against what, cases, largest difference. */
@@ -64,6 +64,14 @@ export const SOURCES: Record<string, string> = {
   givoni92: "Givoni, B. (1992). Comfort, climate analysis and building design guidelines. Energy and Buildings 18(1).",
   lamberts: "Lamberts, R., Dutra, L., Pereira, F. (2014). Eficiência Energética na Arquitetura, 3rd ed.",
   era5: ERA5_CITATION,
+  dobos14: "Dobos, A.P. (2014). PVWatts Version 5 Manual. NREL/TP-6A20-62641. National Renewable Energy Laboratory (PVWatts: DC model, loss list, inverter curve, module types and the ±10 % uncertainty of a typical year).",
+  gilman18: "Gilman, P., Dobos, A., DiOrio, N., Freeman, J., Janzou, S., Ryberg, D. (2018). SAM Photovoltaic Model Technical Reference Update. NREL/TP-6A20-67399 (NOCT cell temperature model, section 10.6).",
+  desoto06: "De Soto, W., Klein, S.A., Beckman, W.A. (2006). Improvement and validation of a model for photovoltaic array performance. Solar Energy 80(1).",
+  saidan16: "Saidan, M., Albaali, A.G., Alasis, E., Kaldellis, J.K. (2016). Experimental study on the effect of dust deposition on solar photovoltaic panels in desert environment. Renewable Energy 92 (field test in Baghdad).",
+  jacobson18: "Jacobson, M.Z., Jadhav, V. (2018). World estimates of PV optimal tilt angles and ratios of sunlight incident upon tilted and tracked PV panels relative to horizontal panels. Solar Energy 169.",
+  ieashc04: "IEA Solar Heating and Cooling Programme, ESTIF and partner associations (2004). Converting solar thermal collector area into installed capacity (m² to kWth). Agreed in Gleisdorf, 2004, sections 3.3 and 3.4.",
+  iso9806: "ISO 9806 (2017). Solar energy: solar thermal collectors: test methods (the quasi-steady-state efficiency curve; EN 12975 before it).",
+  pvlib: "Holmgren, W.F., Hansen, C.W., Mikofski, M.A. (2018). pvlib python: a python package for modeling solar energy systems. Journal of Open Source Software 3(29), 884. Version 0.16 was run only to produce reference numbers; none of its code is used.",
   cosgrove03: "Cosgrove, B.A. et al. (2003). Real-time and retrospective forcing in the North American Land Data Assimilation System (NLDAS) project. Journal of Geophysical Research 108(D22), 8842.",
   iso2533: "ISO 2533 (1975). Standard Atmosphere (lapse rate 6.5 K/km in the troposphere).",
   boe07: "Boé, J., Terray, L., Habets, F., Martin, E. (2007). Statistical and dynamical downscaling of the Seine basin climate for hydro-meteorological studies. International Journal of Climatology 27(12).",
@@ -189,6 +197,36 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
             ["Sky patch layout (order, azimuths, solid angles)", "Ladybug's patch table (ladybug-core 0.44.36)", "[[145]] + [[577]]", "azimuth [[0°]]; Ladybug aims its rays up to [[1.8°]] lower (its top Tregenza row) at the centroids of its flat dome faces"],
           ],
           note: "Still to do on the laptop: the same model through Ladybug's Incident Radiation component (planned tolerance 2 % for open surfaces, 3 % for the average of a shaded grid).",
+        },
+      },
+      {
+        id: "pv",
+        title: "Solar energy: photovoltaic yield and solar hot water",
+        method:
+          "For every cell of the chosen surfaces (roofs, roofs and facades, or all analysis surfaces) Noor adds up a whole typical year hour by hour. Each daylight hour gives the cell three kinds of light: the direct sun (one ray from the cell to the exact NOAA sun position at hh:30, blocked by the model), the diffuse sky (the Perez all-weather sky of that hour on [[145]] or [[577]] patches, one ray per cell and patch) and light reflected from a ground of reflectance [[0.2]]. The panel faces the side of the cell that sees more sky, so a flipped normal does no harm. Each direction crosses the module glass with its own reflection loss (the physical incidence-angle modifier of De Soto et al. 2006, glass [[n = 1.526]], with an anti-reflective coating of [[n = 1.29]]), so low sun and light from the sides count correctly. The cell temperature comes from the NOCT model of NREL's System Advisor Model (Gilman et al. 2018), with the nominal temperature [[49 °C]] for flush panels and [[45 °C]] on racks, and the climate file's 10 m wind scaled to the panel ([[0.51]] up to one storey, [[0.61]] above). DC power is the PVWatts form (Dobos 2014) with the module type's efficiency ([[19]], [[21]] or [[18 %]]) and temperature coefficient. The cells add up hour by hour into one system; the PVWatts losses are then applied as a product, and the inverter's part-load curve and its limit at the AC rating (DC/AC ratio [[1.2]]) turn DC into AC. Shading is zero in the loss list because Noor traces it. Dust uses the Baghdad field test of Saidan et al. (2016): panel efficiency fell [[6.24 %]] after one day, [[11.8 %]] after a week and [[18.74 %]] after a month without cleaning; the mean loss over a cleaning cycle (straight lines between the measured points, nothing just after cleaning) is [[3.1 %]] cleaned daily, [[8.2 %]] weekly and [[13.6 %]] monthly, against PVWatts' [[2 %]], which suits frequent rain. Racks on flat roofs (slope up to [[10°]]) take the tilt and direction you set, or the optimum tilt for the latitude (Jacobson and Jadhav 2018; [[28.4°]] in Baghdad) facing the equator; rows are spaced so they do not shade each other at solar noon on 21 December, which gives the panel area per m² of roof. The tilt-and-direction chart and the best orientation come from an unshaded sweep (tilt [[0–90°]] in [[5°]] steps, direction [[0–350°]] in [[10°]] steps) in the same climate. A cell is usable when its yield reaches [[80 %]] of that best unshaded yield; only usable cells count in the capacity, area and energy of the system. Solar hot water replaces the electrical chain with the collector efficiency curve per m² of aperture and the typical collectors of the IEA SHC programme (2004): glazed flat plate, evacuated tube and unglazed, at a mean fluid temperature of [[50 °C]] ([[30 °C]] unglazed) or the one you enter. The result is the heat a collector can deliver, not the heat a household uses.",
+        sources: ["dobos14", "gilman18", "desoto06", "saidan16", "jacobson18", "ieashc04", "iso9806", "perez93", "noaa", "pvlib", "era5"],
+        limits: [
+          "This is an estimate with a typical-year uncertainty of about [[±10 %]] (NREL). It includes dust, heat and inverter losses, takes shading from the model, and has no snow.",
+          "Shading is exact for the sun and sky rays of the model, but a cell is one test point: a shadow narrower than a cell can be missed or over-counted. Reflections between surfaces are not counted, so light walls near a panel add a little that is not shown.",
+          "Cells are not wired: the system adds each cell's output as if every panel worked independently, so partial shading of a string is not modelled beyond the [[2 %]] mismatch loss. Panels cover the whole cell (flush) or the rack coverage ratio (racks); real roofs lose area to edges, chimneys and walkways.",
+          "A run has one mounting type: when racks are on, every panel uses the open-rack temperature ([[45 °C]]), also panels lying flat on a pitched roof or facade, which run a little hotter in reality. Racks apply only to roofs with a slope up to [[10°]]; rows are assumed not to shade each other at all, and the rows' own shade on the roof is not traced.",
+          "Dust is one yearly average per cleaning interval from one field test in Baghdad ([[2016]]). In another city, or after rain, the loss differs. Snow is [[0]].",
+          "The sun is at hh:30 of each hourly record; the hourly irradiance is spread over the hour as one value. The ERA5 climate file is a typical year, not a measured one; its radiation for Iraq can differ from ground values by [[5 to 15 %]], mainly because of dust (see Weather data).",
+          "Solar hot water is the heat output of the collector curve in every hour with sun, with a fixed mean water temperature; storage, pipes, pumps, heat demand and hours when the collector is not wanted are not modelled. Evacuated tubes use plain-glass reflection as a flat plate does.",
+          "The tilt chart is for an unshaded panel on an open site and does not include the building's own shadows.",
+        ],
+        validation: {
+          head: ["What was compared", "Against", "Cases", "Largest difference"],
+          rows: [
+            ["Annual DC yield of unshaded planes, Baghdad (tilts 0–90°, several directions)", "pvlib 0.16 (SPA sun, Perez 1990 transposition, physical IAM, SAM NOCT, PVWatts DC), same climate file and module", "[[10]] planes", "within [[1.3 %]] (test limit [[2 %]])"],
+            ["Annual plane-of-array irradiance, same planes", "pvlib", "[[10]] planes", "within [[2 %]] (test limit)"],
+            ["Beam (direct) component of the irradiance", "pvlib", "[[10]] planes", "within [[0.05 %]]"],
+            ["Ground-reflected component", "pvlib", "[[10]] planes", "within [[1 %]]"],
+            ["Sky-diffuse component", "pvlib (Perez 1990 transposition)", "[[10]] planes", "[[−5.4 %]] to [[+2.1 %]]"],
+            ["Monthly DC yield", "pvlib", "[[10]] planes × [[12]] months", "within [[5 %]] on tilted planes; up to [[8 %]] on vertical walls in the months with little sun (north wall in summer, south wall in June)"],
+            ["Glazed flat-plate collector, useful heat at [[50 °C]]", "pvlib's irradiance with the same collector curve", "planes with tilt up to [[60°]]", "within [[3 %]]"],
+          ],
+          note: "Planes: tilts 0, 20, 33, 45 and 90° facing south, 90° facing east, west and north, 30° facing south-east and 60° facing south-west. The sky-diffuse difference is the difference of the models, not an error: Noor uses the Perez 1993 all-weather sky patch by patch (as Radiance and Ladybug do), while PVWatts and pvlib use the Perez 1990 transposition. It shows most on vertical walls when they see little sun, where diffuse light is most of what they get. The shaded case (several cells, a tower casting shade, racks, flipped normals) is checked against Noor's own unshaded kernel in the test suite, not against another program. Not yet compared with a measured PV plant in Iraq.",
         },
       },
       {
@@ -429,6 +467,36 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
             ["ترتيب رقع السماء (الترتيب، السمت، الزوايا المجسمة)", "جدول رقع Ladybug (ladybug-core 0.44.36)", "[[145]] + [[577]]", "السمت [[0°]]؛ يوجّه Ladybug أشعته أخفض بما يصل إلى [[1.8°]] (صف Tregenza الأعلى) نحو مراكز أوجه قبّته المستوية"],
           ],
           note: "ما زال مطلوباً على الحاسوب المحمول: تمرير النموذج نفسه في مكوّن Incident Radiation في Ladybug (التفاوت المخطط له [[2 %]] للأسطح المكشوفة و[[3 %]] لمتوسط شبكة مظلّلة).",
+        },
+      },
+      {
+        id: "pv",
+        title: "الطاقة الشمسية: إنتاج الألواح الكهروضوئية والماء الساخن بالطاقة الشمسية",
+        method:
+          "لكل خلية من الأسطح المختارة (الأسقف، أو الأسقف والواجهات، أو كل أسطح التحليل) يجمع نور سنة نموذجية كاملة ساعةً بساعة. في كل ساعة نهار تتلقى الخلية ثلاثة أنواع من الضوء: الشمس المباشرة (شعاع واحد من الخلية إلى موقع الشمس الدقيق وفق NOAA عند [[hh:30]]، يحجبه النموذج)، والسماء المنتشرة (سماء بيريز لكل الأحوال الجوية لتلك الساعة على [[145]] أو [[577]] رقعة، بشعاع لكل خلية ورقعة)، والضوء المنعكس من أرض انعكاسيتها [[0.2]]. يواجه اللوح الوجهَ الذي يرى سماءً أكثر من الخلية، فلا يضرّ عمودٌ مقلوب. ويعبر كل اتجاه زجاج اللوح بفقد الانعكاس الخاص به (معامل زاوية السقوط الفيزيائي عند De Soto وآخرين 2006، زجاج [[n = 1.526]] مع طلاء مانع للانعكاس [[n = 1.29]])، فيُحتسب ضوء الشمس المنخفضة والضوء الآتي من الجوانب احتساباً صحيحاً. وتُحسب حرارة الخلية بنموذج NOCT في برنامج System Advisor Model من NREL (Gilman وآخرون 2018)، بحرارة اسمية [[49 °م]] للألواح الملاصقة و[[45 °م]] على الحوامل، وبرياح الملف المناخي على ارتفاع [[10 م]] مضروبة في معامل [[0.51]] حتى ارتفاع طابق و[[0.61]] فوقه. وقدرة التيار المستمر بصيغة PVWatts (Dobos 2014) بكفاءة نوع اللوح ([[19]] أو [[21]] أو [[18 %]]) ومعامل حرارته. تُجمع الخلايا ساعةً بساعة في منظومة واحدة؛ ثم تُطبَّق فواقد PVWatts حاصلَ ضرب، ويحوّل منحنى الحمل الجزئي للعاكس وحدّه عند القدرة المتناوبة (نسبة DC/AC [[1.2]]) التيار المستمر إلى متناوب. والتظليل صفر في قائمة الفواقد لأن نور يتتبّعه. ويعتمد الغبار على الاختبار الميداني في بغداد (Saidan وآخرون 2016): هبطت كفاءة اللوح [[6.24 %]] بعد يوم و[[11.8 %]] بعد أسبوع و[[18.74 %]] بعد شهر دون تنظيف؛ ومتوسط الفقد على دورة التنظيف (خطوط مستقيمة بين النقاط المقيسة، ولا فقد بعد التنظيف مباشرة) هو [[3.1 %]] مع التنظيف اليومي و[[8.2 %]] مع الأسبوعي و[[13.6 %]] مع الشهري، مقابل [[2 %]] في PVWatts الملائمة للأمطار المتكررة. وتأخذ الحوامل على الأسقف المسطحة (ميلها حتى [[10°]]) الميل والاتجاه اللذين تحددهما، أو الميل الأمثل لخط العرض (Jacobson وJadhav 2018؛ [[28.4°]] في بغداد) نحو خط الاستواء؛ وتُباعَد الصفوف بحيث لا يظلّل بعضها بعضاً عند الظهر الشمسي في 21 كانون الأول، وهذا يعطي مساحة الألواح لكل م² من السقف. ويأتي مخطط الميل والاتجاه وأفضل توجيه من مسح غير مظلَّل (الميل [[0–90°]] بخطوة [[5°]]، والاتجاه [[0–350°]] بخطوة [[10°]]) في المناخ نفسه. وتكون الخلية صالحة إذا بلغ إنتاجها [[80 %]] من أفضل إنتاج غير مظلَّل؛ والخلايا الصالحة وحدها تُحتسب في قدرة المنظومة ومساحتها وطاقتها. أما الماء الساخن بالطاقة الشمسية فيستبدل بالسلسلة الكهربائية منحنى كفاءة المجمّع لكل م² من فتحته والمجمّعات النموذجية لبرنامج IEA SHC (2004): اللوح المسطح المزجّج، والأنابيب المفرغة، وغير المزجّج، عند متوسط حرارة مائع [[50 °م]] ([[30 °م]] لغير المزجّج) أو القيمة التي تُدخلها. والنتيجة هي الحرارة التي يستطيع المجمّع تسليمها لا الحرارة التي تستهلكها الأسرة.",
+        sources: ["dobos14", "gilman18", "desoto06", "saidan16", "jacobson18", "ieashc04", "iso9806", "perez93", "noaa", "pvlib", "era5"],
+        limits: [
+          "هذا تقدير بعدم يقين لسنة نموذجية نحو [[±10 %]] (NREL). يشمل فواقد الغبار والحرارة والعاكس، ويأخذ التظليل من النموذج، ولا ثلج فيه.",
+          "التظليل دقيق لأشعة الشمس والسماء في النموذج، لكن الخلية نقطة اختبار واحدة: فقد يفوت ظلٌّ أضيق من الخلية أو يُحتسب أكثر مما هو. ولا تُحتسب الانعكاسات بين الأسطح، فالجدران الفاتحة قرب اللوح تضيف قليلاً مما لا يظهر.",
+          "الخلايا غير موصولة: تجمع المنظومة إنتاج كل خلية كما لو عمل كل لوح مستقلاً، فلا يُنمذج التظليل الجزئي لسلسلة ألواح إلا بفقد عدم التطابق ([[2 %]]). وتغطي الألواح الخلية كلها (الملاصقة) أو نسبة تغطية الحوامل؛ أما الأسقف الحقيقية فتفقد مساحة للحواف والمداخن والممرات.",
+          "في كل تشغيل نوع تركيب واحد: عند تفعيل الحوامل تستعمل كل الألواح حرارة الحامل المفتوح ([[45 °م]])، حتى الملقاة على سقف مائل أو واجهة، وهي أسخن قليلاً في الواقع. وتنطبق الحوامل على الأسقف التي ميلها حتى [[10°]] فقط؛ ويُفترض ألا يظلّل بعض الصفوف بعضاً إطلاقاً، ولا يُتتبَّع ظل الصفوف نفسه على السقف.",
+          "الغبار متوسط سنوي واحد لكل فترة تنظيف من اختبار ميداني واحد في بغداد ([[2016]]). وفي مدينة أخرى أو بعد المطر يختلف الفقد. والثلج [[0]].",
+          "الشمس عند [[hh:30]] من كل سجل ساعي، والإشعاع الساعي يُوزَّع على الساعة قيمةً واحدة. والملف المناخي ERA5 سنة نموذجية لا مقيسة؛ وقد يختلف إشعاعه في العراق عن القيم الأرضية بنحو [[5 إلى 15 %]]، أساساً بسبب الغبار (انظر بيانات الطقس).",
+          "الماء الساخن هو ناتج حرارة منحنى المجمّع في كل ساعة فيها شمس، بحرارة ماء متوسطة ثابتة؛ ولا يُنمذج الخزان ولا الأنابيب ولا المضخات ولا الطلب على الحرارة ولا الساعات التي لا يُراد فيها المجمّع. وتستعمل الأنابيب المفرغة انعكاس الزجاج العادي كما اللوح المسطح.",
+          "مخطط الميل للوح غير مظلَّل في موقع مفتوح، ولا يشمل ظلال المبنى نفسه.",
+        ],
+        validation: {
+          head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],
+          rows: [
+            ["الإنتاج السنوي بالتيار المستمر لمستويات غير مظلَّلة، بغداد (ميول [[0–90°]]، اتجاهات عدة)", "pvlib 0.16 (شمس SPA، تحويل Perez 1990، IAM فيزيائي، NOCT من SAM، DC من PVWatts)، الملف المناخي واللوح نفسهما", "[[10]] مستويات", "ضمن [[1.3 %]] (حد الاختبار [[2 %]])"],
+            ["الإشعاع السنوي على مستوى اللوح، المستويات نفسها", "pvlib", "[[10]] مستويات", "ضمن [[2 %]] (حد الاختبار)"],
+            ["مركّبة الإشعاع المباشر", "pvlib", "[[10]] مستويات", "ضمن [[0.05 %]]"],
+            ["مركّبة المنعكس من الأرض", "pvlib", "[[10]] مستويات", "ضمن [[1 %]]"],
+            ["مركّبة السماء المنتشرة", "pvlib (تحويل Perez 1990)", "[[10]] مستويات", "من [[−5.4 %]] إلى [[+2.1 %]]"],
+            ["الإنتاج الشهري بالتيار المستمر", "pvlib", "[[10]] مستويات × [[12]] شهراً", "ضمن [[5 %]] للمستويات المائلة؛ وحتى [[8 %]] للجدران الرأسية في الأشهر قليلة الشمس (الجدار الشمالي صيفاً والجنوبي في حزيران)"],
+            ["مجمّع مسطح مزجّج، الحرارة المفيدة عند [[50 °م]]", "إشعاع pvlib مع منحنى المجمّع نفسه", "مستويات ميلها حتى [[60°]]", "ضمن [[3 %]]"],
+          ],
+          note: "المستويات: ميل [[0]] و[[20]] و[[33]] و[[45]] و[[90°]] نحو الجنوب، و[[90°]] نحو الشرق والغرب والشمال، و[[30°]] نحو الجنوب الشرقي و[[60°]] نحو الجنوب الغربي. فرق السماء المنتشرة هو فرق النماذج لا خطأ: يستعمل نور سماء بيريز 1993 لكل الأحوال الجوية رقعةً رقعة (كما Radiance وLadybug)، بينما تستعمل PVWatts وpvlib تحويل بيريز 1990. ويظهر أكثر على الجدران الرأسية حين ترى شمساً قليلة، فيكون الضوء المنتشر معظم ما تناله. أما الحالات المظلَّلة (عدة خلايا، برج يلقي ظلاً، حوامل، أعمدة مقلوبة) فتُقارَن في الاختبارات بنواة نور غير المظلَّلة نفسها لا ببرنامج آخر. ولم تُجرَ بعدُ مقارنة بمحطة كهروضوئية مقيسة في العراق.",
         },
       },
       {
