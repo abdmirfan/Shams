@@ -4,9 +4,13 @@
  * into editing operations:
  *
  *   drag a block                  move it (0.5 m steps; Alt: free)
- *   drag a side handle (square)   move that face along its normal, the opposite face stays
- *   drag the roof handle          height in whole floors
- *   drag the round handle         rotate about the centre (5 deg steps; Alt: free)
+ *   gumball on the selected block, at its base centre and turned with it (as Rhino's):
+ *     red / green arrow           move along the block's own x / y (0.5 m steps; Alt: free)
+ *     blue arrow                  raise or lower the base (podium), never below the ground
+ *     red / green cube            scale width / depth about the centre; Shift: move only that face
+ *     blue cube                   height in whole floors
+ *     blue arc                    rotate about the centre (5 deg steps; Alt: free)
+ *   hovering a gumball part lights it yellow
  *   click empty ground            deselect
  *   Delete, Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z, Esc   when the 3D view or the page has focus
  *
@@ -22,8 +26,8 @@
 import * as THREE from "three";
 import type { Viewport } from "../../viewport/viewport";
 import { paletteRgb, srgbToLinear, type PaletteName } from "../../analysis/colors";
-import { axes, heightOf, topOf, type Block, type MassingModel } from "./model";
-import { blockById, moveBlock, resizeFace, rotateBlock, setHeightByDrag, type Face, type SideFace } from "./ops";
+import { axes, heightOf, type Block, type MassingModel } from "./model";
+import { blockById, moveBlock, resizeFace, rotateBlock, scaleAxis, setBase, setHeightByDrag, snapTo, type Face } from "./ops";
 import { blockFaces, blockMesh } from "./mesh";
 import type { SolarResult } from "./solar";
 import type { Vec3 } from "./placement";
@@ -43,7 +47,9 @@ export interface EditorHost {
   offset(): Vec3;
 }
 
-type Handle = { kind: "face"; face: SideFace } | { kind: "top" } | { kind: "rotate" };
+type Axis = "x" | "y" | "z";
+type Handle = { kind: "move"; axis: Axis } | { kind: "scale"; axis: Axis } | { kind: "rotate" };
+const handleKey = (h: Handle) => (h.kind === "rotate" ? "rotate" : `${h.kind}-${h.axis}`);
 
 interface Drag {
   id: number;
@@ -57,13 +63,17 @@ interface Drag {
 
 const MOVE_SNAP = 0.5;
 const ROT_SNAP = 5;
-const COLORS = { analysis: 0xece6da, context: 0xb0b2b6, selected: 0x9cc3ee, edge: 0x3a3d42, edgeSel: 0xd9822b, handle: 0x2f7de1, rotate: 0x16a085 };
+// Gumball colours as Rhino's: x red, y green, z blue; the part under the pointer yellow.
+const COLORS = { analysis: 0xece6da, context: 0xb0b2b6, selected: 0x9cc3ee, edge: 0x3a3d42, edgeSel: 0xd9822b, x: 0xe0352b, y: 0x2fae3a, z: 0x2f6fe1, hover: 0xffd21f };
 const PALETTE: PaletteName = "original";
 
 export class MassEditor {
   readonly group = new THREE.Group();
   private blocksGroup = new THREE.Group();
   private handles = new THREE.Group();
+  /** Visible meshes of each gumball part (by handleKey), recoloured on hover. */
+  private parts = new Map<string, { mat: THREE.Material; meshes: THREE.Mesh[] }>();
+  private hovered: string | null = null;
   private ray = new THREE.Raycaster();
   private drag: Drag | null = null;
   private down: { x: number; y: number } | null = null;
@@ -89,8 +99,12 @@ export class MassEditor {
     cells: new THREE.MeshBasicMaterial({ vertexColors: true }),
     edge: new THREE.LineBasicMaterial({ color: COLORS.edge }),
     edgeSel: new THREE.LineBasicMaterial({ color: COLORS.edgeSel }),
-    handle: new THREE.MeshBasicMaterial({ color: COLORS.handle, depthTest: false, transparent: true, opacity: 0.95 }),
-    rotate: new THREE.MeshBasicMaterial({ color: COLORS.rotate, depthTest: false, transparent: true, opacity: 0.95 }),
+    x: gumballMat(COLORS.x),
+    y: gumballMat(COLORS.y),
+    z: gumballMat(COLORS.z),
+    hover: gumballMat(COLORS.hover),
+    // Pick volumes: fatter than the drawn parts, never drawn (raycasting ignores `visible`).
+    pick: new THREE.MeshBasicMaterial({ visible: false }),
   };
 
   constructor(private vp: Viewport, private host: EditorHost) {
@@ -115,6 +129,7 @@ export class MassEditor {
     if (on) {
       window.addEventListener("pointerdown", this.onDown, true);
       window.addEventListener("keydown", this.onKey);
+      window.addEventListener("pointermove", this.onHover);
       dom.style.cursor = "";
       this.sync();
     } else {
@@ -122,7 +137,9 @@ export class MassEditor {
       window.removeEventListener("pointermove", this.onMove, true);
       window.removeEventListener("pointerup", this.onUp, true);
       window.removeEventListener("keydown", this.onKey);
+      window.removeEventListener("pointermove", this.onHover);
       this.drag = null;
+      this.hovered = null;
       this.sync();
     }
     this.vp.invalidateShadows();
@@ -147,6 +164,7 @@ export class MassEditor {
     const off = this.host.offset();
     this.group.position.set(off[0], off[1], off[2]);
     this.disposeChildren(this.handles);
+    this.parts.clear();
     this.lastBuilt = 0;
     if (!this.active && !this.passive) {
       this.clearBlocks();
@@ -245,33 +263,64 @@ export class MassEditor {
     return g;
   }
 
+  /**
+   * The gumball of the selected block: a group at the block's base centre, turned with it,
+   * so every part is laid out in the block's own frame. Arrows reach past the faces, the
+   * scale cubes sit just outside them, the rotate arc runs between the +x and +y arrows.
+   */
   private addHandles(b: Block) {
-    const { ux, uy } = axes(b);
     const h = heightOf(b);
-    const s = Math.max(0.5, Math.min(2.5, Math.min(b.w, b.d, h) * 0.12));
-    const midZ = b.base + h / 2;
-    const square = new THREE.BoxGeometry(s, s, s);
-    const faces: [SideFace, [number, number], number][] = [["+x", ux, b.w / 2], ["-x", [-ux[0], -ux[1]], b.w / 2], ["+y", uy, b.d / 2], ["-y", [-uy[0], -uy[1]], b.d / 2]];
-    for (const [face, n, dist] of faces) {
-      const m = new THREE.Mesh(square, this.mats.handle);
-      m.position.set(b.x + n[0] * (dist + s), b.y + n[1] * (dist + s), midZ);
-      m.rotation.z = (b.rot * Math.PI) / 180;
-      m.renderOrder = 10;
-      m.userData.handle = { kind: "face", face } satisfies Handle;
-      this.handles.add(m);
+    const s = Math.max(0.35, Math.min(2.5, Math.max(b.w, b.d, h) * 0.035));
+    const g = new THREE.Group();
+    g.position.set(b.x, b.y, b.base);
+    g.rotation.z = (b.rot * Math.PI) / 180;
+    const reach: Record<Axis, number> = { x: b.w / 2, y: b.d / 2, z: h };
+    const dir: Record<Axis, THREE.Vector3> = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
+    const up = new THREE.Vector3(0, 1, 0); // cylinders and cones are built along +y
+    const add = (handle: Handle, mat: THREE.Material, visible: THREE.Mesh[], pick: THREE.Mesh) => {
+      for (const v of visible) { v.renderOrder = 10; v.raycast = () => {}; g.add(v); }
+      pick.userData.handle = handle;
+      g.add(pick);
+      this.parts.set(handleKey(handle), { mat, meshes: visible });
+    };
+    for (const axis of ["x", "y", "z"] as Axis[]) {
+      const mat = this.mats[axis];
+      const q = new THREE.Quaternion().setFromUnitVectors(up, dir[axis]);
+      const at = (dist: number) => dir[axis].clone().multiplyScalar(dist);
+      // Move arrow: shaft from the origin, cone at the tip.
+      const cube = reach[axis] + 3 * s, tip = reach[axis] + 7 * s;
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * s, 0.18 * s, tip), mat);
+      shaft.quaternion.copy(q);
+      shaft.position.copy(at(tip / 2));
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.9 * s, 2.4 * s, 20), mat);
+      cone.quaternion.copy(q);
+      cone.position.copy(at(tip + 1.2 * s));
+      // The arrow is picked from just past the cube to the end of the cone.
+      const from = cube + 1.2 * s, len = tip + 2.4 * s - from;
+      const arrowPick = new THREE.Mesh(new THREE.CylinderGeometry(1.1 * s, 1.1 * s, len), this.mats.pick);
+      arrowPick.quaternion.copy(q);
+      arrowPick.position.copy(at(from + len / 2));
+      add({ kind: "move", axis }, mat, [shaft, cone], arrowPick);
+      // Scale cube on the shaft, just outside the face.
+      const box = new THREE.Mesh(new THREE.BoxGeometry(1.3 * s, 1.3 * s, 1.3 * s), mat);
+      box.position.copy(at(cube));
+      const boxPick = new THREE.Mesh(new THREE.BoxGeometry(2.2 * s, 2.2 * s, 2.2 * s), this.mats.pick);
+      boxPick.position.copy(at(cube));
+      add({ kind: "scale", axis }, mat, [box], boxPick);
     }
-    const top = new THREE.Mesh(square, this.mats.handle);
-    top.position.set(b.x, b.y, topOf(b) + s);
-    top.renderOrder = 10;
-    top.userData.handle = { kind: "top" } satisfies Handle;
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(s * 0.7, 16, 12), this.mats.rotate);
-    // The rotate handle sits off the block's +x/+y corner.
-    const r = Math.hypot(b.w, b.d) / 2 + 2 * s;
-    const a = (b.rot * Math.PI) / 180 + Math.atan2(b.d, b.w);
-    ball.position.set(b.x + r * Math.cos(a), b.y + r * Math.sin(a), b.base + 0.05);
-    ball.renderOrder = 10;
-    ball.userData.handle = { kind: "rotate" } satisfies Handle;
-    this.handles.add(top, ball);
+    // Rotate arc about z (blue, as the axis it turns about), flat on the base, between +x and +y.
+    const R = Math.hypot(b.w, b.d) / 2 + 4 * s;
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(R, 0.22 * s, 8, 48, Math.PI / 3), this.mats.z);
+    const arcPick = new THREE.Mesh(new THREE.TorusGeometry(R, 1.1 * s, 6, 48, Math.PI / 3), this.mats.pick);
+    for (const t of [arc, arcPick]) { t.rotation.z = Math.PI / 12; t.position.z = 0.05; }
+    add({ kind: "rotate" }, this.mats.z, [arc], arcPick);
+    this.handles.add(g);
+    this.paintHover();
+  }
+
+  /** Lights the hovered gumball part yellow, the others in their axis colour. */
+  private paintHover() {
+    for (const [key, p] of this.parts) for (const m of p.meshes) m.material = key === this.hovered ? this.mats.hover : p.mat;
   }
 
   private clearBlocks() {
@@ -289,10 +338,10 @@ export class MassEditor {
 
   private disposeChildren(g: THREE.Group) {
     const geoms = new Set<THREE.BufferGeometry>();
-    for (const c of g.children) {
+    g.traverse((c) => {
       const gm = (c as THREE.Mesh).geometry;
       if (gm) geoms.add(gm);
-    }
+    });
     geoms.forEach((x) => x.dispose());
     g.clear();
   }
@@ -322,7 +371,7 @@ export class MassEditor {
     const p = this.ndc(e);
     if (!p) return;
     this.ray.setFromCamera(p, this.vp.camera);
-    const hit = this.ray.intersectObjects(this.handles.children, false)[0] ?? this.ray.intersectObjects(this.blocksGroup.children, false)[0];
+    const hit = this.ray.intersectObjects(this.handles.children, true)[0] ?? this.ray.intersectObjects(this.blocksGroup.children, false)[0];
     if (!hit) {
       this.down = { x: e.clientX, y: e.clientY };
       window.addEventListener("pointerup", this.onUp, true);
@@ -338,7 +387,7 @@ export class MassEditor {
     if (!handle && this.host.selected() !== id) this.host.select(id);
     const local = hit.point.clone().sub(new THREE.Vector3(...this.host.offset()));
     let plane: THREE.Plane;
-    if (handle?.kind === "top") {
+    if (handle && handle.kind !== "rotate" && handle.axis === "z") {
       // Vertical plane through the handle, facing the camera.
       const view = new THREE.Vector3();
       this.vp.camera.getWorldDirection(view);
@@ -362,23 +411,50 @@ export class MassEditor {
     e.stopPropagation();
     const free = e.altKey;
     const dx = p.x - d.from.x, dy = p.y - d.from.y;
+    const dz = p.z - d.from.z;
+    const snap = free ? 0 : MOVE_SNAP;
     let next = d.start;
     const b = d.block;
-    if (d.what === "move") next = moveBlock(d.start, d.id, dx, dy, free ? 0 : MOVE_SNAP);
-    else if (d.what.kind === "face") {
-      const { ux, uy } = axes(b);
-      const n = d.what.face[1] === "x" ? ux : uy;
-      const sgn = d.what.face[0] === "+" ? 1 : -1;
-      next = resizeFace(d.start, d.id, d.what.face, sgn * (dx * n[0] + dy * n[1]), free ? 0 : MOVE_SNAP);
-    } else if (d.what.kind === "top") next = setHeightByDrag(d.start, d.id, heightOf(b) + (p.z - d.from.z));
-    else {
+    const w = d.what;
+    if (w === "move") next = moveBlock(d.start, d.id, dx, dy, snap);
+    else if (w.kind === "rotate") {
       const a0 = Math.atan2(d.from.y - b.y, d.from.x - b.x), a1 = Math.atan2(p.y - b.y, p.x - b.x);
       next = rotateBlock(d.start, d.id, b.rot + ((a1 - a0) * 180) / Math.PI, free ? 0 : ROT_SNAP);
+    } else if (w.axis === "z") {
+      next = w.kind === "move" ? setBase(d.start, d.id, b.base + dz, snap) : setHeightByDrag(d.start, d.id, heightOf(b) + dz);
+    } else {
+      // Pointer travel along the block's own axis, snapped as a distance (not per world coordinate).
+      const { ux, uy } = axes(b);
+      const u = w.axis === "x" ? ux : uy;
+      const t = dx * u[0] + dy * u[1];
+      if (w.kind === "move") {
+        const ts = snapTo(t, snap);
+        next = moveBlock(d.start, d.id, u[0] * ts, u[1] * ts);
+      } else if (e.shiftKey) next = resizeFace(d.start, d.id, w.axis === "x" ? "+x" : "+y", t, snap);
+      else next = scaleAxis(d.start, d.id, w.axis, (w.axis === "x" ? b.w : b.d) + 2 * t, snap);
     }
     if (!d.moved && Math.hypot(dx, dy, p.z - d.from.z) < 1e-6) return;
     d.moved = true;
     this.stale.add(d.id);
     this.host.preview(next);
+  };
+
+  /** Hover (no button held): lights the gumball part under the pointer. */
+  private onHover = (e: PointerEvent) => {
+    if (this.drag || !this.parts.size) return;
+    let key: string | null = null;
+    if (e.target === this.vp.renderer.domElement) {
+      const p = this.ndc(e);
+      if (p) {
+        this.ray.setFromCamera(p, this.vp.camera);
+        const h = this.ray.intersectObjects(this.handles.children, true)[0]?.object.userData.handle as Handle | undefined;
+        key = h ? handleKey(h) : null;
+      }
+    }
+    if (key === this.hovered) return;
+    this.hovered = key;
+    this.paintHover();
+    this.vp.requestRender();
   };
 
   private onUp = (e: PointerEvent) => {
@@ -418,6 +494,11 @@ export function keyForEditor(e: { target: EventTarget | null }): boolean {
   if (!t || typeof t.closest !== "function") return true;
   if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable) return false;
   return !t.closest("[aria-modal='true'], button, [role=dialog]");
+}
+
+/** Gumball parts are drawn over the blocks (no depth test), as in Rhino. */
+function gumballMat(color: number) {
+  return new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.95 });
 }
 
 /** Plain box (8 corners) for edge lines. */

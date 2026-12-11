@@ -40,12 +40,12 @@ as its model file. The editable blocks are saved in `analyses.massing`
 | File | Role |
 | --- | --- |
 | `model.ts` | Pure data: blocks, limits, corners, footprint, `parseMassing` / `serializeModel`, `modelKey` |
-| `ops.ts` | Pure editing operations (add, duplicate, delete, move, resize a face, roof drag in whole floors, rotate, role) and `History` (undo / redo, 200 steps) |
+| `ops.ts` | Pure editing operations (add, duplicate, delete, move, resize a face, scale about the centre, base height, roof drag in whole floors, rotate, role) and `History` (undo / redo, 200 steps) |
 | `mesh.ts` | Closed outward meshes, faces with normals and areas, volume / area / closedness checks, the `.noorlink` snapshot, block quantities (footprint, GFA, volume, envelope) |
 | `solar.ts` | Live radiation (worker only): period sky × cosine per cell, patches hidden by other blocks removed (ray-box slab test), ground reflection added unobstructed; summary by N/E/S/W/roof |
 | `compute.ts`, `worker.ts`, `client.ts` | Massing worker: keeps the parsed climate and period skies; climate text sent once per climate |
 | `scheduler.ts` | `LiveScheduler`: debounce, one job at a time, latest input only, stale results dropped |
-| `editor.ts` | 3D view: draws blocks (cells coloured by radiation), casts shadows, handles, pointer and key editing |
+| `editor.ts` | 3D view: draws blocks (cells coloured by radiation), casts shadows, the Rhino-style gumball (x red / y green / z blue arrows to move, cubes to scale, arc to rotate, hover yellow), pointer and key editing |
 | `panel.ts` | Panel: list and fields, buttons, results, model link status; commits the massing as the model after edits pause |
 | `module.ts` | Registry entry (tab `sun`), host wiring (services below) |
 | `placement.ts` | Massing coordinates ↔ world (`world = massing + shift − sourceOrigin`) |

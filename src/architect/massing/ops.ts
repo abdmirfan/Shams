@@ -85,6 +85,22 @@ export function resizeFace(m: MassingModel, id: number, face: SideFace, delta: n
   });
 }
 
+/**
+ * Scales a block along its own x (width) or y (depth) about its centre (the gumball's scale
+ * handles): the centre stays, both faces move. With `snap`, the new size is a multiple of it.
+ */
+export function scaleAxis(m: MassingModel, id: number, axis: "x" | "y", size: number, snap = 0): MassingModel {
+  return replace(m, id, () => {
+    const s = Math.max(LIMITS.minSize, Math.min(LIMITS.maxSize, snapTo(size, snap)));
+    return axis === "x" ? { w: mm(s) } : { d: mm(s) };
+  });
+}
+
+/** Raises or lowers a block's base (the gumball's blue arrow): never below the ground. */
+export function setBase(m: MassingModel, id: number, base: number, snap = 0): MassingModel {
+  return replace(m, id, () => ({ base: Math.max(0, snapTo(base, snap)) }));
+}
+
 /** Drags the roof to `height` metres above the base: floors = round(height / floorHeight), at least 1. */
 export function setHeightByDrag(m: MassingModel, id: number, height: number): MassingModel {
   return replace(m, id, (b) => ({ floors: Math.max(1, Math.round(height / b.floorHeight)) }));
