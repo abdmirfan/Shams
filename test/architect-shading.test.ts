@@ -151,3 +151,44 @@ describe("window from model triangles", () => {
     expect(frame.origin[2]).toBeCloseTo(1, 9);
   });
 });
+
+import { shadeBenefit } from "../src/architect/shading/benefit";
+import { designSummary } from "../src/architect/shading/summary";
+import { DEFAULT_WINTER } from "../src/architect/shading/period";
+
+describe("radiation-benefit cells and summary", () => {
+  const f = verticalWindow(180, 1.5, 1.6);
+  const dni = new Float32Array(8760);
+  const tdb = new Float32Array(8760);
+  for (let h = 0; h < 8760; h++) {
+    dni[h] = 500 + 300 * Math.sin(h);
+    const doy = Math.floor(h / 24);
+    tdb[h] = 22 - 14 * Math.cos(((doy - 15) / 365) * 2 * Math.PI) + 6 * Math.sin((((h % 24) - 9) / 24) * 2 * Math.PI);
+  }
+  it("conserves the beam: cells + misses = beam on the glass in hot and cool hours", () => {
+    const r = shadeBenefit(f, BAGHDAD, dni, tdb, { quad: [[-1, 0, 1.6], [2.5, 0, 1.6], [2.5, 1.2, 1.6], [-1, 1.2, 1.6]], cu: 14, cv: 6 });
+    const hotSum = r.hot.reduce((a, b) => a + b, 0) + r.missHot;
+    const coolSum = r.cool.reduce((a, b) => a + b, 0) + r.missCool;
+    const hotRef = beamOnGlass(f, [], BAGHDAD, dni, Array.from(tdb, (t) => (t > 28 ? 1 : 0))).unshaded * 1000 * 1.5 * 1.6;
+    const coolRef = beamOnGlass(f, [], BAGHDAD, dni, Array.from(tdb, (t) => (t < 18 ? 1 : 0))).unshaded * 1000 * 1.5 * 1.6;
+    expect(hotSum / hotRef).toBeCloseTo(1, 9);
+    expect(coolSum / coolRef).toBeCloseTo(1, 9);
+    // South overhang: cells nearest the wall catch high summer sun -> positive; outer cells catch low winter sun -> negative.
+    const inner = r.net[0 * 14 + 7], outer = r.net[5 * 14 + 7];
+    expect(inner).toBeGreaterThan(0);
+    expect(outer).toBeLessThan(inner);
+  });
+  it("summary: a sized south overhang meets the cut-off; a shallower one keeps more winter beam", () => {
+    const smp = cutoffSamples(BAGHDAD, DEFAULT_CUTOFF);
+    const d = overhangDepthClosedForm(f, smp) + 1e-4;
+    const els = elementsFor([{ type: "overhang", depth: d, extLeft: 50, extRight: 50 }], 1.5, 1.6);
+    const s = designSummary(f, els, BAGHDAD, dni, DEFAULT_CUTOFF, DEFAULT_WINTER);
+    expect(s.cutoff.worst).toBe(0);
+    expect(s.summer.blocked).toBe(1);
+    // Sizing to 30 Sep 09:00-17:00 solar makes the overhang deep (~1.3 m): it also cuts much winter sun.
+    expect(s.winterKept).toBeGreaterThan(0.3);
+    const half = designSummary(f, elementsFor([{ type: "overhang", depth: d / 2, extLeft: 50, extRight: 50 }], 1.5, 1.6), BAGHDAD, dni, DEFAULT_CUTOFF, DEFAULT_WINTER);
+    expect(half.winterKept).toBeGreaterThan(s.winterKept);
+    expect(half.cutoff.worst).toBeGreaterThan(0);
+  });
+});
