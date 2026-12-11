@@ -443,10 +443,13 @@ async fn cell_job(
 }
 
 /// Model import (OBJ + MTL, STL; noor-core import/mod.rs). Body: meta
-/// {jobId, name, companions?, options?}, arrays `file`, `companion<i>`.
+/// {jobId, name, companions?, options?, openAnyway?}, arrays `file`, `companion<i>`.
 /// Errors are the JSON text {code, params, message}; code "fallback" means
 /// the caller must use the TypeScript importer, "tooBigMemory" that the
-/// model does not fit this machine's memory budget (refused before parsing).
+/// model does not fit this machine's memory (refused before parsing), and
+/// "needsMemoryOk" {gb, freeGb} that it needs more than the comfortable
+/// budget but fits the hard cap: the page asks the user and sends the
+/// request again with `openAnyway: true` (a boolean; the core computes the cap).
 #[tauri::command]
 pub async fn core_import(app: AppHandle, state: State<'_, CoreState>, request: Request<'_>) -> Result<Response, String> {
     crate::guard::guarded(async move {
@@ -509,7 +512,7 @@ fn granted_file(app: &AppHandle, cache: &std::path::Path, v: &serde_json::Value)
 /// model and its companions into the model cache while hashing them and
 /// reads the copy through a memory map, so the file never crosses the IPC
 /// bridge or sits on a heap. Body: meta {jobId, model: {path} | {cached,
-/// name}, companions: [same], options}. Result as `core_import`, plus meta
+/// name}, companions: [same], options, openAnyway?}. Result as `core_import`, plus meta
 /// `cache` {model: {sha256, size, file}, companions: [{name, sha256, size,
 /// file}]} for saving and re-importing from the cache.
 #[tauri::command]
@@ -525,7 +528,10 @@ pub async fn core_import_path(app: AppHandle, state: State<'_, CoreState>, reque
             companions.push(granted_file(&app, &cache, c)?);
         }
         let options = r.meta.get("options").cloned().unwrap_or(serde_json::json!({}));
-        let out = run_job(&app, &state, &id, move |p| noor_core::import::run_path(&model, &name, &companions, options, &cache, p)).await?;
+        // "Open anyway" after a needsMemoryOk answer: only a yes or no from the page; the core
+        // works out the hard cap itself (noor-core import::Budget).
+        let open_anyway = r.meta.get("openAnyway").and_then(|v| v.as_bool()) == Some(true);
+        let out = run_job(&app, &state, &id, move |p| noor_core::import::run_path_with(&model, &name, &companions, options, &cache, p, open_anyway)).await?;
         respond(&state, out)
     })
     .await

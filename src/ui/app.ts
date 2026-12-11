@@ -10,6 +10,7 @@ import { displayUnit, lenNum, setDisplayUnit } from "./lengths";
 import { ACCEPT, applyPlacement, applyProjectRoles, disposeSources, ImportError, importDisk, importFile, overrideCounts, type ImportedModel, type ParseOptions, type Role, type Units } from "../import/importer";
 import { AssignTool } from "../viewport/assign";
 import { materialPicker, materialsSection, materialTip } from "./materials";
+import { askOpenAnyway } from "./memoryask";
 import { applyProjectMaterials, projectMaterialsState } from "../materials/scene";
 import { mt } from "../materials/strings";
 import { applyProjectGlass, applyProjectGroups, glassSummary, objectCountsForProject, setGlassTransmits } from "../import/objectroles";
@@ -1134,10 +1135,23 @@ export class App implements ProjectHost {
           this.renderPanel();
         }
       };
-      const io = { signal: abort.signal, parse, onProgress };
-      const model = isDisk(file)
-        ? await importDisk(file, companions.filter(isDisk), io)
-        : await importFile(file, { ...io, companions: companions.filter((c): c is File => !isDisk(c)) });
+      const run = (openAnyway: boolean) => {
+        const io = { signal: abort.signal, parse, onProgress, ...(openAnyway ? { openAnyway } : {}) };
+        return isDisk(file)
+          ? importDisk(file, companions.filter(isDisk), io)
+          : importFile(file, { ...io, companions: companions.filter((c): c is File => !isDisk(c)) });
+      };
+      let model: ImportedModel;
+      try {
+        model = await run(false);
+      } catch (e) {
+        // More memory than the core uses without asking, but within its hard cap: the user decides.
+        if (!(e instanceof ImportError && e.code === "needsMemoryOk") || abort.signal.aborted) throw e;
+        task.update(T.memoryAsk.title, null);
+        if (!(await askOpenAnyway(e.params)) || abort.signal.aborted) throw new ImportError("aborted");
+        task.update(T.report.reading, null);
+        model = await run(true);
+      }
       // The copy the import read and hashed, in memory or in the model cache (never the user's
       // disk-backed File, which cannot be read once the user changes, moves or deletes the file,
       // and whose bytes might no longer match report.sha256). Every import path returns one; if

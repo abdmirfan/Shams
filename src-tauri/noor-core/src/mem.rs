@@ -72,8 +72,22 @@ pub fn try_copy<T: Clone>(s: &[T]) -> Result<Vec<T>, OutOfMemory> {
     Ok(out)
 }
 
-/// (installed, available) physical memory in bytes, if the system says.
-pub fn memory_status() -> Option<(u64, u64)> {
+/// What the system says about memory, in bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SystemMemory {
+    /// Installed physical memory.
+    pub total: u64,
+    /// Available now: on Windows the smaller of free physical memory (free +
+    /// standby) and what can still be committed; on Linux MemAvailable.
+    pub avail: u64,
+    /// What can still be committed: on Windows `ullAvailPageFile` (available
+    /// RAM plus free page file, the commit limit minus the commit charge); on
+    /// Linux MemAvailable + SwapFree.
+    pub commit: u64,
+}
+
+/// Installed, available and committable memory, if the system says.
+pub fn system_memory() -> Option<SystemMemory> {
     #[cfg(windows)]
     {
         #[repr(C)]
@@ -107,7 +121,7 @@ pub fn memory_status() -> Option<(u64, u64)> {
         let ok = unsafe { GlobalMemoryStatusEx(&mut s) };
         if ok != 0 && s.total_phys > 0 {
             // What can still be committed matters too: the smaller of free RAM and free commit charge.
-            return Some((s.total_phys, s.avail_phys.min(s.avail_page_file)));
+            return Some(SystemMemory { total: s.total_phys, avail: s.avail_phys.min(s.avail_page_file), commit: s.avail_page_file });
         }
         None
     }
@@ -120,8 +134,14 @@ pub fn memory_status() -> Option<(u64, u64)> {
             Some(kb * 1024)
         };
         let total = field("MemTotal:")?;
-        Some((total, field("MemAvailable:").unwrap_or(total)))
+        let avail = field("MemAvailable:").unwrap_or(total);
+        Some(SystemMemory { total, avail, commit: avail.saturating_add(field("SwapFree:").unwrap_or(0)) })
     }
+}
+
+/// (installed, available) physical memory in bytes, if the system says.
+pub fn memory_status() -> Option<(u64, u64)> {
+    system_memory().map(|s| (s.total, s.avail))
 }
 
 /// Installed physical memory in bytes, if the system says.
@@ -153,13 +173,40 @@ pub fn budget_from(total: u64, avail: u64) -> u64 {
 /// already loaded, a running job or other apps lower it), or `DEFAULT_BUDGET` when
 /// unknown. `NOOR_CORE_MEMORY_MB` overrides (tests).
 pub fn import_budget() -> u64 {
-    if let Some(mb) = std::env::var("NOOR_CORE_MEMORY_MB").ok().and_then(|v| v.trim().parse::<u64>().ok()) {
-        return mb << 20;
-    }
-    match memory_status() {
-        Some((t, a)) => budget_from(t, a),
-        None => DEFAULT_BUDGET,
-    }
+    import_budgets().comfortable
+}
+
+/// The most an import may use when the user agreed to open a model that
+/// needs more than the comfortable budget ("Open anyway"): half of physical
+/// memory, but never more than what can still be committed (available RAM
+/// plus free page file) minus the 2 GB reserve, and never below the
+/// comfortable budget. Other programs may be paged out meanwhile; the
+/// run-time heap check (Progress::cancelled) still holds the job to it.
+pub fn hard_cap_from(total: u64, commit: u64, comfortable: u64) -> u64 {
+    (total / 2).min(commit.saturating_sub(RESERVE)).max(comfortable)
+}
+
+/// Memory figures for one import (see `import_budgets`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Budgets {
+    /// Used without asking (`budget_from`).
+    pub comfortable: u64,
+    /// Used only after "Open anyway" (`hard_cap_from`); never below `comfortable`.
+    pub hard: u64,
+    /// Available now, as the user is told (`SystemMemory::avail`).
+    pub available: u64,
+}
+
+/// The comfortable budget, the hard cap and the memory available now.
+/// `NOOR_CORE_MEMORY_MB` sets the comfortable budget and
+/// `NOOR_CORE_MEMORY_HARD_MB` the hard cap (tests; the hard cap is never
+/// below the comfortable budget).
+pub fn import_budgets() -> Budgets {
+    let env = |k: &str| std::env::var(k).ok().and_then(|v| v.trim().parse::<u64>().ok()).map(|mb| mb << 20);
+    let sys = system_memory();
+    let comfortable = env("NOOR_CORE_MEMORY_MB").unwrap_or_else(|| sys.map_or(DEFAULT_BUDGET, |s| budget_from(s.total, s.avail)));
+    let hard = env("NOOR_CORE_MEMORY_HARD_MB").unwrap_or_else(|| sys.map_or(comfortable, |s| hard_cap_from(s.total, s.commit, comfortable)));
+    Budgets { comfortable, hard: hard.max(comfortable), available: sys.map_or(comfortable, |s| s.avail) }
 }
 
 /// Heap accounting: every allocation of the process goes through this
@@ -295,6 +342,12 @@ mod tests {
         assert_eq!(budget_from(16 * g, 3 * g), 3 * g / 2);
         assert_eq!(budget_from(16 * g, g), g / 2);
         assert_eq!(budget_from(16 * g, 256 << 20), MIN_BUDGET);
+        // Hard cap: half of RAM, within what can be committed minus the reserve, never below the comfortable budget.
+        assert_eq!(hard_cap_from(16 * g, 28 * g, 3 * g), 8 * g);
+        assert_eq!(hard_cap_from(16 * g, 7 * g, 3 * g), 5 * g);
+        assert_eq!(hard_cap_from(16 * g, g, 3 * g), 3 * g);
+        let b = import_budgets();
+        assert!(b.hard >= b.comfortable && b.comfortable == import_budget());
         // The heap counter follows allocations (absolute: other tests run in parallel and free memory).
         let v: Vec<u8> = try_vec(64 << 20, 1u8).unwrap();
         assert!(live_bytes() >= 64 << 20);

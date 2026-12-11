@@ -13,13 +13,18 @@ import type { Decoded } from "./wire";
 
 const NATIVE_FORMATS = /\.(obj|stl)$/i;
 const PHASES = new Set<ProgressPhase>(["read", "parse", "mesh", "edges", "split", "bvh"]);
-const ERROR_CODES = new Set<ImportErrorCode>(["unsupported", "skp", "blend", "dwg", "tooBig", "empty", "noGeometry", "noMesh", "badFile", "gltfExternal", "aborted", "workerFailedLarge", "tooBigMemory", "stackedFaces", "diskFull", "companionsTooBig"]);
+const ERROR_CODES = new Set<ImportErrorCode>(["unsupported", "skp", "blend", "dwg", "tooBig", "empty", "noGeometry", "noMesh", "badFile", "gltfExternal", "aborted", "workerFailedLarge", "tooBigMemory", "stackedFaces", "diskFull", "companionsTooBig", "needsMemoryOk"]);
 
 export interface NativeImportOptions {
   companions?: File[];
   onProgress?: ProgressFn;
   signal?: AbortSignal;
   parse?: ParseOptions;
+  /**
+   * The user chose "Open anyway" after a needsMemoryOk error: the core may use up to its hard
+   * cap (it works the figure out itself; the page only says yes).
+   */
+  openAnyway?: boolean;
 }
 
 /** Numbers that are not finite travel as strings ("NaN", "Infinity"). */
@@ -84,7 +89,7 @@ export async function nativeImport(file: File, opts: NativeImportOptions = {}): 
   if (opts.signal?.aborted) throw new ImportError("aborted");
   const t0 = performance.now();
   try {
-    const d = await callCore("core_import", { name: file.name, companions: comps.map((c) => c.name), options: opts.parse ?? {} }, arrays, {
+    const d = await callCore("core_import", { name: file.name, companions: comps.map((c) => c.name), options: opts.parse ?? {}, ...(opts.openAnyway ? { openAnyway: true } : {}) }, arrays, {
       signal: opts.signal,
       onPiece,
       onProgress: (stage, f) => { if (PHASES.has(stage as ProgressPhase)) opts.onProgress?.(stage as ProgressPhase, f ?? undefined); },
@@ -159,7 +164,7 @@ export async function nativeImportPath(model: DiskFile, companions: DiskFile[], 
   if (opts.signal?.aborted) throw new ImportError("aborted");
   const t0 = performance.now();
   try {
-    const d = await callCore("core_import_path", { model: ref(model), companions: companions.map(ref), options: opts.parse ?? {} }, {}, {
+    const d = await callCore("core_import_path", { model: ref(model), companions: companions.map(ref), options: opts.parse ?? {}, ...(opts.openAnyway ? { openAnyway: true } : {}) }, {}, {
       signal: opts.signal,
       onProgress: (stage, f) => { if (PHASES.has(stage as ProgressPhase)) opts.onProgress?.(stage as ProgressPhase, f ?? undefined); },
     });
