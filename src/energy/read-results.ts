@@ -67,8 +67,16 @@ export function buildResult({ model, options, series, stamp, envelope, err }: Bu
   };
   // Totals and peaks over the window only (the lead-in days are for the building's thermal state).
   const sum = (v: Float32Array) => { let t = 0; for (let i = w0; i < w1; i++) t += v[i]; return t; };
+  // One index of the output series (a linear search per lookup was quadratic in rooms x windows).
+  const index = new Map<string, Float32Array>();
+  const meters = new Map<string, Float32Array>();
+  for (const s of series.series) {
+    if (s.source === "mtr") { if (!meters.has(s.name)) meters.set(s.name, s.values); continue; }
+    const k = `${s.key.toUpperCase()}\n${s.name}`;
+    if (!index.has(k)) index.set(k, s.values);
+  }
   const find = (key: string, name: string) => {
-    const v = series.series.find((s) => s.key.toUpperCase() === key.toUpperCase() && s.name === name)?.values;
+    const v = index.get(`${key.toUpperCase()}\n${name}`);
     return v && place(v);
   };
   const need = (key: string, name: string) => {
@@ -76,8 +84,9 @@ export function buildResult({ model, options, series, stamp, envelope, err }: Bu
     if (!v) throw new Error(`EnergyPlus output missing: ${name} for ${key}`);
     return v;
   };
-  const meter = (name: string) => { const v = series.series.find((s) => s.source === "mtr" && s.name === name)?.values; return v && place(v); };
-  const scale = (v: Float32Array, k: number) => Float32Array.from(v, (x) => x * k);
+  const meter = (name: string) => { const v = meters.get(name); return v && place(v); };
+  // Plain loops: Float32Array.from with a map function is an order of magnitude slower.
+  const scale = (v: Float32Array, k: number) => { const o = new Float32Array(v.length); for (let i = 0; i < v.length; i++) o[i] = v[i] * k; return o; };
   const conditioned = options.mode !== "free-running";
   const wanted = options.hourlyRooms ? new Set(options.hourlyRooms) : null;
 
@@ -105,12 +114,13 @@ export function buildResult({ model, options, series, stamp, envelope, err }: Bu
     if (!wanted || wanted.has(r.id)) zones.push(z);
   }
 
+  const net = (g: Float32Array, l: Float32Array) => { const o = new Float32Array(g.length); for (let i = 0; i < g.length; i++) o[i] = (g[i] - l[i]) / 3600; return o; };
   const windows: WindowSeries[] = [];
   for (const r of model.rooms) for (const f of r.faces) for (const a of f.apertures) {
     const t = find(a.id, "Surface Window Transmitted Solar Radiation Energy");
     const g = find(a.id, "Surface Window Heat Gain Energy"), l = find(a.id, "Surface Window Heat Loss Energy");
     if (!t || !g || !l) continue;
-    windows.push({ apertureId: a.id, roomId: r.id, transmittedSolar: scale(t, 1 / 3600), netHeatGain: Float32Array.from(g, (x, i) => (x - l[i]) / 3600) });
+    windows.push({ apertureId: a.id, roomId: r.id, transmittedSolar: scale(t, 1 / 3600), netHeatGain: net(g, l) });
   }
 
   const endUses: EndUseTotal[] = [];
