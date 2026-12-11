@@ -4,7 +4,7 @@
  * CSV) and the method. Numbers are in scenario.ts, metrics.ts and run.ts,
  * wording and SVG in format.ts; this file draws and wires.
  *
- * Nothing runs until the user presses Run (a run simulates a whole year).
+ * Nothing runs until the user presses Run (a run simulates the study period and 14 days before it).
  * Every outcome leaves a message in the results area: never a blank panel.
  */
 import { clear, h } from "../../ui/dom";

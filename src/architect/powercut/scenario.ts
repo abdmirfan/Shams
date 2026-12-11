@@ -22,7 +22,7 @@ const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
  * - once: off once, on the first day of the window from `startHour`, for `durationH` hours;
  * - rotation: from `startHour` of the first day, `offH` hours off then `onH` hours on, repeated to the window's end;
  * - allOff: off for the whole window (the year before it is air-conditioned as usual);
- * - freeRunning: no AC at all, the whole year (EnergyPlus free-running mode).
+ * - freeRunning: no AC at all, in the window or the lead-in days before it (EnergyPlus free-running mode).
  */
 export type CutPattern = "daily" | "once" | "rotation" | "allOff" | "freeRunning";
 export const PATTERNS: CutPattern[] = ["daily", "once", "rotation", "allOff", "freeRunning"];
