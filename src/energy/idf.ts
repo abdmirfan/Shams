@@ -110,7 +110,10 @@ export interface IdfOutput {
 /** Invariant number text: no exponent for ordinary values, at most 6 decimals, "-0" avoided. */
 export function num(x: number): string {
   if (!Number.isFinite(x)) throw new Error(`not a finite number: ${x}`);
-  const r = Math.round(x * 1e6) / 1e6;
+  // 6 decimals, but at least 7 significant digits for small values (infiltration per m² is ~1e-4).
+  // Below 1e-8 is geometry noise (no IDF input is that small): written as 0.
+  const a = Math.abs(x);
+  const r = a >= 0.1 ? Math.round(x * 1e6) / 1e6 : a < 1e-8 ? 0 : Number(x.toPrecision(7));
   return (Object.is(r, -0) ? 0 : r).toString();
 }
 
@@ -153,11 +156,14 @@ const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 /** "Until: hh:mm, v" pairs of one 24-hour profile, merging equal neighbours. */
 function untilFields(day: number[], name: string): string[] {
-  if (day.length !== 24 || day.some((v) => !Number.isFinite(v))) throw new Error(`schedule ${name}: a day needs 24 finite values`);
+  const k = day.length / 24;
+  if (![1, 2, 4, 6].includes(k) || day.some((v) => !Number.isFinite(v))) throw new Error(`schedule ${name}: a day needs 24 finite values (or 48, 96, 144 for half-hour, quarter-hour, 10-minute steps)`);
   const f: string[] = [];
-  for (let h = 0; h < 24; h++) {
-    if (h < 23 && day[h + 1] === day[h]) continue;
-    f.push(`Until: ${String(h + 1).padStart(2, "0")}:00`, num(day[h]));
+  const step = 60 / k;
+  for (let i = 0; i < day.length; i++) {
+    if (i < day.length - 1 && day[i + 1] === day[i]) continue;
+    const end = (i + 1) * step;
+    f.push(`Until: ${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`, num(day[i]));
   }
   return f;
 }

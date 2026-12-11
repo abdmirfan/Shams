@@ -52,13 +52,18 @@ def main():
     rows, fails = [], 0
     for case in sorted(os.listdir(runs), key=lambda s: (s.endswith("FF"), s)):
         d = os.path.join(runs, case)
-        if not os.path.isfile(os.path.join(d, "out", "eplusout.sql")):
-            continue
         base = case.replace("-detailed", "")
         ref = REF["cases"].get(base)
-        if not ref:
+        if not ref or not os.path.isfile(os.path.join(d, "in.idf")):
+            continue
+        if not os.path.isfile(os.path.join(d, "out", "eplusout.sql")):
+            # EnergyPlus did not finish: a failure, not a skipped case.
+            fails += 1
+            rows.append((case, "errors", "no results", None, False, None, None, False, None, "?", None))
             continue
         r = results(d)
+        if r["severe"]:
+            fails += 1
         for k in ("heat", "cool", "peakHeat", "peakCool", "minT", "maxT", "meanT"):
             if k not in r or k not in ref:
                 continue
@@ -68,20 +73,20 @@ def main():
             in_progs = lo_p - 1e-9 <= v <= hi_p + 1e-9
             lim = e.get("limits")
             in_lim = None
-            if lim and not e.get("limitsDoubtful"):
+            if lim:
                 lo, hi = min(lim), max(lim)
                 in_lim = lo - 1e-9 <= v <= hi + 1e-9
             ep = e["programs"][EPI] if "programs" in e else None
             diff = (v - ep) if ep is not None else None
             rel = (diff / ep * 100) if ep else None
-            if in_lim is False:
+            if in_lim is False and not case.endswith("-detailed"):
                 fails += 1
-            rows.append((case, k, v, lim, e.get("limitsDoubtful", False), in_lim, (lo_p, hi_p), in_progs, ep, diff, rel))
+            rows.append((case, k, v, lim, False, in_lim, (lo_p, hi_p), in_progs, ep, diff, rel))
         rows.append((case, "errors", r["warnings"], None, False, None, None, r["severe"] == 0, None, r["severe"], None))
     md = ["| Case | Quantity | Noor | Acceptance limits | In limits | Reference programs | In range | EnergyPlus ref | Noor - E+ |", "|---|---|---|---|---|---|---|---|---|"]
     for case, k, v, lim, doubtful, in_lim, rng, in_r, ep, diff, rel in rows:
         if k == "errors":
-            md.append(f"| {case} | EnergyPlus warnings / severe | {v} / {diff} | | | | {'yes' if in_r else 'NO'} | | |")
+            md.append(f"| {case} | EnergyPlus warnings / severe | {v} / {diff} | | | | {'yes' if in_r else '**NO**'} | | |")
             continue
         unit = {"heat": "MWh", "cool": "MWh", "peakHeat": "kW", "peakCool": "kW"}.get(k, "°C")
         lim_s = "" if not lim else f"{min(lim):.2f}-{max(lim):.2f}" + (" (doubtful)" if doubtful else "")
@@ -89,7 +94,7 @@ def main():
         ep_s = "" if ep is None else f"{ep:.3f}"
         d_s = "" if diff is None else (f"{diff:+.3f} ({rel:+.1f} %)" if rel is not None and unit != "°C" else f"{diff:+.2f}")
         md.append(f"| {case} | {k} {unit} | {v:.3f} | {lim_s} | {in_l} | {rng[0]:.3f}-{rng[1]:.3f} | {'yes' if in_r else 'no'} | {ep_s} | {d_s} |")
-    text = "\n".join(md) + f"\n\nOutside the acceptance limits: {fails}\n"
+    text = "\n".join(md) + f"\n\nFailures (outside the acceptance limits, severe errors or no results; detailed-glazing variants not counted): {fails}\n"
     if len(sys.argv) > 2:
         open(sys.argv[2], "w").write(text)
     print(text)

@@ -105,7 +105,10 @@ export interface Schedule {
   id: string;
   names: { en: string; ar: string };
   type: ScheduleType;
-  /** 24 hourly values for each day type; hour i covers i:00-(i+1):00. */
+  /**
+   * 24 hourly values for each day type; hour i covers i:00-(i+1):00. A day may instead hold 48, 96 or 144
+   * values (half-hour, quarter-hour, 10-minute steps), e.g. a thermostat that ramps up over an hour.
+   */
   days: { workday: number[]; weekend: number[]; holiday?: number[]; summerDesign?: number[]; winterDesign?: number[] };
   /** Optional month-by-month override of the day profiles (e.g. school holidays). */
   months?: Partial<Record<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12, { workday: number[]; weekend: number[] }>>;

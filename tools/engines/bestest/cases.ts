@@ -128,8 +128,12 @@ export interface CaseDef {
 }
 
 const flat = (v: number) => Array<number>(24).fill(v);
-/** Case 640/940: 10 °C from 23:00 to 07:00, 20 °C from 07:00 to 23:00 (hour i covers i:00-(i+1):00). */
-const setback = Array.from({ length: 24 }, (_, h) => (h >= 7 && h < 23 ? 20 : 10));
+/**
+ * Case 640/940: 10 °C from 23:00 to 07:00, ramping linearly to 20 °C between 07:00 and 08:00 (Standard
+ * 140-2020 onwards; the setpoint at the end of each 10-minute step), 20 °C until 23:00. 144 ten-minute values,
+ * matching the run's 6 time steps per hour.
+ */
+const setback = Array.from({ length: 144 }, (_, i) => (i < 42 ? 10 : i < 48 ? 10 + (10 * (i - 41)) / 6 : i < 138 ? 20 : 10));
 
 const base = { roof: "roof-600", glazing: "glass-600", windows: "south" as const, heat: flat(20), cool: flat(27) };
 const lo = { ...base, wall: "wall-600", floor: "floor-600" };

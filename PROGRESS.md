@@ -216,7 +216,7 @@ Shared material system (docs/ladybug-parity.md sections 11-12). Library version 
   - Honeybee comparison identical.
 - Opus re-review (`reviews/rereview-rooms-e1.md`) fixed: T-junction early exit removed, glass edges by orientation + width, glass assigned by area nearest first, ground below groundZ, check-ground only for rooms standing on nothing, edge-crossing overlap test, near-straight corners dropped, centre-fan windows, RoomStore restarts waiters, faster Hertel-Mehlhorn. Open nits: N3 (gap side), N4 (closure helper), N6 (averaged plane).
 - Rooms merged (PR 5). The main thread wires the UI (room role, issues list, `services.rooms`, ground level).
-- BESTEST (Standard 140 Section 7): `tools/engines/bestest/`, results in its README and project files `validation/bestest/`. All usable acceptance limits pass. Next: Opus review, then 650/950 (ventilation fan) and 960 (sunspace); terrain setting in the UI (main thread).
+- BESTEST (Standard 140 Section 7): `tools/engines/bestest/`, results in its README and project files `validation/bestest/`. Opus review done (project files reviews/review-bestest.md): 35 of 36 annual loads in limits, 900 cooling fails (+10.8 % vs E+). Next: 650/950 (ventilation fan) and 960 (sunspace); terrain setting in the UI (main thread).
 
 ## PAUSED 2026-12-11 08:07 Baghdad (Irfan asleep; resume only on his go)
 Main build state at the pause (main 0db560a):

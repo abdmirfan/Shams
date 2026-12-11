@@ -23,10 +23,13 @@ tools/engines/bestest/run.sh <energyplus> <USA_CO_Denver.Intl.AP.725650_TMY3.epw
 
 **Case inputs.** Standard 140-2023 Section 7, as encoded in the Modelica Buildings Library's validation models (`Buildings.ThermalZones.Detailed.Validation.BESTEST`, BSD-3). The standard's own files on data.ashrae.org are blocked from the build machine. Only values were taken from that library, no code.
 
-**Reference results.** `reference.json`, from `Std140_TF_Results.xlsx` and Addendum b Tables A3-1 to A3-4, as listed in the same library's User's Guide. Three acceptance-limit rows there look mistyped, so they are flagged and not used:
-- 660 heating;
-- 900 cooling;
-- 910 cooling.
+**Reference results.** `reference.json`, from `Std140_TF_Results.xlsx` and Addendum b Tables A3-1 to A3-4, as listed in the same library's User's Guide. Two printing errors are corrected in `reference.json`:
+- 910 cooling limits are printed swapped.
+- `Case660.mo` gives 4.68 as the heating lower limit, where the User's Guide table gives 2.68.
+
+The acceptance limits do not always contain every reference program; the User's Guide marks those cells red. They are used as printed.
+
+The program columns are the six programs of the standard. The library's own result (MBL) is kept apart, under `mbl`.
 
 Before release, check `reference.json` against the standard's own spreadsheet.
 
@@ -53,11 +56,14 @@ Before release, check `reference.json` against the standard's own spreadsheet.
 | Glass 660 | 1.38 | 0.438 | 0.39 |
 | Glass 670 | 5.904 | 0.859 | 0.834 |
 
-- The detailed layers themselves were also run for cases 600, 660 and 670. The tables are below.
+- With `NOOR_BESTEST_OUT` set, the test also writes cases 600, 660 and 670 with the detailed layers (`<case>-detailed`), for comparison.
 
 **Loads and controls**
 - Internal gains: 200 W, 60 % radiant (new `radiantFraction` on equipment).
 - Infiltration: 0.414 ACH. EnergyPlus's exterior area includes the raised floor.
+- Thermostat: 20 °C heating and 27 °C cooling.
+  - 640/940 set back to 10 °C from 23:00 and ramp linearly back to 20 °C between 07:00 and 08:00. This uses 10-minute day schedules (new: a day may hold 48, 96 or 144 values).
+  - 685/695/985/995 hold 19.9/20.1 °C.
 - Ideal loads with no limits. The sensible heating and cooling outputs are what the standard reports.
 
 **Site**
@@ -65,32 +71,41 @@ Before release, check `reference.json` against the standard's own spreadsheet.
 
 ## Result (EnergyPlus 25.2, 2026-12-11)
 
-**Acceptance and warnings**
-- All 33 annual heating and cooling loads that have usable acceptance limits are inside them.
-- The 3 rows with mistyped limits are close to the reference programs:
-  - 660 heating: 3.52 MWh, programs 3.57-3.82.
-  - 900 cooling: 2.76 MWh, programs 2.27-2.71.
-  - 910 cooling: 1.54 MWh, programs 1.19-1.62.
-- EnergyPlus reports 0 severe errors in every case. The 4-5 warnings per case are psychrometric warnings on Denver's dry, low-pressure air (they appear in the free-floating cases too).
+**Acceptance limits**
+- 35 of the 36 annual heating and cooling loads are inside the acceptance limits.
+- 900 cooling is outside: 2.757 MWh against the limits of 2.35-2.60. It is also above all six programs (2.27-2.71) and 10.8 % above EnergyPlus's own result.
+- EnergyPlus reports 0 severe errors in every case. The 4 warnings per case are psychrometric warnings on Denver's dry, low-pressure air; they appear in the free-floating cases too.
 
-**Against EnergyPlus's own Standard 140 result, as differences in Noor's results**
-- Heating is 1-14 % lower; it is 23-27 % lower in 980/995, where the loads are small.
-- Cooling is 1-13 % higher.
-- Free-floating maximum temperatures are 2-7 °C higher.
-- Noor is still inside the spread of the seven reference programs for most quantities.
+**Against the six reference programs and EnergyPlus's own Standard 140 result**
 
-**What drives the difference.** Each of these choices moves the results by 5-10 %. None is an error:
-- terrain;
-- outside convection model;
-- inside convection model;
-- simple or detailed glazing.
+| Quantity | Inside the programs' range | Noor - EnergyPlus |
+|---|---|---|
+| Annual heating | 15 of 18 | -5 % to -14 %; -23 % and -27 % in 995/980 (loads under 1 MWh) |
+| Annual cooling | 6 of 18 | +1 % to +13 % |
+| Peak heating | 17 of 18 | -0.3 % to -10 % |
+| Peak cooling | 9 of 18 | -1 % to +23 % (shaded high-mass 910 highest) |
+| Free-floating maximum | 1 of 4 | +1.9 to +7.3 °C |
+| Free-floating minimum and mean | 7 of 8 | within 1.7 °C |
 
-**Setback cases.** Peak heating in 640 and 940 is 23-39 % above the reference programs. Noor's ideal loads have no capacity limit, so the whole setback recovery falls in the 07:00-08:00 hour. The annual energy is not affected.
+The setback cases now match: with the morning ramp, peak heating is 4.54 kW in 640 (EnergyPlus 4.56) and 3.00 kW in 940 (EnergyPlus 3.14).
 
-**Terrain**
+**The bias: Noor runs warm.** Heating is lower, and cooling and peak temperatures are higher. The effect is strongest in the high-mass cases.
+- An independent review found no input error behind it (`reviews/review-bestest.md` in project files).
+- Glazing explains part of it. With the standard's detailed glass layers instead of simple glazing:
+  - 600 cooling is +1.8 % against EnergyPlus (simple glazing: +4.3 %);
+  - 660 cooling is +2.7 % (simple: +5.9 %);
+  - 670 cooling is +1.6 % (simple: +3.4 %);
+  - heating moves by under 1.5 %.
+- The rest depends on modelling choices that each move the results by 5-10 %:
+  - inside convection (TARP; EnergyPlus's adaptive algorithm brings 900 cooling to 2.54 MWh);
+  - outside convection (DOE-2);
+  - terrain.
+- Which settings EnergyPlus's own Standard 140 run used is not known here. Noor is not tuned to the reference: the settings above are Noor's defaults, except terrain.
+
+**Terrain matters**
 - Noor's default terrain is "City", as in Honeybee.
-- In the BESTEST box, "City" cuts the wind at the walls about 3×. It raises cooling by up to 10 % compared with "Country", and moves cooling out of the acceptance limits in 4 cases.
-- Terrain must therefore be a site setting the user can see, not a fixed choice.
+- In the BESTEST box, "City" cuts the wind at the walls about 3×. It raises cooling by up to 10 % compared with "Country" (open site, used here), and moves cooling out of the limits in 4 cases.
+- Terrain must be a site setting the user can see.
 
 **Cases not run yet**
 - 650/950: night ventilation fan. Noor has no plain scheduled ventilation fan yet.
@@ -99,104 +114,131 @@ Before release, check `reference.json` against the standard's own spreadsheet.
 ## Results: Noor (simple glazing) against the reference
 
 | Case | Quantity | Noor | Acceptance limits | In limits | Reference programs | In range | EnergyPlus ref | Noor - E+ |
-| 600 | heat MWh | 4.032 | 3.75-4.98 | yes | 3.993-4.504 | yes | 4.324 | -0.292 (-6.8 %) |
+|---|---|---|---|---|---|---|---|---|
+| 600 | heat MWh | 4.030 | 3.75-4.98 | yes | 3.993-4.504 | yes | 4.324 | -0.294 (-6.8 %) |
 | 600 | cool MWh | 6.288 | 5.00-6.83 | yes | 5.432-6.162 | no | 6.027 | +0.261 (+4.3 %) |
-| 600 | peakHeat kW | 3.065 |  |  | 3.020-3.359 | yes | 3.204 | -0.139 (-4.3 %) |
+| 600 | peakHeat kW | 3.064 |  |  | 3.020-3.359 | yes | 3.204 | -0.140 (-4.4 %) |
 | 600 | peakCool kW | 6.570 |  |  | 5.422-6.481 | no | 6.352 | +0.218 (+3.4 %) |
-| 610 | heat MWh | 4.080 | 3.61-5.27 | yes | 4.066-4.592 | yes | 4.375 | -0.295 (-6.7 %) |
-| 610 | cool MWh | 4.515 | 2.74-6.03 | yes | 4.117-4.812 | yes | 4.333 | +0.182 (+4.2 %) |
-| 610 | peakHeat kW | 3.052 |  |  | 3.021-3.360 | yes | 3.192 | -0.140 (-4.4 %) |
+| 600 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 610 | heat MWh | 4.078 | 3.61-5.27 | yes | 4.066-4.592 | yes | 4.375 | -0.297 (-6.8 %) |
+| 610 | cool MWh | 4.515 | 2.74-6.03 | yes | 4.117-4.382 | no | 4.333 | +0.182 (+4.2 %) |
+| 610 | peakHeat kW | 3.050 |  |  | 3.021-3.360 | yes | 3.192 | -0.142 (-4.4 %) |
 | 610 | peakCool kW | 6.375 |  |  | 5.331-6.432 | yes | 6.135 | +0.240 (+3.9 %) |
-| 620 | heat MWh | 4.160 | 3.67-5.38 | yes | 4.094-4.719 | yes | 4.485 | -0.325 (-7.2 %) |
-| 620 | cool MWh | 4.250 | 2.76-5.19 | yes | 3.841-4.404 | yes | 4.060 | +0.190 (+4.7 %) |
-| 620 | peakHeat kW | 3.092 |  |  | 3.038-3.385 | yes | 3.229 | -0.137 (-4.2 %) |
-| 620 | peakCool kW | 4.788 |  |  | 3.955-4.797 | yes | 4.797 | -0.009 (-0.2 %) |
-| 630 | heat MWh | 4.441 | 3.69-6.12 | yes | 4.356-5.139 | yes | 4.784 | -0.343 (-7.2 %) |
-| 630 | cool MWh | 2.957 | 1.08-4.42 | yes | 2.573-3.318 | yes | 2.836 | +0.121 (+4.3 %) |
-| 630 | peakHeat kW | 3.069 |  |  | 3.039-3.388 | yes | 3.207 | -0.138 (-4.3 %) |
-| 630 | peakCool kW | 4.208 |  |  | 3.526-4.251 | yes | 4.212 | -0.004 (-0.1 %) |
-| 640 | heat MWh | 2.624 | 1.58-3.76 | yes | 2.403-2.710 | yes | 2.662 | -0.038 (-1.4 %) |
-| 640 | cool MWh | 6.086 | 4.44-6.86 | yes | 5.237-5.893 | no | 5.763 | +0.323 (+5.6 %) |
-| 640 | peakHeat kW | 5.621 |  |  | 4.039-4.658 | no | 4.559 | +1.062 (+23.3 %) |
-| 640 | peakCool kW | 6.533 |  |  | 5.365-6.429 | no | 6.297 | +0.236 (+3.8 %) |
-| 660 | heat MWh | 3.516 | 2.68-4.82 (doubtful) |  | 3.574-3.821 | no | 3.707 | -0.191 (-5.2 %) |
-| 660 | cool MWh | 3.423 | 1.91-4.33 | yes | 2.966-3.340 | no | 3.232 | +0.191 (+5.9 %) |
-| 660 | peakHeat kW | 2.706 |  |  | 2.620-2.955 | yes | 2.831 | -0.125 (-4.4 %) |
+| 610 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 620 | heat MWh | 4.158 | 3.67-5.38 | yes | 4.094-4.719 | yes | 4.485 | -0.327 (-7.3 %) |
+| 620 | cool MWh | 4.251 | 2.76-5.19 | yes | 3.841-4.404 | yes | 4.060 | +0.191 (+4.7 %) |
+| 620 | peakHeat kW | 3.091 |  |  | 3.038-3.385 | yes | 3.229 | -0.138 (-4.3 %) |
+| 620 | peakCool kW | 4.787 |  |  | 3.955-4.797 | yes | 4.797 | -0.010 (-0.2 %) |
+| 620 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 630 | heat MWh | 4.439 | 3.69-6.12 | yes | 4.356-5.139 | yes | 4.784 | -0.345 (-7.2 %) |
+| 630 | cool MWh | 2.957 | 1.08-4.42 | yes | 2.573-3.074 | yes | 2.836 | +0.121 (+4.3 %) |
+| 630 | peakHeat kW | 3.068 |  |  | 3.039-3.388 | yes | 3.207 | -0.139 (-4.3 %) |
+| 630 | peakCool kW | 4.207 |  |  | 3.526-4.212 | yes | 4.212 | -0.005 (-0.1 %) |
+| 630 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 640 | heat MWh | 2.482 | 1.58-3.76 | yes | 2.403-2.682 | yes | 2.662 | -0.180 (-6.8 %) |
+| 640 | cool MWh | 6.022 | 4.44-6.86 | yes | 5.237-5.893 | no | 5.763 | +0.259 (+4.5 %) |
+| 640 | peakHeat kW | 4.543 |  |  | 4.039-4.658 | yes | 4.559 | -0.016 (-0.3 %) |
+| 640 | peakCool kW | 6.520 |  |  | 5.365-6.429 | no | 6.297 | +0.223 (+3.5 %) |
+| 640 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 660 | heat MWh | 3.514 | 2.68-4.82 | yes | 3.574-3.821 | no | 3.707 | -0.193 (-5.2 %) |
+| 660 | cool MWh | 3.424 | 1.91-4.33 | yes | 2.966-3.340 | no | 3.232 | +0.192 (+5.9 %) |
+| 660 | peakHeat kW | 2.705 |  |  | 2.620-2.955 | yes | 2.831 | -0.126 (-4.4 %) |
 | 660 | peakCool kW | 3.872 |  |  | 3.343-3.933 | yes | 3.770 | +0.102 (+2.7 %) |
-| 670 | heat MWh | 5.355 | 4.00-7.96 | yes | 5.300-6.476 | yes | 5.616 | -0.261 (-4.6 %) |
-| 670 | cool MWh | 6.846 | 5.05-7.67 | yes | 5.954-6.623 | no | 6.623 | +0.223 (+3.4 %) |
-| 670 | peakHeat kW | 3.725 |  |  | 3.655-4.295 | yes | 3.854 | -0.129 (-3.4 %) |
-| 670 | peakCool kW | 7.011 |  |  | 5.839-6.925 | no | 6.806 | +0.205 (+3.0 %) |
-| 680 | heat MWh | 1.907 | 1.21-3.08 | yes | 1.732-2.286 | yes | 2.180 | -0.273 (-12.5 %) |
-| 680 | cool MWh | 6.744 | 5.13-7.70 | yes | 5.932-6.529 | no | 6.444 | +0.300 (+4.7 %) |
-| 680 | peakHeat kW | 1.928 |  |  | 1.778-2.126 | yes | 2.052 | -0.124 (-6.1 %) |
+| 660 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 670 | heat MWh | 5.353 | 4.00-7.96 | yes | 5.300-6.140 | yes | 5.616 | -0.263 (-4.7 %) |
+| 670 | cool MWh | 6.847 | 5.05-7.67 | yes | 5.954-6.623 | no | 6.623 | +0.224 (+3.4 %) |
+| 670 | peakHeat kW | 3.724 |  |  | 3.655-4.221 | yes | 3.854 | -0.130 (-3.4 %) |
+| 670 | peakCool kW | 7.012 |  |  | 5.839-6.925 | no | 6.806 | +0.206 (+3.0 %) |
+| 670 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 680 | heat MWh | 1.905 | 1.21-3.08 | yes | 1.732-2.286 | yes | 2.180 | -0.275 (-12.6 %) |
+| 680 | cool MWh | 6.745 | 5.13-7.70 | yes | 5.932-6.529 | no | 6.444 | +0.301 (+4.7 %) |
+| 680 | peakHeat kW | 1.927 |  |  | 1.778-2.126 | yes | 2.052 | -0.125 (-6.1 %) |
 | 680 | peakCool kW | 6.996 |  |  | 5.761-7.051 | yes | 6.770 | +0.226 (+3.3 %) |
-| 685 | heat MWh | 4.524 | 4.08-5.75 | yes | 4.532-5.042 | no | 4.877 | -0.353 (-7.2 %) |
+| 680 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 685 | heat MWh | 4.522 | 4.08-5.75 | yes | 4.532-5.042 | no | 4.877 | -0.355 (-7.3 %) |
 | 685 | cool MWh | 9.216 | 7.70-10.14 | yes | 8.238-9.130 | no | 9.119 | +0.097 (+1.1 %) |
-| 685 | peakHeat kW | 3.076 |  |  | 3.032-3.374 | yes | 3.223 | -0.147 (-4.6 %) |
+| 685 | peakHeat kW | 3.075 |  |  | 3.032-3.374 | yes | 3.223 | -0.148 (-4.6 %) |
 | 685 | peakCool kW | 7.259 |  |  | 6.071-7.159 | no | 7.107 | +0.152 (+2.1 %) |
-| 695 | heat MWh | 2.476 | 1.70-3.81 | yes | 2.385-2.892 | yes | 2.802 | -0.326 (-11.6 %) |
+| 685 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 695 | heat MWh | 2.474 | 1.70-3.81 | yes | 2.385-2.892 | yes | 2.802 | -0.328 (-11.7 %) |
 | 695 | cool MWh | 9.285 | 7.49-10.58 | yes | 8.386-9.172 | no | 9.172 | +0.113 (+1.2 %) |
-| 695 | peakHeat kW | 1.925 |  |  | 1.795-2.138 | yes | 2.072 | -0.147 (-7.1 %) |
+| 695 | peakHeat kW | 1.924 |  |  | 1.795-2.138 | yes | 2.072 | -0.148 (-7.1 %) |
 | 695 | peakCool kW | 7.495 |  |  | 6.232-7.541 | yes | 7.334 | +0.161 (+2.2 %) |
-| 900 | heat MWh | 1.428 | 1.04-2.28 | yes | 1.379-1.814 | yes | 1.664 | -0.236 (-14.2 %) |
-| 900 | cool MWh | 2.757 | 2.35-2.60 (doubtful) |  | 2.267-2.714 | no | 2.489 | +0.268 (+10.8 %) |
-| 900 | peakHeat kW | 2.563 |  |  | 2.443-2.778 | yes | 2.687 | -0.124 (-4.6 %) |
+| 695 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 900 | heat MWh | 1.427 | 1.04-2.28 | yes | 1.379-1.814 | yes | 1.664 | -0.237 (-14.3 %) |
+| 900 | cool MWh | 2.757 | 2.35-2.60 | **NO** | 2.267-2.714 | no | 2.489 | +0.268 (+10.8 %) |
+| 900 | peakHeat kW | 2.562 |  |  | 2.443-2.778 | yes | 2.687 | -0.125 (-4.7 %) |
 | 900 | peakCool kW | 3.460 |  |  | 2.556-3.376 | no | 3.040 | +0.420 (+13.8 %) |
-| 910 | heat MWh | 1.696 | 1.56-2.30 | yes | 1.648-2.163 | yes | 1.956 | -0.260 (-13.3 %) |
-| 910 | cool MWh | 1.543 | 0.86-2.00 (doubtful) |  | 1.191-1.615 | yes | 1.383 | +0.160 (+11.5 %) |
-| 910 | peakHeat kW | 2.578 |  |  | 2.469-2.799 | yes | 2.699 | -0.121 (-4.5 %) |
-| 910 | peakCool kW | 2.739 |  |  | 2.081-2.722 | no | 2.222 | +0.517 (+23.2 %) |
-| 920 | heat MWh | 2.998 | 2.55-4.20 | yes | 2.956-3.607 | yes | 3.337 | -0.339 (-10.2 %) |
+| 900 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 910 | heat MWh | 1.695 | 1.56-2.30 | yes | 1.648-2.163 | yes | 1.956 | -0.261 (-13.4 %) |
+| 910 | cool MWh | 1.543 | 0.86-2.00 | yes | 1.191-1.490 | no | 1.383 | +0.160 (+11.6 %) |
+| 910 | peakHeat kW | 2.577 |  |  | 2.469-2.799 | yes | 2.699 | -0.122 (-4.5 %) |
+| 910 | peakCool kW | 2.739 |  |  | 2.081-2.722 | no | 2.222 | +0.517 (+23.3 %) |
+| 910 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 920 | heat MWh | 2.996 | 2.55-4.20 | yes | 2.956-3.607 | yes | 3.337 | -0.341 (-10.2 %) |
 | 920 | cool MWh | 2.898 | 2.43-3.08 | yes | 2.549-3.128 | yes | 2.731 | +0.167 (+6.1 %) |
-| 920 | peakHeat kW | 2.643 |  |  | 2.512-2.895 | yes | 2.770 | -0.127 (-4.6 %) |
-| 920 | peakCool kW | 3.239 |  |  | 2.710-3.481 | yes | 3.260 | -0.021 (-0.7 %) |
-| 930 | heat MWh | 3.645 | 2.75-5.35 | yes | 3.524-4.384 | yes | 3.994 | -0.349 (-8.7 %) |
-| 930 | cool MWh | 2.039 | 1.24-2.64 | yes | 1.654-2.174 | yes | 1.919 | +0.120 (+6.3 %) |
-| 930 | peakHeat kW | 2.658 |  |  | 2.537-2.968 | yes | 2.785 | -0.127 (-4.6 %) |
+| 920 | peakHeat kW | 2.642 |  |  | 2.512-2.895 | yes | 2.770 | -0.128 (-4.6 %) |
+| 920 | peakCool kW | 3.238 |  |  | 2.710-3.481 | yes | 3.260 | -0.022 (-0.7 %) |
+| 920 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 930 | heat MWh | 3.643 | 2.75-5.35 | yes | 3.524-4.384 | yes | 3.994 | -0.351 (-8.8 %) |
+| 930 | cool MWh | 2.040 | 1.24-2.64 | yes | 1.654-2.161 | yes | 1.919 | +0.121 (+6.3 %) |
+| 930 | peakHeat kW | 2.657 |  |  | 2.537-2.968 | yes | 2.785 | -0.128 (-4.6 %) |
 | 930 | peakCool kW | 2.754 |  |  | 2.335-3.052 | yes | 2.782 | -0.028 (-1.0 %) |
-| 940 | heat MWh | 0.985 | 0.22-1.91 | yes | 0.863-1.389 | yes | 1.067 | -0.082 (-7.7 %) |
-| 940 | cool MWh | 2.696 | 2.24-3.14 | yes | 2.203-2.613 | no | 2.424 | +0.272 (+11.2 %) |
-| 940 | peakHeat kW | 4.365 |  |  | 3.052-4.566 | yes | 3.143 | +1.222 (+38.9 %) |
+| 930 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 940 | heat MWh | 0.910 | 0.22-1.91 | yes | 0.863-1.389 | yes | 1.067 | -0.157 (-14.7 %) |
+| 940 | cool MWh | 2.687 | 2.24-3.14 | yes | 2.203-2.613 | no | 2.424 | +0.263 (+10.9 %) |
+| 940 | peakHeat kW | 3.002 |  |  | 3.052-3.882 | no | 3.143 | -0.141 (-4.5 %) |
 | 940 | peakCool kW | 3.460 |  |  | 2.556-3.376 | no | 3.040 | +0.420 (+13.8 %) |
-| 980 | heat MWh | 0.301 | -0.61-1.28 | yes | 0.246-0.720 | yes | 0.411 | -0.110 (-26.7 %) |
-| 980 | cool MWh | 4.186 | 3.52-4.49 | yes | 3.418-3.995 | no | 3.712 | +0.474 (+12.8 %) |
-| 980 | peakHeat kW | 1.389 |  |  | 1.254-1.693 | yes | 1.538 | -0.149 (-9.7 %) |
+| 940 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 980 | heat MWh | 0.300 | -0.61-1.28 | yes | 0.246-0.720 | yes | 0.411 | -0.111 (-26.9 %) |
+| 980 | cool MWh | 4.188 | 3.52-4.49 | yes | 3.501-3.995 | no | 3.712 | +0.476 (+12.8 %) |
+| 980 | peakHeat kW | 1.388 |  |  | 1.254-1.693 | yes | 1.538 | -0.150 (-9.8 %) |
 | 980 | peakCool kW | 3.657 |  |  | 2.930-3.668 | yes | 3.450 | +0.207 (+6.0 %) |
-| 985 | heat MWh | 2.061 | 1.68-3.09 | yes | 2.120-2.801 | no | 2.369 | -0.308 (-13.0 %) |
-| 985 | cool MWh | 6.476 | 5.95-7.26 | yes | 5.880-7.273 | yes | 6.359 | +0.117 (+1.8 %) |
-| 985 | peakHeat kW | 2.562 |  |  | 2.452-2.785 | yes | 2.695 | -0.133 (-4.9 %) |
-| 985 | peakCool kW | 4.234 |  |  | 3.208-4.225 | no | 3.915 | +0.319 (+8.1 %) |
-| 995 | heat MWh | 0.779 | -0.15-2.02 | yes | 0.755-1.330 | yes | 1.006 | -0.227 (-22.6 %) |
-| 995 | cool MWh | 7.394 | 6.58-8.41 | yes | 6.771-7.482 | yes | 7.203 | +0.191 (+2.7 %) |
-| 995 | peakHeat kW | 1.488 |  |  | 1.370-1.711 | yes | 1.622 | -0.134 (-8.3 %) |
+| 980 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 985 | heat MWh | 2.059 | 1.68-3.09 | yes | 2.120-2.801 | no | 2.369 | -0.310 (-13.1 %) |
+| 985 | cool MWh | 6.477 | 5.95-7.26 | yes | 5.880-7.273 | yes | 6.359 | +0.118 (+1.9 %) |
+| 985 | peakHeat kW | 2.561 |  |  | 2.452-2.785 | yes | 2.695 | -0.134 (-5.0 %) |
+| 985 | peakCool kW | 4.233 |  |  | 3.208-4.225 | no | 3.915 | +0.318 (+8.1 %) |
+| 985 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 995 | heat MWh | 0.777 | -0.15-2.02 | yes | 0.755-1.330 | yes | 1.006 | -0.229 (-22.7 %) |
+| 995 | cool MWh | 7.395 | 6.58-8.41 | yes | 6.771-7.482 | yes | 7.203 | +0.192 (+2.7 %) |
+| 995 | peakHeat kW | 1.487 |  |  | 1.370-1.711 | yes | 1.622 | -0.135 (-8.3 %) |
 | 995 | peakCool kW | 4.292 |  |  | 3.315-4.224 | no | 4.177 | +0.115 (+2.8 %) |
-| 600FF | minT °C | -12.395 |  |  | -13.800--9.900 | yes | -12.600 | +0.20 |
-| 600FF | maxT °C | 68.946 |  |  | 62.400-68.400 | no | 63.800 | +5.15 |
-| 600FF | meanT °C | 26.006 |  |  | 24.300-26.100 | yes |  |  |
-| 680FF | minT °C | -6.435 |  |  | -8.100--5.700 | yes | -7.100 | +0.66 |
-| 680FF | maxT °C | 77.348 |  |  | 69.200-78.500 | yes | 70.100 | +7.25 |
-| 680FF | meanT °C | 33.144 |  |  | 30.200-33.300 | yes |  |  |
-| 900FF | minT °C | 1.806 |  |  | 0.600-2.200 | yes | 1.200 | +0.61 |
-| 900FF | maxT °C | 46.210 |  |  | 43.300-46.000 | no | 44.300 | +1.91 |
-| 900FF | meanT °C | 26.103 |  |  | 24.500-25.700 | no |  |  |
-| 980FF | minT °C | 11.580 |  |  | 7.300-12.500 | yes | 9.900 | +1.68 |
-| 980FF | maxT °C | 52.996 |  |  | 48.500-52.800 | no | 49.600 | +3.40 |
-| 980FF | meanT °C | 33.172 |  |  | 30.500-33.300 | yes |  |  |
+| 995 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 600FF | minT °C | -12.393 |  |  | -13.800--9.900 | yes | -12.600 | +0.21 |
+| 600FF | maxT °C | 68.955 |  |  | 62.400-68.400 | no | 63.800 | +5.16 |
+| 600FF | meanT °C | 26.011 |  |  | 24.300-26.100 | yes |  |  |
+| 600FF | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 680FF | minT °C | -6.428 |  |  | -8.100--5.700 | yes | -7.100 | +0.67 |
+| 680FF | maxT °C | 77.363 |  |  | 69.800-78.500 | yes | 70.100 | +7.26 |
+| 680FF | meanT °C | 33.154 |  |  | 30.200-33.300 | yes |  |  |
+| 680FF | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 900FF | minT °C | 1.812 |  |  | 0.600-2.200 | yes | 1.200 | +0.61 |
+| 900FF | maxT °C | 46.214 |  |  | 43.300-46.000 | no | 44.300 | +1.91 |
+| 900FF | meanT °C | 26.108 |  |  | 24.500-25.700 | no |  |  |
+| 900FF | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 980FF | minT °C | 11.590 |  |  | 7.300-12.500 | yes | 9.900 | +1.69 |
+| 980FF | maxT °C | 53.006 |  |  | 48.500-52.800 | no | 49.600 | +3.41 |
+| 980FF | meanT °C | 33.182 |  |  | 30.500-33.300 | yes |  |  |
+| 980FF | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
 
-## Detailed glazing layers (the same cases with WindowMaterial:Glazing instead of simple glazing)
+## Detailed glazing layers (600, 660, 670 with WindowMaterial:Glazing instead of simple glazing)
 
 | Case | Quantity | Noor | Acceptance limits | In limits | Reference programs | In range | EnergyPlus ref | Noor - E+ |
-| 600 | heat MWh | 4.032 | 3.75-4.98 | yes | 3.993-4.504 | yes | 4.324 | -0.292 (-6.8 %) |
-| 600-detailed | heat MWh | 4.513 | 3.75-4.98 | yes | 3.993-4.504 | no | 4.324 | +0.189 (+4.4 %) |
-| 600-detailed | cool MWh | 6.644 | 5.00-6.83 | yes | 5.432-6.162 | no | 6.027 | +0.617 (+10.2 %) |
-| 600-detailed | peakHeat kW | 3.332 |  |  | 3.020-3.359 | yes | 3.204 | +0.128 (+4.0 %) |
-| 600-detailed | peakCool kW | 6.817 |  |  | 5.422-6.481 | no | 6.352 | +0.465 (+7.3 %) |
-| 660-detailed | heat MWh | 3.959 | 2.68-4.82 (doubtful) |  | 3.574-3.821 | no | 3.707 | +0.252 (+6.8 %) |
-| 660-detailed | cool MWh | 3.744 | 1.91-4.33 | yes | 2.966-3.340 | no | 3.232 | +0.512 (+15.8 %) |
-| 660-detailed | peakHeat kW | 2.977 |  |  | 2.620-2.955 | no | 2.831 | +0.146 (+5.1 %) |
-| 660-detailed | peakCool kW | 4.087 |  |  | 3.343-3.933 | no | 3.770 | +0.317 (+8.4 %) |
-| 670-detailed | heat MWh | 5.575 | 4.00-7.96 | yes | 5.300-6.476 | yes | 5.616 | -0.041 (-0.7 %) |
-| 670-detailed | cool MWh | 7.349 | 5.05-7.67 | yes | 5.954-6.623 | no | 6.623 | +0.726 (+11.0 %) |
-| 670-detailed | peakHeat kW | 3.911 |  |  | 3.655-4.295 | yes | 3.854 | +0.057 (+1.5 %) |
-| 670-detailed | peakCool kW | 7.350 |  |  | 5.839-6.925 | no | 6.806 | +0.544 (+8.0 %) |
+|---|---|---|---|---|---|---|---|---|
+| 600-detailed | heat MWh | 4.090 | 3.75-4.98 | yes | 3.993-4.504 | yes | 4.324 | -0.234 (-5.4 %) |
+| 600-detailed | cool MWh | 6.135 | 5.00-6.83 | yes | 5.432-6.162 | yes | 6.027 | +0.108 (+1.8 %) |
+| 600-detailed | peakHeat kW | 3.062 |  |  | 3.020-3.359 | yes | 3.204 | -0.142 (-4.4 %) |
+| 600-detailed | peakCool kW | 6.481 |  |  | 5.422-6.481 | yes | 6.352 | +0.129 (+2.0 %) |
+| 600-detailed | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 660-detailed | heat MWh | 3.466 | 2.68-4.82 | yes | 3.574-3.821 | no | 3.707 | -0.241 (-6.5 %) |
+| 660-detailed | cool MWh | 3.318 | 1.91-4.33 | yes | 2.966-3.340 | yes | 3.232 | +0.086 (+2.7 %) |
+| 660-detailed | peakHeat kW | 2.688 |  |  | 2.620-2.955 | yes | 2.831 | -0.143 (-5.0 %) |
+| 660-detailed | peakCool kW | 3.782 |  |  | 3.343-3.933 | yes | 3.770 | +0.012 (+0.3 %) |
+| 660-detailed | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 670-detailed | heat MWh | 5.375 | 4.00-7.96 | yes | 5.300-6.140 | yes | 5.616 | -0.241 (-4.3 %) |
+| 670-detailed | cool MWh | 6.730 | 5.05-7.67 | yes | 5.954-6.623 | no | 6.623 | +0.107 (+1.6 %) |
+| 670-detailed | peakHeat kW | 3.726 |  |  | 3.655-4.221 | yes | 3.854 | -0.128 (-3.3 %) |
+| 670-detailed | peakCool kW | 6.939 |  |  | 5.839-6.925 | no | 6.806 | +0.133 (+2.0 %) |
+| 670-detailed | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+Failures (outside the acceptance limits, severe errors or no results; detailed-glazing variants not counted): 1
