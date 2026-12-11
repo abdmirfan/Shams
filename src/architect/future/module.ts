@@ -9,15 +9,13 @@ import { lang } from "../../i18n";
 import { FuturePanel, fstr, type FutureDeps } from "./panel";
 
 export function futureDeps(host: AnalysisHost): FutureDeps {
-  const svc = host.services as any;
+  const svc = host.services;
   const s = () => host.site();
   return {
-    // TODO(host): once builtin.ts exports builtinClimateText, fall back to it here; until then null.
-    baseText: async () => (typeof svc.climateText === "function" ? ((await svc.climateText()) as string) : null),
+    baseText: async () => (svc.climateText ? await svc.climateText() : null),
     site: () => ({ id: s().site.id, name: lang() === "ar" ? s().site.name.ar : s().site.name.en }),
     climateKey: () => `${s().site.id}@${s().release ?? ""}`,
-    // The saveFile kind union gains "epw" on main (1f81496); the cast keeps this compiling before the merge.
-    saveEpw: typeof svc.saveFile === "function" ? (name, text) => svc.saveFile(name, text, "epw" as never) : undefined,
+    saveEpw: svc.saveFile ? (name, text) => svc.saveFile!(name, text, "epw") : undefined,
     onEdit: () => host.markDirty(),
   };
 }
