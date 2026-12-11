@@ -76,7 +76,7 @@ export const en = {
     run: "Run sun hours", rerun: "Run again", cancel: "Cancel", results: "Results", mean: "Average (area-weighted)", min: "Minimum", max: "Maximum",
     cells: "Cells · size", time: "Time taken", show: "Show results", clear: "Clear results", coarsened: "Cell size raised to {s} to stay within the cell limit.",
     noGeometry: "The model has no surfaces to analyse.", stackedFaces: "More than 65,535 surfaces lie on top of each other in one place (repeated copies of the same geometry), so shade cannot be computed correctly. Remove the duplicate copies and import the model again.", noAnalysis: "Every layer is set to Context. Set the building to Analysis or include the ground.",
-    legendTitle: "Direct sun hours (h)", zero: "0 h (no sun)", from: "From", to: "To", hours: "Hours",
+    legendTitle: "Direct sun hours (h)", legendTitleTrees: "Equivalent sun hours with trees (h)", zero: "0 h (no sun)", from: "From", to: "To", hours: "Hours",
     presets: { dec21: "21 Dec · shortest day", jun21: "21 Jun · longest day", mar21: "21 Mar · equinox", winter: "Winter (Dec–Feb)", summer: "Summer (Jun–Aug)", year: "Whole year", custom: "Custom…" },
   },
   radiation: {
@@ -406,7 +406,7 @@ export const en = {
   },
   trees: {
     title: "Trees", needModel: "Open a model first.",
-    intro: "Trees filter the sun and sky in Sun hours, Radiation, Sky view and Solar access. A trunk blocks light. A crown lets a share τ of it through each time a ray crosses it.",
+    intro: "Trees filter the sun and sky in Sun hours, Radiation, PV and solar hot water, Sky view and Ground temperature; Solar access leaves them out for now. A trunk blocks light. A crown lets a share τ of it through each time a ray crosses it.",
     preset: "Tree type", tauLine: "τ {leaf} with leaves", tauBare: "τ {bare} without leaves", basisLiterature: "from the literature", basisAssumed: "assumed", basisCustom: "set by you",
     editingNew: "Settings for new trees", editingSelected: "Editing the selected tree (no. {id})",
     height: "Total height (m)", crownBase: "Crown base height (m)", crownRadius: "Crown radius (m)", shape: "Crown shape", shapeEllipsoid: "Ellipsoid", shapeCone: "Cone", trunkRadius: "Trunk radius (m)",
@@ -415,7 +415,7 @@ export const en = {
     hintOne: "Click the ground to place a tree; click again for the next. Esc stops.",
     hintLine: "Click two or more points along the street edge. Enter or a double-click places the trees, Backspace removes the last point, Esc cancels.",
     lineStatus: "{n} points, {l} m long.", placedOne: "Tree placed.", placedLine: "{n} trees placed along {l} m.", lineTooShort: "No tree fits: the line is shorter than half the spacing.",
-    lineCapped: "Only the first {n} trees were placed. Raise the spacing.", placeFirst: "Place a tree to start. Click a tree crown to select it.",
+    lineCapped: "Only the first {n} trees were placed. Raise the spacing.", treesFull: "A project holds at most {n} trees; the rest were not placed.", placeFirst: "Place a tree to start. Click a tree crown to select it.",
     selectHint: "Click a tree crown to select it, then change it above or delete it.", selectedLabel: "Tree no. {id} · {p}", deleteTree: "Delete tree", deselect: "Deselect", deleted: "Tree deleted.", deleteKey: "Delete key",
     undo: "Undo last", nothingToUndo: "Nothing to undo.", undone: "Undone.", clearAll: "Clear all trees", clearAsk: "Remove all {n} trees from the project?", clearYes: "Yes, remove all", clearNo: "Keep them", cleared: "{n} trees removed.",
     leafOffTitle: "Months without leaves", leafOffHint: "Assumed for common deciduous street trees. Only trees marked deciduous lose their leaves; they use τ without leaves in these months.",

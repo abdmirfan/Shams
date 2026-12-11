@@ -350,4 +350,46 @@ describe("no freeze", () => {
     expect(v.pick(new THREE.Ray(new THREE.Vector3(500, 200, 60), new THREE.Vector3(0, 0, -1)))).toBe(20 * 100 + 50 + 1);
     v.dispose();
   });
+
+  it("builds the most trees a project can hold (MAX_TREES) and times it", () => {
+    const group = new THREE.Group();
+    const v = new view.TreeView(group);
+    const n = place.MAX_TREES;
+    const trees = Array.from({ length: n }, (_, i) => ({
+      id: i + 1, preset: "broad-dense", ...TREE_PRESETS[i % 5].tree, shape: (i % 7 === 0 ? "cone" : "ellipsoid") as "cone" | "ellipsoid",
+      x: (i % 250) * 10, y: Math.floor(i / 250) * 10, z: 0,
+    }));
+    v.build(trees.slice(0, 10));
+    const t0 = performance.now();
+    v.build(trees);
+    const ms = performance.now() - t0;
+    console.log(`trees build at MAX_TREES (${n}): ${ms.toFixed(1)} ms`);
+    expect(ms).toBeLessThan(100);
+    expect(v.counts().ellipsoids + v.counts().cones).toBe(n);
+    v.dispose();
+  });
+});
+
+describe("tree limit", () => {
+  it("placing stops at MAX_TREES with a message, so a saved project never loses trees on reopening", () => {
+    const n = place.MAX_TREES - 2;
+    const tpl = TREE_PRESETS[0].tree;
+    setTreeState({ trees: Array.from({ length: n }, (_, i) => ({ id: i + 1, preset: "broad-dense", ...tpl, x: (i % 250) * 10, y: Math.floor(i / 250) * 10 + 5000, z: 0 })), leafOffMonths: [...DEFAULT_LEAF_OFF_MONTHS] });
+    const { panel } = setup();
+    expect(panel.placeLine([[0, 0], [40, 0]])).toBe(2);
+    expect(treeState().trees).toHaveLength(place.MAX_TREES);
+    expect(panel.placeTree(1, 1, 0)).toBeNull();
+    expect(treeState().trees).toHaveLength(place.MAX_TREES);
+    const reopened = place.cleanTreeState(JSON.parse(JSON.stringify(serializeTrees())));
+    expect(reopened.trees).toHaveLength(place.MAX_TREES);
+    panel.dispose();
+  });
+});
+
+describe("tree names", () => {
+  it("whole words only: streets, street lights and Palmyra are not trees", async () => {
+    const { isTreeName } = await import("../../src/urban/treeimport");
+    for (const n of ["Tree_01", "TREES", "BigTreeGrove", "palm 3", "DatePalms", "tree01", "نخلة 2", "أشجار الشارع", "شجرة"]) expect(isTreeName(n), n).toBe(true);
+    for (const n of ["Streets", "STREET_LIGHTS", "Kerb_street", "Palmyra Ave", "Treasury", "House"]) expect(isTreeName(n), n).toBe(false);
+  });
 });

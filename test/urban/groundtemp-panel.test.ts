@@ -46,8 +46,8 @@ describe("texts", () => {
 });
 
 describe("settings", () => {
-  it("defaults: 21 July, daily maximum, dry soil, model surfaces on, 10 days, suburbs", () => {
-    expect(gt.defaultGroundTempSettings()).toEqual({ month: 7, day: 21, show: "max", hour: 14, openGround: "ground-soil-dry", useModel: true, spinupDays: 10, terrain: "suburbs", cellSize: 0 });
+  it("defaults: 21 July, daily maximum, dry soil, model surfaces on, 30 days, suburbs", () => {
+    expect(gt.defaultGroundTempSettings()).toEqual({ month: 7, day: 21, show: "max", hour: 14, openGround: "ground-soil-dry", useModel: true, spinupDays: 30, terrain: "suburbs", cellSize: 0 });
   });
   it("cleans junk: day within the month, unknown materials and modes fall back", () => {
     const c = gt.cleanGroundTempSettings({ month: 2, day: 30, show: "peak", hour: 30, openGround: "lava", useModel: "yes", spinupDays: 1, terrain: "moon", cellSize: -3 });

@@ -25,16 +25,20 @@ export class FakeEl {
   fire(name: string, ev: unknown = {}) { for (const f of this.listeners[name] ?? []) f(ev); }
 }
 
+/**
+ * An in-process worker that behaves like a real one: messages are structured-cloned and the
+ * transfer lists are honoured both ways (a transferred array is detached on the sending side).
+ */
 export class FakeWorker implements WorkerLike {
   onmessage: ((ev: { data: FromWorker }) => void) | null = null;
   onerror: ((ev: { message?: string }) => void) | null = null;
   terminated = false;
-  private handle = createWorkerHandler((msg) => {
-    const data = structuredClone(msg);
+  private handle = createWorkerHandler((msg, transfer) => {
+    const data = structuredClone(msg, { transfer: (transfer ?? []) as Transferable[] });
     setTimeout(() => { if (!this.terminated) this.onmessage?.({ data }); }, 0);
   });
-  postMessage(msg: ToWorker): void {
-    const data = structuredClone(msg);
+  postMessage(msg: ToWorker, transfer: Transferable[] = []): void {
+    const data = structuredClone(msg, { transfer });
     setTimeout(() => { if (!this.terminated) this.handle(data); }, 0);
   }
   terminate(): void { this.terminated = true; }

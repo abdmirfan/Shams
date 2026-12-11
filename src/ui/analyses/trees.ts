@@ -4,7 +4,7 @@
  * Trees are parametric site objects, not model geometry. They are placed by clicking the ground (one
  * tree, or every N m along a street edge), selected by clicking a crown, edited, deleted and undone,
  * and drawn in the viewport by TreeView (instanced, in a scene group under the overlay root).
- * The Sun hours, Radiation, Sky view and Solar access panels read the same store and drop their
+ * The Sun hours, Radiation, PV, Sky view and Ground temperature panels read the same store and drop their
  * results when its version changes, so every change here goes through setTreeState.
  *
  * Saved in the project: the trees, the leaf-off months, and the panel's options (tree type, spacing,
@@ -14,7 +14,7 @@ import * as THREE from "three";
 import { fmt, lang, t } from "../../i18n";
 import { findTreeMeshes, candidateTree, type TreeSearch } from "../../urban/treeimport";
 import {
-  CUSTOM, DEFAULT_PRESET, DEFAULT_SPACING, MAX_LINE_TREES, MAX_SPACING, MIN_SPACING, cleanParams, cleanTreeState, lineTreePositions, newTree, polylineLength, presetById, presetParams,
+  CUSTOM, DEFAULT_PRESET, DEFAULT_SPACING, MAX_LINE_TREES, MAX_TREES, MAX_SPACING, MIN_SPACING, cleanParams, cleanTreeState, lineTreePositions, newTree, polylineLength, presetById, presetParams,
   type TreeParams, type XY,
 } from "../../urban/treeplace";
 import { TREE_PRESETS, validateTree } from "../../urban/trees";
@@ -184,9 +184,17 @@ export class TreesPanel implements AnalysisPanel {
 
   private say(ok: boolean, text: string) { this.message = { ok, text }; }
 
+  /** Trees that can still be added under MAX_TREES (the file limit); says so when there is no room. */
+  private room(): number {
+    const room = MAX_TREES - treeState().trees.length;
+    if (room <= 0) { this.say(false, fmt(t().trees.treesFull, { n: fnum(MAX_TREES) })); this.host.rerenderPanel(); }
+    return Math.max(0, room);
+  }
+
   /** Places one tree of the current type at a ground point (z is the ground level). */
   placeTree(x: number, y: number, z = this.groundZ): PlacedTree | null {
     if (validateTree({ ...this.o.template, x, y, z }) !== null) { this.say(false, this.problemText(this.o.template)); this.host.rerenderPanel(); return null; }
+    if (!this.room()) return null;
     const tree = newTree(this.o.template, this.o.preset, x, y, z, this.nextId());
     const s = treeState();
     this.commit({ trees: [...s.trees, tree], leafOffMonths: s.leafOffMonths });
@@ -203,11 +211,14 @@ export class TreesPanel implements AnalysisPanel {
     const pos = lineTreePositions(pts, this.o.spacing);
     if (!pos.length) { this.say(false, T.lineTooShort); this.host.rerenderPanel(); return 0; }
     if (validateTree({ ...this.o.template, x: 0, y: 0, z }) !== null) { this.say(false, this.problemText(this.o.template)); this.host.rerenderPanel(); return 0; }
+    const room = this.room();
+    if (!room) return 0;
     const s = treeState();
-    const made = pos.map(([x, y]) => newTree(this.o.template, this.o.preset, x, y, z, this.nextId()));
+    const made = pos.slice(0, room).map(([x, y]) => newTree(this.o.template, this.o.preset, x, y, z, this.nextId()));
     this.commit({ trees: [...s.trees, ...made], leafOffMonths: s.leafOffMonths });
     this.selected = null;
-    this.say(true, fmt(T.placedLine, { n: made.length, l: fnum(len, 0) }) + (made.length >= MAX_LINE_TREES ? " " + fmt(T.lineCapped, { n: MAX_LINE_TREES }) : ""));
+    this.say(true, fmt(T.placedLine, { n: made.length, l: fnum(len, 0) })
+      + (made.length < pos.length ? " " + fmt(T.treesFull, { n: fnum(MAX_TREES) }) : made.length >= MAX_LINE_TREES ? " " + fmt(T.lineCapped, { n: MAX_LINE_TREES }) : ""));
     this.storeChanged();
     return made.length;
   }
@@ -419,9 +430,13 @@ export class TreesPanel implements AnalysisPanel {
   placeFound(): number {
     const f = this.found;
     if (!f) return 0;
+    const room = this.room();
+    if (!room) return 0;
     const made: PlacedTree[] = [];
+    let skipped = 0;
     for (const c of f.candidates) {
       if (c.tooLarge) continue;
+      if (made.length >= room) { skipped++; continue; }
       const tr = candidateTree(c, this.idCounter + made.length + 1);
       if (tr && validateTree(tr) === null) made.push(tr);
     }
@@ -430,7 +445,7 @@ export class TreesPanel implements AnalysisPanel {
     const s = treeState();
     this.commit({ trees: [...s.trees, ...made], leafOffMonths: s.leafOffMonths });
     this.found = null;
-    this.say(true, fmt(t().trees.importPlaced, { n: made.length }));
+    this.say(true, fmt(t().trees.importPlaced, { n: made.length }) + (skipped ? " " + fmt(t().trees.treesFull, { n: fnum(MAX_TREES) }) : ""));
     this.storeChanged();
     return made.length;
   }

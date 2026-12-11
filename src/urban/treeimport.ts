@@ -9,7 +9,20 @@ import { newTree, presetById, presetParams, type TreeParams } from "./treeplace"
 import type { PlacedTree } from "./treestore";
 
 /** Names that mean a tree: English and Arabic (tree, palm, date palm). */
-export const TREE_NAME = /tree|شجرة|نخلة|palm|نخيل/i;
+/** Arabic words matched anywhere in a name (Arabic has no case or camel-case words to split). */
+const TREE_AR = /شجر|شجار|نخل/;
+const TREE_WORDS = new Set(["tree", "trees", "palm", "palms"]);
+
+/**
+ * True when a layer or object name names a tree: a whole word "tree(s)" or "palm(s)" (words split at
+ * anything that is not a letter and at camel-case humps, so "BigTreeGrove" and "tree_01" match but
+ * "Streets", "STREET_LIGHTS" and "Palmyra Ave" do not), or an Arabic word for tree or palm.
+ */
+export function isTreeName(name: string): boolean {
+  if (TREE_AR.test(name)) return true;
+  const words = name.replace(/([a-z])([A-Z])/g, "$1 $2").split(/[^A-Za-z]+/);
+  return words.some((w) => TREE_WORDS.has(w.toLowerCase()));
+}
 export const PALM_NAME = /نخلة|نخيل|palm/i;
 /** A bounding box wider than this is more likely a whole grove or a layer of many trees than one tree. */
 export const MAX_ONE_TREE_RADIUS = 12;
@@ -41,7 +54,7 @@ export async function findTreeMeshes(root: THREE.Object3D, signal?: AbortSignal,
   const corner = new THREE.Vector3();
   let sliceStart = performance.now();
   for (const layer of sourceLayers(root)) {
-    const layerMatch = TREE_NAME.test(layer);
+    const layerMatch = isTreeName(layer);
     const n = objectCount(root, layer);
     for (let i = 0; i < n; i++) {
       if (performance.now() - sliceStart > 25) {
@@ -52,7 +65,7 @@ export async function findTreeMeshes(root: THREE.Object3D, signal?: AbortSignal,
       const info = objectInfo(root, layer, i);
       if (!info) continue;
       const name = info.name || "";
-      if (!layerMatch && !TREE_NAME.test(name)) continue;
+      if (!layerMatch && !isTreeName(name)) continue;
       if (out.length >= MAX_CANDIDATES) return { candidates: out, truncated: true };
       const g = objectGeometry(root, layer, i);
       if (!g) continue;

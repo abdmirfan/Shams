@@ -1074,7 +1074,7 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           },
           {
             en: "Convection (DOE-2, as EnergyPlus)", ar: "الحمل الحراري (DOE-2، كما في EnergyPlus)",
-            tex: r`h_n = \begin{cases} \dfrac{9.482\,|\Delta T|^{1/3}}{7.283 - 1} & T_s > T_a \\[1ex] \dfrac{1.810\,|\Delta T|^{1/3}}{1.382 + 1} & T_s < T_a \end{cases} \qquad h_c = h_n + R_f\left(\sqrt{h_n^{2} + \left(3.26\,V^{0.89}\right)^{2}} - h_n\right)`,
+            tex: r`h_n = \begin{cases} \dfrac{9.482\,|\Delta T|^{1/3}}{7.238 - 1} & T_s > T_a \\[1ex] \dfrac{1.810\,|\Delta T|^{1/3}}{1.382 + 1} & T_s < T_a \end{cases} \qquad h_c = h_n + R_f\left(\sqrt{h_n^{2} + \left(3.26\,V^{0.89}\right)^{2}} - h_n\right)`,
             where: [
               s(r`\Delta T`, "air minus surface temperature", "حرارة الهواء ناقص حرارة السطح", "K"),
               s(r`R_f`, "roughness multiplier of the material: 2.17, 1.67, 1.52, 1.13, 1.11 or 1.00 (very rough to very smooth)", "معامل خشونة المادة: [[2.17]] أو [[1.67]] أو [[1.52]] أو [[1.13]] أو [[1.11]] أو [[1.00]] (من الخشن جداً إلى الأملس جداً)", "–"),

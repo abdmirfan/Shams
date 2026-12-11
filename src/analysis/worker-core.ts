@@ -21,6 +21,9 @@ import { computeSunHours, emptyOccluder, packOccluder, type PackedOccluder } fro
 export type Post = (msg: FromWorker, transfer?: Transferable[]) => void;
 
 /** Buffers of typed arrays found in a value (one level of objects/arrays deep is enough here). */
+/** CALLS whose result holds this worker's cached arrays: posted as copies. */
+const COPY_RESULT = new Set(["sky", "skySplit"]);
+
 function buffersOf(v: unknown, set = new Set<ArrayBuffer>(), depth = 0): Set<ArrayBuffer> {
   if (ArrayBuffer.isView(v)) set.add(v.buffer as ArrayBuffer);
   else if (v && typeof v === "object" && depth < 4) for (const x of Object.values(v)) buffersOf(x, set, depth + 1);
@@ -241,8 +244,9 @@ export function createWorkerHandler(post: Post): (msg: ToWorker) => void {
         const f = CALLS[msg.fn];
         if (!f) throw new Error(`unknown call ${msg.fn}`);
         const value = f(msg.args);
-        // The sky shares its patch arrays with skyPatches' cache: copied, not moved.
-        post({ type: "callResult", jobId: msg.jobId, value }, msg.fn === "sky" ? [] : [...buffersOf(value)]);
+        // The skies share their patch arrays with skyPatches' cache: copied, not moved (moving them
+        // would detach the cache and break every later sky in this worker).
+        post({ type: "callResult", jobId: msg.jobId, value }, COPY_RESULT.has(msg.fn) ? [] : [...buffersOf(value)]);
         return;
       }
       if (msg.type === "context") {

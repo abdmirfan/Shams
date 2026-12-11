@@ -459,7 +459,7 @@ export class SunHoursTool {
     const L = r.legend;
     el.hidden = !this.showResults || this.suppressed;
     el.append(
-      h("div", { class: "legend-title" }, T.legendTitle),
+      h("div", { class: "legend-title" }, r.trees ? T.legendTitleTrees : T.legendTitle),
       h("div", { class: "legend-sub" }, this.resultText(r)),
       h("div", { class: "legend-body", dir: "ltr" },
         h("div", { class: "legend-ramp", style: `background:${paletteCss(L.palette ?? "ecotect", "to top")}` }),

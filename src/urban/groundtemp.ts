@@ -19,7 +19,7 @@
  *   longwave with ground and air at air temperature).
  * - Convection: EnergyPlus' DOE-2 exterior model (Engineering Reference, "Outside Surface Heat
  *   Balance"): h_c = h_n + R_f·(sqrt(h_n² + (a·V^b)²) − h_n), windward a = 3.26, b = 0.89; h_n from
- *   Walton: surface warmer than the air (upward-facing) 9.482·|ΔT|^⅓ / (7.283 − |cos Σ|), cooler
+ *   Walton: surface warmer than the air (upward-facing) 9.482·|ΔT|^⅓ / (7.238 − |cos Σ|), cooler
  *   1.810·|ΔT|^⅓ / (1.382 + |cos Σ|); R_f by roughness class (Walton 1981). V: the climate file's
  *   10 m wind brought to `windHeight` with the EnergyPlus / ASHRAE power-law profile
  *   V = V_met·(δ_met/z_met)^α_met·(z/δ)^α (met station open country α 0.14, δ 270 m, z 10 m).
@@ -79,7 +79,7 @@ export interface GroundOptions {
   depth?: number;
   /** Temperature held at the model depth °C. */
   bottomT: number;
-  /** Time step s (default 300, must divide 3600): 10 min differed from 1 min by up to 0.21 K on a hot day, 5 min by less (tested). */
+  /** Time step s (default 300, must divide 3600): 10 min differed from 1 min by up to 0.21 K on a hot day, 5 min by about 0.1 K (tested, limit 0.15 K). */
   dt?: number;
   /** Height where the wind is taken for convection, m (default 1.1). */
   windHeight?: number;
@@ -87,6 +87,12 @@ export interface GroundOptions {
   terrain?: { alpha: number; delta: number };
   /** Initial temperature of all nodes (default: linear from the first air temperature to bottomT). */
   initial?: number;
+  /**
+   * Warm-up as in EnergyPlus: the first day of the run is repeated, from the initial profile, until
+   * no node changes by more than 0.01 K from one repeat to the next, at most this many times
+   * (default 0, none). Gives a start in step with the material's own daily cycle.
+   */
+  warmupDays?: number;
   /** Mesh: first node spacing m (default 0.004) and growth per node (default 1.25); for convergence checks. */
   mesh?: { first: number; growth: number };
   /** Fixed convection coefficient W/m²K in place of the DOE-2 model (checks against closed-form solutions). */
@@ -111,7 +117,7 @@ export function convectionDOE2(tSurf: number, tAir: number, wind: number, rf: nu
   const dT = tAir - tSurf; // EnergyPlus sign: air minus surface
   const a3 = Math.cbrt(Math.abs(dT));
   // Upward-facing (cos Σ = 1): enhanced when the surface is warmer (dT < 0), reduced when cooler.
-  const hn = dT < 0 ? (9.482 * a3) / (7.283 - 1) : dT > 0 ? (1.81 * a3) / (1.382 + 1) : 1.31 * a3;
+  const hn = dT < 0 ? (9.482 * a3) / (7.238 - 1) : dT > 0 ? (1.81 * a3) / (1.382 + 1) : 1.31 * a3;
   const f = 3.26 * Math.pow(Math.max(wind, 0), 0.89);
   const hg = Math.sqrt(hn * hn + f * f);
   return hn + rf * (hg - hn);
@@ -131,7 +137,8 @@ export function groundMesh(profile: GroundProfile, depth = 2, first = 0.004, gro
   const cond: number[] = [];
   let top = 0;
   profile.layers.forEach((l, li) => {
-    const bottom = li === profile.layers.length - 1 ? Math.max(depth, top + l.thickness) : Math.min(depth, top + l.thickness);
+    // The last layer (the substrate) always ends at the model depth, whatever its stated thickness.
+    const bottom = li === profile.layers.length - 1 ? (depth > top + 1e-3 ? depth : top + l.thickness) : Math.min(depth, top + l.thickness);
     if (bottom <= top + 1e-9) return;
     const t = bottom - top;
     let cuts: number[];
@@ -191,7 +198,8 @@ export function groundSurfaceTemperature(
   const mesh = groundMesh(profile, opt.depth ?? 2, opt.mesh?.first, opt.mesh?.growth);
   const n = mesh.z.length, last = n - 1;
   const dt = opt.dt ?? 300;
-  const steps = Math.max(1, Math.round(3600 / dt));
+  if (!(dt > 0) || 3600 % dt !== 0) throw new Error(`Ground model time step ${dt} s must divide one hour`);
+  const steps = 3600 / dt;
   const H = shortwave.length;
   const zWind = opt.windHeight ?? 1.1;
   const terrain = opt.terrain ?? TERRAIN.suburbs;
@@ -210,7 +218,7 @@ export function groundSurfaceTemperature(
   const surface = new Float64Array(H);
   const bal = withBalance ? { sw: new Float64Array(H), lw: new Float64Array(H), conv: new Float64Array(H), latent: new Float64Array(H), cond: new Float64Array(H) } : undefined;
   let tPrevHour = t0;
-  for (let h = 0; h < H; h++) {
+  const runHour = (h: number, record: boolean) => {
     const tEnd = weather.tAir[h];
     const G = Math.max(0, shortwave[h]);
     const ir = weather.ir[h];
@@ -264,7 +272,7 @@ export function groundSurfaceTemperature(
         guess = T[0];
       }
       sumT += T[0];
-      if (bal) {
+      if (bal && record) {
         const ts = T[0], tsK = ts + 273.15, f = flux(ts);
         bal.sw[h] += (alpha * G) / steps;
         bal.lw[h] += (lwIn - eps * SIGMA * tsK ** 4) / steps;
@@ -273,8 +281,22 @@ export function groundSurfaceTemperature(
         bal.cond[h] += (mesh.cond[0] * (T[0] - T[1])) / steps; // into the ground below the surface node
       }
     }
-    surface[h] = sumT / steps;
+    if (record) surface[h] = sumT / steps;
     tPrevHour = tEnd;
+  };
+  const warm = Math.max(0, Math.floor(opt.warmupDays ?? 0));
+  if (warm > 0 && H >= 24) {
+    const prev = new Float64Array(n);
+    for (let w = 0; w < warm; w++) {
+      prev.set(T);
+      tPrevHour = w === 0 ? t0 : weather.tAir[23];
+      for (let h = 0; h < 24; h++) runHour(h, false);
+      let change = 0;
+      for (let i = 0; i < n; i++) change = Math.max(change, Math.abs(T[i] - prev[i]));
+      if (change < 0.01) break;
+    }
+    tPrevHour = t0;
   }
+  for (let h = 0; h < H; h++) runHour(h, true);
   return bal ? { surface, balance: bal } : { surface };
 }

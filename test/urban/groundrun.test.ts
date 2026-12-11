@@ -7,25 +7,16 @@ import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { buildContext } from "../../src/analysis/context";
-import { SunHoursPool, type WorkerLike } from "../../src/analysis/pool";
-import type { FromWorker, ToWorker } from "../../src/analysis/protocol";
+import { SunHoursPool } from "../../src/analysis/pool";
 import { forEachSkyHour, skyPatches } from "../../src/analysis/sky";
-import { createWorkerHandler } from "../../src/analysis/worker-core";
 import { parseEpw } from "../../src/climate/epw";
 import { dayOfYear } from "../../src/solar/time";
 import { GROUND_MATERIAL_IDS, groundProfile } from "../../src/urban/groundprofiles";
-import { runGroundTemperature } from "../../src/urban/groundrun";
+import { GROUND_SPINUP_DAYS, GROUND_WARMUP_DAYS, runGroundTemperature } from "../../src/urban/groundrun";
 import { groundSurfaceTemperature, TERRAIN } from "../../src/urban/groundtemp";
 import type { Tree } from "../../src/urban/trees";
+import { FakeWorker } from "./fakes";
 
-class FakeWorker implements WorkerLike {
-  onmessage: ((ev: { data: FromWorker }) => void) | null = null;
-  onerror: ((ev: { message?: string }) => void) | null = null;
-  terminated = false;
-  private handle = createWorkerHandler((msg) => { const data = structuredClone(msg); setTimeout(() => { if (!this.terminated) this.onmessage?.({ data }); }, 0); });
-  postMessage(msg: ToWorker): void { const data = structuredClone(msg); setTimeout(() => { if (!this.terminated) this.handle(data); }, 0); }
-  terminate(): void { this.terminated = true; }
-}
 
 const epw = parseEpw(readFileSync("data/epw/2026.2/IRQ_Baghdad_ERA5-Shams_2026.2.epw", "utf8"));
 const weather = { location: epw.location, dryBulb: epw.dryBulb, rh: epw.rh, pressure: epw.pressure, windSpeed: epw.windSpeed, horIR: epw.horIR, dni: epw.dni, dhi: epw.dhi, ghi: epw.ghi };
@@ -64,7 +55,7 @@ describe("U4 ground temperature run", () => {
     let mean = 0; for (const v of epw.dryBulb) mean += v; mean /= 8760;
     const ref = groundSurfaceTemperature(profiles[idx("asphalt-aged")], {
       tAir: slice(epw.dryBulb), rh, pressure: slice(epw.pressure), wind: slice(epw.windSpeed), ir: slice(epw.horIR), day, tAir0: epw.dryBulb[start - 1],
-    }, G, 1, { bottomT: mean, terrain: TERRAIN.suburbs }).surface;
+    }, G, 1, { bottomT: mean, terrain: TERRAIN.suburbs, warmupDays: GROUND_WARMUP_DAYS }).surface;
     let worst = 0;
     for (let i = 0; i < 24; i++) worst = Math.max(worst, Math.abs(r.surface[i] - ref[24 * spin + i]));
     process.stderr.write(`U4 open cell vs independent forcing: worst ${worst.toFixed(4)} K\n`);
@@ -113,5 +104,71 @@ describe("U4 ground temperature run", () => {
     expect(pk.water).toBeLessThan(pk["paving-concrete"]);
     // At night the ground stays near the air temperature (it may dip just below by radiating to the sky).
     expect(mn["asphalt-aged"]).toBeGreaterThan(airMin - 3);
+  }, 120_000);
+
+  it("year wrap: 3 January after the default spin-up runs through December = the 1-D model fed the wrapped hours", async () => {
+    const pl = pool(far());
+    const c = up([[0, 0, 0]]);
+    const r = await runGroundTemperature({ pool: pl, cells: { ...c, profile: Uint8Array.of(idx("asphalt-aged")) }, profiles, weather, north: 0, month: 1, day: 3 });
+    pl.dispose();
+    const spin = GROUND_SPINUP_DAYS, H = 24 * (spin + 1);
+    const startDoy = (dayOfYear({ month: 1, day: 3 }) - spin + 365) % 365;
+    expect(startDoy).toBeGreaterThan(300); // starts in December of the file
+    const hoy = (i: number) => (startDoy * 24 + i) % 8760;
+    const at = new Map<number, number>();
+    for (let i = 0; i < H; i++) at.set(hoy(i), i);
+    const G = new Float64Array(H), patches = skyPatches(1);
+    forEachSkyHour(weather as never, { startMonth: 1, startDay: 1, endMonth: 12, endDay: 31, startHour: 0, endHour: 23 }, { density: 1 }, (h) => {
+      const i = at.get(h.hoy);
+      if (i === undefined) return;
+      if (h.alt > 0 && h.dni > 1e-4) G[i] += h.dni * Math.sin(h.alt);
+      if (h.dhi > 0) for (let p = 0; p < patches.count; p++) G[i] += h.diffuse[p] * Math.sin(patches.altitude[p]);
+    });
+    const slice = (a: Float32Array) => Float64Array.from({ length: H }, (_, i) => a[hoy(i)]);
+    let mean = 0; for (const v of epw.dryBulb) mean += v; mean /= 8760;
+    const ref = groundSurfaceTemperature(profiles[idx("asphalt-aged")], {
+      tAir: slice(epw.dryBulb), rh: slice(epw.rh), pressure: slice(epw.pressure), wind: slice(epw.windSpeed), ir: slice(epw.horIR),
+      day: Float64Array.from({ length: H }, (_, i) => (G[i] > 0 ? 1 : 0)), tAir0: epw.dryBulb[(startDoy * 24 + 8759) % 8760],
+    }, G, 1, { bottomT: mean, terrain: TERRAIN.suburbs, warmupDays: GROUND_WARMUP_DAYS }).surface;
+    let worst = 0;
+    for (let i = 0; i < 24; i++) worst = Math.max(worst, Math.abs(r.surface[i] - ref[24 * spin + i]));
+    const pk = Math.max(...r.surface.subarray(0, 24));
+    process.stderr.write(`U4 year wrap (3 Jan, ${spin} d): worst ${worst.toFixed(4)} K, asphalt peak ${pk.toFixed(1)} °C\n`);
+    expect(worst).toBeLessThan(0.05);
+    expect(pk).toBeGreaterThan(15);
+    expect(pk).toBeLessThan(45);
+  }, 120_000);
+
+  it("default spin-up (with warm-up): 30 days are within 0.05 K of 60 days", async () => {
+    const pl = pool(far());
+    const list = ["asphalt-aged", "grass"];
+    const c = up(list.map((_, i) => [i * 2, 0, 0]));
+    const cells = { ...c, profile: Uint8Array.from(list.map(idx)) };
+    const worst: Record<number, number> = {};
+    for (const [month, day] of [[1, 20], [7, 21]] as const) {
+      const runs = await Promise.all([10, GROUND_SPINUP_DAYS, 60].map((d) => runGroundTemperature({ pool: pl, cells, profiles, weather, north: 0, month, day, spinupDays: d })));
+      runs.forEach((r, k) => {
+        let w = 0;
+        for (let i = 0; i < r.surface.length; i++) w = Math.max(w, Math.abs(r.surface[i] - runs[2].surface[i]));
+        worst[k] = Math.max(worst[k] ?? 0, w);
+      });
+    }
+    pl.dispose();
+    process.stderr.write(`U4 spin-up against 60 days, worst hour: 10 d ${worst[0].toFixed(3)} K, ${GROUND_SPINUP_DAYS} d ${worst[1].toFixed(3)} K\n`);
+    expect(worst[1]).toBeLessThan(0.05);
+    expect(worst[0]).toBeGreaterThan(worst[1]);
+  }, 240_000);
+
+  it("a missing sky infrared value in the run period stops the run with a clear message; spin-up is capped at 60 days", async () => {
+    const pl = pool(far());
+    const c = up([[0, 0, 0]]);
+    const cells = { ...c, profile: Uint8Array.of(idx("grass")) };
+    const ir = Float32Array.from(epw.horIR);
+    ir[dayOfYear({ month: 7, day: 20 }) * 24 + 5] = NaN;
+    await expect(runGroundTemperature({ pool: pl, cells, profiles, weather: { ...weather, horIR: ir }, north: 0, month: 7, day: 21, spinupDays: 3 })).rejects.toThrow(/infrared/);
+    const r = await runGroundTemperature({ pool: pl, cells, profiles, weather, north: 0, month: 7, day: 21, spinupDays: 400 });
+    pl.dispose();
+    expect(r.surface.length).toBe(24);
+    expect(Number.isFinite(r.surface[13])).toBe(true);
   }, 120_000);
 });

@@ -293,6 +293,8 @@ interface Result {
   /** What is on screen. */
   shown: Float32Array[];
   legend: Legend & { ticks: number[] };
+  /** Trees in the run (U3). */
+  trees: number;
 }
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
@@ -401,6 +403,7 @@ export class PvPanel implements AnalysisPanel {
         comments: [
           `Climate file: ${r.climateLabel}; one typical year, 8760 hours, NOAA sun position, Perez all-weather sky on ${r.used.density === 2 ? 577 : 145} patches`,
           `System: ${thermal ? `collector ${r.used.collector}` : `module ${r.used.module}`}, ${r.rack ? `racks on flat roofs (tilt ${fnum(r.rack.tilt, 1)}, azimuth ${fnum(r.rack.azimuth, 0)} deg)` : "flush mounting"}; system losses ${fnum(100 * r.run.lossFraction, 1)} %`,
+          `Trees: ${r.trees ? `${r.trees}, crowns filter the sun (each hour) and the sky by their transmittance, leafless in leaf-off months` : "none"}`,
           "Cells that took no part, or are hidden by Show only usable cells, are empty",
         ],
         normals: "Normals: unit vectors; the panel face is the face that sees more sky",
@@ -613,6 +616,7 @@ export class PvPanel implements AnalysisPanel {
     );
     out.push(h("p", { class: "muted small" }, `${this.resultLabel(r)}${r.rack ? ` · ${fmt(T.racksUsed, { t: fnum(r.rack.tilt, 0), a: fnum(r.rack.azimuth, 0), g: fnum(100 * th.coverage.rack, 0) })}` : ""}`));
     out.push(h("table", { class: "kv" }, ...rows));
+    if (r.trees) out.push(h("p", { class: "muted small" }, fmt(t().radiation.treesNote, { n: fnum(r.trees) })));
     if (sys.area <= 0) out.push(h("p", { class: "warn" }, T.noUsable));
     if (r.coarsened) out.push(h("p", { class: "warn" }, fmt(T.coarsened, { s: len(r.size) })));
     out.push(h("p", { class: "muted small" }, thermal ? T.noteThermal : T.note));
@@ -701,7 +705,7 @@ export class PvPanel implements AnalysisPanel {
         setup: [0.05, 0.05, T.stageSetup], sky: [0.1, 0.3, T.stageSky], sun: [0.4, 0.35, T.stageSun], yield: [0.75, 0.2, T.stageYield], sweep: [0.95, 0.05, T.stageSweep],
       };
       const run = await runPv({
-        pool, grids, eligible, weather, north, density: s.density, albedo: s.albedo, roofAlbedo: s.roofAlbedo ?? undefined, panelFilter: s.surfaces, mode: s.mode,
+        pool, grids, eligible, weather, north, maxAbs: prep.maxAbs, density: s.density, albedo: s.albedo, roofAlbedo: s.roofAlbedo ?? undefined, panelFilter: s.surfaces, mode: s.mode,
         module: s.module, efficiency: !thermal && s.efficiency != null ? s.efficiency : undefined,
         mounting: s.racks ? "openRack" : "roofMount", rack,
         losses: s.losses, dcAcRatio: s.dcAc, collectorType: s.collector, tFluid: thermal && s.tFluid != null ? s.tFluid : undefined,
@@ -713,7 +717,7 @@ export class PvPanel implements AnalysisPanel {
       const result: Result = {
         grids, run, used: s, climateLabel: climate.label, size: grids[0].size, coarsened: grids.some((g) => g.coarsened),
         cells: grids.reduce((n, g) => n + g.count, 0), eligible: eligibleN - run.excluded, rack: rack ?? null,
-        shown: [], legend: { min: 0, max: 1, ticks: [0, 1], palette: this.colorSet, zeroColor: ZERO_GREY },
+        shown: [], legend: { min: 0, max: 1, ticks: [0, 1], palette: this.colorSet, zeroColor: ZERO_GREY }, trees: treeState().trees.length,
       };
       this.result = result;
       this.refreshValues(result);

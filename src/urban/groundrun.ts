@@ -34,7 +34,7 @@ export interface GroundRunInput {
   /** The day returned (month 1–12, day). */
   month: number;
   day: number;
-  /** Days of real weather before it (default 10). */
+  /** Days of real weather before it (default 30, at most 60). */
   spinupDays?: number;
   terrain?: keyof typeof TERRAIN;
   trees?: readonly Tree[];
@@ -59,11 +59,21 @@ export interface GroundRunResult extends Omit<GroundCellsResult, "runs"> {
 
 const finite = (v: number, d: number) => (Number.isFinite(v) ? v : d);
 
+/**
+ * Start-up. The column starts from a straight line between the air and the bottom temperature, the
+ * first run day is repeated up to GROUND_WARMUP_DAYS times (as EnergyPlus warms up), then the file's
+ * weather runs for GROUND_SPINUP_DAYS before the day shown. Against a 300-day run (Baghdad, five
+ * materials, four seasons) this is within 0.04 K; 10 days without warm-up were up to 0.8 K off and
+ * 30 days without it 0.1 K (groundtemp.test.ts). Warm-up costs 1-D time only, no rays.
+ */
+export const GROUND_SPINUP_DAYS = 30;
+export const GROUND_WARMUP_DAYS = 20;
+
 let groundKey = 1;
 
 export async function runGroundTemperature(a: GroundRunInput): Promise<GroundRunResult> {
   const n = a.cells.profile.length;
-  const spin = Math.max(0, Math.round(a.spinupDays ?? 10));
+  const spin = Math.min(60, Math.max(0, Math.round(a.spinupDays ?? GROUND_SPINUP_DAYS)));
   const outDoy = dayOfYear({ month: a.month, day: a.day }); // 0-based, like fromDayOfYear
   const startDoy = (((outDoy - spin) % 365) + 365) % 365;
   const H = 24 * (spin + 1);
@@ -116,7 +126,7 @@ export async function runGroundTemperature(a: GroundRunInput): Promise<GroundRun
     : new Uint32Array(n);
   const leafOff = new Uint8Array(H);
   if (a.leafOff) for (let h = 0; h < H; h++) leafOff[h] = a.leafOff[fromDayOfYear(Math.floor(hoyOf(h) / 24)).month - 1];
-  const options: GroundOptions = { bottomT, terrain: TERRAIN[a.terrain ?? "suburbs"] };
+  const options: GroundOptions = { bottomT, terrain: TERRAIN[a.terrain ?? "suburbs"], warmupDays: GROUND_WARMUP_DAYS };
   const setup: GroundSetup = {
     profiles: a.profiles, hours: H,
     weather: { tAir, rh, pressure: pr, wind, ir, day, tAir0: finite(w.dryBulb[(hoyOf(0) + 8759) % 8760], tAir[0]) },

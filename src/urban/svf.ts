@@ -113,7 +113,7 @@ export async function runSvf(input: SvfRunInput): Promise<Float32Array[]> {
       const bare = input.treeSeason === "bare";
       out.push(await integrateWithTrees({
         pool: input.pool, trees: input.trees, points, normals: g.normals, bits, dirs,
-        valsOn: bare ? zero : w, valsOff: bare ? w : zero, cosine: input.measure === "svf", twoSided: !ground, offset: input.offset, signal: input.signal,
+        valsOn: bare ? zero : w, valsOff: bare ? w : zero, cosine: input.measure === "svf", twoSided: !ground, offset: input.offset, rayOffset: input.pool.lastStats?.offset, signal: input.signal,
       }));
     } else if (input.measure === "svf") {
       const [v] = await input.pool.call<Float32Array[]>("integrate", {

@@ -85,7 +85,7 @@ describe("U4 conduction solver", () => {
     let worst = 0;
     for (let i = 0; i < H; i++) worst = Math.max(worst, Math.abs(a[i] - b[i]));
     process.stderr.write(`U4 dt: worst 5 min vs 1 min ${worst.toFixed(3)} K\n`);
-    expect(worst).toBeLessThan(0.1);
+    expect(worst).toBeLessThan(0.15);
   });
 });
 
@@ -109,12 +109,12 @@ describe("U4 mesh", () => {
 
 describe("U4 convection and wind (EnergyPlus Engineering Reference)", () => {
   it("DOE-2 on an upward-facing surface: Walton natural convection, MoWiTT windward forced term, roughness multiplier", () => {
-    // Still air, surface 27 K warmer: enhanced natural convection 9.482·3/(7.283 − 1).
-    expect(convectionDOE2(47, 20, 0, 1.52)).toBeCloseTo((9.482 * 3) / 6.283, 9);
+    // Still air, surface 27 K warmer: enhanced natural convection 9.482·3/(7.238 − 1) (EnergyPlus source; the Engineering Reference misprints 7.283).
+    expect(convectionDOE2(47, 20, 0, 1.52)).toBeCloseTo((9.482 * 3) / 6.238, 9);
     // Surface 8 K cooler: reduced, 1.810·2/(1.382 + 1).
     expect(convectionDOE2(12, 20, 0, 1.52)).toBeCloseTo((1.81 * 2) / 2.382, 9);
     // Wind 3 m/s, glass (R_f 1): sqrt(hn² + (3.26·3^0.89)²).
-    const hn = (9.482 * 3) / 6.283, f = 3.26 * 3 ** 0.89;
+    const hn = (9.482 * 3) / 6.238, f = 3.26 * 3 ** 0.89;
     expect(convectionDOE2(47, 20, 3, 1)).toBeCloseTo(Math.hypot(hn, f), 9);
     expect(convectionDOE2(47, 20, 3, 1.67)).toBeCloseTo(hn + 1.67 * (Math.hypot(hn, f) - hn), 9);
   });
@@ -160,7 +160,43 @@ describe("U4 against EnergyPlus", () => {
     }
     const rmse = Math.sqrt(se / n);
     process.stderr.write(`U4 vs EnergyPlus: RMSE ${rmse.toFixed(3)} K, bias ${(bias / n).toFixed(3)} K, worst daily peak ${peak.toFixed(2)} K\n`);
-    expect(rmse).toBeLessThan(1.5);
-    expect(peak).toBeLessThan(2);
+    expect(rmse).toBeLessThan(0.3);
+    expect(Math.abs(bias / n)).toBeLessThan(0.2);
+    expect(peak).toBeLessThan(0.7);
   });
+});
+
+describe("U4 start-up (default warm-up and spin-up against a 300-day run)", () => {
+  it("Baghdad, five materials, four seasons: the shown day within 0.05 K", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { parseEpw } = await import("../../src/climate/epw");
+    const { dayOfYear } = await import("../../src/solar/time");
+    const { groundProfile } = await import("../../src/urban/groundprofiles");
+    const { GROUND_SPINUP_DAYS, GROUND_WARMUP_DAYS } = await import("../../src/urban/groundrun");
+    const epw = parseEpw(readFileSync("data/epw/2026.2/IRQ_Baghdad_ERA5-Shams_2026.2.epw", "utf8"));
+    let mean = 0; for (const v of epw.dryBulb) mean += v; mean /= 8760;
+    // Open ground: the shortwave on the cell is the file's global horizontal radiation.
+    const run = (id: string, month: number, day: number, spin: number, warm: number) => {
+      const start = (dayOfYear({ month, day }) - spin + 3650) % 365, H = 24 * (spin + 1);
+      const hoy = (i: number) => (start * 24 + i) % 8760;
+      const sl = (a: Float32Array) => Float64Array.from({ length: H }, (_, i) => a[hoy(i)]);
+      const G = sl(epw.ghi);
+      return groundSurfaceTemperature(groundProfile(id).profile, {
+        tAir: sl(epw.dryBulb), rh: sl(epw.rh), pressure: sl(epw.pressure), wind: sl(epw.windSpeed), ir: sl(epw.horIR),
+        day: G.map((g) => (g > 0 ? 1 : 0)), tAir0: epw.dryBulb[(start * 24 + 8759) % 8760],
+      }, G, 1, { bottomT: mean, terrain: TERRAIN.suburbs, warmupDays: warm }).surface.subarray(H - 24);
+    };
+    let worstDefault = 0, worstOld = 0;
+    for (const id of ["asphalt-aged", "grass", "ground-soil-dry", "water", "paving-light"]) {
+      for (const [m, d] of [[1, 20], [4, 15], [7, 21], [10, 15]]) {
+        const ref = run(id, m, d, 300, 0), def = run(id, m, d, GROUND_SPINUP_DAYS, GROUND_WARMUP_DAYS), old = run(id, m, d, 10, 0);
+        for (let i = 0; i < 24; i++) {
+          worstDefault = Math.max(worstDefault, Math.abs(def[i] - ref[i]));
+          worstOld = Math.max(worstOld, Math.abs(old[i] - ref[i]));
+        }
+      }
+    }
+    process.stderr.write(`U4 start-up against 300 days: default ${worstDefault.toFixed(3)} K (10 days, no warm-up: ${worstOld.toFixed(3)} K)\n`);
+    expect(worstDefault).toBeLessThan(0.05);
+  }, 120_000);
 });

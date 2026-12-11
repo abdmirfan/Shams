@@ -58,6 +58,11 @@ export interface PvRunInput {
   tFluid?: number;
   /** Ray start offset (m), default 0.1. */
   offset?: number;
+  /**
+   * Largest |coordinate| of the whole scene (prepare's maxAbs): the sky and sun passes and the
+   * tree tracing then all start their rays at the same offset, however far the context reaches.
+   */
+  maxAbs?: number;
   /** Trees (U3): crowns filter the sky and the sun seen by each panel; trunks block. */
   trees?: readonly Tree[];
   /** Months 1–12 in which deciduous crowns are leafless (default none). */
@@ -193,7 +198,7 @@ async function runPvInner(input: PvRunInput): Promise<PvRunResult> {
   // Trees: the tracing uses the visibility passes' ray offset (raised far from the origin as they do).
   let treeArgs: { list: Tree[]; leafOff: Uint8Array; offset: number } | undefined;
   if (input.trees?.length) {
-    let maxAbs = 0;
+    let maxAbs = input.maxAbs ?? 0;
     for (const g of input.grids) for (let i = 0; i < g.centroids.length; i++) { const v = Math.abs(g.centroids[i]); if (v > maxAbs) maxAbs = v; }
     const leafOff = new Uint8Array(12);
     for (const m of input.leafOffMonths ?? []) if (m >= 1 && m <= 12) leafOff[m - 1] = 1;
@@ -243,7 +248,7 @@ async function runPvInner(input: PvRunInput): Promise<PvRunResult> {
   const P = input.density === 2 ? 577 : 145;
   const dirsCount = 2 * P;
   const dirVectors = await skyDirections(pool, key, setup.args, signal);
-  const skyBits = await pool.runVisibility({ points, normals, dirs: { count: dirsCount, vectors: dirVectors }, twoSided: true, offset: input.offset },
+  const skyBits = await pool.runVisibility({ points, normals, dirs: { count: dirsCount, vectors: dirVectors }, twoSided: true, offset: input.offset, maxAbs: input.maxAbs },
     { signal, onProgress: (f) => progress("sky", f) });
   const Wsky = wordsPerCell(dirsCount);
   const chunk = Math.max(256, Math.ceil(N / (pool.size * 8)));
@@ -289,7 +294,7 @@ async function runPvInner(input: PvRunInput): Promise<PvRunResult> {
   }
 
   // ---- 4. sun visibility from the panel face
-  const sunBits = await pool.runVisibility({ points, normals: panel, dirs: { count: sun.sunCount, vectors: sun.sunDirs }, twoSided: false, offset: input.offset },
+  const sunBits = await pool.runVisibility({ points, normals: panel, dirs: { count: sun.sunCount, vectors: sun.sunDirs }, twoSided: false, offset: input.offset, maxAbs: input.maxAbs },
     { signal, onProgress: (f) => progress("sun", f) });
   const Wsun = wordsPerCell(sun.sunCount);
 

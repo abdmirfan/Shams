@@ -21,7 +21,7 @@ import { getMaterial } from "../../materials/library";
 import { materialTrianglesWhere } from "../../materials/scene";
 import { facesUp, groundCellTriangles, lowUpwardFilter } from "../../urban/groundmaterial";
 import { GROUND_MATERIAL_IDS, groundProfile } from "../../urban/groundprofiles";
-import { runGroundTemperature } from "../../urban/groundrun";
+import { GROUND_SPINUP_DAYS, runGroundTemperature } from "../../urban/groundrun";
 import { leafOffMask, onTreesChanged, trees } from "../../urban/treestore";
 import { resultMaterial } from "../../viewport/resultmaterial";
 import { h } from "../dom";
@@ -60,7 +60,7 @@ export interface GroundTempSettings {
 }
 
 export function defaultGroundTempSettings(): GroundTempSettings {
-  return { month: 7, day: 21, show: "max", hour: 14, openGround: "ground-soil-dry", useModel: true, spinupDays: 10, terrain: "suburbs", cellSize: 0 };
+  return { month: 7, day: 21, show: "max", hour: 14, openGround: "ground-soil-dry", useModel: true, spinupDays: GROUND_SPINUP_DAYS, terrain: "suburbs", cellSize: 0 };
 }
 
 export function cleanGroundTempSettings(raw: unknown): GroundTempSettings {
@@ -407,7 +407,7 @@ export class GroundTempPanel implements AnalysisPanel {
     d.open = this.advancedOpen;
     d.addEventListener("toggle", () => { this.advancedOpen = d.open; });
     d.append(
-      h("label", { class: "field" }, T.spinup, numberEl(busy, s.spinupDays, { min: 3, max: 60, step: 1 }, (v) => (s.spinupDays = Math.round(Math.min(60, Math.max(3, v ?? 10)))), this.after)),
+      h("label", { class: "field" }, T.spinup, numberEl(busy, s.spinupDays, { min: 3, max: 60, step: 1 }, (v) => (s.spinupDays = Math.round(Math.min(60, Math.max(3, v ?? GROUND_SPINUP_DAYS)))), this.after)),
       h("p", { class: "muted small" }, T.spinupHint),
       h("label", { class: "field" }, T.terrain, selectEl(busy, s.terrain, TERRAINS.map((k) => [k, T.terrainNames[k]] as [GroundTerrain, string]), (v) => (s.terrain = v), this.after)),
       h("label", { class: "field" }, T.cell, numberEl(busy, s.cellSize || null, { min: 0, max: 1000, step: 0.5, placeholder: `${T.auto} (${fnum(this.autoCell(), 1)})` }, (v) => (s.cellSize = v ?? 0), this.after)),

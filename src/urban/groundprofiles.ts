@@ -76,7 +76,7 @@ export function groundProfile(id: string): ResolvedProfile {
   const emissivity = prop(id, "emissivity") ?? 0.9;
   if (prop(id, "solAbs") == null || prop(id, "emissivity") == null) defaulted.push(`${id}: optics`);
   return {
-    profile: { layers, solAbs, emissivity, roughness: m ? energyRoughness(id).value : "MediumRough", evaporation },
+    profile: { layers, solAbs, emissivity, roughness: evaporation === "water" ? "VerySmooth" : m ? energyRoughness(id).value : "MediumRough", evaporation },
     surfaceId: id, defaulted,
   };
 }
