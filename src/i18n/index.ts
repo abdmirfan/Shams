@@ -3,7 +3,7 @@ import { en, type Strings } from "./en";
 
 export type Lang = "en" | "ar";
 const tables: Record<Lang, Strings> = { en, ar };
-let current: Lang = (localStorage.getItem("shams.lang") as Lang) || "en";
+let current: Lang = ((typeof localStorage !== "undefined" ? localStorage.getItem("shams.lang") : null) as Lang) || "en";
 const listeners = new Set<() => void>();
 
 export const t = (): Strings => tables[current];
