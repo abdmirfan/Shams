@@ -27,7 +27,9 @@ The research behind the shipped values is in `research/code-packs-sources.md`.
 | `needs-purchase` | "needs purchased standard" (the standard is paid; the row says which) | no: greyed |
 | `not-transcribed` | "not yet transcribed" (free but not read yet, blocked, scanned images, or a machine reading that still needs a human) | no: greyed |
 
-`verifiedBy` records who read it and how (e.g. "Claude agent via text extraction of the official
+Reading rule used for the first data (2026-12-11): a table cell counts as verified only when two
+separate reads of the official text agree; a single prose sentence may be verified from one clean
+read. `verifiedBy` records who read it and how (e.g. "Claude agent via text extraction of the official
 PDF, 2026-12-11; second human check pending"). The owner's planned Opus/human verification pass
 replaces it with a named reviewer. A `candidate` value (number + where it was seen) may sit on a
 non-verified row so the next reviewer knows what to confirm; the panel shows it struck/greyed
