@@ -2,6 +2,7 @@
 import type { HvacSystem } from "../model";
 import { evaporativeHeaterName, evaporativeUnitName } from "./evaporative";
 import { splitUnitName } from "./split";
+import { windowHeaterName, windowUnitName } from "./window";
 
 /** [EnergyPlus key, variable] pairs giving the heat a room's system delivers (J per hour; summed). */
 export interface DeliveredVariables { heating: [string, string][]; cooling: [string, string][] }
@@ -16,6 +17,11 @@ export function deliveredVariables(sys: HvacSystem, zone: string): DeliveredVari
       return {
         heating: sys.heater === "electric" ? [[evaporativeHeaterName(zone), "Baseboard Total Heating Energy"]] : [],
         cooling: [[evaporativeUnitName(zone), "Zone Evaporative Cooler Unit Total Cooling Energy"]],
+      };
+    case "window-ac":
+      return {
+        heating: sys.heater === "electric" ? [[windowHeaterName(zone), "Baseboard Total Heating Energy"]] : [],
+        cooling: [[windowUnitName(zone), "Zone Packaged Terminal Air Conditioner Total Cooling Energy"]],
       };
   }
 }

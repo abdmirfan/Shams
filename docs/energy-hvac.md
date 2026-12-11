@@ -108,3 +108,18 @@ room-humidity shut-off. Results: total (enthalpy) cooling per room, heater heat,
 - Open: pump power for Iraqi coolers (EnergyPlus's 90 W per m³/s gives 150 W for a 6000 m³/h unit, likely high; no cited
   figure); fan power of real Iraqi units; the program's outdoor air is still added separately while the cooler runs (small
   next to 30 ACH).
+
+**System 3, window AC + electric heater (مكيف شباك): built.** `src/energy/hvac/window.ts`. One
+`ZoneHVAC:PackagedTerminalAirConditioner` per room (outdoor-air mixer, single-speed DX coil, on/off fan cycling with the
+compressor, built-in heating coil kept off) and an optional electric heater (`ZoneHVAC:Baseboard:Convective:Electric`).
+Efficiency is a net EER (fan included) entered as the coil COP with a zero-power fan, as openstudio-standards/Honeybee do.
+Curves: NREL-measured 10.7 EER window unit (Winkler et al. 2013, via openstudio-standards), used to 55 °C; at 52/55 °C they
+sit inside ORNL's measured mini-split range. The EIR-vs-flow curve is normalised to 1 at rated flow (the shipped one is
+1.155, a hidden 13 % efficiency cut). Vent damper closed by default (`outdoorAir: false`, program air separately).
+- Presets: `window-ac-eer-8.5` (older unit, the openstudio-standards/Honeybee value) and `window-ac-ceer-16` (US DOE minimum
+  from 26 May 2026 for 8,000-13,900 Btu/h louvered units without reverse cycle, 10 CFR 430 final rule 88 FR 34298; CEER
+  includes standby power, so used as the EER it is slightly conservative). Both with an electric heater.
+- Honeybee (`validation/honeybee-hvac/RESULTS.md`): identical at equal sizes once its flow curve is normalised
+  (cooling electricity 0.00 %, heater 0.01 %); as shipped it uses 13 % more cooling electricity.
+- 4 default programs in Baghdad: 0 warnings, 0 severe.
+- Open: Iraqi window-unit efficiencies (no cited survey); rated capacity per unit size (one unit per room, autosized).
