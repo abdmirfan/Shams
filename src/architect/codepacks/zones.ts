@@ -7,7 +7,7 @@
  *                       6: 4000 < HDD18 ≤ 5000            7: 5000 < HDD18 ≤ 7000      8: HDD18 > 7000
  *   (The table prints "5000 < CDD10 < 6000" for zone 1 and "CDD10 < 3500" for zones 3-5; Noor closes
  *   the gaps at exactly 6000 / 3500 with ≤, which only matters at those exact values.)
- *   marine (C): coldest-month mean between −3 and 18 °C, warmest-month mean < 22 °C, at least four
+ *   marine (C): coldest-month mean between −3 and 18 °C (Noor reads "between" as strictly between), warmest-month mean < 22 °C, at least four
  *               months with a mean above 10 °C, and a dry summer (wettest winter month ≥ 3 × the
  *               driest summer month);
  *   dry (B):    not marine, and annual precipitation P (mm) < 20 (T + 14) when ≥ 70 % of it falls in
@@ -17,7 +17,8 @@
  *
  * Degree-days: one value per day from the day's mean temperature, taken as the mean of its 24 hourly
  * dry-bulb values (the free text does not state the daily basis; ASHRAE 169 itself is paid).
- * Precipitation: the EPW liquid precipitation depth. A typical-year file holds single months picked
+ * Precipitation: the EPW liquid precipitation depth. A year with no non-zero hour is treated as "no
+ * precipitation data" (many files write 0 when it was not measured): the letter is then not determined. A typical-year file holds single months picked
  * from different years, not a 30-year normal: the letter is indicative and the result says so.
  */
 import { HOURS, MONTH_START } from "../../climate/epw";
@@ -35,6 +36,8 @@ export interface ZoneResult {
   precipMm: number | null;
   /** Share of the year's precipitation in the high-sun half-year, 0-1 (null without precipitation). */
   highSunShare: number | null;
+  /** The dry-climate threshold 20(T+14) / 20(T+7) / 20T, mm (null without precipitation): P below it is dry. */
+  dryLimitMm: number | null;
   monthlyMeanC: number[];
 }
 
@@ -98,7 +101,9 @@ export function ashrae169Zone(dryBulb: ArrayLike<number>, rain: ArrayLike<number
     monthlyRain.push(r);
     sumT += s; nT += n;
   }
-  if (rainHours < HOURS * 0.9) rainOk = false;
+  // Fewer than 90 % of hours readable, or a year with no rain at all: many EPWs write 0 where
+  // precipitation was not measured, so an all-zero year is read as "no precipitation data".
+  if (rainHours < HOURS * 0.9 || !monthlyRain.some((r) => r > 0)) rainOk = false;
   const T = sumT / nT;
   const north = lat >= 0;
   const highSun = (m: number) => (north ? m >= 3 && m <= 8 : m <= 2 || m >= 9);
@@ -112,17 +117,16 @@ export function ashrae169Zone(dryBulb: ArrayLike<number>, rain: ArrayLike<number
     if (!rainOk) marine = false; // the dry-summer test needs rain: left undecided below
     else {
       const summer = monthlyRain.filter((_, m) => highSun(m)), winter = monthlyRain.filter((_, m) => !highSun(m));
-      marine = Math.max(...winter) >= 3 * Math.min(...summer);
+      // The wettest cold-season month must actually be wet (0 ≥ 3 × 0 is no dry summer).
+      marine = Math.max(...winter) > 0 && Math.max(...winter) >= 3 * Math.min(...summer);
     }
   }
   let moisture: ZoneResult["moisture"] = null;
+  const dryLimitMm = P != null && share != null ? (share >= 0.7 ? 20 * (T + 14) : share > 0.3 ? 20 * (T + 7) : 20 * T) : null;
   if (marine) moisture = "C";
-  else if (P != null && share != null) {
-    const lim = share >= 0.7 ? 20 * (T + 14) : share > 0.3 ? 20 * (T + 7) : 20 * T;
-    moisture = P < lim ? "B" : "A";
-  }
+  else if (P != null && dryLimitMm != null) moisture = P < dryLimitMm ? "B" : "A";
   const zone = thermal >= 7 ? String(thermal) : `${thermal}${moisture ?? ""}`;
-  return { system: "ashrae169", cdd10, hdd18, thermal, moisture, zone, annualMeanC: T, precipMm: P, highSunShare: share, monthlyMeanC };
+  return { system: "ashrae169", cdd10, hdd18, thermal, moisture, zone, annualMeanC: T, precipMm: P, highSunShare: share, dryLimitMm, monthlyMeanC };
 }
 
 /** Whether a zone list (e.g. ["1B", "2A", "7"]) covers a resolved zone; letterless results match by number. */
