@@ -34,17 +34,28 @@ pub const MAX_FILE_BYTES: u64 = 1_610_612_736;
 pub const MAX_MAPPED_FILE_BYTES: u64 = 4 << 30;
 
 /// Peak core memory per triangle once parsing is done (merge, split and
-/// picking BVH, feature edges off). Measured by tests/estimate_calibration.rs
-/// and at 5M triangles (2 GB work, M2.8; docs/native-core.md section 5):
-/// 103-127 B for connected meshes (boxes in objects, one welded object, an
-/// STL of welded boxes), with up to ~15 B more from hash-table rounding at
-/// other sizes. A soup of loose, unconnected triangles needs up to ~170 B
-/// (every corner its own point, every edge its own): that is rare in real
-/// models, and an import that outgrows its budget is still stopped by the
-/// heap check in `Progress::cancelled` with `tooBigMemory`, never a crash.
+/// picking BVH, feature edges off) for a connected mesh with flat normals.
+/// Measured at 5M triangles (2 GB work, M2.8 and its review): 102 B for boxes
+/// in objects (OBJ, no split), 122 B for one welded object (OBJ or STL, the
+/// split's peak), and up to 131 B at 2M, where the split's hash tables round
+/// up to a larger power of two; tests/estimate_calibration.rs checks 20k to
+/// 2M triangles.
 /// Was 352 B when the merge doubled the model and split tables were sized
-/// for the worst case up front.
-pub const CORE_BYTES_PER_TRIANGLE: u64 = 150;
+/// for the worst case, then 150 B for every model alike, which made a busy
+/// 16 GB laptop refuse 2 GB models that fit by ~1.8 GB (review note).
+pub const CORE_BYTES_PER_TRIANGLE: u64 = 140;
+/// The same for a soup of loose, unconnected triangles (every corner its own
+/// point, every edge its own): 158 B measured at 5M, 170 B at 2M. Between the two by how
+/// loose the file looks before parsing (`loose`: OBJ `v` lines per triangle,
+/// STL corners shared in samples). A model that still outgrows its budget is
+/// stopped by the heap check in `Progress::cancelled` with `tooBigMemory`,
+/// never a crash.
+pub const CORE_BYTES_PER_LOOSE_TRIANGLE: u64 = 175;
+/// More per triangle when the normals are smooth (a normal per corner, not
+/// one per triangle, until expand_normals): 24 B of f32, measured 145 B for
+/// one welded object with per-vertex `vn` against 122 B flat at 5M (review
+/// N4), 155 B for a smooth grid at 2M.
+pub const CORE_BYTES_PER_SMOOTH_TRIANGLE: u64 = 24;
 /// Peak core memory per triangle while parsing: the parts as read (f32
 /// position and normal per corner, 72 B) plus growth room. Not at the same
 /// time as `CORE_BYTES_PER_TRIANGLE`: the estimate takes the larger.
@@ -153,16 +164,87 @@ fn estimate_obj(bytes: &[u8], in_heap: bool, progress: Option<&Progress>) -> Res
         + groups * CORE_BYTES_PER_OBJ_GROUP
         + mats * CORE_BYTES_PER_OBJ_MATERIAL
         + names * CORE_NAME_COPIES
-        + triangle_bytes(tris, verts, verts * CORE_BYTES_PER_OBJ_VERTEX + normals * CORE_BYTES_PER_OBJ_NORMAL);
+        + triangle_bytes(tris, verts, verts * CORE_BYTES_PER_OBJ_VERTEX + normals * CORE_BYTES_PER_OBJ_NORMAL, obj_loose(verts, tris), smooth_obj(normals, tris));
     Ok(Estimate { triangles: tris, bytes })
 }
 
 /// Peak for the triangles, with the feature-edge tables when the model is
 /// small enough for edges to be drawn (`positions`: distinct corners at most).
 /// `while_parsing`: what the reader holds besides the parts (an OBJ's f64 lists).
-fn triangle_bytes(tris: u64, positions: u64, while_parsing: u64) -> u64 {
+/// `loose`: 0 for a connected mesh, 1 for a soup of loose triangles.
+fn triangle_bytes(tris: u64, positions: u64, while_parsing: u64, loose: f64, smooth: bool) -> u64 {
     let edges = if tris <= collector::EDGE_TRIANGLE_LIMIT as u64 { positions.min(3 * tris) * CORE_BYTES_PER_EDGE_POSITION + tris * CORE_EDGE_BYTES_PER_TRIANGLE } else { 0 };
-    (while_parsing + tris * CORE_PARSE_BYTES_PER_TRIANGLE).max(tris * CORE_BYTES_PER_TRIANGLE) + edges
+    let span = (CORE_BYTES_PER_LOOSE_TRIANGLE - CORE_BYTES_PER_TRIANGLE) as f64;
+    let per = CORE_BYTES_PER_TRIANGLE + (span * loose.clamp(0.0, 1.0)).ceil() as u64 + if smooth { CORE_BYTES_PER_SMOOTH_TRIANGLE } else { 0 };
+    (while_parsing + tris * CORE_PARSE_BYTES_PER_TRIANGLE).max(tris * per) + edges
+}
+
+/// How loose an OBJ looks from its counts: a welded mesh has about one `v`
+/// per two triangles (boxes 0.67), a soup three; 0 at one or fewer, 1 at three.
+fn obj_loose(verts: u64, tris: u64) -> f64 {
+    if tris == 0 {
+        return 0.0;
+    }
+    ((verts as f64 / tris as f64 - 1.0) / 2.0).clamp(0.0, 1.0)
+}
+
+/// Smooth normals: `vn` lines enough for a normal per vertex rather than a
+/// few shared ones (a flat model often has one `vn` per face direction).
+fn smooth_obj(normals: u64, tris: u64) -> bool {
+    normals > 0 && normals * 8 >= tris
+}
+
+/// Triangles sampled for the STL looseness, in `STL_WINDOWS` runs spread over the file.
+const STL_SAMPLE: usize = 1 << 15;
+const STL_WINDOWS: usize = 8;
+
+/// How loose an STL looks: in runs of neighbouring facets, the share of
+/// corners at a point not seen before in the run (a welded mesh ~0.2, a soup
+/// 1), mapped to 0 at 0.35 or less and 1 at 0.95 or more. STL has no
+/// shared vertices, so only a sample tells a soup from a mesh before parsing.
+fn stl_loose(bytes: &[u8], binary: bool) -> f64 {
+    use std::collections::HashSet;
+    let per = STL_SAMPLE / STL_WINDOWS;
+    let (mut corners, mut distinct) = (0usize, 0usize);
+    if binary {
+        let n = (bytes.len().saturating_sub(84)) / 50;
+        let n = n.min(u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as usize);
+        for w in 0..STL_WINDOWS {
+            let first = n.saturating_sub(per) * w / (STL_WINDOWS - 1).max(1);
+            let mut seen: HashSet<[u8; 12]> = HashSet::with_capacity(3 * per);
+            for t in first..(first + per).min(n) {
+                for k in 0..3 {
+                    let o = 84 + t * 50 + 12 + 12 * k;
+                    let mut p = [0u8; 12];
+                    p.copy_from_slice(&bytes[o..o + 12]);
+                    corners += 1;
+                    distinct += seen.insert(p) as usize;
+                }
+            }
+        }
+    } else {
+        // ASCII: the text after `vertex` stands for the point (exporters write a point the same way each time).
+        let step = bytes.len() / STL_WINDOWS;
+        for w in 0..STL_WINDOWS {
+            let mut seen: HashSet<&[u8]> = HashSet::with_capacity(3 * per);
+            let mut taken = 0usize;
+            for line in bytes[w * step..].split(|&b| b == b'\n').skip(1) {
+                let t = line.trim_ascii();
+                if let Some(rest) = t.strip_prefix(b"vertex") {
+                    corners += 1;
+                    distinct += seen.insert(rest.trim_ascii()) as usize;
+                    taken += 1;
+                    if taken >= 3 * per {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if corners == 0 {
+        return 1.0;
+    }
+    ((distinct as f64 / corners as f64 - 0.35) / 0.6).clamp(0.0, 1.0)
 }
 
 /// What reading a companion adds to the heap beyond its own bytes: an .mtl
@@ -205,7 +287,7 @@ pub fn estimate_with(format: &str, bytes: &[u8], in_heap: bool, progress: Option
             // corners are read as f64 (72 B a triangle) before the parts are made.
             let text = heap + if binary { 0 } else { len };
             let while_parsing = if binary { 0 } else { 72 * tris };
-            Ok(Estimate { triangles: tris, bytes: text + triangle_bytes(tris, 3 * tris, while_parsing) })
+            Ok(Estimate { triangles: tris, bytes: text + triangle_bytes(tris, 3 * tris, while_parsing, stl_loose(bytes, binary), false) })
         }
     }
 }
@@ -315,8 +397,10 @@ fn import_ext(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool, 
     let mut est = Estimate::default();
     // The safety net: whatever the estimate said, the job stops near its budget (Progress::cancelled).
     // The budget covers a file on the heap too (the estimate counts it), and that file is already
-    // in the heap count the cap starts from: it is not allowed twice.
-    progress.set_memory_budget(if in_heap { budget.saturating_sub(bytes.len() as u64) } else { budget });
+    // in the heap count the cap starts from: it is not allowed twice. Nor are companions that came
+    // in the request (review N3 of M2.8).
+    let held = bytes.len() as u64 + companions.iter().map(|(_, b)| b.len() as u64).sum::<u64>();
+    progress.set_memory_budget(if in_heap { budget.saturating_sub(held) } else { budget });
     import_inner(name, bytes, known_sha, in_heap, companions, options, progress, budget, &mut est).map_err(|e| {
         if e.code == "tooBigMemory" || (e.code == "aborted" && progress.over_memory()) {
             // A job stopped at run time needed more than its budget, whatever the estimate said:
@@ -368,7 +452,7 @@ fn import_inner(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool
     let mut lap = |label: &'static str| {
         timings.push((label, t0.elapsed().as_secs_f64()));
         if trace {
-            eprintln!("memtrace {label}: {:.2} s, peak {} MB, live {} MB", t0.elapsed().as_secs_f64(), crate::mem::peak_bytes() >> 20, crate::mem::live_bytes() >> 20);
+            eprintln!("memtrace {label}: {:.2} s, peak {} MiB, live {} MiB", t0.elapsed().as_secs_f64(), crate::mem::peak_bytes() >> 20, crate::mem::live_bytes() >> 20);
             crate::mem::reset_peak();
         }
         t0 = std::time::Instant::now();
@@ -443,15 +527,9 @@ fn import_inner(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool
             if let Some(r) = split::split_into_pieces(&l.position, &l.index, &l.groups, Some(progress))? {
                 l.index = r.index;
                 l.groups = r.groups;
-                if r.ranges.len() > 1 {
-                    let mut starts = crate::mem::try_capacity(r.ranges.len())?;
-                    let mut counts = crate::mem::try_capacity(r.ranges.len())?;
-                    for &(s, c) in &r.ranges {
-                        starts.push(s);
-                        counts.push(c);
-                    }
+                if r.starts.len() > 1 {
                     l.objects = Vec::new();
-                    l.parts = Some((starts, counts));
+                    l.parts = Some((r.starts, r.counts));
                 }
                 flipped += r.flipped;
             }
@@ -552,6 +630,8 @@ pub fn encode_with(mut imp: Imported, seconds: f64, cache: Option<Value>) -> Con
     let mut layers = Vec::new();
     let timings = std::mem::take(&mut imp.timings);
     for (i, l) in imp.layers.into_iter().enumerate() {
+        // A flat layer holds one normal per triangle until expand_normals (after the BVH).
+        debug_assert!(!l.flat_normals, "layer {i}: normals not expanded before encoding");
         let p = format!("l{i}.");
         let mut lm = Map::new();
         lm.insert("name".into(), json!(l.name));

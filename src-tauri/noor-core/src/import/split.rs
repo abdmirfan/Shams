@@ -37,15 +37,18 @@ pub struct Welder {
 }
 
 impl Welder {
-    /// `capacity`: most points expected. The tables start small and grow as
-    /// points come; ids are given in order of first sight, so table sizes
-    /// change the speed, never the ids (M2.8: sized for every corner of a
-    /// 40M-triangle soup they took 4 GB before the first point). The chained
-    /// table keeps at most one point per slot on average.
-    pub fn new(capacity: usize, inv: f64) -> Result<Self, OutOfMemory> {
-        let first = capacity.clamp(1, 1 << 12);
+    /// `first`: points expected at least (the tables start there and grow as
+    /// points come). Ids are given in order of first sight, so table sizes
+    /// change the speed, never the ids. Sized for the most points (every
+    /// corner of a 40M-triangle soup) the tables took 4 GB before the first
+    /// point; started at 4096 they rehashed ~15 times and split ran 30 %
+    /// slower (M2.8 review S1). The chained table keeps at most one point per
+    /// two slots: 4 B per point more than full, but the welder is gone before
+    /// the split's peak (shell_pieces), and chains stay short.
+    pub fn new(first: usize, inv: f64) -> Result<Self, OutOfMemory> {
+        let first = first.max(1);
         let mut size: usize = 16;
-        while size < first {
+        while size < 2 * first {
             size <<= 1;
         }
         Ok(Welder { head: try_vec(size, -1)?, next: try_capacity(first)?, qx: try_capacity(first)?, qy: try_capacity(first)?, qz: try_capacity(first)?, mask: (size - 1) as i32, inv, count: 0 })
@@ -84,7 +87,7 @@ impl Welder {
             i = self.next[iu];
         }
         let id = self.count;
-        if id + 1 > self.head.len() {
+        if 2 * (id + 1) > self.head.len() {
             self.rehash()?;
             s = self.slot(qx, qy, qz);
         }
@@ -131,8 +134,10 @@ const CHUNK: usize = 1 << 18;
 /// a table cannot be reserved.
 pub fn connected_components(position: &[f32], index: &[u32], shells: bool, progress: Option<&Progress>) -> Result<Components, ImportFail> {
     let n_tri = index.len() / 3;
+    // Points expected at least: a closed welded mesh has about one point per
+    // two triangles; never more than the positions or corners there are.
     let cap = index.len().min(position.len() / 3).max(1);
-    let mut welder = Welder::new(cap, weld_scale(position))?;
+    let mut welder = Welder::new((n_tri / 2).max(cap / 6).min(cap), weld_scale(position))?;
     let mut cv = try_vec(n_tri * 3, 0i32)?;
     for c in 0..n_tri * 3 {
         stop(c, progress)?;
@@ -207,6 +212,23 @@ fn uf_find(parent: &mut [i32], mut a: i32) -> i32 {
     a
 }
 
+/// The corners of `[low end, corner]` edge records, in the same block: the
+/// low ends are dropped in place and the block shrinks to half (a big block
+/// gives the pages back where it is; review S1 kept the records together).
+fn first_corners(ee: Vec<[u32; 2]>) -> Vec<u32> {
+    let mut ee = std::mem::ManuallyDrop::new(ee);
+    let (len, cap, ptr) = (ee.len(), ee.capacity(), ee.as_mut_ptr());
+    // SAFETY: [u32; 2] is two u32 with the same alignment, so the block is a
+    // valid Vec<u32> of twice the length and capacity (same layout to free).
+    let mut v = unsafe { Vec::from_raw_parts(ptr as *mut u32, 2 * len, 2 * cap) };
+    for i in 0..len {
+        v[i] = v[2 * i + 1];
+    }
+    v.truncate(len);
+    v.shrink_to_fit();
+    v
+}
+
 fn iota(n: usize) -> Result<Vec<i32>, OutOfMemory> {
     let mut v = try_vec(n, 0i32)?;
     for (i, x) in v.iter_mut().enumerate() {
@@ -232,27 +254,33 @@ fn shell_pieces(position: &[f32], index: &[u32], cv: &[i32], n_tri: usize, n_ver
     let max_edges = n_tri * 3;
     // The edge table grows as edges come, at most half full as roles.ts sizes
     // it for every corner: edge ids go in order of first sight, so the sizes
-    // change the speed, never the ids (M2.8).
-    let first = max_edges.clamp(1, 1 << 12);
+    // change the speed, never the ids (M2.8). It starts at one edge per
+    // triangle (a closed mesh has 1.5), which saves the early rehashes
+    // without reserving a soup's three (review S1).
+    let first = n_tri.clamp(1, max_edges.max(1));
     let mut size: usize = 16;
     while size < first * 2 {
         size <<= 1;
     }
     let mut mask = (size - 1) as i32;
     let mut slot = try_vec(size, -1i32)?;
-    // Per edge: the corner it was first seen at (its ends are that corner's
-    // welded point and the next one's, its first triangle the corner's), the
-    // second triangle and the valence: 13 bytes instead of 17 (M2.8).
-    let mut ec: Vec<u32> = try_capacity(first)?;
-    // Each edge's low end: most probes are told apart by it without reading the corners.
-    let mut ea: Vec<i32> = try_capacity(first)?;
+    // Per edge: its low end and the corner it was first seen at (its ends
+    // are that corner's welded point and the next one's, its first triangle
+    // the corner's), side by side so a probe reads one place (review S1);
+    // then the second triangle and the valence: 13 bytes instead of 17
+    // (M2.8). Most probes are told apart by the low end without reading the
+    // corners.
+    let mut ee: Vec<[u32; 2]> = try_capacity(first)?;
     let mut valence: Vec<u8> = try_capacity(first)?;
     let mut t1: Vec<i32> = try_capacity(first)?;
     let mut corner_edge = try_vec(max_edges, -1i32)?;
     let mut n_edges = 0usize;
-    let probe = |slot: &[i32], ec: &[u32], ea: &[i32], mask: i32, lo: i32, hi: i32| -> usize {
+    let probe = |slot: &[i32], ee: &[[u32; 2]], mask: i32, lo: i32, hi: i32| -> usize {
         let mut h = ((jsnum::imul(lo, 73856093) ^ jsnum::imul(hi, 19349663)) & mask) as usize;
-        while slot[h] >= 0 && (ea[slot[h] as usize] != lo || edge_ends(cv, ec[slot[h] as usize] as usize).1 != hi) {
+        while slot[h] >= 0 && {
+            let [a, c] = ee[slot[h] as usize];
+            a != lo as u32 || edge_ends(cv, c as usize).1 != hi
+        } {
             h = (h + 1) & mask as usize;
         }
         h
@@ -266,7 +294,7 @@ fn shell_pieces(position: &[f32], index: &[u32], cv: &[i32], n_tri: usize, n_ver
                 continue;
             }
             let (lo, hi) = if a < b { (a, b) } else { (b, a) };
-            let mut h = probe(&slot, &ec, &ea, mask, lo, hi);
+            let mut h = probe(&slot, &ee, mask, lo, hi);
             let mut e = slot[h];
             if e < 0 {
                 if 2 * (n_edges + 1) > slot.len() {
@@ -275,22 +303,20 @@ fn shell_pieces(position: &[f32], index: &[u32], cv: &[i32], n_tri: usize, n_ver
                     drop(std::mem::take(&mut slot));
                     slot = try_vec(size, -1i32)?;
                     mask = (size - 1) as i32;
-                    for (k, &c) in ec.iter().enumerate() {
+                    for (k, &[_, c]) in ee.iter().enumerate() {
                         let (x, y) = edge_ends(cv, c as usize);
-                        let h2 = probe(&slot, &ec, &ea, mask, x, y);
+                        let h2 = probe(&slot, &ee, mask, x, y);
                         slot[h2] = k as i32;
                     }
-                    h = probe(&slot, &ec, &ea, mask, lo, hi);
+                    h = probe(&slot, &ee, mask, lo, hi);
                 }
-                grow(&mut ec, 1)?;
-                grow(&mut ea, 1)?;
+                grow(&mut ee, 1)?;
                 grow(&mut t1, 1)?;
                 grow(&mut valence, 1)?;
                 e = n_edges as i32;
                 slot[h] = e;
                 n_edges += 1;
-                ec.push((3 * t + k) as u32);
-                ea.push(lo);
+                ee.push([lo as u32, (3 * t + k) as u32]);
                 t1.push(0);
                 valence.push(0);
             } else if valence[e as usize] == 1 {
@@ -344,7 +370,7 @@ fn shell_pieces(position: &[f32], index: &[u32], cv: &[i32], n_tri: usize, n_ver
         let t = t as usize;
         for k in 0..3 {
             if corner_edge[3 * t + k] == e {
-                return cv[3 * t + k] == ea[e as usize];
+                return cv[3 * t + k] as u32 == ee[e as usize][0];
             }
         }
         true
@@ -354,7 +380,7 @@ fn shell_pieces(position: &[f32], index: &[u32], cv: &[i32], n_tri: usize, n_ver
         if valence[e] != 2 {
             continue;
         }
-        let t0e = (ec[e] / 3) as i32;
+        let t0e = (ee[e][1] / 3) as i32;
         union(&mut parent, t0e, t1[e]);
         let rel = if forward_at(t0e, e as i32) == forward_at(t1[e], e as i32) { 1u8 } else { 0u8 };
         let (ra, pa) = froot(&mut fp, &mut fpar, t0e);
@@ -408,14 +434,14 @@ fn shell_pieces(position: &[f32], index: &[u32], cv: &[i32], n_tri: usize, n_ver
         for e in 0..n_edges {
             stop(e, progress)?;
             if valence[e] == 3 {
-                let (lo, hi) = edge_ends(cv, ec[e] as usize);
+                let (lo, hi) = edge_ends(cv, ee[e][1] as usize);
                 radial(e, &start, &tris, cv, index, position, lo, hi, &mut ang_all, &mut side_all);
             }
         }
     }
     // Corners and edge ends are not needed past the radial pairing (M2.8: a third of the peak).
     drop(corner_edge);
-    drop(ea);
+    let ec = first_corners(ee);
 
     // Fragment flips chosen edge by edge (breadth first), fewest flips first.
     let mut frag_flip = try_vec(n_tri, -1i8)?;
@@ -760,19 +786,19 @@ fn radial(e: usize, start: &[i32], tris: &[i32], cv: &[i32], index: &[u32], posi
 }
 
 /// roles.ts orderByComponent: (order new -> old triangle, starts, counts in index units).
-pub fn order_by_component(of_triangle: &[u32], count: usize) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
-    let mut counts = vec![0u32; count];
+pub fn order_by_component(of_triangle: &[u32], count: usize) -> Result<(Vec<u32>, Vec<u32>, Vec<u32>), OutOfMemory> {
+    let mut counts = try_vec(count, 0u32)?;
     for &c in of_triangle {
         counts[c as usize] += 1;
     }
-    let mut starts = vec![0u32; count];
+    let mut starts = try_vec(count, 0u32)?;
     let mut acc = 0u32;
     for c in 0..count {
         starts[c] = acc * 3;
         acc += counts[c];
     }
-    let mut fill = vec![0u32; count];
-    let mut order = vec![0u32; of_triangle.len()];
+    let mut fill = try_vec(count, 0u32)?;
+    let mut order = try_vec(of_triangle.len(), 0u32)?;
     for (t, &c) in of_triangle.iter().enumerate() {
         let c = c as usize;
         order[(starts[c] / 3 + fill[c]) as usize] = t as u32;
@@ -781,14 +807,16 @@ pub fn order_by_component(of_triangle: &[u32], count: usize) -> (Vec<u32>, Vec<u
     for c in counts.iter_mut() {
         *c *= 3;
     }
-    (order, starts, counts)
+    Ok((order, starts, counts))
 }
 
 pub struct Reordered {
     pub index: Vec<u32>,
     pub groups: Vec<super::types::Group>,
-    /// (start, count) per piece, index units.
-    pub ranges: Vec<(u32, u32)>,
+    /// Start and count of every piece, index units, as Layer.parts keeps
+    /// them (no (start, count) pairs to unzip again: review N6 of M2.8).
+    pub starts: Vec<u32>,
+    pub counts: Vec<u32>,
     pub flipped: usize,
 }
 
@@ -802,7 +830,8 @@ pub fn split_into_pieces(position: &[f32], index: &[u32], groups: &[super::types
     if comp.count <= 1 && comp.flip_count == 0 {
         return Ok(None);
     }
-    let (order, starts, counts) = order_by_component(&comp.of_triangle, comp.count);
+    let (order, starts, counts) = order_by_component(&comp.of_triangle, comp.count)?;
+    drop(comp.of_triangle);
     let mut out = try_vec(n_tri * 3, 0u32)?;
     let mut flipped = 0usize;
     for (k, &t) in order.iter().enumerate() {
@@ -818,7 +847,7 @@ pub fn split_into_pieces(position: &[f32], index: &[u32], groups: &[super::types
     }
     let mut new_groups = groups.to_vec();
     if groups.len() > 1 {
-        let mut mat = vec![0i32; n_tri];
+        let mut mat = try_vec(n_tri, 0i32)?;
         for g in groups {
             let (s, e) = ((g.start / 3) as usize, ((g.start + g.count) / 3) as usize);
             for m in &mut mat[s.min(n_tri)..e.min(n_tri)] {
@@ -834,6 +863,7 @@ pub fn split_into_pieces(position: &[f32], index: &[u32], groups: &[super::types
             }
         }
     }
-    let ranges = if comp.count > 1 { starts.iter().zip(counts.iter()).map(|(&s, &c)| (s, c)).collect() } else { vec![(0, (n_tri * 3) as u32)] };
-    Ok(Some(Reordered { index: out, groups: new_groups, ranges, flipped }))
+    drop(order);
+    let (starts, counts) = if comp.count > 1 { (starts, counts) } else { (vec![0], vec![(n_tri * 3) as u32]) };
+    Ok(Some(Reordered { index: out, groups: new_groups, starts, counts, flipped }))
 }

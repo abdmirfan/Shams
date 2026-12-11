@@ -52,7 +52,7 @@ fn main() {
                     let mut out = out;
                     let trace = std::env::var("NOOR_CORE_MEMTRACE").is_ok();
                     if trace {
-                        eprintln!("memtrace kept: live {} MB, result {} MB", noor_core::mem::live_bytes() >> 20, out.len() >> 20);
+                        eprintln!("memtrace kept: live {} MiB, result {} MiB", noor_core::mem::live_bytes() >> 20, out.len() >> 20);
                         noor_core::mem::reset_peak();
                     }
                     let file = std::fs::File::create(&args[3]).unwrap_or_else(|e| die(&format!("write {}: {e}", args[3])));
@@ -66,7 +66,7 @@ fn main() {
                     }
                     std::io::Write::flush(&mut w).unwrap_or_else(|e| die(&format!("write {}: {e}", args[3])));
                     if trace {
-                        eprintln!("memtrace read: peak {} MB, live {} MB", noor_core::mem::peak_bytes() >> 20, noor_core::mem::live_bytes() >> 20);
+                        eprintln!("memtrace read: peak {} MiB, live {} MiB", noor_core::mem::peak_bytes() >> 20, noor_core::mem::live_bytes() >> 20);
                     }
                     eprintln!("peakRssMB {:.0}", rss_mb());
                 }
