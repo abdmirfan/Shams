@@ -23,6 +23,8 @@ export interface ClimateSource {
   label: string;
   /** Short attribution for charts. */
   credit: string;
+  /** The file's own text (daylight hands it to Radiance's gendaymtx). Absent in tests that build a source by hand. */
+  text?: string;
   /** Set when this is the project's future weather file: its short label, e.g. "SSP2-4.5 2050s". */
   future?: string;
   /** Its direct/diffuse split was corrected to PVGIS-SARAH3 (release 2026.2d): exports add SARAH_CREDIT. */
@@ -212,7 +214,7 @@ export function sourceFromText(text: string): ClimateSource {
   // The split-corrected releases say so in COMMENTS 1 (tools/climate/split_correct.py NOTE).
   const satellite = ours && text.slice(0, 4096).includes("PVGIS-SARAH3");
   const credit = ours ? (satellite ? `${ERA5_CREDIT_SHORT}; ${SARAH_CREDIT_SHORT}` : ERA5_CREDIT_SHORT) : "";
-  return { data, label: epwLabel(data), credit, ...(satellite ? { satellite } : {}) };
+  return { data, label: epwLabel(data), credit, text, ...(satellite ? { satellite } : {}) };
 }
 
 /** The most recently loaded climate source (null before the first load finishes). */

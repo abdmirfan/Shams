@@ -15,7 +15,15 @@ import type { Site } from "../../site";
 import type { Viewport } from "../../viewport/viewport";
 import type { startTask } from "../progress";
 import type { ResultExport } from "../results";
+import { daylightModule } from "./daylight";
+import { pvModule } from "./pv";
 import type { HostServices } from "./services";
+import { skyModule } from "./sky";
+import { solarAccessModule } from "./solaraccess";
+import { groundTempModule } from "./groundtemp";
+import { comfortMapModule } from "./comfortmap";
+import { treesModule } from "./trees";
+import { crossVentModule } from "./ventilation";
 import { SHADING_MODULE } from "../../architect/shading/module";
 import { CONDENSATION_MODULE } from "../../architect/condensation/module";
 import { FUTURE_MODULE } from "../../architect/future/module";
@@ -81,4 +89,4 @@ export interface AnalysisModule {
 }
 
 /** All V2 analysis panels, in display order within each tab. */
-export const ANALYSES: AnalysisModule[] = [SHADING_MODULE, CONDENSATION_MODULE, FUTURE_MODULE, OVERHEATING_MODULE, COMPLIANCE_MODULE, CARBON_MODULE, BRIDGES_MODULE, POWERCUT_MODULE, BOOKLET_MODULE, MASSING_MODULE, CODEPACKS_MODULE];
+export const ANALYSES: AnalysisModule[] = [pvModule, daylightModule, skyModule, solarAccessModule, treesModule, groundTempModule, comfortMapModule, crossVentModule, SHADING_MODULE, CONDENSATION_MODULE, FUTURE_MODULE, OVERHEATING_MODULE, COMPLIANCE_MODULE, CARBON_MODULE, BRIDGES_MODULE, POWERCUT_MODULE, BOOKLET_MODULE, MASSING_MODULE, CODEPACKS_MODULE];

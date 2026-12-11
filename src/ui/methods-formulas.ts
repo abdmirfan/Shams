@@ -809,6 +809,760 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
       },
     ],
   },
+
+  // ===================================================================== pv (src/solar/pvmodel.ts, pvgrid.ts, pvrun.ts, pvtilt.ts)
+  pv: {
+    groups: [
+      {
+        en: "Irradiance on the panel (per cell and hour)", ar: "الإشعاع على اللوح (لكل خلية ولكل ساعة)",
+        eqs: [
+          {
+            en: "Plane-of-array and effective irradiance", ar: "الإشعاع على مستوى اللوح والإشعاع الفعّال",
+            tex: r`\begin{aligned} G &= b\,V_s \max(\cos\theta_s, 0) + \sum_{j} V_j \cos\theta_j\, E_j + L_g \sum_{k} V_k \cos\theta_k\, \omega_k \\ G_e &= b\,V_s \max(\cos\theta_s, 0)\,K_{\theta_s} + \sum_{j} V_j \cos\theta_j\, K_{\theta_j}\, E_j + L_g \sum_{k} V_k \cos\theta_k\, K_{\theta_k}\, \omega_k \end{aligned}`,
+            where: [
+              s(r`b`, "direct normal irradiance of the hour (climate file)", "الإشعاع المباشر العمودي للساعة (الملف المناخي)", "W/m²"),
+              s(r`V_s, V_j, V_k`, "1 if the ray from the panel face to the sun, to sky patch j or to ground patch k is open, else 0", "[[1]] إذا كان الشعاع من وجه اللوح إلى الشمس أو إلى رقعة السماء j أو إلى رقعة الأرض k مفتوحاً، وإلا [[0]]", "–"),
+              s(r`\theta_s, \theta_j, \theta_k`, "angles between the panel normal and the sun, patch j, patch k", "الزوايا بين عمودي اللوح والشمس والرقعة j والرقعة k", "°"),
+              s(r`E_j`, "diffuse sky of the hour on a surface facing patch j (Perez all-weather sky, Radiation section)", "السماء المنتشرة للساعة على سطح يواجه الرقعة j (سماء بيريز لكل الأحوال، قسم الإشعاع)", "W/m²"),
+              s(r`L_g, \omega_k`, "uniform ground radiance, L_g = ρ·(DHI + DNI·sin h)/π, and solid angle of ground patch k (ρ = 0.2 unless changed). The global horizontal irradiance here is the closure of the file's direct and diffuse values at the sun's altitude h, not the file's own GHI column. Rack cells use the roof's reflectance for ρ and see every ground patch in front of the panel", "إشعاعية الأرض المنتظمة [[L_g = ρ·(DHI + DNI·sin h)/π]] والزاوية المجسمة لرقعة الأرض k (انعكاسية الأرض [[ρ = 0.2]] ما لم تُغيَّر). والإشعاع الأفقي الكلي هنا هو إغلاق قيمتَي الملف المباشرة والمنتشرة عند ارتفاع الشمس h، لا عمود GHI في الملف نفسه. وتستعمل خلايا الحوامل انعكاسية السقف لـ ρ وترى كل رقع الأرض أمام اللوح", "W/m²/sr, sr"),
+              s(r`K_\theta`, "incidence-angle modifier of the glass (next equations); 1 for an unglazed collector", "معامل زاوية السقوط للزجاج (المعادلات التالية)؛ يساوي [[1]] للمجمّع غير المزجّج", "–"),
+              s(r`G, G_e`, "global irradiance before reflection at the cover, and effective irradiance reaching the cells", "الإشعاع الكلي قبل الانعكاس على الغطاء، والإشعاع الفعّال الواصل إلى الخلايا", "W/m²"),
+            ],
+            noteEn: "The sun is at hh:30 of each hour (NOAA), the panel face is the face that sees more sky, and a ray starts 0.1 m off the surface.",
+            noteAr: "الشمس عند [[hh:30]] من كل ساعة (NOAA)، ووجه اللوح هو الوجه الذي يرى سماءً أكثر، ويبدأ الشعاع على بعد [[0.1 م]] من السطح.",
+          },
+        ],
+      },
+      {
+        en: "Reflection at the module glass", ar: "الانعكاس على زجاج اللوح",
+        eqs: [
+          {
+            en: "Refraction and Fresnel reflectance", ar: "الانكسار وانعكاسية فريزنل",
+            tex: r`\begin{aligned} \sin\theta_2 &= \frac{\sin\theta_1}{n_2}, \qquad \sin\theta_3 = \frac{n_2}{n_3}\sin\theta_2 \\ r^{s}_{ij} &= \left(\frac{n_i\cos\theta_i - n_j\cos\theta_j}{n_i\cos\theta_i + n_j\cos\theta_j}\right)^{2}, \qquad r^{p}_{ij} = \left(\frac{n_i\cos\theta_j - n_j\cos\theta_i}{n_i\cos\theta_j + n_j\cos\theta_i}\right)^{2} \\ r^{0}_{ij} &= \left(\frac{n_i - n_j}{n_i + n_j}\right)^{2} \end{aligned}`,
+            where: [
+              s(r`n_1, n_2, n_3`, "refractive index of air (1), of the anti-reflective coating (1.29; the glass index when there is no coating), of the glass (1.526)", "معامل انكسار الهواء ([[1]])، والطلاء المانع للانعكاس ([[1.29]]؛ ويساوي معامل الزجاج إذا لا طلاء)، والزجاج ([[1.526]])", "–"),
+              s(r`\theta_1, \theta_2, \theta_3`, "ray angle from the normal in air, in the coating, in the glass", "زاوية الشعاع عن العمودي في الهواء وفي الطلاء وفي الزجاج", "°"),
+              s(r`r^{s}_{ij}, r^{p}_{ij}`, "reflectance of interface i to j for the two polarisations; r⁰ at normal incidence", "انعكاسية السطح الفاصل i إلى j للاستقطابين؛ و[[r⁰]] عند السقوط العمودي", "–"),
+            ],
+          },
+          {
+            en: "Transmittance and incidence-angle modifier", ar: "النفاذية ومعامل زاوية السقوط",
+            tex: r`\begin{aligned} \tau_x &= \frac{(1 - r^{x}_{12})(1 - r^{x}_{23})}{1 - r^{x}_{12}\, r^{x}_{23}}\; e^{-K L/\cos\theta_3}, \qquad x \in \{s, p\} \\ \tau_0 &= \frac{(1 - r^{0}_{12})(1 - r^{0}_{23})}{1 - r^{0}_{12}\, r^{0}_{23}}\; e^{-K L}, \qquad K_\theta = \frac{(\tau_s + \tau_p)/2}{\tau_0} \end{aligned}`,
+            where: [
+              s(r`K, L`, "extinction coefficient and thickness of the glass (4 per metre, 2 mm)", "معامل الخمود وسماكة الزجاج ([[4]] لكل متر، [[2 ملم]])", "1/m, m"),
+              s(r`K_\theta`, "incidence-angle modifier: transmittance at θ₁ relative to normal incidence; 0 when cos θ₁ ≤ 0", "معامل زاوية السقوط: النفاذية عند θ₁ نسبةً إلى السقوط العمودي؛ ويساوي [[0]] إذا [[cos θ₁ ≤ 0]]", "–"),
+            ],
+            noteEn: "The physical model of De Soto, Klein and Beckman (2006) with an anti-reflective layer; it is applied to every sun, sky and ground direction with its own angle. Collectors use plain glass (no coating); an unglazed collector has no cover.",
+            noteAr: "النموذج الفيزيائي لـ De Soto وKlein وBeckman (2006) مع طبقة مانعة للانعكاس؛ ويُطبَّق على كل اتجاه للشمس والسماء والأرض بزاويته الخاصة. تستعمل المجمّعات زجاجاً عادياً بلا طلاء، ولا غطاء للمجمّع غير المزجّج.",
+          },
+        ],
+      },
+      {
+        en: "Cell temperature and DC power", ar: "حرارة الخلية وقدرة التيار المستمر",
+        eqs: [
+          {
+            en: "Cell temperature (SAM NOCT model)", ar: "حرارة الخلية (نموذج NOCT في SAM)",
+            tex: r`T_c = T_a + k\,G, \qquad k = \frac{T_N - 20}{800}\left(1 - \frac{\eta}{0.9}\right)\frac{9.5}{5.7 + 3.8\, f\, v}, \qquad f = \begin{cases} 0.51 & z \le 5 \\ 0.61 & z > 5 \end{cases}`,
+            where: [
+              s(r`T_a, v`, "air temperature and 10 m wind speed of the hour (climate file)", "حرارة الهواء وسرعة الرياح على ارتفاع [[10 م]] للساعة (الملف المناخي)", "°C, m/s"),
+              s(r`T_N`, "nominal operating cell temperature, chosen cell by cell: 49 flush on the roof, 45 on open racks", "حرارة الخلية التشغيلية الاسمية، تُختار لكل خلية: [[49]] للألواح الملاصقة للسقف، و[[45]] للحوامل المفتوحة", "°C"),
+              s(r`\eta`, "module efficiency at standard conditions", "كفاءة اللوح في الظروف القياسية", "–"),
+              s(r`z`, "height of the cell above the lowest point of the model (wind factor f is that of two storeys or higher above 5 m; SAM: one storey or lower 0.51, two or higher 0.61)", "ارتفاع الخلية فوق أخفض نقطة في النموذج (يرتفع معامل الرياح f إلى قيمة طابقين فأكثر فوق [[5 م]]؛ في SAM: طابق أو أقل [[0.51]]، وطابقان أو أكثر [[0.61]])", "m"),
+            ],
+          },
+          {
+            en: "DC power (PVWatts)", ar: "قدرة التيار المستمر (PVWatts)",
+            tex: r`\frac{P_{dc}}{P_0} = \max\!\left(0,\; \frac{G_e}{1000}\,\big[1 + \gamma\,(T_c - 25)\big]\right)`,
+            where: [
+              s(r`P_0`, "array rating at standard conditions (area × coverage × η × 1 kW/m²)", "قدرة المصفوفة في الظروف القياسية (المساحة × التغطية × η × [[1 كيلوواط/م²]])", "kWp"),
+              s(r`\gamma`, "power temperature coefficient: −0.0037 standard, −0.0035 premium, −0.0032 thin film (η 19, 21, 18 %)", "معامل حرارة القدرة: [[−0.0037]] قياسي، [[−0.0035]] ممتاز، [[−0.0032]] غشاء رقيق (η [[19]] و[[21]] و[[18 %]])", "1/°C"),
+            ],
+          },
+        ],
+      },
+      {
+        en: "System losses and inverter", ar: "فواقد المنظومة والعاكس",
+        eqs: [
+          {
+            en: "Losses multiply", ar: "الفواقد تُضرب",
+            tex: r`L = 1 - \prod_{i=1}^{10}\left(1 - \frac{L_i}{100}\right), \qquad P_{dc}^{\mathrm{sys}} = (1 - L)\sum_{c} P_{dc,c}`,
+            where: [
+              s(r`L_i`, "dust 3.1 / 8.2 / 13.6 % (cleaned daily / weekly / monthly; 2 % for PVWatts), shading 0 (traced by Noor), snow 0, mismatch 2, wiring 2, connections 0.5, light-induced degradation 1.5, nameplate 1, age 0, availability 3", "الغبار [[3.1]] / [[8.2]] / [[13.6 %]] (تنظيف يومي / أسبوعي / شهري؛ و[[2 %]] في PVWatts)، التظليل [[0]] (يتتبعه نور)، الثلج [[0]]، عدم التطابق [[2]]، الأسلاك [[2]]، التوصيلات [[0.5]]، التدهور بالضوء [[1.5]]، لوحة الاسم [[1]]، العمر [[0]]، الجاهزية [[3]]", "%"),
+              s(r`L`, "total loss (14.1 % with the PVWatts list; 21.9 % with monthly cleaning and traced shading)", "الفقد الكلي ([[14.1 %]] بقائمة PVWatts؛ و[[21.9 %]] مع تنظيف شهري وتظليل متتبَّع)", "–"),
+            ],
+          },
+          {
+            en: "Dust: average over a cleaning cycle", ar: "الغبار: المتوسط على دورة تنظيف",
+            tex: r`\begin{aligned} \bar{L}_1 &= \frac{d_1}{2}, \qquad \bar{L}_7 = \frac{1}{7}\left[\frac{d_1}{2} + 6\,\frac{d_1 + d_7}{2}\right] \\ \bar{L}_{30} &= \frac{1}{30}\left[\frac{d_1}{2} + 6\,\frac{d_1 + d_7}{2} + 23\,\frac{d_7 + d_{30}}{2}\right] \end{aligned}`,
+            where: [
+              s(r`d_1, d_7, d_{30}`, "measured efficiency loss after 1 day (6.24), 1 week (11.8) and 1 month (18.74) without cleaning, Baghdad (Saidan et al. 2016)", "فقد الكفاءة المقيس بعد يوم ([[6.24]]) وأسبوع ([[11.8]]) وشهر ([[18.74]]) دون تنظيف، بغداد (Saidan وآخرون 2016)", "%"),
+              s(r`\bar{L}_n`, "mean loss with cleaning every n days: straight lines between the measured points, 0 just after cleaning", "متوسط الفقد مع التنظيف كل n يوماً: خطوط مستقيمة بين النقاط المقيسة، و[[0]] بعد التنظيف مباشرة", "%"),
+            ],
+          },
+          {
+            en: "Inverter (PVWatts part-load curve)", ar: "العاكس (منحنى الحمل الجزئي في PVWatts)",
+            tex: r`\eta_{\mathrm{inv}} = \frac{\eta_{n}}{\eta_{r}}\left(-0.0162\,z - \frac{0.0059}{z} + 0.9858\right), \qquad z = \frac{P_{dc}}{P_{dc0}}, \qquad P_{ac} = \min\!\big(\eta_{n}\,P_{dc0},\; \eta_{\mathrm{inv}}\,P_{dc}\big)`,
+            where: [
+              s(r`\eta_n, \eta_r`, "nominal efficiency 0.96 and reference efficiency 0.9637", "الكفاءة الاسمية [[0.96]] والكفاءة المرجعية [[0.9637]]", "–"),
+              s(r`P_{dc0}`, "inverter rating on the DC side, P_ac0/η_n, where the AC nameplate P_ac0 is the array kWp divided by the DC/AC ratio R (1.2); AC is clipped at P_ac0", "قدرة العاكس من جهة التيار المستمر [[P_ac0/η_n]]، حيث القدرة المتناوبة المقنَّنة [[P_ac0]] هي kWp للمصفوفة مقسوماً على نسبة DC/AC ([[1.2]])؛ ويُقصّ التيار المتناوب عند [[P_ac0]]", "kW"),
+            ],
+            noteEn: "P_ac is 0 when P_dc ≤ 0. It is applied to the whole system's hourly total, not cell by cell.",
+            noteAr: "تساوي [[P_ac]] صفراً إذا [[P_dc ≤ 0]]. ويُطبَّق على مجموع المنظومة الساعي كله لا خلية بخلية.",
+          },
+        ],
+      },
+      {
+        en: "Racks and the best tilt", ar: "الحوامل وأفضل ميل",
+        eqs: [
+          {
+            en: "Rows that do not shade each other", ar: "صفوف لا يظلّل بعضها بعضاً",
+            tex: r`\mathrm{GCR} = \min\!\left(1,\; \frac{1}{\cos\beta + \sin\beta/\tan\theta_p}\right), \qquad \tan\theta_p = \frac{\tan h}{\cos(\gamma_s - \gamma_r)}, \qquad h = 90^\circ - |\varphi| - 23.44^\circ \text{ at noon}`,
+            where: [
+              s(r`\beta`, "rack tilt", "ميل الحامل", "°"),
+              s(r`h, \gamma_s`, "sun altitude and azimuth on the winter solstice at solar noon (GCR is 1 for β = 0 and 0.2 if h ≤ 1.15°). When the rack faces more than 60° away from the noon sun (east or west racks) the 9:00 or 15:00 solar hour is used instead, whichever has the sun nearer the front; a rack facing away from the sun all day uses θ_p = h", "ارتفاع الشمس وسمتها في الانقلاب الشتوي عند الظهر الشمسي (التغطية [[1]] إذا [[β = 0]]، و[[0.2]] إذا [[h ≤ 1.15°]]). وإذا انحرف الحامل أكثر من [[60°]] عن شمس الظهر (حوامل شرقية أو غربية) تُستعمل الساعة الشمسية [[9:00]] أو [[15:00]]، أيهما أقرب فيها الشمس إلى واجهة الحامل؛ وحامل يعطي ظهره للشمس طوال النهار يستعمل [[θ_p = h]]", "°"),
+              s(r`\gamma_r`, "direction the rack faces (azimuth from north)", "اتجاه مواجهة الحامل (السمت من الشمال)", "°"),
+              s(r`\mathrm{GCR}`, "panel area per m² of flat roof (also its share of the roof's kWp)", "مساحة الألواح لكل م² من السقف المسطح (وهي نصيبه من قدرة المنظومة)", "–"),
+            ],
+          },
+          {
+            en: "Row shading on racks (two-dimensional row geometry)", ar: "تظليل الصفوف على الحوامل (هندسة الصفوف ثنائية الأبعاد)",
+            tex: r`\tan\theta_p = \frac{\sin h}{\cos h\,\cos(\gamma_s - \gamma_r)}, \qquad f_s = \mathrm{clamp}_{[0,1]}\!\left(1 - \frac{\sin\theta_p}{\mathrm{GCR}\,\sin(\theta_p + \beta)}\right), \qquad b \to b\,(1 - f_s)`,
+            where: [
+              s(r`\theta_p`, "profile angle: elevation of the sun (or of a sky patch) seen along the rows, for a sun in front of the rack (cos(γ_s − γ_r) > 0); no row shading when the sun is behind the rack", "زاوية المقطع: ارتفاع الشمس (أو رقعة سماء) مرئياً على امتداد الصفوف، لشمس أمام الحامل ([[cos(γ_s − γ_r) > 0]])؛ ولا تظليل بين الصفوف إذا كانت الشمس خلف الحامل", "°"),
+              s(r`h, \gamma_s, \gamma_r`, "sun altitude, sun azimuth and the direction the rack faces", "ارتفاع الشمس وسمتها واتجاه مواجهة الحامل", "°"),
+              s(r`f_s`, "share of the row in the shadow of the row in front (Appelbaum and Bany 1979); the same factor (1 − f_s) weights each sky patch in front of the rack, so the low sky is partly hidden (the masking angle of Passias and Källbäck 1984 is the patch direction for which f_s first becomes 0)", "نسبة الصف الواقعة في ظل الصف الذي أمامه (Appelbaum وBany 1979)؛ ويُوزَن بالعامل نفسه [[(1 − f_s)]] كل رقعة سماء أمام الحامل، فيُحجب جزء من السماء المنخفضة (وزاوية الحجب عند Passias وKällbäck 1984 هي اتجاه الرقعة الذي يصبح عنده [[f_s]] صفراً لأول مرة)", "–"),
+            ],
+            noteEn: "Linear model: rows of unlimited length, no electrical mismatch from partly shaded strings. Tested against pvlib's row model: the beam share lost is 1.3 % (Baghdad, 30°, GCR 0.61), the same as pvlib.shading.shaded_fraction1d.",
+            noteAr: "نموذج خطي: صفوف غير محدودة الطول ودون فقد كهربائي من تظليل جزئي للسلاسل. اختُبر بنموذج الصفوف في pvlib: حصة الإشعاع المباشر المفقودة [[1.3 %]] (بغداد، [[30°]]، تغطية [[0.61]])، وهي نفسها في [[pvlib.shading.shaded_fraction1d]].",
+          },
+          {
+            en: "Optimum tilt for the latitude (Jacobson and Jadhav 2018)", ar: "الميل الأمثل لخط العرض (Jacobson وJadhav 2018)",
+            tex: r`\beta_{\mathrm{opt}} = 1.3793 + \varphi\,\big(1.2011 + \varphi\,(-0.014404 + 0.000080509\,\varphi)\big), \qquad \varphi = \min(|\varphi_{\text{site}}|, 65^\circ)`,
+            where: [s(r`\varphi_{\text{site}}`, "site latitude (Baghdad 33.3° gives 28.4°)", "خط عرض الموقع (بغداد [[33.3°]] تعطي [[28.4°]])", "°")],
+          },
+          {
+            en: "Usable cells", ar: "الخلايا الصالحة",
+            tex: r`u_c = \big[\, S_c \ge 0.8\, S^{*} \,\big]`,
+            where: [
+              s(r`S_c`, "yearly yield of cell c per kWp (PV) or per m² (hot water), shading included", "الإنتاج السنوي للخلية c لكل kWp (كهرباء) أو لكل م² (ماء ساخن)، مع التظليل", "kWh"),
+              s(r`S^{*}`, "best yield of an unshaded plane over tilts 0–90° (5° steps) and directions 0–350° (10° steps)", "أفضل إنتاج لمستوٍ غير مظلَّل على الميول [[0–90°]] (خطوة [[5°]]) والاتجاهات [[0–350°]] (خطوة [[10°]])", "kWh"),
+            ],
+            noteEn: "Only usable cells count in the system total (kWp, area, energy).",
+            noteAr: "الخلايا الصالحة وحدها تُحتسب في مجموع المنظومة (القدرة والمساحة والطاقة).",
+          },
+        ],
+      },
+      {
+        en: "Solar hot water", ar: "الماء الساخن بالطاقة الشمسية",
+        eqs: [
+          {
+            en: "Collector efficiency curve", ar: "منحنى كفاءة المجمّع",
+            tex: r`q = \max\!\big(0,\; \eta_0\,(1 - s)\, G_e - a_1\,\Delta T - a_2\,\Delta T^{2}\big), \qquad \Delta T = T_f - T_a`,
+            where: [
+              s(r`q`, "useful heat per m² of aperture in the hour (0 when G ≤ 0)", "الحرارة المفيدة لكل م² من فتحة المجمّع في الساعة ([[0]] إذا [[G ≤ 0]])", "W/m²"),
+              s(r`\eta_0, a_1, a_2`, "glazed flat plate 0.78, 3.2, 0.015; evacuated tube 0.76, 1.2, 0.008; unglazed 0.90, 20, 0 (IEA SHC 2004)", "اللوح المسطح المزجّج [[0.78]] و[[3.2]] و[[0.015]]؛ الأنابيب المفرغة [[0.76]] و[[1.2]] و[[0.008]]؛ غير المزجّج [[0.90]] و[[20]] و[[0]] (IEA SHC 2004)", "–, W/m²/K, W/m²/K²"),
+              s(r`s`, "dust loss of the cover's transmission (same presets as for PV: 3.1 / 8.2 / 13.6 %; Hegazy 2001 measured dust lowering the transmittance of collector covers). It acts on the optical term only: the heat-loss terms do not shrink with dust", "فقد الغبار في نفاذية الغطاء (القيم المسبقة نفسها للكهرباء: [[3.1]] / [[8.2]] / [[13.6 %]]؛ قاس Hegazy 2001 هبوط نفاذية أغطية المجمّعات بالغبار). ويؤثر في الحد البصري وحده: فلا تتناقص حدود الفقد الحراري مع الغبار", "–"),
+              s(r`T_f`, "mean fluid temperature: 50 (glazed, evacuated) or 30 (unglazed), editable", "متوسط حرارة المائع: [[50]] (المزجّج والمفرغ) أو [[30]] (غير المزجّج)، قابل للتعديل", "°C"),
+            ],
+          },
+        ],
+      },
+    ],
+  },
+
+  // ===================================================================== sky (src/urban/svf.ts)
+  sky: {
+    groups: [
+      {
+        en: "Sky directions", ar: "اتجاهات السماء",
+        eqs: [
+          {
+            en: "Equal-solid-angle hemisphere", ar: "نصف كرة متساوي الزاوية المجسمة",
+            tex: r`z_i = \frac{i + 0.5}{N}, \qquad \phi_i = i\,\pi\,(3 - \sqrt{5}), \qquad \mathbf{s}_i = \big(\sqrt{1 - z_i^{2}}\,\sin\phi_i,\; \sqrt{1 - z_i^{2}}\,\cos\phi_i,\; z_i\big), \qquad \Delta\Omega = \frac{2\pi}{N}`,
+            where: [
+              s(r`N`, "number of sky directions (2048; 1024 or 4096 in Advanced)", "عدد اتجاهات السماء ([[2048]]؛ و[[1024]] أو [[4096]] في متقدم)", "–"),
+              s(r`\mathbf{s}_i`, "unit vector of direction i, z up (rotated by the north angle); i = 0, …, N − 1", "متجه الوحدة للاتجاه i، المحور z إلى الأعلى (يُدار بزاوية الشمال)؛ [[i = 0, …, N − 1]]", "–"),
+              s(r`\Delta\Omega`, "solid angle each direction stands for: the same for all, because z is uniform in (0, 1)", "الزاوية المجسمة التي يمثلها كل اتجاه: واحدة للكل لأن [[z]] منتظم في [[(0, 1)]]", "sr"),
+            ],
+          },
+        ],
+      },
+      {
+        en: "Sky view factor and sky exposure", ar: "معامل رؤية السماء وانكشاف السماء",
+        eqs: [
+          {
+            en: "Sky view factor of a cell", ar: "معامل رؤية السماء لخلية",
+            tex: r`\mathrm{SVF} = \frac{1}{\pi}\int_{\text{sky}} \cos\theta\, d\omega \;\approx\; \frac{2}{N}\sum_{i=1}^{N} V_i \max(\mathbf{n}\cdot\mathbf{s}_i,\, 0)`,
+            where: [
+              s(r`V_i`, "1 if the ray from the cell in direction i reaches the sky, 0 if the model blocks it (ray starts 0.1 m off the surface)", "[[1]] إذا وصل الشعاع من الخلية في الاتجاه i إلى السماء، و[[0]] إذا حجبه النموذج (يبدأ الشعاع على بعد [[0.1 م]] من السطح)", "–"),
+              s(r`\mathbf{n}`, "unit normal of the face used: the face that sees more sky for a surface cell, the upper side for a ground cell", "متجه العمود للوجه المستعمل: الوجه الذي يرى سماءً أكثر لخلية السطح، والجهة العلوية لخلية الأرض", "–"),
+            ],
+            noteEn: "An open horizontal cell gives 1 and an open vertical wall 0.5. Ground cells are lifted by the ground height (1.1 m by default) before the rays are cast.",
+            noteAr: "تعطي الخلية الأفقية المفتوحة [[1]] والجدار الرأسي المفتوح [[0.5]]. وتُرفع خلايا الأرض بارتفاع الأرض ([[1.1 م]] افتراضياً) قبل إطلاق الأشعة.",
+          },
+          {
+            en: "Sky exposure of a cell", ar: "انكشاف السماء لخلية",
+            tex: r`E = \frac{1}{N}\sum_{i=1}^{N} V_i\,[\mathbf{n}\cdot\mathbf{s}_i > 0]`,
+            where: [s(r`E`, "visible solid angle of the sky in front of the face, as a share of the hemisphere's 2π", "الزاوية المجسمة المرئية من السماء أمام الوجه كنسبة من [[2π]] نصف الكرة", "–")],
+            noteEn: "No cosine weighting: for a canyon of H/W = 0.5 it is 0.50 where SVF is 0.71.",
+            noteAr: "بلا وزن بجيب التمام: لشارع [[H/W = 0.5]] تساوي [[0.50]] بينما SVF [[0.71]].",
+          },
+        ],
+      },
+      {
+        en: "Street canyon", ar: "الشارع",
+        eqs: [
+          {
+            en: "Analytic canyon, at the traced height", ar: "الشارع التحليلي عند ارتفاع التتبّع",
+            tex: r`\mathrm{SVF}_{\text{canyon}}(z) = \cos\!\Big(\arctan\frac{2\,(H - z)}{W}\Big), \qquad z = 1.1\ \text{m}`,
+            where: [
+              s(r`H, W`, "wall height and street width: means over the samples with a wall on both sides; H from the ground", "ارتفاع الجدار وعرض الشارع: متوسطان على العينات ذات الجدار على الجانبين؛ وH من الأرض", "m"),
+              s(r`z`, "height of the point above the street floor: that of the traced samples", "ارتفاع النقطة فوق أرضية الشارع: ارتفاع العينات المتتبَّعة", "m"),
+            ],
+            noteEn: "On the centre line of an infinitely long canyon with walls of equal height the walls rise H − z above the point, W/2 away. Oke (1981) gives the floor value, z = 0: cos(atan(2H/W)). Noor shows it at the traced height so the two are compared at the same point; H/W stays measured from the ground.",
+            noteAr: "على المحور الأوسط لشارع طويل بلا نهاية جداراه بالارتفاع نفسه يرتفع الجداران [[H − z]] فوق النقطة على بعد [[W/2]]. ويعطي Oke (1981) قيمة الأرضية [[z = 0]]: [[cos(atan(2H/W))]]. ويعرضها نور عند ارتفاع التتبّع لتُقارَن القيمتان عند النقطة نفسها؛ وتبقى H/W مقيسة من الأرض.",
+          },
+          {
+            en: "Wall top found by the ray", ar: "أعلى الجدار من الشعاع",
+            tex: r`H = z_0 + d\,\sin\gamma^{*} - z_{\text{ground}}`,
+            where: [
+              s(r`\gamma^{*}`, "highest elevation angle at which the ray still hits the facing obstruction (steps of 5°, then ten halvings)", "أعلى زاوية ارتفاع ما زال الشعاع عندها يصيب العائق المقابل (خطوات [[5°]] ثم عشرة تنصيفات)", "°"),
+              s(r`d, z_0`, "distance of that hit and the sample height (ground + 1.1 m)", "مسافة تلك الإصابة وارتفاع العينة (الأرض + [[1.1 م]])", "m"),
+            ],
+          },
+        ],
+      },
+    ],
+  },
+
+  // ===================================================================== groundTemp (src/urban/groundtemp.ts, groundcells.ts, groundrun.ts)
+  groundTemp: {
+    groups: [
+      {
+        en: "Sun and sky on the cell", ar: "الشمس والسماء على الخلية",
+        eqs: [
+          {
+            en: "Shortwave reaching the cell in hour h", ar: "الإشعاع القصير الموجة الواصل إلى الخلية في الساعة h",
+            tex: r`G_h = \sum_{p=1}^{145} V_p\,\tau_p\,D_{h,p}\,\max(\mathbf{n}\cdot\mathbf{s}_p,0) \;+\; V_{\odot}\,\tau_{\odot}\,I_{\mathrm{dn},h}\,\max(\mathbf{n}\cdot\mathbf{s}_{\odot},0)`,
+            where: [
+              s(r`D_{h,p}`, "diffuse irradiance of Tregenza patch p in hour h, normal to the patch (Perez sky)", "الإشعاع المنتشر لرقعة Tregenza رقم p في الساعة h، عمودياً على الرقعة (سماء Perez)", "W/m²"),
+              s(r`I_{\mathrm{dn},h}`, "direct normal irradiance of the hour", "الإشعاع المباشر العمودي للساعة", "W/m²"),
+              s(r`V_p,\,V_{\odot}`, "1 if the ray from the cell (0.1 m above it) reaches the patch centre or the sun, 0 if the model blocks it", "[[1]] إذا وصل الشعاع من الخلية (على [[0.1 م]] فوقها) إلى مركز الرقعة أو الشمس، و[[0]] إذا حجبه النموذج", "–"),
+              s(r`\tau_p,\,\tau_{\odot}`, "product of the transmittances of the tree crowns on the ray (leafless value in leaf-off months; 1 with no tree)", "حاصل ضرب نفاذيات تيجان الأشجار على الشعاع (قيمة التاج العاري في أشهر التساقط؛ [[1]] بلا أشجار)", "–"),
+            ],
+          },
+          {
+            en: "Sky view of the cell", ar: "رؤية السماء للخلية",
+            tex: r`F_{\mathrm{sky}} = \frac{\sum_p V_p\,\tau_p\,\max(\mathbf{n}\cdot\mathbf{s}_p,0)\,\Omega_p}{\sum_p \max(s_{p,z},0)\,\Omega_p}`,
+            where: [s(r`\Omega_p`, "solid angle of patch p", "الزاوية المجسمة للرقعة p", "sr")],
+            noteEn: "τ of the day shown is used for the whole run.", noteAr: "تُستعمل τ اليوم المعروض للتشغيل كله.",
+          },
+        ],
+      },
+      {
+        en: "Surface energy balance", ar: "موازنة الطاقة عند السطح",
+        eqs: [
+          {
+            en: "Net heat into the surface", ar: "صافي الحرارة الداخلة إلى السطح",
+            tex: r`q(T_s) = \alpha G + \varepsilon\left[F_{\mathrm{sky}} L_{\mathrm{sky}} + (1-F_{\mathrm{sky}})\,\sigma T_a^{4}\right] - \varepsilon\sigma T_s^{4} - h_c\,(T_s - T_a) - \lambda E`,
+            where: [
+              s(r`\alpha,\,\varepsilon`, "solar absorptance and thermal emissivity of the surface material", "الامتصاصية الشمسية والانبعاثية الحرارية لمادة السطح", "–"),
+              s(r`L_{\mathrm{sky}}`, "horizontal infrared radiation from the sky (climate file)", "الإشعاع تحت الأحمر الأفقي من السماء (ملف المناخ)", "W/m²"),
+              s(r`T_a,\,T_s`, "air and surface temperature (K in the σT⁴ terms); T_a interpolated linearly inside the hour", "حرارة الهواء والسطح (بالكلفن في حدود σT⁴)؛ وT_a مستكمَلة خطّياً داخل الساعة", "°C"),
+              s(r`\sigma`, "Stefan-Boltzmann constant, 5.670374419 × 10⁻⁸", "ثابت ستيفان-بولتزمان [[5.670374419 × 10⁻⁸]]", "W/m²K⁴"),
+            ],
+          },
+          {
+            en: "Convection (DOE-2, as EnergyPlus)", ar: "الحمل الحراري (DOE-2، كما في EnergyPlus)",
+            tex: r`h_n = \begin{cases} \dfrac{9.482\,|\Delta T|^{1/3}}{7.238 - 1} & T_s > T_a \\[1ex] \dfrac{1.810\,|\Delta T|^{1/3}}{1.382 + 1} & T_s < T_a \end{cases} \qquad h_c = h_n + R_f\left(\sqrt{h_n^{2} + \left(3.26\,V^{0.89}\right)^{2}} - h_n\right)`,
+            where: [
+              s(r`\Delta T`, "air minus surface temperature", "حرارة الهواء ناقص حرارة السطح", "K"),
+              s(r`R_f`, "roughness multiplier of the material: 2.17, 1.67, 1.52, 1.13, 1.11 or 1.00 (very rough to very smooth)", "معامل خشونة المادة: [[2.17]] أو [[1.67]] أو [[1.52]] أو [[1.13]] أو [[1.11]] أو [[1.00]] (من الخشن جداً إلى الأملس جداً)", "–"),
+            ],
+          },
+          {
+            en: "Wind at 1.1 m", ar: "الرياح على ارتفاع 1.1 م",
+            tex: r`V = V_{10}\left(\frac{270}{10}\right)^{0.14}\left(\frac{1.1}{\delta}\right)^{\alpha_t}`,
+            where: [
+              s(r`V_{10}`, "wind speed of the climate file (10 m, open country)", "سرعة الرياح في ملف المناخ (على [[10 م]]، أرض مفتوحة)", "m/s"),
+              s(r`\alpha_t,\,\delta`, "terrain exponent and boundary-layer thickness: 0.14, 270 m open; 0.22, 370 m suburbs; 0.33, 460 m city centre", "أس التضاريس وسُمك الطبقة الحدية: [[0.14]] و[[270 م]] مفتوحة؛ [[0.22]] و[[370 م]] ضواحٍ؛ [[0.33]] و[[460 م]] مركز مدينة", "–, m"),
+            ],
+          },
+          {
+            en: "Evaporation (grass and water)", ar: "التبخر (العشب والماء)",
+            tex: r`\lambda E = \frac{\rho_a c_p\,\big(e_s(T_s) - e_a\big)}{\gamma\,(r_a + r_s)}, \quad r_a = \frac{\rho_a c_p}{h_c}, \quad e_s(T) = 610.8\,\exp\!\frac{17.27\,T}{T + 237.3}, \quad \gamma = \frac{c_p\,p}{0.622 \cdot 2.45\times10^{6}}`,
+            where: [
+              s(r`\rho_a`, "air density p / (287.05 T_a)", "كثافة الهواء [[p / (287.05 T_a)]]", "kg/m³"),
+              s(r`c_p`, "specific heat of air, 1005", "الحرارة النوعية للهواء [[1005]]", "J/kg·K"),
+              s(r`e_a`, "vapour pressure of the air, e_s(T_a) × RH / 100", "ضغط بخار الهواء [[e_s(T_a) × RH / 100]]", "Pa"),
+              s(r`r_s`, "surface resistance: grass 50 by day, 200 at night; water 0; dry surfaces have no evaporation", "مقاومة السطح: العشب [[50]] نهاراً و[[200]] ليلاً؛ الماء [[0]]؛ والأسطح الجافة بلا تبخر", "s/m"),
+            ],
+          },
+        ],
+      },
+      {
+        en: "Heat flow in the ground", ar: "انتقال الحرارة في الأرض",
+        eqs: [
+          {
+            en: "Implicit finite volumes", ar: "الحجوم المحددة الضمنية",
+            tex: r`\frac{C_i}{\Delta t}\left(T_i^{\,k+1} - T_i^{\,k}\right) = K_{i-1}\left(T_{i-1}^{\,k+1} - T_i^{\,k+1}\right) + K_{i}\left(T_{i+1}^{\,k+1} - T_i^{\,k+1}\right) + [i = 0]\left(q(T^{*}) + q'(T^{*})\,(T_0^{\,k+1} - T^{*})\right)`,
+            where: [
+              s(r`C_i`, "heat capacity of node i: half of ρ c Δz of each interval beside it", "السعة الحرارية للعقدة i: نصف [[ρ c Δz]] لكل فترة مجاورة لها", "J/m²K"),
+              s(r`K_i`, "conductance k / Δz of the interval between nodes i and i + 1 (k = 1000 inside water: well mixed)", "الموصلية [[k / Δz]] للفترة بين العقدتين i وi + 1 ([[k = 1000]] داخل الماء: تام الخلط)", "W/m²K"),
+              s(r`\Delta t`, "time step, 300", "الخطوة الزمنية [[300]]", "s"),
+              s(r`T^{*}`, "the surface temperature the flux is linearised about: the old value, then the first pass's result (two passes per step)", "حرارة السطح التي يُخطَّط التدفق حولها: القيمة السابقة ثم ناتج التمريرة الأولى (تمريرتان في كل خطوة)", "°C"),
+            ],
+            noteEn: "Node 0 is the surface; the last node, 2 m down, is held at the annual mean air temperature. Spacing 4 mm at the surface and at each change of material, ×1.25 per node; solved with the tridiagonal (Thomas) algorithm. The value shown for an hour is the mean of its 12 steps.",
+            noteAr: "العقدة 0 هي السطح؛ والعقدة الأخيرة على عمق 2 م تُثبَّت عند المتوسط السنوي لحرارة الهواء. التباعد 4 مم عند السطح وعند كل تغيّر في المادة، ويزداد ×1.25 لكل عقدة؛ ويُحلّ بخوارزمية المصفوفة ثلاثية الأقطار (توماس). والقيمة المعروضة لساعة هي متوسط خطواتها الاثنتي عشرة.",
+          },
+        ],
+      },
+    ],
+  },
+  // ===================================================================== outdoorComfort (src/urban/mrt.ts, mrtrun.ts, comfortrun.ts, src/climate/utci.ts)
+  outdoorComfort: {
+    groups: [
+      {
+        en: "Weights of the six planes", ar: "أوزان المستويات الستة",
+        eqs: [
+          {
+            en: "Weight of a direction on a plane", ar: "وزن الاتجاه على مستوى",
+            tex: r`w_{d,i} = \frac{\pi\,c_{d,i}\,\Omega_d}{\sum_{e=1}^{290} c_{e,i}\,\Omega_e}, \qquad c_{d,i} = \max(\mathbf{s}_d\cdot\mathbf{n}_i,\,0), \qquad \sum_{d=1}^{290} w_{d,i} = \pi`,
+            where: [
+              s(r`\mathbf{s}_d,\,\Omega_d`, "unit vector and solid angle of direction d: the 145 Tregenza patch centres and their mirror images below the horizon", "متجه الوحدة والزاوية المجسمة للاتجاه d: مراكز رقع Tregenza الـ[[145]] وصورها المعكوسة تحت الأفق", "–, sr"),
+              s(r`\mathbf{n}_i`, "normal of plane i of the person: east, west, north, south (true directions, whatever the model's north angle), up, down", "عمود المستوى i للشخص: الشرق والغرب والشمال والجنوب (الاتجاهات الحقيقية، مهما كانت زاوية الشمال في النموذج)، وأعلى وأسفل", "–"),
+            ],
+            noteEn: "Each plane's weights are scaled to sum to exactly π, so a uniform radiance L gives πL on every plane. Without the scaling the 290 directions sum to between 0.991 π and 1.005 π.",
+            noteAr: "تُقاس أوزان كل مستوى ليساوي مجموعها π تماماً، فتعطي إشعاعية منتظمة L القيمة πL على كل مستوى. وبلا القياس يقع مجموع الاتجاهات الـ[[290]] بين [[0.991 π]] و[[1.005 π]].",
+          },
+        ],
+      },
+      {
+        en: "What each direction sends to the person", ar: "ما يرسله كل اتجاه إلى الشخص",
+        eqs: [
+          {
+            en: "Longwave radiance of a direction (before trees)", ar: "الإشعاعية الطويلة الموجة للاتجاه (قبل الأشجار)",
+            tex: r`\ell_{d,h} = \begin{cases} L_{\mathrm{sky},h}\,/\,\pi & d \in \mathcal{S} \\[1ex] \big[\varepsilon_c\,\sigma T_{c,h}^{4} + (1-\varepsilon_c)\,\big(k_c\,L_{\mathrm{sky},h} + (1-k_c)\,\sigma T_{a,h}^{4}\big)\big]\,/\,\pi & d \in \mathcal{C} \\[1ex] \sigma T_{a,h}^{4}\,/\,\pi & d \in \mathcal{A} \end{cases}`,
+            where: [
+              s(r`\mathcal{S},\,\mathcal{C},\,\mathcal{A}`, "directions that see the sky; that hit a surface cell or open ground (the closest hit, matched to the nearest cell within 1.5 cells that faces the ray, lies on the plane of the hit (2 cm + 1 % of a cell; then half a cell for curved faces) and sees the hit point; else the open-ground reference if the hit is the ground plane); that hit a surface with no cell near", "الاتجاهات التي ترى السماء؛ والتي تصيب خلية سطح أو أرضاً مكشوفة (أقرب إصابة، مطابَقة لأقرب خلية ضمن [[1.5]] خلية تواجه الشعاع وتقع على مستوى الإصابة ([[2 سم]] + [[1 %]] من الخلية، ثم نصف خلية للسطوح المنحنية) وترى نقطة الإصابة؛ وإلا المرجع المكشوف إن كانت الإصابة مستوى الأرض)؛ والتي تصيب سطحاً لا خلية قربه", "–"),
+              s(r`k_c`, "share of the cell's hemisphere that receives the sky's infrared: its sky view times √((1 + cos tilt)/2), as in its surface model (1 for open ground); the rest arrives at air temperature", "حصة نصف كرة الخلية التي تستقبل تحت الأحمر من السماء: رؤيتها للسماء مضروبة في [[√((1 + cos الميل)/2)]]، كما في نموذج سطحها ([[1]] للأرض المكشوفة)؛ والباقي يصل بحرارة الهواء", "–"),
+              s(r`L_{\mathrm{sky},h}`, "horizontal infrared radiation from the sky in hour h (climate file)", "الإشعاع تحت الأحمر الأفقي من السماء في الساعة h (ملف المناخ)", "W/m²"),
+              s(r`\varepsilon_c,\,T_{c,h}`, "emissivity and hour-mean surface temperature of the matched cell (or of the open ground)", "انبعاثية الخلية المطابَقة وحرارة سطحها المتوسطة للساعة (أو الأرض المكشوفة)", "–, K"),
+              s(r`T_{a,h}`, "mean air temperature of hour h: the average of the file's values at its start and end", "متوسط حرارة الهواء في الساعة h: متوسط قيمتي الملف في بدايتها ونهايتها", "K"),
+              s(r`\sigma`, "Stefan-Boltzmann constant, 5.670374419 × 10⁻⁸", "ثابت ستيفان-بولتزمان [[5.670374419 × 10⁻⁸]]", "W/m²K⁴"),
+            ],
+          },
+          {
+            en: "Sunlight reflected by a surface (one bounce, Lambertian)", ar: "ضوء الشمس المنعكس عن سطح (ارتداد واحد، لامبرتي)",
+            tex: r`r_{d,h} = [\,d \in \mathcal{C}\,]\;\rho_c\,\frac{E_{c,h}}{\pi}`,
+            where: [
+              s(r`\rho_c`, "solar reflectance of the matched cell: 1 − α (α its solar absorptance); for glass its outside solar reflectance ρ_sol (0.08 when the library has none)", "الانعكاسية الشمسية للخلية المطابَقة: [[1 − α]] (α امتصاصيتها الشمسية)؛ وللزجاج انعكاسيته الشمسية الخارجية ρ_sol ([[0.08]] إن لم تكن في المكتبة)", "–"),
+              s(r`E_{c,h}`, "shortwave that reached the cell in hour h: sun, sky and ground-reflected light, trees applied (the cell's own run)", "الإشعاع القصير الذي بلغ الخلية في الساعة h: الشمس والسماء والضوء المنعكس من الأرض، مع الأشجار (تشغيل الخلية نفسها)", "W/m²"),
+            ],
+            noteEn: "Open-sky and air directions reflect nothing. The sunlight a glass cell transmits goes into the room and is not returned.",
+            noteAr: "اتجاهات السماء المفتوحة والهواء لا تعكس شيئاً. وضوء الشمس الذي ينفذه الزجاج يدخل الغرفة ولا يعود.",
+          },
+          {
+            en: "Tree crowns on the ray", ar: "تيجان الأشجار على الشعاع",
+            tex: r`\tau_{d,h} = \prod_{j \in J_d} \tau_{j,h}, \qquad \ell'_{d,h} = \tau_{d,h}\,\ell_{d,h} + (1-\tau_{d,h})\,\frac{\sigma T_{a,h}^{4}}{\pi}, \qquad r'_{d,h} = \tau_{d,h}\,r_{d,h}`,
+            where: [
+              s(r`J_d`, "crowns the ray crosses between the person and the hit (the whole ray for the sky)", "التيجان التي يعبرها الشعاع بين الشخص والإصابة (الشعاع كله للسماء)", "–"),
+              s(r`\tau_{j,h}`, "transmittance of crown j (leafless value in leaf-off months); τ is 0 if a trunk is on the ray", "نفاذية التاج j (قيمة التاج العاري في أشهر التساقط)؛ وτ تساوي [[0]] إن كان جذع على الشعاع", "–"),
+            ],
+            noteEn: "A crown radiates at air temperature over the share 1 − τ and reflects no sunlight. The sky's diffuse shortwave below is multiplied by τ in the same way.",
+            noteAr: "يشعّ التاج بحرارة الهواء في الحصة [[1 − τ]] ولا يعكس ضوء الشمس. ويُضرب الإشعاع القصير المنتشر للسماء أدناه في τ بالطريقة نفسها.",
+          },
+        ],
+      },
+      {
+        en: "Planes and mean radiant temperature", ar: "المستويات ومتوسط درجة الحرارة المشعّة",
+        eqs: [
+          {
+            en: "Irradiance on the six planes in hour h", ar: "الإشعاع على المستويات الستة في الساعة h",
+            tex: r`K_{i,h} = \sum_{d \in \mathcal{S}} \tau_{d,h}\,D_{h,d}\,c_{d,i} \;+\; \sum_{d=1}^{290} r'_{d,h}\,w_{d,i} \;+\; [\,i = \mathrm{up}\,]\,B_h\,\sin\gamma_h, \qquad L_{i,h} = \sum_{d=1}^{290} w_{d,i}\,\ell'_{d,h}`,
+            where: [
+              s(r`D_{h,d}`, "diffuse irradiance of sky patch d in hour h, on a surface facing it (Perez sky, as for the ground cells)", "الإشعاع المنتشر لرقعة السماء d في الساعة h، على سطح يواجهها (سماء Perez، كما لخلايا الأرض)", "W/m²"),
+              s(r`K_{i,h},\,L_{i,h}`, "shortwave and longwave irradiance on plane i", "الإشعاع القصير والطويل على المستوى i", "W/m²"),
+            ],
+          },
+          {
+            en: "Direct sun", ar: "الشمس المباشرة",
+            tex: r`B_h = V_{\odot,h}\,\tau_{\odot,h}\,I_{\mathrm{dn},h}`,
+            where: [
+              s(r`I_{\mathrm{dn},h},\,\gamma_h`, "direct normal irradiance of the hour and the sun's altitude (hours with the sun up only)", "الإشعاع المباشر العمودي للساعة وارتفاع الشمس (في ساعات وجود الشمس فوق الأفق فقط)", "W/m², °"),
+              s(r`V_{\odot,h}`, "1 if no triangle of the model is on the ray from the person to the sun, 0 if one is", "[[1]] إن لم يكن على الشعاع من الشخص إلى الشمس أي مثلث من النموذج، و[[0]] إن وُجد", "–"),
+              s(r`\tau_{\odot,h}`, "product of the transmittances of the crowns on that ray (1 with no tree)", "حاصل ضرب نفاذيات التيجان على ذلك الشعاع ([[1]] بلا أشجار)", "–"),
+            ],
+          },
+          {
+            en: "Mean radiant temperature (six directions)", ar: "متوسط درجة الحرارة المشعّة (ستة اتجاهات)",
+            tex: r`S_h = \alpha_k \Big(f_{\mathrm{cyl}}\,B_h\cos\gamma_h + \sum_{i=1}^{6} F_i\,K_{i,h}\Big) + \varepsilon_p \sum_{i=1}^{6} F_i\,L_{i,h}, \qquad T_{\mathrm{mrt},h} = \left(\frac{S_h}{\varepsilon_p\,\sigma}\right)^{1/4} - 273.15`,
+            where: [
+              s(r`F_i`, "plane weights of the person: 0.22 for each of the four sides, 0.06 up and 0.06 down (they add to 1)", "أوزان مستويات الشخص: [[0.22]] لكل جانب من الجوانب الأربعة، و[[0.06]] لأعلى و[[0.06]] لأسفل (مجموعها [[1]])", "–"),
+              s(r`f_{\mathrm{cyl}}`, "projected-area factor of a standing person taken as a vertical cylinder, 0.28 (SOLWEIG): the direct beam does not depend on the sun's azimuth", "عامل المساحة المسقطة لشخص واقف يُعامَل أسطوانةً رأسية، [[0.28]] (SOLWEIG): فلا تعتمد الحزمة المباشرة على سمت الشمس", "–"),
+              s(r`\alpha_k,\,\varepsilon_p`, "shortwave absorptance 0.70 and longwave emissivity 0.97 of the person (ISO 7726; current SOLWEIG)", "امتصاصية الشخص للموجة القصيرة [[0.70]] وانبعاثيته للموجة الطويلة [[0.97]] (ISO 7726؛ SOLWEIG الحالي)", "–"),
+              s(r`T_{\mathrm{mrt},h}`, "mean radiant temperature of the standing person (body centre 1.1 m above the ground cell)", "متوسط درجة الحرارة المشعّة للشخص الواقف (مركز الجسم على [[1.1 م]] فوق خلية الأرض)", "°C"),
+            ],
+            noteEn: "In a uniform enclosure at T (no shortwave) this gives exactly T.",
+            noteAr: "في حيّز منتظم عند حرارة T (بلا موجة قصيرة) تعطي هذه المعادلة T تماماً.",
+          },
+        ],
+      },
+      {
+        en: "UTCI", ar: "UTCI",
+        eqs: [
+          {
+            en: "Vapour pressure", ar: "ضغط البخار",
+            tex: r`P_a = \frac{\mathrm{RH}}{100}\cdot\frac{e^{\,g(T)}}{1000}, \qquad g(T) = 2.7150305\,\ln T - \frac{2836.5744}{T^{2}} - \frac{6028.076559}{T} + 19.54263612 - 0.02737830188\,T + 1.6261698\times10^{-5}\,T^{2} + 7.0229056\times10^{-10}\,T^{3} - 1.8680009\times10^{-13}\,T^{4}`,
+            where: [
+              s(r`T`, "air temperature in K, T_a + 273.15", "حرارة الهواء بالكلفن، [[T_a + 273.15]]", "K"),
+              s(r`\mathrm{RH}`, "relative humidity of the hour: the mean of the file's values at its start and end, like the air temperature", "الرطوبة النسبية للساعة: متوسط قيمتي الملف في بدايتها ونهايتها، مثل حرارة الهواء", "%"),
+              s(r`P_a`, "vapour pressure (the formula UTCI was fitted with, not the one of the comfort chart)", "ضغط البخار (الصيغة التي ضُبط بها UTCI، لا صيغة مخطط الراحة)", "kPa"),
+            ],
+          },
+          {
+            en: "UTCI: the operational polynomial", ar: "UTCI: متعددة الحدود التشغيلية",
+            tex: r`\mathrm{UTCI} = T_a + f(T_a,\,v,\,D,\,P_a) = T_a + \sum_{j=1}^{210} a_j\,T_a^{\,p_j}\,v^{\,q_j}\,D^{\,r_j}\,P_a^{\,u_j}, \qquad D = T_{\mathrm{mrt}} - T_a, \quad v = \max(v_{10},\,0.5)`,
+            where: [
+              s(r`a_j;\ p_j,\,q_j,\,r_j,\,u_j`, "coefficient and the powers of T_a, v, D and P_a of term j (the table of Bröde et al. 2012 in src/climate/utci.ts, checked against pythermalcomfort)", "معامل الحد j وأسس [[T_a]] و[[v]] و[[D]] و[[P_a]] فيه (جدول Bröde وآخرين 2012 في [[src/climate/utci.ts]]، مفحوص مقابل pythermalcomfort)", "–"),
+              s(r`T_a,\,v_{10}`, "hour-mean air temperature and 10 m wind of the climate file (the same for every person); wind under 0.5 m/s is evaluated at 0.5", "حرارة الهواء ورياح [[10 م]] في ملف المناخ (نفسها لكل شخص)؛ والرياح الأقل من [[0.5 م/ث]] تُقيَّم عند [[0.5]]", "°C, m/s"),
+            ],
+            noteEn: "Valid for T_a −50 to 50 °C, D −30 to 70 K, v₁₀ 0.5 to 17 m/s, RH 0 to 100 %, P_a up to 5 kPa; a calm hour is evaluated at 0.5 m/s and counted, any other value outside is left blank.",
+            noteAr: "تصح لـ [[T_a]] من [[−50]] إلى [[50 °م]]، و[[D]] من [[−30]] إلى [[70 K]]، و[[v₁₀]] من [[0.5]] إلى [[17 م/ث]]، والرطوبة من [[0]] إلى [[100 %]]، و[[P_a]] حتى [[5 kPa]]؛ والساعة الهادئة تُقيَّم عند [[0.5 م/ث]] وتُحصى، وأي قيمة أخرى خارج المدى تُترك فارغة.",
+          },
+          {
+            en: "One hour for every person: seven coefficients and a Horner sum", ar: "ساعة واحدة لكل الأشخاص: سبعة معاملات ومجموع هورنر",
+            tex: r`c_k = [\,k = 0\,]\,T_a + \sum_{j=1}^{210} [\,r_j = k\,]\;a_j\,T_a^{\,p_j}\,v^{\,q_j}\,P_a^{\,u_j}\quad(k = 0,\dots,6), \qquad \mathrm{UTCI} = c_0 + D\Big(c_1 + D\Big(c_2 + D\big(c_3 + D(c_4 + D(c_5 + D\,c_6))\big)\Big)\Big)`,
+            where: [
+              s(r`c_k`, "coefficient of D^k for the hour (T_a, v and P_a are shared by every person in an hour); c₀ includes the leading T_a", "معامل [[D^k]] للساعة ([[T_a]] و[[v]] و[[P_a]] مشتركة بين كل الأشخاص في الساعة)؛ و[[c₀]] تشمل [[T_a]] الأول", "°C / K^k"),
+            ],
+            noteEn: "A map costs one collapse per hour and one 7-term sum per person and hour; the result equals the 210-term sum to about 10⁻¹¹ °C.",
+            noteAr: "تكلّف الخريطة اختزالاً واحداً في الساعة ومجموعاً من 7 حدود لكل شخص وساعة؛ والناتج يساوي مجموع الحدود الـ210 إلى نحو [[10⁻¹¹ °م]].",
+          },
+        ],
+      },
+      {
+        en: "PET (physiological equivalent temperature)", ar: "PET (درجة الحرارة الفسيولوجية المكافئة)",
+        eqs: [
+          {
+            en: "Wind at body height", ar: "الرياح على ارتفاع الجسم",
+            tex: r`v_{1.1} = v_{10}\,\frac{\ln(1.1/z_0)}{\ln(10/z_0)}, \qquad z_0 = 0.03\ \mathrm{m}`,
+            where: [
+              s(r`v_{10},\,v_{1.1}`, "hour-mean wind of the climate file at 10 m, and at the body's centre (1.1 m): about 0.62 times the 10 m wind", "رياح ملف المناخ (متوسط الساعة) على [[10 م]]، وعلى مركز الجسم ([[1.1 م]]): نحو [[0.62]] من رياح [[10 م]]", "m/s"),
+              s(r`z_0`, "roughness length of open terrain (Noor's choice; PET, unlike UTCI, is defined with the wind at the body)", "طول الخشونة لأرض مفتوحة (اختيار نور؛ فـ PET، خلافاً لـ UTCI، معرَّف بالرياح عند الجسم)", "m"),
+            ],
+          },
+          {
+            en: "The body outdoors: three node balances", ar: "الجسم في الخارج: موازنات العقد الثلاث",
+            tex: r`\underbrace{M + E_{\mathrm{re}} - H_{cs}}_{\text{core}} = 0, \qquad \underbrace{R_{sk} + C_{sk} + E_{sk} + H_{cs} - H_{sc}}_{\text{skin}} = 0, \qquad \underbrace{R_{cl} + C_{cl} + H_{sc}}_{\text{clothing}} = 0 \quad\Rightarrow\quad T_{c},\,T_{sk},\,T_{cl}`,
+            where: [
+              s(r`M`, "metabolic heat: the basal metabolism of the person (by sex, age, height and weight) plus the activity (80 W for the standard person), per Du Bois area", "الحرارة الأيضية: الأيض الأساسي للشخص (بحسب الجنس والعمر والطول والوزن) مضافاً إليه النشاط ([[80 واط]] للشخص القياسي)، لكل وحدة من مساحة Du Bois", "W/m²"),
+              s(r`E_{\mathrm{re}},\,E_{sk}`, "heat exchanged by breathing, and by sweat and vapour diffusion at the skin (Woodcock ratio 0.38)", "الحرارة المتبادلة بالتنفس، وبالتعرّق وانتشار البخار عند الجلد (نسبة Woodcock [[0.38]])", "W/m²"),
+              s(r`R,\,C`, "radiation (from T_mrt) and convection (from T_a and the wind) of the bare skin and of the clothing surface", "الإشعاع (من [[T_mrt]]) والحمل (من [[T_a]] والرياح) للجلد المكشوف ولسطح الملابس", "W/m²"),
+              s(r`H_{cs},\,H_{sc}`, "heat carried from core to skin by the blood (controlled by the core and skin temperatures), and conducted from skin through the clothing", "الحرارة التي ينقلها الدم من الجوف إلى الجلد (يتحكم بها حرّ الجوف والجلد)، والحرارة الموصلة من الجلد عبر الملابس", "W/m²"),
+            ],
+            noteEn: "Solved together for the core, skin and clothing temperatures by a damped Newton method (Walther & Goestchel 2018 form of Höppe's model). Where no solution exists the value is left blank.",
+            noteAr: "تُحل معاً لحرارة الجوف والجلد والملابس بطريقة نيوتن المخمَّدة (صيغة Walther و Goestchel 2018 لنموذج Höppe). وحيث لا حل تُترك القيمة فارغة.",
+          },
+          {
+            en: "PET: the reference room", ar: "PET: الغرفة المرجعية",
+            tex: r`\big(M + E_{\mathrm{re}} + R + C + E_{sk}\big)\big(T_{c},\,T_{sk},\,T_{cl};\ T_a = T_{\mathrm{mrt}} = \mathrm{PET},\ v = 0.1\ \mathrm{m/s},\ e = 12\ \mathrm{hPa},\ 0.9\ \mathrm{clo},\ 80\ \mathrm{W}\big) = 0`,
+            where: [
+              s(r`\mathrm{PET}`, "the air temperature of an indoor room in which the same person keeps the core, skin and clothing temperatures found outdoors", "حرارة هواء غرفة داخلية يحتفظ فيها الشخص نفسه بحرارة الجوف والجلد والملابس التي وُجدت في الخارج", "°C"),
+            ],
+            noteEn: "Classes (Matzarakis & Mayer 1996): extreme cold stress below 4 °C, then 8, 13, 18, 23 (no stress 18 to 23), 29, 35, 41, extreme heat stress above 41 °C.",
+            noteAr: "الفئات (Matzarakis و Mayer 1996): إجهاد برد شديد جداً تحت [[4 °م]]، ثم [[8]] و[[13]] و[[18]] و[[23]] (لا إجهاد من [[18]] إلى [[23]]) و[[29]] و[[35]] و[[41]]، وإجهاد حراري شديد جداً فوق [[41 °م]].",
+          },
+        ],
+      },
+    ],
+  },
+  // ===================================================================== daylight (src/daylight/*.ts)
+  daylight: {
+    groups: [
+      {
+        en: "Materials sent to Radiance", ar: "المواد المرسلة إلى Radiance",
+        eqs: [
+          {
+            en: "Glass transmissivity from visible transmittance", ar: "نفاذية الزجاج من النفاذية المرئية",
+            tex: r`t_n = \frac{\sqrt{0.8402528435 + 0.0072522239\,T_n^{2}} - 0.9166530661}{0.0036261119\,T_n}`,
+            where: [
+              s(r`T_n`, "visible transmittance of the glazing at normal incidence (library value), limited to 0.01–0.99", "النفاذية المرئية للزجاج عند السقوط العمودي (قيمة المكتبة)، محدودة بين [[0.01]] و[[0.99]]", "–"),
+              s(r`t_n`, "transmissivity written in the Radiance glass modifier (the same for red, green and blue)", "النفاذية المكتوبة في معدِّل glass في Radiance (نفسها للأحمر والأخضر والأزرق)", "–"),
+            ],
+            noteEn: "Radiance's glass adds the two surface reflections itself, so its transmissivity is higher than the transmittance of the pane (the manual's example: 0.88 gives 0.96).",
+            noteAr: "يضيف glass في Radiance الانعكاسين على السطحين بنفسه، فتكون نفاذيته أعلى من نفاذية اللوح (مثال الدليل: [[0.88]] يعطي [[0.96]]).",
+          },
+          {
+            en: "Opaque surface", ar: "السطح المعتم",
+            tex: r`\text{plastic}\;(\rho,\rho,\rho;\; \text{spec},\; \text{rough})`,
+            where: [s(r`\rho`, "visible reflectance of the material (library value or its stated default)", "الانعكاسية المرئية للمادة (قيمة المكتبة أو افتراضيها المعلن)", "–")],
+          },
+        ],
+      },
+      {
+        en: "Illuminance and daylight factor", ar: "الإضاءة ومعامل ضوء النهار",
+        eqs: [
+          {
+            en: "Illuminance of a sensor", ar: "إضاءة الحسّاس",
+            tex: r`E = 179\,(0.265\,R + 0.670\,G + 0.065\,B)`,
+            where: [
+              s(r`R, G, B`, "irradiance Radiance reports at the sensor, in each channel", "الإشعاع الذي يبلّغ عنه Radiance عند الحسّاس في كل قناة", "W/m²"),
+              s(r`E`, "illuminance on the sensor's upper side", "الإضاءة على الوجه العلوي للحسّاس", "lx"),
+              s(r`179`, "luminous efficacy of white light used by Radiance", "الفعالية الضوئية للضوء الأبيض التي يستعملها Radiance", "lm/W"),
+            ],
+          },
+          {
+            en: "CIE standard overcast sky and daylight factor", ar: "سماء CIE القياسية الملبّدة ومعامل ضوء النهار",
+            tex: r`L(\gamma) = L_z\,\frac{1 + 2\sin\gamma}{3}, \qquad E_{\text{out}} = \frac{7}{9}\,\pi\,L_z = 179 \times 55.866 = 10\,000\ \text{lx}, \qquad \mathrm{DF} = 100\,\frac{E}{E_{\text{out}}}`,
+            where: [
+              s(r`\gamma`, "altitude of a sky point above the horizon", "ارتفاع نقطة من السماء فوق الأفق", "°"),
+              s(r`L_z`, "zenith luminance, set so that an unobstructed horizontal plane gets E_out", "سطوع السمت، مضبوط ليعطي مستوى أفقياً غير محجوب الإضاءة [[E_out]]", "cd/m²"),
+              s(r`\mathrm{DF}`, "daylight factor of the sensor", "معامل ضوء النهار للحسّاس", "%"),
+            ],
+            noteEn: "Moon & Spencer (1942) / CIE S 011. The ground below the horizon glows with the ground reflectance (0.2 by default). The summary share is the area of cells with DF ≥ 2 %, divided by the area of all cells.",
+            noteAr: "Moon & Spencer (1942) / CIE S 011. وتتوهّج الأرض تحت الأفق بانعكاسية الأرض ([[0.2]] افتراضياً). والنسبة في الملخص هي مساحة الخلايا ذات [[DF ≥ 2 %]] مقسومة على مساحة كل الخلايا.",
+          },
+        ],
+      },
+      {
+        en: "Annual daylight coefficients", ar: "معاملات ضوء النهار السنوية",
+        eqs: [
+          {
+            en: "Hourly illuminance with the exact sun", ar: "الإضاءة الساعية مع الشمس الدقيقة",
+            tex: r`E(s,h) = 179 \sum_{c} w_c \Big[ \sum_{p} \mathrm{DC}^{\text{tot}}_{s,p,c}\, S^{\text{tot}}_{p,h,c} \;-\; \sum_{p} \mathrm{DC}^{\text{dir}}_{s,p,c}\, S^{\text{dir}}_{p,h,c} \;+\; \mathrm{SUN}_{s,h,c} \Big]`,
+            where: [
+              s(r`\mathrm{DC}^{\text{tot}}`, "rcontrib: sensor irradiance per unit radiance of sky patch p (145 Tregenza patches and the ground), all bounces", "rcontrib: إشعاع الحسّاس لكل وحدة سطوع من رقعة السماء p ([[145]] رقعة تريغنزا والأرض)، بكل الارتدادات", "sr"),
+              s(r`S^{\text{tot}}`, "gendaymtx: radiance of every patch in hour h, with the sun spread over the nearest patches", "gendaymtx: سطوع كل رقعة في الساعة h، والشمس موزعة على أقرب الرقع", "W/(m²·sr)"),
+              s(r`\mathrm{DC}^{\text{dir}},\, S^{\text{dir}}`, "the same two terms for direct sky view only (one bounce, black opaque surfaces) and the sun-only sky (gendaymtx -d); their product is the smeared sun taken out", "الحدّان نفساهما لرؤية السماء المباشرة فقط (ارتداد واحد وأسطح معتمة سوداء) ولسماء الشمس وحدها ([[gendaymtx -d]])؛ وحاصل ضربهما الشمس الموزعة التي تُزال", "sr; W/(m²·sr)"),
+              s(r`\mathrm{SUN}`, "rcontrib with no bounces: the sun of hour h at its true position, coefficient times the sun's radiance (gendaymtx -D)", "rcontrib بلا ارتدادات: شمس الساعة h في موضعها الحقيقي، المعامل في سطوع الشمس ([[gendaymtx -D]])", "W/m²"),
+              s(r`w_c`, "photopic weights 0.265, 0.670, 0.065 for red, green, blue", "أوزان الرؤية الضوئية [[0.265]] و[[0.670]] و[[0.065]] للأحمر والأخضر والأزرق", "–"),
+            ],
+            noteEn: "Subramaniam (2017). Hours are the weather file's records (hh:00 to hh+1:00, local standard time; sun at hh:30). A small negative difference of the two sky terms in the dark is set to zero. Direct sun alone, for ASE, is 179 Σc wc SUN.",
+            noteAr: "Subramaniam (2017). الساعات هي سجلات ملف الطقس (من [[hh:00]] إلى [[hh+1:00]] بالتوقيت المحلي القياسي؛ والشمس عند [[hh:30]]). وأي فرق سالب صغير بين حدّي السماء في العتمة يُجعل صفراً. والشمس المباشرة وحدها، من أجل ASE، هي [[179 Σc wc SUN]].",
+          },
+        ],
+      },
+      {
+        en: "Metrics over the occupied hours", ar: "المقاييس على ساعات الإشغال",
+        eqs: [
+          {
+            en: "Daylight autonomy, continuous DA and UDI", ar: "استقلالية ضوء النهار والمستمرة وUDI",
+            tex: r`\mathrm{DA} = \frac{1}{N}\sum_{h\in O} [E_h \ge 300], \qquad \mathrm{cDA} = \frac{1}{N}\sum_{h\in O} \min\!\Big(1, \frac{E_h}{300}\Big), \qquad \mathrm{UDI}_{\text{useful}} = \frac{1}{N}\sum_{h\in O} [100 \le E_h \le 3000]`,
+            where: [
+              s(r`O,\; N`, "occupied hours of the year (every day 8:00 to 18:00 by default) and their number (3,650)", "ساعات الإشغال في السنة (كل يوم من [[8:00]] إلى [[18:00]] افتراضياً) وعددها ([[3,650]])", "h"),
+              s(r`E_h`, "illuminance of the sensor in hour h", "إضاءة الحسّاس في الساعة h", "lx"),
+              s(r`[\cdot]`, "1 when the condition holds, else 0; UDI below is E < 100 and above is E > 3000", "[[1]] إذا تحقق الشرط وإلا [[0]]؛ وUDI الأدنى هو [[E < 100]] والأعلى [[E > 3000]]", "–"),
+            ],
+            noteEn: "Reinhart & Walkenhorst (2001); Rogers (2006); Nabil & Mardaljevic (2005).",
+            noteAr: "Reinhart & Walkenhorst (2001)؛ Rogers (2006)؛ Nabil & Mardaljevic (2005).",
+          },
+          {
+            en: "Spatial daylight autonomy and annual sunlight exposure", ar: "الاستقلالية المكانية والتعرض السنوي لضوء الشمس",
+            tex: r`\mathrm{sDA} = \frac{\sum_i a_i\,[\mathrm{DA}_i \ge 0.5]}{\sum_i a_i}, \qquad \mathrm{ASE} = \frac{\sum_i a_i\,[H_i > 250]}{\sum_i a_i}, \qquad H_i = \sum_{h\in O} [E^{\text{sun}}_{i,h} \ge 1000]`,
+            where: [
+              s(r`a_i`, "area of cell i", "مساحة الخلية i", "m²"),
+              s(r`E^{\text{sun}}`, "illuminance from direct sun alone, no reflections (179 Σc wc SUN)", "الإضاءة من الشمس المباشرة وحدها دون انعكاسات ([[179 Σc wc SUN]])", "lx"),
+              s(r`H_i`, "occupied hours with at least 1000 lx of direct sun", "ساعات الإشغال التي فيها [[1000]] لوكس على الأقل من الشمس المباشرة", "h"),
+            ],
+            noteEn: "IES LM-83. sDA is counted with the operable blinds below; ASE with the blinds open, as LM-83 prescribes.",
+            noteAr: "IES LM-83. تُحسب الاستقلالية المكانية مع الستائر القابلة للتشغيل أدناه، وASE والستائر مفتوحة كما يقضي LM-83.",
+          },
+        ],
+      },
+      {
+        en: "Operable blinds (IES LM-83)", ar: "الستائر القابلة للتشغيل (IES LM-83)",
+        eqs: [
+          {
+            en: "When a window group's blinds close", ar: "متى تُغلق ستائر مجموعة نوافذ",
+            tex: r`\mathrm{closed}_g(h) = \Big[\, \sum_{i\in Z_g} [E^{\text{sun}}_{g,i,h} > 1000] \;>\; 0.02\,|Z_g| \,\Big], \qquad h \in O`,
+            where: [
+              s(r`g`, "window group: exterior glass facing one of 8 compass sectors of 45°, or the roof (outward normal within 45° of up)", "مجموعة النوافذ: زجاج خارجي يواجه أحد [[8]] قطاعات من [[45°]]، أو السقف (عموده الخارجي ضمن [[45°]] من الأعلى)", "–"),
+              s(r`Z_g,\;|Z_g|`, "the group's zone: the sensors whose nearest exterior glass is in g, and their number", "منطقة المجموعة: الحسّاسات التي أقرب زجاج خارجي إليها في g، وعددها", "–"),
+              s(r`E^{\text{sun}}_{g,i,h}`, "direct sun at sensor i in hour h through the glass of g alone (179 Σc wc SUN_g)", "الشمس المباشرة عند الحسّاس i في الساعة h عبر زجاج g وحده ([[179 Σc wc SUN_g]])", "lx"),
+            ],
+            noteEn: "IES LM-83-12 §2.2.6 as quoted by its users. Hour by hour: the blinds reopen as soon as the condition no longer holds.",
+            noteAr: "IES LM-83-12 البند [[2.2.6]] كما ينقله مستخدموه. ساعة بساعة: تُفتح الستائر حالما يزول الشرط.",
+          },
+          {
+            en: "Illuminance with the blinds", ar: "الإضاءة مع الستائر",
+            tex: r`E(s,h) = E_{\text{base}}(s,h) + \sum_g \begin{cases} 179 \sum_c w_c\, \mathrm{DC}^{\text{tot}}_{g,\text{closed}}\, S^{\text{tot}} & \mathrm{closed}_g(h) \\ 179 \sum_c w_c \big( \mathrm{DC}^{\text{tot}}_g S^{\text{tot}} - \mathrm{DC}^{\text{dir}}_g S^{\text{dir}} + \mathrm{SUN}_g \big) & \text{otherwise} \end{cases}`,
+            where: [
+              s(r`E_{\text{base}}`, "the annual formula above with the glass of every group black (light through glass with no outside side only)", "معادلة الضوء السنوي أعلاه وزجاج كل المجموعات أسود (الضوء عبر الزجاج الذي لا جانب خارجياً له فقط)", "lx"),
+              s(r`\mathrm{DC}_g`, "coefficients with only g's glass clear, the other groups' glass black", "المعاملات وزجاج g وحده صافٍ وزجاج المجموعات الأخرى أسود", "sr"),
+              s(r`\mathrm{DC}^{\text{tot}}_{g,\text{closed}}`, "the same with g's glass replaced by the closed blind: a perfect diffuser of transmittance Tn · τ_blind and reflectance 0.08, no direct part", "الشيء نفسه وزجاج g مستبدل بالستارة المغلقة: ناشر تام بنفاذية [[Tn · τ_blind]] وانعكاسية [[0.08]]، بلا جزء مباشر", "sr"),
+              s(r`\tau_{\text{blind}}`, "0.05 for a blind of unknown type, 0.20 for white louvres (reflectance over 80 %), or your own value", "[[0.05]] لستارة غير معروفة النوع، و[[0.20]] للشرائح البيضاء (انعكاسية أكثر من [[80 %]])، أو قيمتك", "–"),
+            ],
+            noteEn: "LM-83-12 §2.2.7 as quoted by its users. Light is linear in the scene, so the base and the groups add up to the run without blinds when no blind closes (checked).",
+            noteAr: "LM-83-12 البند [[2.2.7]] كما ينقله مستخدموه. الضوء خطي في المشهد، فمجموع الأساس والمجموعات يساوي التشغيل بلا ستائر حين لا تُغلق أي ستارة (جرى التحقق من ذلك).",
+          },
+        ],
+      },
+    ],
+  },
+
+  // ===================================================================== crossVent (src/ventilation/airflow.ts, annual.ts)
+  crossVent: {
+    groups: [
+      {
+        en: "Wind and wind pressure", ar: "الرياح وضغطها",
+        eqs: [
+          {
+            en: "Wind at a window's mid height", ar: "الرياح عند منتصف ارتفاع النافذة",
+            tex: r`U(z) = U_{10}\left(\frac{270}{10}\right)^{0.14}\left(\frac{z}{\delta}\right)^{\alpha}`,
+            where: [
+              s(r`U_{10}`, "wind speed of the climate file (10 m over open country)", "سرعة الرياح في ملف المناخ (عند [[10 م]] فوق أرض مفتوحة)", "m/s"),
+              s(r`z`, "height of the window's middle above the ground", "ارتفاع منتصف النافذة فوق الأرض", "m"),
+              s(r`\alpha,\;\delta`, "terrain exponent and boundary-layer thickness: 0.14, 270 m open country; 0.22, 370 m suburbs; 0.33, 460 m city centre; 0.10, 210 m open water", "أس التضاريس وسُمك الطبقة الحدّية: [[0.14]] و[[270 م]] أرض مفتوحة؛ [[0.22]] و[[370 م]] ضواحٍ؛ [[0.33]] و[[460 م]] مركز مدينة؛ [[0.10]] و[[210 م]] مسطح مائي", "–, m"),
+            ],
+            noteEn: "EnergyPlus's local wind speed with its weather-station defaults.",
+            noteAr: "سرعة الرياح المحلية في EnergyPlus بالقيم الافتراضية لمحطة الرصد.",
+          },
+          {
+            en: "Low-rise wall (Swami & Chandra 1988)", ar: "جدار مبنى منخفض (Swami وChandra 1988)",
+            tex: r`C_p(\theta, G) = 0.6\,\ln\!\Big(1.248 - 0.703\sin\tfrac{\theta}{2} - 1.175\sin^2\theta + 0.131\sin^3(2G\theta) + 0.769\cos\tfrac{\theta}{2} + 0.07\,G^2\sin^2\tfrac{\theta}{2} + 0.717\cos^2\tfrac{\theta}{2}\Big)`,
+            where: [
+              s(r`\theta`, "angle between the wind (where it comes from) and the façade's outward normal", "الزاوية بين الرياح (من حيث تهب) والعمود الخارجي للواجهة", "rad"),
+              s(r`G`, "ln of the side ratio: the façade's width over the other side's", "لوغاريتم نسبة الضلعين: عرض الواجهة على عرض الضلع الآخر", "–"),
+            ],
+            noteEn: "Evaluated at 0°, 30°, … 330° of wind direction and linear in between, as EnergyPlus. High-rise walls and roofs: the Akins et al. (1979) tables, linear in the side ratio.",
+            noteAr: "تُحسب عند [[0°]] و[[30°]] … [[330°]] من اتجاه الرياح وخطياً بينها، كما في EnergyPlus. جدران المباني المرتفعة والأسقف: جداول Akins وزملائه (1979)، خطياً في نسبة الضلعين.",
+          },
+        ],
+      },
+      {
+        en: "Flow through the windows", ar: "الجريان عبر النوافذ",
+        eqs: [
+          {
+            en: "Large opening, two-way where needed", ar: "فتحة كبيرة، باتجاهين عند الحاجة",
+            tex: r`\Delta p_j(z) = \tfrac12\rho_o C_{p,j} U_j^2 - p_{in} - (\rho_o - \rho_i)\,g\,z, \qquad \dot m_j = C_d\,w_j \int_{z_{0,j}}^{z_{1,j}} \operatorname{sign}(\Delta p_j)\sqrt{2\,\rho_{\uparrow}\,|\Delta p_j(z)|}\;dz`,
+            where: [
+              s(r`p_{in}`, "indoor pressure at floor level, over the outdoor static pressure there", "ضغط الداخل عند مستوى الأرضية، فوق الضغط الساكن الخارجي هناك", "Pa"),
+              s(r`\rho_o,\;\rho_i`, "outdoor and indoor air density, dry air at the file's pressure; indoor air ΔT warmer", "كثافة الهواء الخارجي والداخلي، هواء جاف بضغط الملف؛ والداخل أدفأ بـ ΔT", "kg/m³"),
+              s(r`\rho_{\uparrow}`, "density of the side the air comes from: ρ_o where Δp > 0, ρ_i where Δp < 0", "كثافة الجانب الذي يأتي منه الهواء: ρ_o حيث [[Δp > 0]] وρ_i حيث [[Δp < 0]]", "kg/m³"),
+              s(r`C_d,\;w_j`, "discharge coefficient 0.6; open width = open area / window height", "معامل التصريف [[0.6]]؛ والعرض المفتوح هو المساحة المفتوحة مقسومة على ارتفاع النافذة", "–, m"),
+              s(r`z_{0,j},\;z_{1,j}`, "bottom and top of window j above the ground", "أسفل النافذة j وأعلاها فوق الأرض", "m"),
+            ],
+            noteEn: "The integral is taken in closed form on each side of the neutral level.",
+            noteAr: "يُحسب التكامل بصيغة مغلقة على جانبي المستوى المحايد.",
+          },
+          {
+            en: "Mass balance and the room's air", ar: "توازن الكتلة وهواء الغرفة",
+            tex: r`\sum_j \dot m_j(p_{in}) = 0, \qquad Q = \frac{1}{\rho_o}\sum_j \max(\dot m_j^{+}, 0), \qquad Q_{1} = \max\!\big(Q,\; 0.025\,A\,U_{top}\big)`,
+            where: [
+              s(r`\dot m_j^{+}`, "the inward part of window j's flow", "الجزء الداخل من جريان النافذة j", "kg/s"),
+              s(r`Q_1,\;A,\;U_{top}`, "flow of a single-sided room; its open area; the wind at the top of its highest window", "جريان الغرفة أحادية الجانب؛ ومساحتها المفتوحة؛ والرياح عند أعلى نافذتها الأعلى", "m³/s, m², m/s"),
+            ],
+            noteEn: "Single-sided: no two windows on walls at least 90° apart. 0.025·A·U: Warren & Parkins (1985), CIBSE AM10.",
+            noteAr: "أحادية الجانب: ليس فيها نافذتان على جدارين يفصل بينهما [[90°]] على الأقل. [[0.025·A·U]]: Warren وParkins (1985)، CIBSE AM10.",
+          },
+          {
+            en: "Air changes and useful hours", ar: "تبديلات الهواء والساعات المفيدة",
+            tex: r`\mathrm{ACH} = \frac{3600\,Q}{V}, \qquad \mathrm{useful}(h) = \big[\,T_{min} \le T_o(h) \le 0.33\,\min(30, \max(10, \theta_{rm})) + 18.8 + 3\,\big]`,
+            where: [
+              s(r`V`, "room volume, from its faces (divergence theorem)", "حجم الغرفة، من أوجهها (مبرهنة التباعد)", "m³"),
+              s(r`T_{min}`, "lowest outdoor temperature counted as useful (20 °C by default)", "أدنى حرارة خارجية تُعدّ مفيدة ([[20 °C]] افتراضياً)", "°C"),
+              s(r`\theta_{rm}`, "running mean outdoor temperature (α = 0.8)", "المتوسط الجاري لحرارة الخارج ([[α = 0.8]])", "°C"),
+            ],
+            noteEn: "EN 16798-1 category II upper limit; the standard gives it for θ_rm from 10 to 30 °C.",
+            noteAr: "الحد الأعلى للفئة II في EN 16798-1؛ يعطيه المعيار لقيم θ_rm من [[10]] إلى [[30 °C]].",
+          },
+        ],
+      },
+    ],
+  },
+
+  // ===================================================================== solarAccess (src/urban/envelope.ts)
+  solarAccess: {
+    groups: [
+      {
+        en: "Vertical sky component", ar: "مركّبة السماء الرأسية",
+        eqs: [
+          {
+            en: "CIE standard overcast sky", ar: "سماء CIE الملبّدة القياسية",
+            tex: r`L(\gamma) = L_z\,\frac{1 + 2\sin\gamma}{3}, \qquad E_h = L_z\,\frac{2\pi}{3}\int_0^{\pi/2}(1 + 2\sin\gamma)\sin\gamma\cos\gamma\,d\gamma = \frac{7\pi}{9}\,L_z`,
+            where: [
+              s(r`\gamma`, "altitude of a sky point above the horizon", "ارتفاع نقطة من السماء فوق الأفق", "°"),
+              s(r`L_z, E_h`, "zenith luminance, and the illuminance an unobstructed horizontal plane gets from the whole sky", "سطوعية السمت، والإضاءة التي يتلقاها مستوى أفقي غير محجوب من السماء كلها", "cd/m², lx"),
+            ],
+          },
+          {
+            en: "Vertical sky component of a cell", ar: "مركّبة السماء الرأسية لخلية",
+            tex: r`\mathrm{VSC} = \frac{18}{7N}\,\max_{\sigma = \pm 1}\ \sum_{i=1}^{N} V_i\,\frac{1 + 2 z_i}{3}\,\max(\sigma\,\mathbf{n}\cdot\mathbf{s}_i,\, 0)`,
+            where: [
+              s(r`z_i`, "sin γ of direction i: the z component of the sky direction", "[[sin γ]] للاتجاه i: المركّبة z لاتجاه السماء", "–"),
+              s(r`\mathbf{n}, \sigma`, "unit normal of the cell, and the face: both faces are tested and the one that receives more sky counts (two-sided)", "متجه العمود للخلية، والوجه: يُختبر الوجهان ويُحتسب الذي يتلقى من السماء أكثر (وجهان)", "–"),
+              s(r`V_i`, "1 if direction i reaches the sky from the face it is in front of, 0 if the model blocks it", "[[1]] إذا وصل الاتجاه i إلى السماء من الوجه الذي أمامه، و[[0]] إذا حجبه النموذج", "–"),
+            ],
+            noteEn: "This is the sum of L(γ) cos θ ΔΩ divided by E_h, with ΔΩ = 2π/N. An open vertical window gives (π/6 + 4/9) · 9/(7π) = 0.3962, an open roof light 1. Imported normals are often flipped; with both faces tested, a flipped one does no harm, and the inner face of a closed building sees nothing.",
+            noteAr: "هذا مجموع [[L(γ) cos θ ΔΩ]] مقسوماً على [[E_h]] مع [[ΔΩ = 2π/N]]. وتعطي النافذة الرأسية المفتوحة [[(π/6 + 4/9) · 9/(7π) = 0.3962]] وفتحة السقف المفتوحة [[1]]. والأعمدة المستوردة كثيراً ما تكون مقلوبة؛ وباختبار الوجهين لا يضر المقلوب منها، والوجه الداخلي لمبنى مغلق لا يرى شيئاً.",
+          },
+          {
+            en: "Share of window cells at the guideline", ar: "نسبة خلايا النوافذ عند الحد الإرشادي",
+            tex: r`S = \frac{\#\{c : |n_{z,c}| \le 0.3,\ \mathrm{VSC}_c \ge 27\,\%\}}{\#\{c : |n_{z,c}| \le 0.3\}}`,
+            where: [s(r`n_{z,c}`, "z component of the unit normal of cell c: vertical cells are the window cells, whatever the map shows", "المركّبة z لمتجه عمود الخلية c: الخلايا الرأسية هي خلايا النوافذ، أياً كان ما تعرضه الخريطة", "–")],
+            noteEn: "BRE 209 §2.2.7 applies the 27 % test to windows. It calls an existing window noticeably affected when its VSC is below 27 % and below 0.8 times its former value; the second test needs a run before and after the change.",
+            noteAr: "يطبّق BRE 209 §2.2.7 اختبار [[27 %]] على النوافذ. ويعدّ النافذة القائمة متأثرة تأثراً ملحوظاً حين تكون VSC أقل من [[27 %]] وأقل من [[0.8]] من قيمتها السابقة؛ والاختبار الثاني يحتاج حساباً قبل التغيير وبعده.",
+          },
+        ],
+      },
+      {
+        en: "Solar envelope", ar: "المغلَّف الشمسي",
+        eqs: [
+          {
+            en: "Which sun positions count", ar: "مواضع الشمس المحتسبة",
+            tex: r`K = \big\{k : \alpha_k \ge \alpha_{\min},\ \ |H_k| \le H_{\text{cut}}\big\}, \qquad H = \operatorname{atan2}\!\big(-E,\ U\cos\varphi - N\sin\varphi\big)`,
+            where: [
+              s(r`\alpha_{\min}`, "lowest altitude that counts: 10° by default (BRE 209, 2022, §3.3.8: sunlight at 10° or less does not count)", "أدنى ارتفاع يُحتسب: [[10°]] افتراضياً (BRE 209، 2022، §3.3.8: لا يُحتسب ضوء الشمس عند [[10°]] أو أقل)", "°"),
+              s(r`H, H_{\text{cut}}`, "hour angle of the sun (from apparent solar noon) and the optional cut-off (Knowles; none by default)", "الزاوية الساعية للشمس (من الظهر الشمسي الظاهري) والحد الاختياري (Knowles؛ لا حد افتراضياً)", "h"),
+              s(r`E, N, U, \varphi`, "east, north and up components of the sun vector, and the latitude", "المركّبات الشرقية والشمالية والعلوية لمتجه الشمس، وخط العرض", "–, °"),
+            ],
+            noteEn: "The engine and the panel use the same test, so the panel's count of sun positions is the engine's. With E = −cos δ sin H, N = sin δ cos φ − cos δ cos H sin φ and U = sin δ sin φ + cos δ cos H cos φ, U cos φ − N sin φ = cos δ cos H, so the atan2 returns H.",
+            noteAr: "يستعمل المحرك واللوحة الاختبار نفسه، فعدد مواضع الشمس في اللوحة هو عدد المحرك. ومع [[E = −cos δ sin H]] و[[N = sin δ cos φ − cos δ cos H sin φ]] و[[U = sin δ sin φ + cos δ cos H cos φ]] يكون [[U cos φ − N sin φ = cos δ cos H]]، فيعيد atan2 الزاوية H.",
+          },
+          {
+            en: "Rights envelope of a cell (upper bound)", ar: "مغلَّف الحقوق لخلية (الحد الأعلى)",
+            tex: r`h_R(c) = \min_{k \in K}\ \min_{q \in P_k,\ d_k(q) < \infty} \big(q_z + d_k(q)\,\tan\alpha_k\big), \qquad d_k(q) = \min\{\,d \ge 0 : q + d\,\mathbf{u}_k \in c\,\}`,
+            where: [
+              s(r`c`, "a lattice cell: the square of side Δ centred on a lattice point", "خلية الشبكة: المربع الذي ضلعه Δ ومركزه نقطة من الشبكة", "m"),
+              s(r`\alpha_k, \mathbf{u}_k`, "altitude of sun position k and the horizontal unit vector towards it", "ارتفاع موضع الشمس k والمتجه الأفقي للوحدة نحوه", "°, –"),
+              s(r`P_k`, "protected surfaces at sun k: the kept context triangles (not over the site, not ground), or the shadow fence; the south-facing and fence options keep only the faces that pass for sun k", "الأسطح المحمية عند الشمس k: مثلثات السياق المُبقاة (لا فوق الموقع ولا أرض)، أو سياج الظل؛ ويُبقي خيارا الجنوب والسياج الأوجه التي تجتاز الاختبار عند الشمس k فقط", "–"),
+              s(r`d_k(q)`, "horizontal distance from q towards the sun to the cell: 0 inside the cell, ∞ when the half-line misses it", "البعد الأفقي من q نحو الشمس إلى الخلية: [[0]] داخل الخلية، و[[∞]] حين لا يصيبها نصف المستقيم", "m"),
+            ],
+            noteEn: "A mass filling the cell shades q when its height exceeds q_z + d tan α for some point of the cell, so the height must hold for the nearest one. The points with d_k(q) < ∞ are the cell itself and the strips behind its (at most two) edges that face away from the sun; on each, d_k is linear, so each triangle clipped to them takes its smallest value at a corner: exact, with no sampling.",
+            noteAr: "تظلّل الكتلة التي تملأ الخلية النقطة q حين يتجاوز ارتفاعها [[q_z + d tan α]] لنقطة ما من الخلية، فيجب أن يصح الارتفاع لأقربها. والنقاط ذات [[d_k(q) < ∞]] هي الخلية نفسها والأشرطة خلف حافتيها (على الأكثر) المعرضتين عن الشمس؛ و[[d_k]] خطية على كل منها، فيأخذ كل مثلث مقصوص عليها أصغر قيمة عند رأس: دقيق بلا عينات.",
+          },
+          {
+            en: "Collection envelope of a cell (lower bound)", ar: "مغلَّف الاستقبال لخلية (الحد الأدنى)",
+            tex: r`h_C(c) = \max_{k \in K}\ \max_{q \in O,\ e_k(q) < \infty} \big(q_z - e_k(q)\,\tan\alpha_k\big), \qquad e_k(q) = \min\{\,d \ge 0 : q - d\,\mathbf{u}_k \in c\,\}`,
+            where: [s(r`O`, "obstacles: the kept context triangles", "العوائق: مثلثات السياق المُبقاة", "–")],
+            noteEn: "The lowest height of the cell from which the sun is seen over every obstacle point in its direction, for every point of the cell.",
+            noteAr: "أخفض ارتفاع للخلية ترى منه الشمس فوق كل نقطة عائق في اتجاهها، لكل نقطة من الخلية.",
+          },
+          {
+            en: "Context left out", ar: "السياق المستبعد",
+            tex: r`\text{left out} \iff \operatorname{plan}(T) \cap \text{site} \ne \varnothing\ \ \lor\ \ \big(|n_z| \ge \cos 10^\circ\,|\mathbf{n}| \ \land\ \max_{v \in T} v_z \le z_g + 0.3\ \text{m}\big), \qquad z_g = \max\!\big(z_0,\ \min_{T \cap \text{site}} z\big)`,
+            where: [
+              s(r`T, \mathbf{n}`, "a context triangle and its normal", "مثلث سياق وعموده", "–"),
+              s(r`z_g`, "ground level: the base height, or the lowest context point over the site when that is higher", "مستوى الأرض: ارتفاع القاعدة، أو أخفض نقطة سياق فوق الموقع إن كانت أعلى", "m"),
+            ],
+            noteEn: "Overlap with the site means more than 1 cm inside it, so a neighbour's wall on the boundary line stays. The second test (ground) is skipped when the ground around the site is protected (Advanced).",
+            noteAr: "التداخل مع الموقع يعني أكثر من [[1 سم]] داخله، فيبقى جدار الجار القائم على خط الحد. ويُترك الاختبار الثاني (الأرض) حين تُحمى الأرض حول الموقع («متقدم»).",
+          },
+          {
+            en: "Heights and volume", ar: "الارتفاعات والحجم",
+            tex: r`h_i = \min\!\big(h_{\max},\ \max(0,\ h_R(c_i) - z_0)\big), \qquad V = \Delta^{2}\sum_i h_i`,
+            where: [
+              s(r`z_0, h_{\max}`, "base height and height cap", "ارتفاع القاعدة وحد الارتفاع", "m"),
+              s(r`\Delta`, "lattice spacing (the cell side); V is the buildable volume (rights)", "تباعد الشبكة (ضلع الخلية)؛ و[[V]] الحجم القابل للبناء (الحقوق)", "m"),
+            ],
+            noteEn: "Where no protected surface limits a cell, its height is the cap. Every protected surface is protected at every counted sun position, even where it is already shaded or faces away from the sun. V counts the cells whose centre is inside the site whole.",
+            noteAr: "حيث لا يحدّ خليةً سطح محمي يكون ارتفاعها حد الارتفاع. وكل سطح محمي محمي عند كل موضع شمس محتسب، حتى حيث هو مظلل أصلاً أو معرض عن الشمس. ويَعدّ V الخلايا التي يقع مركزها داخل الموقع كاملة.",
+          },
+        ],
+      },
+    ],
+  },
 };
 
 /** Every TeX string of the page, display equations and symbols (for the MathML generator and the test). */

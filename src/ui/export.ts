@@ -550,7 +550,7 @@ export class ExportTool {
           h: rp.sha256 ? iso(shortHash(rp.sha256)) : T.noHash,
           f: rp.sunFormula === "noaa" ? T.sunNoaa : T.sunRadiance,
           c: iso(rp.colourSet),
-          g: rp.glassTransmits ? T.glassOn : T.glassOff,
+          g: rp.materialsUsed ? T.glassOwn : rp.glassTransmits ? T.glassOn : T.glassOff,
         }),
         rtl: lang() === "ar",
       });
@@ -618,7 +618,7 @@ export class ExportTool {
   private repro(r: ResultExport): ReproInfo {
     const rep = this.host.model()?.report;
     return {
-      sha256: rep?.sha256, sha256Combined: rep?.sha256Combined, companionFiles: rep?.companionFiles, sunFormula: r.sunFormula, colourSet: r.colourSet, glassTransmits: !!rep?.glassTransmits,
+      sha256: rep?.sha256, sha256Combined: rep?.sha256Combined, companionFiles: rep?.companionFiles, sunFormula: r.sunFormula, colourSet: r.colourSet, glassTransmits: !!rep?.glassTransmits, materialsUsed: !!r.materialsUsed,
       materials: materialsStamp(this.host.model()?.root ?? null),
     };
   }

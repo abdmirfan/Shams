@@ -14,15 +14,16 @@
  * 3. Cell temperature: the NOCT model of NREL's System Advisor Model
  *    (Gilman et al. 2018, NREL/TP-6A20-67399, section 10.6), the model PVWatts
  *    version 8 uses, with T_NOCT 45 °C for open racks and 49 °C for
- *    roof-mounted / flush modules (PVWatts v8 documentation). Wind from the
- *    climate file (10 m) scaled to array height: x0.51 up to one storey,
- *    x0.61 above.
+ *    roof-mounted / flush modules (PVWatts v8 documentation), chosen per cell.
+ *    Wind from the climate file (10 m) scaled to array height above the model's
+ *    lowest point: x0.51 for one storey or lower, x0.61 for two or higher.
  * 4. DC power: the PVWatts DC model (Dobos 2014, NREL/TP-6A20-62641):
  *    P = G_eff / 1000 x P_dc0 x (1 + gamma (T_cell - 25 °C)).
  * 5. System losses: the PVWatts multiplicative loss list (Dobos 2014), with
  *    soiling from Baghdad field measurements (Saidan et al. 2016) instead of
  *    PVWatts' 2 %, and shading set to 0 because Noor traces the shading.
- * 6. Inverter: the PVWatts part-load curve and clipping at the AC rating.
+ * 6. Inverter: the PVWatts part-load curve and clipping at the AC rating
+ *    (P_ac0 = kWp / DC-AC ratio; DC rating P_ac0 / 0.96).
  *
  * Module types are PVWatts v8's (SAM help, "PVWatts"): standard 19 %,
  * -0.37 %/°C; premium 21 %, -0.35 %/°C; thin film 18 %, -0.32 %/°C; all
@@ -102,9 +103,18 @@ function sq(x: number): number {
 
 // ---------------------------------------------------------------- temperature
 
-/** Wind speed factor from the 10 m climate-file wind to the array (SAM): 0.51 up to ~3 m (one storey), 0.61 above. */
+/**
+ * Height above ground (m) from which the array counts as "two stories or
+ * higher" for the wind factor. SAM / pvlib noct_sam: array height 1 = "one story
+ * building height or lower", 2 = "two stories or higher"; one story is about 3 m,
+ * two about 6 m. The class changes at 5 m so that an ordinary one-storey roof
+ * (floor-to-roof 3.5-4.5 m with the parapet) stays in the one-storey class.
+ */
+export const WIND_TWO_STORY_M = 5;
+
+/** Wind speed factor from the 10 m climate-file wind to the array (SAM): 0.51 for one storey or lower, 0.61 for two or higher. */
 export function windFactor(heightAboveGround: number): number {
-  return heightAboveGround > 3 ? 0.61 : 0.51;
+  return heightAboveGround > WIND_TWO_STORY_M ? 0.61 : 0.51;
 }
 
 /**
@@ -170,10 +180,17 @@ export function totalLoss(l: Losses): number {
 /** PVWatts inverter defaults (Dobos 2014). */
 export const INVERTER = { nominal: 0.96, reference: 0.9637, dcAcRatio: 1.2 };
 
+/** Inverter DC rating P_dc0 = P_ac0 / eta_nom, with P_ac0 = array kWp / DC-AC ratio (Dobos 2014). */
+export function inverterDcRating(kWp: number, dcAcRatio: number, nominal = INVERTER.nominal): number {
+  return kWp / dcAcRatio / nominal;
+}
+
 /**
  * AC power from DC power (same unit as pdc0) with the PVWatts part-load curve
  * eta = eta_nom / eta_ref x (-0.0162 z - 0.0059 / z + 0.9858), z = P_dc / P_dc0,
- * clipped at eta_nom x P_dc0 (P_dc0 = inverter DC rating = array kWp / DC-AC ratio).
+ * clipped at eta_nom x P_dc0. P_dc0 is the inverter's DC rating, P_ac0 / eta_nom, with
+ * the AC nameplate P_ac0 = array kWp / DC-AC ratio (PVWatts, Dobos 2014; pvlib
+ * inverter.pvwatts): see `inverterDcRating`.
  */
 export function inverterAc(pdc: number, pdc0: number, nominal = INVERTER.nominal, reference = INVERTER.reference): number {
   if (!(pdc > 0) || !(pdc0 > 0)) return 0;
@@ -190,15 +207,18 @@ export function inverterAc(pdc: number, pdc0: number, nominal = INVERTER.nominal
  * dT = mean fluid temperature - air temperature, G = plane-of-array global
  * irradiance (W/m2). Useful heat per m2 of aperture = max(0, eta x G).
  * Beam incidence losses use the effective irradiance in place of G in the
- * eta0 term (eta0 x G_eff), as the collector's b0 curve would.
+ * eta0 term (eta0 x G_eff), as the collector's b0 curve would. Dust on the
+ * cover lowers its transmittance (Hegazy 2001, Renewable Energy 22), so the
+ * soiling fraction s multiplies the optical term only: q = eta0 (1 - s) G_eff
+ * - a1 dT - a2 dT^2; the heat-loss terms do not shrink with dust.
  */
 export interface CollectorSpec { eta0: number; a1: number; a2: number }
 
 /** Useful heat (W per m2 aperture) of a collector for one hour. */
-export function collectorHeat(c: CollectorSpec, gGlobal: number, gEff: number, tAir: number, tFluid: number): number {
+export function collectorHeat(c: CollectorSpec, gGlobal: number, gEff: number, tAir: number, tFluid: number, soiling = 0): number {
   if (!(gGlobal > 0)) return 0;
   const dT = tFluid - tAir;
-  const q = c.eta0 * gEff - c.a1 * dT - c.a2 * dT * dT;
+  const q = c.eta0 * (1 - soiling) * gEff - c.a1 * dT - c.a2 * dT * dT;
   return q > 0 ? q : 0;
 }
 

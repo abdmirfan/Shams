@@ -101,6 +101,15 @@ export interface HostServices {
   modelSha?(): string | null;
   /** A world point in the imported file's own axes and units (identity before any import). */
   toFile?(p: THREE.Vector3): THREE.Vector3;
+  /**
+   * A named group for a panel's own viewport objects (the Trees panel's trees), made on first use and
+   * the same group on every later call with that name. It sits under the overlay root, so model
+   * traversals (analysis context, exports, chunking) never see it. The panel fills and empties it
+   * and disposes what it put in; dispose() below removes and disposes whatever is left.
+   */
+  sceneGroup?(name: string): THREE.Group;
+  /** Removes and disposes the preview solids and every scene group. Called when the app closes its panels. */
+  dispose?(): void;
 }
 
 export type SaveKind = "3dm" | "ifc" | "epw" | "pdf" | "noorlink";
@@ -138,6 +147,16 @@ export function makeServices(d: ServiceDeps): HostServices {
   previewGroup.name = "analysis-preview";
   d.vp.overlayRoot.add(previewGroup);
   const previewMat = new THREE.MeshLambertMaterial({ color: 0xc9a46a, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+
+  const groups = new Map<string, THREE.Group>();
+  const disposeTree = (o: THREE.Object3D) => {
+    o.traverse((c) => {
+      (c as THREE.Mesh).geometry?.dispose();
+      const m = (c as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      for (const x of Array.isArray(m) ? m : m ? [m] : []) x.dispose();
+      (c as THREE.InstancedMesh).dispose?.();
+    });
+  };
 
   return {
     ...(d.rooms ? { rooms: d.rooms } : {}),
@@ -216,6 +235,32 @@ export function makeServices(d: ServiceDeps): HostServices {
         mesh.name = s.name;
         previewGroup.add(mesh);
       }
+      d.vp.requestRender();
+    },
+
+    sceneGroup(name) {
+      let g = groups.get(name);
+      if (!g) {
+        g = new THREE.Group();
+        g.name = name;
+        groups.set(name, g);
+        d.vp.overlayRoot.add(g);
+      }
+      return g;
+    },
+
+    dispose() {
+      for (const c of [...previewGroup.children]) {
+        (c as THREE.Mesh).geometry.dispose();
+        previewGroup.remove(c);
+      }
+      previewMat.dispose();
+      previewGroup.removeFromParent();
+      for (const g of groups.values()) {
+        disposeTree(g);
+        g.removeFromParent();
+      }
+      groups.clear();
       d.vp.requestRender();
     },
 

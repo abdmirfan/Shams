@@ -14,7 +14,8 @@
  * resolves to an opaque material by the automatic rules gets the generic
  * window instead; a material set by the user always wins.
  *
- * Nothing here is sent to Radiance or EnergyPlus yet (stage M1).
+ * The daylight study writes these triangles to Radiance (daylight/model.ts) and the ground temperature
+ * study reads the ground materials (urban/groundprofiles.ts); nothing goes to EnergyPlus yet.
  */
 import * as THREE from "three";
 import { layerStructure, layerWorldMatrix, sourceLayers } from "../import/objectroles";
@@ -321,36 +322,53 @@ export interface MaterialTriangles {
   count: number;
 }
 
-/** Every triangle of the model with its material, in world space (for the Radiance / energy writers). */
-export function materialTriangles(root: THREE.Object3D): MaterialTriangles {
+interface LayerPart { pos: Float32Array; mat: Uint16Array; method: Uint8Array; role: Uint8Array }
+
+/** One layer's triangles in world space with palette ids mapped into the shared `palette`; null for a layer with no structure. */
+function layerPart(
+  root: THREE.Object3D, layer: string, m: THREE.Matrix4, palette: string[], pIndex: Map<string, number>, v: THREE.Vector3,
+  keep?: (corners: Float32Array) => boolean,
+): LayerPart | null {
   const report = reportOf(root);
-  const m = layerWorldMatrix(root);
-  const parts: { pos: Float32Array; mat: Uint16Array; method: Uint8Array; role: Uint8Array }[] = [];
-  const palette: string[] = [];
-  const pIndex = new Map<string, number>();
-  const v = new THREE.Vector3();
-  for (const layer of sourceLayers(root)) {
-    const s = layerStructure(root, layer);
-    const r = resolveLayer(root, layer);
-    if (!s || !r) continue;
-    const idx = s.mesh.geometry.getIndex()!.array as ArrayLike<number>;
-    const pos = s.mesh.geometry.getAttribute("position").array as ArrayLike<number>;
-    const n = r.tri.length;
-    const out = new Float32Array(n * 9), mat = new Uint16Array(n), role = new Uint8Array(n);
-    const map = r.palette.map((id) => { let i = pIndex.get(id); if (i === undefined) { i = palette.length; pIndex.set(id, i); palette.push(id); } return i; });
-    const layerRole = report?.layerRoles[layer] ?? "analysis";
-    const ov = report?.objectRoles?.[layer];
-    for (let t = 0; t < n; t++) {
-      for (let c = 0; c < 3; c++) {
-        v.fromArray(pos as number[], idx[3 * t + c] * 3).applyMatrix4(m);
-        out[9 * t + 3 * c] = v.x; out[9 * t + 3 * c + 1] = v.y; out[9 * t + 3 * c + 2] = v.z;
-      }
-      mat[t] = map[r.tri[t]];
-      const o = r.owner[t];
-      role[t] = (o >= 0 ? resolveRole(layerRole, ov, o) : layerRole) === "context" ? 1 : 0;
+  const s = layerStructure(root, layer);
+  const r = resolveLayer(root, layer);
+  if (!s || !r) return null;
+  const idx = s.mesh.geometry.getIndex()!.array as ArrayLike<number>;
+  const pos = s.mesh.geometry.getAttribute("position").array as ArrayLike<number>;
+  const corners = (t: number, out: Float32Array, at: number) => {
+    for (let c = 0; c < 3; c++) {
+      v.fromArray(pos as number[], idx[3 * t + c] * 3).applyMatrix4(m);
+      out[at + 3 * c] = v.x; out[at + 3 * c + 1] = v.y; out[at + 3 * c + 2] = v.z;
     }
-    parts.push({ pos: out, mat, method: r.method.slice(), role });
+  };
+  // With a filter: one pass marks the kept triangles, so only they are copied (no layer-sized arrays but one byte each).
+  let kept: Uint8Array | null = null;
+  let n = r.tri.length;
+  if (keep) {
+    kept = new Uint8Array(n);
+    const tmp = new Float32Array(9);
+    let k = 0;
+    for (let t = 0; t < n; t++) { corners(t, tmp, 0); if (keep(tmp)) { kept[t] = 1; k++; } }
+    n = k;
   }
+  const out = new Float32Array(n * 9), mat = new Uint16Array(n), role = new Uint8Array(n);
+  const method = kept ? new Uint8Array(n) : r.method.slice();
+  const map = r.palette.map((id) => { let i = pIndex.get(id); if (i === undefined) { i = palette.length; pIndex.set(id, i); palette.push(id); } return i; });
+  const layerRole = report?.layerRoles[layer] ?? "analysis";
+  const ov = report?.objectRoles?.[layer];
+  for (let t = 0, j = 0; t < r.tri.length; t++) {
+    if (kept && !kept[t]) continue;
+    corners(t, out, 9 * j);
+    mat[j] = map[r.tri[t]];
+    if (kept) method[j] = r.method[t];
+    const o = r.owner[t];
+    role[j] = (o >= 0 ? resolveRole(layerRole, ov, o) : layerRole) === "context" ? 1 : 0;
+    j++;
+  }
+  return { pos: out, mat, method, role };
+}
+
+function joinParts(parts: LayerPart[], palette: string[]): MaterialTriangles {
   const count = parts.reduce((k, p) => k + p.role.length, 0);
   const res: MaterialTriangles = { positions: new Float32Array(count * 9), material: new Uint16Array(count), palette, method: new Uint8Array(count), role: new Uint8Array(count), count };
   let at = 0;
@@ -359,6 +377,57 @@ export function materialTriangles(root: THREE.Object3D): MaterialTriangles {
     at += p.role.length;
   }
   return res;
+}
+
+/** Every triangle of the model with its material, in world space (for the Radiance / energy writers). */
+export function materialTriangles(root: THREE.Object3D): MaterialTriangles {
+  const m = layerWorldMatrix(root);
+  const parts: LayerPart[] = [];
+  const palette: string[] = [];
+  const pIndex = new Map<string, number>();
+  const v = new THREE.Vector3();
+  for (const layer of sourceLayers(root)) {
+    const p = layerPart(root, layer, m, palette, pIndex, v);
+    if (p) parts.push(p);
+  }
+  return joinParts(parts, palette);
+}
+
+/**
+ * The same result as materialTriangles, made one layer at a time with `between()` awaited after each
+ * layer (the UI yields to the event loop there, so a big model does not freeze the window for the
+ * whole model at once; one very large layer is still one slice).
+ */
+export async function materialTrianglesSliced(root: THREE.Object3D, between: () => Promise<void>): Promise<MaterialTriangles> {
+  const m = layerWorldMatrix(root);
+  const parts: LayerPart[] = [];
+  const palette: string[] = [];
+  const pIndex = new Map<string, number>();
+  const v = new THREE.Vector3();
+  for (const layer of sourceLayers(root)) {
+    const p = layerPart(root, layer, m, palette, pIndex, v);
+    if (p) parts.push(p);
+    await between();
+  }
+  return joinParts(parts, palette);
+}
+
+/**
+ * As materialTrianglesSliced, keeping only the triangles `keep` accepts (it gets the 9 world
+ * corner coordinates; the array is reused, do not keep it). The rest are not copied.
+ */
+export async function materialTrianglesWhere(root: THREE.Object3D, between: () => Promise<void>, keep: (corners: Float32Array) => boolean): Promise<MaterialTriangles> {
+  const m = layerWorldMatrix(root);
+  const parts: LayerPart[] = [];
+  const palette: string[] = [];
+  const pIndex = new Map<string, number>();
+  const v = new THREE.Vector3();
+  for (const layer of sourceLayers(root)) {
+    const p = layerPart(root, layer, m, palette, pIndex, v, keep);
+    if (p) parts.push(p);
+    await between();
+  }
+  return joinParts(parts, palette);
 }
 
 /** The generic default that stands in for a property a material does not have (unsourced). */

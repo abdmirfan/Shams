@@ -441,6 +441,29 @@ dialog.material-detail form { margin-top: 14px; text-align: end; }
 /* Read by screen readers only. */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
+/* Solar energy panel */
+.pv-chart { margin: 4px 0 6px; color: var(--ink); }
+.pv-chart svg { display: block; width: 100%; height: auto; }
+.pv-advanced { margin: 8px 0; }
+.pv-advanced summary { cursor: pointer; font-size: 13px; }
+.pv-advanced h4 { margin: 8px 0 2px; }
+
+/* Urban panels: Sky view, Solar access */
+.legend-urban { position: relative; }
+.legend-urban .legend-mark { position: absolute; inset-inline-start: -3px; width: 20px; height: 0; border-top: 2px solid #111; box-shadow: 0 1px 0 #fff, 0 -1px 0 #fff; pointer-events: none; }
+.legend-zero .legend-mark-swatch { width: 14px; height: 0; background: none; border-top: 2px solid #111; border-radius: 0; }
+.picking canvas { cursor: crosshair; }
+.sky-stats th, .sky-stats td { text-align: start; padding-inline-end: 8px; font-weight: 400; }
+.sky-stats tr:first-child th { color: var(--muted); font-size: 12px; }
+.sky-samples { width: 100%; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.sky-samples th, .sky-samples td { text-align: end; padding: 1px 4px; }
+.sky-sketch { display: block; width: 100%; height: auto; }
+
+/* Trees panel */
+.trees-months { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 8px; }
+.trees-months .toggle { margin: 3px 0; }
+.trees-found { margin: 4px 0; padding-inline-start: 18px; }
+
 /* Live link block (Model panel, src/link/ui.ts) */
 .link-block { margin-top: 10px; }
 .link-state { display: flex; align-items: center; gap: 6px; }

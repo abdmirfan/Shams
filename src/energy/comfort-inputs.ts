@@ -17,19 +17,25 @@
 
 export const RUNNING_MEAN_ALPHA = 0.8;
 
-/** Daily means of an hourly series (length 24·n). */
+/**
+ * Daily means of an hourly series (length 24·n). Missing hours (NaN) are left out of their day's
+ * mean; a day with no hour at all is NaN.
+ */
 export function dailyMeans(hourly: ArrayLike<number>): Float64Array {
   const days = Math.floor(hourly.length / 24);
   const out = new Float64Array(days);
   for (let d = 0; d < days; d++) {
-    let s = 0;
-    for (let h = 0; h < 24; h++) s += hourly[d * 24 + h];
-    out[d] = s / 24;
+    let s = 0, k = 0;
+    for (let h = 0; h < 24; h++) { const v = hourly[d * 24 + h]; if (Number.isFinite(v)) { s += v; k++; } }
+    out[d] = k ? s / k : NaN;
   }
   return out;
 }
 
-/** Running mean per day (index = day of year), from daily means of a typical year. */
+/**
+ * Running mean per day (index = day of year), from daily means of a typical year. A day with no
+ * data (NaN) leaves the running mean unchanged; the start uses the days of the seven that have data.
+ */
 export function runningMeanDaily(daily: ArrayLike<number>, alpha = RUNNING_MEAN_ALPHA): Float64Array {
   const n = daily.length;
   const at = (i: number) => daily[((i % n) + n) % n];
@@ -37,12 +43,19 @@ export function runningMeanDaily(daily: ArrayLike<number>, alpha = RUNNING_MEAN_
   // weights 1, .8, .6, .5, .4, .3, .2 (sum 3.8) are the standard's rounded α^k.
   const w = [1, 0.8, 0.6, 0.5, 0.4, 0.3, 0.2];
   const out = new Float64Array(n);
-  let rm = 0;
-  for (let k = 0; k < 7; k++) rm += w[k] * at(-1 - k);
-  rm /= 3.8;
+  let rm = 0, ws = 0;
+  for (let k = 0; k < 7; k++) { const v = at(-1 - k); if (Number.isFinite(v)) { rm += w[k] * v; ws += w[k]; } }
+  if (ws > 0) rm /= ws;
+  else {
+    // No data in the last week of the year: start from the mean of the days that have data.
+    let s = 0, c = 0;
+    for (let d = 0; d < n; d++) { const v = daily[d]; if (Number.isFinite(v)) { s += v; c++; } }
+    rm = c ? s / c : NaN;
+  }
   out[0] = rm;
   for (let d = 1; d < n; d++) {
-    rm = (1 - alpha) * at(d - 1) + alpha * rm;
+    const v = at(d - 1);
+    if (Number.isFinite(v)) rm = (1 - alpha) * v + alpha * rm;
     out[d] = rm;
   }
   return out;

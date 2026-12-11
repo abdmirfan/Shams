@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CONSTRUCTIONS } from "../src/materials/data";
-import { energyRoughness, layerEquivalent, ROUGHNESS_MULTIPLIER } from "../src/materials/energy";
+import { energyRoughness, layerEquivalent, reversedConstruction, ROUGHNESS_MULTIPLIER } from "../src/materials/energy";
 import { constructionU, getConstruction, MATERIAL_SOURCES, prop, setProjectMaterials } from "../src/materials/library";
 import { AIR_GAP, airGapR, arealHeatCapacity, constructionUValue } from "../src/materials/uvalue";
 
@@ -58,9 +58,30 @@ describe("equivalent layers for the energy engine", () => {
       const ahc = arealHeatCapacity(c.layers, (id, key) => prop(id, key));
       const eq = e.layers.reduce((s, l) => s + (l.type === "material" ? l.thickness * l.density! * l.specificHeat! : 0), 0);
       if (ahc != null) expect(eq, c.id).toBeCloseTo(ahc, 6);
-      expect(new Set(e.layers.map((l) => l.name)).size, c.id).toBe(e.layers.length);
       expect(e.missing, c.id).toEqual([]);
     }
+  });
+  it("layer names are unique across the whole library: one name, one set of properties (IDF names are file-wide)", () => {
+    const seen = new Map<string, string>();
+    for (const c of CONSTRUCTIONS) for (const l of layerEquivalent(c).layers) {
+      const sig = JSON.stringify({ ...l, defaulted: undefined, bridge: undefined });
+      const prev = seen.get(l.name);
+      if (prev != null) expect(sig, `${c.id}: ${l.name}`).toBe(prev);
+      else seen.set(l.name, sig);
+    }
+    expect(seen.has("air gap 40mm wall")).toBe(true);
+  });
+  it("interzone pairs: the reversed construction has the same layers in reverse order", () => {
+    const e = layerEquivalent(getConstruction("floor-intermediate")!);
+    const r = reversedConstruction(e);
+    expect(r.layers.map((l) => l.name)).toEqual([...e.layers].reverse().map((l) => l.name));
+    expect(r.id).not.toBe(e.id);
+    expect(r.rLayers).toBe(e.rLayers);
+    expect(e.layers[0].name).not.toBe(r.layers[0].name);
+  });
+  it("an air layer on a face is refused", () => {
+    expect(() => constructionUValue("wall", [{ material: AIR_GAP, thickness: 0.04 }, { material: "brick-solid", thickness: 0.24 }], (id) => prop(id, "conductivity"))).toThrow(/between two solid layers/);
+    expect(() => constructionUValue("wall", [{ material: "brick-solid", thickness: 0.24 }, { material: AIR_GAP, thickness: 0.04 }], (id) => prop(id, "conductivity"))).toThrow(/between two solid layers/);
   });
   it("240 mm brick wall: the bridged layer carries R_T − R''_T (hand numbers)", () => {
     const e = layerEquivalent(getConstruction("wall-brick-240")!);
@@ -83,7 +104,8 @@ describe("equivalent layers for the energy engine", () => {
     const door = layerEquivalent(getConstruction("door-steel")!);
     expect(door.layers.map((l) => l.type)).toEqual(["material", "airGap", "material"]);
     expect(door.layers[1].type === "airGap" && door.layers[1].resistance).toBeCloseTo(0.18, 12);
-    expect(door.layers[0].name).not.toBe(door.layers[2].name);
+    expect(door.layers[0].name).toBe("steel 1.5mm"); // both skins are the same Material object
+    expect(door.layers[2].name).toBe(door.layers[0].name);
   });
 });
 

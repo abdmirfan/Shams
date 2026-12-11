@@ -31,7 +31,7 @@ const HEAVY = [
   "computeSunHours", "computeVisibility", "integrateRadiation", "prepareAnalysis", "prepareLayers", "parseModel",
   "suggestStackedGroups", "zipSync", "unzipSync", "zlibSync", "deflateSync", "writeShams", "readShams", "buildCsv",
   // review S12: also these
-  "splitIntoPieces", "packOccluder", "givoniHours", "givoniZonesAt", "givoniZoneMask", "MeshBVH.serialize",
+  "splitIntoPieces", "combineHourly", "pointMetrics", "buildSky", "toHourMajor", "packOccluder", "givoniHours", "givoniZonesAt", "givoniZoneMask", "MeshBVH.serialize",
   "readLinkSnapshot",
 ];
 const ALLOWED: Record<string, string> = {

@@ -15,15 +15,18 @@
  *
  * Directions: N points of a Fibonacci (golden-angle) lattice on the upper
  * hemisphere with equal solid angle 2 pi / N each (z uniform in (0, 1)), so
- * the integrals are plain sums. With N = 2048 the analytic canyon values are
- * reproduced within 0.004 for H/W 0.25-4 (test/urban/svf.test.ts); the patch error of a
- * 145/577-patch sky would be several times larger at canyon edges.
+ * the integrals are plain sums. With N = 2048 the quadrature error for the
+ * analytic canyon floor (H/W 0.25-4) is at most 0.006 at any north angle (worst
+ * 0.0053, H/W 2, north 37.5 deg); a 145-patch (Tregenza) sky would give up to
+ * 0.041 and a 577-patch (Reinhart) sky up to 0.015 (test/urban/svf.test.ts).
  * Rays are cast with the shared visibility code (radiation.ts), two-sided as
  * the radiation map (a free-standing wall reports its brighter face).
  */
 import type { AnalysisGrid } from "../analysis/grid";
 import type { SunHoursPool } from "../analysis/pool";
 import { toModelAxes } from "../solar/time";
+import type { Tree } from "./trees";
+import { integrateWithTrees } from "./treerun";
 
 export const SVF_RAYS = 2048;
 
@@ -82,6 +85,10 @@ export interface SvfRunInput {
   /** Ground cells are lifted by this much (m) before casting: 0 = at the ground (+ ray offset), 1.1 = pedestrian (MRT). */
   groundHeight?: number;
   offset?: number;
+  /** Trees (U3): crowns filter the sky by their transmittance; trunks block. */
+  trees?: readonly Tree[];
+  /** Crowns with leaves (default) or deciduous crowns leafless. */
+  treeSeason?: "leaf" | "bare";
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
 }
@@ -101,7 +108,14 @@ export async function runSvf(input: SvfRunInput): Promise<Float32Array[]> {
     }
     const bits = await input.pool.runVisibility({ points, normals: g.normals, dirs, twoSided: !ground, offset: input.offset },
       { signal: input.signal, onProgress: (f) => input.onProgress?.((doneBefore + f * g.count) / Math.max(1, total)) });
-    if (input.measure === "svf") {
+    if (input.trees?.length) {
+      const nd = dirs.count, w = input.measure === "svf" ? svfWeights(nd) : new Float64Array(nd).fill(1 / nd), zero = new Float64Array(nd);
+      const bare = input.treeSeason === "bare";
+      out.push(await integrateWithTrees({
+        pool: input.pool, trees: input.trees, points, normals: g.normals, bits, dirs,
+        valsOn: bare ? zero : w, valsOff: bare ? w : zero, cosine: input.measure === "svf", twoSided: !ground, offset: input.offset, rayOffset: input.pool.lastStats?.offset, signal: input.signal,
+      }));
+    } else if (input.measure === "svf") {
       const [v] = await input.pool.call<Float32Array[]>("integrate", {
         bits: [bits], normals: [g.normals], twoSided: [!ground], dirs, vals: svfWeights(dirs.count), scale: 1,
       }, { signal: input.signal, transfer: [bits.buffer] });
