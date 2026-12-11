@@ -1,7 +1,8 @@
 /**
  * A PV (or solar hot-water) run on the model: the steps between the analysis
  * grids and the result, on the worker pool. The UI thread only slices arrays
- * and adds up results (no-freeze rule).
+ * and adds up results (no-freeze rule): big arrays are cut into chunks only
+ * when a worker takes them (moved, not copied) and long loops give the UI a turn.
  *
  * 1. Setup in every worker: hourly sky (Perez, sun at hh:30, NOAA), sun
  *    directions and weather (pvgrid.ts pvHours).
@@ -9,7 +10,8 @@
  *    face (the face that sees more sky).
  * 3. Racks on flat roofs (optional): the panel normal becomes the rack's
  *    tilt and azimuth; the sky rays stay valid (every sky direction in front
- *    of a tilted panel is also in front of the roof).
+ *    of a tilted panel is also in front of the roof). Rack cells are flagged
+ *    for the kernel, which adds the row-to-row shading and the roof reflection.
  * 4. Sun visibility: one ray per cell and sun hour, from the panel face.
  * 5. Hourly kernel per cell (pvgrid.ts pvCells) and the system total per
  *    hour, then losses and the inverter (pvmodel.ts) on the system total.

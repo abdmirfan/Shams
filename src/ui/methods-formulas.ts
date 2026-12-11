@@ -824,7 +824,7 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
               s(r`V_s, V_j, V_k`, "1 if the ray from the panel face to the sun, to sky patch j or to ground patch k is open, else 0", "[[1]] إذا كان الشعاع من وجه اللوح إلى الشمس أو إلى رقعة السماء j أو إلى رقعة الأرض k مفتوحاً، وإلا [[0]]", "–"),
               s(r`\theta_s, \theta_j, \theta_k`, "angles between the panel normal and the sun, patch j, patch k", "الزوايا بين عمودي اللوح والشمس والرقعة j والرقعة k", "°"),
               s(r`E_j`, "diffuse sky of the hour on a surface facing patch j (Perez all-weather sky, Radiation section)", "السماء المنتشرة للساعة على سطح يواجه الرقعة j (سماء بيريز لكل الأحوال، قسم الإشعاع)", "W/m²"),
-              s(r`L_g, \omega_k`, "uniform ground radiance, L_g = ρ·GHI/π, and solid angle of ground patch k (ρ = 0.2 unless changed)", "إشعاعية الأرض المنتظمة [[L_g = ρ·GHI/π]] والزاوية المجسمة لرقعة الأرض k (انعكاسية الأرض [[ρ = 0.2]] ما لم تُغيَّر)", "W/m²/sr, sr"),
+              s(r`L_g, \omega_k`, "uniform ground radiance, L_g = ρ·(DHI + DNI·sin h)/π, and solid angle of ground patch k (ρ = 0.2 unless changed). The global horizontal irradiance here is the closure of the file's direct and diffuse values at the sun's altitude h, not the file's own GHI column. Rack cells use the roof's reflectance for ρ and see every ground patch in front of the panel", "إشعاعية الأرض المنتظمة [[L_g = ρ·(DHI + DNI·sin h)/π]] والزاوية المجسمة لرقعة الأرض k (انعكاسية الأرض [[ρ = 0.2]] ما لم تُغيَّر). والإشعاع الأفقي الكلي هنا هو إغلاق قيمتَي الملف المباشرة والمنتشرة عند ارتفاع الشمس h، لا عمود GHI في الملف نفسه. وتستعمل خلايا الحوامل انعكاسية السقف لـ ρ وترى كل رقع الأرض أمام اللوح", "W/m²/sr, sr"),
               s(r`K_\theta`, "incidence-angle modifier of the glass (next equations); 1 for an unglazed collector", "معامل زاوية السقوط للزجاج (المعادلات التالية)؛ يساوي [[1]] للمجمّع غير المزجّج", "–"),
               s(r`G, G_e`, "global irradiance before reflection at the cover, and effective irradiance reaching the cells", "الإشعاع الكلي قبل الانعكاس على الغطاء، والإشعاع الفعّال الواصل إلى الخلايا", "W/m²"),
             ],
@@ -862,12 +862,12 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
         eqs: [
           {
             en: "Cell temperature (SAM NOCT model)", ar: "حرارة الخلية (نموذج NOCT في SAM)",
-            tex: r`T_c = T_a + k\,G, \qquad k = \frac{T_N - 20}{800}\left(1 - \frac{\eta}{0.9}\right)\frac{9.5}{5.7 + 3.8\, f\, v}, \qquad f = \begin{cases} 0.51 & z \le 3 \\ 0.61 & z > 3 \end{cases}`,
+            tex: r`T_c = T_a + k\,G, \qquad k = \frac{T_N - 20}{800}\left(1 - \frac{\eta}{0.9}\right)\frac{9.5}{5.7 + 3.8\, f\, v}, \qquad f = \begin{cases} 0.51 & z \le 5 \\ 0.61 & z > 5 \end{cases}`,
             where: [
               s(r`T_a, v`, "air temperature and 10 m wind speed of the hour (climate file)", "حرارة الهواء وسرعة الرياح على ارتفاع [[10 م]] للساعة (الملف المناخي)", "°C, m/s"),
-              s(r`T_N`, "nominal operating cell temperature: 49 flush on the roof, 45 on open racks", "حرارة الخلية التشغيلية الاسمية: [[49]] للألواح الملاصقة للسقف، و[[45]] للحوامل المفتوحة", "°C"),
+              s(r`T_N`, "nominal operating cell temperature, chosen cell by cell: 49 flush on the roof, 45 on open racks", "حرارة الخلية التشغيلية الاسمية، تُختار لكل خلية: [[49]] للألواح الملاصقة للسقف، و[[45]] للحوامل المفتوحة", "°C"),
               s(r`\eta`, "module efficiency at standard conditions", "كفاءة اللوح في الظروف القياسية", "–"),
-              s(r`z`, "height of the cell above the ground (wind factor f steps up above one storey, 3 m)", "ارتفاع الخلية فوق الأرض (يرتفع معامل الرياح f فوق طابق واحد، [[3 م]])", "m"),
+              s(r`z`, "height of the cell above the lowest point of the model (wind factor f is that of two storeys or higher above 5 m; SAM: one storey or lower 0.51, two or higher 0.61)", "ارتفاع الخلية فوق أخفض نقطة في النموذج (يرتفع معامل الرياح f إلى قيمة طابقين فأكثر فوق [[5 م]]؛ في SAM: طابق أو أقل [[0.51]]، وطابقان أو أكثر [[0.61]])", "m"),
             ],
           },
           {
@@ -904,7 +904,7 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
             tex: r`\eta_{\mathrm{inv}} = \frac{\eta_{n}}{\eta_{r}}\left(-0.0162\,z - \frac{0.0059}{z} + 0.9858\right), \qquad z = \frac{P_{dc}}{P_{dc0}}, \qquad P_{ac} = \min\!\big(\eta_{n}\,P_{dc0},\; \eta_{\mathrm{inv}}\,P_{dc}\big)`,
             where: [
               s(r`\eta_n, \eta_r`, "nominal efficiency 0.96 and reference efficiency 0.9637", "الكفاءة الاسمية [[0.96]] والكفاءة المرجعية [[0.9637]]", "–"),
-              s(r`P_{dc0}`, "inverter rating on the DC side: array kWp divided by the DC/AC ratio R (1.2)", "قدرة العاكس من جهة التيار المستمر: kWp للمصفوفة مقسوماً على نسبة DC/AC ([[1.2]])", "kW"),
+              s(r`P_{dc0}`, "inverter rating on the DC side, P_ac0/η_n, where the AC nameplate P_ac0 is the array kWp divided by the DC/AC ratio R (1.2); AC is clipped at P_ac0", "قدرة العاكس من جهة التيار المستمر [[P_ac0/η_n]]، حيث القدرة المتناوبة المقنَّنة [[P_ac0]] هي kWp للمصفوفة مقسوماً على نسبة DC/AC ([[1.2]])؛ ويُقصّ التيار المتناوب عند [[P_ac0]]", "kW"),
             ],
             noteEn: "P_ac is 0 when P_dc ≤ 0. It is applied to the whole system's hourly total, not cell by cell.",
             noteAr: "تساوي [[P_ac]] صفراً إذا [[P_dc ≤ 0]]. ويُطبَّق على مجموع المنظومة الساعي كله لا خلية بخلية.",
@@ -916,12 +916,24 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
         eqs: [
           {
             en: "Rows that do not shade each other", ar: "صفوف لا يظلّل بعضها بعضاً",
-            tex: r`\mathrm{GCR} = \min\!\left(1,\; \frac{1}{\cos\beta + \sin\beta/\tan h}\right), \qquad h = 90^\circ - |\varphi| - 23.44^\circ`,
+            tex: r`\mathrm{GCR} = \min\!\left(1,\; \frac{1}{\cos\beta + \sin\beta/\tan\theta_p}\right), \qquad \tan\theta_p = \frac{\tan h}{\cos(\gamma_s - \gamma_r)}, \qquad h = 90^\circ - |\varphi| - 23.44^\circ \text{ at noon}`,
             where: [
               s(r`\beta`, "rack tilt", "ميل الحامل", "°"),
-              s(r`h`, "sun altitude at solar noon on the winter solstice (GCR is 1 for β = 0 and 0.2 if h ≤ 1.15°)", "ارتفاع الشمس عند الظهر الشمسي في الانقلاب الشتوي (التغطية [[1]] إذا [[β = 0]]، و[[0.2]] إذا [[h ≤ 1.15°]])", "°"),
+              s(r`h, \gamma_s`, "sun altitude and azimuth on the winter solstice at solar noon (GCR is 1 for β = 0 and 0.2 if h ≤ 1.15°). When the rack faces more than 60° away from the noon sun (east or west racks) the 9:00 or 15:00 solar hour is used instead, whichever has the sun nearer the front; a rack facing away from the sun all day uses θ_p = h", "ارتفاع الشمس وسمتها في الانقلاب الشتوي عند الظهر الشمسي (التغطية [[1]] إذا [[β = 0]]، و[[0.2]] إذا [[h ≤ 1.15°]]). وإذا انحرف الحامل أكثر من [[60°]] عن شمس الظهر (حوامل شرقية أو غربية) تُستعمل الساعة الشمسية [[9:00]] أو [[15:00]]، أيهما أقرب فيها الشمس إلى واجهة الحامل؛ وحامل يعطي ظهره للشمس طوال النهار يستعمل [[θ_p = h]]", "°"),
+              s(r`\gamma_r`, "direction the rack faces (azimuth from north)", "اتجاه مواجهة الحامل (السمت من الشمال)", "°"),
               s(r`\mathrm{GCR}`, "panel area per m² of flat roof (also its share of the roof's kWp)", "مساحة الألواح لكل م² من السقف المسطح (وهي نصيبه من قدرة المنظومة)", "–"),
             ],
+          },
+          {
+            en: "Row shading on racks (two-dimensional row geometry)", ar: "تظليل الصفوف على الحوامل (هندسة الصفوف ثنائية الأبعاد)",
+            tex: r`\tan\theta_p = \frac{\sin h}{\cos h\,\cos(\gamma_s - \gamma_r)}, \qquad f_s = \mathrm{clamp}_{[0,1]}\!\left(1 - \frac{\sin\theta_p}{\mathrm{GCR}\,\sin(\theta_p + \beta)}\right), \qquad b \to b\,(1 - f_s)`,
+            where: [
+              s(r`\theta_p`, "profile angle: elevation of the sun (or of a sky patch) seen along the rows, for a sun in front of the rack (cos(γ_s − γ_r) > 0); no row shading when the sun is behind the rack", "زاوية المقطع: ارتفاع الشمس (أو رقعة سماء) مرئياً على امتداد الصفوف، لشمس أمام الحامل ([[cos(γ_s − γ_r) > 0]])؛ ولا تظليل بين الصفوف إذا كانت الشمس خلف الحامل", "°"),
+              s(r`h, \gamma_s, \gamma_r`, "sun altitude, sun azimuth and the direction the rack faces", "ارتفاع الشمس وسمتها واتجاه مواجهة الحامل", "°"),
+              s(r`f_s`, "share of the row in the shadow of the row in front (Appelbaum and Bany 1979); the same factor (1 − f_s) weights each sky patch in front of the rack, so the low sky is partly hidden (the masking angle of Passias and Källbäck 1984 is the patch direction for which f_s first becomes 0)", "نسبة الصف الواقعة في ظل الصف الذي أمامه (Appelbaum وBany 1979)؛ ويُوزَن بالعامل نفسه [[(1 − f_s)]] كل رقعة سماء أمام الحامل، فيُحجب جزء من السماء المنخفضة (وزاوية الحجب عند Passias وKällbäck 1984 هي اتجاه الرقعة الذي يصبح عنده [[f_s]] صفراً لأول مرة)", "–"),
+            ],
+            noteEn: "Linear model: rows of unlimited length, no electrical mismatch from partly shaded strings. Tested against pvlib's row model: the beam share lost is 1.3 % (Baghdad, 30°, GCR 0.61), the same as pvlib.shading.shaded_fraction1d.",
+            noteAr: "نموذج خطي: صفوف غير محدودة الطول ودون فقد كهربائي من تظليل جزئي للسلاسل. اختُبر بنموذج الصفوف في pvlib: حصة الإشعاع المباشر المفقودة [[1.3 %]] (بغداد، [[30°]]، تغطية [[0.61]])، وهي نفسها في [[pvlib.shading.shaded_fraction1d]].",
           },
           {
             en: "Optimum tilt for the latitude (Jacobson and Jadhav 2018)", ar: "الميل الأمثل لخط العرض (Jacobson وJadhav 2018)",
@@ -945,10 +957,11 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
         eqs: [
           {
             en: "Collector efficiency curve", ar: "منحنى كفاءة المجمّع",
-            tex: r`q = \max\!\big(0,\; \eta_0\, G_e - a_1\,\Delta T - a_2\,\Delta T^{2}\big), \qquad \Delta T = T_f - T_a`,
+            tex: r`q = \max\!\big(0,\; \eta_0\,(1 - s)\, G_e - a_1\,\Delta T - a_2\,\Delta T^{2}\big), \qquad \Delta T = T_f - T_a`,
             where: [
               s(r`q`, "useful heat per m² of aperture in the hour (0 when G ≤ 0)", "الحرارة المفيدة لكل م² من فتحة المجمّع في الساعة ([[0]] إذا [[G ≤ 0]])", "W/m²"),
               s(r`\eta_0, a_1, a_2`, "glazed flat plate 0.78, 3.2, 0.015; evacuated tube 0.76, 1.2, 0.008; unglazed 0.90, 20, 0 (IEA SHC 2004)", "اللوح المسطح المزجّج [[0.78]] و[[3.2]] و[[0.015]]؛ الأنابيب المفرغة [[0.76]] و[[1.2]] و[[0.008]]؛ غير المزجّج [[0.90]] و[[20]] و[[0]] (IEA SHC 2004)", "–, W/m²/K, W/m²/K²"),
+              s(r`s`, "dust loss of the cover's transmission (same presets as for PV: 3.1 / 8.2 / 13.6 %; Hegazy 2001 measured dust lowering the transmittance of collector covers). It acts on the optical term only: the heat-loss terms do not shrink with dust", "فقد الغبار في نفاذية الغطاء (القيم المسبقة نفسها للكهرباء: [[3.1]] / [[8.2]] / [[13.6 %]]؛ قاس Hegazy 2001 هبوط نفاذية أغطية المجمّعات بالغبار). ويؤثر في الحد البصري وحده: فلا تتناقص حدود الفقد الحراري مع الغبار", "–"),
               s(r`T_f`, "mean fluid temperature: 50 (glazed, evacuated) or 30 (unglazed), editable", "متوسط حرارة المائع: [[50]] (المزجّج والمفرغ) أو [[30]] (غير المزجّج)، قابل للتعديل", "°C"),
             ],
           },

@@ -14,15 +14,16 @@
  * 3. Cell temperature: the NOCT model of NREL's System Advisor Model
  *    (Gilman et al. 2018, NREL/TP-6A20-67399, section 10.6), the model PVWatts
  *    version 8 uses, with T_NOCT 45 °C for open racks and 49 °C for
- *    roof-mounted / flush modules (PVWatts v8 documentation). Wind from the
- *    climate file (10 m) scaled to array height: x0.51 up to one storey,
- *    x0.61 above.
+ *    roof-mounted / flush modules (PVWatts v8 documentation), chosen per cell.
+ *    Wind from the climate file (10 m) scaled to array height above the model's
+ *    lowest point: x0.51 for one storey or lower, x0.61 for two or higher.
  * 4. DC power: the PVWatts DC model (Dobos 2014, NREL/TP-6A20-62641):
  *    P = G_eff / 1000 x P_dc0 x (1 + gamma (T_cell - 25 °C)).
  * 5. System losses: the PVWatts multiplicative loss list (Dobos 2014), with
  *    soiling from Baghdad field measurements (Saidan et al. 2016) instead of
  *    PVWatts' 2 %, and shading set to 0 because Noor traces the shading.
- * 6. Inverter: the PVWatts part-load curve and clipping at the AC rating.
+ * 6. Inverter: the PVWatts part-load curve and clipping at the AC rating
+ *    (P_ac0 = kWp / DC-AC ratio; DC rating P_ac0 / 0.96).
  *
  * Module types are PVWatts v8's (SAM help, "PVWatts"): standard 19 %,
  * -0.37 %/°C; premium 21 %, -0.35 %/°C; thin film 18 %, -0.32 %/°C; all
