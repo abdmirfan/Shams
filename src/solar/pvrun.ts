@@ -164,7 +164,7 @@ function breather(signal?: AbortSignal, limitMs = 8): () => Promise<void> {
 }
 
 export async function runPv(input: PvRunInput): Promise<PvRunResult> {
-  const { pool, signal } = input;
+  const { pool } = input;
   try {
     return await runPvInner(input);
   } finally {
