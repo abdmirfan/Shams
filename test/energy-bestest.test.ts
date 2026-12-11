@@ -6,16 +6,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkModel, writeIdf } from "../src/energy/idf";
 import { polygonArea, roomVolume } from "../src/energy/model";
-import { buildCase, CASES, SITE, thermal } from "../tools/engines/bestest/cases";
-
-// Standard 140 glass: 3.048 mm clear (τsol 0.834, ρsol 0.075, εIR 0.84, k 1.0); 660 outer pane 3.18 mm low-e; 12 mm air or argon.
-const G600 = "WindowMaterial:Glazing,g600,SpectralAverage,,0.003048,0.834,0.075,0.075,0.834,0.075,0.075,0,0.84,0.84,1.0;\n";
-const G660 = "WindowMaterial:Glazing,g660,SpectralAverage,,0.00318,0.452,0.359,0.397,0.452,0.359,0.397,0,0.84,0.047,1.0;\n";
-const DETAILED: Record<string, { materials: string; layers: string }> = {
-  "glass-600": { materials: G600 + "WindowMaterial:Gas,air12,Air,0.012;\n", layers: "g600,air12,g600" },
-  "glass-660": { materials: G600 + G660 + "WindowMaterial:Gas,arg12,Argon,0.012;\n", layers: "g660,arg12,g600" },
-  "glass-670": { materials: G600, layers: "g600" },
-};
+import { ACH, buildCase, CASES, FAN_M3S, SITE, thermal } from "../tools/engines/bestest/cases";
+import type { ThermalData } from "../src/energy/idf";
 
 describe("BESTEST cases (Standard 140 Section 7)", () => {
   for (const c of CASES) {
@@ -52,6 +44,25 @@ describe("BESTEST cases (Standard 140 Section 7)", () => {
       expect(out.idf).toMatch(/Material:NoMass,\s*floor insulation 100[37]mm,\s*Rough,\s*25\.\d+,/);
       expect(out.idf).toMatch(/ElectricEquipment,(?:[^;]*,){8}\s*0\.6,/);
       expect(out.idf).toMatch(/Building,\s*[^,]+,\s*0,\s*Country,/);
+      // 0.5 ACH and the 1700 m³/h fan: EnergyPlus corrects air density for altitude itself (Standard 140 5.2.1.6.1).
+      expect(ACH).toBe(0.5);
+      expect(FAN_M3S * 3600).toBeCloseTo(1700, 6);
+      const infl = [...out.idf.matchAll(/ZoneInfiltration:DesignFlowRate,\s*[^,]+,\s*([^,]+),\s*[^,]+,\s*Flow\/ExteriorArea,\s*,\s*,\s*([\d.e-]+),/g)];
+      expect(infl.length).toBe(model.rooms.length);
+      const exterior = 2 * (8 + 6) * 2.7 + 2 * 48;
+      if (!c.sunspace) expect(Number(infl[0][2]) * exterior * 3600).toBeCloseTo(129.6 * 0.5, 3);
+      if (c.nightVent) {
+        const fan = out.idf.match(/ZoneVentilation:DesignFlowRate,\s*[^,]*_fan,\s*[^,]+,\s*[^,]+,\s*Flow\/Area,\s*,\s*([\d.e-]+),/);
+        expect(Number(fan![1]) * 48 * 3600).toBeCloseTo(1700, 2);
+      }
+      // The standard's glass goes in as layers, not the simple glazing model.
+      expect(out.idf).not.toContain("SimpleGlazingSystem");
+      expect(out.idf).toMatch(/WindowMaterial:Glazing,\s*glz_glass-6\d0_pane1,\s*SpectralAverage,/);
+      if (c.glazing === "glass-660") {
+        // Low-e coating (εIR 0.047) on the back of the outer pane (face 2), argon gap, clear inner pane.
+        expect(out.idf).toMatch(/WindowMaterial:Glazing,\s*glz_glass-660_pane1,\s*SpectralAverage,\s*,\s*0\.00318,\s*0\.452,\s*0\.359,\s*0\.397,(?:\s*[\d.]+,){4}\s*0\.84,\s*0\.047,/);
+        expect(out.idf).toMatch(/WindowMaterial:Gas,\s*glz_glass-660_gap1,\s*Argon,\s*0\.012;/);
+      }
       const dir = process.env.NOOR_BESTEST_OUT;
       if (dir) {
         const d = join(dir, c.id);
@@ -61,18 +72,15 @@ describe("BESTEST cases (Standard 140 Section 7)", () => {
           .map((v) => `Output:Variable,*,${v},Hourly;\n`).join("");
         writeFileSync(join(d, "in.idf"), out.idf + "\n" + (c.heat ? extra : ""));
         for (const f of out.files) writeFileSync(join(d, f.name), f.text);
-        // The same case with the standard's detailed glass layers instead of simple glazing (for comparison only).
-        const layers = DETAILED[c.glazing];
-        if (["600", "660", "670"].includes(c.id) && layers) {
-          const g = `glz_${c.glazing}`;
-          const idf = (out.idf + "\n" + extra)
-            .replace(new RegExp(`WindowMaterial:SimpleGlazingSystem,\\s*${g}_mat,[^;]*;`), layers.materials)
-            .replace(new RegExp(`Construction,\\s*${g},\\s*${g}_mat;`), `Construction,${g},${layers.layers};`);
-          expect(idf).not.toContain("SimpleGlazingSystem");
-          const dd = join(dir, `${c.id}-detailed`);
+        // The same case with the simple glazing model (U, SHGC, VT only), for comparison.
+        if (["600", "660", "670", "900"].includes(c.id)) {
+          const simple: ThermalData = { opaque: thermal.opaque, glazing: (id) => ({ ...thermal.glazing(id), layers: undefined }) };
+          const so = writeIdf({ model, options: { mode: "ideal-loads" }, thermal: simple, site: SITE, terrain: "Country" });
+          expect(so.idf).toContain("SimpleGlazingSystem");
+          const dd = join(dir, `${c.id}-simple`);
           mkdirSync(dd, { recursive: true });
-          writeFileSync(join(dd, "in.idf"), idf);
-          for (const f of out.files) writeFileSync(join(dd, f.name), f.text);
+          writeFileSync(join(dd, "in.idf"), so.idf + "\n" + extra);
+          for (const f of so.files) writeFileSync(join(dd, f.name), f.text);
         }
       }
     });
