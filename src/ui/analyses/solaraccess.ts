@@ -203,6 +203,24 @@ export function shareAtOrAbove(values: Float32Array[], limit: number): { share: 
   return { share: of ? n / of : 0, n, of };
 }
 
+/**
+ * The BRE 209 headline: share of window cells, i.e. vertical cells (|nz| ≤ VERTICAL_NZ), with VSC at or
+ * above the guideline, whatever the map shows (roofs at ~100 % would inflate it; review S7). §2.2.7
+ * applies the 27 % test to windows.
+ */
+export function vscShare(grids: AnalysisGrid[], vsc: Float32Array[], limit = BRE_VSC_PERCENT): { share: number; n: number; of: number } {
+  let n = 0, of = 0;
+  for (let g = 0; g < grids.length; g++) {
+    const v = vsc[g], nrm = grids[g].normals;
+    for (let c = 0; c < v.length; c++) {
+      if (!Number.isFinite(v[c]) || Math.abs(nrm[3 * c + 2]) > VERTICAL_NZ) continue;
+      of++;
+      if (100 * v[c] >= limit - 1e-9) n++;
+    }
+  }
+  return { share: of ? n / of : 0, n, of };
+}
+
 /** VSC (0-1) as percent for the map, with cells outside "vertical faces only" hidden (NaN). */
 export function shownVsc(grids: AnalysisGrid[], vsc: Float32Array[], verticalOnly: boolean): Float32Array[] {
   return vsc.map((v, g) => {
@@ -442,7 +460,7 @@ export class SolarAccessPanel implements AnalysisPanel {
         sheet: { title: S.title, map: S.mapVsc, stats: T.legendVsc, unitsValue: fmt(S.unitsValue, { r: "%", u: "{u}" }), method: fmt(S.methodVsc, { n: r.used.rays, g: BRE_VSC_PERCENT }) },
         csv: {
           title: "vertical sky component (BRE 209, CIE overcast sky), one row per grid cell", columns: ["kind", "layer", "x_m", "y_m", "z_m", "nx", "ny", "nz", "area_m2", "vsc_percent"], digits: 1,
-          comments: [`Rays per cell: ${r.used.rays}`, `Guideline: ${BRE_VSC_PERCENT} % (BRE 209); share of cells at or above it: ${fnum(100 * r.share.share, 1)} %`, r.used.verticalOnly ? "Vertical faces only: |nz| <= 0.3, other cells are empty" : "All analysis cells"],
+          comments: [`Rays per cell: ${r.used.rays}`, `Guideline: ${BRE_VSC_PERCENT} % (BRE 209 2.2.7); share of vertical (window) cells, |nz| <= ${VERTICAL_NZ}, at or above it: ${fnum(100 * r.share.share, 1)} % (${r.share.n} of ${r.share.of})`, "BRE 209 2.2.7: an existing window is affected when its VSC is below 27 % and below 0.8 times its former value; only the 27 % test is shown here", r.used.verticalOnly ? "Vertical faces only: |nz| <= 0.3, other cells are empty" : "All analysis cells"],
           normals: "Normals: unit vectors; each cell sees the sky on the side its normal faces",
         },
       };
@@ -456,7 +474,7 @@ export class SolarAccessPanel implements AnalysisPanel {
       grids: [envelopeGrid(e.run, shown, e.baseZ)], values: [shown], legend: { min: 0, max: nr.max, ticks: nr.ticks, palette: this.colorSet }, stats: this.envelopeStats(e, shown),
       label: this.envLabel(e), period: this.periodWord(e.used), root: this.envRoot, shown: this.showResults && this.active,
       legendTitle: T.legendEnvelope, unit: "m", decimals: 1, climateUsed: false, sunFormula: "noaa", colourSet: this.colorSet, rayOffset: 0, fileWord: T.fileEnvelope,
-      sheet: { title: S.title, map: S.mapEnvelope, stats: T.legendEnvelope, unitsValue: fmt(S.unitsValue, { r: "m", u: "{u}" }), method: fmt(S.methodEnvelope, { p: this.periodWord(e.used), n: countedSuns(e), s: fnum(e.spacing, 2) }) },
+      sheet: { title: S.title, map: S.mapEnvelope, stats: T.legendEnvelope, unitsValue: fmt(S.unitsValue, { r: "m", u: "{u}" }), method: fmt(S.methodEnvelope, { p: this.periodWord(e.used), n: countedSuns(e), a: short(e.used.minAltitude), s: fnum(e.spacing, 2), r: this.protectedWords(e) }) },
       csv: {
         title: "solar envelope heights above the base, one row per lattice point", columns: ["kind", "layer", "x_m", "y_m", "z_m", "nx", "ny", "nz", "area_m2", "height_m"], digits: 2,
         comments: [`Period: ${this.periodWord(e.used)}`, ...envelopeNotes(e), "z_m = base + height (the envelope surface)"],
@@ -493,6 +511,13 @@ export class SolarAccessPanel implements AnalysisPanel {
 
   private envLabel(e: EnvelopeRun) {
     return `${t().solarAccess.types[e.used.view]} · ${this.periodWord(e.used)}`;
+  }
+
+  /** What the rights envelope protected, in words (panel and sheet). */
+  private protectedWords(e: EnvelopeRun): string {
+    const T = t().solarAccess, u = e.used;
+    if (u.protect === "fence") return fmt(T.fenceNote, { f: short(u.fenceHeight) });
+    return T.conservative + (u.southFacing ? ` ${T.southNote}` : "");
   }
 
   /** Heights drawn and exported: rights, collection, or rights when both are drawn. */
@@ -670,6 +695,7 @@ export class SolarAccessPanel implements AnalysisPanel {
       row(T.cellsAtOrAbove, fmt(T.nOfM, { n: fnum(r.share.n), m: fnum(r.share.of) })),
       row(T.cellsSize, `${fnum(r.cells)} · ${fnum(r.size, 2)} m`), row(T.time, `${fnum(r.seconds, 1)} s`)));
     if (!r.share.of) out.push(h("p", { class: "warn" }, T.noVertical));
+    out.push(h("p", { class: "muted small" }, fmt(T.breNote, { g: BRE_VSC_PERCENT })));
     if (r.coarsened) out.push(h("p", { class: "warn" }, fmt(T.coarsened, { s: `${fnum(r.size, 2)} m` })));
     out.push(
       toggle(T.show, this.showResults, (on) => { this.showResults = on; this.applyVisibility(); this.host.requestRender(); }, false),
@@ -761,7 +787,7 @@ export class SolarAccessPanel implements AnalysisPanel {
     else if (countedSuns(e) === 0) out.push(h("p", { class: "warn" }, fmt(T.noSunCounts, { a: short(u.minAltitude) })));
     if (e.suns.count > 0) out.push(h("p", { class: "muted small" }, sunRuleText(u)));
     out.push(...this.bindingEls(e));
-    out.push(h("p", { class: "muted small" }, T.conservative));
+    if (u.envelope !== "collection") out.push(h("p", { class: "muted small" }, this.protectedWords(e)));
     if (u.envelope === "both") {
       out.push(h("label", { class: "field" }, T.view, selectEl(false, u.view, (["rights", "collection"] as EnvelopeType[]).map((k) => [k, T.types[k]] as [EnvelopeType, string]), (v) => { this.s.view = v; e.used.view = v; this.redrawEnvelope(); }, this.after)));
     }
@@ -847,7 +873,7 @@ export class SolarAccessPanel implements AnalysisPanel {
       const nr = niceRange(0, VSC_LEGEND_MAX, 6);
       this.vsc = {
         grids, raw: vsc, shown, used: s, size: grids[0].size, coarsened: grids.some((g) => g.coarsened), cells: grids.reduce((n, g) => n + g.count, 0),
-        sets: setStats(grids, shown), share: shareAtOrAbove(shown, BRE_VSC_PERCENT), seconds: (Date.now() - t0) / 1000,
+        sets: setStats(grids, shown), share: vscShare(grids, vsc), seconds: (Date.now() - t0) / 1000,
         legend: { min: 0, max: VSC_LEGEND_MAX, ticks: nr.ticks, palette: this.colorSet, zeroColor: s.verticalOnly ? ZERO_GREY : null },
       };
       this.lastKind = "vsc";
@@ -867,7 +893,6 @@ export class SolarAccessPanel implements AnalysisPanel {
     r.used = { ...r.used, verticalOnly: this.s.verticalOnly };
     r.shown = shownVsc(r.grids, r.raw, this.s.verticalOnly);
     r.sets = setStats(r.grids, r.shown);
-    r.share = shareAtOrAbove(r.shown, BRE_VSC_PERCENT);
     r.legend = { ...r.legend, zeroColor: this.s.verticalOnly ? ZERO_GREY : null };
     this.redrawVsc();
   }
@@ -1055,7 +1080,9 @@ export class SolarAccessPanel implements AnalysisPanel {
     try {
       const label = await saveCsv(T.fileVsc, T.saveTitle, [
         "Noor - vertical sky component (BRE 209, CIE overcast sky)",
-        `Rays per cell: ${r.used.rays}; guideline ${BRE_VSC_PERCENT} %; share of cells at or above: ${fnum(100 * r.share.share, 1)} %`,
+        `Rays per cell: ${r.used.rays}; guideline ${BRE_VSC_PERCENT} % (BRE 209 2.2.7); share of vertical (window) cells, |nz| <= ${VERTICAL_NZ}, at or above it: ${fnum(100 * r.share.share, 1)} % (${r.share.n} of ${r.share.of})`,
+        "Each cell reports the face that sees more sky (both faces are tested, so flipped imported normals do no harm)",
+        "BRE 209 2.2.7: an existing window is affected when its VSC is below 27 % and below 0.8 times its former value; only the 27 % test is shown here",
         r.used.verticalOnly ? "Vertical faces only (|nz| <= 0.3): other cells are empty" : "All analysis cells",
       ], VSC_COLUMNS, vscRows(r.grids, r.shown));
       if (label) this.message = { ok: true, text: fmt(T.saved, { f: label }) };
