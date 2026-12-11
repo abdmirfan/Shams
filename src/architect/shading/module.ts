@@ -7,18 +7,11 @@ import type { AnalysisHost, AnalysisModule, AnalysisPanel } from "../../ui/analy
 import { astr } from "../i18n";
 import { loadBuiltinClimate } from "../../climate/builtin";
 import { ShadingDesignerPanel, type ShadingDeps } from "./panel";
-
-/** Optional services the main build thread adds to the host (src/ui/analyses/services.ts). */
-interface HostServices {
-  climate?: () => Promise<{ dni: Float32Array; dryBulb: Float32Array; label: string }>;
-  pickGlass?: () => Promise<{ name: string; triangles: Float32Array } | null>;
-  preview?: ShadingDeps["preview"];
-  saveFile?: (name: string, data: Uint8Array | string, kind: "3dm" | "ifc") => Promise<void>;
-  rhino?: () => Promise<unknown>;
-}
+import type { HostServices } from "../../ui/analyses/services";
+import { fileAxesInMetres } from "./fileaxes";
 
 export function shadingDeps(host: AnalysisHost): ShadingDeps {
-  const sv = ((host as unknown as { services?: HostServices }).services ?? {}) as HostServices;
+  const sv: HostServices = host.services ?? {};
   return {
     site: () => {
       const s = host.site();
@@ -31,9 +24,12 @@ export function shadingDeps(host: AnalysisHost): ShadingDeps {
       return { dni: c.data.dni, dryBulb: c.data.dryBulb, label: c.label };
     }),
     pickGlass: sv.pickGlass,
-    preview: sv.preview,
+    preview: sv.preview
+      ? (meshes) => sv.preview!(meshes && meshes.map((m) => ({ name: m.name, corners: m.corners.flat(), quads: m.quads as [number, number, number, number][] })))
+      : undefined,
     save: sv.saveFile ? (name, data, kind) => sv.saveFile!(name, data, kind) : undefined,
     rhino: sv.rhino as ShadingDeps["rhino"],
+    toFile: sv.toFile ? fileAxesInMetres(sv.toFile) : undefined,
     onEdit: () => host.markDirty(),
   };
 }

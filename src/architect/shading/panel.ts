@@ -20,7 +20,7 @@ import { onLang } from "../../i18n";
 import { onTheme, theme } from "../../theme";
 import { fromDayOfYear, hhmm } from "../../solar/time";
 import { astr, fill } from "../i18n";
-import { windowFromTriangles, toLocalDir } from "./frame";
+import { windowFromTriangles, toLocalDir, type Vec3 } from "./frame";
 import { coverageLocal } from "./coverage";
 import { cutoffSamples, checkCutoff, type CutoffCheck } from "./period";
 import { designSummary, type DesignSummary } from "./summary";
@@ -48,8 +48,11 @@ export interface ShadingDeps {
   climate: () => Promise<{ dni: Float32Array; dryBulb: Float32Array; label: string }>;
   pickGlass?: () => Promise<{ name: string; triangles: Float32Array } | null>;
   preview?: (meshes: PreviewMesh[] | null) => void;
-  save?: (fileName: string, bytes: Uint8Array | string, kind: "3dm" | "ifc") => Promise<void>;
+  /** Saves through the save dialog; resolves to the label shown to the user, or null if cancelled. */
+  save?: (fileName: string, bytes: Uint8Array | string, kind: "3dm" | "ifc") => Promise<string | null | void>;
   rhino?: () => Promise<any>;
+  /** Maps a Noor world point (metres) to the imported file's axes, still in metres (default identity). */
+  toFile?: (p: Vec3) => Vec3;
   /** Called when the user changes the design (the host marks the project dirty). */
   onEdit?: () => void;
 }
@@ -382,13 +385,16 @@ export class ShadingDesignerPanel {
       const sets = this.deviceSets();
       const base = this.deps.site();
       const name = `noor-shading-${["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][Math.round(trueFacing(this.s, base) / 45) % 8]}.${kind}`;
+      const toFile = this.deps.toFile;
+      let saved: string | null | void;
       if (kind === "3dm") {
         const rhino = await this.deps.rhino!();
-        await this.deps.save!(name, devicesTo3dm(rhino, sets), "3dm");
+        saved = await this.deps.save!(name, devicesTo3dm(rhino, sets, toFile), "3dm");
       } else {
-        await this.deps.save!(name, devicesToIfc(sets, { fileName: name }), "ifc");
+        saved = await this.deps.save!(name, devicesToIfc(sets, { fileName: name, toFile }), "ifc");
       }
-      this.exportNote = { text: fill(T.exportDone, { file: name }), err: false };
+      if (saved === null) return; // cancelled in the save dialog: nothing to report
+      this.exportNote = { text: fill(T.exportDone, { file: saved || name }), err: false };
     } catch (e) {
       this.exportNote = { text: fill(T.exportFailed, { msg: e instanceof Error ? e.message : String(e) }), err: true };
     }

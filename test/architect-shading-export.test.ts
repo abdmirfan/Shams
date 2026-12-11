@@ -83,3 +83,17 @@ describe("shading device export", () => {
     m.report.size.forEach((v, i) => expect(Math.abs(v - size[i])).toBeLessThan(1e-3));
   });
 });
+
+describe("fileAxesInMetres", () => {
+  it("keeps the file's axes and position but divides the file-unit scale back out", async () => {
+    const THREE = await import("three");
+    const { fileAxesInMetres } = await import("../src/architect/shading/fileaxes");
+    // File in millimetres, rotated 90° about z, origin shifted: world (x, y, z) m -> file (-y, x, z) mm + (1000, 0, 0).
+    const toFile = (p: InstanceType<typeof THREE.Vector3>) => new THREE.Vector3(-p.y * 1000 + 1000, p.x * 1000, p.z * 1000);
+    const f = fileAxesInMetres(toFile);
+    const q = f([2, 3, 4]);
+    expect(q[0]).toBeCloseTo(-2, 12);
+    expect(q[1]).toBeCloseTo(2, 12);
+    expect(q[2]).toBeCloseTo(4, 12);
+  });
+});
