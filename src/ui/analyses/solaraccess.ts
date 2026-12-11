@@ -784,6 +784,7 @@ export class SolarAccessPanel implements AnalysisPanel {
     if (e.excluded.onSite || e.excluded.ground) {
       out.push(h("p", { class: "muted small" }, fmt(u.protectGround ? T.excludedHintGround : T.excludedHint, { z: fnum(e.excluded.groundZ + GROUND_TOLERANCE, 2) })));
     }
+    if (hasR && hasC && sm.conflicts > 0) out.push(h("p", { class: "muted small" }, T.conflictsHint));
     if (e.coarsened) out.push(h("p", { class: "warn" }, fmt(T.spacingRaised, { s: `${fnum(e.spacing, 2)} m` })));
     if (e.suns.count === 0) out.push(h("p", { class: "warn" }, T.noSun));
     else if (countedSuns(e) === 0) out.push(h("p", { class: "warn" }, fmt(T.noSunCounts, { a: short(u.minAltitude) })));

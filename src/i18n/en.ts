@@ -335,6 +335,7 @@ export const en = {
     runEnvelope: "Calculate the envelope", taskEnvelope: "Solar envelope", stageSun: "Finding the sun positions…", stageContext: "Collecting the neighbouring buildings…", stageEnvelope: "Computing the envelope…",
     tooHeavy: "{s} sun positions and {t} triangles need more memory than the workers have. Use a longer time step, a shorter period, or fewer neighbouring triangles.",
     envResults: "Envelope results", volume: "Buildable volume (rights)", maxHeight: "Highest point", meanHeight: "Mean height", freeCells: "Points set by the cap only", bandVolume: "Volume between collection and rights",
+    conflictsHint: "Both heights are conservative for a whole cell (rights the lowest, collection the highest), so conflicts grow with the lattice spacing. A finer spacing shows how many are real.",
     conflicts: "Conflicts (collection above rights)", collMax: "Collection, highest", collMean: "Collection, mean", sunPositions: "Sun positions", latticeRow: "Lattice points · spacing", triangles: "Neighbour triangles",
     spacingRaised: "Lattice spacing raised to {s} to stay within the point limit.", noSun: "The sun is below the horizon at every chosen time.",
     conservative: "Conservative: every neighbouring surface is protected at every counted sun position, even when it faces away from the sun or is already shaded. The envelope can be lower than strictly needed, never higher. Each height holds for its whole lattice cell; volumes count boundary cells whole.",
