@@ -372,7 +372,9 @@ impl Runner {
         let out = self.run_registered(def, &req, inputs, &cancel, &work, on_event);
         // The folder goes before the job leaves the active table: a new run of the same
         // job id cannot start while its files are being deleted.
-        if req.keep && work.exists() {
+        // A kept folder only after a step that worked: a failed or cancelled step
+        // removes its job folder (the job cannot go on anyway), whatever keep says.
+        if req.keep && out.is_ok() && work.exists() {
             if let Ok(mut k) = self.kept.lock() { k.insert(req.job_id.clone(), def.id); }
         } else {
             let _ = std::fs::remove_dir_all(&work);
@@ -479,7 +481,7 @@ impl Runner {
             stdout_lines: def.stdout_progress,
         };
         let out = process::run(spec, cancel.clone(), move |l| ev(Event::Line(l.to_string())));
-        // Also after a failed or cancelled run: what it wrote stays in a kept folder.
+        // Also after a failed or cancelled run (its folder is then removed by `run`).
         sweep(work)?;
         let out = out?;
         if out.cancelled { return cancelled(); }
@@ -805,6 +807,12 @@ mod tests {
         let e = r.run(q, quiet()).unwrap_err();
         assert!(e.contains("evil.dll"), "{e}");
         assert!(!r.jobs_dir().join("j-dll").join("evil.dll").exists());
+        // A failed kept step removes its whole job folder.
+        let mut q = req("j-fail", &["fail"]);
+        q.keep = true;
+        assert!(r.run(q, quiet()).is_err());
+        assert!(!r.jobs_dir().join("j-fail").exists());
+        assert!(!r.kept.lock().unwrap().contains_key("j-fail"));
         let mut q = req("j-out", &[]);
         q.stdout_file = Some("vcruntime140.dll".into());
         assert!(r.run(q, quiet()).is_err());
