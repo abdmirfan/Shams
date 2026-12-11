@@ -144,13 +144,16 @@ namespace Noor.Link
         /// <summary>Pauses before each new try when Noor does not answer or is busy (about 10 s in all).</summary>
         public static TimeSpan[] RetryDelays = { TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(6) };
 
-        /// <summary>Hello, tried again after a pause while Noor does not answer or is busy.</summary>
+        /// <summary>
+        /// Hello, tried again after a pause while Noor is busy (503). No answer at all fails at once:
+        /// the user is connecting and should hear straight away that Noor's link is off.
+        /// </summary>
         public JsonElement HelloWithRetry()
         {
             for (int k = 0; ; k++)
             {
                 try { return Hello(); }
-                catch (LinkException e) when (e.Retryable && k < RetryDelays.Length) { Thread.Sleep(RetryDelays[k]); }
+                catch (LinkException e) when (e.Status == 503 && k < RetryDelays.Length) { Thread.Sleep(RetryDelays[k]); }
             }
         }
 
