@@ -3,12 +3,17 @@
 import { describe, expect, it } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildEnergyModel, DEFAULT_PROGRAMS, DEFAULT_SCHEDULES, PLACEHOLDER_GLAZING, programScheduleIds } from "../src/energy/assemble";
+import { buildEnergyModel, DEFAULT_HVAC_SYSTEM_ID, DEFAULT_PROGRAMS, DEFAULT_SCHEDULES, PLACEHOLDER_GLAZING, programScheduleIds } from "../src/energy/assemble";
 import { checkModel, envelopeSummary, writeIdf } from "../src/energy/idf";
 import { thermalTable, writeIdfOffThread } from "../src/energy/idf-offthread";
 import type { Vec3 } from "../src/energy/model";
 import { makeRooms, type RoomSourceObject } from "../src/energy/rooms";
 import { libraryThermal } from "../src/energy/thermal";
+import { designConditions } from "../src/energy/design-days";
+import { parseEpw } from "../src/climate/epw";
+import { readFileSync } from "node:fs";
+
+const designDays = designConditions(parseEpw(readFileSync(new URL("../data/epw/2026.2b/IRQ_Baghdad_ERA5-Shams_2026.2b.epw", import.meta.url), "utf8")));
 
 function box(id: string, a: Vec3, b: Vec3): RoomSourceObject {
   const [x0, y0, z0] = a, [x1, y1, z1] = b;
@@ -118,6 +123,20 @@ describe("buildEnergyModel", () => {
     await expect(writeIdfOffThread({ model, options: { mode: "ideal-loads" }, thermal: bad, site })).rejects.toThrow("no data for brick");
   });
 
+  it("gives every conditioned room a real system (default: the 90.1-2019 split unit), none to the others", () => {
+    const input = structuredClone(rooms);
+    input.rooms[1].conditioned = false;
+    const { model } = buildEnergyModel(input, { northDeg: 0, modelSha: "t" });
+    expect(model.rooms.map((r) => r.hvacSystemId)).toEqual([DEFAULT_HVAC_SYSTEM_ID, null, ...model.rooms.slice(2).map(() => DEFAULT_HVAC_SYSTEM_ID)]);
+    expect(model.hvacSystems!.map((h) => [h.id, h.coolingCop, h.heatingCop])).toEqual([[DEFAULT_HVAC_SYSTEM_ID, 3.82, 3.86]]);
+    const own = { ...model.hvacSystems![0], id: "old-split", coolingCop: 2.4 };
+    const two = buildEnergyModel(input, { northDeg: 0, modelSha: "t", hvacSystems: [own], roomHvac: { [input.rooms[0].id]: "old-split", ghost: "x" } });
+    expect(two.model.rooms[0].hvacSystemId).toBe("old-split");
+    expect(two.model.hvacSystems!.map((h) => h.id).sort()).toEqual(input.rooms.length > 2 ? ["old-split", DEFAULT_HVAC_SYSTEM_ID].sort() : ["old-split"]);
+    expect(two.notes.join(" ")).toMatch(/ghost/);
+    expect(() => buildEnergyModel(input, { northDeg: 0, modelSha: "t", hvacSystemId: "nope" })).toThrow(/no system "nope"/);
+  });
+
   for (const prog of DEFAULT_PROGRAMS) {
     it(`writes a valid IDF for ${prog.id} with the material library`, () => {
       const { model } = buildEnergyModel(rooms, { northDeg: 0, modelSha: "t", programId: prog.id });
@@ -132,6 +151,11 @@ describe("buildEnergyModel", () => {
         mkdirSync(d, { recursive: true });
         writeFileSync(join(d, "in.idf"), out.idf);
         for (const f of out.files) writeFileSync(join(d, f.name), f.text);
+        // The same building with the default split units (run mode "hvac").
+        const hv = writeIdf({ model, options: { mode: "hvac" }, thermal: libraryThermal(), site, designDays });
+        mkdirSync(join(d, "hvac"), { recursive: true });
+        writeFileSync(join(d, "hvac", "in.idf"), hv.idf);
+        for (const f of hv.files) writeFileSync(join(d, "hvac", f.name), f.text);
       }
     });
   }
