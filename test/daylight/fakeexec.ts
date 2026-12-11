@@ -17,6 +17,8 @@ export interface FakeExecOptions {
   dc?: number;
   /** Fails this program with a message (exit code 1). */
   failOn?: string;
+  /** Serialises every request to JSON on the calling thread, as the desktop IPC does, and records the largest. */
+  ipc?: boolean;
 }
 
 /** A Float32Array of `n` values made by repeating `pattern`. */
@@ -47,6 +49,9 @@ export type FakeExec = RadExec & {
   cleaned: string[];
   /** Job folders that exist now (made by a request, removed by keep: false or cleanup), as the engine runner keeps them. */
   folders: Set<string>;
+  /** With `ipc`: the longest request JSON (characters) and the longest time to make it (ms). */
+  maxJson: number;
+  maxJsonMs: number;
 };
 
 export function fakeRadExec(o: FakeExecOptions = {}): FakeExec {
@@ -58,6 +63,12 @@ export function fakeRadExec(o: FakeExecOptions = {}): FakeExec {
   const sunsRad = minutes.map((m) => `void light solar${m} 0 0 3 1000 1000 1000\nsolar${m} source sun${m} 0 0 4 0 0 1 0.533`).join("\n") + "\n";
   const exec = (async (req: RadExecRequest, opts: { signal?: AbortSignal }): Promise<RadExecResult> => {
     exec.calls.push(req);
+    if (o.ipc) {
+      const t0 = performance.now();
+      const n = JSON.stringify(req).length;
+      exec.maxJsonMs = Math.max(exec.maxJsonMs, performance.now() - t0);
+      exec.maxJson = Math.max(exec.maxJson, n);
+    }
     exec.folders.add(req.jobId);
     try { return await answer(req, opts); } finally { if (!req.keep) exec.folders.delete(req.jobId); }
   }) as FakeExec;
@@ -66,7 +77,8 @@ export function fakeRadExec(o: FakeExecOptions = {}): FakeExec {
     if (o.delayMs) await new Promise((r) => setTimeout(r, o.delayMs));
     if (opts.signal?.aborted) throw Object.assign(new Error("cancelled"), { name: "AbortError" });
     const ok = (r: Partial<RadExecResult> = {}): RadExecResult => ({ code: 0, stdout: "", stderr: "", files: [], ...r });
-    if (o.failOn === req.program) return { code: 1, stdout: "", stderr: `${req.program}: fake failure`, files: [] };
+    if (o.failOn && o.failOn === req.program) return { code: 1, stdout: "", stderr: `${req.program}: fake failure`, files: [] };
+    if (!req.program) return ok(); // writes files only
     const sensors = () => (req.stdin ?? "").split("\n").filter(Boolean).map((l) => l.trim().split(/\s+/).map(Number));
     switch (req.program) {
       case "gensky": case "gendaylit": return ok({ stdout: "# fake sky\n", files: [] });
@@ -96,6 +108,8 @@ export function fakeRadExec(o: FakeExecOptions = {}): FakeExec {
   exec.calls = [];
   exec.cleaned = [];
   exec.folders = new Set();
+  exec.maxJson = 0;
+  exec.maxJsonMs = 0;
   exec.cleanup = async (jobId: string) => { exec.cleaned.push(jobId); exec.folders.delete(jobId); };
   return exec;
 }

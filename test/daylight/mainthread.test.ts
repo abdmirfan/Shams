@@ -1,7 +1,8 @@
 /**
  * Longest main-thread block of a full annual run on 20 000 sensors. Real worker threads (the analysis
  * worker bundled for Node) do the heavy work as in the app; the Radiance runner is fake and returns
- * synthetic matrices of the real size (146 sky patches x 20 000 sensors, all suns). The block is the
+ * synthetic matrices of the real size (146 sky patches x 20 000 sensors, all suns) and serialises every
+ * request to JSON as the desktop IPC does (requests.test.ts bounds their size). The block is the
  * longest gap of a 4 ms timer on the test's main thread during the run, which includes the fake
  * runner's own synthetic-data work, so it is an upper bound on the panel's share.
  */
@@ -52,7 +53,7 @@ describe("main-thread blocks, annual run on 20 000 sensors", () => {
   it("never blocks the UI thread for 100 ms or more", async () => {
     const dl = await import("../../src/ui/analyses/daylight");
     const room = roomModel({ w: 70, d: 70, window: { x0: 5, x1: 65, z0: 0.9, z1: 2.4 } });
-    setRadianceExec(fakeRadExec({ suns: 4400, dc: 100 }));
+    setRadianceExec(fakeRadExec({ suns: 4400, dc: 100, ipc: true }));
     const h = fakeHost(room.root);
     const panel = new dl.DaylightPanel(h.host);
     (panel as unknown as { pool: unknown }).pool = new SunHoursPool({ workers: 3, createWorker: () => new ThreadWorker() });

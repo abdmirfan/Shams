@@ -5,7 +5,7 @@
  * coefficients (`reduceChunk`). Both run in an analysis worker (worker-core.ts CALLS dayReduceSetup /
  * dayReduceChunk), so the UI thread only moves bytes. Only the per-sensor metrics come back; the
  * sensors × 8760 hourly illuminance of a chunk lives in the worker for the length of one call and is
- * dropped, so memory is bounded by the chunk (1 000 sensors: 70 MB), never by the whole grid.
+ * dropped, so memory is bounded by the chunk (250 sensors: 18 MB), never by the whole grid.
  *
  * The same functions run in-process in tests (no worker), with the same numbers.
  */

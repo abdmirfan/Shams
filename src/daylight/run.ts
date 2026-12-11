@@ -26,7 +26,8 @@ import { modifierText, parseIlluminance, sensorText, type RadModifier } from "./
 
 export interface RadExecRequest {
   jobId: string;
-  program: string;
+  /** The program to run. A request without one only writes its `files` into the job folder (the scene, one piece per request). */
+  program?: string;
   args?: string[];
   files?: { name: string; text: string }[];
   stdin?: string;
@@ -135,6 +136,22 @@ export async function step(input: { exec: RadExec; jobId: string; signal?: Abort
   return stepImpl(input, req, log, onLine);
 }
 
+/**
+ * Writes the scene pieces (about 1 MB each, model.ts) into the job folder, one request per piece, and
+ * returns their file names. One request with the whole scene would be serialised on the UI thread in
+ * one go (a million triangles is about 140 MB of text: about 370 ms of JSON.stringify); a piece is a
+ * few milliseconds. Pieces are written once per job and kept for every program that reads them.
+ */
+export async function writeScene(input: { exec: RadExec; jobId: string; signal?: AbortSignal }, scene: string[]): Promise<string[]> {
+  const names = scene.map((_, i) => `scene${i}.rad`);
+  for (let i = 0; i < scene.length; i++) {
+    if (input.signal?.aborted) throw Object.assign(new Error("cancelled"), { name: "AbortError" });
+    const r = await input.exec({ jobId: input.jobId, files: [{ name: names[i], text: scene[i] }], keep: true }, { signal: input.signal });
+    if (r.code !== 0) throw new Error(`writing ${names[i]} failed (${r.code}): ${r.stderr.trim().split("\n").slice(-3).join(" | ")}`);
+  }
+  return names;
+}
+
 async function stepImpl(input: { exec: RadExec; jobId: string; signal?: AbortSignal }, req: Omit<RadExecRequest, "jobId">, log: string[], onLine?: (l: string) => void): Promise<RadExecResult> {
   if (input.signal?.aborted) throw Object.assign(new Error("cancelled"), { name: "AbortError" });
   log.push([req.program, ...(req.args ?? [])].join(" ") + (req.stdoutFile ? ` > ${req.stdoutFile}` : ""));
@@ -160,12 +177,9 @@ async function pointInTime(input: PointInTimeInput, n: number): Promise<PointInT
   const s = await stepImpl(input, { ...sky, keep: true }, log);
   const skyText = s.stdout + "\n" + GLOW + "\n";
   input.onProgress?.("octree");
-  const files = [
-    { name: "sky.rad", text: skyText },
-    { name: "materials.rad", text: modifierText(input.modifiers) },
-    ...input.scene.map((text, i) => ({ name: `scene${i}.rad`, text })),
-  ];
-  await stepImpl(input, { program: "oconv", args: ["sky.rad", "materials.rad", ...input.scene.map((_, i) => `scene${i}.rad`)], files, stdoutFile: "scene.oct", keep: true }, log);
+  const sceneNames = await writeScene(input, input.scene);
+  const files = [{ name: "sky.rad", text: skyText }, { name: "materials.rad", text: modifierText(input.modifiers) }];
+  await stepImpl(input, { program: "oconv", args: ["sky.rad", "materials.rad", ...sceneNames], files, stdoutFile: "scene.oct", keep: true }, log);
   input.onProgress?.("rays");
   // rtrace reads the sensors (x y z dx dy dz) from its standard input.
   const r = await stepImpl(input, {

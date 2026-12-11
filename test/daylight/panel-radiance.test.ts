@@ -24,8 +24,7 @@ describe.skipIf(!haveRadiance)("panel against the engine, real Radiance", () => 
   beforeAll(() => {
     installDom();
     setRadianceExec(Object.assign(async (req: Parameters<typeof nodeRadExec>[0], o: Parameters<typeof nodeRadExec>[1]) => {
-      const f = req.files?.find((x) => x.name === "materials.rad");
-      if (f) { panelScene = req.files!.filter((x) => /^scene\d+\.rad$/.test(x.name)).map((x) => x.text).join(""); }
+      for (const f of req.files ?? []) if (/^scene\d+\.rad$/.test(f.name)) panelScene += f.text;
       return nodeRadExec(req, o);
     }, { cleanup: nodeRadExec.cleanup }));
   });

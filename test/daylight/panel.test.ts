@@ -152,7 +152,13 @@ describe("daylight factor", () => {
     expect(sky.args!.slice(0, 7)).toEqual(["-ang", "45", "0", "-c", "-B", "55.8659", "-g"]);
     const oconv = fake.calls.find((c) => c.program === "oconv")!;
     expect(oconv.args![0]).toBe("sky.rad");
-    const sceneText = oconv.files!.filter((f) => /^scene\d+\.rad$/.test(f.name)).map((f) => f.text).join("");
+    // The scene goes in before oconv, one piece per request, and oconv reads the pieces by name.
+    const writes = fake.calls.slice(0, fake.calls.indexOf(oconv)).filter((c) => !c.program);
+    expect(writes.length).toBeGreaterThan(0);
+    expect(writes.every((c) => c.files!.length === 1 && /^scene\d+\.rad$/.test(c.files![0].name) && c.keep)).toBe(true);
+    expect(oconv.args).toEqual(["sky.rad", "materials.rad", ...writes.map((c) => c.files![0].name)]);
+    expect(oconv.files!.map((f) => f.name)).toEqual(["sky.rad", "materials.rad"]);
+    const sceneText = writes.map((c) => c.files![0].text).join("");
     expect(sceneText.split("\n").filter(Boolean)).toHaveLength(20);
     const mats = oconv.files!.find((f) => f.name === "materials.rad")!.text;
     expect(mats).toMatch(/void glass m\d+ 0 0 3/);
@@ -193,7 +199,7 @@ describe("daylight factor", () => {
     await panel.run();
     expect(p.error).toBeNull();
     const oconv = fake.calls.find((c) => c.program === "oconv")!;
-    const sceneText = oconv.files!.filter((f) => /^scene\d+\.rad$/.test(f.name)).map((f) => f.text).join("");
+    const sceneText = fake.calls.filter((c) => !c.program).map((c) => c.files![0].text).join("");
     const glassMod = /void glass (m\d+)/.exec(oconv.files!.find((f) => f.name === "materials.rad")!.text)![1];
     expect(sceneText.split("\n").filter((l) => l.startsWith(`${glassMod} polygon`))).toHaveLength(2);
     expect(p.result.glass).toMatchObject({ solids: 1, dropped: 10, ambiguousArea: 0 });

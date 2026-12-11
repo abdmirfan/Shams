@@ -15,6 +15,7 @@ export const nodeRadExec: RadExec = Object.assign(async (req: Parameters<RadExec
   const dir = jobDir(req.jobId);
   mkdirSync(dir, { recursive: true });
   for (const f of req.files ?? []) writeFileSync(join(dir, f.name), f.text);
+  if (!req.program) return { code: 0, stdout: "", stderr: "", files: [] }; // writes files only
   const r = spawnSync(join(RAD_BIN, req.program), req.args ?? [], {
     cwd: dir, input: req.stdin, maxBuffer: 1 << 30,
     env: { ...process.env, RAYPATH: `.:${RAD_LIB}` },
