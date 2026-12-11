@@ -43,7 +43,17 @@ export type EnergyLayer =
       solarAbsorptance: number;
       visibleAbsorptance: number;
     }
-  | { kind: "airGap"; name: string; resistance: number /* m²K/W */ };
+  | { kind: "airGap"; name: string; resistance: number /* m²K/W */ }
+  /** A layer with resistance but no heat capacity (EnergyPlus Material:NoMass), e.g. insulation given only as R; may be an outer layer, unlike an air gap. */
+  | {
+      kind: "noMass";
+      name: string;
+      roughness: "VeryRough" | "Rough" | "MediumRough" | "MediumSmooth" | "Smooth" | "VerySmooth";
+      resistance: number; // m²K/W
+      thermalAbsorptance: number;
+      solarAbsorptance: number;
+      visibleAbsorptance: number;
+    };
 
 /** Where thermal data comes from (the material library in the app, stubs in tests). */
 export interface ThermalData {
@@ -78,6 +88,13 @@ export interface IdfInput {
    * (EnergyPlus needs a cooling air-flow limit for an economizer).
    */
   designDays?: DesignConditions;
+  /**
+   * Terrain around the site, for EnergyPlus's wind speed at each surface's height (outside
+   * convection, wind-driven ventilation). Default "City" (Honeybee's default; dense urban
+   * surroundings, the usual case for Noor's sites). "Country" is open flat land, "Suburbs" low
+   * houses and trees, "Ocean" open water.
+   */
+  terrain?: "Country" | "Suburbs" | "City" | "Ocean" | "Urban";
 }
 
 export interface IdfOutput {
@@ -335,7 +352,7 @@ export function writeIdf(input: IdfInput): IdfOutput {
   const sizing = conditioned && !!input.designDays;
   // Zone sizing, system sizing, plant sizing, run sizing periods, run weather file, HVAC sizing run, max HVAC sizing passes.
   w.obj("SimulationControl", [sizing ? "Yes" : "No", "No", "No", "No", "Yes", "No", 1]);
-  w.obj("Building", [safeName(site.name || "Building"), model.northDeg, "City", 0.04, 0.4, "FullExterior", 25, 6]);
+  w.obj("Building", [safeName(site.name || "Building"), model.northDeg, input.terrain ?? "City", 0.04, 0.4, "FullExterior", 25, 6]);
   w.obj("Timestep", [6]);
   w.obj("GlobalGeometryRules", ["UpperLeftCorner", "Counterclockwise", "Relative", "Relative", "Relative"]);
   w.obj("SurfaceConvectionAlgorithm:Inside", ["TARP"]);
@@ -386,7 +403,9 @@ export function writeIdf(input: IdfInput): IdfOutput {
     const name = safeName(l.name);
     const fields = l.kind === "material"
       ? ["Material", [name, l.roughness, l.thickness, l.conductivity, l.density, l.specificHeat, l.thermalAbsorptance, l.solarAbsorptance, l.visibleAbsorptance]] as const
-      : ["Material:AirGap", [name, l.resistance]] as const;
+      : l.kind === "noMass"
+        ? ["Material:NoMass", [name, l.roughness, l.resistance, l.thermalAbsorptance, l.solarAbsorptance, l.visibleAbsorptance]] as const
+        : ["Material:AirGap", [name, l.resistance]] as const;
     const key = JSON.stringify(fields.slice(0, 1).concat(fields[1].slice(1) as never));
     // Materials are global in EnergyPlus: the same library material at another thickness (or bridged
     // differently) gets its own name, made unique by a hash of its values.
@@ -474,7 +493,7 @@ export function writeIdf(input: IdfInput): IdfOutput {
     const prog = model.programs.find((p) => p.id === room.programId)!;
     if (prog.people) w.obj("People", [`${zone}_people`, zone, useSchedule(prog.people.scheduleId), "People/Area", null, prog.people.perArea, null, 0.3, "autocalculate", useSchedule(prog.people.activityScheduleId)]);
     if (prog.lighting) w.obj("Lights", [`${zone}_lights`, zone, useSchedule(prog.lighting.scheduleId), "Watts/Area", null, prog.lighting.wPerArea, null, 0, 0.32, 0.25, 1]);
-    if (prog.equipment) w.obj("ElectricEquipment", [`${zone}_equipment`, zone, useSchedule(prog.equipment.scheduleId), "Watts/Area", null, prog.equipment.wPerArea, null, 0, 0.3, 0]);
+    if (prog.equipment) w.obj("ElectricEquipment", [`${zone}_equipment`, zone, useSchedule(prog.equipment.scheduleId), "Watts/Area", null, prog.equipment.wPerArea, null, 0, prog.equipment.radiantFraction ?? 0.3, 0]);
     if (prog.infiltration) w.obj("ZoneInfiltration:DesignFlowRate", [`${zone}_infiltration`, zone, useSchedule(prog.infiltration.scheduleId), "Flow/ExteriorArea", null, null, prog.infiltration.perExteriorArea, null, 1, 0, 0, 0]);
   }
 
@@ -566,7 +585,11 @@ export function writeIdf(input: IdfInput): IdfOutput {
   if (model.rooms.some((r) => r.faces.some((f) => f.apertures.length || f.doors.some((d) => d.glass)))) {
     ["Surface Window Transmitted Solar Radiation Energy", "Surface Window Heat Gain Energy", "Surface Window Heat Loss Energy"].forEach(hourly);
   }
-  const meters = ["Electricity:Facility", "InteriorLights:Electricity", "InteriorEquipment:Electricity"];
+  // Only meters that exist (EnergyPlus warns about a meter with nothing on it).
+  const used = model.programs.filter((p) => model.rooms.some((r) => r.programId === p.id));
+  const meters = ["Electricity:Facility"];
+  if (used.some((p) => p.lighting)) meters.push("InteriorLights:Electricity");
+  if (used.some((p) => p.equipment)) meters.push("InteriorEquipment:Electricity");
   // Ideal loads report their heating and cooling on the district meters.
   if (conditioned) meters.push("DistrictHeatingWater:Facility", "DistrictCooling:Facility");
   for (const m of meters) w.obj("Output:Meter", [m, "Hourly"]);

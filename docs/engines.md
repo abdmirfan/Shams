@@ -187,6 +187,19 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
 
 2D clipping uses clipper2-ts (BSL-1.0) at 0.1 mm. Each corner of the original model keeps its exact coordinates.
 
+## BESTEST (ASHRAE Standard 140, Section 7)
+
+`tools/engines/bestest/` builds the standard's cases 600-995 through Noor's own pipeline: `makeRooms`, then `EnergyModel`, then `writeIdf`. It runs them in EnergyPlus and compares the results with the acceptance limits and the reference programs. The run command, sources and the full results table are in its README.md.
+- Result on 2026-12-11: every annual load with usable acceptance limits passes, with 0 severe errors.
+- Compared with EnergyPlus's own Standard 140 result:
+  - heating is 1-14 % lower, more in the small-load cases;
+  - cooling is 1-13 % higher.
+- Added for it:
+  - `noMass` layers (`Material:NoMass`);
+  - `radiantFraction` on equipment;
+  - the `terrain` option on `writeIdf`. The default stays "City"; terrain moved BESTEST cooling by up to 10 %, so the app should let the user set it.
+- Not run yet: 650/950 (needs a scheduled ventilation fan) and 960 (sunspace).
+
 ## Tests
 
 - `cargo test -p noor-engines`: 53 tests, plus the env-gated `installed_pack` checks (the EnergyPlus one runs a real simulation through the runner).
