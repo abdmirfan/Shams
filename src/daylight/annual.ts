@@ -38,10 +38,12 @@ export type AnnualQuality = "standard" | "high";
 /**
  * rcontrib ambient parameters (sky coefficients, all bounces). No ambient cache in rcontrib, so -ad
  * sets the hemisphere samples per sensor; -lw is kept well below 1/ad so deeper bounces are not cut
- * by Russian roulette. Chosen by measurement (6 × 5 × 3 m room, Baghdad, sensor 2.5 m from a south
- * window with the winter sun at the window edge, the worst case for the sun-patch subtraction):
- * run-to-run spread of one hour ±12 % at -ad 8192 (both runs) → ±2 % at these values; overcast
- * hours ±1 % either way. About 0.5 s per sensor on one core.
+ * by Russian roulette. Chosen by measurement (6 × 5 × 3 m room, Baghdad, three sensors, winter noon,
+ * summer noon and the cloudiest hour). At these values, over 24 runs: the hour with the winter sun at
+ * the window edge as seen from the sensor (the worst case for the sun-patch subtraction) spreads ±8 %
+ * run to run (3018–3528 lx; ±12 % at -ad 8192), −6.6 % to +9.3 % from a high-quality point-in-time
+ * run; every other hour and sensor spreads at most ±2.6 % and is within 5.6 % of point-in-time. The
+ * residual at the window edge is DCtot's sampling of the sun patch. About 0.5 s per sensor on one core.
  */
 export const RCONTRIB_PARAMS: Record<AnnualQuality, string[]> = {
   standard: ["-ab", "6", "-ad", "32768", "-lw", "1e-6", "-lr", "-12", "-dt", "0", "-dc", "1", "-ds", "0.05", "-dr", "3", "-dp", "512", "-st", "0.15", "-ss", "1"],

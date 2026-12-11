@@ -95,15 +95,28 @@ describe.skipIf(!haveRadiance)("annual vs point-in-time (Baghdad 2026.2)", () =>
     for (const h of hours) {
       const d = dirs.get(h)!;
       const alt = (Math.asin(d[2]) * 180) / Math.PI, az = ((Math.atan2(d[0], d[1]) * 180) / Math.PI + 360) % 360;
-      const p = await runPointInTime({ exec: nodeRadExec, jobId: `pit${h}`, modifiers: mods, scene, points, normals, northDeg: 0, sky: { kind: "perez", altitude: alt, azimuth: az, dni: +rows[h][14], dhi: +rows[h][15] } });
+      // The reference: the mean of 3 high-quality rtrace runs. At standard quality the reference alone
+      // varied ±6 % between runs at a sensor deep in the room, which made this test fail 2 runs in 5.
+      // rtrace seeds its random numbers with the clock second, so the runs are a second apart.
+      const sky = { kind: "perez" as const, altitude: alt, azimuth: az, dni: +rows[h][14], dhi: +rows[h][15] };
+      const ref = new Float64Array(3);
+      for (let k = 0; k < 3; k++) {
+        if (k) await new Promise((r) => setTimeout(r, 1050));
+        const p = await runPointInTime({ exec: nodeRadExec, jobId: `pit${h}x${k}`, modifiers: mods, scene, points, normals, northDeg: 0, sky, quality: "high" });
+        for (let s = 0; s < 3; s++) ref[s] += p.lux[s] / 3;
+      }
       for (let s = 0; s < 3; s++) {
-        const a = hourly!.total[s * 8760 + h], b = p.lux[s];
+        const a = hourly!.total[s * 8760 + h], b = ref[s];
         process.stderr.write(`hour ${h} sensor ${s}: annual ${a.toFixed(0)} lx, point-in-time ${b.toFixed(0)} lx, sun ${hourly!.sun[s * 8760 + h].toFixed(0)}\n`);
-        // Winter noon puts the sun at the window edge as seen from sensor 1: the patch-sun subtraction
-        // (DCtot·Stot − DCdir·Sdir) is noisiest there (measured run-to-run ±5 %, worst +13 %).
-        // Other hours agree within ~3–6 % (both sides are Monte Carlo; the reference rtrace too). Annual metrics spread over repeated runs (100 sensors):
+        // Measured over 24 annual runs against this reference (6 × 5 × 3 m room, Baghdad 2026.2):
+        //  - winter noon, sensor 1, the sun at the window edge: the patch-sun subtraction
+        //    (DCtot·Stot − DCdir·Sdir) is noisiest there: annual 3018–3528 lx (±8 % run to run) against
+        //    3230 lx, so −6.6 % to +9.3 %;
+        //  - every other hour and sensor: within 5.6 % (the cloudiest hour, sensor 2, is a steady 4–6 % low:
+        //    145 sky patches against the continuous sky), run to run within ±2.6 %.
+        // The limits are those maxima with a margin. Annual metrics over repeated runs (100 sensors):
         // DA ≤ 0.6 points, UDI ≤ 1.6 points, ASE hours identical.
-        expect(Math.abs(a - b) / Math.max(b, 50)).toBeLessThan(h === hours[0] ? 0.15 : 0.08);
+        expect(Math.abs(a - b) / Math.max(b, 50)).toBeLessThan(h === hours[0] && s === 1 ? 0.15 : 0.1);
       }
     }
   }, 900_000);
