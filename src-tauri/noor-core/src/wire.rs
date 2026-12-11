@@ -439,7 +439,7 @@ mod tests {
         let mut w = Writer::new(serde_json::json!({"k": "x".repeat(300)}));
         w.f32s_owned("a", (0..1001).map(|i| i as f32 * 0.37 - 5.0).collect());
         w.u8s("odd", &[1, 2, 3]);
-        w.u32s_owned("b", (0..777).map(|i| i * 2654435761u32.wrapping_mul(i)).collect());
+        w.u32s_owned("b", (0..777u32).map(|i| i.wrapping_mul(2654435761u32.wrapping_mul(i))).collect());
         w.u16s("h", &[65535, 1, 2]);
         w.f64s("d", &[0.1, -2.5e300]);
         w.i32s("e", &[]);

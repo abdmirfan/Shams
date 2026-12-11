@@ -502,16 +502,19 @@ mod tests {
 
     #[test]
     fn project_paths_must_be_chosen_absolute_noor_files() {
-        let picked = |p: &Path| p == Path::new("/jobs/tower.noor") || p == Path::new("/jobs/house");
-        assert!(project_target("/jobs/tower.noor", picked).is_ok());
+        // "/jobs" has no drive letter, so it is not absolute on Windows (Windows check, 2026-12-11).
+        let a = |p: &str| if cfg!(windows) { format!("C:{p}") } else { p.to_string() };
+        let (tower, house) = (a("/jobs/tower.noor"), a("/jobs/house"));
+        let picked = |p: &Path| p == Path::new(&tower) || p == Path::new(&house);
+        assert!(project_target(&a("/jobs/tower.noor"), picked).is_ok());
         // a picked name without the extension gets .noor appended
-        assert!(project_target("/jobs/house.noor", picked).is_ok());
-        assert!(project_target("/jobs/house.NOOR", |p| p == Path::new("/jobs/house")).is_ok());
-        assert!(project_target("/jobs/other.noor", picked).is_err());
-        assert!(project_target("/jobs/tower.exe", |_| true).is_err());
-        assert!(project_target("/jobs/.noor", |_| true).is_err());
+        assert!(project_target(&a("/jobs/house.noor"), picked).is_ok());
+        assert!(project_target(&a("/jobs/house.NOOR"), |p| p == Path::new(&house)).is_ok());
+        assert!(project_target(&a("/jobs/other.noor"), picked).is_err());
+        assert!(project_target(&a("/jobs/tower.exe"), |_| true).is_err());
+        assert!(project_target(&a("/jobs/.noor"), |_| true).is_err());
         assert!(project_target("jobs/tower.noor", |_| true).is_err());
-        assert!(project_target("/jobs/../etc/tower.noor", |_| true).is_err());
+        assert!(project_target(&a("/jobs/../etc/tower.noor"), |_| true).is_err());
     }
 
     #[test]
