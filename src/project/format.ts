@@ -11,6 +11,7 @@ import type { ZipEntry } from "./zip-core";
 import type { CachedFile, ModelBytes } from "../native/modelcache";
 import type { NativeEntry } from "./nativefile";
 import { cleanProjectMaterials, type ProjectMaterials } from "../materials/project";
+import { cleanSavedFutureClimate, type SavedFutureClimate } from "./futurerecipe";
 
 export const SCHEMA_VERSION = 4;
 /** Semantic version (MAJOR.MINOR.PATCH) from package.json; see vite.config.ts. */
@@ -93,6 +94,11 @@ export interface ProjectState {
   sunHoursSettings?: SunHoursSettings;
   /** Options the model was read with (e.g. IFC furniture and services included), so re-opening reads it the same way. */
   importOptions?: { ifcIncludeServices?: boolean };
+  /**
+   * The future weather file the project uses instead of the present-day one: its recipe (CMIP6
+   * morph of climateRelease) and the SHA-256 of the file it gave. Rebuilt on open (futureclimate.ts).
+   */
+  futureClimate?: SavedFutureClimate;
   /** Settings of the V2 analysis panels (src/ui/analyses), by module id; each panel validates its own. */
   analyses?: Record<string, unknown>;
 }
@@ -411,6 +417,8 @@ function validate(o: Record<string, any>): ProjectState {
   if (o.importReport && typeof o.importReport === "object") state.importReport = o.importReport;
   if (typeof o.climateRelease === "string") state.climateRelease = o.climateRelease;
   if (typeof o.climateReleaseRequested === "string") state.climateReleaseRequested = o.climateReleaseRequested;
+  const future = cleanSavedFutureClimate(o.futureClimate);
+  if (future) state.futureClimate = future;
   if (typeof o.modelSha256 === "string" && /^[0-9a-f]{64}$/.test(o.modelSha256)) state.modelSha256 = o.modelSha256;
   if (typeof o.modelSha256Combined === "string" && /^[0-9a-f]{64}$/.test(o.modelSha256Combined)) state.modelSha256Combined = o.modelSha256Combined;
   const rad = cleanRadiation(o.radiationSettings);

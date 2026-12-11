@@ -22,7 +22,8 @@ import { buildPdfChunks, type PdfImage } from "../export/pdf";
 import { paperPt } from "../export/paper";
 import { safeFileName } from "../project/format";
 import { resultCsvBlob } from "../export/csv";
-import { APP_VERSION, ERA5_CITATION, ERA5_CREDIT } from "../export/credits";
+import { APP_VERSION, CMIP6_ACKNOWLEDGEMENT, CMIP6_CREDIT, ERA5_CITATION, ERA5_CREDIT } from "../export/credits";
+import type { FutureClimateInfo } from "../project/futureclimate";
 import { ARCTIC_GRADIENT, iso, LIGHT_GRADIENT, parseCssGradient, type GradientStops, type LegendSpec } from "../export/draw2d";
 import { exportImage } from "../export/image";
 import { DPIS, estimateBytes, formatBytes, PAPERS, resolveSize, sizeProblem, type ExportFormat, type Orientation, type Paper } from "../export/paper";
@@ -66,6 +67,8 @@ export interface ExportHost {
   climateUsed(): boolean;
   /** Release of the built-in climate file for the current site (builtinRelease), null if none; not a copy stored on the site. */
   climateRelease(): string | null;
+  /** The future weather file the project's climate results use (null: the present-day file). */
+  futureClimate?(): FutureClimateInfo | null;
   /** The climate charts tool (chart exports use its current chart and settings). */
   climate(): ClimateTool;
   rerenderPanel(): void;
@@ -320,8 +323,30 @@ export class ExportTool {
     const r = this.host.results();
     const parts = [T.appName, iso(this.host.projectName()), site.name[lang()], r ? `${r.legendTitle} · ${iso(r.label)}` : iso(this.host.momentLabel())];
     const release = this.host.climateRelease();
-    if (this.host.climateUsed() && release) parts.push(`ERA5 ${release}`);
+    if (this.host.climateUsed() && release) parts.push(`ERA5 ${release}${this.futureTag()}`);
     return parts.join(" · ");
+  }
+
+  /** The future weather file in use (only once built: results are made with it). */
+  private future(): FutureClimateInfo | null {
+    return this.host.futureClimate?.() ?? null;
+  }
+
+  /** " · SSP2-4.5 2050s" while a future weather file is in use. */
+  private futureTag(): string {
+    const f = this.future();
+    return f ? ` · ${f.label}` : "";
+  }
+
+  /** CSV: the future file's recipe, enough to rebuild the same file. */
+  private futureComments(): string[] {
+    const f = this.future();
+    if (!f) return [];
+    const r = f.recipe;
+    return [
+      `Future climate: ${f.description ?? f.label} (a projection, not a forecast)`,
+      `Future climate recipe: ${r.kind} ${r.method}, ${r.scenario} ${r.horizon}, ensemble ${r.ensemble}, base ${r.site} ERA5 ${r.baseRelease}, deltas ${r.deltaVersion}, models ${r.models.join(" ")}`,
+    ];
   }
 
   private legendSpec(): LegendSpec | null {
@@ -421,7 +446,7 @@ export class ExportTool {
     const opts: ChartOptions = {
       ...climate.options(), source: data, lang: lang(), transparent,
       // Every export that uses climate data carries the full credit (spec, "Climate data").
-      credit: data.credit ? `${ERA5_CREDIT} ${ERA5_CITATION}` : "",
+      credit: data.credit ? `${ERA5_CREDIT} ${ERA5_CITATION}${this.future() ? ` ${CMIP6_CREDIT}` : ""}` : "",
     };
     const { w: W, h: H } = this.size("chart");
     const bandH = Math.max(16, Math.min(H, Math.floor(4e6 / W)));
@@ -504,7 +529,7 @@ export class ExportTool {
     const model = host.model();
     const now = new Date();
     const date = `${now.getDate()} ${L.months[now.getMonth()]} ${now.getFullYear()}`;
-    const climate = host.climateUsed() && host.climateRelease() ? ` · ERA5 ${host.climateRelease()}` : "";
+    const climate = host.climateUsed() && host.climateRelease() ? ` · ERA5 ${host.climateRelease()}${this.futureTag()}` : "";
     const siteLine = `${site.name[lang()]} · ${iso(`${site.lat.toFixed(4)}°, ${site.lon.toFixed(4)}° · UTC+${site.tz}`)} · ${fmt(T.north, { n: iso(`${host.north()}°`) })}${climate}`;
     const period = iso(r ? r.label : host.momentLabel());
     const SH = L.sunHours;
@@ -533,6 +558,11 @@ export class ExportTool {
     if (host.climateUsed()) {
       if (T.era5Ar) credits.push({ text: T.era5Ar, rtl: true });
       credits.push({ text: ERA5_CREDIT, rtl: false }, { text: ERA5_CITATION, rtl: false });
+      const f = this.future();
+      if (f) {
+        // The sheet carries the CC BY credit; the per-model list and the WCRP acknowledgement are in the CSV and on the Methods page.
+        credits.push({ text: `Future climate: ${f.description ?? f.label}; a projection, not a forecast.`, rtl: false }, { text: CMIP6_CREDIT, rtl: false });
+      }
     }
     let map = null;
     if (r) {
@@ -613,6 +643,7 @@ export class ExportTool {
       `Model file: ${model?.report.fileName ?? "-"}`,
       ...csvReproComments(this.repro(r)),
       ...(host.climateUsed() && host.climateRelease() ? [`Climate release: ERA5 ${host.climateRelease()}`] : []),
+      ...(host.climateUsed() ? this.futureComments() : []),
       `Site: ${site.name.en}${site.name.ar !== site.name.en ? ` / ${site.name.ar}` : ""}, lat ${site.lat.toFixed(4)}, lon ${site.lon.toFixed(4)}, UTC+${site.tz}, north angle ${host.north()} deg`,
       ...r.csv.comments,
       `Cell size: ${fx(r.stats.size)} m${r.stats.coarsened ? " (raised to stay within the cell limit)" : ""}; cells: ${r.stats.cells}`,
@@ -621,6 +652,7 @@ export class ExportTool {
       `Exported: ${new Date().toISOString()}`,
     ];
     if (host.climateUsed()) comments.push(ERA5_CREDIT, ERA5_CITATION);
+    if (host.climateUsed() && this.future()) comments.push(this.future()!.attribution ?? CMIP6_CREDIT, CMIP6_ACKNOWLEDGEMENT);
     // Rows in batches straight to text, appended to the Blob as they come, yielding so a
     // 5M-cell file never blocks the UI (csv.ts resultCsvBlob).
     const total = r.stats.cells;

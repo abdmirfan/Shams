@@ -6,7 +6,9 @@
  * hides what is missing. Owned by the main build.
  */
 import * as THREE from "three";
-import { builtinClimateText, loadBuiltinClimate } from "../../climate/builtin";
+import { builtinClimateText, loadBuiltinClimate, projectClimateText } from "../../climate/builtin";
+import type { FutureClimateInfo, ProjectFutureClimate } from "../../project/futureclimate";
+import type { FutureSettings } from "../../architect/future/settings";
 import { browserEnv } from "../../import/env-browser";
 import { glassState, layerWorldMatrix, objectGeometry, pickObject } from "../../import/objectroles";
 import { pickSaveTarget } from "../../export/save";
@@ -48,8 +50,24 @@ export interface HostServices {
   preview?(solids: PreviewSolid[] | null): void;
   /** Saves a file through the save dialog. Returns the label shown to the user, or null if cancelled. */
   saveFile?(fileName: string, data: Uint8Array | string, kind: "3dm" | "ifc" | "epw"): Promise<string | null>;
-  /** The project's climate file as text, exactly as shipped (its site and climate release). */
+  /**
+   * The project's base climate file as text, exactly as shipped (its site and climate release),
+   * never the future file: the future-climate panel morphs from it.
+   */
   climateText?(): Promise<string>;
+  /**
+   * The project's climate file as text as every analysis uses it: the future weather file while the
+   * project uses one, else the shipped file. For engines that read the EPW (EnergyPlus, Radiance).
+   */
+  weatherText?(): Promise<string>;
+  /** The project's future weather file (null: it uses the present-day file). */
+  futureClimate?(): FutureClimateInfo | null;
+  /**
+   * Make the project use the future weather file of these settings, for its city and release (null:
+   * back to the present-day file). Every climate result is reset. Rejects, changing nothing, if it
+   * cannot be made (CancelledError when a later call replaced it).
+   */
+  useFutureClimate?(settings: FutureSettings | null): Promise<FutureClimateInfo | null>;
   /** The rhino3dm module (MIT), loaded once. */
   rhino?(): Promise<unknown>;
   /** A world point in the imported file's own axes and units (identity before any import). */
@@ -61,6 +79,8 @@ export interface ServiceDeps {
   model(): THREE.Object3D | null;
   siteId(): string;
   release(): string | null;
+  /** The project's future weather file (absent: the services that need it are not offered). */
+  future?: ProjectFutureClimate;
   /** Shows (text) or hides (null) a one-line hint over the viewport. */
   hint(text: string | null): void;
   pickHint(): string;
@@ -83,6 +103,10 @@ export function makeServices(d: ServiceDeps): HostServices {
     },
 
     climateText: () => builtinClimateText(d.siteId(), d.release() ?? undefined),
+    weatherText: () => projectClimateText(d.siteId(), d.release() ?? undefined),
+    ...(d.future
+      ? { futureClimate: () => d.future!.info(), useFutureClimate: (s: FutureSettings | null) => d.future!.use(s) }
+      : {}),
 
     pickGlass() {
       return new Promise((resolve) => {

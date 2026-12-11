@@ -19,5 +19,7 @@ export const ERA5_CITATION = "Hersbach et al., ERA5 hourly data on single levels
  */
 export const CMIP6_CREDIT =
   "Future climate: contains CMIP6 model output (the CMIP6 multi-model ensemble; Eyring et al. 2016, doi:10.5194/gmd-9-1937-2016; ScenarioMIP, O'Neill et al. 2016, doi:10.5194/gmd-9-3461-2016), licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/; GISS-E2-1-G: CC0 1.0). Changed by Noor: monthly change factors applied to the ERA5 typical year by morphing (Belcher et al. 2005). Model institutions and data citations: Noor Methods page and CMIP6-CREDITS.txt.";
+/** Short form for on-screen chart footers (exports carry CMIP6_CREDIT and the per-model attribution). */
+export const CMIP6_CREDIT_SHORT = "Future climate: contains CMIP6 model output (CC BY 4.0), changed by Noor (Belcher et al. 2005 morphing)";
 export const CMIP6_ACKNOWLEDGEMENT =
   "We acknowledge the World Climate Research Programme, which, through its Working Group on Coupled Modelling, coordinated and promoted CMIP6. We thank the climate modeling groups for producing and making available their model output, the Earth System Grid Federation (ESGF) for archiving the data and providing access, and the multiple funding agencies who support CMIP6 and ESGF.";

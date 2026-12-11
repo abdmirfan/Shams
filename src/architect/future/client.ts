@@ -4,15 +4,15 @@
  * does the job run in place after one yield. In the app, a worker that cannot start or fails
  * rejects with FutureWorkerError (the panel shows it); the job is never moved to the UI thread.
  */
-import type { FutureJob, FutureOutcome } from "./run";
+import type { FutureJob, FutureOutcome, ProjectFutureJob, ProjectFutureResult } from "./run";
 
 /**
  * The in-place runner, for Node tests only. Imported by a name Vite does not follow, so the
  * app bundle carries run.ts and the 1.3 MB delta table only in the worker chunk.
  */
 const RUN_MODULE = "./run";
-const inPlace = (job: FutureJob): Promise<FutureOutcome> =>
-  import(/* @vite-ignore */ RUN_MODULE).then((m: typeof import("./run")) => m.runFutureJob(job));
+const inPlace = (job: FutureJob | ProjectFutureJob): Promise<unknown> =>
+  import(/* @vite-ignore */ RUN_MODULE).then((m: typeof import("./run")): Promise<unknown> => ("kind" in job && job.kind === "project" ? m.runProjectJob(job) : m.runFutureJob(job as FutureJob)));
 
 export class CancelledError extends Error {
   constructor() { super("cancelled"); this.name = "CancelledError"; }
@@ -22,7 +22,7 @@ export class FutureWorkerError extends Error {
   constructor(why: string) { super(`future-climate worker failed: ${why}`); this.name = "FutureWorkerError"; }
 }
 
-type Pending = { id: number; resolve: (v: FutureOutcome) => void; reject: (e: Error) => void };
+type Pending = { id: number; resolve: (v: unknown) => void; reject: (e: Error) => void };
 
 export class FutureClient {
   private worker: Worker | null = null;
@@ -31,6 +31,15 @@ export class FutureClient {
   private seq = 0;
 
   run(job: FutureJob): Promise<FutureOutcome> {
+    return this.post(job) as Promise<FutureOutcome>;
+  }
+
+  /** Builds or rebuilds the project's future weather file (run.ts runProjectJob); RangeError when a recipe cannot be rebuilt. */
+  runProject(job: ProjectFutureJob): Promise<ProjectFutureResult> {
+    return this.post(job) as Promise<ProjectFutureResult>;
+  }
+
+  private post(job: FutureJob | ProjectFutureJob): Promise<unknown> {
     this.cancel();
     const id = ++this.seq;
     return new Promise((resolve, reject) => {
@@ -68,12 +77,12 @@ export class FutureClient {
   private getWorker(): Worker {
     if (this.worker) return this.worker;
     const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module", name: "noor-future" });
-    w.onmessage = (ev: MessageEvent<{ id: number; result?: FutureOutcome; error?: string }>) => {
+    w.onmessage = (ev: MessageEvent<{ id: number; result?: unknown; error?: string; name?: string }>) => {
       const p = this.pending;
       if (!p || p.id !== ev.data.id) return;
       this.pending = null;
-      if (ev.data.error != null) p.reject(new Error(ev.data.error));
-      else p.resolve(ev.data.result!);
+      if (ev.data.error != null) p.reject(ev.data.name === "RangeError" ? new RangeError(ev.data.error) : new Error(ev.data.error));
+      else p.resolve(ev.data.result);
     };
     w.onerror = (ev) => {
       ev.preventDefault?.();
