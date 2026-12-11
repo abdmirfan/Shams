@@ -16,6 +16,7 @@ export interface CStrings {
   results: string;
   loading: string;
   noClimate: string;
+  weatherFile: string;
   failed: string;
   interstitialNone: string;
   interstitialSome: string;
@@ -72,13 +73,14 @@ export const EN: CStrings = {
   results: "Results",
   loading: "Reading the site's weather file...",
   noClimate: "No weather file is available for this site.",
+  weatherFile: "Weather file: {label}",
   failed: "The check could not be run: {why}",
-  interstitialNone: "Interstitial condensation: none. The construction stays dry in every month.",
-  interstitialSome: "Interstitial condensation: water accumulates, at most {x} at {where}, in {month}.",
-  driesOut: "It dries out again by the end of the year.",
-  staysWet: "It does not dry out: {x} remains at the end of the year.",
-  mouldOk: "Surface mould: no risk. f_Rsi = {f} is above the required f_Rsi,min = {fmin} (critical month: {month}).",
-  mouldFail: "Surface mould: risk of mould growth. f_Rsi = {f} is below the required f_Rsi,min = {fmin} (critical month: {month}).",
+  interstitialNone: "Interstitial condensation: none predicted in any month (vapour diffusion only, plain construction).",
+  interstitialSome: "Interstitial condensation predicted (vapour diffusion only): water accumulates, at most {x} at {where}, in {month}.",
+  driesOut: "By this method it dries out again within the 12-month cycle.",
+  staysWet: "By this method it does not dry out: {x} remains at the end of the 12-month cycle.",
+  mouldOk: "Surface mould criterion met for the plain construction, away from thermal bridges: f_Rsi = {f} is above the required f_Rsi,min = {fmin} (critical month: {month}). Corners, lintels and other thermal bridges need their own check.",
+  mouldFail: "Surface mould criterion not met, even for the plain construction away from thermal bridges: risk of mould growth. f_Rsi = {f} is below the required f_Rsi,min = {fmin} (critical month: {month}).",
   noHeated: "Surface mould: not checked, no month needs heating at this site.",
   uValue: "U-value (ISO 6946): {x}",
   notCheckedMu: "Not checked: the water vapour resistance factor μ is missing for {names}. No value is assumed.",
@@ -108,7 +110,7 @@ export const EN: CStrings = {
   vapourTight: "vapour-tight, drawn shortened",
   methodTitle: "Method and assumptions",
   method:
-    "ISO 13788 monthly Glaser method; screening, not a hygrothermal simulation (EN 15026). Monthly mean outdoor temperature and humidity come from the site's weather file; indoor vapour pressure from the humidity class; heated to 20 °C when the month is colder than 20 °C. Layers have steady conductivity and μ from the material library; mortar joints are parallel vapour paths. No rain, no solar gain, no capillary transport, no built-in moisture.",
+    "ISO 13788:2012 monthly Glaser method, vapour diffusion only: a screening of the plain construction, not a hygrothermal simulation (EN 15026). Outdoor: monthly means of the site's weather file (mean temperature, mean of the hourly vapour pressures). Indoor: heated to 20 °C in months colder than 20 °C; with summer cooling on, 24 °C at 50 % RH in months warmer than 26 °C; otherwise free-running, indoor temperature = outdoor. Indoor vapour pressure = outdoor + the upper limit of the humidity class (Annex A; clause 4.3.2, no safety factor), except in cooled months. The 12-month cycle starts as in clause 6.4.3. Surface mould: f_Rsi with Rsi = 0.25 m²K/W (clause 4.4.1) against a surface RH of 80 % (clause 5), in heated months; it applies to the plain construction, not to thermal bridges. Layers: steady conductivity and μ from the material library; mortar joints are parallel vapour paths; air layers s_d = 0.01 m (clause 4.1); metals vapour-tight (s_d = 10 000 m). No rain, no solar gain, no capillary transport, no built-in moisture.",
   months: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
 };
 
@@ -122,20 +124,21 @@ export const AR: typeof EN = {
     "2 - المكاتب والمساكن ذات الإشغال والتهوية الاعتياديين",
     "3 - المباني ذات الإشغال غير المعروف",
     "4 - القاعات الرياضية والمطابخ والمطاعم",
-    "5 - مباني خاصة مثل المغاسل ومعامل التخمير ومسابح السباحة",
+    "5 - مباني خاصة مثل المغاسل ومعامل التخمير والمسابح",
   ],
   cooled: "تكييف هواء الداخل صيفاً",
   cooledHint: "مفعّل: 24 °م و50 % عندما يكون الشهر أدفأ من 26 °م. معطّل: بلا تبريد.",
   results: "النتائج",
   loading: "جارٍ قراءة ملف الطقس للموقع...",
   noClimate: "لا يتوفر ملف طقس لهذا الموقع.",
+  weatherFile: "ملف الطقس: {label}",
   failed: "تعذّر إجراء الفحص: {why}",
-  interstitialNone: "التكثف الخلالي: لا يوجد. يبقى العنصر جافاً في كل الأشهر.",
-  interstitialSome: "التكثف الخلالي: يتجمع الماء بحد أقصى {x} عند {where}، في {month}.",
-  driesOut: "ويجف من جديد قبل نهاية السنة.",
-  staysWet: "ولا يجف: يبقى {x} في نهاية السنة.",
-  mouldOk: "عفن السطح: لا خطر. f_Rsi = {f} أعلى من الحد المطلوب f_Rsi,min = {fmin} (الشهر الحرج: {month}).",
-  mouldFail: "عفن السطح: خطر نمو العفن. f_Rsi = {f} أقل من الحد المطلوب f_Rsi,min = {fmin} (الشهر الحرج: {month}).",
+  interstitialNone: "التكثف الخلالي: لا يُتوقَّع في أي شهر (انتشار البخار فقط، للعنصر بلا جسور حرارية).",
+  interstitialSome: "التكثف الخلالي متوقَّع (انتشار البخار فقط): يتجمع الماء بحد أقصى {x} عند {where}، في {month}.",
+  driesOut: "ووفق هذه الطريقة يجف من جديد خلال دورة الاثني عشر شهراً.",
+  staysWet: "ووفق هذه الطريقة لا يجف: يبقى {x} في نهاية دورة الاثني عشر شهراً.",
+  mouldOk: "معيار عفن السطح مستوفى للعنصر بعيداً عن الجسور الحرارية: f_Rsi = {f} أعلى من الحد المطلوب f_Rsi,min = {fmin} (الشهر الحرج: {month}). الزوايا والأعتاب والجسور الحرارية الأخرى تحتاج إلى فحص خاص بها.",
+  mouldFail: "معيار عفن السطح غير مستوفى حتى للعنصر بعيداً عن الجسور الحرارية: خطر نمو العفن. f_Rsi = {f} أقل من الحد المطلوب f_Rsi,min = {fmin} (الشهر الحرج: {month}).",
   noHeated: "عفن السطح: لم يُفحص، فلا يحتاج أي شهر إلى تدفئة في هذا الموقع.",
   uValue: "معامل انتقال الحرارة U (ISO 6946): {x}",
   notCheckedMu: "لم يُفحص: معامل مقاومة بخار الماء μ غير متوفر لـ {names}. لم تُفترض أي قيمة.",
@@ -144,8 +147,8 @@ export const AR: typeof EN = {
   tableTitle: "شهراً بشهر",
   colMonth: "الشهر",
   colMode: "النمط",
-  colInside: "θi (°C)",
-  colOutside: "θe (°C)",
+  colInside: "θi (°م)",
+  colOutside: "θe (°م)",
   colWater: "الماء (كغم/م²)",
   modes: { heated: "تدفئة", cooled: "تبريد", free: "بلا تكييف" },
   chartTitle: "الشهر الحرج: {month}",
@@ -165,7 +168,7 @@ export const AR: typeof EN = {
   vapourTight: "مانع للبخار، مرسوم مختصراً",
   methodTitle: "الطريقة والافتراضات",
   method:
-    "طريقة غلاسر الشهرية وفق ISO 13788؛ فحص أولي وليس محاكاة حرارية رطوبية (EN 15026). تؤخذ المتوسطات الشهرية لحرارة الهواء الخارجي ورطوبته من ملف طقس الموقع، ويُحسب ضغط البخار الداخلي من فئة الرطوبة، مع تدفئة إلى 20 °م عندما يكون الشهر أبرد من 20 °م. للطبقات توصيلية حرارية ثابتة ومعامل μ من مكتبة المواد؛ وتُعامل فواصل المونة كمسارات بخار متوازية. لا مطر ولا اكتساب شمسي ولا انتقال شعري ولا رطوبة إنشائية.",
+    "طريقة غلاسر الشهرية وفق ISO 13788:2012، لانتشار البخار فقط: فحص أولي للعنصر بلا جسور حرارية، وليس محاكاة حرارية رطوبية (EN 15026). الخارج: المتوسطات الشهرية من ملف طقس الموقع (متوسط الحرارة، ومتوسط ضغوط البخار الساعية). الداخل: تدفئة إلى 20 °م في الأشهر الأبرد من 20 °م؛ ومع تفعيل التبريد الصيفي 24 °م ورطوبة نسبية 50 % في الأشهر الأدفأ من 26 °م؛ وفي غير ذلك بلا تكييف، وحرارة الداخل = حرارة الخارج. ضغط البخار الداخلي = الخارجي + الحد الأعلى لفئة الرطوبة (الملحق A؛ البند 4.3.2، بلا معامل أمان)، عدا أشهر التبريد. تبدأ دورة الاثني عشر شهراً وفق البند 6.4.3. عفن السطح: f_Rsi مع Rsi = 0.25 م²·ك/واط (البند 4.4.1) مقابل رطوبة سطح 80 % (البند 5)، في أشهر التدفئة؛ وينطبق على العنصر بلا جسور حرارية. الطبقات: توصيلية ثابتة ومعامل μ من مكتبة المواد؛ فواصل المونة مسارات بخار متوازية؛ الفراغات الهوائية s_d = 0.01 م (البند 4.1)؛ المعادن مانعة للبخار (s_d = 10000 م). لا مطر ولا اكتساب شمسي ولا انتقال شعري ولا رطوبة إنشائية.",
   months: ["كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"],
 };
 

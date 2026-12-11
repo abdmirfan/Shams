@@ -12,7 +12,7 @@ import { CONSTRUCTIONS, getConstruction, getMaterial, prop } from "../../materia
 import type { Construction } from "../../materials/types";
 import { checkConstruction, monthlyClimate, vapourLayers, type ConstructionCheck } from "./construction";
 import { fill, AR, EN, type CStrings } from "./strings";
-import { chartSvg, criticalMonth, interfaceLabels, monthRows, verdictLines } from "./format";
+import { chartSvg, criticalMonth, interfaceLabels, iso, monthRows, verdictLines } from "./format";
 import { defaultSettings, normalizeSettings, type CondensationSettings, type HumidityClass } from "./settings";
 
 export const cstr = (): CStrings => (lang() === "ar" ? AR : EN);
@@ -22,6 +22,11 @@ export interface ClimateRh { dryBulb: ArrayLike<number>; rh: ArrayLike<number>; 
 export interface CondensationDeps {
   /** Hourly dry-bulb temperature and relative humidity of the project's site. */
   climate(): Promise<ClimateRh>;
+  /**
+   * Identifies the climate the project uses now (site id and release). When it differs from the
+   * one the cached climate was read for, the climate is read again (a change of site).
+   */
+  climateKey?(): string;
   onEdit?(): void;
 }
 
@@ -32,8 +37,11 @@ export class CondensationPanel {
   private root: HTMLElement | null = null;
   private resultsEl: HTMLElement | null = null;
   private climateP: Promise<ClimateRh> | null = null;
+  /** climateKey() of the cached climateP. */
+  private climateFor: string | null = null;
   private run = 0;
-  private hooked = false;
+  private langSet: Set<() => void> | null = null;
+  private readonly langFn = () => { if (!this.disposed && this.root) this.build(); };
   private disposed = false;
 
   constructor(private deps: CondensationDeps) {}
@@ -51,19 +59,23 @@ export class CondensationPanel {
     void this.compute();
   }
 
+  /** Shown again: recalculate if the site (or its climate release) changed meanwhile. */
+  setActive(on: boolean) {
+    if (on && this.root && this.climateFor !== null && this.climateFor !== (this.deps.climateKey?.() ?? "")) this.refresh();
+  }
+
   renderPanel(el: HTMLElement) {
     this.root = el;
     this.disposed = false;
-    if (!this.hooked) {
-      this.hooked = true;
-      onLang(() => { if (!this.disposed && this.root) this.build(); });
-    }
+    if (!this.langSet) this.langSet = onLang(this.langFn) as unknown as Set<() => void>;
     this.build();
   }
 
   dispose() {
     this.disposed = true;
     this.run++;
+    this.langSet?.delete(this.langFn);
+    this.langSet = null;
   }
 
   private changed() {
@@ -109,25 +121,29 @@ export class CondensationPanel {
     const c = getConstruction(this.s.construction);
     try {
       if (!c) throw new RangeError(this.s.construction);
+      const key = this.deps.climateKey?.() ?? "";
+      if (key !== this.climateFor) { this.climateP = null; this.climateFor = key; }
       const climate = await (this.climateP ??= this.deps.climate());
       if (my !== this.run || this.disposed) return;
       const check = checkConstruction(
         c, prop, monthlyClimate(climate.dryBulb, climate.rh),
         { humidityClass: this.s.humidityClass, coolTo: this.s.cooled ? 24 : null }, vapourTight);
-      this.show(el, c, check);
+      this.show(el, c, check, climate.label);
     } catch (e) {
       if (my !== this.run || this.disposed) return;
       this.climateP = null;
+      this.climateFor = null;
       clear(el);
       el.append(h("p", { class: "warn", role: "alert" }, fill(T.failed, { why: e instanceof Error ? e.message : String(e) })));
     }
   }
 
-  private show(el: HTMLElement, c: Construction, check: ConstructionCheck) {
+  private show(el: HTMLElement, c: Construction, check: ConstructionCheck, label?: string) {
     const T = cstr();
     const ar = lang() === "ar";
     const name = (id: string) => (id === AIR_GAP ? T.airCavity : getMaterial(id) ? (ar ? getMaterial(id)!.names.ar : getMaterial(id)!.names.en) : id);
     clear(el);
+    if (label) el.append(h("p", { class: "muted small", "data-role": "weather-file" }, fill(T.weatherFile, { label: iso(label) })));
     for (const l of verdictLines(check, interfaceLabels(c, name, T), name, T)) el.append(h("p", { class: l.kind === "warn" ? "warn" : l.kind === "ok" ? "ok" : "muted", role: "note" }, l.text));
     const r = check.result;
     if (!r) return;

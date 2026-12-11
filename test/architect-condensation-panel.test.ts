@@ -86,3 +86,55 @@ describe("module registration", () => {
     vi.unstubAllGlobals();
   });
 });
+
+/** Just enough DOM for ui/dom's h() and the panel (no DOM library in this project's tests). */
+class FakeEl {
+  children: (FakeEl | string)[] = [];
+  attrs: Record<string, string> = {};
+  className = "";
+  innerHTML = "";
+  constructor(public tag: string) {}
+  get firstChild() { return this.children[0] ?? null; }
+  append(...c: (FakeEl | string)[]) { this.children.push(...c); }
+  removeChild(c: FakeEl | string) { this.children.splice(this.children.indexOf(c), 1); }
+  setAttribute(k: string, v: string) { this.attrs[k] = v; }
+  addEventListener() {}
+  get textContent(): string { return this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(""); }
+  all(): FakeEl[] { return [this, ...this.children.flatMap((c) => (typeof c === "string" ? [] : c.all()))]; }
+}
+
+describe("panel climate follows the site", () => {
+  it("reads the climate again after a change of site and names the weather file", async () => {
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+    vi.stubGlobal("document", { createElement: (t: string) => new FakeEl(t) });
+    const { CondensationPanel } = await import("../src/architect/condensation/panel");
+    let site = "baghdad";
+    const reads: string[] = [];
+    const panel = new CondensationPanel({
+      climateKey: () => `${site}@2026.2`,
+      climate: async () => {
+        reads.push(site);
+        const t = site === "baghdad" ? 12 : 2;
+        return { dryBulb: new Array(8760).fill(t), rh: new Array(8760).fill(70), label: `${site} ERA5 2026.2` };
+      },
+    });
+    const root = new FakeEl("div");
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    panel.renderPanel(root as never);
+    await settle();
+    const fileLine = () => root.all().find((e) => e.attrs["data-role"] === "weather-file")?.textContent ?? "";
+    expect(fileLine()).toContain("baghdad ERA5 2026.2");
+    site = "erbil";
+    panel.setActive(true);
+    await settle();
+    expect(reads).toEqual(["baghdad", "erbil"]);
+    expect(fileLine()).toContain("erbil ERA5 2026.2");
+    expect(fileLine()).not.toContain("baghdad");
+    // shown again on the same site: no new read
+    panel.setActive(true);
+    await settle();
+    expect(reads).toEqual(["baghdad", "erbil"]);
+    panel.dispose();
+    vi.unstubAllGlobals();
+  });
+});
