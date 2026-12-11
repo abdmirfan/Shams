@@ -71,7 +71,7 @@
      }
     ]
    },
-   "note": "Noor does not compute EDGE savings (the EDGE app does): shown as the target only. Use the EDGE input sheet in Green pre-checks."
+   "note": "Noor does not compute EDGE savings (the EDGE app does): shown as the target only. Use the EDGE input sheet in Green pre-checks. Source copy: the PDF the laptop session downloaded (2026-12-11) is the EDGE User Guide v3.0.a, which the EDGE site marks as superseded for projects registered from 2025; the row cites Part 1: Building Certification Guidance v3 (Dec 2024). Check which document applies to the project's registration date before promoting."
   },
   {
    "id": "edge3.water",
@@ -107,7 +107,7 @@
      }
     ]
    },
-   "note": "Noor does not compute EDGE savings (the EDGE app does): shown as the target only. Use the EDGE input sheet in Green pre-checks."
+   "note": "Noor does not compute EDGE savings (the EDGE app does): shown as the target only. Use the EDGE input sheet in Green pre-checks. Source copy: the PDF the laptop session downloaded (2026-12-11) is the EDGE User Guide v3.0.a, which the EDGE site marks as superseded for projects registered from 2025; the row cites Part 1: Building Certification Guidance v3 (Dec 2024). Check which document applies to the project's registration date before promoting."
   },
   {
    "id": "edge3.materials",
@@ -143,7 +143,7 @@
      }
     ]
    },
-   "note": "Noor does not compute EDGE savings (the EDGE app does): shown as the target only. Use the EDGE input sheet in Green pre-checks. The guidance text read says embodied energy in materials; EDGE v3 results also report embodied carbon: confirm on the PDF."
+   "note": "Noor does not compute EDGE savings (the EDGE app does): shown as the target only. Use the EDGE input sheet in Green pre-checks. The guidance text read says embodied energy in materials; EDGE v3 results also report embodied carbon: confirm on the PDF. Source copy: the PDF the laptop session downloaded (2026-12-11) is the EDGE User Guide v3.0.a, which the EDGE site marks as superseded for projects registered from 2025; the row cites Part 1: Building Certification Guidance v3 (Dec 2024). Check which document applies to the project's registration date before promoting."
   },
   {
    "id": "edge3.energy-advanced",
@@ -178,7 +178,7 @@
      }
     ]
    },
-   "note": "Noor does not compute EDGE savings (the EDGE app does): shown as the target only. Use the EDGE input sheet in Green pre-checks."
+   "note": "Noor does not compute EDGE savings (the EDGE app does): shown as the target only. Use the EDGE input sheet in Green pre-checks. Source copy: the PDF the laptop session downloaded (2026-12-11) is the EDGE User Guide v3.0.a, which the EDGE site marks as superseded for projects registered from 2025; the row cites Part 1: Building Certification Guidance v3 (Dec 2024). Check which document applies to the project's registration date before promoting."
   }
  ]
 }

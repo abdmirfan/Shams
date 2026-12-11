@@ -74,6 +74,9 @@ describe("code-pack panel", () => {
     expect(tm.attrs).toMatchObject({ "data-status": "needs-purchase", "data-verdict": "none" });
     expect(tm.attrs.style).toContain("opacity");
     expect(row("iq508.shgc").textContent).toContain("unconfirmed reading");
+    expect(row("iq508.shgc").textContent).toContain("source not available");
+    expect(row("iq508.shgc").attrs.style).toContain("opacity");
+    expect(row("iq501.t4-8-1.roof").attrs).toMatchObject({ "data-status": "transcribed-pending", "data-provisional": "yes" });
     expect(root.all().filter((e) => e.attrs["data-pack"] === "iraq" && e.tag === "section")).toHaveLength(1);
     expect(root.textContent).toContain("Not a compliance certificate");
     // B2: after applySettings, the first edit through the UI must reach the store, notify listeners

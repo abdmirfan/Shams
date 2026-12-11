@@ -105,7 +105,7 @@ export function validatePack(x: unknown): PackResult {
 
 /** Status counts of a pack (panel header, sources file). */
 export function statusCounts(reqs: readonly Requirement[]): Record<Requirement["status"], number> {
-  const c = { verified: 0, "transcribed-pending": 0, "needs-purchase": 0, "not-transcribed": 0 };
+  const c = { verified: 0, "transcribed-pending": 0, "needs-purchase": 0, "not-transcribed": 0, "source-unavailable": 0 };
   for (const r of reqs) c[r.status]++;
   return c;
 }

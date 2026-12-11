@@ -29,8 +29,12 @@ The research behind the shipped values is in `research/code-packs-sources.md`.
 | `transcribed-pending` | "transcribed, source check pending" | yes, labelled "provisional: pending check against the official PDF" (`data-provisional="yes"`) | no |
 | `needs-purchase` | "needs purchased standard" (the standard is paid; the row says which) | no: greyed | no |
 | `not-transcribed` | "not yet transcribed" (free but not read yet, blocked, scanned images, or a machine reading that still needs a human) | no: greyed | no |
+| `source-unavailable` | "source not available" (the official copy is no longer published where it was found, e.g. Iraqi code 508) | no: greyed | no |
 
-**Where the 2026.12 values stand.** All 51 shipped values are `transcribed-pending`. They were
+**Where the 2026.12 values stand.** All 59 shipped values are `transcribed-pending`. Eight are
+Iraqi code 501 Table 4-8/1 (PDF p. 127), read once from the page image by the laptop session
+(the page's text layer has wrong digits, so `verify-pdf.mjs` will report them NOT FOUND in the
+text: judge them on the PNG); they await the owner's confirmation. The other 51 are as follows. They were
 read by the Claude agent from an automated fetch-and-extract service's answers about the official
 PDFs. For table cells, two questions were asked and both answers agree, but both came from the
 same cached text extraction, so they are not independent reads; the review (reviews/review-code-packs.md)

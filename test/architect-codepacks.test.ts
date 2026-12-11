@@ -30,9 +30,9 @@ describe("pack format", () => {
       expect(r.source.url).toMatch(/^https:\/\//);
       expect(r.clause.length).toBeGreaterThan(0);
       expect(r.code.length && r.edition.length).toBeTruthy();
-      expect(["verified", "transcribed-pending", "needs-purchase", "not-transcribed"]).toContain(r.status);
+      expect(["verified", "transcribed-pending", "needs-purchase", "not-transcribed", "source-unavailable"]).toContain(r.status);
       if (r.status === "verified" || r.status === "transcribed-pending") {
-        expect(r.verifiedBy).toMatch(/\d{4}-\d{2}-\d{2}/);
+        expect(r.verifiedBy!.length).toBeGreaterThan(20);
         expect(r.source.page).toBeTruthy();
         if (r.comparison !== "info") expect(typeof r.limit).toBe("number");
       } else {
@@ -42,8 +42,14 @@ describe("pack format", () => {
     }
   });
 
-  it("ships no limit for Iraq, China or the paid standards (accuracy over coverage)", () => {
-    for (const id of ["iraq", "china"]) expect(pack(id).requirements.every((r) => r.status === "not-transcribed" && r.limit === null)).toBe(true);
+  it("ships no limit for China or the paid standards; Iraq only code 501 Table 4-8/1 (accuracy over coverage)", () => {
+    expect(pack("china").requirements.every((r) => r.status === "not-transcribed" && r.limit === null)).toBe(true);
+    const iq = pack("iraq").requirements;
+    expect(iq.filter((r) => r.limit !== null).every((r) => r.code.includes("501") && r.clause === "Table 4-8/1" && r.status === "transcribed-pending" && /page image/.test(r.verifiedBy!))).toBe(true);
+    expect(iq.some((r) => /1\/2-6/.test(r.clause))).toBe(false); // Table 2-6/1 is heat gain from people, not U-values
+    expect(iq.filter((r) => r.code.includes("508")).every((r) => r.status === "source-unavailable" && r.limit === null)).toBe(true);
+    const lim = (id: string) => iq.find((r) => r.id === id)!.limit;
+    expect([lim("iq501.t4-8-1.roof"), lim("iq501.t4-8-1.wall"), lim("iq501.t4-8-1.window-wwr-le20"), lim("iq501.t4-8-1.window-wwr-gt20"), lim("iq501.t4-8-1.facade"), lim("iq501.t4-8-1.ground-floor"), lim("iq501.t4-8-1.internal-floor"), lim("iq501.t4-8-1.exposed-floor")]).toEqual([0.5, 0.8, 5.2, 3.5, 1.5, 1, 1, 0.5]);
     const paid = registry().packs.flatMap((p) => p.requirements).filter((r) => /ASHRAE|CIBSE|EN 17037|ISO 13788|EN 16798|IES LM-83/.test(r.code));
     expect(paid.length).toBeGreaterThan(8);
     expect(paid.every((r) => r.status === "needs-purchase" && r.limit === null)).toBe(true);
@@ -52,10 +58,10 @@ describe("pack format", () => {
   it("a row is 'verified' only with a recorded PDF check; pending rows say they are not checked", () => {
     const all = registry().packs.flatMap((p) => p.requirements);
     const valued = all.filter((r) => r.status === "verified" || r.status === "transcribed-pending");
-    expect(valued).toHaveLength(51); // promotion moves rows between the two, it adds none
+    expect(valued).toHaveLength(59); // 51 from the first data + 8 from Iraqi code 501; promotion moves rows between the two statuses
     for (const r of valued) {
       if (r.status === "verified") expect(r.verifiedBy).toMatch(/\d{4}-\d{2}-\d{2}: checked against .+ \(sha256 [0-9a-f]{16}…\), page \S+, with tools\/codepacks\/verify-pdf\.mjs/);
-      else expect(r.verifiedBy).toMatch(/Not yet checked against the PDF itself/);
+      else expect(r.verifiedBy).toMatch(/Not yet checked against the PDF itself|awaiting owner confirmation/);
     }
   });
 
@@ -289,6 +295,18 @@ describe("envelope check", () => {
     expect(silver.rows.find((r) => r.req.id === "dubai.safat2.501-01.t2.lt.silver")).toMatchObject({ verdict: null, why: "needsWwr" });
     const gold = evaluatePack(g, ctx("golden"), {});
     expect(gold.rows.some((r) => r.req.id === "dubai.safat2.501-01.t1.wall.golden")).toBe(true);
+  });
+
+  it("Iraq code 501: provisional verdicts for wall and roof; windows wait for the WWR; facade and internal floor have no Noor value", () => {
+    const rep = evaluatePack(pack("iraq"), { settings: { ...defaultCodePackSettings(), pack: "iraq" }, zone: null, today: "2026-12-11" }, {});
+    const row = (id: string) => rep.rows.find((r) => r.req.id === id)!;
+    expect(row("iq501.t4-8-1.wall")).toMatchObject({ provisional: true });
+    expect(["meets", "exceeds"]).toContain(row("iq501.t4-8-1.wall").verdict);
+    expect(row("iq501.t4-8-1.window-wwr-le20")).toMatchObject({ verdict: null, why: "wholeWindow" });
+    expect(row("iq501.t4-8-1.facade")).toMatchObject({ verdict: null, why: "noValue" });
+    expect(row("iq501.t4-8-1.internal-floor")).toMatchObject({ verdict: null, why: "noValue" });
+    expect(row("iq501.t4-8-1.ground-floor")).toMatchObject({ verdict: null, why: "groundFloor" });
+    expect(row("iq508.shgc")).toMatchObject({ verdict: null, why: "status" });
   });
 
   it("Dubai rows apply only when the project is in Dubai (jurisdiction option)", () => {

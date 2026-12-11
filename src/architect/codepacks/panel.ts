@@ -15,7 +15,7 @@ import { statusCounts } from "./format";
 import { kstr } from "./refs";
 import { DEFAULT_PACK, registry } from "./registry";
 import { fill, isoFor, type KStrings } from "./strings";
-import type { CodePack } from "./types";
+import { HAS_VALUE, type CodePack } from "./types";
 import { ashrae169Zone, type ZoneResult } from "./zones";
 
 export interface PackClimate { dryBulb: ArrayLike<number>; rain: ArrayLike<number> | null; lat: number; label: string }
@@ -176,7 +176,7 @@ export class CodePackPanel {
       return box;
     }
     const c = statusCounts(rep.rows.map((r) => r.req));
-    box.append(h("p", { class: "small", "data-role": "counts" }, fill(T.counts, { v: iso(String(c.verified)), t: iso(String(c["transcribed-pending"])), p: iso(String(c["needs-purchase"])), n: iso(String(c["not-transcribed"])) })));
+    box.append(h("p", { class: "small", "data-role": "counts" }, fill(T.counts, { v: iso(String(c.verified)), t: iso(String(c["transcribed-pending"])), p: iso(String(c["needs-purchase"])), n: iso(String(c["not-transcribed"])), u: iso(String(c["source-unavailable"])) })));
     if (rep.hidden) box.append(h("p", { class: "muted small" }, fill(T.hidden, { n: iso(String(rep.hidden)) })));
     if (!rep.rows.length) { box.append(h("p", { class: "muted" }, T.noRows)); return box; }
     box.append(h("table", { class: "codepack-table small" },
@@ -187,7 +187,7 @@ export class CodePackPanel {
 
   private rowEl(r: RowResult, p: CodePack, T: KStrings): HTMLElement {
     const q = r.req;
-    const greyed = q.status === "needs-purchase" || q.status === "not-transcribed";
+    const greyed = !HAS_VALUE.includes(q.status);
     const unit = q.unit && q.unit !== "–" && q.unit !== "share" ? ` ${q.unit}` : "";
     const limit = q.limit == null ? "—" : iso(`${q.comparison === "max" ? "≤" : q.comparison === "min" ? "≥" : ""} ${num(q.limit)}${unit}`.trim());
     const of = r.noor ? (getConstruction(r.noor.of)?.names ?? getMaterial(r.noor.of)?.names) : null;

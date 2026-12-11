@@ -6,10 +6,11 @@
  * verified: checked by a person (or verify-pdf.mjs) against the official PDF itself: plain verdict.
  * transcribed-pending: transcribed from an official free text by an automated extraction, not yet checked
  *   against the PDF: a verdict is shown, labelled provisional; never used to change an existing check.
- * needs-purchase / not-transcribed: no value used, no verdict.
+ * needs-purchase / not-transcribed / source-unavailable (the official copy is no longer published where it
+ *   was found): no value used, no verdict.
  */
-export type Status = "verified" | "transcribed-pending" | "needs-purchase" | "not-transcribed";
-export const STATUSES: readonly Status[] = ["verified", "transcribed-pending", "needs-purchase", "not-transcribed"];
+export type Status = "verified" | "transcribed-pending" | "needs-purchase" | "not-transcribed" | "source-unavailable";
+export const STATUSES: readonly Status[] = ["verified", "transcribed-pending", "needs-purchase", "not-transcribed", "source-unavailable"];
 /** Statuses whose rows carry a transcribed limit. */
 export const HAS_VALUE: readonly Status[] = ["verified", "transcribed-pending"];
 
