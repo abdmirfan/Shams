@@ -10,6 +10,7 @@ import { theme, onTheme } from "../theme";
 import lockupLight from "../assets/brand/lockup-light.svg";
 import lockupDark from "../assets/brand/lockup-dark.svg";
 import iconDark from "../assets/brand/icon-dark.svg";
+import { showSettings } from "./settings";
 import { showAbout } from "./about";
 import { showMethods } from "./methods";
 import { guideButtonLabel, showGuide } from "./guide";
@@ -108,6 +109,7 @@ export class Home {
       h("div", { class: "brand" }, h("img", { class: "brand-lockup", src: theme() === "dark" ? lockupDark : lockupLight, alt: T.appName, height: 48 }), h("span", { class: "home-title" }, T.home.title)),
       h("div", { class: "spacer" }),
       h("button", { class: "btn", onclick: () => showMethods() }, t().methods.button),
+      h("button", { class: "btn", onclick: () => showSettings() }, t().settings.button),
       h("button", { class: "btn", onclick: () => showAbout() }, t().about.button),
       this.canClose() ? h("button", { class: "btn", onclick: () => this.hide() }, T.home.close) : null,
     );

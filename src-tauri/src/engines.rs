@@ -2,7 +2,7 @@
 //! has no Tauri dependency; this file only finds the folders, turns runner
 //! events into `engine-progress` events and runs jobs on blocking threads.
 //!
-//! Commands: `engine_status`, `engine_set_root`, `engine_info`, `engine_run`,
+//! Commands: `engine_status`, `engine_set_root`, `engine_pick_root`, `engine_info`, `engine_run`,
 //! `engine_cancel`, `engine_cleanup`, and for big files `engine_write`,
 //! `engine_read`, `engine_file_size`. The older `radiance_*` commands (radiance.rs) are thin
 //! wrappers over the same runner, so Radiance and every other engine share
@@ -113,17 +113,43 @@ pub fn engine_status(state: tauri::State<'_, EngineState>) -> Status {
     }
 }
 
-/// Sets the folder for engine runs (Settings), or goes back to the default
-/// with `null`. The folder must be a full local path (no network share, not a
-/// drive's root), ASCII-only, short and without spaces; it is created and
-/// tested first. Refused while engine runs are going on: the current runner
-/// stops taking runs first, so nothing can start on the old folder during the
-/// switch. Jobs that kept files in the old folder are removed once the new one
-/// is in use. Returns the folder now in use.
+/// Goes back to the default folder for engine runs (Settings, "Use default").
+/// The page never names a folder: a chosen folder comes only from the
+/// folder dialog of `engine_pick_root`, so a page script cannot point engine
+/// runs (which create and delete job folders) at a folder the user did not pick.
+/// Returns the folder now in use.
 #[tauri::command]
 pub async fn engine_set_root(state: tauri::State<'_, EngineState>, path: Option<String>) -> Result<String, String> {
+    if path.is_some() { return Err("Choose the engine folder with the folder dialog (Settings).".into()); }
+    apply_root(&state, None).await
+}
+
+/// Opens the system folder dialog and, if the user picks a folder, makes it
+/// the folder for engine runs (see `apply_root`). `Ok(None)` when the dialog
+/// was cancelled (nothing changes).
+#[tauri::command]
+pub async fn engine_pick_root(state: tauri::State<'_, EngineState>, title: String) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let title: String = title.chars().take(120).collect();
+    let app = state.app.clone();
+    // The blocking dialog must not run on the main thread (it would wait on itself).
+    let picked = tauri::async_runtime::spawn_blocking(move || app.dialog().file().set_title(title).blocking_pick_folder())
+        .await.map_err(|e| e.to_string())?;
+    let Some(fp) = picked else { return Ok(None) };
+    let path = fp.into_path().map_err(|e| e.to_string())?;
+    apply_root(&state, Some(path)).await.map(Some)
+}
+
+/// Sets the folder for engine runs, or the default with `None`. The folder
+/// must be a full local path (no network share, not a drive's root),
+/// ASCII-only, short and without spaces; it is created and tested first.
+/// Refused while engine runs are going on: the current runner stops taking
+/// runs first, so nothing can start on the old folder during the switch. Jobs
+/// that kept files in the old folder are removed once the new one is in use.
+/// Returns the folder now in use.
+async fn apply_root(state: &EngineState, picked: Option<PathBuf>) -> Result<String, String> {
     // Trailing separators go (L-7: "D:\\x\\link\\" might be opened through the link); "/" stays as it is, to be refused.
-    let chosen = path.map(|p| { let t = p.trim(); let u = t.trim_end_matches(['\\', '/']); PathBuf::from(if u.is_empty() { t } else { u }) })
+    let chosen = picked.map(|p| { let s = p.to_string_lossy().into_owned(); let t = s.trim(); let u = t.trim_end_matches(['\\', '/']); PathBuf::from(if u.is_empty() { t } else { u }) })
         .filter(|p| !p.as_os_str().is_empty());
     if let Some(c) = &chosen { root::check_chosen(c)?; }
     use std::sync::atomic::Ordering;

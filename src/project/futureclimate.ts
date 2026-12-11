@@ -21,10 +21,11 @@ import { cleanSavedFutureClimate, futureShortLabel, type SavedFutureClimate } fr
 export { cleanSavedFutureClimate, futureShortLabel, type SavedFutureClimate };
 
 /**
- * building: the file is being made (first use after open); applied: in use; notApplied: the project
- * now uses another city or release, so the plain file is used; failed: cannot be rebuilt here.
+ * building: the file is being made; applied: in use; notApplied: the project now uses another city or
+ * release, so the plain file is used; failed: cannot be rebuilt in this version of Noor (permanent);
+ * retry: could not be made just now (the worker or a file read failed), the plain file is used.
  */
-export type FutureStatus = "building" | "applied" | "notApplied" | "failed";
+export type FutureStatus = "building" | "applied" | "notApplied" | "failed" | "retry";
 
 export interface FutureClimateInfo {
   recipe: FutureClimateRecipe;
@@ -35,7 +36,7 @@ export interface FutureClimateInfo {
   description?: string;
   /** Per-model CMIP6 attribution for exports (after it was built). */
   attribution?: string;
-  /** Why it failed (status "failed"). */
+  /** Why it failed (status "failed" or "retry"). */
   error?: string;
 }
 
@@ -45,17 +46,22 @@ export interface FutureClimateDeps {
   release(): string | null;
   /** The climate the project uses changed (applied, removed or failed): reset climate results, redraw. */
   changed(): void;
-  /** The file finished building after open (status building -> applied): redraw notes only. */
+  /** The file finished building (status building -> applied): redraw notes only. */
   built?(): void;
 }
 
 export class ProjectFutureClimate {
-  private readonly client = new FutureClient();
+  /** Rebuilds of the saved recipe (one at a time). */
+  private readonly buildClient = new FutureClient();
+  /** New recipes from use(settings); separate so a use() never cancels a rebuild that loads are awaiting. */
+  private readonly useClient = new FutureClient();
   private saved: SavedFutureClimate | null = null;
   private result: ProjectFutureResult | null = null;
-  private error: string | null = null;
-  /** Bumped by every open/use: work of an earlier one is ignored. */
+  private error: { message: string; permanent: boolean } | null = null;
+  /** Generation of the installed transform: bumped by every install; work of an older one is ignored. */
   private gen = 0;
+  /** Bumped by every open() and use(): an older use() that finishes later changes nothing. */
+  private req = 0;
   private building: Promise<ProjectFutureResult | null> | null = null;
 
   constructor(private readonly deps: FutureClimateDeps) {}
@@ -65,8 +71,8 @@ export class ProjectFutureClimate {
     const s = this.saved;
     if (!s) return null;
     const base = { recipe: s.recipe, label: futureShortLabel(s.recipe) };
-    if (this.error != null) return { ...base, status: "failed", error: this.error };
-    if (s.recipe.site !== this.deps.siteId() || s.recipe.baseRelease !== this.deps.release()) return { ...base, status: "notApplied" };
+    if (this.error) return { ...base, status: this.error.permanent ? "failed" : "retry", error: this.error.message };
+    if (!this.matches()) return { ...base, status: "notApplied" };
     if (!this.result) return { ...base, status: "building" };
     return { ...base, status: "applied", description: this.result.description, attribution: this.result.attribution };
   }
@@ -87,26 +93,48 @@ export class ProjectFutureClimate {
    * climate result on open anyway. The file is rebuilt now, so a recipe that fails says so at once.
    */
   open(saved: SavedFutureClimate | undefined) {
+    this.req++;
+    this.useClient.cancel();
     this.saved = saved ? cleanSavedFutureClimate(saved) : null;
     this.result = null;
     this.error = null;
     this.install();
-    if (this.saved && this.saved.recipe.site === this.deps.siteId() && this.saved.recipe.baseRelease === this.deps.release()) {
-      const g = this.gen;
-      void builtinClimateText(this.saved.recipe.site, this.saved.recipe.baseRelease).then(
-        (base) => this.build(base, g),
-        () => undefined, // a missing file is the Site panel's own note
-      );
-    }
+    this.ensure();
+  }
+
+  /**
+   * Starts building the file when the project's city and release are the recipe's and it is not
+   * built yet (after open, and when the city changes back to the recipe's). Loads would start it
+   * anyway; this makes the Site panel's "building" note end without one.
+   */
+  ensure() {
+    if (!this.saved || this.result || this.error || !this.matches() || this.building) return;
+    const g = this.gen, s = this.saved;
+    void builtinClimateText(s.recipe.site, s.recipe.baseRelease).then(
+      (base) => this.build(base, g),
+      (e: unknown) => this.fail(e, g),
+    );
+  }
+
+  /** After a "retry" failure: try to build the file again. */
+  retry() {
+    if (!this.error || this.error.permanent) return;
+    this.error = null;
+    this.install();
+    this.deps.changed();
+    this.ensure();
   }
 
   /**
    * Use the future file made with these panel settings for the project's city and release (null:
-   * back to the present-day file). Rejects (and changes nothing) when it cannot be made.
+   * back to the present-day file). Every climate result is reset. Rejects and changes nothing when it
+   * cannot be made; rejects with CancelledError when a later use() or open() replaced it.
    */
   async use(settings: FutureSettings | null): Promise<FutureClimateInfo | null> {
+    const my = ++this.req;
+    this.useClient.cancel(); // an earlier use() that is still running loses
     if (!settings) {
-      if (!this.saved) return null;
+      if (!this.saved && !this.error) return null;
       this.saved = null;
       this.result = null;
       this.error = null;
@@ -117,10 +145,9 @@ export class ProjectFutureClimate {
     const site = this.deps.siteId(), release = this.deps.release();
     if (!release) throw new ClimateMissingError(site);
     const base = await builtinClimateText(site, release);
-    const g = ++this.gen; // an open() or use() after this one wins
-    this.building = null;
-    const r = await this.client.runProject({ kind: "project", baseText: base, site, baseRelease: release, settings: { ...settings } });
-    if (g !== this.gen) throw new CancelledError();
+    if (my !== this.req) throw new CancelledError();
+    const r = await this.useClient.runProject({ kind: "project", baseText: base, site, baseRelease: release, settings: { ...settings } });
+    if (my !== this.req || site !== this.deps.siteId() || release !== this.deps.release()) throw new CancelledError();
     this.saved = r.sha256 ? { recipe: r.recipe, sha256: r.sha256 } : { recipe: r.recipe };
     this.result = r;
     this.error = null;
@@ -130,17 +157,25 @@ export class ProjectFutureClimate {
   }
 
   dispose() {
+    this.req++;
     this.gen++;
-    this.client.dispose();
+    this.buildClient.dispose();
+    this.useClient.dispose();
     setClimateTransform(null);
+  }
+
+  private matches(): boolean {
+    const s = this.saved;
+    return !!s && s.recipe.site === this.deps.siteId() && s.recipe.baseRelease === this.deps.release();
   }
 
   /** Installs the transform of the current recipe (or none). `ready`: an already built result. */
   private install(ready?: Promise<ProjectFutureResult>) {
     const g = ++this.gen;
+    this.buildClient.cancel(); // a rebuild for the old generation is no longer wanted
     this.building = ready ?? null;
     const s = this.saved;
-    if (!s || this.error != null) {
+    if (!s || this.error) {
       setClimateTransform(null);
       return;
     }
@@ -159,26 +194,32 @@ export class ProjectFutureClimate {
   private build(base: string, g: number): Promise<ProjectFutureResult | null> {
     if (g !== this.gen) return Promise.resolve(null);
     const s = this.saved!;
-    this.building ??= this.client
+    this.building ??= this.buildClient
       .runProject({ kind: "project", baseText: base, site: s.recipe.site, baseRelease: s.recipe.baseRelease, recipe: s.recipe })
       .then((r) => {
-        if (s.sha256 && r.sha256 && r.sha256 !== s.sha256)
-          throw new RangeError(`the rebuilt file (sha256 ${r.sha256.slice(0, 12)}) differs from the one saved with the project (${s.sha256.slice(0, 12)})`);
-        if (g === this.gen) {
-          this.result = r;
-          this.deps.built?.();
-        }
+        if (g !== this.gen) return null;
+        if (s.sha256 && r.sha256 !== s.sha256)
+          throw new RangeError(r.sha256
+            ? `the rebuilt file (sha256 ${r.sha256.slice(0, 12)}) differs from the one saved with the project (${s.sha256.slice(0, 12)})`
+            : "the rebuilt file cannot be checked against the one saved with the project (no Web Crypto)");
+        this.result = r;
+        this.deps.built?.();
         return r;
       })
-      .catch((e: unknown) => {
-        if (e instanceof CancelledError || g !== this.gen) return null;
-        // Cannot be rebuilt here: the plain file is used from now on, and the Site panel says why.
-        console.warn("future climate not applied", e);
-        this.error = e instanceof Error ? e.message : String(e);
-        this.install();
-        this.deps.changed();
-        return null;
-      });
+      .catch((e: unknown) => this.fail(e, g));
     return this.building;
+  }
+
+  /**
+   * A build of generation g failed: the plain file is used from now on and the Site panel says why.
+   * RangeError = this recipe cannot be rebuilt here (permanent); anything else may work next time.
+   */
+  private fail(e: unknown, g: number): null {
+    if (e instanceof CancelledError || g !== this.gen) return null;
+    console.warn("future climate not applied", e);
+    this.error = { message: e instanceof Error ? e.message : String(e), permanent: e instanceof RangeError };
+    this.install();
+    this.deps.changed();
+    return null;
   }
 }

@@ -446,7 +446,8 @@ export class ExportTool {
     const opts: ChartOptions = {
       ...climate.options(), source: data, lang: lang(), transparent,
       // Every export that uses climate data carries the full credit (spec, "Climate data").
-      credit: data.credit ? `${ERA5_CREDIT} ${ERA5_CITATION}${this.future() ? ` ${CMIP6_CREDIT}` : ""}` : "",
+      // The CMIP6 credit goes by the data drawn (data.future), not by the project's current setting.
+      credit: data.credit ? `${ERA5_CREDIT} ${ERA5_CITATION}${data.future ? ` ${CMIP6_CREDIT}` : ""}` : "",
     };
     const { w: W, h: H } = this.size("chart");
     const bandH = Math.max(16, Math.min(H, Math.floor(4e6 / W)));

@@ -8,7 +8,7 @@ import { fmt, lang, onLang, t } from "../i18n";
 import { onTheme, theme } from "../theme";
 import {
   ALL_HOURS, CHART_KINDS, DEFAULT_PMV, GIVONI_ZONES, PERIODS, ZONE_STYLE,
-  drawChart, ClimateMissingError, loadBuiltinClimate, pmv, psychroHours, sensationIndex, zoneRgb,
+  climateKey, drawChart, ClimateMissingError, loadBuiltinClimate, pmv, psychroHours, sensationIndex, zoneRgb,
   type ChartKind, type ChartOptions, type ClimateSource, type ColorBy, type GivoniZoneId, type HourFilter, type PeriodId, type PmvInput,
 } from "../climate";
 import { rgbToHex } from "../analysis/colors";
@@ -83,7 +83,8 @@ export class ClimateTool {
 
   /** Which file the charts need now: site and release. */
   private wantKey(): string {
-    return `${this.getSiteId()}@${this.getRelease() ?? ""}`;
+    // Includes the project's future weather file, if any: switching it reloads the charts.
+    return climateKey(this.getSiteId(), this.getRelease() ?? undefined);
   }
 
   private async ensureData() {
@@ -119,7 +120,7 @@ export class ClimateTool {
     return this.errorIsMissing ? this.error ?? "" : fmt(t().climate.loadFailed, { e: this.error ?? "" });
   }
 
-  /** The site changed: drop the data (a new site loads its own file). Nothing happens if the site is the same. */
+  /** The site or the climate file changed: drop the data (and load the new file). Nothing happens if the file is the same. */
   reset() {
     if (this.src && this.srcSite === this.wantKey()) return;
     this.src = null;

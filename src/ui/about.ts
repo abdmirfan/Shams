@@ -16,6 +16,7 @@ export function showAbout() {
     h("p", {}, T.what),
     h("h4", {}, T.dataTitle),
     h("p", { class: "small" }, T.era5),
+    h("p", { class: "small" }, T.cmip6),
     h("h4", {}, T.libsTitle),
     h("p", { class: "small", dir: "ltr" }, LIBS),
     h("p", { class: "small muted" }, T.owner),
