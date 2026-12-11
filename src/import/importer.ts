@@ -26,7 +26,7 @@ import { ImportError, UNIT_SCALE } from "./types";
 import { canFallBackToMainThread } from "./fallback";
 import { layerRoleChanged, refreshGlass, registerLayer } from "./objectroles";
 import { nativeImport, nativeImportPath } from "../native/import";
-import { readDiskFile, type DiskFile } from "../native/modelcache";
+import { diskSize, readDiskFile, type DiskFile } from "../native/modelcache";
 import { partAt, partRange, setPartsOn } from "./pieces";
 
 export type { ImportReport, ObjectRange, ParsedModel, ParseOptions, Role, SourceMaterial, Units } from "./types";
@@ -228,9 +228,7 @@ export async function importDisk(model: DiskFile, companions: DiskFile[], opts: 
     m.source = native.source;
     return m;
   }
-  const fs = await import("@tauri-apps/plugin-fs");
-  const size = (await fs.stat(model.path)).size;
-  checkSize(size); // refused before reading gigabytes into the page
+  checkSize(await diskSize(model)); // refused before reading gigabytes into the page
   try {
     const file = await readDiskFile(model, opts.signal);
     const comps = await Promise.all(companions.map((c) => readDiskFile(c, opts.signal)));

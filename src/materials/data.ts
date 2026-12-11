@@ -10,9 +10,10 @@
  * Changing any value: bump LIBRARY_VERSION (projects and exports record it).
  */
 import { IGDB } from "./glazing";
+import { AIR_GAP } from "./uvalue";
 import type { Construction, Material, PropertyKey, PropertyValue, SourceRef, ValueStatus } from "./types";
 
-export const LIBRARY_VERSION = "2026.12-m1.2";
+export const LIBRARY_VERSION = "2026.12-m1.3";
 
 const v = (value: number, status: ValueStatus, sources: [string, string][], note?: string): PropertyValue => ({
   value, status, sources: sources.map(([id, where]): SourceRef => ({ id, where })), ...(note ? { note } : {}),
@@ -580,5 +581,78 @@ export const CONSTRUCTIONS: Construction[] = [
       { material: "plaster-juss", thickness: 0.02 },
     ],
     note: "Jack-arch (عقادة) roof; the steel I-beams carrying the arches are a thermal bridge not included here. " + BRICK_NOTE,
+  },
+  // ------------------------------------------------ floors (outside = lower face, as in EnergyPlus)
+  {
+    id: "floor-ground-slab", kind: "floor", exposure: "ground",
+    names: { en: "Ground floor slab: 100 mm concrete, mortar bed, terrazzo", ar: "أرضية على التربة: خرسانة ١٠٠ ملم، مونة، كاشي موزائيك" },
+    layers: [
+      { material: "concrete-plain", thickness: 0.1 },
+      { material: "mortar-cement", thickness: 0.03 },
+      { material: "terrazzo", thickness: 0.03 },
+    ],
+    note: "Usual Iraqi ground floor laid on compacted fill, without insulation. The U value shown covers the layers and the inside surface only; the ground's own resistance depends on the floor's size and perimeter (ISO 13370) and is added by the energy engine.",
+  },
+  {
+    id: "floor-intermediate", kind: "floor", exposure: "interior",
+    names: { en: "Intermediate floor: juss ceiling, 150 mm slab, sand fill, mortar, terrazzo", ar: "سقف بين طابقين: جص، بلاطة ١٥٠ ملم، دفن رمل، مونة، كاشي موزائيك" },
+    layers: [
+      { material: "plaster-juss", thickness: 0.02 },
+      { material: "concrete-reinforced", thickness: 0.15 },
+      { material: "soil-fill", thickness: 0.05 },
+      { material: "mortar-cement", thickness: 0.03 },
+      { material: "terrazzo", thickness: 0.03 },
+    ],
+    note: "Floor between two rooms (lower face first). Fill for pipes under the tiles; dry soil fill properties. Surface resistances on both faces (heat flow downward).",
+  },
+  {
+    id: "floor-exposed", kind: "floor",
+    names: { en: "Exposed floor over open air: rendered soffit, 150 mm slab, fill, terrazzo", ar: "أرضية فوق فراغ مفتوح: لبخ سفلي، بلاطة ١٥٠ ملم، دفن، كاشي موزائيك" },
+    layers: [
+      { material: "plaster-cement", thickness: 0.02 },
+      { material: "concrete-reinforced", thickness: 0.15 },
+      { material: "soil-fill", thickness: 0.05 },
+      { material: "mortar-cement", thickness: 0.03 },
+      { material: "terrazzo", thickness: 0.03 },
+    ],
+    note: "Floor over a passage, carport or cantilever (outside air below), without insulation.",
+  },
+  // ------------------------------------------------ interior partitions
+  {
+    id: "partition-brick-120", kind: "wall", exposure: "interior",
+    names: { en: "Partition: half-brick 120 mm, juss both sides", ar: "قاطع: طابوق نصف ١٢٠ ملم، جص من الجهتين" },
+    layers: [
+      { material: "plaster-juss", thickness: 0.02 },
+      { material: "brick-solid", thickness: 0.12, bridge: BRICK_JOINTS },
+      { material: "plaster-juss", thickness: 0.02 },
+    ],
+    note: "Most common Iraqi interior partition. " + BRICK_NOTE,
+  },
+  {
+    id: "partition-block-100", kind: "wall", exposure: "interior",
+    names: { en: "Partition: concrete block 100 mm, cement plaster both sides", ar: "قاطع: بلوك ١٠٠ ملم، لبخ إسمنتي من الجهتين" },
+    layers: [
+      { material: "plaster-cement", thickness: 0.015 },
+      { material: "block-solid", thickness: 0.1 },
+      { material: "plaster-cement", thickness: 0.015 },
+    ],
+    note: "Concrete block partition (block properties as the solid block entry; see its note on confidence).",
+  },
+  // ------------------------------------------------ doors
+  {
+    id: "door-timber", kind: "wall", door: true,
+    names: { en: "Exterior door: solid hardwood 45 mm", ar: "باب خارجي: خشب صلد مصمت ٤٥ ملم" },
+    layers: [{ material: "timber-hard", thickness: 0.045 }],
+    note: "Solid timber leaf; frame and glazed panels not included.",
+  },
+  {
+    id: "door-steel", kind: "wall", door: true,
+    names: { en: "Exterior door: steel, two 1.5 mm sheets, 40 mm air core", ar: "باب خارجي: حديد، صفيحتان ١٫٥ ملم، فراغ هوائي ٤٠ ملم" },
+    layers: [
+      { material: "steel", thickness: 0.0015 },
+      { material: AIR_GAP, thickness: 0.04 },
+      { material: "steel", thickness: 0.0015 },
+    ],
+    note: "Hollow steel door with an unfilled core (ISO 6946 unventilated air layer, high-emissivity painted faces). Edge stiffeners bridge the core and are not included.",
   },
 ];

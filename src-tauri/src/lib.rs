@@ -9,6 +9,7 @@ mod guard;
 pub mod link;
 mod radiance;
 mod radiance_core;
+mod projectio;
 mod savefile;
 
 use std::sync::Mutex;
@@ -88,6 +89,8 @@ pub fn run() {
             savefile::save_upload_piece,
             savefile::save_upload_free,
             savefile::save_file_atomic,
+            projectio::project_write,
+            projectio::project_read,
             radiance::radiance_info,
             radiance::radiance_run,
             radiance::radiance_cancel,

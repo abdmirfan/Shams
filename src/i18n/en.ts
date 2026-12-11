@@ -5,6 +5,15 @@ export const en = {
   open: "Open model…", openHint: "Drop a model here (OBJ, 3DM, glTF/GLB, FBX, STL, DAE, 3DS, PLY or IFC), or click Open model. SketchUp: export as DAE or OBJ.",
   units: "Units", mm: "mm", cm: "cm", m: "m", upAxis: "Up axis",
   report: { title: "Import report", size: "Size", triangles: "Triangles", layers: "Layers", meshesFixed: "Degenerate faces removed", nonFinite: "Faces with invalid coordinates removed", unitWarn: "This model looks {h} m tall. Are the units right?", noMesh: "{n} Rhino objects had no display mesh. In Rhino, switch a viewport to Shaded (or run RefreshShade), then save, and open the file again.", recentred: "Model moved to the origin for viewing.", guessed: "guessed", unitsGuessed: "This file stores no units: {u} is a guess from the model's size. Change it if the size looks wrong.", axisGuessed: "This file stores no up axis: {a} was detected from the floors and roofs. Change it if the model lies on its side.", axisAmbiguous: "The up axis could not be detected; {a} is the format's usual axis.", edgesOff: "Very large model: edge lines are off to keep navigation smooth.", mtlMissing: "The .obj names a .mtl file for its colours. Open both files together (select both) to keep the colours.", skippedOther: "{n} curves, points or other non-surface objects were skipped.", roles: "Layers: analysis or context", analysis: "Analysis", context: "Context", contextHint: "Context buildings cast shadows but get no results.", reading: "Reading", parsing: "Reading geometry", meshing: "Merging layers", edges: "Drawing edges", splitting: "Finding separate buildings", picking: "Preparing selection", cancelImport: "Cancel import", normalsFixed: "Closed solids saved inside out were turned to face outwards: {n} triangles", excluded: "Left out as interior or building services: {list}", ifcServices: "IFC: include furniture and building services", ifcServicesHint: "Off (default): furniture, pipes, ducts, lights and other equipment inside the building are left out; they do not change the sun on the outside. Roof kit (tanks, solar panels, chillers, cooling towers) and proxies are always kept.", reimport: "Open the model again with this setting" },
+  bigView: {
+    preparing: "Preparing the view of a large model: {p} %",
+    gpuLost: "The graphics card was reset. The model will be drawn again when it is back.",
+  },
+  services: {
+    pickGlass: "Click a glass object in the 3D view (Esc to cancel).",
+    notGlass: "That object is not glass. Click a glass object, or press Esc.",
+    saveTitle: "Save file",
+  },
   assign: {
     title: "Assign by clicking",
     hint: "If the building and its neighbours are on the same layer, click them in the 3D view to say which is which.",

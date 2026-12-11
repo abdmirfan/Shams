@@ -296,7 +296,7 @@ pub fn appdata_target(base: &Path, rel: &str) -> Result<PathBuf, String> {
 }
 
 /// Inside one of the folders the capability lets the page write anyway (Documents, Desktop, Downloads).
-fn in_user_folders(app: &AppHandle, p: &Path) -> bool {
+pub(crate) fn in_user_folders(app: &AppHandle, p: &Path) -> bool {
     let paths = app.path();
     [paths.document_dir(), paths.desktop_dir(), paths.download_dir()]
         .into_iter()

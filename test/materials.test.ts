@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CONSTRUCTIONS, LIBRARY_VERSION, MATERIALS } from "../src/materials/data";
+import { energyRoughness } from "../src/materials/energy";
 import { gapConductance, glazingPerformance, IGDB } from "../src/materials/glazing";
 import {
   allMaterials, builtinMaterials, cleanCustomMaterials, constructionU, foldSearch, getConstruction, getMaterial, MATERIAL_SOURCES, prop, searchMaterials,
@@ -60,6 +61,7 @@ describe("material library: schema", () => {
   it("every source is cited by at least one value or construction", () => {
     const used = new Set<string>(["iso6946", "mosulGeology", "ornl2001", "en673", "en410"]);
     for (const m of all) for (const p of Object.values(m.props)) for (const s of p?.sources ?? []) used.add(s.id);
+    for (const m of all) for (const s of energyRoughness(m.id).sources) used.add(s.id);
     for (const id of Object.keys(MATERIAL_SOURCES)) expect(used.has(id), id).toBe(true);
   });
   it("Iraqi values come from the Iraqi measurements where they exist", () => {
@@ -68,7 +70,7 @@ describe("material library: schema", () => {
     expect(prop("limestone-helan", "density")).toBe(1680);
   });
   it("verification pass m1.1: corrected values", () => {
-    expect(LIBRARY_VERSION).toBe("2026.12-m1.2");
+    expect(LIBRARY_VERSION).toBe("2026.12-m1.3");
     expect(prop("brick-solid", "solAbs")).toBe(0.57); // Kotthaus et al. 2014, yellow weathered dusty clay brick, albedo 0.43
     expect(prop("limestone-helan", "solAbs")).toBe(0.52); // median of measured light stones, albedo 0.48
     expect(prop("limestone-helan", "emissivity")).toBe(0.93); // beige limestone, not the centre of Oke's range
@@ -181,7 +183,7 @@ describe("U-value (ISO 6946) against hand calculations", () => {
   });
   it("insulation lowers the roof U value; every construction computes", () => {
     for (const c of CONSTRUCTIONS) {
-      for (const l of c.layers) expect(getMaterial(l.material), `${c.id}: ${l.material}`).toBeDefined();
+      for (const l of c.layers) if (l.material !== "air-gap") expect(getMaterial(l.material), `${c.id}: ${l.material}`).toBeDefined();
       const r = constructionU(c);
       expect(r.uValue, c.id).toBeGreaterThan(0.3);
       expect(r.uValue, c.id).toBeLessThan(4);

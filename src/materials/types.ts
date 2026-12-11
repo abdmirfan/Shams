@@ -90,7 +90,11 @@ export interface GlazingSpec {
   gaps: number[];
 }
 
-/** A layer of a construction, outside first. */
+/**
+ * A layer of a construction, outside first. The material id AIR_GAP ("air-gap")
+ * marks an unventilated air layer between high-emissivity surfaces: its
+ * resistance comes from ISO 6946 (uvalue.ts airGapR), not from a conductivity.
+ */
 export interface ConstructionLayer {
   material: string;
   thickness: number; // m
@@ -100,10 +104,24 @@ export interface ConstructionLayer {
 
 export type SurfaceKind = "wall" | "roof" | "floor";
 
+/**
+ * What the outside face of a construction sees:
+ *  - exterior: outdoor air (Rse 0.04);
+ *  - interior: another room (Rsi on both faces: partitions, intermediate floors);
+ *  - ground: the ground (no outside surface resistance; the ground itself is
+ *    handled by ISO 13370 / the energy engine, so the U value shown covers the
+ *    layers only).
+ */
+export type Exposure = "exterior" | "interior" | "ground";
+
 export interface Construction {
   id: string;
   names: { en: string; ar: string };
   kind: SurfaceKind;
+  /** Default "exterior". */
+  exposure?: Exposure;
+  /** A door leaf (opaque), not a wall. */
+  door?: boolean;
   layers: ConstructionLayer[];
   /** Where the build-up comes from (thicknesses are typical values, editable). */
   note: string;

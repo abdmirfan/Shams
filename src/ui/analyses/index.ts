@@ -15,6 +15,7 @@ import type { Site } from "../../site";
 import type { Viewport } from "../../viewport/viewport";
 import type { startTask } from "../progress";
 import type { ResultExport } from "../results";
+import type { HostServices } from "./services";
 
 export type AnalysisTab = "sun" | "climate" | "daylight" | "energy" | "urban" | "comfort" | "reports";
 
@@ -33,6 +34,8 @@ export interface AnalysisHost {
   requestRender(): void;
   /** Marks the project as changed (autosave, title star). */
   markDirty(): void;
+  /** Optional app services (climate, glass pick, preview, file save...): ./services.ts, owned by the main build. */
+  services: HostServices;
 }
 
 export interface AnalysisPanel {
