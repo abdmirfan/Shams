@@ -67,6 +67,7 @@ export const en = {
   nav: { scheme: "Mouse", rhino: "Rhino", sketchup: "SketchUp", revit: "Revit" },
   theme: { title: "Theme", system: "System", light: "Light", dark: "Dark" },
   sunpath: { show: "Sun path", months: "Month arcs", hours: "Hour lines", shadows: "Shadows", size: "Sun path size", fit: "Fit", fitHint: "Back to the size that just encloses the model" },
+  modelBusy: "A model is being opened. Try again when it has finished.",
   lang: "العربية",
   gpu: { using: "Graphics", integratedWarn: "Noor is using the built-in graphics chip. If this laptop also has an NVIDIA or AMD graphics card, set Noor to \"High performance\" in Windows Settings > System > Display > Graphics for smoother 3D.", softwareWarn: "3D is running without graphics acceleration and will be slow. Update the graphics driver.", dismiss: "Don't show again", dismissOnce: "Close" },
   display: { contextTitle: "Colour of context layers in Rendered mode", contextWhite: "Context: plain white", contextFile: "Context: file colours", title: "Display mode", shaded: "Shaded", rendered: "Rendered", arctic: "Arctic", ghosted: "Ghosted", wireframe: "Wireframe" },

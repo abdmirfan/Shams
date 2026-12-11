@@ -46,7 +46,7 @@ import { setTaskHost, startTask } from "./progress";
 import { LinkController, type LinkCarry, type LinkHost } from "../link/controller";
 import { linkAvailable } from "../link/client";
 import { linkSection } from "../link/ui";
-import { placementDelta } from "../link/carry";
+import { applySettings, captureSettings, placementDelta, type CarriedSettings } from "../link/carry";
 import { diskFile, isCached, toBlob, type DiskFile, type ModelBytes } from "../native/modelcache";
 import { isTauri } from "../project/storage";
 import { FORMATS } from "../import/pipeline";
@@ -264,6 +264,9 @@ export class App implements ProjectHost {
       markDirty: () => this.vp.requestRender(),
       services: makeServices({
         rooms: this.rooms,
+        replaceModel: (file, o) => this.replaceModel(file, o?.keepView ?? false),
+        clearModel: () => this.clearModel(),
+        projectName: () => this.project?.displayName ?? "",
         modelSha: () => {
           const rep = this.s.model?.report as Record<string, unknown> | undefined;
           const sha = rep?.sha256Combined ?? rep?.sha256;
@@ -1501,6 +1504,44 @@ export class App implements ProjectHost {
   /** Sun hours, radiation or an analysis panel is running. */
   private analysisRunning(): boolean {
     return !!this.sunHours?.isRunning || !!this.radiation?.isRunning || !!this.analyses?.running();
+  }
+
+  /**
+   * An analysis panel's own model (the massing editor) becomes the project model: imported as a
+   * live-link update is (quiet, held while an analysis runs). Settings are carried only when the
+   * model on screen came from a file of the same name, i.e. an earlier version of the same model.
+   */
+  private async replaceModel(file: File, keepView: boolean): Promise<{ ok: boolean; held?: boolean; cancelled?: boolean; error?: string }> {
+    if (this.analysisRunning()) return { ok: false, held: true };
+    if (this.s.busy || this.importAbort) return { ok: false, error: t().modelBusy };
+    const prev = this.s.model;
+    let captured: CarriedSettings | null = null;
+    const carry: LinkCarry | null = prev && prev.report.fileName === file.name
+      ? { capture: (root) => { captured = captureSettings(root); }, apply: (root) => { if (captured) applySettings(root, captured); } }
+      : null;
+    const r = await this.importStaged(file, [], this.parseOpts, { quiet: true, carry, keepView: keepView && !!prev });
+    if (r.ok && this.analysisRunning()) return { ok: false, held: true };
+    if (r.ok) r.commit();
+    this.renderPanel();
+    this.renderHeader();
+    return r.ok ? { ok: true } : { ok: false, cancelled: r.cancelled, error: r.error };
+  }
+
+  /** Empties the scene (project settings stay). Refused while an analysis or an import runs. */
+  private clearModel(): boolean {
+    const s = this.s;
+    if (!s.model) return true;
+    if (this.analysisRunning() || s.busy || this.importAbort) return false;
+    disposeModel(s.model.root);
+    this.vp.modelRoot.clear();
+    s.model = null;
+    this.lastModel = null;
+    this.vp.setBounds(new THREE.Box3());
+    this.afterModelChange();
+    this.rebuildSunPath();
+    this.renderPanel();
+    this.renderHeader();
+    return true;
   }
 
   /** What the live link needs from the app (src/link/controller.ts). */
