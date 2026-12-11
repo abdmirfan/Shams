@@ -13,7 +13,8 @@ import { collectMeshInputs } from "../../src/analysis/prepare";
 import { parseEpw } from "../../src/climate/epw";
 import { runPv, type PvRunInput } from "../../src/solar/pvrun";
 import { PVWATTS_LOSSES } from "../../src/solar/pvmodel";
-import { pvCells, pvDirs, pvHours } from "../../src/solar/pvgrid";
+import { pvCells, pvDirs, pvHours, rackShadedFraction } from "../../src/solar/pvgrid";
+import { rackCoverage } from "../../src/solar/pvrun";
 
 class FakeWorker implements WorkerLike {
   onmessage: ((ev: { data: FromWorker }) => void) | null = null;
@@ -133,4 +134,49 @@ describe("PV runs on scenes", () => {
     expect(rack.r.sweep.best.tilt).toBeGreaterThanOrEqual(20);
     expect(rack.r.sweep.best.tilt).toBeLessThanOrEqual(35);
   }, 60_000);
+
+  describe("racks: kernel", () => {
+    const tilt = 30, beta = (tilt * Math.PI) / 180;
+    const nrm = Float32Array.of(0, -Math.sin(beta), Math.cos(beta)); // facing south (model +Y = north)
+    const spec = { mode: "pv" as const, efficiency: 0.19, gamma: -0.0037, arIndex: 1.29, tNoct: 49 };
+    const one = (o: { rack: boolean; sky: boolean; h?: number; hrs?: typeof hours; gcr?: number }) => pvCells({
+      normals: nrm, heights: Float32Array.of(o.h ?? 2), capacity: Float32Array.of(0), rack: Uint8Array.of(o.rack ? 1 : 0),
+      skyBits: new Uint32Array(Math.ceil(dirs.count / 32)).fill(o.sky ? ~0 : 0), sunBits: new Uint32Array(Math.ceil(hours.sunCount / 32)).fill(~0),
+    }, o.hrs ?? hours, dirs, { ...spec, rackGcr: o.gcr }, undefined);
+
+    it("rows shade the beam by the 2-D row geometry: about 1.3 % of the annual beam at 30° and GCR 0.61 (pvlib rows model: 1.29 %)", () => {
+      const noGround = pvHours(weather, 1, 0, 0, 0);
+      const gcr = rackCoverage(tilt, weather.location.lat, 180);
+      const flush = one({ rack: false, sky: false, hrs: noGround.hours }).poa[0];
+      const rows = one({ rack: true, sky: false, hrs: noGround.hours, gcr }).poa[0];
+      expect(1 - rows / flush).toBeGreaterThan(0.011);
+      expect(1 - rows / flush).toBeLessThan(0.015);
+    });
+    it("rack cells use T_NOCT 45, flush cells 49: 0.9 % more DC (pvlib noct_sam, Baghdad 30°/180: 2126.0 vs 2106.6 kWh/kWp)", () => {
+      const f = one({ rack: false, sky: true }).specific[0], r = one({ rack: true, sky: true }).specific[0];
+      expect(r / f - 1).toBeGreaterThan(0.008);
+      expect(r / f - 1).toBeLessThan(0.0105);
+    });
+    it("the roof under a rack reflects with the roof albedo", () => {
+      const dark = pvHours(weather, 1, 0, 0.2, 0.0), bright = pvHours(weather, 1, 0, 0.2, 0.6);
+      const a = one({ rack: true, sky: true, hrs: dark.hours }).poa[0], b = one({ rack: true, sky: true, hrs: bright.hours }).poa[0];
+      expect(b).toBeGreaterThan(a);
+      // 30° tilt sees (1 - cos 30)/2 = 6.7 % ground view: 0.6 x GHI x 0.067 = 4 % of the 2300 kWh/m2 on the plane (roughly).
+      expect((b - a) / a).toBeGreaterThan(0.02);
+      expect((b - a) / a).toBeLessThan(0.06);
+    });
+    it("the shaded fraction: 0 at a high sun, 1 at the horizon, matching the row geometry in between", () => {
+      expect(rackShadedFraction(Math.PI / 2, beta, 0.6)).toBe(0);
+      expect(rackShadedFraction(1e-6, beta, 0.6)).toBeGreaterThan(0.99);
+      // Sun at the design altitude: the shadow edge is exactly at the row's lower edge.
+      const psi = Math.atan2(0.6139 * Math.sin(beta), 1 - 0.6139 * Math.cos(beta));
+      expect(rackShadedFraction(psi, beta, 0.6139)).toBeCloseTo(0, 3);
+    });
+    it("the winter-solstice rule: noon for south racks, 9:00 / 15:00 for east and west racks", () => {
+      expect(rackCoverage(30, 33.3, 180)).toBeCloseTo(0.614, 2);
+      expect(rackCoverage(30, 33.3, 90)).toBeLessThan(1);
+      expect(rackCoverage(30, 33.3, 270)).toBeCloseTo(rackCoverage(30, 33.3, 90), 6);
+      expect(rackCoverage(0, 33.3, 180)).toBe(1);
+    });
+  });
 });

@@ -56,6 +56,9 @@ export interface PoolOptions {
   contextBudget?: number;
 }
 
+/** A chunk of mapChunks: its arguments, or a function that makes them just before they are sent. */
+export type PoolChunk = { args: unknown; transfer?: Transferable[] } | (() => { args: unknown; transfer?: Transferable[] });
+
 export interface SunHoursJob {
   /** Cell test points, xyz interleaved. */
   points: Float32Array;
@@ -296,7 +299,7 @@ export class SunHoursPool {
    * Results come back in chunk order. Queued like run(); a cancel terminates
    * the workers (they are recreated on demand).
    */
-  mapChunks<R>(setup: { fn: string; args: unknown }, fn: string, chunks: { args: unknown; transfer?: Transferable[] }[],
+  mapChunks<R>(setup: { fn: string; args: unknown }, fn: string, chunks: PoolChunk[],
     options: { signal?: AbortSignal; onProgress?: (fraction: number) => void } = {}): Promise<R[]> {
     return this.enqueue(async () => {
       this.ensureWorkers();
@@ -307,7 +310,10 @@ export class SunHoursPool {
           (m) => (m.type === "callResult" ? { value: m.value } : undefined));
         while (next < chunks.length) {
           const id = next++;
-          const c = chunks[id];
+          // A function makes its chunk only now (slices of big arrays, moved to the worker): no model-sized
+          // copies are made up front on this thread.
+          const c0 = chunks[id];
+          const c = typeof c0 === "function" ? c0() : c0;
           out[id] = await this.request<R>(slot, (jobId) => [{ type: "call", jobId, fn, args: c.args }, c.transfer ?? []], options.signal,
             (m) => (m.type === "callResult" ? { value: m.value as R } : undefined));
           chunks[id] = { args: null };
@@ -316,6 +322,17 @@ export class SunHoursPool {
       };
       await Promise.all(this.slots.slice(0, Math.max(1, Math.min(this.slots.length, chunks.length))).map(worker));
       return out;
+    });
+  }
+
+  /**
+   * Runs one of worker-core.ts CALLS in every worker that exists now (no worker is made for it),
+   * e.g. to free the tables of a finished run. Queued like run(). Best effort: a failing worker is skipped.
+   */
+  callAll(fn: string, args: unknown): Promise<void> {
+    return this.enqueue(async () => {
+      await Promise.all(this.slots.map((slot) =>
+        this.request(slot, (jobId) => [{ type: "call", jobId, fn, args }, []], undefined, (m) => (m.type === "callResult" ? { value: null } : undefined)).catch(() => undefined)));
     });
   }
 
