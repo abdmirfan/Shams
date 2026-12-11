@@ -8,6 +8,8 @@
  */
 import { roomFloorArea, type EnergyModel } from "./model";
 import { runningMeanOutdoor } from "./comfort-inputs";
+import { safeName } from "./idf";
+import { splitUnitName } from "./hvac/split";
 import { runPeriodDays, type EndUseTotal, type EnergyResult, type ResultStamp, type RunOptions, type SurfaceSummary, type WindowSeries, type ZoneSeries } from "./results";
 
 export interface RawSeries { key: string; name: string; units: string; source: "eso" | "mtr"; values: Float32Array }
@@ -99,7 +101,7 @@ export function buildResult({ model, options, series, stamp, envelope, err }: Bu
     const z: ZoneSeries = { roomId: r.id, airTemp: need(r.id, "Zone Mean Air Temperature"), operativeTemp: need(r.id, "Zone Operative Temperature"), relativeHumidity: need(r.id, "Zone Air Relative Humidity") };
     // Heat delivered to the room: by the ideal system, or by the room's real unit (run mode "hvac").
     const [key, vh, vc] = options.mode === "hvac"
-      ? [`${r.id}_split_unit`, "Zone Packaged Terminal Heat Pump Total Heating Energy", "Zone Packaged Terminal Heat Pump Total Cooling Energy"]
+      ? [splitUnitName(safeName(r.id)), "Zone Packaged Terminal Heat Pump Total Heating Energy", "Zone Packaged Terminal Heat Pump Total Cooling Energy"]
       : [`${r.id}_ideal_loads`, "Zone Ideal Loads Zone Total Heating Energy", "Zone Ideal Loads Zone Total Cooling Energy"];
     const h = conditioned ? find(key, vh) : undefined;
     const c = conditioned ? find(key, vc) : undefined;
@@ -142,6 +144,13 @@ export function buildResult({ model, options, series, stamp, envelope, err }: Bu
     add("heating", "districtHeating", meter("DistrictHeatingWater:Facility"));
     add("cooling", "districtCooling", meter("DistrictCooling:Facility"));
   }
+  const hvacPeak = () => {
+    const e = options.mode === "hvac" ? meter("Electricity:HVAC") : undefined;
+    if (!e) return {};
+    let m = 0;
+    for (let i = w0; i < w1; i++) m = Math.max(m, e[i] / J_PER_KWH);
+    return { hvacElectricity: m };
+  };
   const floorArea = model.rooms.reduce((s, r) => s + roomFloorArea(r) * r.multiplier, 0);
   const conditionedArea = model.rooms.filter((r) => r.conditioned).reduce((s, r) => s + roomFloorArea(r) * r.multiplier, 0);
   const annual = endUses.reduce((s, e) => s + e.annual, 0);
@@ -151,7 +160,7 @@ export function buildResult({ model, options, series, stamp, envelope, err }: Bu
     outdoor: { dryBulb, runningMean: place(runningMeanOutdoor(dryBulb.subarray(period.first * 24, (period.last + 1) * 24))) },
     endUses,
     eui: annual / (conditionedArea || floorArea || 1),
-    peaks: { heating: peakH.reduce((m, x) => Math.max(m, x), 0), cooling: peakC.reduce((m, x) => Math.max(m, x), 0) },
+    peaks: { heating: peakH.reduce((m, x) => Math.max(m, x), 0), cooling: peakC.reduce((m, x) => Math.max(m, x), 0), ...hvacPeak() },
     unmetHours: { heating: unmetH.reduce((s, x) => s + x, 0), cooling: unmetC.reduce((s, x) => s + x, 0) },
     envelope, windows,
     warnings: errWarnings(err),

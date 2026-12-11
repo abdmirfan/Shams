@@ -197,8 +197,17 @@ export interface SplitHeatPump {
    * so the air is delivered, and cycling otherwise (Honeybee's PTHP does the same with occupancy).
    */
   fan: "cycling" | "continuous" | "outdoorAir";
-  /** Bring the program's outdoor air in through the unit (true), or rely on infiltration and windows (false). */
+  /**
+   * true: the unit has an outdoor-air duct (as a packaged terminal unit) and brings in the zone's design outdoor
+   * air whenever its fan runs. false (ductless wall splits): the program's outdoor air enters separately, on its
+   * own schedule, as unconditioned ventilation air (windows, trickle vents, extract fans).
+   */
   outdoorAir: boolean;
+  /**
+   * Outdoor dry-bulb (°C) up to which the cooling performance curves are used; above it EnergyPlus holds them.
+   * Default 55 (checked against measurements, src/energy/hvac/split.ts); 46.1 = the curves' fitted range (Honeybee).
+   */
+  coolingCurveMaxOutdoorC?: number;
 }
 
 export type HvacSystem = SplitHeatPump;

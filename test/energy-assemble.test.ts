@@ -128,7 +128,7 @@ describe("buildEnergyModel", () => {
     input.rooms[1].conditioned = false;
     const { model } = buildEnergyModel(input, { northDeg: 0, modelSha: "t" });
     expect(model.rooms.map((r) => r.hvacSystemId)).toEqual([DEFAULT_HVAC_SYSTEM_ID, null, ...model.rooms.slice(2).map(() => DEFAULT_HVAC_SYSTEM_ID)]);
-    expect(model.hvacSystems!.map((h) => [h.id, h.coolingCop, h.heatingCop])).toEqual([[DEFAULT_HVAC_SYSTEM_ID, 3.52, 3.27]]);
+    expect(model.hvacSystems!.map((h) => [h.id, h.coolingCop, h.heatingCop])).toEqual([[DEFAULT_HVAC_SYSTEM_ID, 3.82, 3.86]]);
     const own = { ...model.hvacSystems![0], id: "old-split", coolingCop: 2.4 };
     const two = buildEnergyModel(input, { northDeg: 0, modelSha: "t", hvacSystems: [own], roomHvac: { [input.rooms[0].id]: "old-split", ghost: "x" } });
     expect(two.model.rooms[0].hvacSystemId).toBe("old-split");

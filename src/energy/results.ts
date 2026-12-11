@@ -168,9 +168,12 @@ export interface EnergyResult {
   endUses: EndUseTotal[];
   /** kWh per m² of conditioned floor per year, all end uses and carriers (site energy). */
   eui: number;
-  /** Peak hourly loads, kW (ideal-loads / hvac). */
-  peaks: { heating: number; cooling: number };
-  /** Hours a room was more than 1.11 K (2 °F, ASHRAE 90.1 Appendix G) above its cooling or below its heating setpoint while the system was meant to run. */
+  /**
+   * Peak hourly loads, kW (ideal-loads / hvac): heat delivered to the rooms (in hvac mode the room side only,
+   * without the outdoor-air load the unit also handles). hvacElectricity: peak hourly HVAC electricity, kW (hvac mode).
+   */
+  peaks: { heating: number; cooling: number; hvacElectricity?: number };
+  /** Hours a room was more than 1.11 K (2 °F, the usual 90.1 Appendix G / LEED tolerance) above its cooling or below its heating setpoint while the system was meant to run. */
   unmetHours: { heating: number; cooling: number };
   envelope: SurfaceSummary[];
   windows: WindowSeries[];

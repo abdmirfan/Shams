@@ -72,12 +72,15 @@ Design-day sizing reports and 90.1 baseline models (E3), parametric runs (E3), O
 
 ## Progress
 
-**System 1, split unit (heat pump): built.** `src/energy/hvac/split.ts`; `EnergyModel.hvacSystems`, `EnergyRoom.hvacSystemId`;
-`writeIdf` mode `"hvac"` (needs design days; refuses conditioned rooms without a system); results read delivered heat per
-room and electricity for heating, cooling and fans. `buildEnergyModel` gives conditioned rooms the default
-`split-901-2019` (90.1-2019 minimum for a 3.5 kW PTHP: gross COP 3.52 cooling, 3.27 heating) unless told otherwise.
-- Fan modes: cycling, continuous, or "outdoorAir" (continuous while the program's outdoor-air schedule is on, as Honeybee does with occupancy).
-- Zone sizing for real systems: 13.9 °C / 50 °C supply air (DOE prototypes, Honeybee). Unmet hours now use the 1.11 K tolerance (90.1 Appendix G) in every conditioned run.
-- Honeybee check (project files `validation/honeybee-hvac/RESULTS.md`): with equal sizes every annual total matches to 0.01 %. Autosized sizes differ only because the Honeybee twin replays Noor's schedules as Schedule:File, which puts the design days on weekend setbacks.
+**System 1, split unit (heat pump): built** (Opus review `reviews/review-split-unit.md`, fixed). `src/energy/hvac/split.ts`;
+`EnergyModel.hvacSystems`, `EnergyRoom.hvacSystemId`; `writeIdf` mode `"hvac"` (needs design days; refuses conditioned
+rooms without a system); results give delivered heat per room, electricity for heating, cooling and fans, and the
+peak HVAC electricity (`peaks.hvacElectricity`). `buildEnergyModel` gives conditioned rooms the default `split-901-2019`:
+a ductless wall split at the 90.1-2019 split heat pump minimum (SEER 14 / HSPF 8.2 = gross COP 3.82 / 3.86), fan cycling,
+no backup heater, the program's outdoor air entering separately on its own schedule.
+- Ducted variant (`outdoorAir: true`): outdoor air through the unit whenever its fan runs; fan mode "outdoorAir" keeps the fan on while the ventilation schedule is on (as Honeybee does with occupancy).
+- Zone sizing for real systems: 13.9 °C / 50 °C supply air (DOE prototypes, Honeybee). Unmet hours use a 1.11 K (2 °F) tolerance in every conditioned run.
+- Cooling curves run to 55 °C outdoor by default (fitted to 46.1 °C; checked against ORNL measurements to 55 °C, project files `research/split-high-ambient.md`).
+- Honeybee check (`validation/honeybee-hvac/RESULTS.md`): with Honeybee's settings and equal sizes every annual total matches to 0.01 %.
 - 4 default programs in Baghdad: 0 severe errors.
-- **Open:** the DOE cooling curves stop at 46.1 °C; the Baghdad typical year has 108 hours above (to 50.9 °C), held at 46.1 °C performance. High-ambient (T3) curves needed before peak and power-cut results with split units are final.
+- Open: ductless indoor-fan power (331 Pa prototype fan until a cited figure is found); efficiency does not vary with unit size; Iraqi installed-efficiency figures.

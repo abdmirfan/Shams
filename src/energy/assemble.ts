@@ -35,22 +35,24 @@ export const DEFAULT_CONSTRUCTION_SETS: ConstructionSet[] = [{
 }];
 
 /**
- * Default real system (run mode "hvac"): a split unit at the ASHRAE 90.1-2019 minimum efficiency for a
- * 12,000 Btu/h (3.5 kW) packaged terminal heat pump, Table 6.8.1-4: EER = 14.0 - 0.300 x 12 = 10.4 and
- * COP(heating) = 3.7 - 0.052 x 12 = 3.08, converted to EnergyPlus gross COPs without the indoor fan with
- * 90.1-2013 Appendix G's equations (COP = 7.84e-8 EER Q + 0.338 EER; COP = 1.48e-7 COPh Q + 1.062 COPh,
- * Q in Btu/h): 3.52 cooling, 3.27 heating. Older units installed in Iraq are likely less efficient; no
- * cited Iraqi figures yet (docs/energy-hvac.md).
+ * Default real system (run mode "hvac"): a ductless wall split heat pump at the ASHRAE 90.1-2019 minimum for
+ * an air-cooled split-system heat pump under 65,000 Btu/h (Table 6.8.1-2: SEER 14.0, HSPF 8.2; values as
+ * NREL openstudio-standards lists them), converted to EnergyPlus gross COPs without the indoor fan with the
+ * Appendix G equations used for the DOE prototypes (COP = -0.0076 SEER² + 0.3796 SEER = 3.82;
+ * COP = -0.0296 HSPF² + 0.7134 HSPF = 3.86). Ductless: no outdoor-air duct (the program's outdoor air enters
+ * separately), indoor fan cycling with the compressor, no electric backup heater (Iraqi wall units generally
+ * have none). Older units installed in Iraq are likely less efficient; no cited Iraqi figures yet
+ * (docs/energy-hvac.md).
  */
 export const DEFAULT_HVAC_SYSTEMS: HvacSystem[] = [{
   id: "split-901-2019",
-  names: { en: "Split unit (ASHRAE 90.1-2019 minimum efficiency)", ar: "سبلت (أدنى كفاءة وفق ASHRAE 90.1-2019)" },
+  names: { en: "Wall split unit (ASHRAE 90.1-2019 minimum: SEER 14, HSPF 8.2)", ar: "سبلت جداري (أدنى كفاءة وفق ASHRAE 90.1-2019: SEER 14، HSPF 8.2)" },
   template: "split-heat-pump",
-  coolingCop: 3.52,
-  heatingCop: 3.27,
-  backupHeat: true,
-  fan: "outdoorAir",
-  outdoorAir: true,
+  coolingCop: 3.82,
+  heatingCop: 3.86,
+  backupHeat: false,
+  fan: "cycling",
+  outdoorAir: false,
 }];
 export const DEFAULT_HVAC_SYSTEM_ID = "split-901-2019";
 
