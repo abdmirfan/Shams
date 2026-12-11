@@ -12,13 +12,17 @@ import { lang, onLang } from "../../i18n";
 import { DEFAULT_CONSTRUCTION_SETS, DEFAULT_PROGRAMS } from "../../energy/assemble";
 import { chartSvg, cutHours, dateText, fsi, hourlyCsv, hoursText, iso, tableRows, tempText, thresholdHeads } from "./format";
 import { CONSTRUCTION_SET_IDS, NoRoomsError, PROGRAM_IDS, simulatePowerCut, type PowerCutDeps, type PowerCutResult, type Stage } from "./run";
-import { defaultSettings, normalizeSettings, parseThresholds, PATTERNS, wrapsYear, type CutPattern, type PowerCutSettings } from "./scenario";
+import { defaultSettings, normalizeSettings, parseThresholds, PATTERNS, type CutPattern, type PowerCutSettings } from "./scenario";
 import { AR, EN, fill, type PStrings } from "./strings";
 
 export const pstr = (): PStrings => (lang() === "ar" ? AR : EN);
 
-/** Whether the engine can run here: "ok", "noApp" (browser) or a reason it is missing. */
-export type EngineState = { ok: true } | { ok: false; why: "noApp" | "noHost" | "noModel" } | { ok: false; why: "missing"; detail: string };
+/**
+ * Whether the engine can run here: "ok", or why not: "noApp" (browser), "noHostRooms" / "noHostSha"
+ * (the host does not pass the rooms / the model's hash), "noModel", "noSha" (the open model has no
+ * recorded hash), "missing" (no EnergyPlus).
+ */
+export type EngineState = { ok: true } | { ok: false; why: "noApp" | "noHostRooms" | "noHostSha" | "noModel" | "noSha" } | { ok: false; why: "missing"; detail: string };
 
 export interface TaskLike {
   update(stage: string, fraction?: number | null): void;
@@ -62,6 +66,10 @@ export class PowerCutPanel {
   /** Last finished run, and whether the model changed after it. */
   last: PowerCutResult | null = null;
   private stale = false;
+  /** The model, site or climate changed while a run was going: its results are out of date at once. */
+  private changedDuringRun = false;
+  /** The last thresholds text could not be read (an inline hint is shown). */
+  private thresholdsBad = false;
   private chartRoom: string | null = null;
 
   constructor(private deps: PowerCutPanelDeps) {}
@@ -72,9 +80,15 @@ export class PowerCutPanel {
     if (this.root) this.build();
   }
   isRunning() { return this.busy; }
-  /** The model changed: results are out of date (a run in progress is not touched: the live link waits for it). */
+  /**
+   * The model, north, site, climate or room roles changed (analyses.modelChanged()). Results are out
+   * of date; a run in progress keeps going but its results will be marked out of date, since it may
+   * have read the old north or climate. A panel waiting for a model checks again.
+   */
   modelChanged() {
-    if (this.last && !this.busy) { this.stale = true; this.redrawResults(); }
+    if (this.busy) { this.changedDuringRun = true; return; }
+    if (this.last) { this.stale = true; this.redrawResults(); }
+    if (this.root && (this.view.kind === "blocked" || this.view.kind === "idle")) void this.checkEngine();
   }
   setActive(on: boolean) { if (on && this.root && this.view.kind === "idle") void this.checkEngine(); }
 
@@ -95,7 +109,12 @@ export class PowerCutPanel {
 
   cancel() { this.ctrl?.abort(); }
 
-  private changed() { this.deps.onEdit?.(); this.build(); }
+  /** Any control changed: settings are normalised in one place (limits that depend on each other), saved and redrawn. */
+  private changed() {
+    this.s = normalizeSettings(this.s, { programs: PROGRAM_IDS, constructionSets: CONSTRUCTION_SET_IDS });
+    this.deps.onEdit?.();
+    this.build();
+  }
 
   private async checkEngine() {
     const st = await this.deps.engine().catch((e): EngineState => ({ ok: false, why: "missing", detail: e instanceof Error ? e.message : String(e) }));
@@ -110,7 +129,7 @@ export class PowerCutPanel {
     const T = pstr();
     const s = this.s;
     clear(root);
-    const field = (label: string, ...control: (Node | string)[]) =>
+    const field = (label: string, ...control: (Node | string | null)[]) =>
       h("label", { class: "field stack", style: "flex-direction:column;align-items:stretch;gap:4px" }, h("span", {}, label), ...control);
     const sel = <V extends string>(label: string, value: V, opts: [V, string][], set: (v: V) => void, role?: string) =>
       field(label, h("select", { style: "width:100%;min-width:0", "data-role": role, disabled: this.busy, onchange: (e: Event) => { set((e.target as HTMLSelectElement).value as V); this.changed(); } },
@@ -120,7 +139,6 @@ export class PowerCutPanel {
         onchange: (e: Event) => {
           const v = Number((e.target as HTMLInputElement).value);
           if (Number.isFinite(v)) set(Math.min(max, Math.max(min, Math.round(v))));
-          this.s = normalizeSettings(this.s, { programs: PROGRAM_IDS, constructionSets: CONSTRUCTION_SET_IDS });
           this.changed();
         } }));
 
@@ -128,20 +146,26 @@ export class PowerCutPanel {
     const form = h("div", { class: "powercut-form", "data-role": "powercut-form" },
       h("h3", {}, T.scenarioTitle),
       sel(T.windowLabel, s.window, [["hottest", T.windowHottest], ["date", T.windowDate]], (v) => { this.s.window = v; }, "window"),
-      s.window === "date" ? sel(T.month, String(s.month), T.months.map((m, i) => [String(i + 1), m] as [string, string]), (v) => { this.s.month = Number(v); this.s = normalizeSettings(this.s, { programs: PROGRAM_IDS, constructionSets: CONSTRUCTION_SET_IDS }); }, "month") : null,
+      s.window === "date" ? sel(T.month, String(s.month), T.months.map((m, i) => [String(i + 1), m] as [string, string]), (v) => { this.s.month = Number(v); }, "month") : null,
       s.window === "date" ? numIn(T.day, s.day, 1, 31, (v) => { this.s.day = v; }, "day") : null,
       numIn(T.days, s.days, 1, 14, (v) => { this.s.days = v; }, "days"),
       sel(T.pattern, p, PATTERNS.map((k) => [k, T.patterns[k]] as [CutPattern, string]), (v) => { this.s.pattern = v; }, "pattern"),
       h("p", { class: "muted small" }, T.patternHints[p]),
       p === "daily" || p === "once" || p === "rotation" ? numIn(T.startHour, s.startHour, 0, 23, (v) => { this.s.startHour = v; }, "startHour") : null,
-      p === "daily" || p === "once" ? numIn(T.duration, s.durationH, 1, p === "daily" ? 24 : s.days * 24, (v) => { this.s.durationH = v; }, "duration") : null,
+      p === "daily" || p === "once" ? numIn(T.duration, s.durationH, 1, p === "daily" ? 24 : s.days * 24 - s.startHour, (v) => { this.s.durationH = v; }, "duration") : null,
       p === "rotation" ? numIn(T.offH, s.offH, 1, 24, (v) => { this.s.offH = v; }, "offH") : null,
       p === "rotation" ? numIn(T.onH, s.onH, 1, 24, (v) => { this.s.onH = v; }, "onH") : null,
       sel(T.program, s.programId, PROGRAM_IDS.map((id) => [id, programName(id)] as [string, string]), (v) => { this.s.programId = v; }, "program"),
       sel(T.construction, s.constructionSetId, CONSTRUCTION_SET_IDS.map((id) => [id, setName(id)] as [string, string]), (v) => { this.s.constructionSetId = v; }, "construction"),
       field(T.thresholds,
         h("input", { type: "text", value: s.thresholds.join(", "), "data-role": "thresholds", disabled: this.busy, style: "width:100%",
-          onchange: (e: Event) => { const v = parseThresholds((e.target as HTMLInputElement).value); if (v) { this.s.thresholds = v; this.changed(); } else (e.target as HTMLInputElement).value = this.s.thresholds.join(", "); } }),
+          onchange: (e: Event) => {
+            const v = parseThresholds((e.target as HTMLInputElement).value);
+            this.thresholdsBad = !v;
+            if (v) this.s.thresholds = v;
+            this.changed(); // redraws the field with the thresholds in use, and the hint when the text was not usable
+          } }),
+        this.thresholdsBad ? h("span", { class: "warn small", role: "alert", "data-role": "thresholds-bad" }, T.thresholdsBad) : null,
         h("span", { class: "muted small" }, T.thresholdsHint)),
       h("label", { class: "field" },
         h("input", { type: "checkbox", checked: s.baseline, "data-role": "baseline", disabled: this.busy, onchange: (e: Event) => { this.s.baseline = (e.target as HTMLInputElement).checked; this.changed(); } }),
@@ -174,6 +198,7 @@ export class PowerCutPanel {
     if (!st.ok) { this.busy = false; this.view = { kind: "blocked", state: st }; this.redrawResults(); return; }
     const ctrl = new AbortController();
     this.ctrl = ctrl;
+    this.changedDuringRun = false;
     this.view = { kind: "running", stage: "rooms" };
     this.build();
     const task = this.deps.startTask?.(T.taskTitle, { onCancel: () => ctrl.abort() });
@@ -187,7 +212,7 @@ export class PowerCutPanel {
       });
       if (ctrl.signal.aborted) throw new DOMException("Cancelled.", "AbortError");
       this.last = res;
-      this.stale = false;
+      this.stale = this.changedDuringRun;
       this.chartRoom = res.metrics[res.worst]?.roomId ?? null;
       this.view = { kind: "done" };
     } catch (e) {
@@ -195,6 +220,9 @@ export class PowerCutPanel {
       else if (e instanceof NoRoomsError) this.view = { kind: "noRooms" };
       else this.view = { kind: "failed", why: e instanceof Error ? e.message : String(e) };
     } finally {
+      // A change during a failed or cancelled run still makes the earlier results out of date.
+      if (this.changedDuringRun && this.last) this.stale = true;
+      this.changedDuringRun = false;
       task?.done();
       this.busy = false;
       this.ctrl = null;
@@ -214,7 +242,9 @@ export class PowerCutPanel {
       case "blocked": {
         const st = v.state;
         if (st.ok) break;
-        msg("warn", st.why === "missing" ? fill(T.noEngine, { why: st.detail }).trim() : st.why === "noApp" ? T.needsApp : st.why === "noHost" ? T.needsHost : T.noModel, "blocked");
+        const text = st.why === "missing" ? fill(T.noEngine, { why: st.detail }).trim()
+          : { noApp: T.needsApp, noHostRooms: T.needsRooms, noHostSha: T.needsHash, noModel: T.noModel, noSha: T.noSha }[st.why];
+        msg("warn", text, "blocked");
         break;
       }
       case "running": msg("muted", T.stages[v.stage], "running"); break;
@@ -234,8 +264,9 @@ export class PowerCutPanel {
     const startDay = Math.floor(r.window.start / 24);
     el.append(h("p", { class: "small", "data-role": "period" }, fill(T.windowLine, { from: dateText(startDay, T), to: dateText(startDay + r.settings.days - 1, T), days: iso(String(r.settings.days)) })));
     if (r.window.hottestMeanC !== undefined) el.append(h("p", { class: "muted small" }, fill(T.hottestNote, { days: iso(String(r.settings.days)), t: tempText(r.window.hottestMeanC) })));
-    if (wrapsYear(r.window)) el.append(h("p", { class: "warn small" }, T.wrapNote));
+    if (r.window.shiftedFromDay !== undefined) el.append(h("p", { class: "warn small", "data-role": "shifted" }, fill(T.shiftNote, { asked: dateText(r.window.shiftedFromDay, T), from: dateText(startDay, T) })));
     el.append(h("p", { class: "small", "data-role": "cuts" }, r.settings.pattern === "freeRunning" ? T.freeRunningLine : fill(T.cutsLine, { n: iso(String(r.cuts.length)), h: hoursText(cutHours(r.cuts), T) })));
+    if (r.settings.pattern !== "freeRunning" && r.settings.pattern !== "allOff" && r.cuts.some((c) => c.clipped)) el.append(h("p", { class: "muted small", "data-role": "clipped" }, T.clippedNote));
     el.append(h("p", { class: "muted small" }, T.gainsNote));
     if (r.missing.length) el.append(h("p", { class: "warn small" }, fill(T.roomsSkipped, { names: r.missing.map(fsi).join(T.listSep) })));
     const worst = r.metrics[r.worst];
@@ -278,8 +309,12 @@ export class PowerCutPanel {
     if (save) {
       const msg = h("p", { class: "muted small", role: "status" });
       el.append(h("button", { type: "button", class: "btn", "data-role": "save-csv", onclick: async () => {
-        const l = await save("power-cut-hourly.csv", await this.csv());
-        if (l) msg.textContent = fill(pstr().saved, { label: l });
+        try {
+          const l = await save("power-cut-hourly.csv", await this.csv());
+          if (l) msg.textContent = fill(pstr().saved, { label: l });
+        } catch (e) {
+          msg.textContent = fill(pstr().saveFailed, { why: e instanceof Error ? e.message : String(e) });
+        }
       } }, T.saveCsv), msg);
     }
     if (r.notes.length) {
@@ -292,16 +327,17 @@ export class PowerCutPanel {
     const r = this.last;
     if (!r) return "";
     const s = r.settings;
-    const pattern = s.pattern === "daily" ? `daily from ${s.startHour}:00 for ${s.durationH} h` : s.pattern === "once" ? `once from ${s.startHour}:00 on day 1 for ${s.durationH} h`
-      : s.pattern === "rotation" ? `rotation from ${s.startHour}:00 on day 1: ${s.offH} h off / ${s.onH} h on` : s.pattern === "allOff" ? "AC off for the whole period" : "no AC all year (free-running)";
+    const clipped = s.pattern !== "allOff" && s.pattern !== "freeRunning" && r.cuts.some((c) => c.clipped) ? " (the last cut is cut short by the end of the period)" : "";
+    const pattern = (s.pattern === "daily" ? `daily from ${s.startHour}:00 for ${s.durationH} h` : s.pattern === "once" ? `once from ${s.startHour}:00 on day 1 for ${s.durationH} h`
+      : s.pattern === "rotation" ? `rotation from ${s.startHour}:00 on day 1: ${s.offH} h off / ${s.onH} h on` : s.pattern === "allOff" ? "AC off for the whole period" : "no AC in the period or the 14 days before it (free-running)") + clipped;
     return hourlyCsv({
       window: r.window, cuts: r.cuts, rooms: r.rooms, scenario: r.scenario, baseline: r.baseline, outdoor: r.outdoor,
       comments: [
         "Noor power-cut survival study: simulation estimate (EnergyPlus), not a measurement or a safety guarantee.",
-        `Power cut: ${pattern}; ${s.days} day(s) from hour ${r.window.start} of the climate year${r.window.hottestMeanC !== undefined ? " (hottest period of the climate file)" : ""}.`,
+        `Power cut: ${pattern}; ${s.days} day(s) from hour ${r.window.start} of the climate year${r.window.hottestMeanC !== undefined ? " (hottest period of the climate file)" : ""}${r.window.shiftedFromDay !== undefined ? ` (moved earlier from day ${r.window.shiftedFromDay + 1} so that it ends by 31 December)` : ""}. EnergyPlus simulated the period and up to 14 days before it.`,
         `Program: ${s.programId}; construction set: ${s.constructionSetId}; reference temperatures: ${s.thresholds.join(", ")} C (Noor defaults, not health limits).`,
-        "People, lights and equipment follow the program's schedules during cuts; windows closed; ideal AC (no capacity limit) when available.",
-        `Climate: ${r.climateLabel}; EnergyPlus ${r.engineVersion}. Operative temperature = mean of air and mean radiant temperature, hourly mean. Times: local standard time of the climate file.`,
+        "People, lights and equipment follow the program's schedules during cuts; windows closed; ideal AC (no capacity limit, recovers instantly) when available; mechanical outdoor air stops with the AC.",
+        `Climate: ${r.climateLabel}; EnergyPlus ${r.engineVersion}. Operative temperature = mean of air and mean radiant temperature. Each value is the mean over the hour in the hour column (12:00-13:00 = EnergyPlus hour 13). Times: local standard time of the climate file.`,
       ],
     });
   }

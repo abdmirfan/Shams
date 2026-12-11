@@ -2,9 +2,9 @@
  * Registry entry for the power-cut survival study (src/ui/analyses/index.ts, tab "energy": it
  * runs EnergyPlus).
  *
- * Rooms come from the app's shared RoomStore (services.rooms). The imported
- * model's SHA-256 (for the result stamp) needs a host service the main build
- * has not added yet (PowerCutServices.modelSha); until it exists the panel says so. Climate text:
+ * Rooms come from the app's shared RoomStore (services.rooms); the imported
+ * model's SHA-256 for the result stamp from services.modelSha(). When either
+ * is missing the panel says which one. Climate text:
  * services.weatherText() (the future file when the project uses one), else
  * projectClimateText for the project's site and release. The engine is
  * runEnergyPlus (src/energy/run.ts) through the desktop engine runner.
@@ -18,14 +18,8 @@ import { runEnergyPlus } from "../../energy/run";
 import { libraryThermal } from "../../energy/thermal";
 import { PowerCutPanel, pstr, type EngineState, type PowerCutPanelDeps } from "./panel";
 
-/** Host service this study needs beyond HostServices (requested from the main build). */
-export interface PowerCutServices {
-  /** SHA-256 of the imported model (ProjectState.modelSha256), or null before an import. */
-  modelSha?(): string | null;
-}
-
 export function powerCutDeps(host: AnalysisHost): PowerCutPanelDeps {
-  const svc = host.services as HostServices & PowerCutServices;
+  const svc: HostServices = host.services;
   const site = () => host.site();
   return {
     run: {
@@ -50,8 +44,10 @@ export function powerCutDeps(host: AnalysisHost): PowerCutPanelDeps {
       const info = await engineInfo("energyplus");
       if (!info) return { ok: false, why: "noApp" };
       if (!info.available) return { ok: false, why: "missing", detail: info.error ?? "" };
-      if (!svc.rooms || !svc.modelSha) return { ok: false, why: "noHost" };
-      if (!host.model() || !svc.modelSha()) return { ok: false, why: "noModel" };
+      if (!svc.rooms) return { ok: false, why: "noHostRooms" };
+      if (!svc.modelSha) return { ok: false, why: "noHostSha" };
+      if (!host.model()) return { ok: false, why: "noModel" };
+      if (!svc.modelSha()) return { ok: false, why: "noSha" };
       return { ok: true };
     },
     startTask: (title, opts) => host.startTask(title, opts),

@@ -7,9 +7,10 @@
  *
  * Hours: index 0 = 1 January 00:00-01:00 of the climate file's (non-leap)
  * year, as everywhere in Noor (src/climate/epw.ts, src/energy/results.ts).
- * A window or a cut that runs past 31 December continues on 1 January of the
- * same file (indices wrap modulo 8760); the panel says that this is not a
- * continuous calendar.
+ * The study window never runs past 31 December: a chosen date too late in the
+ * year is moved earlier (studyWindow says so), because EnergyPlus simulates
+ * only the window and the days before it (RunOptions.runPeriod) and 1 January
+ * does not follow 31 December in a climate file.
  */
 
 export const HOURS = 8760;
@@ -38,7 +39,7 @@ export interface PowerCutSettings {
   pattern: CutPattern;
   /** Hour the cut starts, 0-23 (local standard time of the climate file). */
   startHour: number;
-  /** Length of each cut, hours ("daily": 1-24; "once": 1 to the window's length). */
+  /** Length of each cut, hours ("daily": 1-24; "once": 1 to the hours left in the window after the start hour). */
   durationH: number;
   /** Rotation: hours with power, hours without, 1-24 each. */
   onH: number;
@@ -64,9 +65,17 @@ export function defaultSettings(): PowerCutSettings {
   };
 }
 
-/** Parses "32, 35" into sorted unique thresholds within 25-50 °C (0.1 °C steps, at most 3), or null when nothing usable. */
+/** Arabic-Indic (U+0660-0669) and Extended Arabic-Indic (U+06F0-06F9) digits to ASCII, Arabic decimal separator to ".". */
+export function asciiDigits(text: string): string {
+  return text.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) & 0xf)).replace(/\u066B/g, ".");
+}
+
+/**
+ * Parses "32, 35" (Western or Arabic digits) into sorted unique thresholds within 25-50 °C (0.1 °C
+ * steps, at most 3), or null when nothing usable. Only plain decimals count ("0x20", "1e1" do not).
+ */
 export function parseThresholds(text: string): number[] | null {
-  const v = text.split(/[\s,;،]+/).filter(Boolean).map(Number).filter((x) => Number.isFinite(x) && x >= 25 && x <= 50);
+  const v = asciiDigits(text).split(/[\s,;،]+/).filter((t) => /^\d+(\.\d+)?$/.test(t)).map(Number).filter((x) => x >= 25 && x <= 50);
   const out = [...new Set(v.map((x) => Math.round(x * 10) / 10))].sort((a, b) => a - b).slice(0, 3);
   return out.length ? out : null;
 }
@@ -81,7 +90,9 @@ export function normalizeSettings(s: unknown, ids: { programs?: string[]; constr
   const month = int(o.month, 1, 12, d.month);
   const days = int(o.days, 1, 14, d.days);
   const pattern = PATTERNS.includes(o.pattern as CutPattern) ? (o.pattern as CutPattern) : d.pattern;
-  const maxDur = pattern === "daily" ? 24 : days * 24;
+  const startHour = int(o.startHour, 0, 23, d.startHour);
+  // "once": the cut ends by the end of the window (no silently clipped length).
+  const maxDur = pattern === "daily" ? 24 : pattern === "once" ? days * 24 - startHour : days * 24;
   const pick = (x: unknown, list: string[] | undefined, def: string) =>
     typeof x === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(x) && (!list || list.includes(x)) ? x : def;
   const th = Array.isArray(o.thresholds) ? parseThresholds(o.thresholds.filter((x) => typeof x === "number").join(",")) : null;
@@ -92,7 +103,7 @@ export function normalizeSettings(s: unknown, ids: { programs?: string[]; constr
     day: int(o.day, 1, MONTH_DAYS[month - 1], d.day),
     days,
     pattern,
-    startHour: int(o.startHour, 0, 23, d.startHour),
+    startHour,
     durationH: int(o.durationH, 1, maxDur, Math.min(d.durationH, maxDur)),
     onH: int(o.onH, 1, 24, d.onH),
     offH: int(o.offH, 1, 24, d.offH),
@@ -148,28 +159,24 @@ export function hottestPeriod(dryBulb: ArrayLike<number>, days = 7): { startDay:
   return { startDay: best, meanC: bestMean };
 }
 
-/** The study window: first hour of the year (0-8759) and its length in hours. */
+/** The study window: first hour of the year (0-8759) and its length in hours; start + hours <= 8760. */
 export interface StudyWindow {
   start: number;
   hours: number;
 }
 
-/** Hour index of window offset `o` (wraps past the end of the year). */
-export const hourAt = (w: StudyWindow, o: number) => (w.start + o) % HOURS;
-
-/** True when the window runs past 31 December into 1 January of the same file. */
-export const wrapsYear = (w: StudyWindow) => w.start + w.hours > HOURS;
-
 /** One period without AC, as offsets from the window's first hour: [from, to). */
 export interface Cut {
   from: number;
   to: number;
+  /** True when the end of the window cut this period short of the set length. */
+  clipped?: boolean;
 }
 
 /** The cuts inside the window (clipped to it), in time order. */
 export function cutsFor(s: Pick<PowerCutSettings, "pattern" | "startHour" | "durationH" | "onH" | "offH">, hours: number): Cut[] {
   const out: Cut[] = [];
-  const add = (from: number, to: number) => { if (from < hours && to > from) out.push({ from, to: Math.min(hours, to) }); };
+  const add = (from: number, to: number) => { if (from < hours && to > from) out.push(to > hours ? { from, to: hours, clipped: true } : { from, to }); };
   switch (s.pattern) {
     case "allOff":
     case "freeRunning":
@@ -182,7 +189,7 @@ export function cutsFor(s: Pick<PowerCutSettings, "pattern" | "startHour" | "dur
       const dur = Math.min(24, s.durationH);
       for (let d = 0; d * 24 < hours; d++) add(d * 24 + s.startHour, d * 24 + s.startHour + dur);
       // A 24-hour daily cut is one continuous cut: merge touching periods.
-      for (let i = out.length - 1; i > 0; i--) if (out[i - 1].to >= out[i].from) { out[i - 1].to = Math.max(out[i - 1].to, out[i].to); out.splice(i, 1); }
+      for (let i = out.length - 1; i > 0; i--) if (out[i - 1].to >= out[i].from) { out[i - 1] = { ...out[i - 1], ...out[i], from: out[i - 1].from }; out.splice(i, 1); }
       break;
     }
     case "rotation":
@@ -194,19 +201,47 @@ export function cutsFor(s: Pick<PowerCutSettings, "pattern" | "startHour" | "dur
 
 /**
  * Hourly availability for the engine: 1 (AC may run) every hour of the year except the cut hours
- * of the window (0). Hours outside the window keep the AC, so the building enters the window in
- * its usual air-conditioned state. Not used in "freeRunning" (the engine's free-running mode).
+ * of the window (0). 8760 values as the engine wants them; only the window and its lead-in days
+ * are simulated, and those lead-in days keep the AC, so the building enters the window in its usual
+ * air-conditioned state. Not used in "freeRunning" (the engine's free-running mode).
  */
 export function buildAvailability(w: StudyWindow, cuts: Cut[]): Uint8Array {
   const a = new Uint8Array(HOURS).fill(1);
-  for (const c of cuts) for (let o = c.from; o < c.to; o++) a[hourAt(w, o)] = 0;
+  for (const c of cuts) a.fill(0, w.start + c.from, w.start + c.to);
   return a;
 }
 
-/** The window for these settings: the chosen date, or the hottest period of `dryBulb`. */
-export function studyWindow(s: Pick<PowerCutSettings, "window" | "month" | "day" | "days">, dryBulb: ArrayLike<number>): StudyWindow & { hottestMeanC?: number } {
-  const hours = s.days * 24;
-  if (s.window === "date") return { start: dayOfYear(s.month, s.day) * 24, hours };
-  const h = hottestPeriod(dryBulb, s.days);
+/** Days simulated before the window so the building's mass starts from a realistic state. */
+export const LEAD_IN_DAYS = 14;
+
+/** The part of the year EnergyPlus simulates for this window (src/energy RunOptions.runPeriod). */
+export const runPeriodOf = (w: StudyWindow) => ({ startDay: w.start / 24, days: w.hours / 24, leadInDays: LEAD_IN_DAYS });
+
+/**
+ * The window's slice of a year series (8760 values), copied: index 0 = the hour before the window
+ * (NaN when there is none), index o + 1 = window offset o. Small, so the engine's whole-year buffers
+ * are not kept alive by the result.
+ */
+export function sliceWindow(year: ArrayLike<number>, w: StudyWindow): Float32Array {
+  const out = new Float32Array(w.hours + 1);
+  out[0] = w.start > 0 ? year[w.start - 1] : NaN;
+  for (let o = 0; o < w.hours; o++) out[o + 1] = year[w.start + o];
+  return out;
+}
+
+/**
+ * The window for these settings: the chosen date, or the hottest period of `dryBulb`. A chosen date
+ * whose period would run past 31 December starts earlier instead, so it ends on 31 December
+ * (`shiftedFromDay` = the day asked for).
+ */
+export function studyWindow(s: Pick<PowerCutSettings, "window" | "month" | "day" | "days">, dryBulb: ArrayLike<number>): StudyWindow & { hottestMeanC?: number; shiftedFromDay?: number } {
+  const days = Math.min(365, Math.max(1, Math.round(s.days)));
+  const hours = days * 24;
+  if (s.window === "date") {
+    const asked = dayOfYear(s.month, s.day);
+    const day = Math.min(asked, 365 - days);
+    return day === asked ? { start: day * 24, hours } : { start: day * 24, hours, shiftedFromDay: asked };
+  }
+  const h = hottestPeriod(dryBulb, days);
   return { start: h.startDay * 24, hours, hottestMeanC: h.meanC };
 }
