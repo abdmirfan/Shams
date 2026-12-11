@@ -125,6 +125,8 @@ export interface CaseDef {
   shading?: "southOverhang" | "eastWest";
   /** Heating and cooling setpoints by hour (°C); null = free floating. */
   heat: number[] | null; cool: number[] | null;
+  /** Night ventilation fan (650/950 series): 1409 m³/h from 18:00 to 07:00. */
+  nightVent?: true;
 }
 
 const flat = (v: number) => Array<number>(24).fill(v);
@@ -140,6 +142,14 @@ const lo = { ...base, wall: "wall-600", floor: "floor-600" };
 const hi = { ...base, wall: "wall-900", floor: "floor-900" };
 const ff = { heat: null, cool: null };
 const single = { heat: flat(19.9), cool: flat(20.1) };
+
+/**
+ * 650/950: heating off; cooling to 27 °C from 07:00 to 18:00 only; fan on from 18:00 to 07:00 at 1700 standard
+ * m³/h, 1409 m³/h after the altitude adjustment (the same adjustment that makes 0.5 ACH into 0.414; Modelica
+ * Buildings Case650, 2022 revision).
+ */
+const night = { heat: flat(-50), cool: Array.from({ length: 24 }, (_, i) => (i >= 7 && i < 18 ? 27 : 100)), nightVent: true as const };
+const FAN_M3S = 1409 / 3600;
 
 export const CASES: CaseDef[] = [
   { id: "600", title: "Low mass, south windows", ...lo },
@@ -160,14 +170,17 @@ export const CASES: CaseDef[] = [
   { id: "980", title: "900 with more insulation", ...hi, wall: "wall-980", roof: "roof-680" },
   { id: "985", title: "900 with 20/20 °C thermostat", ...hi, ...single },
   { id: "995", title: "980 with 20/20 °C thermostat", ...hi, wall: "wall-980", roof: "roof-680", ...single },
+  { id: "650", title: "600 with night ventilation, cooling by day only", ...lo, ...night },
+  { id: "950", title: "900 with night ventilation, cooling by day only", ...hi, ...night },
   { id: "600FF", title: "600 free floating", ...lo, ...ff },
   { id: "680FF", title: "680 free floating", ...lo, wall: "wall-680", roof: "roof-680", ...ff },
   { id: "900FF", title: "900 free floating", ...hi, ...ff },
   { id: "980FF", title: "980 free floating", ...hi, wall: "wall-980", roof: "roof-680", ...ff },
+  { id: "650FF", title: "650 free floating (night ventilation)", ...lo, ...ff, nightVent: true },
+  { id: "950FF", title: "950 free floating (night ventilation)", ...hi, ...ff, nightVent: true },
 ];
 
 export const UNSUPPORTED: Record<string, string> = {
-  "650, 650FF, 950, 950FF": "night ventilation fan (scheduled exhaust, no heat recovery): Noor has outdoor air only through the ideal-loads system, no plain ventilation fan yet",
   "960": "sunspace: two zones with a 200 mm concrete common wall; not built yet (needs the 960 geometry from the standard)",
 };
 
@@ -191,6 +204,7 @@ export function buildCase(c: CaseDef): { model: EnergyModel; issues: string[] } 
   room.conditioned = c.heat !== null;
   const schedules = [sched("always", "fraction", flat(1))];
   if (c.heat && c.cool) schedules.push(sched("heat", "temperature", c.heat), sched("cool", "temperature", c.cool));
+  if (c.nightVent) schedules.push(sched("night-fan", "fraction", Array.from({ length: 24 }, (_, i) => (i < 7 || i >= 18 ? 1 : 0))));
   const model: EnergyModel = {
     schema: 1,
     northDeg: 0,
@@ -203,6 +217,7 @@ export function buildCase(c: CaseDef): { model: EnergyModel; issues: string[] } 
       equipment: { wPerArea: 200 / (W * D), scheduleId: "always", radiantFraction: 0.6 },
       infiltration: { perExteriorArea: INFILTRATION_M3S / EXTERIOR_AREA, scheduleId: "always" },
       ventilation: null,
+      ventilationFan: c.nightVent ? { m3sPerArea: FAN_M3S / (W * D), scheduleId: "night-fan" } : null,
       setpoint: c.heat && c.cool ? { heatingScheduleId: "heat", coolingScheduleId: "cool" } : null,
       source: "ANSI/ASHRAE Standard 140-2023 Section 7",
     }],

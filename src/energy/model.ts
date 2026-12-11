@@ -146,6 +146,11 @@ export interface Program {
   infiltration: ({ perExteriorArea: number; perExteriorWallArea?: undefined } | { perExteriorWallArea: number; perExteriorArea?: undefined }) & { scheduleId: string } | null;
   /** Outdoor air, m³/s per person + per m² floor (ASHRAE 62.1 style) + air changes per hour (dwellings), summed. */
   ventilation: { perPerson: number; perArea: number; ach?: number; scheduleId?: string } | null;
+  /**
+   * A plain ventilation fan bringing in outdoor air (e.g. night flushing), m³/s per m² of floor, by schedule.
+   * Independent of the heating/cooling system: it runs in free-running runs too. No fan heat, no heat recovery.
+   */
+  ventilationFan?: { m3sPerArea: number; scheduleId: string } | null;
   setpoint: { heatingScheduleId: string; coolingScheduleId: string; humidifyingRh?: number; dehumidifyingRh?: number } | null;
   /** Where the values come from (cited on the Methods page). */
   source: string;

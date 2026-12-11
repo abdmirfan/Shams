@@ -213,7 +213,7 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
 ## BESTEST (ASHRAE Standard 140, Section 7)
 
 `tools/engines/bestest/` builds the standard's cases 600-995 through Noor's own pipeline: `makeRooms`, then `EnergyModel`, then `writeIdf`. It runs them in EnergyPlus and compares the results with the acceptance limits and the reference programs. The run command, sources and the full results table are in its README.md.
-- Result on 2026-12-11 (after the Opus review): 35 of 36 annual loads are inside the acceptance limits, with 0 severe errors. Case 900 cooling fails: 2.757 MWh against 2.35-2.60 (EnergyPlus's own run: 2.489). Inside convection is the likely cause (the adaptive algorithm gives 2.54); not changed, so Noor is not tuned to the test.
+- Result on 2026-12-11 (after the Opus review): 39 of 40 annual loads are inside the acceptance limits (650/950 night-ventilation cases added with `Program.ventilationFan`), with 0 severe errors. Case 900 cooling fails: 2.757 MWh against 2.35-2.60 (EnergyPlus's own run: 2.489). Inside convection is the likely cause (the adaptive algorithm gives 2.54); not changed, so Noor is not tuned to the test.
 - Compared with EnergyPlus's own Standard 140 result:
   - heating is 5-14 % lower (23-27 % in 980/995, small loads);
   - cooling is 1-13 % higher; with detailed glazing layers only 1.6-2.7 %, so most of the gap is the simple-glazing model.
@@ -223,7 +223,8 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
   - `radiantFraction` on equipment;
   - sub-hourly day schedules;
   - the `terrain` option on `writeIdf`. The default stays "City"; terrain moved BESTEST cooling by up to 10 %, so the app should let the user set it.
-- Not run yet: 650/950 (needs a scheduled ventilation fan) and 960 (sunspace).
+- `Program.ventilationFan {m3sPerArea, scheduleId}`: a plain outdoor-air fan (ZoneVentilation:DesignFlowRate, intake, no fan heat), runs in free-running mode too; for night flushing.
+- Not run yet: 960 (sunspace).
 
 ## Tests
 
