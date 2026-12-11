@@ -1,0 +1,234 @@
+/**
+ * The energy model: rooms (thermal zones), their faces, apertures, doors and
+ * shades, plus programs (loads), schedules and construction choices. It is
+ * Noor's own schema. It plays the role of a Honeybee Model, but no Honeybee
+ * code is used. EnergyPlus input is written from it (idf.ts), and the
+ * architect tools and reports read rooms and results from it.
+ *
+ * Conventions:
+ * - metres, world coordinates, Z up, north given by `northDeg` (CCW from +Y,
+ *   as the rest of Noor: src/solar/time.ts);
+ * - polygons are planar, listed counter-clockwise seen from OUTSIDE the room,
+ *   so the right-hand normal points out of the room (EnergyPlus
+ *   "Counterclockwise" vertex entry, UpperLeftCorner start is not required);
+ * - ids are stable strings (letters, digits, '-', '_'): they become EnergyPlus
+ *   object names and link results back to rooms, faces and apertures.
+ *
+ * Plain data: no THREE, no DOM (runs in workers and tests).
+ */
+
+export type Vec3 = [number, number, number];
+/** Planar polygon, counter-clockwise seen from outside. */
+export type Polygon = Vec3[];
+
+export type FaceType = "wall" | "roof" | "floor" | "airBoundary";
+
+export type Boundary =
+  | { kind: "outdoors"; sun: boolean; wind: boolean }
+  | { kind: "ground" }
+  | { kind: "adiabatic" }
+  /** The matching face of a neighbouring room (interior wall, floor/ceiling). */
+  | { kind: "surface"; roomId: string; faceId: string };
+
+export interface EnergyAperture {
+  id: string;
+  name: string;
+  polygon: Polygon;
+  /** Glazing material id in the material library (src/materials). */
+  glazingId: string;
+  operable: boolean;
+  /** Fraction of the aperture area that opens when operable (EnergyPlus natural ventilation); default 0.5. */
+  openFraction?: number;
+}
+
+export interface EnergyDoor {
+  id: string;
+  name: string;
+  polygon: Polygon;
+  /** Construction id (opaque) or glazing id (glass door). */
+  constructionId: string;
+  glass: boolean;
+}
+
+export interface EnergyFace {
+  id: string;
+  name: string;
+  type: FaceType;
+  polygon: Polygon;
+  boundary: Boundary;
+  /** Construction id; null = the room's construction set default for this type and boundary. */
+  constructionId: string | null;
+  apertures: EnergyAperture[];
+  doors: EnergyDoor[];
+}
+
+export interface EnergyRoom {
+  id: string;
+  name: string;
+  faces: EnergyFace[];
+  /** Program (loads + schedules) id. */
+  programId: string;
+  /** Construction set id. */
+  constructionSetId: string;
+  /** Heated/cooled (true) or free-running (false) in an HVAC run. */
+  conditioned: boolean;
+  /** Counts for occupied-hours metrics, LEED "regularly occupied", TM52/59 (reports thread). */
+  regularlyOccupied: boolean;
+  /** Identical rooms simulated once and counted n times (EnergyPlus zone multiplier). */
+  multiplier: number;
+  storey?: string;
+  /** Imported objects this room was made from (src/import object ids). */
+  sourceObjectIds: string[];
+}
+
+export interface EnergyShade {
+  id: string;
+  name: string;
+  polygon: Polygon;
+  /** context = neighbours, trees, terrain; attached = louvres, overhangs, fins on the building. */
+  kind: "context" | "attached";
+  /** Solar transmittance 0-1 (trees, screens); constant, or a schedule id. */
+  transmittance?: number | string;
+  /** Solar and visible reflectance, for EnergyPlus reflection calculation (default 0.2). */
+  reflectance?: number;
+}
+
+/** Fraction schedules hold 0-1; temperature schedules °C; on/off 0 or 1. */
+export type ScheduleType = "fraction" | "temperature" | "onoff" | "activity";
+
+/**
+ * A yearly schedule as day profiles. Iraq's weekend is Friday and Saturday,
+ * so day types are named by role, not by weekday: `workday` runs on the
+ * project's working days, `weekend` on the rest (see Calendar).
+ */
+export interface Schedule {
+  id: string;
+  names: { en: string; ar: string };
+  type: ScheduleType;
+  /** 24 hourly values for each day type; hour i covers i:00-(i+1):00. */
+  days: { workday: number[]; weekend: number[]; holiday?: number[]; summerDesign?: number[]; winterDesign?: number[] };
+  /** Optional month-by-month override of the day profiles (e.g. school holidays). */
+  months?: Partial<Record<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12, { workday: number[]; weekend: number[] }>>;
+  /** Or a full 8760-value year (from a file or a power-cut scenario); takes precedence over `days`. */
+  hourly?: number[];
+}
+
+export interface Calendar {
+  /** 0 = Sunday ... 6 = Saturday. Iraq: Sunday-Thursday. */
+  workdays: number[];
+  /** Day of week of 1 January in the simulated year (EnergyPlus RunPeriod start day). */
+  jan1: number;
+  /** Public holidays as [month, day]. */
+  holidays: [number, number][];
+}
+
+export const IRAQ_CALENDAR: Calendar = { workdays: [0, 1, 2, 3, 4], jan1: 0, holidays: [] };
+
+export interface Program {
+  id: string;
+  names: { en: string; ar: string };
+  /** People per m² of floor, and the occupancy schedule. */
+  people: { perArea: number; scheduleId: string; activityScheduleId: string } | null;
+  /** W/m² installed, with schedule. */
+  lighting: { wPerArea: number; scheduleId: string } | null;
+  equipment: { wPerArea: number; scheduleId: string } | null;
+  /** Infiltration, m³/s per m² of exterior surface area (Honeybee's convention). */
+  infiltration: { perExteriorArea: number; scheduleId: string } | null;
+  /** Outdoor air, m³/s per person + per m² floor (ASHRAE 62.1 style). */
+  ventilation: { perPerson: number; perArea: number; scheduleId?: string } | null;
+  setpoint: { heatingScheduleId: string; coolingScheduleId: string; humidifyingRh?: number; dehumidifyingRh?: number } | null;
+  /** Where the values come from (cited on the Methods page). */
+  source: string;
+}
+
+export interface ConstructionSet {
+  id: string;
+  names: { en: string; ar: string };
+  /** Material-library construction ids (src/materials Construction) by face role. */
+  exteriorWall: string;
+  interiorWall: string;
+  roof: string;
+  /** Floor over another room. */
+  interiorFloor: string;
+  groundFloor: string;
+  /** Floor exposed to outside air (over a pilotis). */
+  exposedFloor: string;
+  window: string;
+  skylight: string;
+  door: string;
+}
+
+export interface EnergyModel {
+  schema: 1;
+  /** Degrees CCW from +Y to true north (Noor convention). */
+  northDeg: number;
+  rooms: EnergyRoom[];
+  shades: EnergyShade[];
+  programs: Program[];
+  schedules: Schedule[];
+  constructionSets: ConstructionSet[];
+  calendar: Calendar;
+  /** Inputs this model was built from, for the result stamp. */
+  source: { modelSha: string; materialsLibrary: string };
+}
+
+// ---------------------------------------------------------------- geometry
+
+const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+/** Area vector (Newell): direction = outward normal, length = area. */
+export function areaVector(p: Polygon): Vec3 {
+  const n: Vec3 = [0, 0, 0];
+  for (let i = 0; i < p.length; i++) {
+    const a = p[i], b = p[(i + 1) % p.length];
+    n[0] += (a[1] - b[1]) * (a[2] + b[2]);
+    n[1] += (a[2] - b[2]) * (a[0] + b[0]);
+    n[2] += (a[0] - b[0]) * (a[1] + b[1]);
+  }
+  return [n[0] / 2, n[1] / 2, n[2] / 2];
+}
+
+export const polygonArea = (p: Polygon) => Math.hypot(...areaVector(p));
+
+export function unitNormal(p: Polygon): Vec3 {
+  const v = areaVector(p);
+  const l = Math.hypot(...v) || 1;
+  return [v[0] / l, v[1] / l, v[2] / l];
+}
+
+/** Floor area: sum of floor faces (gross, as EnergyPlus reports zone floor area). */
+export function roomFloorArea(r: EnergyRoom): number {
+  return r.faces.filter((f) => f.type === "floor").reduce((s, f) => s + polygonArea(f.polygon), 0);
+}
+
+/**
+ * Volume of the closed room by the divergence theorem over its faces
+ * (outward polygons). Faces must close the volume; an open room returns
+ * a wrong value, so `validateModel` checks closure first.
+ */
+export function roomVolume(r: EnergyRoom): number {
+  let v = 0;
+  for (const f of r.faces) {
+    const p = f.polygon;
+    for (let i = 1; i + 1 < p.length; i++) {
+      const c = cross(sub(p[i], p[0]), sub(p[i + 1], p[0]));
+      v += (p[0][0] * c[0] + p[0][1] * c[1] + p[0][2] * c[2]) / 6;
+    }
+  }
+  return v;
+}
+
+/** Tilt from vertical-up normal: 0 = roof facing up, 90 = wall, 180 = floor facing down. */
+export function tiltDeg(p: Polygon): number {
+  return (Math.acos(Math.max(-1, Math.min(1, unitNormal(p)[2]))) * 180) / Math.PI;
+}
+
+/** Azimuth of the outward normal, degrees clockwise from true north (0 N, 90 E). NaN for horizontal. */
+export function azimuthDeg(p: Polygon, northDeg: number): number {
+  const n = unitNormal(p);
+  if (Math.hypot(n[0], n[1]) < 1e-6) return NaN;
+  // Project angle: from +Y clockwise is atan2(x, y); north is northDeg CCW from +Y.
+  const fromY = (Math.atan2(n[0], n[1]) * 180) / Math.PI;
+  return (((fromY + northDeg) % 360) + 360) % 360;
+}

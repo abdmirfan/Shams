@@ -1,0 +1,603 @@
+/**
+ * EnergyPlus input (IDF, version 25.2) from Noor's energy model. Own code:
+ * object choices follow the EnergyPlus Input Output Reference, defaults
+ * follow Honeybee's documented defaults so results can be compared with it.
+ *
+ * What is written:
+ * - simulation settings: whole year from the climate file, 6 time steps per
+ *   hour, CTF heat balance, TARP inside / DOE-2 outside convection,
+ *   full exterior shadowing with reflections off, as Honeybee's defaults;
+ * - materials and constructions from the thermal data (thermal.ts): opaque
+ *   layers as Material / Material:AirGap, glazing as
+ *   WindowMaterial:SimpleGlazingSystem (U, SHGC, VT);
+ * - zones, surfaces (BuildingSurface:Detailed), windows and doors
+ *   (FenestrationSurface:Detailed), shades (Shading:Building:Detailed);
+ * - schedules (Schedule:Compact by day type, or Schedule:File for 8760
+ *   values), loads (People, Lights, ElectricEquipment, infiltration, outdoor
+ *   air) and setpoints;
+ * - in ideal-loads mode, an ideal loads air system per conditioned zone with
+ *   an availability schedule (power-cut patterns); in free-running mode no
+ *   heating, cooling or thermostat at all;
+ * - hourly outputs that results.ts reads.
+ *
+ * The output is deterministic: the same model and options give the same bytes
+ * (the input hash in the result stamp depends on it).
+ */
+import { azimuthDeg, polygonArea, roomFloorArea, tiltDeg, unitNormal, type Boundary, type EnergyFace, type EnergyModel, type EnergyRoom, type Polygon, type Schedule } from "./model";
+import type { RunOptions } from "./results";
+import type { DesignConditions } from "./design-days";
+
+export const IDF_VERSION = "25.2";
+
+/** One opaque layer as EnergyPlus needs it. */
+export type EnergyLayer =
+  | {
+      kind: "material";
+      name: string;
+      roughness: "VeryRough" | "Rough" | "MediumRough" | "MediumSmooth" | "Smooth" | "VerySmooth";
+      thickness: number; // m
+      conductivity: number; // W/m·K
+      density: number; // kg/m³
+      specificHeat: number; // J/kg·K
+      thermalAbsorptance: number;
+      solarAbsorptance: number;
+      visibleAbsorptance: number;
+    }
+  | { kind: "airGap"; name: string; resistance: number /* m²K/W */ };
+
+/** Where thermal data comes from (the material library in the app, stubs in tests). */
+export interface ThermalData {
+  /** Opaque construction layers, outside first, and the U-value Noor shows for it. */
+  opaque(constructionId: string): { layers: EnergyLayer[]; uValue: number };
+  /** Glazing whole-unit values. */
+  glazing(glazingId: string): { u: number; shgc: number; vt: number };
+}
+
+export interface IdfInput {
+  model: EnergyModel;
+  options: RunOptions;
+  thermal: ThermalData;
+  /** Site from the climate file header (used for design days and the IDF header; the run takes the EPW's own). */
+  site: { name: string; latitude: number; longitude: number; timeZone: number; elevation: number };
+  /**
+   * Ground contact. "kiva" (default): EnergyPlus's Kiva 2-D ground model,
+   * driven by the climate file, for every floor on the ground (slab on grade,
+   * exposed perimeter from the walls standing on its edges; no ground
+   * temperatures needed). "fixed": the plain Ground boundary with
+   * `groundTemps` (monthly °C) or EnergyPlus's constant 18 °C, as Honeybee
+   * writes it (for like-for-like validation).
+   */
+  ground?: "kiva" | "fixed";
+  /** Monthly building-surface ground temperatures, °C ("fixed" ground only); omitted = EnergyPlus default (18 °C). */
+  groundTemps?: number[];
+  /**
+   * Design-day conditions (design-days.ts). With them the ideal-loads system
+   * is sized on the design days (Honeybee's way: capacity and air-flow limits
+   * autosized, sizing factors 1.25 heating / 1.15 cooling, differential
+   * dry-bulb economizer). Without them it has no limits and no economizer
+   * (EnergyPlus needs a cooling air-flow limit for an economizer).
+   */
+  designDays?: DesignConditions;
+}
+
+export interface IdfOutput {
+  idf: string;
+  /** Extra files the IDF refers to (Schedule:File CSVs), written next to it. */
+  files: { name: string; text: string }[];
+  /** Notes for the run log (fallbacks used, objects skipped). */
+  notes: string[];
+}
+
+// ---------------------------------------------------------------- formatting
+
+/** Invariant number text: no exponent for ordinary values, at most 6 decimals, "-0" avoided. */
+export function num(x: number): string {
+  if (!Number.isFinite(x)) throw new Error(`not a finite number: ${x}`);
+  const r = Math.round(x * 1e6) / 1e6;
+  return (Object.is(r, -0) ? 0 : r).toString();
+}
+
+/**
+ * EnergyPlus names: no commas, semicolons or '!', at most 100 characters,
+ * and nothing the engine runner reads as a path or a macro ('\\', "..", a
+ * leading '/', '~', '#' or drive letter), which it would refuse.
+ */
+export function safeName(s: string): string {
+  const clean = s.replace(/[,;!\r\n\\]/g, "_").replace(/\.\.+/g, "_").trim().replace(/^[/~#]/, "_").replace(/^([A-Za-z]):/, "$1_");
+  if (!clean) throw new Error("empty EnergyPlus name");
+  if (clean.length > 100) throw new Error(`EnergyPlus name too long: ${clean.slice(0, 40)}…`);
+  return clean;
+}
+
+/** FNV-1a, 32 bits, as 8 hex digits: short stable suffixes for names. */
+function fnv(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, "0");
+}
+
+class Writer {
+  private out: string[] = [];
+  obj(cls: string, fields: (string | number | null | undefined)[], comment?: string) {
+    if (comment) this.out.push(`! ${comment.replace(/[\r\n]/g, " ")}`);
+    const vals = fields.map((f) => (f === null || f === undefined ? "" : typeof f === "number" ? num(f) : f));
+    // Trailing blanks are dropped (optional fields).
+    while (vals.length && vals[vals.length - 1] === "") vals.pop();
+    if (!vals.length) { this.out.push(`${cls};`, ""); return; }
+    this.out.push(`${cls},`);
+    vals.forEach((v, i) => this.out.push(`  ${v}${i === vals.length - 1 ? ";" : ","}`));
+    this.out.push("");
+  }
+  text() { return this.out.join("\n"); }
+}
+
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/** "Until: hh:mm, v" pairs of one 24-hour profile, merging equal neighbours. */
+function untilFields(day: number[], name: string): string[] {
+  if (day.length !== 24 || day.some((v) => !Number.isFinite(v))) throw new Error(`schedule ${name}: a day needs 24 finite values`);
+  const f: string[] = [];
+  for (let h = 0; h < 24; h++) {
+    if (h < 23 && day[h + 1] === day[h]) continue;
+    f.push(`Until: ${String(h + 1).padStart(2, "0")}:00`, num(day[h]));
+  }
+  return f;
+}
+
+const TYPE_LIMITS: Record<Schedule["type"], string> = { fraction: "Fraction", temperature: "Temperature", onoff: "OnOff", activity: "ActivityLevel" };
+
+function writeSchedule(w: Writer, s: Schedule, model: EnergyModel, files: IdfOutput["files"]) {
+  const name = safeName(s.id);
+  const limits = TYPE_LIMITS[s.type];
+  if (s.hourly) {
+    if (s.hourly.length !== 8760 || s.hourly.some((v) => !Number.isFinite(v))) throw new Error(`schedule ${s.id}: hourly needs 8760 finite values`);
+    const file = `sch-${name.replace(/[^A-Za-z0-9_-]/g, "_")}.csv`;
+    files.push({ name: file, text: s.hourly.map(num).join("\n") + "\n" });
+    w.obj("Schedule:File", [name, limits, file, 1, 0, 8760, "Comma", "No", 60]);
+    return;
+  }
+  const work = model.calendar.workdays.map((d) => DAY_NAMES[d]);
+  const weekend = DAY_NAMES.filter((_, i) => !model.calendar.workdays.includes(i));
+  const f: string[] = [name, limits];
+  const block = (p: { workday: number[]; weekend: number[] }) => {
+    if (work.length) f.push(`For: ${work.join(" ")}`, ...untilFields(p.workday, s.id));
+    if (weekend.length) f.push(`For: ${weekend.join(" ")}`, ...untilFields(p.weekend, s.id));
+    f.push("For: Holidays", ...untilFields(s.days.holiday ?? p.weekend, s.id));
+    f.push("For: SummerDesignDay", ...untilFields(s.days.summerDesign ?? p.workday, s.id));
+    f.push("For: WinterDesignDay", ...untilFields(s.days.winterDesign ?? p.workday, s.id));
+    f.push("For: AllOtherDays", ...untilFields(p.workday, s.id));
+  };
+  if (!s.months) {
+    f.push("Through: 12/31");
+    block(s.days);
+  } else {
+    // Consecutive months with the same profile share one Through block.
+    for (let m = 1; m <= 12; m++) {
+      const cur = s.months[m as 1] ?? s.days;
+      const next = m < 12 ? s.months[(m + 1) as 1] ?? s.days : null;
+      if (next && JSON.stringify(next) === JSON.stringify(cur)) continue;
+      f.push(`Through: ${String(m).padStart(2, "0")}/${MONTH_DAYS[m - 1]}`);
+      block(cur);
+    }
+  }
+  w.obj("Schedule:Compact", f);
+}
+
+// ---------------------------------------------------------------- geometry
+
+/**
+ * The polygon's vertices, started at its upper-left corner as seen from outside.
+ * GlobalGeometryRules says UpperLeftCorner, and EnergyPlus relies on it: with walls
+ * and windows started at the lower-left corner, an overhang over a south window
+ * shaded almost nothing in 25.2 (window solar +38 % against the same model with
+ * upper-left starts). The order around the polygon (counterclockwise) is kept.
+ * "Up" is world +z laid onto the surface; on a level surface it is +y (plan north).
+ */
+export function upperLeftFirst(p: Polygon): Polygon {
+  const n = unitNormal(p);
+  const dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const onPlane = (d: [number, number, number]): [number, number, number] | null => {
+    const k = dot(d, n);
+    const v: [number, number, number] = [d[0] - k * n[0], d[1] - k * n[1], d[2] - k * n[2]];
+    const l = Math.hypot(...v);
+    return l < 1e-6 ? null : [v[0] / l, v[1] / l, v[2] / l];
+  };
+  const up = onPlane([0, 0, 1]) ?? onPlane([0, 1, 0])!;
+  // right = up x normal: seen from outside (looking along -normal), +right is to the right
+  const right = [up[1] * n[2] - up[2] * n[1], up[2] * n[0] - up[0] * n[2], up[0] * n[1] - up[1] * n[0]];
+  const top = Math.max(...p.map((v) => dot(v, up)));
+  let best = -1;
+  for (let i = 0; i < p.length; i++) {
+    if (dot(p[i], up) < top - 1e-4) continue;
+    if (best < 0 || dot(p[i], right) < dot(p[best], right)) best = i;
+  }
+  return [...p.slice(best), ...p.slice(0, best)];
+}
+
+function vertices(p: Polygon): number[] {
+  if (p.length < 3) throw new Error("a polygon needs at least 3 vertices");
+  const out: number[] = [p.length];
+  for (const v of upperLeftFirst(p)) out.push(v[0], v[1], v[2]);
+  return out;
+}
+
+function surfaceType(f: EnergyFace): string {
+  if (f.type === "wall" || f.type === "airBoundary") return "Wall";
+  if (f.type === "floor") return "Floor";
+  // A roof with a room above is that room's floor's partner: EnergyPlus calls it a ceiling.
+  return f.boundary.kind === "surface" ? "Ceiling" : "Roof";
+}
+
+function boundaryFields(b: Boundary): [string, string, string, string] {
+  switch (b.kind) {
+    case "outdoors": return ["Outdoors", "", b.sun ? "SunExposed" : "NoSun", b.wind ? "WindExposed" : "NoWind"];
+    case "ground": return ["Ground", "", "NoSun", "NoWind"];
+    case "adiabatic": return ["Adiabatic", "", "NoSun", "NoWind"];
+    case "surface": return ["Surface", safeName(b.faceId), "NoSun", "NoWind"];
+  }
+}
+
+/** Default construction id of a face from its room's construction set. */
+function setConstruction(model: EnergyModel, room: EnergyRoom, f: EnergyFace): string {
+  const set = model.constructionSets.find((c) => c.id === room.constructionSetId);
+  if (!set) throw new Error(`room ${room.id}: construction set ${room.constructionSetId} not found`);
+  const b = f.boundary.kind;
+  if (f.type === "wall" || f.type === "airBoundary") return b === "outdoors" ? set.exteriorWall : b === "ground" ? set.exteriorWall : set.interiorWall;
+  if (f.type === "roof") return b === "surface" || b === "adiabatic" ? set.interiorFloor : set.roof;
+  return b === "ground" ? set.groundFloor : b === "outdoors" ? set.exposedFloor : set.interiorFloor;
+}
+
+/**
+ * Length of a floor's edges that carry an outside wall of the same room (the
+ * slab's exposed perimeter for Kiva). An edge counts when a wall with an
+ * outdoors boundary has both its end points on it (within 1 mm).
+ */
+export function exposedPerimeter(room: EnergyRoom, floor: EnergyFace): number {
+  const p = floor.polygon;
+  const near = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1e-3;
+  const onSegment = (q: number[], a: number[], b: number[]) => {
+    const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], aq = [q[0] - a[0], q[1] - a[1], q[2] - a[2]];
+    const l2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2;
+    const t = (aq[0] * ab[0] + aq[1] * ab[1] + aq[2] * ab[2]) / l2;
+    return t >= -1e-6 && t <= 1 + 1e-6 && near(q, [a[0] + t * ab[0], a[1] + t * ab[1], a[2] + t * ab[2]]);
+  };
+  let total = 0;
+  for (let i = 0; i < p.length; i++) {
+    const a = p[i], b = p[(i + 1) % p.length];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    // Covered length: walls standing on this edge, measured along it.
+    let covered = 0;
+    for (const w of room.faces) {
+      if (w.type !== "wall" || w.boundary.kind !== "outdoors") continue;
+      const on = w.polygon.filter((q) => onSegment(q, a, b));
+      if (on.length < 2) continue;
+      const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const ts = on.map((q) => ((q[0] - a[0]) * ab[0] + (q[1] - a[1]) * ab[1] + (q[2] - a[2]) * ab[2]) / len);
+      covered += Math.max(...ts) - Math.min(...ts);
+    }
+    total += Math.min(len, covered);
+  }
+  return total;
+}
+
+// ---------------------------------------------------------------- main
+
+/**
+ * Checks that the model can be written: unique ids, closed references,
+ * matching interior pairs, apertures inside their face's plane. Returns
+ * problems in plain words (empty = fine).
+ */
+export function checkModel(model: EnergyModel): string[] {
+  const problems: string[] = [];
+  const ids = new Map<string, string>();
+  const claim = (id: string, what: string) => {
+    const k = id.toLowerCase();
+    if (ids.has(k)) problems.push(`Two objects share the id "${id}" (${ids.get(k)} and ${what}).`);
+    else ids.set(k, what);
+  };
+  const faces = new Map<string, { room: EnergyRoom; face: EnergyFace }>();
+  for (const r of model.rooms) {
+    claim(r.id, `room ${r.name}`);
+    if (!r.faces.length) problems.push(`Room ${r.name} has no faces.`);
+    if (!(r.multiplier >= 1 && Number.isInteger(r.multiplier))) problems.push(`Room ${r.name}: multiplier must be a whole number ≥ 1.`);
+    if (!model.programs.some((p) => p.id === r.programId)) problems.push(`Room ${r.name}: program ${r.programId} not found.`);
+    for (const f of r.faces) {
+      claim(f.id, `face of ${r.name}`);
+      faces.set(f.id, { room: r, face: f });
+      if (polygonArea(f.polygon) < 1e-6) problems.push(`Face ${f.id} of ${r.name} has no area.`);
+      for (const a of f.apertures) claim(a.id, `window of ${r.name}`);
+      for (const d of f.doors) claim(d.id, `door of ${r.name}`);
+    }
+  }
+  for (const s of model.shades) claim(s.id, "shade");
+  for (const { room, face } of faces.values()) {
+    if (face.boundary.kind !== "surface") continue;
+    const other = faces.get(face.boundary.faceId);
+    if (!other) { problems.push(`Face ${face.id} of ${room.name} faces ${face.boundary.faceId}, which does not exist.`); continue; }
+    if (other.room.id !== face.boundary.roomId) problems.push(`Face ${face.id}: its neighbour ${other.face.id} belongs to ${other.room.id}, not ${face.boundary.roomId}.`);
+    if (other.face.boundary.kind !== "surface" || other.face.boundary.faceId !== face.id) problems.push(`Faces ${face.id} and ${other.face.id} do not point at each other.`);
+    if (Math.abs(polygonArea(other.face.polygon) - polygonArea(face.polygon)) > 0.01 * polygonArea(face.polygon) + 1e-4) problems.push(`Faces ${face.id} and ${other.face.id} are neighbours but differ in area.`);
+  }
+  return problems;
+}
+
+export function writeIdf(input: IdfInput): IdfOutput {
+  const { model, options, thermal, site } = input;
+  const problems = checkModel(model);
+  if (problems.length) throw new Error(`The energy model has problems:\n${problems.join("\n")}`);
+  const w = new Writer();
+  const files: IdfOutput["files"] = [];
+  const notes: string[] = [];
+  const conditioned = options.mode !== "free-running";
+
+  w.obj("Version", [IDF_VERSION]);
+  const sizing = conditioned && !!input.designDays;
+  // Zone sizing, system sizing, plant sizing, run sizing periods, run weather file, HVAC sizing run, max HVAC sizing passes.
+  w.obj("SimulationControl", [sizing ? "Yes" : "No", "No", "No", "No", "Yes", "No", 1]);
+  w.obj("Building", [safeName(site.name || "Building"), model.northDeg, "City", 0.04, 0.4, "FullExterior", 25, 6]);
+  w.obj("Timestep", [6]);
+  w.obj("GlobalGeometryRules", ["UpperLeftCorner", "Counterclockwise", "Relative", "Relative", "Relative"]);
+  w.obj("SurfaceConvectionAlgorithm:Inside", ["TARP"]);
+  w.obj("SurfaceConvectionAlgorithm:Outside", ["DOE-2"]);
+  w.obj("HeatBalanceAlgorithm", ["ConductionTransferFunction", 200]);
+  w.obj("ShadowCalculation", ["PolygonClipping", "Periodic", 30, 15000]);
+  w.obj("Site:Location", [safeName(site.name || "Site"), site.latitude, site.longitude, site.timeZone, site.elevation]);
+  const kiva = (input.ground ?? "kiva") === "kiva";
+  if (input.groundTemps && !kiva) {
+    if (input.groundTemps.length !== 12) throw new Error("groundTemps needs 12 monthly values");
+    w.obj("Site:GroundTemperature:BuildingSurface", input.groundTemps);
+  }
+  // The whole climate-file year. The start weekday comes from the calendar (Iraq: Sunday-Thursday workdays).
+  w.obj("RunPeriod", ["Year", 1, 1, null, 12, 31, null, DAY_NAMES[model.calendar.jan1], "No", "No", "No", "Yes", "Yes"]);
+  for (const [m, d] of model.calendar.holidays) w.obj("RunPeriodControl:SpecialDays", [`Holiday ${m}-${d}`, `${m}/${d}`, 1, "Holiday"]);
+  if (sizing) {
+    const { heating: h, cooling: c } = input.designDays!;
+    w.obj("SizingPeriod:DesignDay", [
+      "Heating 99.6% design day", h.month, 21, "WinterDesignDay", h.dryBulb, 0, "DefaultMultipliers", null, "Wetbulb", h.dryBulb,
+      null, null, null, null, h.pressure, h.wind, 0, "No", "No", "No", "ASHRAEClearSky", null, null, null, null, 0,
+    ], `Design conditions: ${input.designDays!.method}`);
+    w.obj("SizingPeriod:DesignDay", [
+      "Cooling 0.4% design day", c.month, 21, "SummerDesignDay", c.dryBulb, c.range, "DefaultMultipliers", null, "Wetbulb", c.wetBulb,
+      null, null, null, null, c.pressure, c.wind, 0, "No", "No", "No", "ASHRAEClearSky", null, null, null, null, 1,
+    ]);
+  } else if (conditioned) {
+    notes.push("No design days given: the ideal loads system has no capacity limit and no economizer.");
+  }
+
+  // Schedule type limits used by every schedule.
+  w.obj("ScheduleTypeLimits", ["Fraction", 0, 1, "Continuous"]);
+  w.obj("ScheduleTypeLimits", ["Temperature", -60, 200, "Continuous", "Temperature"]);
+  w.obj("ScheduleTypeLimits", ["OnOff", 0, 1, "Discrete", "Availability"]);
+  w.obj("ScheduleTypeLimits", ["ActivityLevel", 0, null, "Continuous", "ActivityLevel"]);
+  w.obj("ScheduleTypeLimits", ["ControlType", 0, 4, "Discrete"]);
+  const usedSchedules = new Set<string>();
+  const useSchedule = (id: string | undefined) => {
+    if (id === undefined) return undefined;
+    if (!model.schedules.some((s) => s.id === id)) throw new Error(`schedule ${id} not found`);
+    usedSchedules.add(id);
+    return safeName(id);
+  };
+
+  // ------------------------------------------------ constructions
+  const writtenMaterials = new Map<string, string>(); // name -> canonical text, to share identical layers
+  const writtenConstructions = new Set<string>();
+  const writeLayer = (l: EnergyLayer): string => {
+    const name = safeName(l.name);
+    const fields = l.kind === "material"
+      ? ["Material", [name, l.roughness, l.thickness, l.conductivity, l.density, l.specificHeat, l.thermalAbsorptance, l.solarAbsorptance, l.visibleAbsorptance]] as const
+      : ["Material:AirGap", [name, l.resistance]] as const;
+    const key = JSON.stringify(fields.slice(0, 1).concat(fields[1].slice(1) as never));
+    // Materials are global in EnergyPlus: the same library material at another thickness (or bridged
+    // differently) gets its own name, made unique by a hash of its values.
+    let unique = name;
+    if (writtenMaterials.has(name) && writtenMaterials.get(name) !== key) unique = safeName(`${name.slice(0, 90)}_${fnv(key)}`);
+    if (!writtenMaterials.has(unique)) {
+      w.obj(fields[0], [unique, ...fields[1].slice(1)]);
+      writtenMaterials.set(unique, key);
+    }
+    return unique;
+  };
+  /** Writes the construction (or its reverse, for the second face of an interior pair); returns its name. */
+  const opaqueConstruction = (id: string, reversed = false): string => {
+    const { layers } = thermal.opaque(id);
+    if (!layers.length) throw new Error(`construction ${id} has no layers`);
+    const names = layers.map(writeLayer);
+    const symmetric = names.every((n, i) => n === names[names.length - 1 - i]);
+    const name = safeName(reversed && !symmetric ? `${id}_rev` : id);
+    if (!writtenConstructions.has(name)) {
+      w.obj("Construction", [name, ...(reversed && !symmetric ? [...names].reverse() : names)]);
+      writtenConstructions.add(name);
+    }
+    return name;
+  };
+  const glazingConstruction = (id: string): string => {
+    const g = thermal.glazing(id);
+    if (!(g.u > 0 && g.u <= 7 && g.shgc > 0 && g.shgc < 1 && g.vt >= 0 && g.vt <= 1)) throw new Error(`glazing ${id}: U ${g.u}, SHGC ${g.shgc}, VT ${g.vt} outside EnergyPlus's simple glazing range`);
+    const name = safeName(`glz_${id}`);
+    if (!writtenConstructions.has(name)) {
+      w.obj("WindowMaterial:SimpleGlazingSystem", [`${name}_mat`, g.u, g.shgc, g.vt]);
+      w.obj("Construction", [name, `${name}_mat`]);
+      writtenConstructions.add(name);
+    }
+    return name;
+  };
+
+  // ------------------------------------------------ zones and surfaces
+  const kivaFloors: { name: string; perimeter: number }[] = [];
+  for (const room of model.rooms) {
+    const zone = safeName(room.id);
+    w.obj("Zone", [zone, 0, 0, 0, 0, 1, room.multiplier, "autocalculate", "autocalculate", "autocalculate", null, null, "Yes"], room.name);
+    for (const f of room.faces) {
+      const cid = f.constructionId ?? setConstruction(model, room, f);
+      // Of an interior pair, the face with the larger id gets the reversed layer order.
+      const reversed = f.boundary.kind === "surface" && f.id > f.boundary.faceId;
+      const cname = opaqueConstruction(cid, reversed);
+      let [obc, obcObj, sun, wind] = boundaryFields(f.boundary);
+      const onKiva = kiva && f.boundary.kind === "ground" && f.type === "floor";
+      if (onKiva) { obc = "Foundation"; obcObj = "Slab_on_grade"; kivaFloors.push({ name: safeName(f.id), perimeter: exposedPerimeter(room, f) }); }
+      w.obj("BuildingSurface:Detailed", [safeName(f.id), surfaceType(f), cname, zone, null, obc, obcObj, sun, wind, "autocalculate", ...vertices(f.polygon)]);
+      for (const a of f.apertures) {
+        w.obj("FenestrationSurface:Detailed", [safeName(a.id), "Window", glazingConstruction(a.glazingId), safeName(f.id), null, "autocalculate", null, 1, ...vertices(a.polygon)]);
+      }
+      for (const d of f.doors) {
+        const dc = d.glass ? glazingConstruction(d.constructionId) : opaqueConstruction(d.constructionId);
+        w.obj("FenestrationSurface:Detailed", [safeName(d.id), d.glass ? "GlassDoor" : "Door", dc, safeName(f.id), null, "autocalculate", null, 1, ...vertices(d.polygon)]);
+      }
+    }
+  }
+  if (kivaFloors.length) {
+    // Slab on grade, no footing wall or insulation of its own (the floor construction's layers carry any insulation);
+    // Kiva's default soil (conductivity 1.73 W/m·K, density 1842 kg/m³, specific heat 419 J/kg·K).
+    w.obj("Foundation:Kiva", ["Slab_on_grade"]);
+    for (const k of kivaFloors) w.obj("SurfaceProperty:ExposedFoundationPerimeter", [k.name, "TotalExposedPerimeter", k.perimeter]);
+    const none = kivaFloors.filter((k) => k.perimeter <= 0);
+    if (none.length) notes.push(`${none.length} ground floor(s) have no outside wall on their edges: Kiva treats them as fully interior slabs.`);
+  }
+  if (model.rooms.some((r) => r.faces.some((f) => f.type === "airBoundary"))) notes.push("Air boundaries are written as walls with their construction (EnergyPlus air-boundary mixing is a later stage).");
+
+  // ------------------------------------------------ shades
+  for (const s of model.shades) {
+    let trans: string | undefined;
+    if (typeof s.transmittance === "string") trans = useSchedule(s.transmittance);
+    else if (typeof s.transmittance === "number" && s.transmittance > 0) {
+      trans = safeName(`${s.id}_trans`);
+      w.obj("Schedule:Constant", [trans, "Fraction", s.transmittance]);
+    }
+    w.obj("Shading:Building:Detailed", [safeName(s.id), trans ?? null, ...vertices(s.polygon)]);
+    if (s.reflectance !== undefined) w.obj("ShadingProperty:Reflectance", [safeName(s.id), s.reflectance, s.reflectance]);
+  }
+
+  // ------------------------------------------------ loads
+  for (const room of model.rooms) {
+    const zone = safeName(room.id);
+    const prog = model.programs.find((p) => p.id === room.programId)!;
+    if (prog.people) w.obj("People", [`${zone}_people`, zone, useSchedule(prog.people.scheduleId), "People/Area", null, prog.people.perArea, null, 0.3, "autocalculate", useSchedule(prog.people.activityScheduleId)]);
+    if (prog.lighting) w.obj("Lights", [`${zone}_lights`, zone, useSchedule(prog.lighting.scheduleId), "Watts/Area", null, prog.lighting.wPerArea, null, 0, 0.32, 0.25, 1]);
+    if (prog.equipment) w.obj("ElectricEquipment", [`${zone}_equipment`, zone, useSchedule(prog.equipment.scheduleId), "Watts/Area", null, prog.equipment.wPerArea, null, 0, 0.3, 0]);
+    if (prog.infiltration) w.obj("ZoneInfiltration:DesignFlowRate", [`${zone}_infiltration`, zone, useSchedule(prog.infiltration.scheduleId), "Flow/ExteriorArea", null, null, prog.infiltration.perExteriorArea, null, 1, 0, 0, 0]);
+  }
+
+  // ------------------------------------------------ natural ventilation
+  const nv = options.naturalVentilation;
+  if (nv) {
+    const sched = useSchedule(nv.scheduleId) ?? null;
+    for (const room of model.rooms) {
+      const zone = safeName(room.id);
+      const openings = room.faces.filter((f) => f.boundary.kind === "outdoors").flatMap((f) => f.apertures.filter((a) => a.operable));
+      // Wind drives flow through a room only with openings on two sides (cross ventilation):
+      // then EnergyPlus works out Cw from the wind angle; single-sided rooms get stack flow only.
+      const az = openings.filter((a) => tiltDeg(a.polygon) > 60).map((a) => azimuthDeg(a.polygon, model.northDeg));
+      // Two openings at least 90° apart (angular distance of their azimuths).
+      const cross = az.some((x, i) => az.some((y, j) => j > i && Math.abs(((x - y + 540) % 360) - 180) >= 90));
+      for (const a of openings) {
+        const zs = a.polygon.map((v) => v[2]);
+        // Stack flow through one opening (CIBSE AM10 single-sided: Q = Cd·(A/3)·√(g·H·ΔT/T)).
+        // EnergyPlus computes Q = Cd·A·√(2·g·ΔH·ΔT/T) with the whole area, so the same flow
+        // needs ΔH = H/18. (Using the full window height H, as Honeybee does by default,
+        // gives about 4.2 times that flow.)
+        const height = (Math.max(...zs) - Math.min(...zs)) / 18;
+        const area = polygonArea(a.polygon) * (a.openFraction ?? 0.5);
+        if (area <= 0) continue;
+        w.obj("ZoneVentilation:WindandStackOpenArea", [
+          `${safeName(a.id)}_opening`, zone, area, sched, cross ? "autocalculate" : 0,
+          azimuthDeg(a.polygon, model.northDeg), height, nv.dischargeCoefficient ?? "autocalculate",
+          nv.minIndoorC, null, nv.maxIndoorC, null, nv.deltaC, null, nv.minOutdoorC, null, nv.maxOutdoorC, null, 40,
+        ]);
+      }
+    }
+  }
+
+  // ------------------------------------------------ HVAC
+  const oaNodes: string[] = [];
+  if (conditioned && options.mode === "hvac") throw new Error("HVAC systems are a later stage; use ideal-loads or free-running");
+  if (conditioned) {
+    let avail = "Always_On";
+    w.obj("Schedule:Constant", ["Always_On", "OnOff", 1]);
+    if (options.availability) {
+      if (options.availability.length !== 8760) throw new Error("availability needs 8760 hourly values");
+      avail = "HVAC_Availability";
+      files.push({ name: "sch-availability.csv", text: Array.from(options.availability, (v) => (v ? "1" : "0")).join("\n") + "\n" });
+      w.obj("Schedule:File", [avail, "OnOff", "sch-availability.csv", 1, 0, 8760, "Comma", "No", 60]);
+    }
+    w.obj("Schedule:Constant", ["Dual_Setpoint_Control", "ControlType", 4]);
+    for (const room of model.rooms) {
+      if (!room.conditioned) continue;
+      const zone = safeName(room.id);
+      const prog = model.programs.find((p) => p.id === room.programId)!;
+      if (!prog.setpoint) { notes.push(`Room ${room.name} is conditioned but its program has no setpoints: left free-running.`); continue; }
+      w.obj("ThermostatSetpoint:DualSetpoint", [`${zone}_setpoints`, useSchedule(prog.setpoint.heatingScheduleId), useSchedule(prog.setpoint.coolingScheduleId)]);
+      w.obj("ZoneControl:Thermostat", [`${zone}_thermostat`, zone, "Dual_Setpoint_Control", "ThermostatSetpoint:DualSetpoint", `${zone}_setpoints`]);
+      let oa: string | null = null;
+      if (prog.ventilation) {
+        oa = `${zone}_outdoor_air`;
+        w.obj("DesignSpecification:OutdoorAir", [oa, "Sum", prog.ventilation.perPerson, prog.ventilation.perArea, 0, 0, useSchedule(prog.ventilation.scheduleId) ?? null]);
+      }
+      // Honeybee's ideal-air defaults: 50 °C / 13 °C supply, autosized limits, differential dry-bulb
+      // economizer, no heat recovery. Without design days: no limits and no economizer (see IdfInput.designDays).
+      const limit = sizing ? "LimitFlowRateAndCapacity" : "NoLimit";
+      const size = sizing ? "autosize" : null;
+      const oaNode = oa ? `${zone}_oa_inlet` : null;
+      if (oaNode) oaNodes.push(oaNode);
+      w.obj("ZoneHVAC:IdealLoadsAirSystem", [
+        `${zone}_ideal_loads`, avail, `${zone}_supply`, null, null, 50, 13, 0.0156, 0.0077,
+        limit, size, size, limit, size, size, null, null,
+        "ConstantSensibleHeatRatio", 0.7, "None", oa, oaNode, "None", oa && sizing ? "DifferentialDryBulb" : "NoEconomizer", "None", 0, 0,
+      ]);
+      if (sizing) {
+        w.obj("Sizing:Zone", [zone, "SupplyAirTemperature", 13, null, "SupplyAirTemperature", 50, null, 0.0077, 0.0156, oa, 1.25, 1.15, "DesignDay"]);
+      }
+      w.obj("ZoneHVAC:EquipmentList", [`${zone}_equipment_list`, "SequentialLoad", "ZoneHVAC:IdealLoadsAirSystem", `${zone}_ideal_loads`, 1, 1]);
+      w.obj("ZoneHVAC:EquipmentConnections", [zone, `${zone}_equipment_list`, `${zone}_supply`, null, `${zone}_air_node`, `${zone}_return`]);
+    }
+  }
+
+  if (oaNodes.length) w.obj("OutdoorAir:NodeList", oaNodes);
+
+  // Schedules last, only those used (so unused library schedules do not bloat the input).
+  for (const s of model.schedules) if (usedSchedules.has(s.id)) writeSchedule(w, s, model, files);
+
+  // ------------------------------------------------ outputs
+  const hourly = (v: string) => w.obj("Output:Variable", ["*", v, "Hourly"]);
+  ["Site Outdoor Air Drybulb Temperature", "Zone Mean Air Temperature", "Zone Operative Temperature", "Zone Air Relative Humidity"].forEach(hourly);
+  if (conditioned) {
+    ["Zone Ideal Loads Zone Total Heating Energy", "Zone Ideal Loads Zone Total Cooling Energy", "Zone Heating Setpoint Not Met Time", "Zone Cooling Setpoint Not Met Time"].forEach(hourly);
+  }
+  if (model.rooms.some((r) => r.faces.some((f) => f.apertures.length || f.doors.some((d) => d.glass)))) {
+    ["Surface Window Transmitted Solar Radiation Energy", "Surface Window Heat Gain Energy", "Surface Window Heat Loss Energy"].forEach(hourly);
+  }
+  const meters = ["Electricity:Facility", "InteriorLights:Electricity", "InteriorEquipment:Electricity"];
+  // Ideal loads report their heating and cooling on the district meters.
+  if (conditioned) meters.push("DistrictHeatingWater:Facility", "DistrictCooling:Facility");
+  for (const m of meters) w.obj("Output:Meter", [m, "Hourly"]);
+  w.obj("Output:SQLite", ["SimpleAndTabular"]);
+  w.obj("OutputControl:Table:Style", ["CommaAndHTML", "None"]);
+  w.obj("Output:Table:SummaryReports", ["AllSummary"]);
+  w.obj("Output:Diagnostics", ["DisplayExtraWarnings"]);
+  return { idf: w.text(), files, notes };
+}
+
+/** Envelope summary rows that the reports thread needs, straight from the model and thermal data. */
+export function envelopeSummary(model: EnergyModel, thermal: ThermalData) {
+  const rows: import("./results").SurfaceSummary[] = [];
+  for (const room of model.rooms) {
+    for (const f of room.faces) {
+      const cid = f.constructionId ?? setConstruction(model, room, f);
+      const openings = f.apertures.reduce((s, a) => s + polygonArea(a.polygon), 0) + f.doors.reduce((s, d) => s + polygonArea(d.polygon), 0);
+      const kind = f.type === "floor" ? "floor" : f.type === "roof" ? "roof" : "wall";
+      rows.push({ id: f.id, roomId: room.id, kind, boundary: f.boundary.kind, area: polygonArea(f.polygon) - openings, azimuth: azimuthDeg(f.polygon, model.northDeg), tilt: tiltDeg(f.polygon), constructionId: cid, uValue: thermal.opaque(cid).uValue });
+      for (const a of f.apertures) {
+        const g = thermal.glazing(a.glazingId);
+        const t = tiltDeg(a.polygon);
+        rows.push({ id: a.id, roomId: room.id, kind: t < 60 ? "skylight" : "window", boundary: f.boundary.kind, area: polygonArea(a.polygon), azimuth: azimuthDeg(a.polygon, model.northDeg), tilt: t, constructionId: a.glazingId, uValue: g.u, shgc: g.shgc, vt: g.vt });
+      }
+      for (const d of f.doors) {
+        const u = d.glass ? thermal.glazing(d.constructionId).u : thermal.opaque(d.constructionId).uValue;
+        rows.push({ id: d.id, roomId: room.id, kind: "door", boundary: f.boundary.kind, area: polygonArea(d.polygon), azimuth: azimuthDeg(d.polygon, model.northDeg), tilt: tiltDeg(d.polygon), constructionId: d.constructionId, uValue: u });
+      }
+    }
+  }
+  return rows;
+}
+
+export { roomFloorArea };

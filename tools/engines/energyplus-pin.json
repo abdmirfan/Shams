@@ -1,0 +1,21 @@
+{
+  "engine": "energyplus",
+  "version": "25.2.0",
+  "build": "cf7368216c",
+  "licence": "EnergyPlus licence (BSD-3-Clause style), US DOE / Alliance for Sustainable Energy; LICENSE.txt in the pack. The Windows build includes python312.dll (PSF licence, PythonLicense.txt) and the Microsoft Visual C++ runtime DLLs, redistributed with EnergyPlus.",
+  "windows": {
+    "url": "https://github.com/NatLabRockies/EnergyPlus/releases/download/v25.2.0/EnergyPlus-25.2.0-cf7368216c-Windows-x86_64.zip",
+    "sha256": "4136901f7e1708f6536d84278e26ad88b414c7efc905febf6d49c2539a36f3cd",
+    "bytes": 243429348
+  },
+  "linux": {
+    "url": "https://github.com/NatLabRockies/EnergyPlus/releases/download/v25.2.0/EnergyPlus-25.2.0-cf7368216c-Linux-Ubuntu24.04-x86_64.tar.gz",
+    "sha256": "4641bc1cb4fd94267eb0e66d8b84a3a2ecc6735fa8d5007206df265508e15f85"
+  },
+  "files": {
+    "common": ["Energy+.idd", "LICENSE.txt", "PythonLicense.txt"],
+    "windows": ["energyplus.exe", "energyplusapi.dll", "ExpandObjects.exe", "python312.dll", "*.dll at the top level (Visual C++ and UCRT runtime)"],
+    "linux": ["energyplus", "libenergyplusapi.so.25.2.0", "libpython3.12.so.1.0", "ExpandObjects"]
+  },
+  "notes": "Only the simulation program and its load-time libraries: no EP-Launch, examples, weather, docs, Python standard library (Noor refuses PythonPlugin objects) or post-processors (Noor reads eplusout.eso itself). The IDD is embedded in energyplus 25.x; Energy+.idd is kept for ExpandObjects."
+}

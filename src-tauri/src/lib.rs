@@ -1,15 +1,16 @@
 //! Desktop shell for Noor. The app itself is the web UI in ../src; this
 //! wrapper adds the native window, file access and the .noor file type.
-//! Native engines: the bundled Radiance programs (radiance.rs) and the
+//! Native engines: the engine runner (engines.rs over noor-engines; Radiance
+//! through radiance.rs) and the
 //! geometry core noor-core (core.rs: BVH, sun hours/radiation rays, import).
 //! Live link with Rhino and Revit: link/ (docs/live-link.md).
 
 mod core;
+mod engines;
 mod guard;
 mod gpu;
 pub mod link;
 mod radiance;
-mod radiance_core;
 mod projectio;
 mod savefile;
 
@@ -47,7 +48,7 @@ pub fn run() {
                 let _ = app.fs_scope().allow_file(f);
             }
             app.manage(LaunchFile(Mutex::new(file)));
-            app.manage(radiance::Jobs::default());
+            app.manage(engines::init(app.handle()));
             app.manage(savefile::SaveUploads::default());
             app.manage(link::LinkState::default());
             // IPC throughput measurement and core self-test (docs/native-core.md): only when asked
@@ -97,6 +98,15 @@ pub fn run() {
             radiance::radiance_run,
             radiance::radiance_cancel,
             radiance::radiance_cleanup,
+            engines::engine_status,
+            engines::engine_set_root,
+            engines::engine_info,
+            engines::engine_run,
+            engines::engine_cancel,
+            engines::engine_cleanup,
+            engines::engine_write,
+            engines::engine_read,
+            engines::engine_file_size,
             core::core_info,
             core::core_cancel,
             core::core_set_context,
