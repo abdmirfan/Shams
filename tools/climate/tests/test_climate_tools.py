@@ -585,3 +585,22 @@ def test_orography_falls_back_and_never_keeps_a_bad_file(tmp_path):
     with pytest.raises(SystemExit, match="arco: TimeoutError.*\n.*cds: TimeoutError"):
         eo.fetch(target, "auto", arco=_fail, cds=_fail)
     assert target.read_bytes() == before
+
+
+def test_split_correct_hits_monthly_diffuse_fraction_and_keeps_everything_else(tmp_path):
+    import split_correct as sc
+    base = HERE.parents[2] / "data" / "epw" / "2026.2b" / "IRQ_Baghdad_ERA5-Shams_2026.2b.epw"
+    if not base.exists():
+        pytest.skip("shipped Baghdad file not present")
+    kd = [0.41, 0.39, 0.38, 0.38, 0.37, 0.31, 0.32, 0.32, 0.30, 0.39, 0.39, 0.41]
+    out = tmp_path / "b.epw"
+    rep = sc.correct(base, kd, out, sc.NOTE)
+    assert np.allclose(rep["kd"], kd, atol=0.002)
+    _, rows0 = sc.read_epw(base)
+    _, rows = sc.read_epw(out)
+    for r0, r in zip(rows0, rows):
+        assert [v for i, v in enumerate(r0) if i not in (sc.DNI, sc.DHI)] == \
+               [v for i, v in enumerate(r) if i not in (sc.DNI, sc.DHI)]
+        assert 0 <= float(r[sc.DNI]) <= float(r[sc.ETRN]) + 0.5
+        assert 0 <= float(r[sc.DHI]) <= float(r[sc.GHI]) + 0.5
+    assert all(t > 0 for t in rep["d_tau"])  # beam only ever loses here

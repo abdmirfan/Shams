@@ -161,7 +161,8 @@ describe("switching safely", () => {
   }, 60_000);
 
   it("open() of another project during use() wins", async () => {
-    let site = "basra";
+    // Mosul's file is read by no other test, so its read is the slow one and open() lands inside it.
+    let site = "mosul";
     slowFetch = true;
     try {
       const ctl = new F.ProjectFutureClimate({ siteId: () => site, release: () => "2026.2", changed: () => {} });

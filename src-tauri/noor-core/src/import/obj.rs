@@ -307,6 +307,9 @@ struct Skip {
     hi: [f32; 3],
 }
 
+/// Bytes of the loader's record of one object (the memory estimate counts one per `o`/`g` line).
+pub const OBJ_RECORD_BYTES: u64 = std::mem::size_of::<Obj>() as u64;
+
 struct Obj {
     name: String,
     from_declaration: bool,
@@ -976,7 +979,7 @@ fn finish_objects(mut st: State, collector: &mut Collector, report: &mut Report,
     }
     let mut n = 0usize;
     let objects = std::mem::take(&mut st.objects);
-    for o in objects {
+    for mut o in objects {
         if progress.cancelled() {
             return Err(ImportFail::aborted());
         }
@@ -1042,18 +1045,52 @@ fn finish_objects(mut st: State, collector: &mut Collector, report: &mut Report,
             x - 9 * n
         };
         let len = (3 * o.nverts) as i64;
-        for (mi, m) in o.materials.iter().enumerate() {
-            if mi & 0xFFF == 0xFFF && progress.cancelled() {
-                return Err(ImportFail::aborted());
-            }
-            // subarray(start * 3, min(len, (start + count) * 3)), clamped like JS.
+        // Each material's range: subarray(start * 3, min(len, (start + count) * 3)), clamped like JS.
+        let ranges: Vec<(usize, usize)> = o.materials.iter().map(|m| {
             let count = m.group_count.unwrap_or(0);
             let s = (m.group_start * 3).clamp(0, len);
             let e = ((m.group_start + count) * 3).min(len).max(0);
-            let (s, e) = (s as usize, e.max(s) as usize);
+            (s as usize, e.max(s) as usize)
+        }).collect();
+        // The parts are cut from the last material back: each is copied out, then the object's
+        // arrays shrink to what the earlier materials still read (the largest stored end among
+        // them), and the first material keeps the arrays themselves when it starts at 0. So the
+        // object is never held twice: a one-object OBJ with four materials peaked at 160 B per
+        // triangle while parsing, against 72 B for its parts (M2.9).
+        let mut keep: Vec<usize> = Vec::with_capacity(ranges.len());
+        let mut end = 0usize;
+        for &(_, e) in &ranges {
+            keep.push(end);
+            end = end.max(stored(e));
+        }
+        let mut vertices = std::mem::take(&mut o.vertices);
+        let mut normals = std::mem::take(&mut o.normals);
+        let mut parts: Vec<Part> = Vec::new();
+        crate::mem::grow(&mut parts, ranges.len())?;
+        for mi in (0..ranges.len()).rev() {
+            if mi & 0xFFF == 0xFFF && progress.cancelled() {
+                return Err(ImportFail::aborted());
+            }
+            let (s, e) = ranges[mi];
             let (ps, pe) = (stored(s), stored(e));
             let (skipped, skipped_box) = skipped_in(&o.skips, s / 3, e / 3);
-            collector.add(part(crate::mem::try_copy(&o.vertices[ps..pe])?, crate::mem::try_copy(&o.normals[ps..pe])?, mat_of(mi), skipped, skipped_box));
+            let (pv, pn) = if ps == 0 && pe == vertices.len() && keep[mi] == 0 {
+                (std::mem::take(&mut vertices), std::mem::take(&mut normals))
+            } else {
+                let copied = (crate::mem::try_copy(&vertices[ps..pe])?, crate::mem::try_copy(&normals[ps..pe])?);
+                if keep[mi] < vertices.len() {
+                    vertices.truncate(keep[mi]);
+                    vertices.shrink_to_fit();
+                    normals.truncate(keep[mi]);
+                    normals.shrink_to_fit();
+                }
+                copied
+            };
+            parts.push(part(pv, pn, mat_of(mi), skipped, skipped_box));
+        }
+        drop((vertices, normals));
+        for p in parts.into_iter().rev() {
+            collector.add(p);
         }
     }
     Ok(pre)

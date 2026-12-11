@@ -35,10 +35,14 @@ pub const MAX_ROOT_LEN: usize = 64;
 /// `\ / : _ - .`, no spaces (some engine tools split their own command lines
 /// on spaces), not too long.
 pub fn is_safe_path(p: &Path) -> bool {
+    p.to_str().is_some_and(|s| s.len() <= MAX_ROOT_LEN) && has_safe_chars(p)
+}
+
+/// The character part of `is_safe_path`, for paths below the root (a pack
+/// copy in `<root>\packs\...` may be longer than the root limit).
+pub fn has_safe_chars(p: &Path) -> bool {
     let Some(s) = p.to_str() else { return false };
-    !s.is_empty()
-        && s.len() <= MAX_ROOT_LEN
-        && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '\\' | '/' | ':' | '_' | '-' | '.'))
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '\\' | '/' | ':' | '_' | '-' | '.'))
 }
 
 /// `X:\` of a Windows path, or None (UNC paths, Unix paths).
