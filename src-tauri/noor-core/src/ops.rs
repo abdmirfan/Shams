@@ -180,7 +180,7 @@ pub fn run(bytes: &[u8], progress: &Progress) -> Result<Vec<u8>, String> {
             }
             Ok(w.finish())
         }
-        "import" => crate::import::run(&r, progress),
+        "import" => crate::import::run(&r, progress)?.try_into_bytes().map_err(|_| "out of memory".to_string()),
         "gen" => {
             let tris = r.meta.get("triangles").and_then(|v| v.as_u64()).unwrap_or(1000) as usize;
             let seed = r.meta.get("seed").and_then(|v| v.as_i64()).unwrap_or(1) as i32;

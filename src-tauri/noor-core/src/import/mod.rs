@@ -21,7 +21,7 @@ pub mod units;
 
 use crate::bvh::{self, BuildOptions, Triangles};
 use crate::progress::Progress;
-use crate::wire::{Reader, Writer};
+use crate::wire::{Container, Reader, Writer};
 use collector::Collector;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -508,13 +508,14 @@ fn material_json(m: &types::SourceMaterial) -> Value {
 }
 
 /// Encodes an import result as NCB1 (see the module comment). The layers'
-/// arrays move into the writer, which drops each once written (review N4).
-pub fn encode(imp: Imported, seconds: f64) -> Result<Vec<u8>, crate::mem::OutOfMemory> {
+/// arrays move into the container as they are: nothing is copied here, and a
+/// result kept for the page to read in pieces exists once (2 GB work, step 3).
+pub fn encode(imp: Imported, seconds: f64) -> Container {
     encode_with(imp, seconds, None)
 }
 
 /// `encode` with an extra meta field (`cache`: the model cache entries of a path import).
-pub fn encode_with(mut imp: Imported, seconds: f64, cache: Option<Value>) -> Result<Vec<u8>, crate::mem::OutOfMemory> {
+pub fn encode_with(mut imp: Imported, seconds: f64, cache: Option<Value>) -> Container {
     let mut w = Writer::new(Value::Null);
     let mut layers = Vec::new();
     let timings = std::mem::take(&mut imp.timings);
@@ -555,7 +556,7 @@ pub fn encode_with(mut imp: Imported, seconds: f64, cache: Option<Value>) -> Res
         meta["cache"] = c;
     }
     w.set_meta(meta);
-    w.try_finish()
+    w.into_container()
 }
 
 /// The companions as the TS importer sees them (importer.ts builds a
@@ -587,7 +588,7 @@ pub fn as_record<B>(list: Vec<(String, B)>) -> Vec<(String, B)> {
 }
 
 /// Import job (ops.rs "import").
-pub fn run(r: &Reader, progress: &Progress) -> Result<Vec<u8>, String> {
+pub fn run(r: &Reader, progress: &Progress) -> Result<Container, String> {
     let name = r.meta.get("name").and_then(|v| v.as_str()).ok_or("import: meta.name missing")?.to_string();
     let bytes = r.u8_slice("file")?.ok_or("import: array file missing")?;
     let names: Vec<String> = r.meta.get("companions").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
@@ -603,10 +604,7 @@ pub fn run(r: &Reader, progress: &Progress) -> Result<Vec<u8>, String> {
     // A caller may lower the budget (tests), never raise it.
     let budget = r.meta.get("memoryBudget").and_then(|v| v.as_u64()).map_or_else(crate::mem::import_budget, |b| b.min(crate::mem::import_budget()));
     match import_within(&name, bytes, &companions, options, progress, budget) {
-        Ok(imp) => {
-            let est = estimate(if name.to_lowercase().ends_with(".obj") { "obj" } else { "stl" }, bytes);
-            encode(imp, t0.elapsed().as_secs_f64()).map_err(|_| too_big(&est).to_json())
-        }
+        Ok(imp) => Ok(encode(imp, t0.elapsed().as_secs_f64())),
         Err(e) => Err(e.to_json()),
     }
 }
@@ -619,7 +617,7 @@ pub const MAX_COMPANION_BYTES: u64 = 256 << 20;
 /// through a map of its copy. The answer's meta carries `cache`: the cache
 /// entries `{model: {sha256, size, file}, companions: [{name, sha256, size, file}]}`
 /// that saving uses instead of the page holding the file.
-pub fn run_path(model: &std::path::Path, name: &str, companions: &[(String, std::path::PathBuf)], options: Value, cache_dir: &std::path::Path, progress: &Progress) -> Result<Vec<u8>, String> {
+pub fn run_path(model: &std::path::Path, name: &str, companions: &[(String, std::path::PathBuf)], options: Value, cache_dir: &std::path::Path, progress: &Progress) -> Result<Container, String> {
     use crate::modelfile::{copy_into_cache, CopyError, Mapped};
     let fail = |e: String| if progress.cancelled() { ImportFail::aborted().to_json() } else { ImportFail::new("badFile").with("detail", e).to_json() };
     let copy_fail = |e: CopyError| match e {
@@ -649,15 +647,13 @@ pub fn run_path(model: &std::path::Path, name: &str, companions: &[(String, std:
     let comps = as_record(comps);
     let borrowed: Vec<(String, &[u8])> = comps.iter().map(|(n, b)| (n.clone(), b.as_slice())).collect();
     let map = Mapped::open(&cached.path).map_err(fail)?;
-    let est_format = if name.to_lowercase().ends_with(".obj") { "obj" } else { "stl" };
     match import_mapped(name, map.bytes(), &cached.sha256, &borrowed, options, progress) {
         Ok(imp) => {
             let cache = json!({
                 "model": { "sha256": cached.sha256, "size": cached.size, "file": cached.path.file_name().and_then(|f| f.to_str()).unwrap_or("") },
                 "companions": comp_meta,
             });
-            let est = estimate_with(est_format, map.bytes(), false, None).unwrap_or_default();
-            encode_with(imp, t0.elapsed().as_secs_f64(), Some(cache)).map_err(|_| too_big(&est).to_json())
+            Ok(encode_with(imp, t0.elapsed().as_secs_f64(), Some(cache)))
         }
         Err(e) => Err(e.to_json()),
     }

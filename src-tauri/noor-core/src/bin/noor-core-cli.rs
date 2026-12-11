@@ -42,7 +42,28 @@ fn main() {
             let name = model.file_name().and_then(|f| f.to_str()).unwrap_or("model").to_string();
             match noor_core::import::run_path(&model, &name, &comps, serde_json::json!({}), &cache, &Progress::new()) {
                 Ok(out) => {
-                    std::fs::write(&args[3], out).unwrap_or_else(|e| die(&format!("write {}: {e}", args[3])));
+                    // Read back as the app's page does (core_blob_read: forward, in
+                    // 8 MB pieces, each array freed once passed), so the file also
+                    // checks that path; the result is never one buffer here either.
+                    let mut out = out;
+                    let trace = std::env::var("NOOR_CORE_MEMTRACE").is_ok();
+                    if trace {
+                        eprintln!("memtrace kept: live {} MB, result {} MB", noor_core::mem::live_bytes() >> 20, out.len() >> 20);
+                        noor_core::mem::reset_peak();
+                    }
+                    let file = std::fs::File::create(&args[3]).unwrap_or_else(|e| die(&format!("write {}: {e}", args[3])));
+                    let mut w = std::io::BufWriter::new(file);
+                    let mut o = 0;
+                    while o < out.len() {
+                        out.release_before(o);
+                        let piece = out.read(o, 8 << 20).unwrap_or_else(|e| die(&e));
+                        std::io::Write::write_all(&mut w, &piece).unwrap_or_else(|e| die(&format!("write {}: {e}", args[3])));
+                        o += piece.len();
+                    }
+                    std::io::Write::flush(&mut w).unwrap_or_else(|e| die(&format!("write {}: {e}", args[3])));
+                    if trace {
+                        eprintln!("memtrace read: peak {} MB, live {} MB", noor_core::mem::peak_bytes() >> 20, noor_core::mem::live_bytes() >> 20);
+                    }
                     eprintln!("peakRssMB {:.0}", rss_mb());
                 }
                 Err(e) => {
