@@ -490,6 +490,7 @@ export const en = {
     outOfRange: "{p} % of the values are outside the range the UTCI formula holds for: they are left blank on the map.",
     unmatched: "{p} % of the directions seen from the points meet a surface without cells (taken at air temperature). Check that the model's surfaces near the site are complete.",
     defaulted: "No construction in the library for {list}: the default wall or roof was used.",
+    raisedDropped: "{a} m² of ground surfaces (paving, grass, soil...) above the lowest ground lie on a closed volume deeper than 2 m or over open space: they are taken as roofs and no one stands on them.",
     treesNote: "Includes {n} trees: sun and sky through a crown count by its transmittance, and the crown itself radiates at air temperature.",
     windNote: "The wind is the climate file's wind at 10 m, the same everywhere: streets sheltered from the wind feel hotter than shown, windy corners cooler. A wind simulation will refine this.",
     show3d: "Show on the model", colours: "Colours", downloadCsv: "Download CSV (24 hours per point)",

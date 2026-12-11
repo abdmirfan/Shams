@@ -86,3 +86,17 @@ the target of 5 °C against measurements stated openly.
   two-sided against 50.14 from the code's 290 directions on the true geometry and 51.06 from
   400,000 (the rest is the directions' error); one-sided it was 39.84 °C, 115 rays unmatched.
   Closest hits now keep the face hit from behind when two faces coincide (a solid on a ground sheet).
+- **S6, raised and sloping ground.** An upward cell (within 30°) more than 0.3 m above the lowest
+  ground is still ground, with persons, unless the column under it (a ray straight down, followed
+  through the faces it crosses; `groundColumns`) holds more than 2 m of closed solid (a volume that
+  can hold a room: a roof) or an air gap of more than 0.3 m (a canopy, balcony, a slab over a room).
+  A sheet with nothing under it is terrain. So raised plazas, plinths, steps (solids or stacked)
+  and sloping terrain sheets carry persons; roofs do not. Not told apart: terrain modelled as a
+  solid more than 2 m deep (a roof), and a single-sheet canopy with no ground modelled under it
+  (ground). The result warns with the area of ground materials (paving, grass, soil...) on upward
+  faces left as roofs (EN, AR: `raisedDropped`); the CSV states the raised ground taken. Only the
+  comfort panel uses it (`groundCellSet(..., raisedGround)`); the ground-temperature panel (U4) is
+  unchanged. Checks: surfaceclass.test.ts (terrain sheet, block, plaza, stacked steps, slab over a
+  room, canopy sheet over a ground sheet, plinth on a ground sheet, 3 m mound);
+  comfortmap-panel.test.ts: a 1 m paved plaza gets 100 persons, the 0.45 m step 4, a paved 12 m
+  tower roof none and the 64 m² warning.

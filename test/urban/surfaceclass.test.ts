@@ -1,6 +1,7 @@
 /**
- * Review S5: what lies behind a surface cell (a room, or outdoor air: free-standing elements and
- * single sheets), from rays through small models; the outdoor inside boundary of free-standing elements against a hand-solved
+ * Review S5 and S6: what lies behind a surface cell (a room, or outdoor air: free-standing elements
+ * and single sheets) and below an upward cell (ground a person stands on, or a roof), from rays
+ * through small models; the outdoor inside boundary of free-standing elements against a hand-solved
  * network.
  */
 import { readFileSync } from "node:fs";
@@ -12,7 +13,7 @@ import { packOccluder } from "../../src/analysis/sunhours";
 import { buildingProfile, OUTSIDE_RSE } from "../../src/urban/groundprofiles";
 import { groundSurfaceTemperature, SIGMA } from "../../src/urban/groundtemp";
 import { makeClosestHit } from "../../src/urban/mrtrays";
-import { classifySurfaces, runSurfaceClasses, SURFACE_ENCLOSED, SURFACE_FREE, SURFACE_SHEET } from "../../src/urban/surfaceclass";
+import { classifySurfaces, groundColumns, runSurfaceClasses, SURFACE_ENCLOSED, SURFACE_FREE, SURFACE_SHEET } from "../../src/urban/surfaceclass";
 import { fakePool } from "./fakes";
 
 /** A closed box (outward normals) from its min corner and size. */
@@ -70,6 +71,31 @@ describe("behind a face (S5)", () => {
       const got = await runSurfaceClasses(pool, Float32Array.from(cells.flatMap((c) => c[1])), Float32Array.from(cells.flatMap((c) => c[2])), "back");
       expect(Array.from(got)).toEqual(cells.map((c) => c[3]));
     } finally { pool.dispose(); }
+  });
+});
+
+describe("below an upward face (S6)", () => {
+  it("raised plaza, steps, terrain sheet and plinth are ground; roofs, slabs over rooms and canopies are not", () => {
+    // Terrain sheet rising from 0 to 4 m (x 100..140); a block 12 m high; a 1 m plaza; three 0.15 m steps
+    // stacked; a room (floor slab at 3 m over a 3 m air space under the roof slab); a canopy sheet over
+    // a ground sheet; a 1.5 m plinth on the ground sheet; a 3 m solid mound.
+    const terrain = new THREE.BufferGeometry();
+    terrain.setAttribute("position", new THREE.BufferAttribute(Float32Array.of(100, 0, 0, 140, 0, 4, 140, 20, 4, 100, 0, 0, 140, 20, 4, 100, 20, 0), 3));
+    const geo = [
+      terrain, solid(0, 0, 0, 10, 10, 12), solid(20, 0, 0, 10, 10, 1),
+      solid(40, 0, 0, 1, 3, 0.45), solid(41, 0, 0, 1, 3, 0.3), solid(42, 0, 0, 1, 3, 0.15),
+      solid(60, 0, 0, 5, 5, 0.3), solid(60, 0, 3, 5, 5, 0.3),
+      sheetZ(70, 0, 80, 10, 3), sheetZ(66, -5, 90, 20, 0), solid(82, 0, 0, 4, 4, 1.5), solid(150, 0, 0, 5, 5, 3),
+    ];
+    const hit = hitOf(geo);
+    const cases: [string, number[], number][] = [
+      ["terrain sheet at 2 m", [120, 10, 2], 1], ["terrain sheet at 3.9 m", [139, 5, 3.9], 1], ["block roof", [5, 5, 12], 0],
+      ["plaza top", [25, 5, 1], 1], ["top step", [40.5, 1, 0.45], 1], ["middle step", [41.5, 1, 0.3], 1],
+      ["roof slab over a room", [62, 2, 3.3], 0], ["canopy sheet over ground", [75, 5, 3], 0], ["plinth on the ground sheet", [84, 2, 1.5], 1],
+      ["3 m solid mound", [152, 2, 3], 0],
+    ];
+    const got = groundColumns(Float32Array.from(cases.flatMap((c) => c[1])), hit);
+    cases.forEach(([name, , want], i) => expect(got[i], name).toBe(want));
   });
 });
 

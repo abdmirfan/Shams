@@ -132,4 +132,35 @@ describe("a run on a small site, 21 July in Baghdad", () => {
       p.dispose();
     }
   }, 180_000);
+
+  it("raised ground (review S6): persons on a 1 m plaza and on steps, none on a tower's paved roof (warned)", async () => {
+    const mtl = "newmtl Paving\nKd 0.6 0.6 0.6\nnewmtl Mat5\nKd 0.8 0.8 0.8\n";
+    const steps = [0.15, 0.3, 0.45].map((z, k) => box(20 + k, 0, 21 + k, 4, z, 16 + 8 * k, "Mat5")).join("");
+    const obj = "mtllib m.mtl\n" + "o Plaza\n" + box(0, 0, 10, 10, 1, 0, "Paving") + "o Tower\n" + box(0, 20, 8, 28, 12, 8, "Paving") + "o Steps\n" + steps.replace(/^/, "");
+    const m = importObj(obj, "raised.obj", mtl);
+    prepareAssignable(m.root);
+    const h = fakeHost(m.root);
+    const p = new cm.ComfortMapPanel(h.host);
+    (p as unknown as { pool: unknown }).pool = fakePool(2);
+    try {
+      p.applySettings({ ...cm.defaultComfortSettings(), cellSize: 1, spinupDays: 3, hour: 12 });
+      await p.run();
+      const ex = p.exportData();
+      expect(ex, `run failed: ${(p as unknown as { error: string }).error}`).not.toBeNull();
+      const r = (p as unknown as { result: { run: import("../../src/urban/comfortrun").ComfortRunResult; raisedGround: { cells: number; area: number }; raisedRoofArea: number; grids: { count: number; centroids: Float32Array }[] } }).result;
+      let minZ = Infinity;
+      for (const g of r.grids) for (let j = 0; j < g.count; j++) minZ = Math.min(minZ, g.centroids[3 * j + 2]);
+      const at = (dz: number) => r.grids.reduce((k, g) => { for (let j = 0; j < g.count; j++) if (Math.abs(g.centroids[3 * j + 2] - minZ - dz) < 0.02) k++; return k; }, 0);
+      process.stderr.write(`raised ground: ${r.raisedGround.cells} cells (${r.raisedGround.area.toFixed(0)} m2) with persons; plaza top ${at(1)}, steps ${at(0.45)}/${at(0.3)}; tower roof ${at(12)}; paved roof left ${r.raisedRoofArea.toFixed(0)} m2\n`);
+      expect(at(1)).toBe(100);
+      expect(at(0.45)).toBeGreaterThan(0);
+      expect(at(12)).toBe(0);
+      expect(r.raisedRoofArea).toBeCloseTo(64, 0);
+      const el = new FakeEl("div");
+      p.render(el as never);
+      expect(el.text()).toContain(en.outdoorComfort.raisedDropped.split("{a}")[1].slice(0, 30));
+    } finally {
+      p.dispose();
+    }
+  }, 180_000);
 });

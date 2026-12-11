@@ -1,5 +1,5 @@
 /**
- * What lies behind the surface cells of an outdoor comfort run (U1), from short rays
+ * What lies behind and below the surface cells of an outdoor comfort run (U1), from short rays
  * through the model (worker side, with the model's context):
  *
  * - Behind a wall, roof or soffit cell (review S5): a ray from 2 cm behind the face, straight back.
@@ -12,6 +12,13 @@
  *   21 rays from there (up, and round the horizon level, at 15° and at 50°) gets out of the model.
  *   A room behind an exterior wall solid sends none out. Thicker solids (a building's massing) keep
  *   their indoor space.
+ * - Below an upward cell above the lowest ground (review S6): a ray straight down, followed through
+ *   the faces it crosses. The cell is ground a person can stand on unless the column under it holds
+ *   more than ROOM_DEPTH of closed solid (a volume that can hold a room: a roof), or an air gap of
+ *   more than GROUND_GAP (a canopy, a balcony, a slab over a room). A sheet with nothing under it is
+ *   terrain. Raised plazas, plinths and steps modelled as solids, and sloping terrain sheets, are
+ *   ground; a terrain modelled as a solid more than 2 m deep, and a single-sheet canopy with no
+ *   ground modelled under it, are not told apart from a roof or terrain (stated in Methods).
  *
  * Faces are taken as outward-facing (their winding), as the surface grid's normals are.
  */
@@ -31,6 +38,11 @@ export const SURFACE_SHEET = 2;
 export const BACK_OFFSET = 0.02;
 /** A closed solid thinner than this cannot hold a room (m). */
 export const THIN_ELEMENT = 0.5;
+/** Closed solid under an upward face deeper than this can hold a room (m): the face is a roof. */
+export const ROOM_DEPTH = 2;
+/** An air gap under an upward face larger than this (m) means it is not resting on anything. */
+export const GROUND_GAP = 0.3;
+
 /**
  * Escape directions for the "outdoors" test: up, 8 azimuths level and at 15°, 4 at 50° elevation
  * (the level ones find the open sides under a canopy, from just below it).
@@ -92,6 +104,29 @@ export function classifySurfaces(points: Float32Array, normals: Float32Array, hi
   return out;
 }
 
+/**
+ * Per upward cell: 1 when it is ground a person stands on (see the header), 0 when it is a roof or
+ * an upper face over open space. `points` are the cells' centres (on their faces).
+ */
+export function groundColumns(points: Float32Array, hit: ClosestHit): Uint8Array {
+  const n = points.length / 3, out = new Uint8Array(n);
+  for (let c = 0; c < n; c++) {
+    const x = points[3 * c], y = points[3 * c + 1];
+    let z = points[3 * c + 2] - BACK_OFFSET, solid = 0, ground = 1;
+    for (let k = 0; k < 64; k++) {
+      const t = hit(x, y, z, 0, 0, -1);
+      if (t === Infinity) break; // nothing (more) below: terrain, or the bottom of the model
+      const down = hit.normal![2] < 0; // the face hit looks down: the ray leaves a solid there
+      if (down) solid += t;
+      else if (t > GROUND_GAP) { ground = 0; break; } // air under the face: not resting on anything
+      if (solid > ROOM_DEPTH) { ground = 0; break; }
+      z -= t + 1e-3;
+    }
+    out[c] = ground;
+  }
+  return out;
+}
+
 /** Worker calls (worker-core.ts CALLS): classify cells with the model's context (mapChunks, contexts). */
 let cache: { occ: PackedOccluder; hit: ClosestHit } | null = null;
 const hitFor = (ctx: CallContext): ClosestHit => {
@@ -102,12 +137,12 @@ const hitFor = (ctx: CallContext): ClosestHit => {
 export const surfaceClassCalls = {
   surfaceClassSetup: () => true,
   surfaceClassChunk: (a: { points: Float32Array; normals: Float32Array; mode: "back" | "column" }, ctx: CallContext) =>
-    classifySurfaces(a.points, a.normals, hitFor(ctx)),
+    a.mode === "back" ? classifySurfaces(a.points, a.normals, hitFor(ctx)) : groundColumns(a.points, hitFor(ctx)),
   surfaceClassRelease: () => { cache = null; return true; },
 };
 
 /**
- * Runs classifySurfaces ("back") over cells on the pool's workers, with
+ * Runs classifySurfaces ("back") or groundColumns ("column") over cells on the pool's workers, with
  * the model's context (the last prepare). Chunks of 2048 cells keep cancel responsive.
  */
 export async function runSurfaceClasses(pool: SunHoursPool, points: Float32Array, normals: Float32Array, mode: "back" | "column", signal?: AbortSignal): Promise<Uint8Array> {

@@ -659,6 +659,8 @@ export interface GroundCellSetResult {
   groundZ: number;
   /** Surface cells that are not ground surfaces (walls, roofs, soffits), or null. */
   rest: AnalysisGrid | null;
+  /** Upward cells above GROUND_MAX_ABOVE taken as ground (`raisedGround`): their count and area. */
+  raised: { cells: number; area: number };
 }
 
 /**
@@ -668,16 +670,34 @@ export interface GroundCellSetResult {
  * under a model ground surface is left out. The other surface cells come back as `rest`.
  */
 export async function groundCellSet(model: THREE.Object3D, prepGrids: AnalysisGrid[], s: { openGround: string; useModel: boolean },
-  signal: AbortSignal, onMaterials: () => void): Promise<GroundCellSetResult> {
+  signal: AbortSignal, onMaterials: () => void,
+  /**
+   * Upward cells higher than GROUND_MAX_ABOVE (their centres): 1 for those that are still ground
+   * (raised plazas, steps, terrain; outdoor comfort, urban/surfaceclass.ts groundColumns). Unset:
+   * every such cell is a roof.
+   */
+  raisedGround?: (points: Float32Array) => Promise<Uint8Array>): Promise<GroundCellSetResult> {
   const cosTilt = Math.cos((GROUND_MAX_TILT * Math.PI) / 180);
   const groundAll = prepGrids.find((g) => g.kind === "ground");
   const groundZ = groundAll?.count ? groundAll.centroids[2] : await modelMinZ(model, new Slicer(), signal);
   const top = groundZ + GROUND_MAX_ABOVE + 1e-3;
-  // (1) Model ground surfaces: upward cells no higher than the limit (roofs and terraces drop out).
+  // (1) Model ground surfaces: upward cells no higher than the limit (roofs and terraces drop out,
+  // unless `raisedGround` says they are ground).
   let lowSurf: AnalysisGrid | null = null, rest: AnalysisGrid | null = null;
   const surfAll = prepGrids.find((g) => g.kind === "surface");
+  const raised = { cells: 0, area: 0 };
   if (surfAll) {
     const low = Array.from({ length: surfAll.count }, (_, c) => s.useModel && surfAll.centroids[3 * c + 2] <= top && surfAll.normals[3 * c + 2] >= cosTilt - 1e-6);
+    if (raisedGround && s.useModel) {
+      const up: number[] = [];
+      for (let c = 0; c < surfAll.count; c++) if (!low[c] && surfAll.normals[3 * c + 2] >= cosTilt - 1e-6) up.push(c);
+      if (up.length) {
+        const pts = new Float32Array(3 * up.length);
+        up.forEach((c, i) => { pts[3 * i] = surfAll.centroids[3 * c]; pts[3 * i + 1] = surfAll.centroids[3 * c + 1]; pts[3 * i + 2] = surfAll.centroids[3 * c + 2]; });
+        const isGround = await raisedGround(pts);
+        up.forEach((c, i) => { if (isGround[i]) { low[c] = true; raised.cells++; raised.area += surfAll.areas[c]; } });
+      }
+    }
     if (low.some((k) => k)) lowSurf = filterGrid(surfAll, low);
     if (low.some((k) => !k)) rest = low.every((k) => !k) ? surfAll : filterGrid(surfAll, low.map((k) => !k));
   }
@@ -695,7 +715,8 @@ export async function groundCellSet(model: THREE.Object3D, prepGrids: AnalysisGr
   const surfProf = lowSurf ? new Uint8Array(lowSurf.count) : null;
   if (s.useModel) {
     const between = async () => { await tick(); if (signal.aborted) throw abortErr(); };
-    const tris = await materialTrianglesWhere(model, between, lowUpwardFilter(groundZ, GROUND_MAX_ABOVE, GROUND_MAX_TILT));
+    // With raised ground: every upward triangle (each cell then takes the face it lies on).
+    const tris = await materialTrianglesWhere(model, between, lowUpwardFilter(groundZ, raised.cells ? Infinity : GROUND_MAX_ABOVE, GROUND_MAX_TILT));
     const gt = { positions: tris.positions, material: tris.material, palette: tris.palette, role: tris.role, count: tris.count };
     if (lowSurf && surfProf) {
       // Each surface cell on its own face (the highest within 2 cm of the cell).
@@ -722,5 +743,5 @@ export async function groundCellSet(model: THREE.Object3D, prepGrids: AnalysisGr
   const grids: AnalysisGrid[] = [], profs: Uint8Array[] = [];
   if (lowSurf && surfProf) { grids.push(lowSurf); profs.push(surfProf); }
   if (ground && groundProf) { grids.push(ground); profs.push(groundProf); }
-  return { grids, profs, ids, groundZ, rest };
+  return { grids, profs, ids, groundZ, rest, raised };
 }
