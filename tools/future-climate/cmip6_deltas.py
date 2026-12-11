@@ -4,9 +4,13 @@ for morphing the ERA5 typical years into future weather files (Belcher,
 Hacker & Powell 2005).
 
 Data: the CMIP6 archive mirrored by the Pangeo/Google Cloud public dataset
-(https://storage.googleapis.com/cmip6, zarr). Only model runs whose global
-"license" attribute is CC BY 4.0 or CC0 are used (CMIP6 terms of use); each
-file's licence text and citation fields are kept in the output.
+(https://storage.googleapis.com/cmip6, zarr). Licence: the CMIP6 terms of use
+(https://pcmdi.llnl.gov/CMIP6/TermsOfUse/TermsOfUse6-2.html) say the licence in
+the CMIP6 controlled vocabulary "supercedes the information stated in the
+'license' global attribute" of each file; all groups relaxed to CC BY 4.0 or
+CC0 in 2021-22 while older files still say CC BY-SA / CC BY-NC-SA. So a model
+is used when its CV licence (WCRP-CMIP/CMIP6_CVs CMIP6_source_id.json,
+license_info.id) is CC BY 4.0 or CC0 1.0; the file attributes are kept too.
 
 For every model (one run each: r1i1p1f* when it exists) and scenario
 (SSP2-4.5, SSP5-8.5), at each city (bilinear between the 4 surrounding grid
@@ -23,7 +27,7 @@ points; nearest point on curvilinear grids):
 Resumable: each extracted series is cached in --cache as .npz.
 Run:  python cmip6_deltas.py --out ../../data/future/cmip6-deltas.json [--models A,B] [--workers 8]
 """
-import argparse, concurrent.futures as cf, datetime as dt, hashlib, json, os, re, sys, time
+import argparse, concurrent.futures as cf, datetime as dt, hashlib, json, os, re, sys, time, urllib.request
 import numpy as np
 import pandas as pd
 import xarray as xr
@@ -122,6 +126,25 @@ def climatology(y, m, v, span):
     return np.array([[np.nanmean(v[c][sel & (m == k)]) for k in range(1, 13)] for c in range(v.shape[0])])
 
 
+CV_URL = "https://raw.githubusercontent.com/WCRP-CMIP/CMIP6_CVs/main/CMIP6_source_id.json"
+_cv = None
+
+
+def cv_licence(source_id):
+    """Current licence of a model from the CMIP6 controlled vocabulary (cached in .cache/)."""
+    global _cv
+    if _cv is None:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache", "CMIP6_source_id.json")
+        if not os.path.exists(path):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with urllib.request.urlopen(CV_URL, timeout=60) as r, open(path, "wb") as fh:
+                fh.write(r.read())
+        with open(path, encoding="utf8") as fh:
+            _cv = json.load(fh)["source_id"]
+    li = _cv.get(source_id, {}).get("license_info", {})
+    return {"id": li.get("id", "unknown"), "history": li.get("history", ""), "url": li.get("url", ""), "source": CV_URL}
+
+
 def run_model(src, mem, stores, pts, cache):
     series, licences = {}, {}
     for exp in ["historical"] + SCENARIOS:
@@ -130,8 +153,9 @@ def run_model(src, mem, stores, pts, cache):
             y, m, v, a = cached(cache, url, lambda u=url: extract(u, pts))
             series[(exp, var)] = (y, m, v)
             licences[f"{exp}/{var}"] = a
-    lic_ok = all(OPEN_LICENCE.search(a["license"] or "") for a in licences.values())
-    result = {"member": mem, "licence_ok": bool(lic_ok), "licences": sorted({a["license"] for a in licences.values()}),
+    cv = cv_licence(src)
+    lic_ok = cv["id"] in ("CC BY 4.0", "CC0 1.0")
+    result = {"member": mem, "licence_ok": bool(lic_ok), "licence": cv, "licences": sorted({a["license"] for a in licences.values()}),
               "versions": {k: a["version"] for k, a in licences.items()}, "deltas": {}}
     for sc in SCENARIOS:
         result["deltas"][sc] = {}

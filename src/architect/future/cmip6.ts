@@ -3,7 +3,7 @@
  * made by tools/future-climate/cmip6_deltas.py) and the ensemble Noor uses.
  *
  * Ensemble (default "screened"): one run per model, equal weights, only models
- * whose data licence is CC BY 4.0 / CC0 AND whose transient climate response
+ * whose current data licence (CMIP6 controlled vocabulary) is CC BY 4.0 / CC0 AND whose transient climate response
  * (TCR) lies in the IPCC AR6 likely range 1.4-2.2 K, as Hausfather et al.
  * (2022, Nature 605:26-29, "Climate simulations: recognize the 'hot model'
  * problem") recommend for projections by date. TCR values: Meehl et al.
@@ -20,6 +20,9 @@ export type EnsembleKind = "screened" | "all";
 export interface ModelEntry {
   member: string;
   licence_ok: boolean;
+  /** Current licence from the CMIP6 controlled vocabulary; it supersedes the files' own "license" attribute (CMIP6 terms of use 6.2). */
+  licence?: { id: string; history: string; url: string; source: string };
+  /** The "license" attributes found in the (older) files themselves, kept for the record. */
   licences: string[];
   deltas: Record<Scenario, Record<Horizon, Record<keyof MonthlyDeltas, number[][]>>>;
 }
