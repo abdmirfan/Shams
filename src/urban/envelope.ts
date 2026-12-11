@@ -161,6 +161,42 @@ const BBOX_FACTOR = 16;
  * O(vertices · log + rows · active edges + points), not O(points · vertices). `maxPoints` caps the points inside.
  */
 export function siteLattice(polygon: ArrayLike<number>, spacing: number, maxPoints = ENVELOPE_MAX_POINTS, holes: ArrayLike<number>[] = []): SiteLattice {
+  const sc = scanSite(polygon, spacing, holes);
+  const { nx, ny, x0, y0, eachInside } = sc;
+  if (nx * ny > BBOX_FACTOR * maxPoints) throw new Error(`site lattice bounding box of ${nx * ny} points exceeds ${BBOX_FACTOR * maxPoints}; use a larger spacing`);
+  let count = 0;
+  eachInside(() => { count++; });
+  if (count > maxPoints) throw new Error(`site lattice of ${count} points exceeds ${maxPoints}; use a larger spacing`);
+  const index = new Int32Array(nx * ny).fill(-1);
+  const points = new Float64Array(2 * count);
+  let p = 0;
+  eachInside((i, j, x, y) => { index[j * nx + i] = p; points[2 * p] = x; points[2 * p + 1] = y; p++; });
+  return { points, count, nx, ny, x0, y0, spacing, index };
+}
+
+/**
+ * Largest spacing needed (from `spacing` up) for siteLattice to accept the site: under maxPoints inside
+ * the polygon and under its bounding-box limit. Counts the points inside (not the bounding box), so a
+ * thin diagonal site is not coarsened needlessly.
+ */
+export function fitLatticeSpacing(polygon: ArrayLike<number>, spacing: number, maxPoints = ENVELOPE_MAX_POINTS, holes: ArrayLike<number>[] = []): { spacing: number; coarsened: boolean } {
+  let s = spacing;
+  for (let it = 0; it < 60; it++) {
+    const sc = scanSite(polygon, s, holes);
+    const box = sc.nx * sc.ny;
+    if (box > BBOX_FACTOR * maxPoints) { s *= Math.max(1.01, Math.sqrt(box / (BBOX_FACTOR * maxPoints)) * 1.01); continue; }
+    let count = 0;
+    sc.eachInside(() => { count++; });
+    if (count <= maxPoints) break;
+    s *= Math.max(1.01, Math.sqrt(count / maxPoints) * 1.005);
+  }
+  if (s === spacing) return { spacing, coarsened: false };
+  // Rounded up to cm; rounding up only lowers the count.
+  return { spacing: Math.ceil(s * 100) / 100, coarsened: true };
+}
+
+/** The lattice's size and a scanline walk over its points inside the site (siteLattice). */
+function scanSite(polygon: ArrayLike<number>, spacing: number, holes: ArrayLike<number>[]) {
   if (!(spacing > 0)) throw new Error("spacing must be > 0");
   if (polygon.length < 6) throw new Error("the site needs at least 3 corners");
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -171,7 +207,6 @@ export function siteLattice(polygon: ArrayLike<number>, spacing: number, maxPoin
   if (!Number.isFinite(minX + minY + maxX + maxY)) throw new Error("the site polygon has non-finite coordinates");
   // Points at cell centres, so a site edge never sits exactly on a row.
   const nx = Math.max(1, Math.ceil((maxX - minX) / spacing)), ny = Math.max(1, Math.ceil((maxY - minY) / spacing));
-  if (nx * ny > BBOX_FACTOR * maxPoints) throw new Error(`site lattice bounding box of ${nx * ny} points exceeds ${BBOX_FACTOR * maxPoints}; use a larger spacing`);
   const x0 = minX + spacing / 2, y0 = minY + spacing / 2;
   // Edges (current vertex i, previous vertex j, as insidePolygon), sorted by their lower y; rows are
   // swept upwards with an active list, so a row only looks at the edges that span it.
@@ -222,14 +257,7 @@ export function siteLattice(polygon: ArrayLike<number>, spacing: number, maxPoin
       }
     }
   };
-  let count = 0;
-  eachInside(() => { count++; });
-  if (count > maxPoints) throw new Error(`site lattice of ${count} points exceeds ${maxPoints}; use a larger spacing`);
-  const index = new Int32Array(nx * ny).fill(-1);
-  const points = new Float64Array(2 * count);
-  let p = 0;
-  eachInside((i, j, x, y) => { index[j * nx + i] = p; points[2 * p] = x; points[2 * p + 1] = y; p++; });
-  return { points, count, nx, ny, x0, y0, spacing, index };
+  return { nx, ny, x0, y0, eachInside };
 }
 
 // ---------------------------------------------------------------- which suns count

@@ -13,7 +13,7 @@ import type { Slicer } from "./urbancommon";
 
 /** The engine's default cap on lattice points (siteLattice maxPoints); the panel coarsens the spacing to stay under it. */
 export { ENVELOPE_MAX_POINTS } from "../../urban/envelope";
-import { classifyTriangle, ENVELOPE_MAX_POINTS, envelopeMemoryEstimate, groundLevel, keepContextTriangle, SiteFootprint, TRI_ON_SITE } from "../../urban/envelope";
+import { classifyTriangle, ENVELOPE_MAX_POINTS, fitLatticeSpacing, envelopeMemoryEstimate, groundLevel, keepContextTriangle, SiteFootprint, TRI_ON_SITE } from "../../urban/envelope";
 
 export interface DateRange { startMonth: number; startDay: number; endMonth: number; endDay: number }
 export interface PeriodSpec {
@@ -66,19 +66,12 @@ export async function envelopeSuns(site: SunSite, p: PeriodSpec, slicer: Slicer,
   return { count: hoy.length, vectors: Float32Array.from(vec), hoys: Float64Array.from(hoy) };
 }
 
-/** Lattice spacing (m) that keeps the site's lattice under the engine's cap; the asked spacing when it already fits. */
-export function fitSpacing(polygon: ArrayLike<number>, spacing: number, maxPoints = ENVELOPE_MAX_POINTS): { spacing: number; coarsened: boolean } {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (let i = 0; i < polygon.length; i += 2) {
-    x0 = Math.min(x0, polygon[i]); x1 = Math.max(x1, polygon[i]);
-    y0 = Math.min(y0, polygon[i + 1]); y1 = Math.max(y1, polygon[i + 1]);
-  }
-  const w = x1 - x0, hh = y1 - y0;
-  const count = (s: number) => Math.max(1, Math.ceil(w / s)) * Math.max(1, Math.ceil(hh / s));
-  let s = spacing;
-  while (count(s) > maxPoints) s *= 1.05;
-  if (s === spacing) return { spacing, coarsened: false };
-  return { spacing: Math.ceil(s * 100) / 100, coarsened: true };
+/**
+ * Lattice spacing (m) that keeps the site's lattice under the engine's cap; the asked spacing when it
+ * already fits. Counts the points inside the site (and its courtyards), as the engine does.
+ */
+export function fitSpacing(polygon: ArrayLike<number>, spacing: number, maxPoints = ENVELOPE_MAX_POINTS, holes: ArrayLike<number>[] = []): { spacing: number; coarsened: boolean } {
+  return fitLatticeSpacing(polygon, spacing, maxPoints, holes);
 }
 
 /**

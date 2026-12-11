@@ -50,6 +50,8 @@ describe("registry and settings", () => {
     const s = {
       verticalOnly: true, rays: 4096, cellSize: 0.5, envelope: "both" as const, period: "custom" as const, customStart: { month: 6, day: 21 }, customEnd: { month: 9, day: 23 },
       hourFrom: 8, hourTo: 16, timestep: 2 as const, heightCap: 45, spacing: 2, baseHeight: 3.5, view: "collection" as const, protectGround: true,
+      minAltitude: 12, cutoffHours: 2, protect: "fence" as const, fenceHeight: 2.5, southFacing: true,
+      site: [[0, 0], [20, 0], [20, 20], [0, 20]] as [number, number][], holes: [[[5, 5], [8, 5], [8, 8]]] as [number, number][][],
     };
     p.applySettings(JSON.parse(JSON.stringify(s)));
     expect(p.getSettings()).toEqual(s);
@@ -62,6 +64,13 @@ describe("registry and settings", () => {
     const c = sa.cleanSolarSettings({ rays: 5, envelope: "x", period: 3, customStart: { month: 2, day: 40 }, customEnd: "a", hourFrom: 20, hourTo: 3, timestep: 3, heightCap: -1, spacing: 0, baseHeight: "a", view: "collection", verticalOnly: 1 });
     expect(c).toMatchObject({ rays: 2048, envelope: "rights", period: "winter", customStart: { month: 2, day: 28 }, customEnd: { month: 12, day: 21 }, hourFrom: 20, hourTo: 20, timestep: 4, heightCap: 1, spacing: 0.1, baseHeight: 0, view: "rights", verticalOnly: false });
     expect(sa.cleanSolarSettings(null)).toEqual(sa.defaultSolarSettings());
+    // The saved site: junk gives no site; a courtyard outside the site is dropped.
+    expect(sa.cleanSolarSettings({ site: [[0, 0], [1, "a"], [2, 2]] }).site).toEqual([]);
+    const sq = [[0, 0], [10, 0], [10, 10], [0, 10]];
+    const cs = sa.cleanSolarSettings({ site: sq, holes: [[[2, 2], [4, 2], [4, 4]], [[8, 8], [12, 8], [12, 12]], "x"] });
+    expect(cs.site).toEqual(sq);
+    expect(cs.holes).toEqual([[[2, 2], [4, 2], [4, 4]]]);
+    expect(sa.cleanSolarSettings({ minAltitude: 99, cutoffHours: -1, protect: "x", fenceHeight: -3 })).toMatchObject({ minAltitude: 60, cutoffHours: 0, protect: "context", fenceHeight: 0 });
     // View follows the type unless both are computed.
     expect(sa.cleanSolarSettings({ envelope: "both", view: "collection" }).view).toBe("collection");
   });
