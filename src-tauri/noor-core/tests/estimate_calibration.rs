@@ -101,6 +101,54 @@ fn smooth_grid(n: usize) -> String {
     s
 }
 
+/// Boxes in one object with normals given per face as the review found them: `vn` per corner
+/// from a shared table of 997 (`table`), per corner on one face in nine (`tenth`), or one
+/// `vn` per face (`per_face`, flat).
+fn boxes_vn(n: usize, style: &str) -> String {
+    let mut s = String::from("o boxes\n");
+    let side = (n as f64).sqrt().ceil() as usize;
+    for k in 0..997 {
+        let a = k as f64 * 0.0063;
+        let _ = writeln!(s, "vn {:.4} {:.4} 0.5", a.cos(), a.sin());
+    }
+    let mut face = 0usize;
+    for b in 0..n {
+        let (x, y) = ((b % side) as f64 * 2.0, (b / side) as f64 * 2.0);
+        for k in 0..8 {
+            let _ = writeln!(s, "v {} {} {}", x + (k & 1) as f64, y + ((k >> 1) & 1) as f64, ((k >> 2) & 1) as f64);
+        }
+        let o = 8 * b + 1;
+        for f in [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]] {
+            face += 1;
+            let c = |i: usize| o + f[i];
+            match style {
+                "table" => {
+                    let _ = writeln!(s, "f {}//{} {}//{} {}//{} {}//{}", c(0), (face * 4) % 997 + 1, c(1), (face * 4 + 1) % 997 + 1, c(2), (face * 4 + 2) % 997 + 1, c(3), (face * 4 + 3) % 997 + 1);
+                }
+                "tenth" if face.is_multiple_of(9) => {
+                    let _ = writeln!(s, "f {}//1 {}//2 {}//3 {}//4", c(0), c(1), c(2), c(3));
+                }
+                "per_face" => {
+                    let k = face % 997 + 1;
+                    let _ = writeln!(s, "f {}//{k} {}//{k} {}//{k} {}//{k}", c(0), c(1), c(2), c(3));
+                }
+                _ => {
+                    let _ = writeln!(s, "f {} {} {} {}", c(0), c(1), c(2), c(3));
+                }
+            }
+        }
+    }
+    s
+}
+
+/// One object whose faces start before its first `usemtl` (the loader gives them that material).
+fn late_material(n: usize) -> String {
+    let all = boxes(n, usize::MAX, false);
+    let at = all.len() / 3;
+    let cut = at + all[at..].find("\nv ").unwrap() + 1;
+    format!("{}usemtl late\n{}", &all[..cut], &all[cut..])
+}
+
 fn binary_stl(n: usize) -> Vec<u8> {
     let mut r = Rng(3);
     let mut b = vec![0u8; 80];
@@ -187,6 +235,10 @@ fn families(scale: usize) -> Vec<(&'static str, &'static str, Vec<u8>)> {
     out.push(("boxes, one object, normals", "obj", boxes(n / 6, usize::MAX, true).into_bytes()));
     out.push(("boxes, object per box", "obj", boxes(n / 6, 1, false).into_bytes()));
     out.push(("one smooth grid, a normal per vertex", "obj", smooth_grid(n).into_bytes()));
+    out.push(("boxes, one object, shared vn table", "obj", boxes_vn(n / 6, "table").into_bytes()));
+    out.push(("boxes, one object, a ninth of faces smooth", "obj", boxes_vn(n / 6, "tenth").into_bytes()));
+    out.push(("boxes, one object, one vn per face", "obj", boxes_vn(n / 6, "per_face").into_bytes()));
+    out.push(("boxes, one object, faces before the first material", "obj", late_material(n / 6).into_bytes()));
     out.push(("binary STL of welded boxes", "stl", welded_stl(n / 12)));
     out.push(("binary STL", "stl", binary_stl(n)));
     out.push(("ASCII STL", "stl", ascii_stl(n)));

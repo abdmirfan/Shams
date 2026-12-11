@@ -301,12 +301,18 @@ fn obj_index(token: &str, verts: u64) -> Option<u64> {
 /// material cut; faces in `SAMPLE_WINDOWS` windows give points and edges.
 fn estimate_obj(bytes: &[u8], in_heap: bool, progress: Option<&Progress>) -> Result<Estimate, ImportFail> {
     let (mut tris, mut verts, mut normals, mut groups, mut mats, mut names) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
+    // A face whose corners name different `vn`: its layer keeps a normal per corner.
+    let mut smooth = false;
     // Text of the `o`/`g` lines that may name a layer.
     let mut layer_names = 0u64;
     let mut longest = 0u64;
     // The current object: its triangles, the current material's, how many materials have
     // faces and the largest of them but the first.
     let (mut declared, mut obj, mut seg, mut segs, mut later) = (false, 0u64, 0u64, 0u32, 0u64);
+    // The loader gives a new object the last material of the one before (once any `usemtl`
+    // was seen); an object without a material yet puts the faces before its first `usemtl`
+    // in that material (no segment of their own).
+    let (mut mtl_seen, mut has_mtl) = (false, false);
     // `o`/`g` lines whose object got no faces (cheaper: no part, no object range).
     let mut empty = 0u64;
     let (mut split, mut copied) = (0u64, 0u64);
@@ -342,6 +348,12 @@ fn estimate_obj(bytes: &[u8], in_heap: bool, progress: Option<&Progress>) -> Res
                 let tokens = line[1..].split(crate::jsnum::is_js_space).filter(|t| !t.is_empty());
                 let n = tokens.clone().count() as u64;
                 let t = n.saturating_sub(2);
+                if !smooth && t > 0 {
+                    // `v/vt/vn`: the text of the third field (two spellings of one `vn` only over-count).
+                    let mut vn = tokens.clone().map(|tok| tok.splitn(3, '/').nth(2).unwrap_or(""));
+                    let first = vn.next().unwrap_or("");
+                    smooth = vn.any(|x| x != first);
+                }
                 tris += t;
                 obj += t;
                 seg += t;
@@ -385,13 +397,17 @@ fn estimate_obj(bytes: &[u8], in_heap: bool, progress: Option<&Progress>) -> Res
                     }
                     empty += (obj == 0) as u64;
                     (obj, segs, later) = (0, 0, 0);
+                    has_mtl = mtl_seen;
                 }
                 declared = true;
             }
             'u' if line.starts_with("usemtl ") => {
                 mats += 1;
                 names += raw.len() as u64;
-                end_segment(&mut seg, &mut segs, &mut later);
+                if has_mtl {
+                    end_segment(&mut seg, &mut segs, &mut later);
+                }
+                (mtl_seen, has_mtl) = (true, true);
             }
             _ => {}
         }
@@ -420,19 +436,13 @@ fn estimate_obj(bytes: &[u8], in_heap: bool, progress: Option<&Progress>) -> Res
             + names * CORE_NAME_COPIES
             + layer_names * CORE_LAYER_NAME_COPIES,
         copied,
-        smooth: smooth_obj(normals, tris),
+        smooth,
         split,
         points_cap: verts,
         sample,
         edge_positions: verts,
     };
     Ok(Estimate { triangles: tris, bytes: text + peak_bytes(&shape) })
-}
-
-/// Smooth normals: `vn` lines enough for a normal per vertex rather than a
-/// few shared ones (a flat model often has one `vn` per face direction).
-fn smooth_obj(normals: u64, tris: u64) -> bool {
-    normals > 0 && normals * 8 >= tris
 }
 
 /// Points and edges of an STL in `SAMPLE_WINDOWS` windows of `SAMPLE_WINDOW`
@@ -1149,14 +1159,15 @@ pub fn run_path_with(model: &std::path::Path, name: &str, companions: &[(String,
     let comps = as_record(comps);
     let borrowed: Vec<(String, &[u8])> = comps.iter().map(|(n, m)| (n.clone(), m.bytes())).collect();
     let map = Mapped::open(&cached.path).map_err(fail)?;
+    let cache = json!({
+        "model": { "sha256": cached.sha256, "size": cached.size, "file": cached.path.file_name().and_then(|f| f.to_str()).unwrap_or("") },
+        "companions": comp_meta,
+    });
     match import_mapped(name, map.bytes(), &cached.sha256, &borrowed, options, progress, Budget::system(open_anyway)) {
-        Ok(imp) => {
-            let cache = json!({
-                "model": { "sha256": cached.sha256, "size": cached.size, "file": cached.path.file_name().and_then(|f| f.to_str()).unwrap_or("") },
-                "companions": comp_meta,
-            });
-            Ok(encode_with(imp, t0.elapsed().as_secs_f64(), Some(cache)))
-        }
+        Ok(imp) => Ok(encode_with(imp, t0.elapsed().as_secs_f64(), Some(cache))),
+        // The cache copies are made: "Open anyway" imports them again by name ({cached, name})
+        // instead of copying and hashing the user's file a second time.
+        Err(e) if e.code == "needsMemoryOk" => Err(e.with("cache", cache).to_json()),
         Err(e) => Err(e.to_json()),
     }
 }
@@ -1257,7 +1268,9 @@ mod budget_tests {
             obj.push_str(&format!("v {i} 0 0\nv {i} 1 0\nv {i} 0 1\nf {} {} {}\n", 3 * i + 1, 3 * i + 2, 3 * i + 3));
         }
         let est = estimate("obj", obj.as_bytes()).bytes;
-        let b = Budget { comfortable: est / 2, hard: est * 2, available: 5 << 30, open_anyway: false };
+        // A hard cap far above the estimate: the heap check counts the whole process, and other
+        // tests allocate in parallel.
+        let b = Budget { comfortable: est / 2, hard: 1 << 40, available: 5 << 30, open_anyway: false };
         let run = |b: Budget| import_budgeted("m.obj", obj.as_bytes(), &[], json!({}), &Progress::new(), b);
         let e = run(b).err().expect("asks first");
         assert_eq!(e.code, "needsMemoryOk");
@@ -1266,6 +1279,6 @@ mod budget_tests {
         assert!(run(Budget { open_anyway: true, ..b }).is_ok());
         assert_eq!(run(Budget { hard: est / 2, ..b }).err().unwrap().code, "tooBigMemory");
         assert_eq!(run(Budget::fixed(est / 2)).err().unwrap().code, "tooBigMemory");
-        assert!(run(Budget::fixed(est)).is_ok());
+        assert!(run(Budget::fixed(1 << 40)).is_ok());
     }
 }

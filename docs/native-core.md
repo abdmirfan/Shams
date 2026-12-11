@@ -208,7 +208,7 @@ heavy commit charge pages the whole machine first. So the import:
   decoded text, 384 B per material). M2.8's flat 140-175 B per triangle was 1.4x high for
   boxes in objects and 2 % low for a soup whose edge table had just doubled (5.6M: 179 B).
 - **calibration** (`noor-core/tests/estimate_calibration.rs`, its own test binary so nothing
-  else allocates while it measures): twelve model shapes; the estimate must cover the measured
+  else allocates while it measures): sixteen model shapes (smooth by `vn` per face corner, materials as the loader makes them); the estimate must cover the measured
   heap peak for every family (no exception for soups any more) and stay within 1.10x of it over
   the feature-edge limit (1.15x for a group or material per triangle), 3x under it.
   `NOOR_CALIBRATION_SCALE=100` (release) runs them at 2-4M triangles: 1.01-1.05 for meshes and

@@ -1135,8 +1135,9 @@ export class App implements ProjectHost {
           this.renderPanel();
         }
       };
-      const run = (openAnyway: boolean) => {
+      const run = (openAnyway: boolean, again?: ImportError["retry"]) => {
         const io = { signal: abort.signal, parse, onProgress, ...(openAnyway ? { openAnyway } : {}) };
+        if (again) return importDisk(again.model, again.companions, io);
         return isDisk(file)
           ? importDisk(file, companions.filter(isDisk), io)
           : importFile(file, { ...io, companions: companions.filter((c): c is File => !isDisk(c)) });
@@ -1148,9 +1149,10 @@ export class App implements ProjectHost {
         // More memory than the core uses without asking, but within its hard cap: the user decides.
         if (!(e instanceof ImportError && e.code === "needsMemoryOk") || abort.signal.aborted) throw e;
         task.update(T.memoryAsk.title, null);
-        if (!(await askOpenAnyway(e.params)) || abort.signal.aborted) throw new ImportError("aborted");
+        if (!(await askOpenAnyway(e.params, abort.signal)) || abort.signal.aborted) throw new ImportError("aborted");
         task.update(T.report.reading, null);
-        model = await run(true);
+        // From disk: the cache copies the first try made, not the user's file copied again.
+        model = await run(true, isDisk(file) ? e.retry : undefined);
       }
       // The copy the import read and hashed, in memory or in the model cache (never the user's
       // disk-backed File, which cannot be read once the user changes, moves or deletes the file,

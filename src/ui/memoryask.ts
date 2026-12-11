@@ -6,8 +6,8 @@
 import { fmt, t } from "../i18n";
 import { h } from "./dom";
 
-/** Asks the user; resolves true for Open anyway. `params`: the error's {gb, freeGb}. */
-export function askOpenAnyway(params: Record<string, string | number>): Promise<boolean> {
+/** Asks the user; resolves true for Open anyway. `params`: the error's {gb, freeGb}. An abort (the import's Cancel) closes it as Cancel. */
+export function askOpenAnyway(params: Record<string, string | number>, signal?: AbortSignal): Promise<boolean> {
   const T = t().memoryAsk;
   return new Promise((resolve) => {
     let yes = false;
@@ -22,10 +22,17 @@ export function askOpenAnyway(params: Record<string, string | number>): Promise<
         h("button", { class: "btn primary", onclick: () => { yes = true; dlg.close(); } }, T.openAnyway),
       ),
     ) as HTMLDialogElement;
+    const onAbort = () => {
+      yes = false;
+      dlg.close();
+    };
     dlg.addEventListener("close", () => {
+      signal?.removeEventListener("abort", onAbort);
       dlg.remove();
       resolve(yes);
     });
+    if (signal?.aborted) return resolve(false);
+    signal?.addEventListener("abort", onAbort);
     document.body.append(dlg);
     dlg.showModal();
   });

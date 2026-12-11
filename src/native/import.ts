@@ -174,6 +174,14 @@ export async function nativeImportPath(model: DiskFile, companions: DiskFile[], 
     console.info(`[Noor] native import from disk: ${parsed.report.triangles} triangles in ${Math.round(performance.now() - t0)} ms (core ${Math.round(((d.meta.seconds as number) ?? 0) * 1000)} ms)`);
     return { parsed, source };
   } catch (e) {
+    if (e instanceof CoreError && e.code === "needsMemoryOk" && !opts.signal?.aborted) {
+      // The core made the cache copies before it asked: the retry reads those (core.rs granted_file).
+      const { cache, ...params } = e.params as Record<string, unknown>;
+      const err = new ImportError("needsMemoryOk", params as Record<string, string | number>, e.message);
+      const c = cache as CacheMeta | undefined;
+      if (c?.model?.file) err.retry = { model: { cached: kept(c.model), name: model.name }, companions: c.companions.map((x) => ({ cached: kept(x), name: x.name })) };
+      throw err;
+    }
     return importFailure(e, opts.signal);
   }
 }
