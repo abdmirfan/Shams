@@ -97,15 +97,15 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.3,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "Al Sa'fat – Dubai Green Building System, Version 2.0 – March 2020 (Dubai Municipality)",
     "url": "https://dmpmedia.dm.gov.ae/uploads/2021/06/Al-Safat-English-2021.pdf",
-    "page": "Section 501.01, Tables (1) and (2)",
+    "page": "Section 501.01, Tables (1) and (2), printed p. 48 (PDF p. 25)",
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
+   "verifiedBy": "blind double-read from page images (laptop), 2026-12-11: checked against AlSafat-v2.0.pdf (sha256 af263c40de56dc4c…), page 25, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "roof",
     "options": [
@@ -140,15 +140,15 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.3,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "Al Sa'fat – Dubai Green Building System, Version 2.0 – March 2020 (Dubai Municipality)",
     "url": "https://dmpmedia.dm.gov.ae/uploads/2021/06/Al-Safat-English-2021.pdf",
-    "page": "Section 501.01, Tables (1) and (2)",
+    "page": "Section 501.01, Tables (1) and (2), printed p. 48 (PDF p. 25)",
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
+   "verifiedBy": "blind double-read from page images (laptop), 2026-12-11: checked against AlSafat-v2.0.pdf (sha256 af263c40de56dc4c…), page 25, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "roof",
     "options": [
@@ -183,15 +183,15 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.57,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "Al Sa'fat – Dubai Green Building System, Version 2.0 – March 2020 (Dubai Municipality)",
     "url": "https://dmpmedia.dm.gov.ae/uploads/2021/06/Al-Safat-English-2021.pdf",
-    "page": "Section 501.01, Tables (1) and (2)",
+    "page": "Section 501.01, Tables (1) and (2), printed p. 48 (PDF p. 25)",
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
+   "verifiedBy": "blind double-read from page images (laptop), 2026-12-11: checked against AlSafat-v2.0.pdf (sha256 af263c40de56dc4c…), page 25, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "wall",
     "options": [
@@ -226,15 +226,15 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.42,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "Al Sa'fat – Dubai Green Building System, Version 2.0 – March 2020 (Dubai Municipality)",
     "url": "https://dmpmedia.dm.gov.ae/uploads/2021/06/Al-Safat-English-2021.pdf",
-    "page": "Section 501.01, Tables (1) and (2)",
+    "page": "Section 501.01, Tables (1) and (2), printed p. 48 (PDF p. 25)",
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
+   "verifiedBy": "blind double-read from page images (laptop), 2026-12-11: checked against AlSafat-v2.0.pdf (sha256 af263c40de56dc4c…), page 25, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "wall",
     "options": [
@@ -269,15 +269,15 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.57,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "Al Sa'fat – Dubai Green Building System, Version 2.0 – March 2020 (Dubai Municipality)",
     "url": "https://dmpmedia.dm.gov.ae/uploads/2021/06/Al-Safat-English-2021.pdf",
-    "page": "Section 501.01, Tables (1) and (2)",
+    "page": "Section 501.01, Tables (1) and (2), printed p. 48 (PDF p. 25)",
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
+   "verifiedBy": "blind double-read from page images (laptop), 2026-12-11: checked against AlSafat-v2.0.pdf (sha256 af263c40de56dc4c…), page 25, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "exposedFloor",
     "options": [
@@ -312,15 +312,15 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.42,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "Al Sa'fat – Dubai Green Building System, Version 2.0 – March 2020 (Dubai Municipality)",
     "url": "https://dmpmedia.dm.gov.ae/uploads/2021/06/Al-Safat-English-2021.pdf",
-    "page": "Section 501.01, Tables (1) and (2)",
+    "page": "Section 501.01, Tables (1) and (2), printed p. 48 (PDF p. 25)",
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
+   "verifiedBy": "blind double-read from page images (laptop), 2026-12-11: checked against AlSafat-v2.0.pdf (sha256 af263c40de56dc4c…), page 25, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "exposedFloor",
     "options": [
@@ -355,15 +355,15 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 2.1,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "Al Sa'fat – Dubai Green Building System, Version 2.0 – March 2020 (Dubai Municipality)",
     "url": "https://dmpmedia.dm.gov.ae/uploads/2021/06/Al-Safat-English-2021.pdf",
-    "page": "Section 501.01, Tables (1) and (2)",
+    "page": "Section 501.01, Tables (1) and (2), printed p. 48 (PDF p. 25)",
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
+   "verifiedBy": "blind double-read from page images (laptop), 2026-12-11: checked against AlSafat-v2.0.pdf (sha256 af263c40de56dc4c…), page 25, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "window",
     "options": [
@@ -402,15 +402,15 @@
    "unit": "–",
    "comparison": "max",
    "limit": 0.4,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "Al Sa'fat – Dubai Green Building System, Version 2.0 – March 2020 (Dubai Municipality)",
     "url": "https://dmpmedia.dm.gov.ae/uploads/2021/06/Al-Safat-English-2021.pdf",
-    "page": "Section 501.01, Tables (1) and (2)",
+    "page": "Section 501.01, Tables (1) and (2), printed p. 48 (PDF p. 25)",
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
+   "verifiedBy": "blind double-read from page images (laptop), 2026-12-11: checked against AlSafat-v2.0.pdf (sha256 af263c40de56dc4c…), page 25, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "window",
     "options": [
@@ -449,15 +449,15 @@
    "unit": "–",
    "comparison": "min",
    "limit": 0.25,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "Al Sa'fat – Dubai Green Building System, Version 2.0 – March 2020 (Dubai Municipality)",
     "url": "https://dmpmedia.dm.gov.ae/uploads/2021/06/Al-Safat-English-2021.pdf",
-    "page": "Section 501.01, Tables (1) and (2)",
+    "page": "Section 501.01, Tables (1) and (2), printed p. 48 (PDF p. 25)",
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
+   "verifiedBy": "blind double-read from page images (laptop), 2026-12-11: checked against AlSafat-v2.0.pdf (sha256 af263c40de56dc4c…), page 25, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "window",
     "options": [
@@ -496,15 +496,15 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 1.9,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "Al Sa'fat – Dubai Green Building System, Version 2.0 – March 2020 (Dubai Municipality)",
     "url": "https://dmpmedia.dm.gov.ae/uploads/2021/06/Al-Safat-English-2021.pdf",
-    "page": "Section 501.01, Tables (1) and (2)",
+    "page": "Section 501.01, Tables (1) and (2), printed p. 48 (PDF p. 25)",
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
+   "verifiedBy": "blind double-read from page images (laptop), 2026-12-11: checked against AlSafat-v2.0.pdf (sha256 af263c40de56dc4c…), page 25, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "window",
     "options": [
@@ -543,15 +543,15 @@
    "unit": "–",
    "comparison": "max",
    "limit": 0.32,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "Al Sa'fat – Dubai Green Building System, Version 2.0 – March 2020 (Dubai Municipality)",
     "url": "https://dmpmedia.dm.gov.ae/uploads/2021/06/Al-Safat-English-2021.pdf",
-    "page": "Section 501.01, Tables (1) and (2)",
+    "page": "Section 501.01, Tables (1) and (2), printed p. 48 (PDF p. 25)",
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
+   "verifiedBy": "blind double-read from page images (laptop), 2026-12-11: checked against AlSafat-v2.0.pdf (sha256 af263c40de56dc4c…), page 25, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "window",
     "options": [
@@ -590,15 +590,15 @@
    "unit": "–",
    "comparison": "min",
    "limit": 0.25,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "Al Sa'fat – Dubai Green Building System, Version 2.0 – March 2020 (Dubai Municipality)",
     "url": "https://dmpmedia.dm.gov.ae/uploads/2021/06/Al-Safat-English-2021.pdf",
-    "page": "Section 501.01, Tables (1) and (2)",
+    "page": "Section 501.01, Tables (1) and (2), printed p. 48 (PDF p. 25)",
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from an automated fetch-and-extract service's answers about the official PDF (two questions, both answers agree, but both came from the same cached text extraction, so they are not independent). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
+   "verifiedBy": "blind double-read from page images (laptop), 2026-12-11: checked against AlSafat-v2.0.pdf (sha256 af263c40de56dc4c…), page 25, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "element": "window",
     "options": [
@@ -677,15 +677,15 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.4,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "Al Sa'fat – Dubai Green Building System, Version 2.0 – March 2020 (Dubai Municipality)",
     "url": "https://dmpmedia.dm.gov.ae/uploads/2021/06/Al-Safat-English-2021.pdf",
-    "page": "Section 501.02 (villas), page marker 48/49 in the extract",
+    "page": "Section 501.02 item 2, printed p. 50 (PDF p. 26)",
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
-   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from one automated fetch-and-extract answer about the official text (a sentence, not a table). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
+   "verifiedBy": "blind double-read from page images (laptop), 2026-12-11: checked against AlSafat-v2.0.pdf (sha256 af263c40de56dc4c…), page 26, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "buildingTypes": [
      "dwelling"
