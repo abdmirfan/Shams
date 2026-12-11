@@ -129,7 +129,7 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
 
 `makeRooms(input, opts)` in `src/energy/rooms.ts` turns the imported objects into the energy model's rooms, windows and shades.
 - Plain data, run in a worker: `rooms-client.ts` `makeRoomsOffThread`.
-- Input from the scene: `room-input.ts` `collectRoomInput`.
+- Input from the scene: `room-input.ts` `collectRoomInput(root, kindOf, northDeg, signal?)`, async: it yields to the UI thread every ~12 ms (2M triangles: no gap over 100 ms) and stops on `signal`. `kindOf` may answer "room+glass" for an object with glass on some of its own faces: it is sent as a room (all triangles) and as glass (`<id>#glass`, its glass triangles).
 - `room-store.ts` `RoomStore` is the one shared source of rooms (host service `services.rooms`), so the EnergyPlus run, cross-ventilation and reports all see the same rooms and ids.
 
 **Input.** Each object comes with metres-world `positions` and `index` and a kind: room, glass, shade, context or ignore. Coordinates are expected near the origin, as the import recentres models.
