@@ -12,7 +12,7 @@ import { engineCleanup, newEngineJobId, readEngineFile, runEngine, type RunEngin
 import { APP_VERSION } from "../project/format";
 import type { IdfInput } from "./idf";
 import { writeIdfOffThread } from "./idf-offthread";
-import { buildResult, decodeSeries } from "./read-results";
+import { buildResultOffThread } from "./result-offthread";
 import type { EnergyResult, SurfaceSummary } from "./results";
 
 export interface EnergyRunInput extends IdfInput {
@@ -55,12 +55,13 @@ export async function runEnergyPlus(input: EnergyRunInput, opts: RunEngineOption
       cache: true,
       demand: { threads: 1, memMb: energyPlusMemMb(input.model.rooms.length) },
     }, opts);
-    const series = decodeSeries(await readEngineFile(jobId, "noor-series.bin", { signal: opts.signal }));
+    const bytes = await readEngineFile(jobId, "noor-series.bin", { signal: opts.signal });
     const err = res.files.find((f) => f.name === "eplusout.err")?.text ?? "";
-    const result = buildResult({
+    // Hourly series of every room and window: read in a worker (tens of millions of values on big models).
+    const result = await buildResultOffThread({
       model: input.model,
       options: input.options,
-      series,
+      bytes,
       envelope: input.envelope ?? out.envelope,
       err,
       stamp: {
@@ -73,7 +74,7 @@ export async function runEnergyPlus(input: EnergyRunInput, opts: RunEngineOption
         noorVersion: APP_VERSION,
         inputSha,
       },
-    });
+    }, opts.signal);
     return { result, notes: out.notes, cached: res.cached, seconds: res.seconds };
   } finally {
     await engineCleanup(jobId).catch(() => undefined);

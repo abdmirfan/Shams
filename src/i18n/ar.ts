@@ -68,6 +68,7 @@ export const ar: Strings = {
   nav: { scheme: "الفأرة", rhino: "Rhino", sketchup: "SketchUp", revit: "Revit" },
   theme: { title: "المظهر", system: "حسب النظام", light: "فاتح", dark: "داكن" },
   sunpath: { show: "مسار الشمس", months: "أقواس الأشهر", hours: "خطوط الساعات", shadows: "الظلال", size: "حجم مسار الشمس", fit: "ملاءمة", fitHint: "العودة إلى الحجم الذي يحيط بالنموذج تماماً" },
+  modelBusy: "يجري فتح نموذج الآن. أعد المحاولة بعد انتهائه.",
   lang: "English",
   gpu: { using: "الرسوميات", integratedWarn: "يستخدم نور معالج الرسوميات المدمج. إذا كان في الحاسوب بطاقة NVIDIA أو AMD فاضبط نور على \"أداء عالٍ\" من إعدادات Windows > النظام > العرض > الرسوميات لعرض ثلاثي الأبعاد أسلس.", softwareWarn: "يعمل العرض ثلاثي الأبعاد بدون تسريع رسومي وسيكون بطيئاً. حدّث برنامج تشغيل الرسوميات.", dismiss: "لا تظهر مجدداً", dismissOnce: "إغلاق" },
   display: { contextTitle: "لون طبقات المحيط في النمط الواقعي", contextWhite: "المحيط: أبيض", contextFile: "المحيط: ألوان الملف", title: "نمط العرض", shaded: "مظلل", rendered: "واقعي", arctic: "قطبي", ghosted: "شفاف", wireframe: "إطار سلكي" },
