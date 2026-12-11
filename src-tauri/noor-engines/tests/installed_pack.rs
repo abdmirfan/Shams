@@ -35,7 +35,7 @@ fn energyplus_job_runs() {
     };
     let job = std::path::PathBuf::from(job);
     let root = std::env::temp_dir().join(format!("noor-ep-job-{}", std::process::id()));
-    noor_engines::root::probe(&root).unwrap();
+    noor_engines::root::probe(&root, true).unwrap();
     let runner = Runner::new(root.clone(), Default::default(), Scheduler::new(Budget { threads: 2, mem_mb: 4096 }), [1; 32]);
     let mut files = Vec::new();
     for e in std::fs::read_dir(&job).unwrap().flatten() {

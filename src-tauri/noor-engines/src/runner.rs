@@ -135,8 +135,10 @@ pub struct Runner {
     pub cache: Cache,
     cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
     active: Mutex<HashSet<String>>,
-    /// Jobs whose folder was kept for a next step.
-    kept: Mutex<HashSet<String>>,
+    /// Jobs whose folder was kept for a next step, with their engine: a job's
+    /// later steps must use the same engine (one engine's outputs are never
+    /// another's unchecked inputs).
+    kept: Mutex<HashMap<String, &'static str>>,
     /// Octrees oconv made per job: job id -> (SHA-256 -> scene files).
     octrees: Mutex<HashMap<String, HashMap<String, Vec<String>>>>,
     /// Set while the engine folder is being switched: no new runs start.
@@ -178,21 +180,28 @@ impl Runner {
     }
 
     /// Stops new runs so the engine folder can be switched: refused while a
-    /// run is going on. Jobs that keep files for a next step but are not
-    /// running are removed (an abandoned one would otherwise block the switch
-    /// until restart; a job in the middle of its steps then fails with a clear
-    /// error at its next step). `reopen` undoes the stop.
+    /// run is going on. `reopen` undoes the stop; once the new folder is in
+    /// use, `discard_kept` removes this runner's kept jobs.
     pub fn close(&self) -> Result<(), String> {
         let active = self.active.lock().map_err(|_| "poisoned")?;
         if !active.is_empty() { return Err("Engine runs are in progress; wait for them to finish or cancel them first.".into()); }
-        let kept: Vec<String> = self.kept.lock().map_err(|_| "poisoned")?.iter().cloned().collect();
-        for job in kept {
-            let _ = std::fs::remove_dir_all(self.jobs_dir().join(&job));
-            self.forget(&job);
-        }
         self.closed.store(true, Ordering::SeqCst);
         drop(active);
         Ok(())
+    }
+
+    /// After a switch: jobs that kept files for a next step in the old folder
+    /// are removed (a job in the middle of its steps then fails with a clear
+    /// error at its next step; L-a).
+    pub fn discard_kept(&self) {
+        let Ok(active) = self.active.lock() else { return };
+        let kept: Vec<String> = self.kept.lock().map(|k| k.keys().cloned().collect()).unwrap_or_default();
+        for job in kept {
+            if active.contains(&job) { continue; }
+            let _ = std::fs::remove_dir_all(self.jobs_dir().join(&job));
+            self.forget(&job);
+        }
+        drop(active);
     }
 
     pub fn reopen(&self) { self.closed.store(false, Ordering::SeqCst); }
@@ -264,6 +273,13 @@ impl Runner {
         let active = self.active.lock().map_err(|_| "poisoned")?;
         if self.closed.load(Ordering::SeqCst) { return Err("The engine folder is being changed; try again in a moment.".into()); }
         if active.contains(job_id) { return Err(format!("Job {job_id} is running")); }
+        {
+            let mut k = self.kept.lock().map_err(|_| "poisoned")?;
+            if k.get(job_id).is_some_and(|e| *e != def.id) { return Err(format!("Job {job_id} belongs to another engine")); }
+            // Staged before writing: a failed write still leaves a file that is checked at every run (L-e).
+            k.insert(job_id.to_string(), def.id);
+            self.staged.lock().map_err(|_| "poisoned")?.entry(job_id.to_string()).or_default().insert(name.to_string());
+        }
         let work = self.jobs_dir().join(job_id);
         std::fs::create_dir_all(&work).map_err(|e| format!("Cannot create {}: {e}", work.display()))?;
         let path = work.join(name);
@@ -275,8 +291,6 @@ impl Runner {
         let len = f.metadata().map_err(|e| e.to_string())?.len();
         if len != offset { return Err(format!("{name}: part starts at {offset} but the file has {len} bytes")); }
         f.seek(std::io::SeekFrom::Start(offset)).and_then(|_| f.write_all(bytes)).map_err(|e| format!("Cannot write {name}: {e}"))?;
-        if let Ok(mut s) = self.staged.lock() { s.entry(job_id.to_string()).or_default().insert(name.to_string()); }
-        if let Ok(mut k) = self.kept.lock() { k.insert(job_id.to_string()); }
         drop(active);
         Ok(offset + bytes.len() as u64)
     }
@@ -333,7 +347,12 @@ impl Runner {
         policy::check_unique_names(req.read.iter().chain(&req.read_binary).map(String::as_str))?;
         match req.post.as_deref() {
             None => {}
-            Some("eso") if def.id == "energyplus" && req.program == "energyplus" => {}
+            // The results step reads eplusout.eso: options that rename or move it are refused (L-c).
+            Some("eso") if def.id == "energyplus" && req.program == "energyplus" => {
+                if req.args.iter().any(|a| matches!(a.as_str(), "-p" | "--output-prefix" | "-d" | "--output-directory" | "-s" | "--output-suffix")) {
+                    return Err("The EnergyPlus results step needs the default output names (no -p, -d or -s)".into());
+                }
+            }
             Some(p) => return Err(format!("Unknown post-processing for {} {}: {p}", def.name, req.program)),
         }
         if let Some(f) = &req.stdout_file {
@@ -346,6 +365,7 @@ impl Runner {
         {
             let mut a = self.active.lock().map_err(|_| "poisoned")?;
             if self.closed.load(Ordering::SeqCst) { return Err("The engine folder is being changed; try again in a moment.".into()); }
+            if self.kept.lock().map_err(|_| "poisoned")?.get(&req.job_id).is_some_and(|e| *e != def.id) { return Err(format!("Job {} belongs to another engine", req.job_id)); }
             if !a.insert(req.job_id.clone()) { return Err(format!("Job {} is already running", req.job_id)); }
         }
         let work = self.jobs_dir().join(&req.job_id);
@@ -353,7 +373,7 @@ impl Runner {
         // The folder goes before the job leaves the active table: a new run of the same
         // job id cannot start while its files are being deleted.
         if req.keep && work.exists() {
-            if let Ok(mut k) = self.kept.lock() { k.insert(req.job_id.clone()); }
+            if let Ok(mut k) = self.kept.lock() { k.insert(req.job_id.clone(), def.id); }
         } else {
             let _ = std::fs::remove_dir_all(&work);
             self.forget(&req.job_id);
@@ -574,6 +594,7 @@ pub fn b64_decode(s: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::scheduler::Budget;
 
     #[test]
@@ -596,7 +617,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("noor-run-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let root = base.join("root");
-        crate::root::probe(&root).unwrap();
+        crate::root::probe(&root, true).unwrap();
         let pack = base.join("bundle");
         std::fs::create_dir_all(pack.join("bin")).unwrap();
         std::fs::create_dir_all(pack.join("lib")).unwrap();
@@ -797,12 +818,20 @@ mod tests {
         let mut q = req("j-keep", &[]);
         q.keep = true;
         r.run(q, quiet()).unwrap();
-        // An idle kept job does not block the switch: it is removed.
+        // An idle kept job does not block the switch, and survives a switch that fails (L-a).
         r.close().unwrap();
-        assert!(!r.jobs_dir().join("j-keep").exists());
         assert!(r.run(req("j-new", &[]), quiet()).unwrap_err().contains("being changed"));
         r.reopen();
+        assert!(r.jobs_dir().join("j-keep").exists());
         assert!(r.run(req("j-new", &[]), quiet()).is_ok());
+        // Once the new folder is in use, the old one's kept jobs go.
+        r.discard_kept();
+        assert!(!r.jobs_dir().join("j-keep").exists());
+        // A kept job stays with its engine.
+        let mut q = req("j-eng", &[]);
+        q.keep = true;
+        r.run(q, quiet()).unwrap();
+        assert!(r.write_part("energyplus", "j-eng", "in.idf", 0, b"Version,25.2;").unwrap_err().contains("another engine"));
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -814,7 +843,7 @@ mod tests {
         assert_eq!(r.write_part("radiance", "j-p", "s.rad", 0, b"void plastic m 0 0 5 .5 .5 .5 0 0\n").unwrap(), 34);
         assert!(r.write_part("radiance", "j-p", "s.rad", 10, b"x").unwrap_err().contains("starts at 10"));
         r.write_part("radiance", "j-p", "s.rad", 34, b"!touch pwned\n").unwrap();
-        assert!(r.kept.lock().unwrap().contains("j-p"), "a staged job counts as kept");
+        assert!(r.kept.lock().unwrap().contains_key("j-p"), "a staged job counts as kept");
         assert!(r.write_part("radiance", "j-p", "x.dll", 0, b"MZ").is_err());
         // The failing run had keep: false, so it removed the folder and its parts.
         assert!(r.run(req("j-p", &[]), quiet()).unwrap_err().contains("shell"));

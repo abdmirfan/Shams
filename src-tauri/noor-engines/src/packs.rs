@@ -295,6 +295,16 @@ fn copy_name(def: &EngineDef, bundle: &Pack) -> String {
     format!("{}-{}-{id8}", def.id, sanitize(&bundle.version))
 }
 
+/// Engine files held open on Windows (hold_program), by path.
+static HELD: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, std::fs::File>>> = std::sync::Mutex::new(None);
+
+/// Lets go of held engine files under `dir` (a pack copy about to be
+/// repaired, or a whole old engine root after a switch; L-b). A program
+/// running from there still keeps its own file in use.
+pub fn release_held(dir: &Path) {
+    if let Some(h) = HELD.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { h.retain(|p, _| !p.starts_with(dir)); }
+}
+
 /// The copy of an unsafe-path bundle in `<root>/packs/`, made if missing or damaged.
 fn ensure_copy(def: &EngineDef, root: &Path, bundle: &Pack, cancel: Option<&AtomicBool>) -> Result<Pack, String> {
     let packs = root.join("packs");
@@ -304,6 +314,8 @@ fn ensure_copy(def: &EngineDef, root: &Path, bundle: &Pack, cancel: Option<&Atom
     let _lock = FileLock::take(&packs.join(format!(".lock-{}", def.id)), cancel)?;
     // Another run may have finished the copy while this one waited.
     if let Some(p) = copy_ok(def, bundle, &dst) { return Ok(p); }
+    // Noor's own hold on the damaged copy must not block its repair.
+    release_held(&dst);
     if dst.exists() && std::fs::remove_dir_all(&dst).is_err() {
         // Partly deleted (a program in it may still be running on Windows): move it aside.
         std::fs::rename(&dst, packs.join(format!(".trash-{}", unique_suffix())))
@@ -359,7 +371,6 @@ pub fn clean_old_copies(def: &EngineDef, root: &Path, bundled: &[PathBuf]) -> us
 /// each file is hashed once per session. Elsewhere (development) they are
 /// hashed at every run. Unpinned packs: nothing.
 pub fn hold_program(def: &EngineDef, pack: &Pack, _program: &str) -> Result<(), String> {
-    static HELD: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, std::fs::File>>> = std::sync::Mutex::new(None);
     if !pack.pinned() { return Ok(()); }
     let raw = std::fs::read(pack.dir.join(MANIFEST)).map_err(|e| e.to_string())?;
     if hex(&Sha256::digest(&raw)) != pack.sha256 { return Err(format!("{} pack {} changed while in use. Reinstall the engine pack.", def.name, pack.version)); }
@@ -640,6 +651,11 @@ mod tests {
         let mtime = std::fs::metadata(&exe).unwrap().modified().unwrap();
         let mut bytes = std::fs::read(&exe).unwrap();
         bytes[0] ^= 1;
+        // On Windows the held program cannot be replaced at all; once let go, it can.
+        if cfg!(windows) {
+            assert!(std::fs::write(&exe, &bytes).is_err(), "held programs cannot be changed");
+            release_held(&pack_dir);
+        }
         std::fs::write(&exe, &bytes).unwrap();
         std::fs::File::options().write(true).open(&exe).unwrap().set_modified(mtime).unwrap();
         assert!(verify_cached(&RADIANCE, &p).is_ok());

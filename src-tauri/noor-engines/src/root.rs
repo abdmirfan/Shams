@@ -97,22 +97,35 @@ pub fn candidates(chosen: Option<PathBuf>, exe_dir: Option<&Path>, data_dir: Opt
     out
 }
 
+/// Files the system itself puts in new folders (Finder, Explorer).
+const SYSTEM_FILES: &[&str] = &[".DS_Store", "desktop.ini", "Thumbs.db"];
+
 /// Creates the folder (and jobs/, cache/, packs/) and proves it can be
 /// written, read back and cleaned.
-pub fn probe(root: &Path) -> Result<(), String> {
+///
+/// `default`: one of Noor's own default folders (`candidates`). Only those
+/// may be adopted when they hold just `jobs`, `cache` or `packs` (a root made
+/// before the marker file existed). A folder chosen in Settings must already
+/// be Noor's (it has the marker) or be empty, and only the folder itself is
+/// made (its parent must exist). Errors never list what a folder holds (M-a).
+pub fn probe(root: &Path, default: bool) -> Result<(), String> {
     if !is_safe_path(root) {
         return Err(format!("not an ASCII-only short path: {}", root.display()));
     }
     if crate::sys::is_remote(root) { return Err(format!("{} is on a network drive", root.display())); }
-    std::fs::create_dir_all(root).map_err(|e| format!("cannot create {}: {e}", root.display()))?;
+    let made = if default { std::fs::create_dir_all(root) } else if root.is_dir() { Ok(()) } else { std::fs::create_dir(root) };
+    made.map_err(|e| format!("cannot create {}: {e}", root.display()))?;
+    // Checked again now that it exists: a link to a share shows only now (L-f).
+    if crate::sys::is_remote(root) { return Err(format!("{} is on a network drive", root.display())); }
     // Noor deletes old job folders and cache entries in the root, so a folder
     // that holds anything else is not taken over (a chosen D:\Shams, say).
     let mark = root.join(ROOT_MARK);
     if !mark.is_file() {
-        let others: Vec<String> = std::fs::read_dir(root).map_err(|e| format!("cannot read {}: {e}", root.display()))?
+        let adoptable: &[&str] = if default { &["jobs", "cache", "packs"] } else { &[] };
+        let others = std::fs::read_dir(root).map_err(|e| format!("cannot read {}: {e}", root.display()))?
             .flatten().map(|e| e.file_name().to_string_lossy().to_string())
-            .filter(|n| !["jobs", "cache", "packs"].contains(&n.as_str())).collect();
-        if !others.is_empty() { return Err(format!("{} already holds other files ({}); choose an empty folder", root.display(), others.join(", "))); }
+            .any(|n| !adoptable.contains(&n.as_str()) && !SYSTEM_FILES.iter().any(|f| f.eq_ignore_ascii_case(&n)));
+        if others { return Err(format!("{} is not empty; choose an empty folder (or one Noor made)", root.display())); }
         std::fs::write(&mark, "This folder holds Noor's engine runs, results cache and engine copies. Noor removes old files here by itself.\n").map_err(|e| format!("cannot write in {}: {e}", root.display()))?;
     }
     // Another account's folder (made in advance on a shared drive) is not used.
@@ -130,11 +143,11 @@ pub fn probe(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The first usable candidate, or every candidate's reason for failing.
+/// The first usable default candidate, or every candidate's reason for failing.
 pub fn choose(cands: &[PathBuf]) -> Result<PathBuf, String> {
     let mut why = Vec::new();
     for c in cands {
-        match probe(c) {
+        match probe(c, true) {
             Ok(()) => return Ok(c.clone()),
             Err(e) => why.push(e),
         }
@@ -241,12 +254,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("mine")).unwrap();
         std::fs::write(base.join("mine").join("thesis.docx"), b"x").unwrap();
-        assert!(probe(&base.join("mine")).unwrap_err().contains("thesis.docx"));
-        // An older root with only Noor's folders is adopted and marked.
+        let e = probe(&base.join("mine"), false).unwrap_err();
+        assert!(e.contains("not empty") && !e.contains("thesis"), "names are not shown: {e}");
+        // An older default root with only Noor's folders is adopted and marked...
         std::fs::create_dir_all(base.join("old").join("jobs")).unwrap();
-        probe(&base.join("old")).unwrap();
+        probe(&base.join("old"), true).unwrap();
         assert!(base.join("old").join(ROOT_MARK).is_file());
-        probe(&base.join("old")).unwrap();
+        probe(&base.join("old"), false).unwrap();
+        // ...but a chosen folder holding only "jobs" (a renderer's, say) is not.
+        std::fs::create_dir_all(base.join("render").join("jobs")).unwrap();
+        assert!(probe(&base.join("render"), false).is_err());
+        // Files the system adds to new folders do not count.
+        std::fs::create_dir_all(base.join("new")).unwrap();
+        std::fs::write(base.join("new").join("desktop.ini"), b"x").unwrap();
+        probe(&base.join("new"), false).unwrap();
+        // A chosen folder is made only if its parent exists.
+        assert!(probe(&base.join("no").join("such"), false).is_err());
         let _ = std::fs::remove_dir_all(&base);
     }
 }

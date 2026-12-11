@@ -160,7 +160,11 @@ pub fn cpu_count() -> u32 {
 ///
 /// Windows: owner must be this user or Administrators; the access list
 /// becomes "this user, SYSTEM and Administrators: full control", protected
-/// from inheritance (set once; skipped when already protected).
+/// from inheritance. It is compared entry by entry, by SID (M-b: as text the
+/// built-in Administrator shows as "LA" and never matched). Only when the
+/// folder was not private yet: the list is set first, then the folder is
+/// emptied (what other accounts made there while it was open), and anything
+/// that cannot be removed must belong to this user.
 /// Unix: owner must be this user; mode 700.
 #[cfg(windows)]
 pub fn private_dir(dir: &std::path::Path, set: bool) -> Result<(), String> {
@@ -170,10 +174,11 @@ pub fn private_dir(dir: &std::path::Path, set: bool) -> Result<(), String> {
     use windows_sys::Win32::Security::Authorization::*;
     use windows_sys::Win32::Security::*;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
-    let path: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
+    let wide = |p: &std::path::Path| -> Vec<u16> { p.as_os_str().encode_wide().chain(Some(0)).collect() };
+    let path = wide(dir);
     let fail = |what: &str| format!("{}: {what} failed ({})", dir.display(), std::io::Error::last_os_error());
     unsafe {
-        // This user's SID.
+        // This user's SID, SYSTEM and Administrators.
         let mut token: HANDLE = null_mut();
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 { return Err(fail("OpenProcessToken")); }
         let mut len = 0u32;
@@ -184,49 +189,96 @@ pub fn private_dir(dir: &std::path::Path, set: bool) -> Result<(), String> {
         if ok == 0 { return Err(fail("GetTokenInformation")); }
         let user = (*(buf.as_ptr() as *const TOKEN_USER)).User.Sid;
         let mut admins = [0u64; (SECURITY_MAX_SID_SIZE as usize).div_ceil(8)];
+        let mut system = [0u64; (SECURITY_MAX_SID_SIZE as usize).div_ceil(8)];
         let mut size = SECURITY_MAX_SID_SIZE;
         if CreateWellKnownSid(WinBuiltinAdministratorsSid, null_mut(), admins.as_mut_ptr().cast(), &mut size) == 0 { return Err(fail("CreateWellKnownSid")); }
-        // The folder's owner and whether its access list is already protected.
-        let mut owner: PSID = null_mut();
-        let mut sd: PSECURITY_DESCRIPTOR = null_mut();
-        let r = GetNamedSecurityInfoW(path.as_ptr(), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &mut owner, null_mut(), null_mut(), null_mut(), &mut sd);
-        if r != ERROR_SUCCESS { return Err(format!("{}: cannot read its permissions ({})", dir.display(), std::io::Error::from_raw_os_error(r as i32))); }
-        let ours = EqualSid(owner, user) != 0 || EqualSid(owner, admins.as_mut_ptr().cast()) != 0;
-        // The access list as text, to compare with the one Noor sets.
-        let mut current: windows_sys::core::PWSTR = null_mut();
-        let have = ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &mut current, null_mut()) != 0;
-        let current_text = if have { let t = wide_to_string(current); LocalFree(current as _); t } else { String::new() };
-        LocalFree(sd as _);
-        if !ours { return Err(format!("{} belongs to another Windows user", dir.display())); }
+        size = SECURITY_MAX_SID_SIZE;
+        if CreateWellKnownSid(WinLocalSystemSid, null_mut(), system.as_mut_ptr().cast(), &mut size) == 0 { return Err(fail("CreateWellKnownSid")); }
+        let admins: PSID = admins.as_mut_ptr().cast();
+        let system: PSID = system.as_mut_ptr().cast();
+        let owned_by_us = |p: &[u16]| -> Result<bool, String> {
+            let mut owner: PSID = null_mut();
+            let mut sd: PSECURITY_DESCRIPTOR = null_mut();
+            let r = GetNamedSecurityInfoW(p.as_ptr(), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &mut owner, null_mut(), null_mut(), null_mut(), &mut sd);
+            if r != ERROR_SUCCESS { return Err(format!("{}: cannot read its permissions ({})", dir.display(), std::io::Error::from_raw_os_error(r as i32))); }
+            let ours = EqualSid(owner, user) != 0 || EqualSid(owner, admins) != 0;
+            LocalFree(sd as _);
+            Ok(ours)
+        };
+        if !owned_by_us(&path)? { return Err(format!("{} belongs to another Windows user", dir.display())); }
         if !set { return Ok(()); }
+        // The current access list, entry by entry.
+        let mut dacl: *mut ACL = null_mut();
+        let mut sd: PSECURITY_DESCRIPTOR = null_mut();
+        let r = GetNamedSecurityInfoW(path.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, null_mut(), null_mut(), &mut dacl, null_mut(), &mut sd);
+        if r != ERROR_SUCCESS { return Err(format!("{}: cannot read its permissions ({})", dir.display(), std::io::Error::from_raw_os_error(r as i32))); }
+        let (mut control, mut rev) = (0u16, 0u32);
+        let protected = GetSecurityDescriptorControl(sd, &mut control, &mut rev) != 0 && control & SE_DACL_PROTECTED != 0;
+        let mut aces = Vec::new();
+        if !dacl.is_null() {
+            let mut info: ACL_SIZE_INFORMATION = std::mem::zeroed();
+            if GetAclInformation(dacl, (&mut info as *mut ACL_SIZE_INFORMATION).cast(), std::mem::size_of::<ACL_SIZE_INFORMATION>() as u32, AclSizeInformation) != 0 {
+                for i in 0..info.AceCount {
+                    let mut ace: *mut core::ffi::c_void = null_mut();
+                    if GetAce(dacl, i, &mut ace) == 0 { aces.push((u8::MAX, 0, u8::MAX)); continue; }
+                    let h = &*(ace as *const ACE_HEADER);
+                    if h.AceType != 0 /* ACCESS_ALLOWED_ACE_TYPE */ { aces.push((h.AceType, 0, u8::MAX)); continue; }
+                    let a = &*(ace as *const ACCESS_ALLOWED_ACE);
+                    let sid: PSID = (&a.SidStart as *const u32).cast_mut().cast();
+                    let who = if EqualSid(sid, user) != 0 { 0 } else if EqualSid(sid, system) != 0 { 1 } else if EqualSid(sid, admins) != 0 { 2 } else { u8::MAX };
+                    aces.push((h.AceType, a.Mask, who));
+                }
+            } else { aces.push((u8::MAX, 0, u8::MAX)); }
+        }
+        LocalFree(sd as _);
+        if is_noor_dacl(dacl.is_null(), protected, &aces) { return Ok(()); }
+        // Not private yet: set the protected list first (from here on no other
+        // account can add entries), then empty the folder.
         let mut sid_text: windows_sys::core::PWSTR = null_mut();
         if ConvertSidToStringSidW(user, &mut sid_text) == 0 { return Err(fail("ConvertSidToStringSid")); }
         let sid = wide_to_string(sid_text);
         LocalFree(sid_text as _);
         let wanted = format!("D:P(A;OICI;FA;;;{sid})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)");
-        if same_dacl(&current_text, &wanted) { return Ok(()); }
-        // Newly made private: what is inside may have been made by other accounts
-        // while the folder was open (they would keep owner rights over it). Noor's
-        // job, cache and pack folders can always be made again, so they are emptied.
+        let sddl: Vec<u16> = wanted.encode_utf16().chain(Some(0)).collect();
+        let mut new_sd: PSECURITY_DESCRIPTOR = null_mut();
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), SDDL_REVISION_1, &mut new_sd, null_mut()) == 0 { return Err(fail("ConvertStringSecurityDescriptor")); }
+        let (mut present, mut defaulted) = (0, 0);
+        let mut new_dacl: *mut ACL = null_mut();
+        let got = GetSecurityDescriptorDacl(new_sd, &mut present, &mut new_dacl, &mut defaulted);
+        let r = if got != 0 && present != 0 {
+            SetNamedSecurityInfoW(path.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, null_mut(), null_mut(), new_dacl, null_mut())
+        } else { u32::MAX };
+        LocalFree(new_sd as _);
+        if r != ERROR_SUCCESS { return Err(format!("{}: cannot make it private ({})", dir.display(), std::io::Error::from_raw_os_error(r as i32))); }
+        // Noor's job, cache and pack folders can always be made again.
         if let Ok(rd) = std::fs::read_dir(dir) {
             for e in rd.flatten() {
                 let p = e.path();
                 let _ = if e.file_type().is_ok_and(|t| t.is_dir()) { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
             }
         }
-        let sddl: Vec<u16> = wanted.encode_utf16().chain(Some(0)).collect();
-        let mut new_sd: PSECURITY_DESCRIPTOR = null_mut();
-        if ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), SDDL_REVISION_1, &mut new_sd, null_mut()) == 0 { return Err(fail("ConvertStringSecurityDescriptor")); }
-        let (mut present, mut defaulted) = (0, 0);
-        let mut dacl: *mut ACL = null_mut();
-        let got = GetSecurityDescriptorDacl(new_sd, &mut present, &mut dacl, &mut defaulted);
-        let r = if got != 0 && present != 0 {
-            SetNamedSecurityInfoW(path.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, null_mut(), null_mut(), dacl, null_mut())
-        } else { u32::MAX };
-        LocalFree(new_sd as _);
-        if r != ERROR_SUCCESS { return Err(format!("{}: cannot make it private ({})", dir.display(), std::io::Error::from_raw_os_error(r as i32))); }
+        if let Ok(rd) = std::fs::read_dir(dir) {
+            for e in rd.flatten() {
+                if !owned_by_us(&wide(&e.path()))? { return Err(format!("{} holds {} from another Windows user", dir.display(), e.file_name().to_string_lossy())); }
+            }
+        }
         Ok(())
     }
+}
+
+/// Is an access list exactly Noor's: protected, and only "full control"
+/// allow entries for this user (0), SYSTEM (1) and Administrators (2), each
+/// present? `aces`: (type, mask, who) per entry; who 255 = another SID.
+pub fn is_noor_dacl(null_dacl: bool, protected: bool, aces: &[(u8, u32, u8)]) -> bool {
+    const ALLOWED: u8 = 0;
+    const FILE_ALL_ACCESS: u32 = 0x001F_01FF;
+    if null_dacl || !protected { return false; }
+    let mut seen = [false; 3];
+    for &(t, mask, who) in aces {
+        if t != ALLOWED || mask != FILE_ALL_ACCESS || who > 2 { return false; }
+        seen[who as usize] = true;
+    }
+    seen.iter().all(|s| *s)
 }
 
 #[cfg(windows)]
@@ -237,35 +289,22 @@ unsafe fn wide_to_string(p: windows_sys::core::PWSTR) -> String {
     std::ffi::OsString::from_wide(unsafe { std::slice::from_raw_parts(p, n) }).to_string_lossy().into_owned()
 }
 
-/// Two DACLs in SDDL text are the same when both are protected and hold the
-/// same allow entries (flags in any order; inheritance flags ignored).
-pub fn same_dacl(have: &str, want: &str) -> bool {
-    fn parse(s: &str) -> Option<(bool, Vec<String>)> {
-        let d = s.split_once("D:")?.1;
-        let (flags, aces) = d.split_once('(').map(|(f, r)| (f, format!("({r}"))).unwrap_or((d, String::new()));
-        let mut list: Vec<String> = aces.split(')').map(|a| a.trim_start_matches('(')).filter(|a| !a.is_empty()).map(|a| {
-            let mut parts: Vec<String> = a.split(';').map(str::to_string).collect();
-            if parts.len() > 1 {
-                // ACE flags: two-letter codes in any order; ID (inherited) does not matter here.
-                let f = parts[1].clone();
-                let mut codes: Vec<String> = f.as_bytes().chunks(2).map(|c| String::from_utf8_lossy(c).into_owned()).filter(|c| c != "ID").collect();
-                codes.sort();
-                parts[1] = codes.concat();
-            }
-            parts.join(";")
-        }).collect();
-        list.sort();
-        Some((flags.contains('P'), list))
-    }
-    matches!((parse(have), parse(want)), (Some((true, a)), Some((true, b))) if a == b)
-}
-
 /// Is the folder on a network drive (a mapped drive or a share)? The engine
 /// root may not be: Windows would send the user's password hash to it.
 #[cfg(windows)]
 pub fn is_remote(dir: &std::path::Path) -> bool {
     let s = dir.to_string_lossy();
     if s.starts_with("\\\\") || s.starts_with("//") { return true; }
+    // A folder (or a parent) that is a link to a share (L-f): its real path is \\?\UNC\...
+    if let Ok(real) = std::fs::canonicalize(dir) {
+        let r = real.to_string_lossy();
+        if r.starts_with("\\\\?\\UNC\\") { return true; }
+        let rb = r.trim_start_matches("\\\\?\\").as_bytes();
+        if rb.len() >= 2 && rb[1] == b':' {
+            let root: Vec<u16> = format!("{}:\\", rb[0] as char).encode_utf16().chain(Some(0)).collect();
+            if unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) == windows_sys::Win32::System::WindowsProgramming::DRIVE_REMOTE } { return true; }
+        }
+    }
     let b = s.as_bytes();
     if b.len() < 2 || b[1] != b':' { return false; }
     let root: Vec<u16> = format!("{}:\\", b[0] as char).encode_utf16().chain(Some(0)).collect();
@@ -292,11 +331,15 @@ pub fn private_dir(dir: &std::path::Path, set: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn dacl_text_compare() {
-        let want = "D:P(A;OICI;FA;;;S-1-5-21-1)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
-        assert!(super::same_dacl("D:PAI(A;CIOI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICIID;FA;;;S-1-5-21-1)", want));
-        assert!(!super::same_dacl("D:AI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;S-1-5-21-1)", want), "not protected");
-        assert!(!super::same_dacl("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;S-1-5-21-1)(A;OICI;FA;;;WD)", want), "extra entry");
-        assert!(!super::same_dacl("", want));
+    fn noor_access_list() {
+        let full = 0x001F_01FF;
+        assert!(super::is_noor_dacl(false, true, &[(0, full, 1), (0, full, 2), (0, full, 0)]));
+        assert!(super::is_noor_dacl(false, true, &[(0, full, 0), (0, full, 0), (0, full, 1), (0, full, 2)]), "duplicates (inherited copies) are fine");
+        assert!(!super::is_noor_dacl(false, false, &[(0, full, 0), (0, full, 1), (0, full, 2)]), "not protected");
+        assert!(!super::is_noor_dacl(true, true, &[]), "no list = everyone");
+        assert!(!super::is_noor_dacl(false, true, &[(0, full, 0), (0, full, 1), (0, full, 2), (0, full, 255)]), "another account");
+        assert!(!super::is_noor_dacl(false, true, &[(0, full, 0), (0, full, 1)]), "admins missing");
+        assert!(!super::is_noor_dacl(false, true, &[(1, full, 255), (0, full, 0), (0, full, 1), (0, full, 2)]), "a deny entry");
+        assert!(!super::is_noor_dacl(false, true, &[(0, 0x1200a9, 0), (0, full, 1), (0, full, 2)]), "read only");
     }
 }

@@ -39,20 +39,26 @@ pub struct SceneCheck {
     left: u64,
     tok: Vec<u8>,
     in_comment: bool,
+    /// Bytes of the current comment so far.
+    comment_len: usize,
     /// Line number, for messages.
     line: u64,
     err: Option<String>,
 }
 
-/// Radiance reads words with `fgetword(buf, MAXSTR, fp)` (MAXSTR 128): a
-/// longer word is cut and its rest read as the next word, which would put
-/// this check out of step with Radiance. So no word may reach that length.
+/// Radiance reads words with `fgetword(buf, MAXSTR, fp)` (MAXSTR is 512 in
+/// the pinned build): a longer word is cut and its rest read as the next
+/// word, which would put this check out of step with Radiance. So no word
+/// may come near that length.
 const MAX_TOKEN: usize = 127;
 const MAX_COUNT: u64 = 1 << 24;
+/// Longest comment line (readobj's buffer holds 2047 characters; CRLF only shortens
+/// what it reads, so counting raw bytes is safe).
+const MAX_COMMENT: usize = 1000;
 
 impl SceneCheck {
     pub fn new(name: &str) -> SceneCheck {
-        SceneCheck { name: name.into(), field: Field::Modifier, left: 0, tok: Vec::new(), in_comment: false, line: 1, err: None }
+        SceneCheck { name: name.into(), field: Field::Modifier, left: 0, tok: Vec::new(), in_comment: false, comment_len: 0, line: 1, err: None }
     }
 
     fn fail(&mut self, why: String) {
@@ -66,14 +72,18 @@ impl SceneCheck {
             if self.err.is_some() { return; }
             if b == b'\n' { self.line += 1; }
             if self.in_comment {
-                if b == b'\n' { self.in_comment = false; }
+                if b == b'\n' { self.in_comment = false; continue; }
+                // readobj reads a comment with fgets into a 2048-byte buffer: the rest
+                // of a longer line is read as new input, where '!' runs a command (C-1).
+                self.comment_len += 1;
+                if self.comment_len > MAX_COMMENT { self.fail(format!("comment longer than {MAX_COMMENT} characters")); return; }
                 continue;
             }
             if b.is_ascii_whitespace() || b == 0x0b {
                 if !self.tok.is_empty() { self.end_token(); }
                 continue;
             }
-            if self.at_object_start() && b == b'#' { self.in_comment = true; continue; }
+            if self.at_object_start() && b == b'#' { self.in_comment = true; self.comment_len = 1; continue; }
             match b {
                 b'!' => { self.fail("shell commands are not allowed in scenes".into()); return; }
                 b'"' | b'\'' => { self.fail("quotes are not allowed in scenes".into()); return; }
@@ -227,6 +237,15 @@ mod tests {
             let e = check("s.rad", bad).unwrap_err();
             assert!(e.contains(why), "{} -> {e}", String::from_utf8_lossy(bad));
         }
+        // A long comment: readobj reads its tail (past 2047 bytes) as new input (C-1).
+        let mut long = b"#".to_vec();
+        long.extend(std::iter::repeat_n(b'a', 2047));
+        long.extend(b"!touch pwned\n");
+        assert!(check("s.rad", &long).unwrap_err().contains("comment"));
+        let mut ok = b"#".to_vec();
+        ok.extend(std::iter::repeat_n(b'a', 999));
+        ok.extend(b"\nvoid plastic m 0 0 5 .5 .5 .5 0 0\n");
+        check("s.rad", &ok).unwrap();
         // A comment ends at the line end: a command on the next line is caught.
         assert!(check("s.rad", b"# c\n!touch pwned\n").unwrap_err().contains("shell"));
         // A word Radiance would cut in two (H-1).

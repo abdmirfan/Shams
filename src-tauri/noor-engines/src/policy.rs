@@ -150,18 +150,58 @@ pub fn check_unique_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Resul
 /// Not rtrace or rpict: their `-e` names an error file.
 const EXPRESSION_PROGRAMS: &[&str] = &["rcalc", "rcontrib", "pcomb"];
 
+/// How many values an option of the expression programs takes, so a `-e`
+/// in a value's place is not taken for the option (C-4). Options not listed
+/// take none; a wrong guess here only makes a real expression look like a
+/// file name, which is then refused, and the expression rules below still
+/// refuse absolute paths.
+fn arity(program: &str, opt: &str) -> usize {
+    match (program, opt) {
+        ("pcomb", "-x" | "-y" | "-f" | "-e" | "-s") => 1,
+        ("pcomb", "-c") => 3,
+        ("rcalc", "-in" | "-on" | "-s" | "-f" | "-e" | "-i" | "-o") => 1,
+        ("rcontrib", "-av" | "-me" | "-ma") => 3,
+        ("rcontrib", "-f" | "-e" | "-o" | "-m" | "-M" | "-b" | "-bn" | "-p" | "-c" | "-x" | "-y" | "-n" | "-ad" | "-as" | "-ar" | "-aa" | "-ab"
+            | "-ae" | "-ai" | "-aE" | "-aI" | "-lr" | "-lw" | "-ss" | "-st" | "-dj" | "-ds" | "-dt" | "-dc" | "-dr" | "-dp" | "-ms" | "-mg") => 1,
+        _ => 0,
+    }
+}
+
+/// Is `args[i]` the expression of a `-e` option? Only for rcalc, rcontrib and
+/// pcomb, and only when that `-e` is itself an option, not the value of one
+/// (`pcomb -x -e file` reads `file`).
+fn is_expression(program: &str, args: &[String], i: usize) -> bool {
+    if !EXPRESSION_PROGRAMS.contains(&program) || i == 0 || args[i - 1] != "-e" { return false; }
+    // Walk the options from the start: `-e` at i-1 must start an option.
+    let mut j = 0;
+    while j < i - 1 {
+        j += 1 + arity(program, &args[j]);
+    }
+    j == i - 1
+}
+
 /// Arguments are options, numbers and names of files in the job folder.
 /// Paths that leave the job folder (absolute, drive-relative or with "..")
 /// are refused, so a call can only read and write its own job files. The one
 /// exception: the value after `-e` of rcalc/rcontrib/pcomb is an
-/// expression (`MF:1`, `$1=$1/179`), where ':' and '/' are operators.
+/// expression (`MF:1`, `$1=$1/179`), where ':' and '/' are operators; even
+/// there a leading '/', a backslash or a leading drive letter is refused.
+///
+/// Only printable ASCII is allowed: the engines are ANSI programs, and
+/// Windows' best-fit conversion turns look-alike characters (fullwidth quote
+/// and backslash) into real ones, which would rewrite the command line (C-3).
 pub fn check_args(program: &str, args: &[String]) -> Result<(), String> {
     if args.len() > 4096 { return Err("Too many arguments".into()); }
-    let exprs = EXPRESSION_PROGRAMS.contains(&program);
     for (i, a) in args.iter().enumerate() {
-        if a.len() > 4096 || a.contains('\0') { return Err("Argument too long".into()); }
-        let expression = exprs && i > 0 && args[i - 1] == "-e";
-        let looks_like_path = if expression { a.contains('\\') } else { a.contains(['/', '\\']) || a.contains(':') };
+        if a.len() > 4096 { return Err("Argument too long".into()); }
+        if !a.bytes().all(|b| (0x20..=0x7e).contains(&b)) { return Err(format!("Arguments may hold only English letters, digits and plain symbols: {a:?}")); }
+        let expression = is_expression(program, args, i);
+        let b = a.as_bytes();
+        let looks_like_path = if expression {
+            a.contains('\\') || a.starts_with('/') || (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':')
+        } else {
+            a.contains(['/', '\\']) || a.contains(':')
+        };
         if looks_like_path || a.contains("..") || a.starts_with('~') {
             return Err(format!("Arguments may not name paths outside the job folder: {a}"));
         }
@@ -169,18 +209,35 @@ pub fn check_args(program: &str, args: &[String]) -> Result<(), String> {
         // '@file' reads more arguments from a file, which would skip these checks.
         if a.starts_with('!') { return Err(format!("Shell commands are not allowed: {a}")); }
         if a.starts_with('@') { return Err(format!("Option files are not allowed: {a}")); }
+        // xform -f reads more arguments (and runs '!' lines) from a file (C-2).
+        if program == "xform" && a == "-f" { return Err("xform -f (arguments from a file) is not allowed".into()); }
         // Windows opens "x.txt.", "x.txt " and the short name "X~1.TXT" as x.txt: such
         // aliases would let a file skip the checks made by its real name (B-A).
         if !expression && (a.ends_with('.') && a != "." || a.ends_with(' ') || a.contains('~')) {
             return Err(format!("Not a plain file name: {a:?}"));
         }
-        // rcontrib -o with %s puts modifier names into output file names.
-        if program == "rcontrib" && a.contains("%s") { return Err("rcontrib output names may not use %s (modifier names); use %d".into()); }
+        // rcontrib output names: "%s" (with any width, "%1s") is the modifier name (H-2, C-5).
+        if program == "rcontrib" && !expression && !percent_d_only(a) { return Err("rcontrib output names may use only %d (not modifier names)".into()); }
         // An output named like a library or program (rcontrib -o x.dll) would be
         // loaded or run by the next step from the job folder (review N7).
         if !expression && is_blocked_name(a) { return Err(format!("Arguments may not name programs or libraries: {a}")); }
     }
     Ok(())
+}
+
+/// Every '%' is a `%d` with an optional width (`%03d`).
+fn percent_d_only(a: &str) -> bool {
+    let b = a.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            i += 1;
+            while i < b.len() && b[i].is_ascii_digit() { i += 1; }
+            if i >= b.len() || b[i] != b'd' { return false; }
+        }
+        i += 1;
+    }
+    true
 }
 
 /// Names Windows would load or run: no engine reads or writes such files,
@@ -240,23 +297,28 @@ pub struct JobView<'a> {
 
 impl JobView<'_> {
     fn input(&self, name: &str) -> Option<&[u8]> {
-        self.inputs.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, b)| b.as_slice())
+        // Windows file names ignore case; elsewhere they do not (L-2).
+        self.inputs.iter().find(|(n, _)| if cfg!(windows) { n.eq_ignore_ascii_case(name) } else { n == name }).map(|(_, b)| b.as_slice())
     }
     pub fn exists(&self, name: &str) -> bool {
         check_file_name(name).is_ok() && (self.input(name).is_some() || self.dir.join(name).is_file())
     }
     /// Checks a file as a scene (streamed from disk).
     pub fn check_scene(&self, name: &str) -> Result<(), String> {
+        check_file_name(name)?;
         if let Some(b) = self.input(name) { return crate::scene::check(name, b); }
         let f = std::fs::File::open(self.dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
         crate::scene::check_reader(name, std::io::BufReader::new(f))
     }
     pub fn read(&self, name: &str) -> Result<Vec<u8>, String> {
+        check_file_name(name)?;
         if let Some(b) = self.input(name) { return Ok(b.to_vec()); }
         std::fs::read(self.dir.join(name)).map_err(|e| format!("{name}: {e}"))
     }
     pub fn sha256(&self, name: &str) -> Option<String> {
         use sha2::Digest;
+        // Never join a path that leaves the job folder (C-4: "//host/share" would be opened).
+        check_file_name(name).ok()?;
         if let Some(b) = self.input(name) { return Some(crate::packs::hex(&sha2::Sha256::digest(b))); }
         crate::packs::sha256_file(&self.dir.join(name)).ok()
     }
@@ -412,6 +474,9 @@ fn energyplus_call(call: &Call) -> Result<Vec<String>, String> {
         i += 1;
     }
     if inputs > 1 { return Err("EnergyPlus takes one input file".into()); }
+    // With -x EnergyPlus links its input to in.idf for ExpandObjects; an in.idf
+    // already in the folder might be expanded instead (L-d), so it is checked too.
+    if call.args.iter().any(|a| a == "-x" || a == "--expandobjects") { check_idf(call, "in.idf")?; }
     // Without an input argument EnergyPlus reads in.idf.
     if inputs == 0 { check_idf(call, "in.idf")?; }
     Ok(Vec::new())
@@ -484,6 +549,15 @@ mod tests {
     fn strs(a: &[&str]) -> Vec<String> { a.iter().map(|s| s.to_string()).collect() }
 
     #[test]
+    fn job_view_never_leaves_the_job_folder() {
+        let dir = std::env::temp_dir();
+        let job = JobView { inputs: &[], dir: &dir };
+        for bad in ["//host/share/x", "/etc/passwd", "C:/x", "../x", "a/b"] {
+            assert!(job.sha256(bad).is_none() && job.read(bad).is_err() && job.check_scene(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn radiance_calls_check_what_they_read() {
         // Review N2: oconv reads any named file as a scene, whatever its extension.
         let inputs = vec![
@@ -549,6 +623,21 @@ mod tests {
         assert!(check_args("rcalc", &strs(&["-f", "a:b"])).is_err());
         assert!(check_args("gendaymtx", &strs(&["-e", "MF:1"])).is_err());
         assert!(check_args("rtrace", &strs(&["-e", "//host/share/err.txt"])).is_err());
+        // Fourth review: -e as an option's value (C-4), absolute expressions, %Ns (C-5),
+        // xform -f (C-2), non-ASCII look-alikes (C-3).
+        for bad in [&["-x", "-e", "//host/share/x.hdr"][..], &["-e", "//host/x"], &["-e", "C:/Users/x/a.hdr"], &["-e", "\\\\h\\s"], &["-s", "-e", "C:a.hdr"]] {
+            assert!(check_args("pcomb", &strs(bad)).is_err(), "{bad:?}");
+        }
+        assert!(check_args("rcalc", &strs(&["-in", "-e", "C:/Users/x/a.csv"])).is_err());
+        assert!(check_args("rcalc", &strs(&["-in", "3", "-e", "$1=$1*2"])).is_ok());
+        assert!(check_args("pcomb", &strs(&["-x", "10", "-e", "ro=ri(1)", "a.hdr"])).is_ok());
+        assert!(check_args("rcontrib", &strs(&["-av", "0", "0", "0", "-e", "MF:1", "-o", "%03d.dat"])).is_ok());
+        for bad in ["%1s.dat", "%s", "%99s", "a%", "%x"] { assert!(check_args("rcontrib", &strs(&["-o", bad])).is_err(), "{bad}"); }
+        assert!(check_args("xform", &strs(&["-f", "args.txt"])).is_err());
+        for bad in ["\u{FF02}!calc\u{FF02}", "\u{FF3C}\u{FF3C}host", "a\nb", "a\tb", "\u{7f}"] {
+            assert!(check_args("pcomb", &strs(&[bad])).is_err(), "{bad:?}");
+            assert!(check_args("energyplus", &strs(&["-p", bad])).is_err(), "{bad:?}");
+        }
         // Windows aliases of a file name (B-A) and modifier names in output names (H-2).
         for bad in ["x.txt.", "x.txt ", "X~1.TXT"] { assert!(check_args("oconv", &strs(&[bad])).is_err(), "{bad}"); }
         assert!(check_args("rcontrib", &strs(&["-o", "out_%s.dat"])).is_err());

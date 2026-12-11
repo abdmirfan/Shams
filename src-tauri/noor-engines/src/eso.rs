@@ -48,6 +48,9 @@ fn parse_dict(line: &str) -> Option<(u32, String, String, String, String)> {
     Some((id, key, name, units, freq))
 }
 
+/// Most values (series x hours) read back: 1 GB as f32.
+pub const MAX_VALUES: usize = 1 << 28;
+
 /// Hourly series of one ESO/MTR file: (last environment title, series).
 pub fn read_hourly(path: &Path, source: &'static str) -> Result<(String, Vec<Series>), String> {
     let f = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -58,9 +61,9 @@ pub fn read_hourly(path: &Path, source: &'static str) -> Result<(String, Vec<Ser
         let line = line.map_err(|e| format!("{}: {e}", path.display()))?;
         if line.starts_with("End of Data Dictionary") { break; }
         let Some((id, key, name, units, freq)) = parse_dict(&line) else { continue };
-        if id <= 6 || !freq.eq_ignore_ascii_case("hourly") { continue; }
+        if id <= 6 || !freq.eq_ignore_ascii_case("hourly") || index.contains_key(&id) { continue; }
         index.insert(id, series.len());
-        series.push(Series { key, name, units, source, values: Vec::with_capacity(8760) });
+        series.push(Series { key, name, units, source, values: Vec::new() });
     }
     let mut env = String::new();
     let mut hours = 0usize;
@@ -75,7 +78,11 @@ pub fn read_hourly(path: &Path, source: &'static str) -> Result<(String, Vec<Ser
                 hours = 0;
                 for s in &mut series { s.values.clear(); }
             }
-            "2" => hours += 1,
+            "2" => {
+                hours += 1;
+                // Memory is series x hours: refuse before it can exhaust the machine (L-c).
+                if series.len().saturating_mul(hours) > MAX_VALUES { return Err(format!("{}: too many results ({} series x {hours} hours)", path.display(), series.len())); }
+            }
             _ => {
                 let Ok(id) = id.parse::<u32>() else { continue };
                 let Some(&i) = index.get(&id) else { continue };
@@ -105,6 +112,7 @@ pub fn write_series(dir: &Path) -> Result<u64, String> {
         }
     }
     let hours = all.first().map(|s| s.values.len()).unwrap_or(0);
+    if all.len().saturating_mul(hours) > MAX_VALUES { return Err(format!("too many results ({} series x {hours} hours)", all.len())); }
     let header = serde_json::json!({
         "environment": env,
         "hours": hours,

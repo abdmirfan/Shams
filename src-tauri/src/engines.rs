@@ -63,7 +63,7 @@ fn start(app: &tauri::AppHandle, chosen: Option<PathBuf>) -> Result<Arc<Runner>,
     let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from));
     // A folder chosen in Settings must work: no silent fall-back to a default.
     let root = match chosen {
-        Some(c) => root::probe(&c).map(|_| c)?,
+        Some(c) => root::probe(&c, false).map(|_| c)?,
         None => root::choose(&root::candidates(None, exe_dir.as_deref(), data_dir(app).as_deref()))?,
     };
     let res = app.path().resource_dir().ok();
@@ -114,14 +114,19 @@ pub fn engine_status(state: tauri::State<'_, EngineState>) -> Status {
 /// Sets the folder for engine runs (Settings), or goes back to the default
 /// with `null`. The folder must be a full local path (no network share, not a
 /// drive's root), ASCII-only, short and without spaces; it is created and
-/// tested first. Refused while engine runs are going on or a job keeps files
-/// for its next step: the current runner stops taking runs first, so nothing
-/// can start on the old folder during the switch. Returns the folder now in use.
+/// tested first. Refused while engine runs are going on: the current runner
+/// stops taking runs first, so nothing can start on the old folder during the
+/// switch. Jobs that kept files in the old folder are removed once the new one
+/// is in use. Returns the folder now in use.
 #[tauri::command]
 pub async fn engine_set_root(state: tauri::State<'_, EngineState>, path: Option<String>) -> Result<String, String> {
     let chosen = path.map(|p| PathBuf::from(p.trim())).filter(|p| !p.as_os_str().is_empty());
     if let Some(c) = &chosen { root::check_chosen(c)?; }
     let old = state.runner().ok();
+    // The same folder again (Settings saved unchanged): nothing to switch, and
+    // jobs between their steps keep their files (L-a).
+    let same = *state.chosen.read().map_err(|_| "engine state poisoned")? == chosen;
+    if same { if let Some(r) = &old { return Ok(r.root.display().to_string()); } }
     if let Some(r) = &old { r.close()?; }
     let app = state.app.clone();
     let c2 = chosen.clone();
@@ -140,6 +145,11 @@ pub async fn engine_set_root(state: tauri::State<'_, EngineState>, path: Option<
             if let Some(r) = &old { r.reopen(); }
             return Err(format!("The folder works but the setting could not be saved: {e}"));
         }
+    }
+    if let Some(r) = &old {
+        r.discard_kept();
+        // The old folder's engine copies are no longer held open (L-b).
+        if r.root != runner.root { noor_engines::packs::release_held(&r.root); }
     }
     let shown = runner.root.display().to_string();
     *state.runner.write().map_err(|_| "engine state poisoned")? = Ok(runner);
