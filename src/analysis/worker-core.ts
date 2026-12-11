@@ -12,6 +12,7 @@ import { DiffuseCache, orientToSky, pvCells, pvDirs, pvHours, pvSweep, type PvDi
 import { skyExposure } from "../urban/svf";
 import { envelopeAt, envelopeFrames, type EnvelopeSetup, type SunFrame } from "../urban/envelope";
 import { buildTreeIndex, integrateTreeFiltered, treeRayScratch, type Tree, type TreeIndex, type TreeRay } from "../urban/trees";
+import { splitSkyByLeaf } from "../urban/treesky";
 import { computeSunHours, emptyOccluder, packOccluder, type PackedOccluder } from "./sunhours";
 
 export type Post = (msg: FromWorker, transfer?: Transferable[]) => void;
@@ -42,21 +43,23 @@ let envCache: { key: number; frames: SunFrame[] } | null = null;
 /** Tree filtering run (urban/treerun.ts): the index and the run's directions and values. */
 let treeCache: {
   key: number; index: TreeIndex; scratch: TreeRay; dirs: { count: number; vectors: Float32Array };
-  valsOn: Float64Array; valsOff: Float64Array; cosine: boolean; twoSided: boolean; offset: number;
+  valsOn: Float64Array; valsOff: Float64Array; cosine: boolean; twoSided: boolean; offset: number; combine: "max" | "sum";
 } | null = null;
 
 export const CALLS: Record<string, (args: any) => unknown> = {
   /** Tree index and run constants for integrateWithTrees (urban/treerun.ts). */
-  treeSetup: (a: { key: number; trees: Tree[]; dirs: { count: number; vectors: Float32Array }; valsOn: Float64Array; valsOff: Float64Array; cosine: boolean; twoSided: boolean; offset: number }) => {
+  treeSetup: (a: { key: number; trees: Tree[]; dirs: { count: number; vectors: Float32Array }; valsOn: Float64Array; valsOff: Float64Array; cosine: boolean; twoSided: boolean; offset: number; combine?: "max" | "sum" }) => {
     const index = buildTreeIndex(a.trees);
-    treeCache = { key: a.key, index, scratch: treeRayScratch(index), dirs: a.dirs, valsOn: a.valsOn, valsOff: a.valsOff, cosine: a.cosine, twoSided: a.twoSided, offset: a.offset };
+    treeCache = { key: a.key, index, scratch: treeRayScratch(index), dirs: a.dirs, valsOn: a.valsOn, valsOff: a.valsOff, cosine: a.cosine, twoSided: a.twoSided, offset: a.offset, combine: a.combine ?? "max" };
     return index.count;
   },
   treeIntegrate: (a: { key: number; points: Float32Array; normals: Float32Array; bits: Uint32Array }) => {
     const t = treeCache;
     if (!t || t.key !== a.key) throw new Error("treeIntegrate: run tables not in this worker");
-    return integrateTreeFiltered({ points: a.points, normals: a.normals, dirs: t.dirs, bits: a.bits, twoSided: t.twoSided, offset: t.offset }, t.index, t.valsOn, t.valsOff, t.cosine, t.scratch);
+    return integrateTreeFiltered({ points: a.points, normals: a.normals, dirs: t.dirs, bits: a.bits, twoSided: t.twoSided, offset: t.offset, combine: t.combine }, t.index, t.valsOn, t.valsOff, t.cosine, t.scratch);
   },
+  /** The period's sky split into leaf-on and leaf-off months, for trees (urban/treesky.ts). */
+  skySplit: (a: { weather: SkyWeather; period: SkyPeriod; options: SkyOptions; leafOff: Uint8Array }) => splitSkyByLeaf(a.weather, a.period, a.options, a.leafOff),
   /** Cumulative sky of a period (sky.ts): ~90-200 ms for a year. */
   sky: (a: { weather: SkyWeather; period: SkyPeriod; options: SkyOptions }) => cumulativeSky(a.weather, a.period, a.options),
   /** Result mesh arrays per grid (prepare.ts). The grids are kept for redraws: pool.draw sends them only when they change. */

@@ -71,6 +71,7 @@ export const en = {
   sunHours: {
     meanSurface: "Average, building surfaces", meanGround: "Average, ground outside buildings", colours: "Colours", coloursHint: "Colour sets from Ladybug Tools. Ecotect is the Ladybug default for sun hours.", smooth: "Smooth colours", smoothHint: "Blends colours between cells for display. The numbers are still per cell.", needModel: "Open a model first.", period: "Period", timestep: "Time step", perHour: "{n} per hour", cell: "Cell size ({u})", auto: "auto",
     ground: "Include ground around the building", contextNote: "Context layers cast shadows but get no results.",
+    treesNote: "Includes {n} trees. Sun through a crown counts by the crown's transmittance: 1 h at 30 % counts 0.3 h.",
     run: "Run sun hours", rerun: "Run again", cancel: "Cancel", results: "Results", mean: "Average (area-weighted)", min: "Minimum", max: "Maximum",
     cells: "Cells · size", time: "Time taken", show: "Show results", clear: "Clear results", coarsened: "Cell size raised to {s} to stay within the cell limit.",
     noGeometry: "The model has no surfaces to analyse.", stackedFaces: "More than 65,535 surfaces lie on top of each other in one place (repeated copies of the same geometry), so shade cannot be computed correctly. Remove the duplicate copies and import the model again.", noAnalysis: "Every layer is set to Context. Set the building to Analysis or include the ground.",
@@ -88,6 +89,7 @@ export const en = {
     part: "Radiation", partTotal: "Sun + sky (all)", partDirect: "Direct sun only", partDiffuse: "Sky and ground only (no direct sun)",
     partDirectShort: "direct sun", partDiffuseShort: "sky and ground",
     contextNote: "Context layers block the sun and sky but get no results.",
+    treesNote: "Includes {n} trees. Sun and sky through a crown are reduced by its transmittance, with the leafless value in leaf-off months.",
     reflNote: "Like Ladybug, light reflected between buildings is not counted, so courtyards and narrow streets get a little more than shown.",
     run: "Run radiation", rerun: "Run again", cancel: "Cancel",
     reuseHint: "Changing only the period, what is shown or the ground reflectance reuses the last rays, so it is quick.",

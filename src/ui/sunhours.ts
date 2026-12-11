@@ -33,6 +33,8 @@ import { collectMeshInputs, drawGeometry } from "../analysis/prepare";
 import { periodWraps } from "./period";
 import type { SunHoursSettings } from "../project/format";
 import { STACKED_FACES } from "../analysis/context";
+import { leafOffMask, onTreesChanged, trees } from "../urban/treestore";
+import { sunHoursWithTrees } from "../urban/treerun";
 
 const COLORSET_LABELS: Record<string, string> = {
   ecotect: "Ecotect (default)", original: "Original", nuanced: "Nuanced", multi_colored: "Multi-colored", viridis: "Viridis", black_to_white: "Black to white",
@@ -58,6 +60,8 @@ interface Result {
   timestep: number;
   /** Ray start offset actually used (m). */
   rayOffset: number;
+  /** Trees (U3) in the run; 0 = the plain sun-hours path. */
+  trees: number;
 }
 
 export class SunHoursTool {
@@ -96,6 +100,8 @@ export class SunHoursTool {
     vp.scene.add(this.resultsRoot);
     this.legendEl = h("div", { class: "legend", hidden: true });
     vp.container.parentElement?.append(this.legendEl);
+    // Trees changed: results no longer match the scene (there are no cached rays here).
+    onTreesChanged(() => { if (this.result || this.running) { this.reset(); this.rerenderPanel(); } });
   }
 
   /** Period and timestep of the results on screen, for the result header (null if none). */
@@ -125,7 +131,7 @@ export class SunHoursTool {
   /** Results and their result meshes, for Export (src/ui/export.ts); null if none. */
   get exportData() {
     const r = this.result;
-    return r ? { grids: r.grids, values: r.values, legend: r.legend, stats: r.stats, label: this.resultText(r), period: this.periodLabel(r.spec), timestep: r.timestep, rayOffset: r.rayOffset, root: this.resultsRoot, shown: this.showResults } : null;
+    return r ? { grids: r.grids, values: r.values, legend: r.legend, stats: r.stats, label: this.resultText(r), period: this.periodLabel(r.spec), timestep: r.timestep, rayOffset: r.rayOffset, trees: r.trees, root: this.resultsRoot, shown: this.showResults } : null;
   }
 
   /** Another analysis (Radiation) is on screen: hide these results and their legend without clearing them. */
@@ -216,6 +222,7 @@ export class SunHoursTool {
       h("label", { class: "field" }, fmt(T.cell, { u: displayUnit() }), cellIn),
       toggle(T.ground, this.ground, (v) => (this.ground = v), busy),
       h("p", { class: "muted small" }, T.contextNote),
+      ...(trees().length ? [h("p", { class: "muted small" }, fmt(T.treesNote, { n: trees().length }))] : []),
       methodsLink("sunHours"),
     );
 
@@ -324,7 +331,26 @@ export class SunHoursTool {
       let done = 0;
       // The offset the runs used (the same for every grid: they share maxAbs).
       let rayOffset = effectiveRayOffset(0.01, maxAbs);
+      // Trees (U3): visibility of each sun, then the crowns' transmittance by month. No trees: the plain path, unchanged.
+      const treeList = trees();
+      const leafOff = leafOffMask();
       for (const g of grids) {
+        if (treeList.length) {
+          const tr = await sunHoursWithTrees({
+            pool: this.pool, trees: treeList, leafOff, points: g.centroids, normals: g.normals, sun, twoSided: g.kind !== "ground", maxAbs,
+            signal: ctrl.signal,
+            onProgress: (f) => {
+              this.progress = (done + f * g.count) / total;
+              const bar = document.querySelector(".panel .progress .bar") as HTMLElement | null;
+              if (bar) bar.style.width = `${Math.round(this.progress * 100)}%`;
+              task.update(fmt(TT.stageRays, { n: total.toLocaleString() }), this.progress);
+            },
+          });
+          done += g.count;
+          values.push(tr.hours);
+          rayOffset = Math.max(rayOffset, tr.rayOffset);
+          continue;
+        }
         const v = await this.pool.run(
           { points: g.centroids, normals: g.normals, sun, twoSided: g.kind !== "ground", maxAbs },
           {
@@ -367,6 +393,7 @@ export class SunHoursTool {
         spec: this.period(),
         timestep: this.timestep,
         rayOffset,
+        trees: treeList.length,
       };
       task.update(TT.stageColours, null);
       await this.draw(ctrl.signal);

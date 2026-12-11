@@ -334,6 +334,11 @@ export interface TreeFactorJob {
   twoSided: boolean;
   /** The ray offset the visibility pass used (RunStats.offset). */
   offset: number;
+  /**
+   * Two-sided cells: "max" (default) keeps the brighter face, as Radiation does; "sum" adds both
+   * faces, as Sun Hours does (each sun counts on whichever face it is in front of).
+   */
+  combine?: "max" | "sum";
 }
 
 /** Same ray origins as computeVisibility: front face when the direction is in front, back face when behind (two-sided). */
@@ -427,7 +432,7 @@ export function integrateTreeFiltered(
         if (sgn > 0) front += v; else back += v;
       }
     }
-    out[c] = job.twoSided ? Math.max(front, back) : front;
+    out[c] = !job.twoSided ? front : job.combine === "sum" ? front + back : Math.max(front, back);
   }
   return out;
 }

@@ -47,6 +47,8 @@ import { periodWraps } from "./period";
 import type { ResultExport } from "./results";
 import type { RadiationSettings } from "../project/format";
 import { STACKED_FACES } from "../analysis/context";
+import { leafOffMask, onTreesChanged, treeState, trees } from "../urban/treestore";
+import { integrateWithTrees } from "../urban/treerun";
 
 type PresetId = "year" | "summer" | "winter" | "month" | "custom";
 type Output = "total" | "average";
@@ -67,6 +69,8 @@ interface Result {
   sky: SkyMatrix;
   climateLabel: string;
   rayOffset: number;
+  /** Trees (U3) in the run; 0 = the plain path. */
+  trees: number;
 }
 
 /** Rays of the last run, reusable while the geometry, grid, sky density and north angle stay the same. */
@@ -118,6 +122,12 @@ export class RadiationTool {
     vp.scene.add(this.resultsRoot);
     this.legendEl = h("div", { class: "legend", hidden: true });
     vp.container.parentElement?.append(this.legendEl);
+    // Trees changed: the results no longer match. The cached rays stay valid: the visibility bits
+    // are made without trees (crowns are a separate pass after them, urban/treerun.ts).
+    onTreesChanged(() => {
+      if (this.running) this.running.abort();
+      if (this.result) { this.clearResults(); this.rerenderPanel(); }
+    });
   }
 
   // ---------------------------------------------------------------- public state
@@ -198,6 +208,7 @@ export class RadiationTool {
           `Climate file: ${r.climateLabel}; period sums from the file: GHI ${fx(r.sky.ghi)} kWh/m2, DNI ${fx(r.sky.dni)} kWh/m2, DHI ${fx(r.sky.dhi)} kWh/m2`,
           `Sky: Perez all-weather cumulative sky, ${r.sky.patches.count} patches (${r.density === 2 ? "Reinhart" : "Tregenza"}), sun shared into the 4 nearest patches (as Radiance gendaymtx / Ladybug); ground reflectance ${r.reflectance}`,
           `Values: ${partText}; rays from ${fx(r.rayOffset)} m off each surface to every sky and ground patch; no reflections between surfaces`,
+          ...(r.trees ? [`Trees: ${r.trees}; each visible patch scaled by the transmittance of the crowns on its ray (leafless value in leaf-off months, ${treeState().leafOffMonths.join(", ")}); trunks opaque; light reflected by the ground is not reduced by tree shade on the ground`] : []),
         ],
         normals: "Normals: unit vectors; surface cells take the brighter of their two faces (closed buildings: the outer face), ground cells their upper side",
       },
@@ -291,6 +302,7 @@ export class RadiationTool {
       h("label", { class: "field" }, T.output, select(this.output, [["total", T.outTotal], ["average", T.outAverage]] as [Output, string][], (v) => (this.output = v))),
       h("label", { class: "field" }, T.part, select(this.part, [["total", T.partTotal], ["direct", T.partDirect], ["diffuse", T.partDiffuse]] as [Part, string][], (v) => (this.part = v))),
       h("p", { class: "muted small" }, T.contextNote),
+      ...(trees().length ? [h("p", { class: "muted small" }, fmt(T.treesNote, { n: trees().length }))] : []),
       h("p", { class: "muted small" }, T.reflNote),
       methodsLink("radiation"),
     );
@@ -462,9 +474,28 @@ export class RadiationTool {
       const vals = directionValues(sky, this.part);
       const scale = this.output === "average" ? 1000 / Math.max(1, sky.hours) : 1;
       const tr = trace;
-      const values = await this.pool.call<Float32Array[]>("integrate", {
-        bits: tr.bits, normals: tr.grids.map((g) => g.normals), twoSided: tr.grids.map((g) => g.kind !== "ground"), dirs: tr.dirs, vals, scale,
-      }, { signal: ctrl.signal });
+      const treeList = trees();
+      let values: Float32Array[];
+      if (!treeList.length) {
+        values = await this.pool.call<Float32Array[]>("integrate", {
+          bits: tr.bits, normals: tr.grids.map((g) => g.normals), twoSided: tr.grids.map((g) => g.kind !== "ground"), dirs: tr.dirs, vals, scale,
+        }, { signal: ctrl.signal });
+      } else {
+        // Trees (U3): the sky split into leaf-on and leaf-off months; each half through the crowns' matching transmittance.
+        const split = await this.pool.call<{ on: SkyMatrix; off: SkyMatrix }>("skySplit", {
+          weather: climate.data, period: spec, options: { density: this.density, groundReflectance: this.reflectance }, leafOff: leafOffMask(),
+        }, { signal: ctrl.signal });
+        const scaled = (m: SkyMatrix) => { const v = directionValues(m, this.part); for (let i = 0; i < v.length; i++) v[i] *= scale; return v; };
+        const valsOn = scaled(split.on), valsOff = scaled(split.off);
+        values = [];
+        for (let gi = 0; gi < tr.grids.length; gi++) {
+          const g = tr.grids[gi];
+          values.push(await integrateWithTrees({
+            pool: this.pool, trees: treeList, points: g.centroids, normals: g.normals, bits: tr.bits[gi], dirs: tr.dirs,
+            valsOn, valsOff, cosine: true, twoSided: g.kind !== "ground", rayOffset: tr.rayOffset, signal: ctrl.signal,
+          }));
+        }
+      }
 
       let min = Infinity, max = -Infinity, sum = 0, area = 0;
       const byKind: Partial<Record<AnalysisGrid["kind"], { mean: number }>> = {};
@@ -488,7 +519,7 @@ export class RadiationTool {
         grids: trace.grids, values,
         legend: { min: nr.min, max: nr.max, ticks: nr.ticks, palette: this.colorSet, zeroColor: null },
         stats: { min, max, mean: area ? sum / area : 0, surfaceMean: byKind.surface?.mean, groundMean: byKind.ground?.mean, cells, seconds: (performance.now() - t0) / 1000, size: trace.grids[0].size, coarsened: trace.grids.some((g) => g.coarsened), rays: trace.rays, reused },
-        spec, density: this.density, output: this.output, part: this.part, reflectance: this.reflectance, sky, climateLabel: climate.label, rayOffset: trace.rayOffset,
+        spec, density: this.density, output: this.output, part: this.part, reflectance: this.reflectance, sky, climateLabel: climate.label, rayOffset: trace.rayOffset, trees: treeList.length,
       };
       this.setStage(TT.stageColours, null);
       await this.draw(ctrl.signal);
