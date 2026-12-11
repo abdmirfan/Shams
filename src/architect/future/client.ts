@@ -4,7 +4,15 @@
  * does the job run in place after one yield. In the app, a worker that cannot start or fails
  * rejects with FutureWorkerError (the panel shows it); the job is never moved to the UI thread.
  */
-import { runFutureJob, type FutureJob, type FutureOutcome } from "./run";
+import type { FutureJob, FutureOutcome } from "./run";
+
+/**
+ * The in-place runner, for Node tests only. Imported by a name Vite does not follow, so the
+ * app bundle carries run.ts and the 1.3 MB delta table only in the worker chunk.
+ */
+const RUN_MODULE = "./run";
+const inPlace = (job: FutureJob): Promise<FutureOutcome> =>
+  import(/* @vite-ignore */ RUN_MODULE).then((m: typeof import("./run")) => m.runFutureJob(job));
 
 export class CancelledError extends Error {
   constructor() { super("cancelled"); this.name = "CancelledError"; }
@@ -40,7 +48,7 @@ export class FutureClient {
       setTimeout(() => {
         if (this.pending?.id !== id) return;
         this.pending = null;
-        runFutureJob(job).then(resolve, reject);
+        inPlace(job).then(resolve, reject);
       }, 0);
     });
   }
