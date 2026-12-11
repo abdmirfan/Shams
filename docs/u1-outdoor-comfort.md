@@ -24,8 +24,9 @@ the target of 5 °C against measurements stated openly.
    any tilt: walls and roofs get their construction's layers from the material library and an
    inside boundary at a fixed indoor temperature through an inside film; DOE-2 convection with
    Walton's tilt term and the MoWiTT windward/leeward split. Each surface cell gets its own sun
-   history, sky view and trees, as U4 cells do. Context without a construction: a 200 mm
-   concrete wall (stated).
+   history, sky view and trees, as U4 cells do. Context without a construction: the default
+   build-up of its kind (240 mm brick wall, roof slab), stated in the results. Done: EnergyPlus
+   wall fixture RMSE 0.17 K. Walls, roofs and glass spin up 4 days (within 0.001 K of 60).
 3. **MRT** (`src/urban/mrt*.ts`): standing person, six directions (Höppe 1992; Thorsson et al.
    2007; SOLWEIG): S = α_k Σ F_i K_i + ε_p Σ F_i L_i, F = 0.22 sides, 0.06 up and down,
    α_k 0.70, ε_p 0.95. From each person point, 290 directions (Tregenza 145 up, mirrored down)
@@ -34,11 +35,15 @@ the target of 5 °C against measurements stated openly.
    matched to the nearest surface cell facing the ray, whose hourly temperature (stage 2) and
    irradiance × albedo (one bounce, Lambertian) give its longwave and shortwave radiance. Direct
    sun on each of the 6 planes with a sun ray per hour (trees as τ). Plane irradiances K_i, L_i
-   are sums over directions with the cosine to each plane.
+   are sums over directions with the cosine to each plane, the weights normalised per plane to
+   π. Done (src/urban/mrt.ts, mrtrays.ts, mrtrun.ts): closed forms exact; 0.3 ms per person.
 4. **Panel**: "Felt temperature (UTCI)" for a chosen day: hour map, hours of strong heat stress
    (UTCI ≥ 38 °C) in the day, "cooler than open ground by" against a computed open reference
-   point, MRT in Advanced. Fixed category colours, whole °C on maps. Sensor height fixed at
-   1.1 m, wind fixed at the file's 10 m, posture standing.
+   point, MRT among the map choices. Maps are continuous (the categories' bounds are uneven, so
+   a stepped palette cannot show them); the share of area per stress category is a table.
+   Sensor height fixed at 1.1 m, wind fixed at the file's 10 m, posture standing. Calm hours
+   (wind under 0.5 m/s) are evaluated at 0.5 and counted; other out-of-range values are blank.
+   Done: src/urban/comfortrun.ts, src/ui/analyses/comfortmap.ts.
 5. **PET** (Advanced): Höppe's two-node model with the Walther & Goestchel 2018 corrections, one
    documented person shown in the settings. Becomes the recommended index once CFD wind exists.
 6. **Periods**: heat-stress hours over June–September 9:00–18:00 (surface models run per day

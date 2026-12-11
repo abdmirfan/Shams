@@ -51,6 +51,11 @@ export interface GroundProfile {
   solAbs: number;
   /** Thermal emissivity. */
   emissivity: number;
+  /**
+   * Shortwave reflectance where it is not 1 − solAbs: glass, whose transmitted share is neither
+   * absorbed nor reflected (seen from outside, only this part comes back). Used by outdoor comfort.
+   */
+  solRefl?: number;
   roughness: EnergyRoughness;
   /**
    * Inside boundary of a wall or roof: the last node exchanges heat with indoor air at t (°C)

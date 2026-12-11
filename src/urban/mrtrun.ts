@@ -45,7 +45,7 @@ export interface MrtRunResult {
   tmrt: Float32Array;
   /** Open-sky share of the upper hemisphere per person (trees as τ). */
   skyView: Float32Array;
-  /** Air temperature of the day's hours °C. */
+  /** Mean air temperature of each hour of the day °C (hh:00 to hh+1:00). */
   air: Float32Array;
   /** Share of all traced directions that hit a surface outside the field (taken at air temperature). */
   unmatchedShare: number;
@@ -60,8 +60,12 @@ export function mrtSetupFor(a: Pick<MrtRunInput, "field" | "open" | "weather" | 
   const doy = dayOfYear({ month: a.month, day: a.day });
   const tAir = new Float32Array(H), ir = new Float32Array(H);
   for (let h = 0; h < H; h++) {
-    tAir[h] = w.dryBulb[doy * 24 + h];
-    ir[h] = w.horIR[doy * 24 + h];
+    // The hour's mean air temperature: the file's values are at the end of each hour, and the
+    // surface model interpolates linearly between them, so the mean of hh:00 to hh+1:00 is the
+    // average of the previous and this hour's values (the same air the surfaces saw).
+    const i = doy * 24 + h;
+    tAir[h] = (w.dryBulb[(i + 8759) % 8760] + w.dryBulb[i]) / 2;
+    ir[h] = w.horIR[i];
     if (!Number.isFinite(tAir[h])) throw new Error("The climate file has missing air temperatures on this day.");
     if (!Number.isFinite(ir[h])) throw new Error("The climate file has no sky infrared radiation on this day: the mean radiant temperature needs it.");
   }

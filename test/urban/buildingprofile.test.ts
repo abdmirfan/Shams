@@ -24,7 +24,7 @@ describe("building surface profiles", () => {
     expect(soffit.map((l) => l.thickness)).toEqual(roof.map((l) => l.thickness).reverse());
   });
 
-  it("glass: the inside film reproduces the unit's U value; absorptance 1 − τ − ρ", () => {
+  it("glass: the inside film reproduces the unit's U value; absorptance 1 − τ − ρ, reflectance ρ", () => {
     for (const id of ["glass-single-clear", "generic-window"]) {
       const r = buildingProfile(id, "wall", 25);
       expect(r.construction).toBe("glass");
@@ -34,6 +34,8 @@ describe("building surface profiles", () => {
       const tau = prop(id, "solTrans"), rho = prop(id, "solReflOut");
       if (tau !== undefined && rho !== undefined) expect(r.profile.solAbs).toBeCloseTo(1 - tau - rho, 9);
       else expect(r.defaulted.length).toBeGreaterThan(0);
+      // Seen from outside, glass returns only its reflectance (outdoor comfort), not 1 − α.
+      expect(r.profile.solRefl).toBeCloseTo(rho ?? 0.08, 9);
     }
   });
 });

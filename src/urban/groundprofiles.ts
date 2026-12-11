@@ -120,7 +120,7 @@ export function buildingProfile(materialId: string, kind: BuildingSurfaceKind, i
     const t = 0.006, k = 1.0;
     const rIn = Math.max(0.05, 1 / u - OUTSIDE_RSE - t / k);
     return {
-      profile: { layers: [{ k, rho: 2500, c: 840, thickness: t }], solAbs, emissivity: 0.84, roughness: "VerySmooth", evaporation: "none", inner: { t: indoorT, h: 1 / rIn } },
+      profile: { layers: [{ k, rho: 2500, c: 840, thickness: t }], solAbs, solRefl: rho ?? 0.08, emissivity: 0.84, roughness: "VerySmooth", evaporation: "none", inner: { t: indoorT, h: 1 / rIn } },
       surfaceId: materialId, defaulted, construction: "glass",
     };
   }

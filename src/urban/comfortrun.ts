@@ -88,7 +88,8 @@ const H = 24;
 function optics(c: ComfortCells, albedo: Float32Array, emissivity: Float32Array, at: number) {
   for (let i = 0; i < c.profile.length; i++) {
     const p = c.profiles[c.profile[i]];
-    albedo[at + i] = 1 - p.solAbs;
+    // Glass sends back only its outside reflectance; the share it transmits goes into the room.
+    albedo[at + i] = p.solRefl ?? 1 - p.solAbs;
     emissivity[at + i] = p.emissivity;
   }
 }

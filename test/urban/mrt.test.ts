@@ -155,7 +155,7 @@ describe("U1 mean radiant temperature", () => {
     expect(r.unmatchedShare).toBe(0);
     let worst = 0;
     for (let h = 0; h < H; h++) {
-      const ta = epw.dryBulb[doy * 24 + h], ir = epw.horIR[doy * 24 + h];
+      const i = doy * 24 + h, ta = (epw.dryBulb[i - 1] + epw.dryBulb[i]) / 2, ir = epw.horIR[doy * 24 + h];
       const lg = 0.95 * K4(tg[h]) + 0.05 * K4(ta), kg = 0.2 * G[h];
       // Up: sky; down: ground; each side: its own sky and sun, plus half the ground's.
       let s = PERSON.fVertical * (PERSON.absorptance * (up[h] + kg) + PERSON.emissivity * (ir + lg));
