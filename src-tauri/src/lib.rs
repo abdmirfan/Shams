@@ -5,6 +5,7 @@
 
 mod core;
 mod guard;
+mod gpu;
 mod radiance;
 mod radiance_core;
 mod projectio;
@@ -50,6 +51,7 @@ pub fn run() {
             // for at start-up; otherwise their commands refuse (review S6).
             let diagnostics = core::env_flag("NOOR_IPC_BENCH") || core::env_flag("NOOR_CORE_SELFTEST");
             app.manage(core::CoreState::new(diagnostics));
+            savefile::migrate_autosaves(app.handle());
             core::prune_model_cache(app.handle());
             for (var, js) in [("NOOR_IPC_BENCH", core::IPC_BENCH_JS), ("NOOR_CORE_SELFTEST", core::CORE_SELFTEST_JS)] {
                 if core::env_flag(var) {
@@ -94,7 +96,10 @@ pub fn run() {
             core::core_footprint,
             core::core_import,
             core::core_import_path,
+            core::core_cache_files,
             core::model_cache_read,
+            core::model_cache_touch,
+            gpu::gpu_adapters,
             core::core_blob_write,
             core::core_blob_read,
             core::core_blob_free,

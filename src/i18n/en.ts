@@ -5,6 +5,11 @@ export const en = {
   open: "Open model…", openHint: "Drop a model here (OBJ, 3DM, glTF/GLB, FBX, STL, DAE, 3DS, PLY or IFC), or click Open model. SketchUp: export as DAE or OBJ.",
   units: "Units", mm: "mm", cm: "cm", m: "m", upAxis: "Up axis",
   report: { title: "Import report", size: "Size", triangles: "Triangles", layers: "Layers", meshesFixed: "Degenerate faces removed", nonFinite: "Faces with invalid coordinates removed", unitWarn: "This model looks {h} m tall. Are the units right?", noMesh: "{n} Rhino objects had no display mesh. In Rhino, switch a viewport to Shaded (or run RefreshShade), then save, and open the file again.", recentred: "Model moved to the origin for viewing.", guessed: "guessed", unitsGuessed: "This file stores no units: {u} is a guess from the model's size. Change it if the size looks wrong.", axisGuessed: "This file stores no up axis: {a} was detected from the floors and roofs. Change it if the model lies on its side.", axisAmbiguous: "The up axis could not be detected; {a} is the format's usual axis.", edgesOff: "Very large model: edge lines are off to keep navigation smooth.", mtlMissing: "The .obj names a .mtl file for its colours. Open both files together (select both) to keep the colours.", skippedOther: "{n} curves, points or other non-surface objects were skipped.", roles: "Layers: analysis or context", analysis: "Analysis", context: "Context", contextHint: "Context buildings cast shadows but get no results.", reading: "Reading", parsing: "Reading geometry", meshing: "Merging layers", edges: "Drawing edges", splitting: "Finding separate buildings", picking: "Preparing selection", cancelImport: "Cancel import", normalsFixed: "Closed solids saved inside out were turned to face outwards: {n} triangles", excluded: "Left out as interior or building services: {list}", ifcServices: "IFC: include furniture and building services", ifcServicesHint: "Off (default): furniture, pipes, ducts, lights and other equipment inside the building are left out; they do not change the sun on the outside. Roof kit (tanks, solar panels, chillers, cooling towers) and proxies are always kept.", reimport: "Open the model again with this setting" },
+  bigView: {
+    preparing: "Preparing the view of a large model: {p} %",
+    gpuLost: "The graphics card was reset. The model will be drawn again when it is back.",
+    vram: "This model needs about {need} GB of graphics memory to show, and this graphics card has {have} GB. The view may be slow and the card may reset. Hiding context layers you do not need helps. Calculations and exports always use the full model.",
+  },
   services: {
     pickGlass: "Click a glass object in the 3D view (Esc to cancel).",
     notGlass: "That object is not glass. Click a glass object, or press Esc.",
@@ -61,7 +66,7 @@ export const en = {
   theme: { title: "Theme", system: "System", light: "Light", dark: "Dark" },
   sunpath: { show: "Sun path", months: "Month arcs", hours: "Hour lines", shadows: "Shadows" },
   lang: "العربية",
-  gpu: { using: "Graphics", integratedWarn: "Noor is using the built-in graphics chip. If this laptop also has an NVIDIA or AMD graphics card, set Noor to \"High performance\" in Windows Settings > System > Display > Graphics for smoother 3D.", softwareWarn: "3D is running without graphics acceleration and will be slow. Update the graphics driver.", dismiss: "Don't show again" },
+  gpu: { using: "Graphics", integratedWarn: "Noor is using the built-in graphics chip. If this laptop also has an NVIDIA or AMD graphics card, set Noor to \"High performance\" in Windows Settings > System > Display > Graphics for smoother 3D.", softwareWarn: "3D is running without graphics acceleration and will be slow. Update the graphics driver.", dismiss: "Don't show again", dismissOnce: "Close" },
   display: { contextTitle: "Colour of context layers in Rendered mode", contextWhite: "Context: plain white", contextFile: "Context: file colours", title: "Display mode", shaded: "Shaded", rendered: "Rendered", arctic: "Arctic", ghosted: "Ghosted", wireframe: "Wireframe" },
   monthsShort: ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"],
   sunHours: {
@@ -112,7 +117,7 @@ export const en = {
     cardLabel: "{name}, {city}, {d}", removedNote: "Removed from the list. The file itself was not deleted.", openFailed: "Could not open this project: {e}",
     noThumb: "No preview",
   },
-  project: {
+  project: { keeping: "Keeping a recovery copy of your changes…", closing: "Saving before Noor closes…", 
     untitled: "Untitled", unsaved: "Unsaved changes", save: "Save", saveAs: "Save as…", saved: "Saved.", saveFailed: "Could not save: {e}", saveCancelled: "Saving cancelled. Nothing was written.", openError: "The project could not be read: {e}", autosaveFailed: "Autosave is not working, so there is no recovery copy of your latest changes: {e}. Save the project (Ctrl+S) to keep your work.",
     saveDialog: "Save Noor project", openDialog: "Open Noor project", namePrompt: "Project name",
     restoreTitle: "Noor did not close properly last time.", restoreText: "Restore the latest autosave, \"{name}\" ({d})?", restore: "Restore", discard: "No thanks",
@@ -123,6 +128,15 @@ export const en = {
       notZip: "This file is damaged or is not a Noor project.", missingProject: "This file has no project settings, so it is not a Noor project.",
       badProject: "The project settings in this file are damaged: {e}", newer: "This project was saved by a newer version of Noor. Update Noor to open it.",
       tooOld: "This project file has no valid format version.", missingModel: "The model stored in this project is missing from the file.",
+    },
+    core: {
+      diskFullProject: "There is not enough free space on the drive you are saving to. Noor needs up to about {gb} GB there. Free some space or save to another drive.",
+      diskFullData: "There is not enough free disk space to unpack this project's model. Noor keeps a private working copy of it and needs about {gb} GB free on the drive that holds its data (usually C:). Free some space and try again.",
+      diskFullAny: "There is not enough free disk space. Free some space and try again.",
+      notAllowed: "Noor only uses files you chose yourself. Choose the file again with Open or Save as.",
+      refused: "This file holds more than a Noor project can (too many or too large entries), so Noor did not open it. It may be damaged or not made by Noor.",
+      workingCopyGone: "Noor's working copy of the model is gone (it may have been removed to free disk space), so the project cannot be saved with its model. Import the model again, then save.",
+      workingCopyDamaged: "Noor's working copy of the model changed on disk and no longer matches what was imported, so nothing was saved. Import the model again, then save.",
     },
   },
   export: {

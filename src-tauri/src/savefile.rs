@@ -123,6 +123,26 @@ fn temp_path(target: &Path) -> io::Result<PathBuf> {
     Ok(dir.join(name))
 }
 
+/// A save cut off by closing the app or a crash leaves "<file>.<pid>-<n>.tmp"
+/// beside the user's project (up to the model's size). The next save of the
+/// same file removes such leftovers older than an hour (no save of one file
+/// takes that long, so another window's write in progress is never touched).
+fn sweep_stale_temps(target: &Path) {
+    let (Ok(dir), Some(name)) = (parent_dir(target), target.file_name().and_then(|n| n.to_str())) else { return };
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    let prefix = format!("{name}.");
+    for e in rd.flatten() {
+        let n = e.file_name();
+        let Some(n) = n.to_str() else { continue };
+        let Some(rest) = n.strip_prefix(&prefix).and_then(|r| r.strip_suffix(".tmp")) else { continue };
+        let ours = rest.split_once('-').is_some_and(|(a, b)| !a.is_empty() && !b.is_empty() && a.bytes().chain(b.bytes()).all(|c| c.is_ascii_digit()));
+        let old = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|age| age > std::time::Duration::from_secs(3600));
+        if ours && old {
+            let _ = fs::remove_file(e.path());
+        }
+    }
+}
+
 fn parent_dir(target: &Path) -> io::Result<&Path> {
     target.parent().filter(|p| !p.as_os_str().is_empty()).ok_or_else(|| invalid("no folder"))
 }
@@ -134,9 +154,16 @@ fn invalid(msg: &str) -> io::Error {
 /// Writes `target` atomically; `fill` writes the content into the temporary file.
 /// On any error the temporary file is removed and `target` is untouched.
 pub fn write_atomic_with(target: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+    write_atomic_commit(target, fill, || Ok(()))
+}
+
+/// As `write_atomic_with`; `commit` runs after the data is on disk, just
+/// before the rename: an error from it (a cancel) leaves `target` untouched.
+pub fn write_atomic_commit(target: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>, commit: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     if target.is_dir() {
         return Err(invalid("the target is a folder"));
     }
+    sweep_stale_temps(target);
     let tmp = temp_path(target)?;
     let result = (|| {
         let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
@@ -144,6 +171,7 @@ pub fn write_atomic_with(target: &Path, fill: impl FnOnce(&mut File) -> io::Resu
         f.flush()?;
         f.sync_all()?;
         drop(f);
+        commit()?;
         replace(&tmp, target)
     })();
     if result.is_err() {
@@ -262,7 +290,7 @@ pub fn project_target(path: &str, allowed: impl Fn(&Path) -> bool) -> Result<Pat
 /// stream (`x:y.noor`, a colon after the drive) or a reserved device name
 /// (`NUL.noor`, `COM1.noor`, ...). Refused on every system, so a project
 /// path behaves the same everywhere.
-fn has_odd_name(p: &Path) -> bool {
+pub(crate) fn has_odd_name(p: &Path) -> bool {
     let s = p.to_string_lossy();
     // A drive prefix `C:` is the only colon allowed.
     let rest = if s.len() >= 2 && s.as_bytes()[1] == b':' && s.as_bytes()[0].is_ascii_alphabetic() { &s[2..] } else { &s[..] };
@@ -295,13 +323,67 @@ pub fn appdata_target(base: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(base.join("autosave").join(name))
 }
 
+/// Where an app data file lives: autosaves (large: they embed the model) in
+/// the local app data folder, which Windows never roams with a profile;
+/// recent.json (small) in the roaming one, as before.
+pub fn appdata_base(app: &AppHandle, rel: &str) -> Result<PathBuf, String> {
+    let p = app.path();
+    if rel.starts_with("autosave/") { p.app_local_data_dir() } else { p.app_data_dir() }.map_err(|e| e.to_string())
+}
+
+/// One-time move of autosaves from the roaming app data folder (Noor before
+/// 2.0 kept them there) to the local one, with recent.json pointed at the new
+/// paths. Files already moved are left alone; a file that cannot be moved
+/// stays where it was (and is still listed).
+pub fn migrate_autosaves(app: &AppHandle) {
+    let (Ok(roaming), Ok(local)) = (app.path().app_data_dir(), app.path().app_local_data_dir()) else { return };
+    let (from, to) = (roaming.join("autosave"), local.join("autosave"));
+    if from == to || !from.is_dir() {
+        return;
+    }
+    let _ = fs::create_dir_all(&to);
+    let mut moved: Vec<(String, String)> = Vec::new();
+    for e in fs::read_dir(&from).into_iter().flatten().flatten() {
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        if !dst.exists() && fs::rename(&src, &dst).is_ok() {
+            moved.push((src.to_string_lossy().into_owned(), dst.to_string_lossy().into_owned()));
+        }
+    }
+    let recent = roaming.join("recent.json");
+    if moved.is_empty() {
+        return;
+    }
+    if let Ok(text) = fs::read_to_string(&recent) {
+        if let Ok(mut list) = serde_json::from_str::<serde_json::Value>(&text) {
+            for item in list.as_array_mut().into_iter().flatten() {
+                for key in ["id", "path"] {
+                    if let Some(v) = item.get(key).and_then(|v| v.as_str()).and_then(|v| moved.iter().find(|(a, _)| a == v)).map(|(_, b)| b.clone()) {
+                        item[key] = serde_json::Value::String(v);
+                    }
+                }
+            }
+            let _ = write_atomic(&recent, list.to_string().as_bytes());
+        }
+    }
+    let _ = fs::remove_dir(&from); // only if empty
+}
+
 /// Inside one of the folders the capability lets the page write anyway (Documents, Desktop, Downloads).
 pub(crate) fn in_user_folders(app: &AppHandle, p: &Path) -> bool {
     let paths = app.path();
+    // Compared after resolving links and junctions (as the fs scope does), so a junction inside
+    // Documents that points elsewhere does not count as Documents (review N5).
+    let Some(real) = resolved(p) else { return false };
     [paths.document_dir(), paths.desktop_dir(), paths.download_dir()]
         .into_iter()
         .flatten()
-        .any(|d| p.starts_with(&d))
+        .filter_map(|d| fs::canonicalize(d).ok())
+        .any(|d| real.starts_with(&d))
+}
+
+/// `p` with links resolved: the file itself if it exists, else its folder plus its name.
+fn resolved(p: &Path) -> Option<PathBuf> {
+    fs::canonicalize(p).ok().or_else(|| Some(fs::canonicalize(p.parent()?).ok()?.join(p.file_name()?)))
 }
 
 /// Writes an uploaded body (`save_upload_piece` pieces under `upload_id`) atomically.
@@ -317,8 +399,7 @@ pub async fn save_file_atomic(app: AppHandle, state: State<'_, SaveUploads>, kin
                 project_target(&path, |p| (scope.is_allowed(p) && !scope.is_forbidden(p)) || in_user_folders(&app, p))?
             }
             "appdata" => {
-                let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
-                let t = appdata_target(&base, &path)?;
+                let t = appdata_target(&appdata_base(&app, &path)?, &path)?;
                 fs::create_dir_all(parent_dir(&t).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
                 t
             }
@@ -442,5 +523,33 @@ mod tests {
         for bad in ["settings.json", "autosave/../x.autosave.noor", "autosave/a/b.autosave.noor", "autosave/.autosave.noor", "autosave/x.noor", "../recent.json", "autosave/a\\b.autosave.noor", "autosave/C:x.autosave.noor"] {
             assert!(appdata_target(base, bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_cancel_at_the_commit_point_leaves_the_file_and_old_temps_are_swept() {
+        let d = dir("commit");
+        let target = d.join("House.noor");
+        fs::write(&target, b"old").unwrap();
+        // Cancelled just before the rename: the old file stays, no temp left.
+        let r = write_atomic_commit(&target, |f| f.write_all(b"new"), || Err(io::Error::from(io::ErrorKind::Interrupted)));
+        assert_eq!(r.unwrap_err().kind(), io::ErrorKind::Interrupted);
+        assert_eq!(fs::read(&target).unwrap(), b"old");
+        // Leftovers of a save cut off an hour ago go; a fresh one (another window writing) and other files stay.
+        let stale = d.join("House.noor.4242-7.tmp");
+        let fresh = d.join("House.noor.4243-0.tmp");
+        let other = d.join("Other.noor.1-1.tmp");
+        for f in [&stale, &fresh, &other] {
+            fs::write(f, b"x").unwrap();
+        }
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+        for f in [&stale, &other] {
+            fs::File::options().write(true).open(f).unwrap().set_modified(hour_ago).unwrap();
+        }
+        write_atomic(&target, b"new").unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+        assert!(!stale.exists());
+        assert!(fresh.exists());
+        assert!(other.exists(), "another project's temp is not this save's business");
+        let _ = fs::remove_dir_all(&d);
     }
 }

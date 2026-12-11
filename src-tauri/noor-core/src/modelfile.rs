@@ -21,6 +21,24 @@ pub struct Cached {
     /// SHA-256 of the bytes, lowercase hex (also the file's name).
     pub sha256: String,
     pub size: u64,
+    /// This copy created the cache file (false: the same bytes were already
+    /// cached). A failed project open removes only the files it created.
+    pub fresh: bool,
+}
+
+impl Cached {
+    /// A file already in the cache, named by its hash (cache files are written
+    /// once, hashed while written, and never changed): no copy, no re-hash.
+    /// None if `path` is not a cache file name or is missing.
+    pub fn existing(path: &Path) -> Option<Cached> {
+        let name = path.file_name()?.to_str()?;
+        if !is_cache_name(name) {
+            return None;
+        }
+        let meta = fs::metadata(path).ok().filter(|m| m.is_file())?;
+        touch(path);
+        Some(Cached { path: path.to_path_buf(), sha256: name.split('.').next()?.to_string(), size: meta.len(), fresh: false })
+    }
 }
 
 const CHUNK: usize = 8 << 20;
@@ -155,13 +173,18 @@ pub fn cache_from_reader(mut input: impl Read, size: u64, max: u64, ext: &str, d
         drop(out);
         let sha = hex(&h.finalize());
         let path = dir.join(cache_name(&sha, ext));
-        if path.exists() && fs::metadata(&path).map(|m| m.len()).ok() == Some(done) {
+        let fresh = !path.exists();
+        // The fresh copy was hashed as written: it replaces an existing one (which
+        // could have been damaged on disk since). If that file is in use (mapped by
+        // an import on Windows), the existing one stays.
+        if let Err(e) = fs::rename(&tmp, &path) {
+            if fresh || fs::metadata(&path).map(|m| m.len()).ok() != Some(done) {
+                return Err(io("cache write", e, needed));
+            }
             let _ = fs::remove_file(&tmp);
             touch(&path);
-        } else {
-            fs::rename(&tmp, &path).map_err(|e| io("cache write", e, needed))?;
         }
-        Ok(Cached { path, sha256: sha, size: done })
+        Ok(Cached { path, sha256: sha, size: done, fresh })
     })();
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -176,16 +199,19 @@ pub fn touch(path: &Path) {
     }
 }
 
-/// Removes cache files not used for `max_age`, and the oldest others while
-/// the folder holds more than `max_bytes`; never the files in `keep`. Part
-/// files of interrupted copies go after a day. Returns bytes freed. The
-/// cache only serves the models open in a session (projects embed their
-/// model when saved), so age is a safe test even with two Noor windows.
-pub fn prune(dir: &Path, max_age: std::time::Duration, max_bytes: u64, keep: &[PathBuf]) -> u64 {
+/// Removes cache files not used for `max_age`, then the oldest others while
+/// the folder holds more than `max_bytes`, sparing any used in the last
+/// `recent` (the size cap never takes a model a running window may still
+/// save from); never the files in `keep`. Part files of interrupted copies go
+/// after a day. Returns bytes freed. Each running Noor touches the cache
+/// files its open model uses every hour (`model_cache_touch`), so a window
+/// left open for weeks keeps its copy too.
+pub fn prune(dir: &Path, max_age: std::time::Duration, max_bytes: u64, recent: std::time::Duration, keep: &[PathBuf]) -> u64 {
     let Ok(rd) = fs::read_dir(dir) else { return 0 };
     let now = std::time::SystemTime::now();
     let mut files: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
     let mut freed = 0u64;
+    let mut total = 0u64;
     for e in rd.flatten() {
         let (path, Ok(meta)) = (e.path(), e.metadata()) else { continue };
         if !meta.is_file() {
@@ -199,18 +225,23 @@ pub fn prune(dir: &Path, max_age: std::time::Duration, max_bytes: u64, keep: &[P
             continue; // not ours
         }
         if keep.contains(&path) {
+            total += meta.len();
             continue;
         }
         let limit = if part { std::time::Duration::from_secs(24 * 3600).min(max_age) } else { max_age };
         if age > limit {
             if fs::remove_file(&path).is_ok() {
                 freed += meta.len();
+            } else {
+                total += meta.len();
             }
-        } else if !part {
+            continue;
+        }
+        total += meta.len();
+        if !part && age > recent {
             files.push((path, meta.len(), modified));
         }
     }
-    let mut total: u64 = files.iter().map(|f| f.1).sum();
     files.sort_by_key(|f| f.2);
     for (path, len, _) in files {
         if total <= max_bytes {
@@ -289,8 +320,15 @@ mod tests {
         assert_eq!(a.sha256, hex(&Sha256::digest(&body)));
         assert_eq!(a.size, body.len() as u64);
         assert_eq!(a.path.file_name().unwrap().to_str().unwrap(), format!("{}.obj", a.sha256));
+        assert!(a.fresh);
         let b = copy_into_cache(&src, &cache, &Progress::new()).unwrap();
         assert_eq!(a.path, b.path);
+        assert!(!b.fresh, "the same bytes were already cached");
+        // A cache file is used where it is (no copy, no re-hash; review S4).
+        let e = Cached::existing(&a.path).unwrap();
+        assert_eq!((e.sha256.as_str(), e.size, e.fresh), (a.sha256.as_str(), a.size, false));
+        assert!(Cached::existing(&src).is_none(), "not a cache name");
+        assert!(Cached::existing(&cache.join(format!("{}.stl", a.sha256))).is_none(), "missing");
         assert_eq!(fs::read_dir(&cache).unwrap().count(), 1, "no leftover part files");
         let m = Mapped::open(&a.path).unwrap();
         assert_eq!(m.bytes(), &body[..]);
@@ -314,11 +352,17 @@ mod tests {
         let foreign = cache.join("readme.txt");
         fs::write(&foreign, b"x").unwrap();
         let day = std::time::Duration::from_secs(86400);
-        assert_eq!(prune(&cache, 7 * day, u64::MAX, &[]), 3);
+        let zero = std::time::Duration::ZERO;
+        assert_eq!(prune(&cache, 7 * day, u64::MAX, zero, &[]), 3);
         assert!(!old.exists() && a.path.exists() && foreign.exists());
-        assert_eq!(prune(&cache, 7 * day, 0, std::slice::from_ref(&a.path)), 0);
+        assert_eq!(prune(&cache, 7 * day, 0, zero, std::slice::from_ref(&a.path)), 0);
         assert!(a.path.exists());
-        assert_eq!(prune(&cache, 7 * day, 0, &[]), body.len() as u64);
+        // A file used in the last two days is never taken for the size cap (review S2).
+        assert_eq!(prune(&cache, 7 * day, 0, 2 * day, &[]), 0);
+        assert!(a.path.exists());
+        // Three days unused: the cap takes it.
+        File::options().write(true).open(&a.path).unwrap().set_modified(std::time::SystemTime::now() - 3 * day).unwrap();
+        assert_eq!(prune(&cache, 7 * day, 0, 2 * day, &[]), body.len() as u64);
         assert!(!a.path.exists());
         fs::remove_dir_all(&dir).unwrap();
     }
