@@ -1,0 +1,184 @@
+{
+ "format": "noor-codepack",
+ "formatVersion": 1,
+ "id": "international",
+ "packVersion": "2026.12",
+ "name": {
+  "en": "International (EDGE)",
+  "ar": "دولي (EDGE)"
+ },
+ "summary": {
+  "en": "IFC EDGE v3 certification thresholds; Noor fills the EDGE input sheet, the EDGE app gives the result.",
+  "ar": "عتبات شهادة EDGE الإصدار 3؛ نور يملأ ورقة مدخلات EDGE، وتطبيق EDGE يعطي النتيجة."
+ },
+ "options": [
+  {
+   "id": "level",
+   "label": {
+    "en": "EDGE level",
+    "ar": "مستوى EDGE"
+   },
+   "values": [
+    {
+     "id": "certified",
+     "label": {
+      "en": "EDGE Certified",
+      "ar": "EDGE Certified"
+     }
+    },
+    {
+     "id": "advanced",
+     "label": {
+      "en": "EDGE Advanced",
+      "ar": "EDGE Advanced"
+     }
+    }
+   ],
+   "default": "certified"
+  }
+ ],
+ "requirements": [
+  {
+   "id": "edge3.energy",
+   "check": "edge.saving",
+   "code": "EDGE",
+   "edition": "Version 3 (EDGE App 3.1.0 and later)",
+   "clause": "Part 1, 'EDGE Certification'",
+   "label": {
+    "en": "Energy savings vs EDGE base case",
+    "ar": "توفير الطاقة مقابل الحالة الأساسية"
+   },
+   "quantity": "saving",
+   "unit": "%",
+   "comparison": "min",
+   "limit": 20,
+   "status": "transcribed-pending",
+   "source": {
+    "title": "EDGE Part 1: Building Certification Guidance, Version 3 (IFC), released 1 Dec 2024, updated 15 Sep 2026",
+    "url": "https://edgebuildings.com/wp-content/uploads/2024/12/Part-1-EDGE-Building-Certification-Guidance-Rev-1.pdf",
+    "page": "p. 8",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by IFC; EDGE is a trademark of IFC; cited, not reprinted",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from one automated fetch-and-extract answer about the official text (a sentence, not a table). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
+   "applicability": {
+    "options": [
+     {
+      "id": "level",
+      "values": [
+       "certified"
+      ]
+     }
+    ]
+   },
+   "note": "Noor does not compute EDGE savings (the EDGE app does): shown as the target only. Use the EDGE input sheet in Green pre-checks. Source document: the 20 % / 40 % targets are stated in 'EDGE User Guide Part 1 – Building Certification Guidance, Version 3' (released 1 Dec 2024, last updated 15 Sep 2026; EDGE Certified on p. 8, EDGE Advanced on p. 9), which applies to projects registered from 1 Jan 2025 or on EDGE App 3.1.0+; the EDGE certification protocol takes precedence where they differ. The older 'EDGE User Guide for All Building Types, Version 3.0.A' (the copy the laptop holds) is superseded for those projects and is not this row's source."
+  },
+  {
+   "id": "edge3.water",
+   "check": "edge.saving",
+   "code": "EDGE",
+   "edition": "Version 3 (EDGE App 3.1.0 and later)",
+   "clause": "Part 1, 'EDGE Certification'",
+   "label": {
+    "en": "Water savings vs base case",
+    "ar": "توفير المياه مقابل الحالة الأساسية"
+   },
+   "quantity": "saving",
+   "unit": "%",
+   "comparison": "min",
+   "limit": 20,
+   "status": "transcribed-pending",
+   "source": {
+    "title": "EDGE Part 1: Building Certification Guidance, Version 3 (IFC), released 1 Dec 2024, updated 15 Sep 2026",
+    "url": "https://edgebuildings.com/wp-content/uploads/2024/12/Part-1-EDGE-Building-Certification-Guidance-Rev-1.pdf",
+    "page": "pp. 8-9",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by IFC; EDGE is a trademark of IFC; cited, not reprinted",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from one automated fetch-and-extract answer about the official text (a sentence, not a table). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
+   "applicability": {
+    "options": [
+     {
+      "id": "level",
+      "values": [
+       "certified",
+       "advanced"
+      ]
+     }
+    ]
+   },
+   "note": "Noor does not compute EDGE savings (the EDGE app does): shown as the target only. Use the EDGE input sheet in Green pre-checks. Source document: the 20 % / 40 % targets are stated in 'EDGE User Guide Part 1 – Building Certification Guidance, Version 3' (released 1 Dec 2024, last updated 15 Sep 2026; EDGE Certified on p. 8, EDGE Advanced on p. 9), which applies to projects registered from 1 Jan 2025 or on EDGE App 3.1.0+; the EDGE certification protocol takes precedence where they differ. The older 'EDGE User Guide for All Building Types, Version 3.0.A' (the copy the laptop holds) is superseded for those projects and is not this row's source."
+  },
+  {
+   "id": "edge3.materials",
+   "check": "edge.saving",
+   "code": "EDGE",
+   "edition": "Version 3 (EDGE App 3.1.0 and later)",
+   "clause": "Part 1, 'EDGE Certification'",
+   "label": {
+    "en": "Embodied energy in materials savings vs base case",
+    "ar": "توفير الطاقة المتجسدة في المواد"
+   },
+   "quantity": "saving",
+   "unit": "%",
+   "comparison": "min",
+   "limit": 20,
+   "status": "transcribed-pending",
+   "source": {
+    "title": "EDGE Part 1: Building Certification Guidance, Version 3 (IFC), released 1 Dec 2024, updated 15 Sep 2026",
+    "url": "https://edgebuildings.com/wp-content/uploads/2024/12/Part-1-EDGE-Building-Certification-Guidance-Rev-1.pdf",
+    "page": "p. 8",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by IFC; EDGE is a trademark of IFC; cited, not reprinted",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from one automated fetch-and-extract answer about the official text (a sentence, not a table). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
+   "applicability": {
+    "options": [
+     {
+      "id": "level",
+      "values": [
+       "certified",
+       "advanced"
+      ]
+     }
+    ]
+   },
+   "note": "Noor does not compute EDGE savings (the EDGE app does): shown as the target only. Use the EDGE input sheet in Green pre-checks. The guidance text read says embodied energy in materials; EDGE v3 results also report embodied carbon: confirm on the PDF. Source document: the 20 % / 40 % targets are stated in 'EDGE User Guide Part 1 – Building Certification Guidance, Version 3' (released 1 Dec 2024, last updated 15 Sep 2026; EDGE Certified on p. 8, EDGE Advanced on p. 9), which applies to projects registered from 1 Jan 2025 or on EDGE App 3.1.0+; the EDGE certification protocol takes precedence where they differ. The older 'EDGE User Guide for All Building Types, Version 3.0.A' (the copy the laptop holds) is superseded for those projects and is not this row's source."
+  },
+  {
+   "id": "edge3.energy-advanced",
+   "check": "edge.saving",
+   "code": "EDGE",
+   "edition": "Version 3 (EDGE App 3.1.0 and later)",
+   "clause": "Part 1, 'EDGE Advanced'",
+   "label": {
+    "en": "Energy savings for EDGE Advanced",
+    "ar": "توفير الطاقة لمستوى EDGE Advanced"
+   },
+   "quantity": "saving",
+   "unit": "%",
+   "comparison": "min",
+   "limit": 40,
+   "status": "transcribed-pending",
+   "source": {
+    "title": "EDGE Part 1: Building Certification Guidance, Version 3 (IFC), released 1 Dec 2024, updated 15 Sep 2026",
+    "url": "https://edgebuildings.com/wp-content/uploads/2024/12/Part-1-EDGE-Building-Certification-Guidance-Rev-1.pdf",
+    "page": "p. 9",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by IFC; EDGE is a trademark of IFC; cited, not reprinted",
+   "verifiedBy": "Transcribed by the Claude agent (Noor code-packs thread), 2026-12-11, from one automated fetch-and-extract answer about the official text (a sentence, not a table). Not yet checked against the PDF itself: run tools/codepacks/verify-pdf.mjs",
+   "applicability": {
+    "options": [
+     {
+      "id": "level",
+      "values": [
+       "advanced"
+      ]
+     }
+    ]
+   },
+   "note": "Noor does not compute EDGE savings (the EDGE app does): shown as the target only. Use the EDGE input sheet in Green pre-checks. Source document: the 20 % / 40 % targets are stated in 'EDGE User Guide Part 1 – Building Certification Guidance, Version 3' (released 1 Dec 2024, last updated 15 Sep 2026; EDGE Certified on p. 8, EDGE Advanced on p. 9), which applies to projects registered from 1 Jan 2025 or on EDGE App 3.1.0+; the EDGE certification protocol takes precedence where they differ. The older 'EDGE User Guide for All Building Types, Version 3.0.A' (the copy the laptop holds) is superseded for those projects and is not this row's source."
+  }
+ ]
+}

@@ -38,7 +38,7 @@ Radiance and EnergyPlus open files through the Windows ANSI code page. A path co
 <root>\packs\<engine>-<version>-<id8>\   copies of bundled packs, and packs installed by hand
 ```
 
-The user can choose the folder in Settings (`engine_set_root`, `setEngineRoot()` in `src/engines/runner.ts`; `null` goes back to the default). It must be a full path on a local drive (`X:\...`; not a drive's root and not a network share, which Windows would send the user's password hash to), ASCII-only, at most 64 characters and without spaces, and it is created and probed before it is accepted; a chosen folder that stops working is reported, never silently replaced. The choice is saved in the app's data folder (`engine-root.txt`). Saving the same folder again changes nothing. Changing it is refused while runs are going on; the current runner stops taking runs before the switch, so no run can start on the old folder meanwhile, and only once the new folder is in use are the old folder's kept jobs removed and its engine copies let go. A chosen folder must be empty (`.DS_Store`, `desktop.ini` and `Thumbs.db` do not count) or one Noor made (it carries `noor-engine-root.txt`), since Noor deletes old files in it; only its last part is created (the parent must exist), and errors never list what a folder holds. Only Noor's own default folders are adopted when they hold just `jobs`, `cache` and `packs` (a root from before the marker file). Network drives are refused, and so is a path through a link or junction (looked at without following it, so no share is touched). One switch at a time; the same folder spelled differently (`d:\x\`) counts as the same.
+The user can choose the folder in Settings, only through the system folder dialog (`engine_pick_root`, `pickEngineRoot(title)` in `src/engines/runner.ts`, which returns `null` when cancelled), so a page script can never name a folder for job create/delete; `engine_set_root` / `setEngineRoot(null)` only goes back to the default and refuses a path. It must be a full path on a local drive (`X:\...`; not a drive's root and not a network share, which Windows would send the user's password hash to), ASCII-only, at most 64 characters and without spaces, and it is created and probed before it is accepted; a chosen folder that stops working is reported, never silently replaced. The choice is saved in the app's data folder (`engine-root.txt`). Saving the same folder again changes nothing. Changing it is refused while runs are going on; the current runner stops taking runs before the switch, so no run can start on the old folder meanwhile, and only once the new folder is in use are the old folder's kept jobs removed and its engine copies let go. A chosen folder must be empty (`.DS_Store`, `desktop.ini` and `Thumbs.db` do not count) or one Noor made (it carries `noor-engine-root.txt`), since Noor deletes old files in it; only its last part is created (the parent must exist), and errors never list what a folder holds. Only Noor's own default folders are adopted when they hold just `jobs`, `cache` and `packs` (a root from before the marker file). Network drives are refused, and so is a path through a link or junction (looked at without following it, so no share is touched). One switch at a time; the same folder spelled differently (`d:\x\`) counts as the same.
 
 Noor's own folders in the root (`jobs`, `cache`, `packs`) are made private to the user: on Windows "this user, SYSTEM and Administrators: full control", protected from inheritance (mode 700 on Linux). A root or one of these folders that belongs to another account is not used (someone could have made it in advance on a shared drive); the next default is tried. The access list is compared entry by entry by SID (not as text, where the built-in Administrator shows as `LA`). When it is not exactly Noor's, the protected list is set first and the folder is then emptied: files other accounts put there while it was open would keep their owners' rights, and anything that cannot be removed must belong to this user. The root folder's own permissions are left alone, since a chosen folder may hold other files.
 
@@ -111,8 +111,12 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
 - `writeEngineFile(engine, jobId, name, data)` (`engine_write`, raw binary body, 16 MB parts) writes an input into a job folder before its run: a scene of a 2 GB model never becomes one string. Each part must start where the file ends. The file is checked like any other input (scenes streamed through `scene.rs`, IDF read whole) at every run of the job; until `engineCleanup` or a run with `keep: false` removes the folder, the job counts as kept.
 - `readEngineFile(jobId, name)` (`engine_file_size`, `engine_read`, raw binary response) reads a file a kept job left, in 16 MB parts. Use `keep: true` on the step that writes a big output, then `readEngineFile`, then `engineCleanup` in a `finally`.
 - A step with `keep: true` keeps its folder only when it succeeds; a failed or cancelled step removes its job folder. Still clean up kept jobs (`engineCleanup` in a `finally`; it is a no-op for a folder already gone). Folders a crash left behind are pruned at the next start after a day. A kept job belongs to its engine: another engine's step or file part with the same job id is refused.
+- `forkEngineJob(jobId, newJobId, names)` starts a new kept job from copies of some files of a kept job, so steps can run at once (one job per sensor chunk against one frozen octree; the scheduler's budget queues them). Octrees oconv made in the parent stay trusted in the copy (by checksum), files written in parts stay checked at every run, and the copy keeps the parent's engine. Runs of one job never overlap. Clean up the parent and every copy.
 - `post: "eso"` (EnergyPlus only): after a successful run the runner turns `eplusout.eso` / `.mtr` into `noor-series.bin` (`eso.rs`; at most 2^28 values, series x hours), decoded by `decodeSeries` in `src/energy/read-results.ts`.
 - `runEnergyPlus(input)` (`src/energy/run.ts`) is the whole EnergyPlus run for the app: IDF and Schedule:File CSVs from `writeIdf`, the climate file, `post: "eso"`, cached, kept until `noor-series.bin` is read back raw, then cleaned up; the result carries the full stamp (model, climate release, materials library, engine version and pack hash, Noor version, IDF hash).
+- The results are read in a worker too (`result-offthread.ts`): the series bytes move in, the result's arrays move back. Lookups go through one index of the series and plain loops (150 rooms, 600 windows: 1,287 ms before, 96 ms now, and off the UI thread).
+- The IDF, the envelope summary and the input hash are made in a worker (`idf-offthread.ts` `writeIdfOffThread`): the material lookups (a few dozen, UI side, where project materials live) are done first and sent as a table; a lookup that fails is raised only if the writer needs that id. `envelope` on the run input is optional now.
+- `options.runPeriod = {startDay, days, leadInDays = 14}` simulates part of the year (days 0-364, ending by 31 December). The RunPeriod starts `leadInDays` earlier (cut at 1 January, with a note), weekday moved on from the calendar; EnergyPlus's warm-up still runs. Series stay 8760 long, NaN outside the simulated days; end-use totals, peaks and unmet hours count only the window; the running-mean outdoor temperature is computed from the simulated days. `buildEnergyModel` itself is a structured copy of the rooms (the same cost as posting them to a worker), so it stays on the caller's thread.
 
 ## Budget, cancel, power
 
@@ -123,6 +127,108 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
   - The queue is strictly first come, first served, so big runs never starve. A waiting run reports its place in line (`engine-progress` kind `queued`) and can be cancelled while it waits.
 - **Cancel.** A cancel may arrive before the run registers. It is then kept, and the run starts as cancelled. On Windows each run is in its own Job Object, so cancel ends the program and everything it started; OpenStudio's Ruby starts EnergyPlus, for example. If Noor crashes, Windows kills them too. After a normal exit, anything the program left running is ended as well.
 - **Power.** The computer is kept from sleeping while a run is going (`SetThreadExecutionState`), which covers technical-risk W1. Checkpoints for long runs belong to each engine's driver, such as per-building EnergyPlus runs or CFD time steps.
+
+## Rooms from the model (E1)
+
+`makeRooms(input, opts)` in `src/energy/rooms.ts` turns the imported objects into the energy model's rooms, windows and shades.
+- Plain data, run in a worker: `rooms-client.ts` `makeRoomsOffThread`.
+- Input from the scene: `room-input.ts` `collectRoomInput(root, kindOf, northDeg, signal?)`, async: it yields to the UI thread every ~12 ms (2M triangles: no gap over 100 ms) and stops on `signal`. `kindOf` may answer "room+glass" for an object with glass on some of its own faces: it is sent as a room (all triangles) and as glass (`<id>#glass`, its glass triangles).
+- `room-store.ts` `RoomStore` is the one shared source of rooms (host service `services.rooms`), so the EnergyPlus run, cross-ventilation and reports all see the same rooms and ids.
+
+**Input.** Each object comes with metres-world `positions` and `index` and a kind: room, glass, shade, context or ignore. Coordinates are expected near the origin, as the import recentres models.
+
+**Rooms**
+- Vertices are welded (1 mm) and T-junctions split; a vertex grid keeps this fast on big meshes.
+- Each closed, orientable shell becomes one room, oriented outward. Shells that only touch are separate rooms; a shell inside another one is "hollow".
+- Coplanar triangles within 1° become one face.
+- Face type comes from tilt: under 60° from up is a roof, over 130° a floor, otherwise a wall.
+- Refused objects get EN/AR issues.
+
+**Adjacency**
+- Opposite-facing faces of different rooms within 1 cm are intersected in 2D. The other face's corners are first snapped onto this face's corners within 1 cm, so rooms a few mm out of line share the whole wall, with no slivers.
+- Each shared part becomes a pair of `surface` faces, the same polygon reversed, typed from one side (a ceiling always meets a floor).
+- Pieces narrower than 1 cm are dropped.
+- Overlapping rooms are reported: sample points just inside one room that lie inside another, or an edge of one room passing through a face of the other (rooms crossing in a plus shape). Ray tests use a grid of each room's triangles.
+- Floors at or below the ground level are ground. By default the ground level is the lowest floor. With `groundZ` set, basement floors under it are ground too. Their walls stay outdoors: below-grade walls are not modelled yet.
+- `check-ground`: a room that stands on nothing has an outdoor floor level with another room's outdoor roof. That usually means a basement set the ground too low, so the user is asked to set the ground level. Upper floors that overhang stand partly on a room, so they never trigger it.
+- Validation: identical to Honeybee's `intersect_adjacency` and `solve_adjacency` on a 7-room test.
+
+**EnergyPlus rules**
+- Surfaces have no holes: a hole is cut through.
+- Outdoor faces and shades are split into convex pieces (Hertel-Mehlhorn, with an edge map so it stays near-linear).
+  - Corners within 0.1 mm of a straight line are dropped first. EnergyPlus reads them as folds ("non-planar", "upside down"), and a tessellated curve then stays one piece.
+  - Polygons that touch themselves fall back to exact horizontal slabs.
+  - The total area is checked, so area is always kept.
+- Windows are rectangles or triangles, never other 4-sided shapes: EnergyPlus would move those to an "equivalent rectangle". Other shapes are fanned from their centre, so a round pane gives even triangles.
+- Both reviews' scenarios all run in EnergyPlus 25.2 with 0 warnings and 0 severe errors:
+  - hexagonal and 64-sided round windows;
+  - straddling glass box and narrow corner slit;
+  - windows touching edges;
+  - 150-sided cylinder;
+  - rooms meeting at a point, and the same rotated 17° and 30°;
+  - 6 mm offset and 5 mm gap;
+  - L-shaped shade;
+  - overhang;
+  - crossing rooms;
+  - glass across a set-back.
+
+**Windows**
+- Glass placement:
+  - A glass region not parallel to the object's largest one and narrower than 0.3 m (2 × area / perimeter) is a pane's edge and is skipped.
+  - Every other region is placed, small lites included.
+  - Each region goes onto parallel walls or roofs within 0.5 m, nearest first. Each face takes the part it covers, so glass across a set-back reaches both walls.
+  - Never on floors or ground faces.
+- Glass between two rooms is left out, with an issue.
+- Glazing over 99 % of a face is shrunk to 99 %.
+- Windows are operable except curtain walls and skylights; `openFraction` is 0.5.
+
+**Speed**
+- 1,200 rooms: about 0.7 s.
+- 1,000 rooms with 1,000 glass boxes: well under the 6 s test limit (host grid).
+- An open 20k-triangle soup is refused in under 3 s.
+- A curved room of 4,800 triangles: under 1 s.
+
+2D clipping uses clipper2-ts (BSL-1.0) at 0.1 mm. Each corner of the original model keeps its exact coordinates.
+
+## Energy model from rooms (assemble.ts)
+
+`buildEnergyModel({rooms, shades}, {northDeg, modelSha, programId?, roomPrograms?, constructionSetId?, roomConstructionSets?, programs?, schedules?, constructionSets?, calendar?})` returns `{model, notes}`, ready for `writeIdf` / `runEnergyPlus`. The input rooms are not changed.
+- Programs (`programs-data.ts`, generated by `tools/engines/programs/extract.py`): apartment (default), office (open plan), classroom (secondary school), retail. Values are the U.S. DOE commercial prototype buildings (ASHRAE 90.1-2019 version), read from NREL openstudio-standards v0.7.1 data (BSD-3), converted to SI.
+- Week mapping to the Iraqi calendar (Sunday-Thursday working):
+  - workday = the prototype's weekday;
+  - weekend = its Sunday/holiday day for offices, schools and dwellings (closed), its Saturday for shops (open at the Iraqi weekend);
+  - schools are on vacation July-September (each month takes the rule in force on its 1st).
+- Where Noor departs from the data (review: project files reviews/review-energy-builder.md):
+  - office and classroom cooling use the data's set-back schedules (YES_OPTIMUM), not the always-24 °C "NO_SETBACK" ones;
+  - infiltration is what the prototypes simulate, not the space-type placeholders: 0.112 cfm/ft² (5.69e-4 m³/s·m²) of exterior wall area incl. windows (`perExteriorWallArea`, EnergyPlus Flow/ExteriorWallArea), constant coefficient 1 (= the prototype at its 4.47 m/s reference wind), always on (the prototypes' 0.25 "fans on" cut assumes a pressurizing air handler);
+  - outdoor air runs only while the occupancy schedule is above zero (dwellings keep a continuous 0.35 ACH);
+  - apartment lighting includes the prototype's additional 0.27 W/ft² (9.36 W/m² in all).
+- Not modelled: the lighting return-air fraction (that heat goes to the room as convection); public holidays (the Iraqi calendar has none yet, so `holiday` profiles are unused); program outdoor air in free-running runs (the writer notes it).
+- A room's own program or construction set (anything but makeRooms' "default") is kept unless `roomPrograms` names another; ids in `roomPrograms` that match no room are listed in the notes. Glass doors with the placeholder glazing are replaced too.
+- Construction set "iraq-typical": brick 240 mm walls, half-brick partitions, concrete slab roof, ground slab, intermediate floor, single clear 6 mm glass, timber door.
+- Windows with the placeholder glazing `generic-window` (glass not identified on import) get the set's window glazing (skylight on roofs); a note says how many.
+- Programs can now set lighting radiant/visible fractions and ventilation air changes per hour (dwellings: 0.35 ACH).
+- Checked: the four programs on a 3-room test model in the Baghdad 2026.2b climate, EnergyPlus 25.2, 0 severe errors, 0 warnings (before and after the review fixes).
+
+## Real systems (E2)
+
+Plan and progress: `docs/energy-hvac.md`. Run mode `"hvac"` writes each room's system from `EnergyModel.hvacSystems` (first: the split unit, `src/energy/hvac/split.ts`) and needs design days.
+
+## BESTEST (ASHRAE Standard 140, Section 7)
+
+`tools/engines/bestest/` builds the standard's cases 600-995 through Noor's own pipeline: `makeRooms`, then `EnergyModel`, then `writeIdf`. It runs them in EnergyPlus and compares the results with the acceptance limits and the reference programs. The run command, sources and the full results table are in its README.md.
+- Result on 2026-12-11 (after the Opus review): 41 of 42 annual loads are inside the acceptance limits (650/950 night-ventilation cases added with `Program.ventilationFan`; 960 sunspace as two rooms with a matched concrete common wall: heat 2.451, cool 0.999 MWh, both in limits), with 0 severe errors. Case 900 cooling fails: 2.757 MWh against 2.35-2.60 (EnergyPlus's own run: 2.489). Inside convection is the likely cause (the adaptive algorithm gives 2.54); not changed, so Noor is not tuned to the test.
+- Compared with EnergyPlus's own Standard 140 result:
+  - heating is 5-14 % lower (23-27 % in 980/995, small loads);
+  - cooling is 1-13 % higher; with detailed glazing layers only 1.6-2.7 %, so most of the gap is the simple-glazing model.
+- The 640/940 setback ramps 07:00-08:00 as the standard says, with ten-minute day schedules (`Schedule.days` takes 24, 48, 96 or 144 values).
+- Added for it:
+  - `noMass` layers (`Material:NoMass`);
+  - `radiantFraction` on equipment;
+  - sub-hourly day schedules;
+  - the `terrain` option on `writeIdf`. The default stays "City"; terrain moved BESTEST cooling by up to 10 %, so the app should let the user set it.
+- `Program.ventilationFan {m3sPerArea, scheduleId}`: a plain outdoor-air fan (ZoneVentilation:DesignFlowRate, intake, no fan heat), runs in free-running mode too; for night flushing.
+- In-depth diagnostic cases (195-440, 800-810) are not built.
 
 ## Tests
 

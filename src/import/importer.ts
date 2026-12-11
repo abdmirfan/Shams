@@ -67,6 +67,8 @@ export interface ImportOptions {
   signal?: AbortSignal;
   /** What to read (e.g. IFC furniture and services); saved in the report. */
   parse?: ParseOptions;
+  /** After a needsMemoryOk error, the user chose "Open anyway" (native core only). */
+  openAnyway?: boolean;
 }
 
 // ------------------------------------------------------------------ worker

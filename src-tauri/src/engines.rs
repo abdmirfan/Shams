@@ -4,7 +4,7 @@
 //!
 //! Commands: `engine_status`, `engine_set_root`, `engine_pick_root`, `engine_info`, `engine_run`,
 //! `engine_cancel`, `engine_cleanup`, and for big files `engine_write`,
-//! `engine_read`, `engine_file_size`. The older `radiance_*` commands (radiance.rs) are thin
+//! `engine_read`, `engine_file_size`, `engine_fork`. The older `radiance_*` commands (radiance.rs) are thin
 //! wrappers over the same runner, so Radiance and every other engine share
 //! one job root, one CPU/RAM budget and one cancel table.
 
@@ -290,6 +290,14 @@ pub fn engine_read(state: tauri::State<'_, EngineState>, job_id: String, name: S
 #[tauri::command]
 pub fn engine_file_size(state: tauri::State<'_, EngineState>, job_id: String, name: String) -> Result<u64, String> {
     crate::guard::sync(|| state.runner()?.file_size(&job_id, &name))
+}
+
+/// Starts a new kept job from copies of some files of a kept job (parallel
+/// steps on what one job prepared). Copying runs on a blocking thread.
+#[tauri::command]
+pub async fn engine_fork(state: tauri::State<'_, EngineState>, job_id: String, new_job_id: String, names: Vec<String>) -> Result<(), String> {
+    let r = state.runner()?;
+    tauri::async_runtime::spawn_blocking(move || r.fork(&job_id, &new_job_id, &names)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

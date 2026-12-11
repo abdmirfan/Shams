@@ -213,6 +213,39 @@ Shared material system (docs/ladybug-parity.md sections 11-12). Library version 
 - WIP, not merged: MRT rays on the native closestHits (worktree branch `claude/mrt-native`, local only; patch in project files `wip/mrt-native-wip.patch`). Unreviewed; results reported bit-identical to the TS path; speed not yet measured.
 - Next on resume: review/merge MRT native, parallel daylight chunks (forkEngineJob, engines PR 3), per-room daylight, U1 stage 6 periods, then U14, U17, U21. Remind Irfan of research part 2 before U13/A2/A3.
 
+## Engines thread: rooms from geometry, E1 (branch `claude/project-thread-9imgcm`)
+
+- Done:
+  - `makeRooms`, scene input, worker and client, `RoomStore`;
+  - all review fixes (`reviews/review-rooms-e1.md` in project files), with tests;
+  - the reviewer's EnergyPlus scenarios run clean;
+  - Honeybee comparison identical.
+- Opus re-review (`reviews/rereview-rooms-e1.md`) fixed: T-junction early exit removed, glass edges by orientation + width, glass assigned by area nearest first, ground below groundZ, check-ground only for rooms standing on nothing, edge-crossing overlap test, near-straight corners dropped, centre-fan windows, RoomStore restarts waiters, faster Hertel-Mehlhorn. Open nits: N3 (gap side), N4 (closure helper), N6 (averaged plane).
+- Rooms merged (PR 5). The main thread wires the UI (room role, issues list, `services.rooms`, ground level).
+- BESTEST (Standard 140 Section 7): `tools/engines/bestest/`, results in its README and project files `validation/bestest/`. Opus review done (project files reviews/review-bestest.md): 41 of 42 annual loads in limits (650/950 with the ventilation fan, 960 sunspace as two rooms), 900 cooling fails (+10.8 % vs E+). Next: terrain setting in the UI (main thread); E2 real HVAC.
+- Energy model builder: `buildEnergyModel` (src/energy/assemble.ts) + default programs from DOE prototypes (programs-data.ts, Iraqi week) + construction set iraq-typical. E+ clean on 4 programs.
+- E2 real HVAC (docs/energy-hvac.md, Progress): system 1 split unit (PR 15), system 2 evaporative cooler (PR 18), system 3 window AC + heater (reviewed, merged 2026-12-11 ~12:10Z). Next when resumed: system 4 VRF + DOAS. Open items listed per system in docs/energy-hvac.md.
+- PAUSED 2026-12-11 ~12:10Z Baghdad 15:10 at Irfan's request (whole project); resume only on his go.
+
+## PAUSED 2026-12-11 14:59 Baghdad (Irfan: pause the whole project; resume only on his go)
+Main build state at the pause (main 10f8ad6):
+- Done today: memory estimate + "Open anyway" (f3b1de0; laptop 40M OBJ passed), climate release
+  2026.2d default (satellite-corrected direct/diffuse split, a8e46d3), rooms wired (bd1b0ff,
+  "room+glass"), carbon/bridges/condensation Methods + notices, sun-path size slider 50-400 %
+  (ProjectState.sunPathScale; dome fit from its ground origin), sun disc follows dome size,
+  transparent chart PNG cards + label halos, host services modelSha/replaceModel/clearModel/
+  projectName/saveFile pdf+noorlink, .gitattributes LF for data/future/*.txt.
+- Laptop GUI rounds 1-2 passed (Open anyway, 2026.2d credits, future climate, OEKOBAUDAT, slider,
+  carbon scroll, booklet EN/AR, massing replace). EnergyPlus 25.2 pack installed on D:. Round 3
+  (power-cut run, sun disc, halos, PR 16 gumball) was the last task before the pause.
+- Code packs: 40 rows verified from page images (laptop, pushed 93863ed on claude/code-packs-1796986209,
+  PR 17 open). Skipped at the pause: Al Sa'fat 2nd edition (Jan 2023) blind read + v2.0/EDGE Part 1
+  promotions (URLs in the reports thread note), and a full-suite laptop rerun after PR 19
+  (renormalize data/future first). Iraqi 508 and CIBSE TM59 2026 not obtainable (not online / login).
+- Open main-build items: table-shaped ResultExport (power-cut, overheating), multi-page PDF in
+  src/export/pdf.ts, "Import cancelled" line not re-translated on a language switch, ribbon UI,
+  face-level glass, full-app audit, native IFC/3DM for 2 GB, live-link manual tests. No installer.
+
 ## Known gaps / next steps
 - Tauri CSP: `script-src` has `'unsafe-eval'` because rhino3dm's embind glue builds functions with `new Function` (review B1); `'wasm-unsafe-eval'` is for all wasm (rhino3dm, web-ifc, Draco, meshopt). web-ifc runs single-threaded (no SharedArrayBuffer, no workers, no blob:); the Draco decoder starts its own blob: workers, already covered by `worker-src 'self' blob:`.
 - Windows build paused until Irfan says go; development and testing run in the cloud with a headless browser. Sun-hours validation against Ladybug is still to do on Windows.
@@ -238,3 +271,8 @@ Shared material system (docs/ladybug-parity.md sections 11-12). Library version 
 - Tile overlap margin is capped at a quarter of the tile (512 px in AO modes): at A1/600 DPI the AO reach can exceed it, so faint AO seams are possible there (not seen at A3/300).
 - storage.ts (.noor save) still appends ".noor" to a dialog path without the fallback that exports now have (save.ts `expectedPath`); verify on Windows whether the dialog already adds the extension.
 - Sheet notes column leaves white space above the title block when there is little text.
+
+## Architect tools thread (2026-12-11 12:05Z, PAUSED by Irfan)
+- Merged on main: thermal bridges, carbon (CLF 2025, DESNZ), panel scroll keep (PR 11), power-cut study (PR 12, src/architect/powercut, tab energy), site booklet + massing editor (PR 13), massing gumball + laptop GUI-check fixes (PR 16).
+- Code packs (src/architect/codepacks, data/codepacks): this PR (17). 40 rows verified by laptop blind double-read (ADL 2021/2026, AD O, Iraqi 501 Table 4-8/1). Still pending: 14 Al Sa'fat rows (v2.0 2020; Dubai marks it superseded by the 2nd edition Jan 2023: check whether tables changed before promoting), 4 EDGE rows (Part 1 Certification Guidance v3), 1 IECC row. Promote with tools/codepacks/verify-pdf.mjs on the laptop.
+- Traditional cooling (src/architect/cooling): DESIGN.md only, on branch claude/traditional-cooling-1796990142 (1326a28). Evaporative sizing waits for engines' padOutletTemp/padWaterLitresPerHour on main; sardab uses Kusuda-Achenbach (EPW files have no ground rows); badgir parked until analyses' src/ventilation/airflow.ts reaches main.

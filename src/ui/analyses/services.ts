@@ -5,6 +5,7 @@
  * the imported file's own axes and units. A panel checks for each service and
  * hides what is missing. Owned by the main build.
  */
+import type { RoomStore } from "../../energy/room-store";
 import * as THREE from "three";
 import { builtinClimateText, loadBuiltinClimate, projectClimateText } from "../../climate/builtin";
 import type { FutureClimateInfo, ProjectFutureClimate } from "../../project/futureclimate";
@@ -50,7 +51,19 @@ export interface HostServices {
   /** Draws temporary solids (never analysed, never saved); null clears them. */
   preview?(solids: PreviewSolid[] | null): void;
   /** Saves a file through the save dialog. Returns the label shown to the user, or null if cancelled. */
-  saveFile?(fileName: string, data: Uint8Array | string, kind: "3dm" | "ifc" | "epw"): Promise<string | null>;
+  saveFile?(fileName: string, data: Uint8Array | string, kind: SaveKind): Promise<string | null>;
+  /**
+   * Makes `file` the project's model, imported like a live-link update: quietly (the side bar
+   * stays on the calling panel). With keepView the camera is kept, and when the model on screen
+   * has the same file name its layer and object settings (roles, glass marks) are carried over.
+   * { held: true } when an analysis is running (the model on screen is kept); { cancelled: true }
+   * when the user cancelled the import; { error } with a message the user can read.
+   */
+  replaceModel?(file: File, opts?: { keepView?: boolean }): Promise<ReplaceModelResult>;
+  /** Removes the model from the scene (settings stay). False when an analysis or import is running. */
+  clearModel?(): boolean;
+  /** The project's name as shown in the header ("" for an unsaved project). */
+  projectName?(): string;
   /**
    * The project's base climate file as text, exactly as shipped (its site and climate release),
    * never the future file: the future-climate panel morphs from it.
@@ -75,6 +88,17 @@ export interface HostServices {
   carbonStore?(): CarbonCacheStore;
   /** The rhino3dm module (MIT), loaded once. */
   rhino?(): Promise<unknown>;
+  /**
+   * The app's one room store (src/energy/room-store.ts): rooms, windows and shades made from the
+   * model, shared by every analysis so they all see the same rooms and ids. Absent with no store.
+   */
+  rooms?: RoomStore;
+  /**
+   * SHA-256 of the open model as imported (the combined hash when the model is several linked
+   * files, else the file's own; the same values the project saves), or null with no model.
+   * Result stamps use it to say which model a result belongs to.
+   */
+  modelSha?(): string | null;
   /** A world point in the imported file's own axes and units (identity before any import). */
   toFile?(p: THREE.Vector3): THREE.Vector3;
   /**
@@ -88,6 +112,17 @@ export interface HostServices {
   dispose?(): void;
 }
 
+export type SaveKind = "3dm" | "ifc" | "epw" | "pdf" | "noorlink";
+export interface ReplaceModelResult { ok: boolean; held?: boolean; cancelled?: boolean; error?: string }
+
+const SAVE_FILTERS: Record<SaveKind, { name: string; ext: string }> = {
+  "3dm": { name: "Rhino 3DM", ext: "3dm" },
+  ifc: { name: "IFC", ext: "ifc" },
+  epw: { name: "EnergyPlus weather (EPW)", ext: "epw" },
+  pdf: { name: "PDF", ext: "pdf" },
+  noorlink: { name: "Noor link model (noorlink)", ext: "noorlink" },
+};
+
 export interface ServiceDeps {
   vp: Viewport;
   model(): THREE.Object3D | null;
@@ -100,6 +135,11 @@ export interface ServiceDeps {
   pickHint(): string;
   notGlass(): string;
   saveTitle(): string;
+  rooms?: RoomStore;
+  modelSha?(): string | null;
+  replaceModel?(file: File, opts?: { keepView?: boolean }): Promise<ReplaceModelResult>;
+  clearModel?(): boolean;
+  projectName?(): string;
 }
 
 export function makeServices(d: ServiceDeps): HostServices {
@@ -119,6 +159,11 @@ export function makeServices(d: ServiceDeps): HostServices {
   };
 
   return {
+    ...(d.rooms ? { rooms: d.rooms } : {}),
+    ...(d.modelSha ? { modelSha: d.modelSha } : {}),
+    ...(d.replaceModel ? { replaceModel: d.replaceModel } : {}),
+    ...(d.clearModel ? { clearModel: d.clearModel } : {}),
+    ...(d.projectName ? { projectName: d.projectName } : {}),
     async climate() {
       // Always the project's own site and climate release (loaded once, then cached): the
       // most recently loaded file can be another city's after the site changed.
@@ -220,7 +265,7 @@ export function makeServices(d: ServiceDeps): HostServices {
     },
 
     async saveFile(fileName, data, kind) {
-      const target = await pickSaveTarget(fileName, { name: kind === "epw" ? "EnergyPlus weather (EPW)" : kind.toUpperCase(), ext: kind }, d.saveTitle());
+      const target = await pickSaveTarget(fileName, SAVE_FILTERS[kind], d.saveTitle());
       if (!target) return null;
       await target.write(new Blob([data as BlobPart]));
       return target.label;

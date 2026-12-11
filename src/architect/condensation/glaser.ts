@@ -95,6 +95,8 @@ export interface InteriorRules {
   coolTo?: number | null;
   coolRh?: number;
   coolAbove?: number;
+  /** Critical surface relative humidity for mould (ISO 13788 5.3), 0-1. Default 0.8; a code pack may supply it. */
+  phiSiCr?: number;
 }
 
 export interface MonthState {
@@ -264,9 +266,10 @@ export function glaser(layersOutsideFirst: GLayer[], climate: Climate12, rules: 
   if (heated.length) {
     // ISO 13788 4.4.1: Rsi = 0.25 m2K/W for the surface check of opaque elements (corners, furniture).
     const fRsi = 1 - 0.25 / (RT - rsi + 0.25);
+    const phiCr = rules.phiSiCr ?? 0.8;
     let fMinMould = -Infinity, fMinCond = -Infinity, critical = -1;
     for (const s of heated) {
-      const fm = (dewTemp(s.pi / 0.8) - s.te) / (s.ti - s.te);
+      const fm = (dewTemp(s.pi / phiCr) - s.te) / (s.ti - s.te);
       const fc = (dewTemp(s.pi) - s.te) / (s.ti - s.te);
       if (fm > fMinMould) { fMinMould = fm; critical = s.m; }
       fMinCond = Math.max(fMinCond, fc);

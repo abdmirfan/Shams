@@ -72,6 +72,8 @@ export interface EnergyRoom {
   constructionSetId: string;
   /** Heated/cooled (true) or free-running (false) in an HVAC run. */
   conditioned: boolean;
+  /** The real system serving this room in run mode "hvac" (EnergyModel.hvacSystems); null/absent = none. */
+  hvacSystemId?: string | null;
   /** Counts for occupied-hours metrics, LEED "regularly occupied", TM52/59 (reports thread). */
   regularlyOccupied: boolean;
   /** Identical rooms simulated once and counted n times (EnergyPlus zone multiplier). */
@@ -105,7 +107,10 @@ export interface Schedule {
   id: string;
   names: { en: string; ar: string };
   type: ScheduleType;
-  /** 24 hourly values for each day type; hour i covers i:00-(i+1):00. */
+  /**
+   * 24 hourly values for each day type; hour i covers i:00-(i+1):00. A day may instead hold 48, 96 or 144
+   * values (half-hour, quarter-hour, 10-minute steps), e.g. a thermostat that ramps up over an hour.
+   */
   days: { workday: number[]; weekend: number[]; holiday?: number[]; summerDesign?: number[]; winterDesign?: number[] };
   /** Optional month-by-month override of the day profiles (e.g. school holidays). */
   months?: Partial<Record<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12, { workday: number[]; weekend: number[] }>>;
@@ -129,13 +134,25 @@ export interface Program {
   names: { en: string; ar: string };
   /** People per m² of floor, and the occupancy schedule. */
   people: { perArea: number; scheduleId: string; activityScheduleId: string } | null;
-  /** W/m² installed, with schedule. */
-  lighting: { wPerArea: number; scheduleId: string } | null;
-  equipment: { wPerArea: number; scheduleId: string } | null;
-  /** Infiltration, m³/s per m² of exterior surface area (Honeybee's convention). */
-  infiltration: { perExteriorArea: number; scheduleId: string } | null;
-  /** Outdoor air, m³/s per person + per m² floor (ASHRAE 62.1 style). */
-  ventilation: { perPerson: number; perArea: number; scheduleId?: string } | null;
+  /**
+   * W/m² installed, with schedule; radiant and visible fractions default to 0.32 and 0.25 (EnergyPlus/Honeybee).
+   * No return-air fraction is modelled (ideal loads, no plenum): the rest is convective heat in the room.
+   */
+  lighting: { wPerArea: number; scheduleId: string; radiantFraction?: number; visibleFraction?: number } | null;
+  /** radiantFraction: share of the heat given off as long-wave radiation (default 0.3, EnergyPlus's typical office value). */
+  equipment: { wPerArea: number; scheduleId: string; radiantFraction?: number } | null;
+  /**
+   * Infiltration, m³/s per m² of exterior surface area (walls, windows and roofs: Honeybee's convention),
+   * or per m² of exterior wall area incl. windows (`perExteriorWallArea`, the DOE prototypes' basis). Give one.
+   */
+  infiltration: ({ perExteriorArea: number; perExteriorWallArea?: undefined } | { perExteriorWallArea: number; perExteriorArea?: undefined }) & { scheduleId: string } | null;
+  /** Outdoor air, m³/s per person + per m² floor (ASHRAE 62.1 style) + air changes per hour (dwellings), summed. */
+  ventilation: { perPerson: number; perArea: number; ach?: number; scheduleId?: string } | null;
+  /**
+   * A plain ventilation fan bringing in outdoor air (e.g. night flushing), m³/s per m² of floor, by schedule.
+   * Independent of the heating/cooling system: it runs in free-running runs too. No fan heat, no heat recovery.
+   */
+  ventilationFan?: { m3sPerArea: number; scheduleId: string } | null;
   setpoint: { heatingScheduleId: string; coolingScheduleId: string; humidifyingRh?: number; dehumidifyingRh?: number } | null;
   /** Where the values come from (cited on the Methods page). */
   source: string;
@@ -158,6 +175,79 @@ export interface ConstructionSet {
   door: string;
 }
 
+/**
+ * Ductless split unit, heat pump type (Iraq's most common system): one indoor unit per room with a DX cooling
+ * coil, a DX heating coil and a supply fan (EnergyPlus ZoneHVAC:PackagedTerminalHeatPump). Efficiencies are
+ * EnergyPlus "gross rated" COPs: compressor and outdoor fan only, the indoor fan counted separately.
+ * Performance curves: docs/energy-hvac.md (split unit); they are fitted up to 46.1 °C outdoor air.
+ */
+export interface SplitHeatPump {
+  id: string;
+  names: { en: string; ar: string };
+  template: "split-heat-pump";
+  /** Gross rated cooling COP (W/W) at AHRI conditions (35 °C outdoor, 26.7/19.4 °C indoor). */
+  coolingCop: number;
+  /** Gross rated heating COP (W/W) at 8.3 °C outdoor. */
+  heatingCop: number;
+  /** Electric backup heater in the unit, used when the heat pump alone cannot meet the load. */
+  backupHeat: boolean;
+  /**
+   * Indoor fan: "cycling" runs only with the compressor; "continuous" is always on while the system is available;
+   * "outdoorAir" is continuous while the program asks for outdoor air (its ventilation schedule is above 0),
+   * so the air is delivered, and cycling otherwise (Honeybee's PTHP does the same with occupancy).
+   */
+  fan: "cycling" | "continuous" | "outdoorAir";
+  /**
+   * true: the unit has an outdoor-air duct (as a packaged terminal unit) and brings in the zone's design outdoor
+   * air whenever its fan runs. false (ductless wall splits): the program's outdoor air enters separately, on its
+   * own schedule, as unconditioned ventilation air (windows, trickle vents, extract fans).
+   */
+  outdoorAir: boolean;
+  /**
+   * Outdoor dry-bulb (°C) up to which the cooling performance curves are used; above it EnergyPlus holds them.
+   * Default 55 (checked against measurements, src/energy/hvac/split.ts); 46.1 = the curves' fitted range (Honeybee).
+   */
+  coolingCurveMaxOutdoorC?: number;
+}
+
+/**
+ * Evaporative air cooler (مبردة هواء, the Iraqi desert cooler): 100 % outdoor air blown through wet pads into the
+ * room, with an optional electric heater for winter. Details and sources: src/energy/hvac/evaporative.ts.
+ */
+export interface EvaporativeCooler {
+  id: string;
+  names: { en: string; ar: string };
+  template: "evaporative-cooler";
+  /** Saturation effectiveness of the wet pad, 0-1: (Tdb,in - Tsupply) / (Tdb,in - Twb,in) at the pad inlet (outdoor air plus fan heat). */
+  effectiveness: number;
+  /** Supply airflow in air changes per hour of the room's volume (20-40 recommended in hot, dry climates). */
+  airChangesPerHour: number;
+  /** Winter heating: an electric heater sized from the heating design day, or none. */
+  heater: "electric" | "none";
+  /** Room relative humidity (%) above which the cooler stops; null/absent = never. */
+  shutOffRh?: number | null;
+}
+
+/**
+ * Window air conditioner (مكيف شباك): cooling only, one unit per room, with an optional electric heater for winter.
+ * Details and sources: src/energy/hvac/window.ts.
+ */
+export interface WindowAC {
+  id: string;
+  names: { en: string; ar: string };
+  template: "window-ac";
+  /** Net energy efficiency ratio at 35 °C outdoor (Btu/Wh, fan included): cooling capacity / electric input. */
+  eer: number;
+  /** Winter heating: an electric heater sized from the heating design day, or none. */
+  heater: "electric" | "none";
+  /** true: the vent damper is open and the unit brings in the room's design outdoor air while its fan runs; false: the program's outdoor air enters separately. */
+  outdoorAir: boolean;
+  /** Outdoor dry-bulb (°C) above which the cooling curves are held. Default 55. */
+  coolingCurveMaxOutdoorC?: number;
+}
+
+export type HvacSystem = SplitHeatPump | EvaporativeCooler | WindowAC;
+
 export interface EnergyModel {
   schema: 1;
   /** Degrees CCW from +Y to true north (Noor convention). */
@@ -168,6 +258,8 @@ export interface EnergyModel {
   schedules: Schedule[];
   constructionSets: ConstructionSet[];
   calendar: Calendar;
+  /** Real heating/cooling systems for run mode "hvac" (docs/energy-hvac.md). */
+  hvacSystems?: HvacSystem[];
   /** Inputs this model was built from, for the result stamp. */
   source: { modelSha: string; materialsLibrary: string };
 }

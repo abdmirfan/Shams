@@ -1,0 +1,15 @@
+{
+ "format": "noor-codepack",
+ "formatVersion": 1,
+ "id": "noor-defaults",
+ "packVersion": "2026.12",
+ "name": {
+  "en": "Noor defaults",
+  "ar": "افتراضات نور"
+ },
+ "summary": {
+  "en": "The checks as Noor ships them: LEED v4.1 daylight, EN 17037, TM52/TM59, ISO 13788 with the values documented in each panel. No envelope limits.",
+  "ar": "الفحوص كما يقدّمها نور: ضوء النهار وفق LEED v4.1 وEN 17037 وTM52/TM59 وISO 13788 بالقيم الموثّقة في كل لوحة. لا حدود للغلاف."
+ },
+ "requirements": []
+}

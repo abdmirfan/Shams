@@ -5,15 +5,19 @@
  * construction.ts; the wording and the SVG are in format.ts. This file only
  * draws and wires them.
  */
+import { keepScroll } from "../keepscroll";
 import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
 import { AIR_GAP, constructionUValue } from "../../materials/uvalue";
 import { CONSTRUCTIONS, getConstruction, getMaterial, prop } from "../../materials/library";
 import type { Construction } from "../../materials/types";
+import { combinedLayerR } from "./combined";
 import { checkConstruction, monthlyClimate, vapourLayers, type ConstructionCheck } from "./construction";
 import { fill, AR, EN, type CStrings } from "./strings";
 import { chartSvg, criticalMonth, interfaceLabels, iso, monthRows, verdictLines } from "./format";
 import { defaultSettings, normalizeSettings, type CondensationSettings, type HumidityClass } from "./settings";
+import { CONDENSATION_KEYS, phiSiCr } from "../codepacks/wire";
+import { refsBlock } from "../codepacks/refs";
 
 export const cstr = (): CStrings => (lang() === "ar" ? AR : EN);
 
@@ -53,6 +57,9 @@ export class CondensationPanel {
     if (this.root) this.build();
   }
 
+  /** Code-pack limits changed: recalculate with the climate already read. */
+  recompute() { void this.compute(); }
+
   /** The site or climate changed. */
   refresh() {
     this.climateP = null;
@@ -84,6 +91,10 @@ export class CondensationPanel {
   }
 
   private build() {
+    keepScroll(this.root, () => this.rebuild());
+  }
+
+  private rebuild() {
     const root = this.root;
     if (!root) return;
     const T = cstr();
@@ -127,7 +138,7 @@ export class CondensationPanel {
       if (my !== this.run || this.disposed) return;
       const check = checkConstruction(
         c, prop, monthlyClimate(climate.dryBulb, climate.rh),
-        { humidityClass: this.s.humidityClass, coolTo: this.s.cooled ? 24 : null }, vapourTight);
+        { humidityClass: this.s.humidityClass, coolTo: this.s.cooled ? 24 : null, phiSiCr: phiSiCr() }, vapourTight);
       this.show(el, c, check, climate.label);
     } catch (e) {
       if (my !== this.run || this.disposed) return;
@@ -145,6 +156,7 @@ export class CondensationPanel {
     clear(el);
     if (label) el.append(h("p", { class: "muted small", "data-role": "weather-file" }, fill(T.weatherFile, { label: iso(label) })));
     for (const l of verdictLines(check, interfaceLabels(c, name, T), name, T)) el.append(h("p", { class: l.kind === "warn" ? "warn" : l.kind === "ok" ? "ok" : "muted", role: "note" }, l.text));
+    el.append(refsBlock(CONDENSATION_KEYS));
     const r = check.result;
     if (!r) return;
     const rows = monthRows(r, T);
@@ -155,7 +167,7 @@ export class CondensationPanel {
         h("tbody", {}, ...rows.map((w) => h("tr", {}, h("th", { scope: "row" }, w.month), h("td", {}, w.mode), h("td", {}, w.ti), h("td", {}, w.te), h("td", {}, w.water))))));
     const cm = criticalMonth(r);
     const u = constructionUValue(c.kind, c.layers, (id) => prop(id, "conductivity"), c.exposure ?? "exterior");
-    const layers = vapourLayers(c, u.layerR, prop, vapourTight).layers.reverse();
+    const layers = vapourLayers(c, combinedLayerR(c.layers, u), prop, vapourTight).layers.reverse();
     const chart = chartSvg(r.months[cm], layers, name, T, cm);
     const box = h("div", { class: "condensation-chart" });
     box.innerHTML = chart.svg; // generated here from numbers and escaped strings

@@ -12,9 +12,11 @@
 import { ERA5_CITATION, ERA5_CREDIT } from "../export/credits";
 import { TREE_PRESETS } from "../urban/trees";
 import { otherReleaseNotes, weatherElevationLimit, weatherMethod } from "./methods-weather";
+import { EN as BRIDGES_EN, AR as BRIDGES_AR } from "../architect/bridges/strings";
+import { EN as COND_EN, AR as COND_AR } from "../architect/condensation/strings";
 
-export type SectionId = "model" | "materials" | "sun" | "sunHours" | "radiation" | "pv" | "sky" | "solarAccess" | "trees" | "groundTemp" | "outdoorComfort" | "daylight" | "crossVent" | "windrose" | "psychro" | "monthly" | "comfort" | "weather" | "future";
-export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "sunHours", "radiation", "pv", "sky", "solarAccess", "trees", "groundTemp", "outdoorComfort", "daylight", "crossVent", "windrose", "psychro", "monthly", "comfort", "weather", "future"];
+export type SectionId = "model" | "materials" | "sun" | "sunHours" | "radiation" | "pv" | "sky" | "solarAccess" | "trees" | "groundTemp" | "outdoorComfort" | "daylight" | "crossVent" | "windrose" | "psychro" | "monthly" | "comfort" | "weather" | "future" | "carbon" | "bridges" | "condensation";
+export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "sunHours", "radiation", "pv", "sky", "solarAccess", "trees", "groundTemp", "outdoorComfort", "daylight", "crossVent", "windrose", "psychro", "monthly", "comfort", "weather", "future", "carbon", "bridges", "condensation"];
 
 export interface Validation {
   /** Four column titles: what, against what, cases, largest difference. */
@@ -113,6 +115,25 @@ export const SOURCES: Record<string, string> = {
   ccwwg: "Jentsch, M.F., Bahaj, A.S., James, P.A.B. (2022). Climate change world weather file generator (CCWorldWeatherGen), manual version 1.9. University of Southampton.",
   meehl20: "Meehl, G.A. et al. (2020). Context for interpreting equilibrium climate sensitivity and transient climate response from the CMIP6 Earth system models. Science Advances 6, eaba1981 (Table 2).",
   ar6ch7sm: "Forster, P. et al. (2021). The Earth's Energy Budget, Climate Feedbacks, and Climate Sensitivity, Supplementary Material, Table 7.SM.5. In: Climate Change 2021: The Physical Science Basis (IPCC AR6 WGI).",
+  pvgis: "European Commission Joint Research Centre (n.d.). PVGIS 5.3, Photovoltaic Geographical Information System: hourly radiation (seriescalc), PVGIS-SARAH3 2005-2023. joint-research-centre.ec.europa.eu/pvgis",
+  sarah3: "Pfeifroth, U. et al. (2024). SARAH-3: satellite-based climate data records of surface solar radiation. Earth System Science Data 16, 5243-5265. Data: EUMETSAT CM SAF, doi:10.5676/EUM_SAF_CM/SARAH/V003; copyright 2023 EUMETSAT.",
+  kasten89: "Kasten, F., Young, A.T. (1989). Revised optical air mass tables and approximation formula. Applied Optics 28(22), 4735-4738.",
+  clf26: "Waldman, B., Habchi, R., Palmeri, J. (2025). 2025 CLF North American Material Baselines Report (Tables ES.1-ES.3). Carbon Leadership Forum. doi:10.6084/m9.figshare.30979495.v1. CC BY-SA 4.0.",
+  oekobaudat: "BMWSB / BBSR (n.d.). ÖKOBAUDAT, generic datasets (EN 15804). www.oekobaudat.de. Fetched on the user's computer; values unmodified.",
+  ember26: "Ember (2026) and other sources, with major processing by Our World in Data. Carbon intensity of electricity generation (Iraq, 2024). CC BY 4.0.",
+  iraqbtr25: "Republic of Iraq (2025). First Biennial Transparency Report to the UNFCCC, section 1.4.3.3 (technical transmission and distribution losses).",
+  ipcc2006: "IPCC (2006). Guidelines for National Greenhouse Gas Inventories, Vol. 2 Energy: Ch. 1 Tables 1.2 and 1.4; Ch. 2 Tables 2.2 and 2.5.",
+  ar6gwp: "Forster, P. et al. (2021). The Earth's energy budget, climate feedbacks and climate sensitivity. IPCC AR6 WG1 Ch. 7, Table 7.15 (GWP100).",
+  desnz26: "DESNZ (2026). UK Government GHG Conversion Factors for Company Reporting 2026, methodology report, Table 5 (diesel well-to-tank); full set, sheets \"Freighting goods\" and \"WTT- delivery vehs & freight\" (A4 defaults). OGL v3.0.",
+  iso6946: "ISO 6946 (2017). Building components and building elements: thermal resistance and thermal transmittance, calculation methods.",
+  iso10211: "ISO 10211 (2017). Thermal bridges in building construction: heat flows and surface temperatures, detailed calculations.",
+  iso13788: "ISO 13788 (2012). Hygrothermal performance of building components and building elements: internal surface temperature to avoid critical surface humidity and interstitial condensation, calculation methods.",
+  iso13370: "ISO 13370 (2017). Thermal performance of buildings: heat transfer via the ground, calculation methods.",
+  iso10077b: "ISO 10077-2 (2017). Thermal performance of windows, doors and shutters: calculation of thermal transmittance, Part 2: numerical method for frames.",
+  en15026: "EN 15026 (2007). Hygrothermal performance of building components and building elements: assessment of moisture transfer by numerical simulation.",
+  nyberg11: "Nyberg, H. (2011). Thermal bridges at foundations: evaluation of heat calculation methods. MSc thesis 2011:146, Chalmers University of Technology.",
+  en15978: "CEN (2011). EN 15978: Sustainability of construction works. Assessment of environmental performance of buildings. Calculation method.",
+  olsson25: "Olsson et al. (2025). Global fired-clay brick study, Environmental Science & Technology (cited for the range only; CC BY-NC-ND, its numbers are not used).",
   hausfather22: "Hausfather, Z., Marvel, K., Schmidt, G.A., Nielsen-Gammon, J.W., Zelinka, M. (2022). Climate simulations: recognize the 'hot model' problem. Nature 605, 26-29.",
   clark78: "Clark, G., Allen, C. (1978). The estimation of atmospheric radiation for clear and cloudy skies. Proc. 2nd National Passive Solar Conference (AS/ISES), 675-678.",
   erbs82: "Erbs, D.G., Klein, S.A., Duffie, J.A. (1982). Estimation of the diffuse radiation fraction for hourly, daily and monthly-average global radiation. Solar Energy 28(4).",
@@ -596,7 +617,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         title: "Weather data",
         method:
           weatherMethod("en"),
-        sources: ["era5", "iso15927", "cosgrove03", "iso2533", "boe07", "isdlite", "wmo40", "erbs82", "engerer2", "dirint"],
+        sources: ["era5", "iso15927", "cosgrove03", "iso2533", "boe07", "isdlite", "wmo40", "erbs82", "engerer2", "dirint", "pvgis", "sarah3", "kasten89"],
         limits: [
           "ERA5 radiation for Iraq can differ from ground measurements by 5 to 15 %, mainly because of dust. This is the weakest link in any radiation or climate result, and no calculation method removes it. (An estimate from our research notes; Noor has no ground measurements.)",
           "ERA5 is a model on a grid of about 30 km. It does not see the city's heat island, the river or the street.",
@@ -641,6 +662,40 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           "The change of sea-level pressure is applied to station pressure. This is fine for changes of a few hundred Pa.",
           "Basra and other coastal cities: grid points over the sea are given less weight by land fraction. Two models publish no land fraction and use plain bilinear interpolation.",
           "A future file is a projection, not a forecast.",
+        ],
+      },
+      {
+        id: "carbon",
+        title: "Embodied and operational carbon",
+        method:
+          "Embodied: each layer becomes a quantity per m² of construction in the factor's own declared unit: mass (thickness × area share × library density), volume, area, or, for insulation declared per m² at RSI 1, area × thickness / λ. That quantity is multiplied by the factor of each life-cycle module. Mortar joints count by their area share; air gaps carry no material. A1–A3, C1–C4 and D come only from the chosen source and only where it gives them. D is shown beside the total and not added to it (EN 15978). A4 = layer mass × Σ(distance × kgCO2e per tonne·km) over the transport legs the user enters. Each leg starts with the DESNZ 2026 factor of its mode including fuel production (lorry 0.12715, rail 0.03274, sea 0.01621 kgCO2e per tonne·km); the user types the distance and can replace the factor, and only legs with a distance count. A bill of quantities multiplies each construction's per-m² result by its area. Each material takes its factor from one source the user picks: the bundled CLF North American baseline (2025 report; some library materials have a default row, chosen as the closest match to Iraqi practice, and the rest show \"no value\" until a source is picked), an ÖKOBAUDAT generic dataset fetched on the user's computer, or the user's own value with its source and region. Operational: annual electricity × the supply factor. Grid: Iraq 2024, 683.1 gCO2e/kWh at generation (Ember via Our World in Data); optionally ÷ (1 − 0.22) for technical grid losses. Diesel generators, per litre: density × 43.0 MJ/kg × 74 100 kgCO2/TJ, plus CH4 and N2O at AR6 GWP100 (29.8 and 273), plus well-to-tank 17.5 kgCO2e/GJ; per kWh = per-litre factor × litres per kWh. The panel compares all-grid, all-generator and the user's mix, per year and over the study period (default 50 years).",
+        sources: ["en15978", "clf26", "oekobaudat", "ember26", "iraqbtr25", "ipcc2006", "ar6gwp", "desnz26", "olsson25"],
+        limits: [
+          "A missing value is reported and never set to zero; a total that lacks some materials is marked ≥. A5 and B1–B7 are not counted.",
+          "North American and German averages may differ from Iraqi production. Regional fired-clay brick averages, for example, range from about 0.25 to 0.86 kgCO2e/kg (Olsson et al. 2025). Use a local EPD value where one exists.",
+          "Generator defaults of 0.30 L/kWh and 0.84 kg/L are assumptions; they are editable and marked as such.",
+          "Only technical grid losses (22 %) are used. Commercial losses (unbilled supply) are electricity that is used, not lost.",
+          "Factors are held constant over the study period: future grid decarbonisation is not modelled.",
+          "Projects save only the chosen ÖKOBAUDAT dataset (UUID and version), never its values; on another computer it must be fetched again.",
+          "The A4 defaults are UK freight averages (DESNZ 2026); replace them with local values where known.",
+        ],
+      },
+      {
+        id: "bridges",
+        title: BRIDGES_EN.title,
+        method: BRIDGES_EN.method,
+        sources: ["iso10211", "iso6946", "iso13788", "iso13370", "iso10077b", "nyberg11"],
+        limits: [...BRIDGES_EN.limits, BRIDGES_EN.groundNote, BRIDGES_EN.windowNote, BRIDGES_EN.balconyNote],
+      },
+      {
+        id: "condensation",
+        title: COND_EN.title,
+        method: COND_EN.method,
+        sources: ["iso13788", "iso6946", "en15026"],
+        limits: [
+          "A screening of vapour diffusion by the monthly Glaser method: no rain, solar gain, capillary transport or built-in moisture. For moisture-sensitive constructions use a hygrothermal simulation (EN 15026).",
+          "Surface mould is checked on the plain construction only; junctions are checked in the Thermal bridges panel, with the same f_Rsi limit.",
+          "Constructions in contact with the ground are not checked.",
         ],
       },
     ],
@@ -1071,7 +1126,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         title: "بيانات الطقس",
         method:
           weatherMethod("ar"),
-        sources: ["era5", "iso15927", "cosgrove03", "iso2533", "boe07", "isdlite", "wmo40", "erbs82", "engerer2", "dirint"],
+        sources: ["era5", "iso15927", "cosgrove03", "iso2533", "boe07", "isdlite", "wmo40", "erbs82", "engerer2", "dirint", "pvgis", "sarah3", "kasten89"],
         limits: [
           "قد يختلف إشعاع ERA5 في العراق عن القياسات الأرضية بنسبة [[5]] إلى [[15 %]]، وسببه الأساسي الغبار. وهذه أضعف حلقة في أي نتيجة إشعاع أو مناخ، ولا تزيلها أي طريقة حساب. (تقدير من ملاحظاتنا البحثية؛ وليست لدى نور قياسات أرضية.)",
           "ERA5 نموذج على شبكة بطول نحو [[30 km]]، فلا يرى الجزيرة الحرارية للمدينة ولا النهر ولا الشارع.",
@@ -1116,6 +1171,40 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           "يُطبَّق تغيّر الضغط عند مستوى سطح البحر على ضغط المحطة، وهذا مقبول لتغيّرات من بضع مئات من الباسكال.",
           "البصرة والمدن الساحلية الأخرى: تُعطى نقاط الشبكة البحرية وزناً أقل بحسب نسبة اليابسة. نموذجان لا ينشران نسبة اليابسة فيُستكمَلان استكمالاً ثنائي الخطية عادياً.",
           "الملف المستقبلي إسقاط وليس تنبؤاً.",
+        ],
+      },
+      {
+        id: "carbon",
+        title: "الكربون المتجسد والتشغيلي",
+        method:
+          "المتجسد: تتحول كل طبقة إلى كمية لكل م² من الإنشاء بالوحدة المعلنة للمعامل نفسه: الكتلة (السمك × حصة المساحة × كثافة المكتبة)، أو الحجم، أو المساحة، أو للعزل المعلن لكل م² عند مقاومة RSI 1: المساحة × السمك / λ. تُضرب هذه الكمية بمعامل كل مرحلة من دورة الحياة. تُحسب فواصل المونة بحصة مساحتها، ولا تحمل الفجوات الهوائية أي مادة. تؤخذ A1–A3 وC1–C4 وD من المصدر المختار فقط وحيث يعطيها. تُعرض D بجانب المجموع ولا تُضاف إليه (EN 15978). A4 = كتلة الطبقة × مجموع (المسافة × kgCO2e لكل طن·كم) لمراحل النقل التي يدخلها المستخدم. وتبدأ كل مرحلة بمعامل DESNZ 2026 لوسيلتها شاملاً إنتاج الوقود (الشاحنة ‎0.12715‎، القطار ‎0.03274‎، البحر ‎0.01621‎ kgCO2e لكل طن·كم)؛ يكتب المستخدم المسافة ويمكنه تغيير المعامل، ولا تُحسب إلا المراحل التي لها مسافة. يضرب جدول الكميات نتيجة كل إنشاء لكل م² بمساحته. تأخذ كل مادة معاملها من مصدر واحد يختاره المستخدم: خط الأساس لأمريكا الشمالية من CLF المرفق مع البرنامج (تقرير 2025؛ لبعض مواد المكتبة صف افتراضي اختير لأنه الأقرب إلى الممارسة العراقية، والبقية تظهر «بلا قيمة» حتى يُختار مصدر)، أو مجموعة بيانات عامة من ÖKOBAUDAT تُجلب على حاسوب المستخدم، أو قيمة المستخدم نفسه مع مصدرها ومنطقتها. التشغيلي: الكهرباء السنوية × معامل التزويد. الشبكة: العراق 2024، ‎683.1‎ gCO2e/kWh عند التوليد (Ember عبر Our World in Data)، واختيارياً ÷ (1 − 0.22) للفواقد الفنية. المولدات بالديزل لكل لتر: الكثافة × ‎43.0‎ MJ/kg × ‎74 100‎ kgCO2/TJ، مضافاً إليها CH4 وN2O بمعاملات AR6 لمئة عام (29.8 و273)، ومن البئر إلى الخزان ‎17.5‎ kgCO2e/GJ؛ ولكل كيلوواط·ساعة = معامل اللتر × اللترات لكل كيلوواط·ساعة. تقارن اللوحة بين الشبكة وحدها والمولدة وحدها ومزيج المستخدم، سنوياً وعلى مدة الدراسة (50 سنة افتراضياً).",
+        sources: ["en15978", "clf26", "oekobaudat", "ember26", "iraqbtr25", "ipcc2006", "ar6gwp", "desnz26", "olsson25"],
+        limits: [
+          "تُذكر القيمة الناقصة ولا تُعدّ صفراً أبداً، ويُعلَّم المجموع الذي تنقصه بعض المواد بـ ≥. لا تُحسب A5 ولا B1–B7.",
+          "قد تختلف متوسطات أمريكا الشمالية وألمانيا عن الإنتاج العراقي. فمتوسطات الطابوق الفخاري المحروق الإقليمية مثلاً تتراوح بين نحو ‎0.25‎ و‎0.86‎ kgCO2e/kg (Olsson et al. 2025). استخدم قيمة EPD محلية حيثما وُجدت.",
+          "القيمتان الافتراضيتان للمولدة ‎0.30‎ لتر/كيلوواط·ساعة و‎0.84‎ كغ/لتر افتراضان، قابلان للتعديل ومعلَّمان بذلك.",
+          "تُستخدم الفواقد الفنية للشبكة فقط (22 %). أما الفواقد التجارية (التزويد غير المفوتر) فهي كهرباء مستهلكة وليست مفقودة.",
+          "تبقى المعاملات ثابتة طوال مدة الدراسة: لا يُنمذَج انخفاض كربون الشبكة مستقبلاً.",
+          "لا تحفظ المشاريع إلا مجموعة ÖKOBAUDAT المختارة (المعرّف والإصدار)، لا قيمها؛ وعلى حاسوب آخر يجب جلبها من جديد.",
+          "معاملات A4 الافتراضية متوسطات نقل بريطانية (DESNZ 2026)؛ استبدلها بقيم محلية حيثما عُرفت.",
+        ],
+      },
+      {
+        id: "bridges",
+        title: BRIDGES_AR.title,
+        method: BRIDGES_AR.method,
+        sources: ["iso10211", "iso6946", "iso13788", "iso13370", "iso10077b", "nyberg11"],
+        limits: [...BRIDGES_AR.limits, BRIDGES_AR.groundNote, BRIDGES_AR.windowNote, BRIDGES_AR.balconyNote],
+      },
+      {
+        id: "condensation",
+        title: COND_AR.title,
+        method: COND_AR.method,
+        sources: ["iso13788", "iso6946", "en15026"],
+        limits: [
+          "فحص أولي لانتشار البخار بطريقة Glaser الشهرية: بلا مطر ولا اكتساب شمسي ولا انتقال شعري ولا رطوبة إنشائية. للإنشاءات الحساسة للرطوبة استخدم محاكاة هيدروحرارية ([[EN 15026]]).",
+          "يُفحص العفن السطحي على الإنشاء العادي فقط؛ أما الوصلات فتُفحص في لوحة الجسور الحرارية بحد f_Rsi نفسه.",
+          "لا تُفحص الإنشاءات الملامسة للتربة.",
         ],
       },
     ],

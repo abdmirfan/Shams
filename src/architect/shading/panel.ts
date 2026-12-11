@@ -16,6 +16,7 @@
  * deps keeps the panel independent of the app: the host gives it the site,
  * the climate, a glass picker, a 3D preview hook, file saving and rhino3dm.
  */
+import { keepScroll } from "../keepscroll";
 import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
 import { astr, fill } from "../i18n";
@@ -137,6 +138,10 @@ export class ShadingDesignerPanel {
   }
 
   private build() {
+    keepScroll(this.root, () => this.rebuild());
+  }
+
+  private rebuild() {
     const root = this.root;
     if (!root) return;
     const T = astr();

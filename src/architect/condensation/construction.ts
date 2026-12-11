@@ -1,12 +1,14 @@
 /**
  * Condensation check of a library construction (src/materials) at a site, from
- * the project's weather file: layers get R from the ISO 6946 equivalent-layer
- * method (as uvalue.ts) and s_d = mu x d (bridged layers: parallel vapour paths,
- * permeances added by area, stated on the Methods page); the surface check uses the same
- * layer resistances with Rsi = 0.25 (ISO 13788:2012 4.4.1). The U-value shown is ISO 6946's.
+ * the project's weather file: layers get R so that they add up to ISO 6946's total
+ * resistance R_T (bridged layers by the combined method, combined.ts), and s_d = mu x d
+ * (bridged layers: parallel vapour paths, permeances added by area, stated on the Methods
+ * page); the surface check uses the same layer resistances with Rsi = 0.25 (ISO 13788:2012
+ * 4.4.1). So the temperature profile, f_Rsi and the U-value shown (ISO 6946's) all use one R_T.
  */
 import type { Construction, PropertyKey } from "../../materials/types";
 import { AIR_GAP, constructionUValue, RSE, RSI } from "../../materials/uvalue";
+import { combinedLayerR } from "./combined";
 import { glaser, psat, type Climate12, type GLayer, type GlaserResult, type InteriorRules } from "./glaser";
 import { MONTH_START } from "../../climate/epw";
 
@@ -62,7 +64,7 @@ export function checkConstruction(c: Construction, prop: PropOf, climate: Climat
   const exposure = c.exposure ?? "exterior";
   const u = constructionUValue(c.kind, c.layers, (id) => prop(id, "conductivity"), exposure);
   if (exposure !== "exterior") return { result: null, missingMu: [], uValue: u.uValue, skipped: exposure };
-  const { layers, missing } = vapourLayers(c, u.layerR, prop, vapourTight);
+  const { layers, missing } = vapourLayers(c, combinedLayerR(c.layers, u), prop, vapourTight);
   if (missing.length) return { result: null, missingMu: missing, uValue: u.uValue };
   return { result: glaser(layers, climate, rules, RSI[c.kind], RSE), missingMu: [], uValue: u.uValue };
 }

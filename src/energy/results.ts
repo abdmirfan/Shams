@@ -55,6 +55,25 @@ export interface RunOptions {
    * one per operable window). Missing = windows stay shut.
    */
   naturalVentilation?: NaturalVentilation;
+  /**
+   * Simulate only part of the year: `days` days from `startDay` (0 = 1 January, 365-day year), after
+   * `leadInDays` simulated days (default 14, cut at 1 January) so the building's mass starts from a
+   * realistic state, plus EnergyPlus's usual warm-up. Series stay 8760 long: NaN outside the simulated
+   * days (lead-in included); totals, peaks and unmet hours count only the `days` window.
+   */
+  runPeriod?: RunPeriod;
+}
+
+export interface RunPeriod { startDay: number; days: number; leadInDays?: number }
+
+/** First and last simulated day (0-based) and the window counted in totals. */
+export function runPeriodDays(p: RunPeriod | undefined): { first: number; last: number; windowStart: number; windowEnd: number } {
+  if (!p) return { first: 0, last: 364, windowStart: 0, windowEnd: 365 };
+  const lead = p.leadInDays ?? 14;
+  if (!(Number.isInteger(p.startDay) && p.startDay >= 0 && p.startDay <= 364)) throw new Error("runPeriod.startDay must be a whole day 0-364");
+  if (!(Number.isInteger(p.days) && p.days >= 1 && p.startDay + p.days <= 365)) throw new Error("runPeriod.days must be a whole number ≥ 1 that ends by 31 December");
+  if (!(Number.isInteger(lead) && lead >= 0)) throw new Error("runPeriod.leadInDays must be a whole number ≥ 0");
+  return { first: Math.max(0, p.startDay - lead), last: p.startDay + p.days - 1, windowStart: p.startDay, windowEnd: p.startDay + p.days };
 }
 
 /** When operable windows open (all conditions must hold), and how they are modelled. */
@@ -91,6 +110,7 @@ export interface ZoneSeries {
   relativeHumidity: Float32Array;
   /** kWh of sensible + latent heat delivered to the room per hour (ideal-loads and hvac modes). */
   heatingLoad?: Float32Array;
+  /** Evaporative coolers: total (enthalpy) cooling, i.e. sensible cooling less the moisture they add. */
   coolingLoad?: Float32Array;
 }
 
@@ -98,6 +118,7 @@ export interface EndUseTotal {
   endUse: EndUse;
   carrier: Carrier;
   /** kWh per year. */
+  /** kWh over the year, or over the run period's window (RunOptions.runPeriod). */
   annual: number;
   /** kWh per hour; present when asked for (reports: grid vs generator split). */
   hourly?: Float32Array;
@@ -148,9 +169,14 @@ export interface EnergyResult {
   endUses: EndUseTotal[];
   /** kWh per m² of conditioned floor per year, all end uses and carriers (site energy). */
   eui: number;
-  /** Peak hourly loads, kW (ideal-loads / hvac). */
-  peaks: { heating: number; cooling: number };
-  /** Hours a room was above its cooling or below its heating setpoint while the system was meant to run. */
+  /**
+   * Peak hourly loads, kW (ideal-loads / hvac): heat delivered to the rooms (in hvac mode the room side only,
+   * without the outdoor-air load the unit also handles). hvacElectricity: peak hourly HVAC electricity, kW (hvac mode).
+   */
+  peaks: { heating: number; cooling: number; hvacElectricity?: number };
+  /** Water bought, m³ over the year (or the run period's window): evaporative coolers' pads, blowdown included (hvac mode). */
+  water?: { evaporativeCoolers: number };
+  /** Hours a room was more than 1.11 K (2 °F, the usual 90.1 Appendix G / LEED tolerance) above its cooling or below its heating setpoint while the system was meant to run. */
   unmetHours: { heating: number; cooling: number };
   envelope: SurfaceSummary[];
   windows: WindowSeries[];

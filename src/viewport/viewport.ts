@@ -54,6 +54,7 @@ export class Viewport {
   /** Set by display modes that manage light intensities themselves. */
   lightingLocked = false;
   private radius = 20;
+  private domeFit = 20;
   /** Overlays (sun path) that zoom extents should include. */
   fitExtra = 0;
   private centre = new THREE.Vector3();
@@ -274,6 +275,16 @@ export class Viewport {
     const sphere = box.getBoundingSphere(new THREE.Sphere());
     this.radius = Math.max(sphere.radius, 2);
     this.centre.copy(sphere.center);
+    // The sun-path dome stands on z = 0 at the sphere centre's plan position, so the radius
+    // that encloses the model is measured from there (a tower's top is not within the
+    // bounding sphere's radius of that point).
+    this.domeFit = box.isEmpty()
+      ? 2
+      : Math.max(Math.hypot(
+          Math.max(Math.abs(box.min.x - sphere.center.x), Math.abs(box.max.x - sphere.center.x)),
+          Math.max(Math.abs(box.min.y - sphere.center.y), Math.abs(box.max.y - sphere.center.y)),
+          Math.max(Math.abs(box.min.z), Math.abs(box.max.z)),
+        ), 2);
     const r = this.radius;
     this.persp.near = r / 500;
     this.persp.far = r * 200;
@@ -290,6 +301,10 @@ export class Viewport {
     this.invalidateShadows();
   }
 
+  /** Smallest radius of a dome on z = 0 at the scene centre that encloses the whole model. */
+  get domeFitRadius() {
+    return this.domeFit;
+  }
   get sceneRadius() {
     return this.radius;
   }

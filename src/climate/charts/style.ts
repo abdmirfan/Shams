@@ -61,6 +61,16 @@ export function text(d: DrawCtx, s: string, x: number, y: number, o: TextOpts = 
   g.textAlign = o.align ?? "left";
   g.textBaseline = o.baseline ?? "alphabetic";
   g.direction = !o.ltr && d.rtl ? "rtl" : "ltr";
+  if (d.transparent && !d.c.dark) {
+    // Transparent export: a thin light halo keeps labels outside the cards (compass letters,
+    // axis and ring labels) readable on a dark board; on a light board it does not show.
+    g.save();
+    g.strokeStyle = "rgba(255,255,255,0.85)";
+    g.lineWidth = Math.max(2, (o.size ?? 12) * 0.3);
+    g.lineJoin = "round";
+    g.strokeText(s, x, y);
+    g.restore();
+  }
   g.fillText(s, x, y);
 }
 
@@ -135,6 +145,17 @@ export function frame(d: DrawCtx, title: string, subtitle: string, source: strin
   const pad = 18;
   const tx = d.rtl ? W - pad : pad;
   const al: CanvasTextAlign = d.rtl ? "right" : "left";
+  // Transparent export: light cards behind the header and the credit (as behind the legend),
+  // so the title and the required data credit stay readable on a dark board too.
+  const card = (wText: number, y0: number, y1: number) => {
+    if (!transparent || wText <= 0) return;
+    const m = 8, w = Math.min(wText, W - 2 * pad) + 2 * m;
+    g.fillStyle = c.dark ? c.card : "rgba(255,255,255,0.9)";
+    g.beginPath();
+    g.roundRect(d.rtl ? W - pad - w + m : pad - m, y0 - m, w, y1 - y0 + 2 * m, 8);
+    g.fill();
+  };
+  card(Math.max(measure(d, title, 17, 600), subtitle ? measure(d, subtitle, 12) : 0), pad, pad + (subtitle ? 40 : 20));
   text(d, title, tx, pad + 16, { size: 17, weight: 600, align: al });
   if (subtitle) text(d, subtitle, tx, pad + 36, { size: 12, color: c.muted, align: al });
   // Footer: release name, then the CC-BY credit in small text (wrapped, at most 8 lines: an
@@ -150,6 +171,11 @@ export function frame(d: DrawCtx, title: string, subtitle: string, source: strin
   }
   const lh = 12;
   const creditH = lines.length ? (lines.length - 1) * lh : 0;
+  card(
+    Math.max(measure(d, source, 11, 600), ...lines.map((l) => measure(d, l, 9.5))),
+    H - pad - creditH - (lines.length ? 13 : 0) - 11,
+    H - pad + 3,
+  );
   lines.forEach((l, i) => text(d, l, tx, H - pad - (lines.length - 1 - i) * lh, { size: 9.5, color: c.muted, align: al, ltr: true }));
   text(d, source, tx, H - pad - creditH - (lines.length ? 13 : 0), { size: 11, weight: 600, color: c.muted, align: al, ltr: true });
   const top = pad + (subtitle ? 50 : 30);

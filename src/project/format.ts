@@ -13,6 +13,10 @@ import type { NativeEntry } from "./nativefile";
 import { cleanProjectMaterials, type ProjectMaterials } from "../materials/project";
 import { cleanSavedFutureClimate, type SavedFutureClimate } from "./futurerecipe";
 
+/** Range of the sun-path size slider (multiple of the auto fit). */
+export const SUN_PATH_SCALE_MIN = 0.5;
+export const SUN_PATH_SCALE_MAX = 4;
+
 export const SCHEMA_VERSION = 4;
 /** Semantic version (MAJOR.MINOR.PATCH) from package.json; see vite.config.ts. */
 export const APP_VERSION: string = __APP_VERSION__;
@@ -44,6 +48,8 @@ export interface ProjectState {
   timeOptions: { clock: "24" | "12"; base: "local" | "solar"; step: number; speed: number };
   display: string;
   showSunPath: boolean;
+  /** Sun-path dome and compass size relative to the auto fit (1 = fit); absent = 1. */
+  sunPathScale?: number;
   showShadows: boolean;
   camera: ProjectCamera;
   /** Layer name -> "analysis" | "context" (the context/analysis split). */
@@ -99,6 +105,8 @@ export interface ProjectState {
    * morph of climateRelease) and the SHA-256 of the file it gave. Rebuilt on open (futureclimate.ts).
    */
   futureClimate?: SavedFutureClimate;
+  /** Ground level for room making, world metres (absent: the lowest floor). Floors at or below it touch the ground. */
+  roomGroundZ?: number;
   /** Settings of the V2 analysis panels (src/ui/analyses), by module id; each panel validates its own. */
   analyses?: Record<string, unknown>;
 }
@@ -419,6 +427,8 @@ function validate(o: Record<string, any>): ProjectState {
   if (typeof o.climateReleaseRequested === "string") state.climateReleaseRequested = o.climateReleaseRequested;
   const future = cleanSavedFutureClimate(o.futureClimate);
   if (future) state.futureClimate = future;
+  if (typeof o.sunPathScale === "number" && Number.isFinite(o.sunPathScale)) state.sunPathScale = Math.min(SUN_PATH_SCALE_MAX, Math.max(SUN_PATH_SCALE_MIN, o.sunPathScale));
+  if (typeof o.roomGroundZ === "number" && Number.isFinite(o.roomGroundZ) && Math.abs(o.roomGroundZ) < 1e5) state.roomGroundZ = o.roomGroundZ;
   if (typeof o.modelSha256 === "string" && /^[0-9a-f]{64}$/.test(o.modelSha256)) state.modelSha256 = o.modelSha256;
   if (typeof o.modelSha256Combined === "string" && /^[0-9a-f]{64}$/.test(o.modelSha256Combined)) state.modelSha256Combined = o.modelSha256Combined;
   const rad = cleanRadiation(o.radiationSettings);

@@ -9,10 +9,10 @@
  * the folder is removed in every case afterwards.
  */
 import { engineCleanup, newEngineJobId, readEngineFile, runEngine, type RunEngineOptions } from "../engines/runner";
-import { sha256Hex } from "../import/hash";
 import { APP_VERSION } from "../project/format";
-import { writeIdf, type IdfInput } from "./idf";
-import { buildResult, decodeSeries } from "./read-results";
+import type { IdfInput } from "./idf";
+import { writeIdfOffThread } from "./idf-offthread";
+import { buildResultOffThread } from "./result-offthread";
 import type { EnergyResult, SurfaceSummary } from "./results";
 
 export interface EnergyRunInput extends IdfInput {
@@ -20,8 +20,8 @@ export interface EnergyRunInput extends IdfInput {
   epwText: string;
   /** Its release for the stamp: "2026.2b" (built-in) or "user:<sha256>". */
   climateRelease: string;
-  /** envelopeSummary(model, thermal), shown with the results. */
-  envelope: SurfaceSummary[];
+  /** Optional: envelopeSummary(model, thermal) is made with the input, off the UI thread. */
+  envelope?: SurfaceSummary[];
 }
 
 export interface EnergyRun {
@@ -38,10 +38,9 @@ export function energyPlusMemMb(rooms: number): number {
 }
 
 export async function runEnergyPlus(input: EnergyRunInput, opts: RunEngineOptions = {}): Promise<EnergyRun> {
-  const out = writeIdf(input);
-  const enc = new TextEncoder();
-  // The exact engine input: the IDF and every file it reads.
-  const inputSha = (await sha256Hex(enc.encode([out.idf, ...out.files.map((f) => `\0${f.name}\0${f.text}`)].join("")))) ?? "unknown";
+  // Input and envelope written in a worker (a big model takes far more than 100 ms).
+  const out = await writeIdfOffThread(input, opts.signal);
+  const inputSha = out.inputSha;
   const jobId = newEngineJobId("ep");
   try {
     const res = await runEngine({
@@ -56,13 +55,14 @@ export async function runEnergyPlus(input: EnergyRunInput, opts: RunEngineOption
       cache: true,
       demand: { threads: 1, memMb: energyPlusMemMb(input.model.rooms.length) },
     }, opts);
-    const series = decodeSeries(await readEngineFile(jobId, "noor-series.bin", { signal: opts.signal }));
+    const bytes = await readEngineFile(jobId, "noor-series.bin", { signal: opts.signal });
     const err = res.files.find((f) => f.name === "eplusout.err")?.text ?? "";
-    const result = buildResult({
+    // Hourly series of every room and window: read in a worker (tens of millions of values on big models).
+    const result = await buildResultOffThread({
       model: input.model,
       options: input.options,
-      series,
-      envelope: input.envelope,
+      bytes,
+      envelope: input.envelope ?? out.envelope,
       err,
       stamp: {
         modelSha: input.model.source.modelSha,
@@ -74,7 +74,7 @@ export async function runEnergyPlus(input: EnergyRunInput, opts: RunEngineOption
         noorVersion: APP_VERSION,
         inputSha,
       },
-    });
+    }, opts.signal);
     return { result, notes: out.notes, cached: res.cached, seconds: res.seconds };
   } finally {
     await engineCleanup(jobId).catch(() => undefined);

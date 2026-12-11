@@ -24,7 +24,7 @@ describe("reproducibility lines", () => {
   it("climate release comes from the built-in file list", async () => {
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
     const { builtinRelease } = await import("../src/climate/builtin");
-    expect(builtinRelease("baghdad")).toMatch(/^\d{4}\.\d$/);
+    expect(builtinRelease("baghdad")).toMatch(/^\d{4}\.\d[a-z]?$/);
     expect(builtinRelease("nowhere")).toBeNull();
   });
   it("custom period with start after end wraps the year", () => {

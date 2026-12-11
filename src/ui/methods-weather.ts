@@ -58,6 +58,25 @@ export const RELEASE_TEXT: Record<string, Record<Lang, ReleaseText>> = {
         "ينقل الإصدار [[2026.2b]] درجة الحرارة والضغط من ارتفاع التضاريس في نقطة شبكة ERA5 إلى ارتفاع المدينة بمعدل تناقص ثابت واحد ([[6.5 K]] لكل كيلومتر). ويتغير معدل التناقص الحقيقي مع الفصل والساعة، فحيث يختلف الارتفاعان أكثر (في الشمال أساساً: دهوك والسليمانية وأربيل والموصل) يبقى جزء من الفرق.",
     },
   },
+  // Built by tools/climate/split_correct.py from 2026.2b with tools/climate/pvgis_sarah3_kd.json.
+  "2026.2d": {
+    en: {
+      joins:
+        "The twelve months are joined over the 6 hours either side of each join: temperature, dew point, pressure and longwave radiation are blended with a cosine weight between each month's own continuation (the real weather of that month's year carried on past the join), the dew point is capped at the dry-bulb temperature and the humidity is recomputed, so the three always agree.",
+      summary:
+        "Release 2026.2d is 2026.2b (ERA5 adjusted to each city's elevation) with the split of solar radiation into direct and diffuse corrected to satellite data. ERA5 gets the total (global horizontal) radiation right within about 3 % but, with too little dust and haze in its aerosols, puts 27-30 % too much into the direct beam and about 28 % too little into diffuse radiation (compared with PVGIS-SARAH3, 2005-2023, at all 18 cities). For each city and calendar month Noor keeps every hour's global radiation and dims the beam by exp(-Δτ × air mass), with Δτ (0.04 to 0.18) chosen so that the month's diffuse share equals the satellite value; the diffuse radiation is what remains. Low sun loses more beam than high sun, as with real dust. Everything else is as in 2026.2b. Projects made with 2026.2 or 2026.2b keep their release.",
+      elevationLimit:
+        "Release 2026.2d moves temperature and pressure from the ERA5 grid point's terrain height to the city's elevation with one fixed lapse rate (6.5 K per km), as 2026.2b. Its radiation correction is monthly: each month's diffuse share matches the satellite record, but the day-to-day sequence of clear and hazy hours is ERA5's.",
+    },
+    ar: {
+      joins:
+        "وتُوصل الأشهر الاثنا عشر على مدى [[6]] ساعات قبل كل وصلة وبعدها: تُمزج درجة الحرارة ونقطة الندى والضغط والإشعاع طويل الموجة بوزن جيبي بين امتداد كل شهر نفسه (الطقس الحقيقي لسنة ذلك الشهر بعد الوصلة)، ثم تُحدّ نقطة الندى بدرجة الحرارة الجافة وتُعاد حساب الرطوبة، فتتطابق الثلاثة دائماً.",
+      summary:
+        "والإصدار [[2026.2d]] هو [[2026.2b]] (ERA5 مصحَّحاً إلى ارتفاع كل مدينة) مع تصحيح تقسيم الإشعاع الشمسي إلى مباشر ومنتشر وفق بيانات الأقمار الصناعية. يقدّر ERA5 الإشعاع الكلي (الأفقي العام) بدقة نحو [[3 %]]، لكنه بسبب قلة الغبار والعوالق في هبائياته يضع في الحزمة المباشرة أكثر من اللازم بنسبة [[27-30 %]] وفي الإشعاع المنتشر أقل بنحو [[28 %]] (مقارنةً بـ PVGIS-SARAH3 للفترة [[2005-2023]] في المدن الثماني عشرة كلها). ولكل مدينة وكل شهر يُبقي نور الإشعاع العام لكل ساعة كما هو، ويُضعف الحزمة المباشرة بالعامل [[exp(-Δτ × air mass)]]، وتُختار [[Δτ]] (من [[0.04]] إلى [[0.18]]) بحيث تساوي حصة الإشعاع المنتشر في الشهر قيمة الأقمار الصناعية؛ والإشعاع المنتشر هو الباقي. فتفقد الشمس المنخفضة من الحزمة أكثر مما تفقده الشمس العالية، كما يفعل الغبار الحقيقي. وكل ما عدا ذلك كما في [[2026.2b]]. وتحتفظ المشاريع المنشأة بالإصدار [[2026.2]] أو [[2026.2b]] بإصدارها.",
+      elevationLimit:
+        "ينقل الإصدار [[2026.2d]] درجة الحرارة والضغط من ارتفاع التضاريس في نقطة شبكة ERA5 إلى ارتفاع المدينة بمعدل تناقص ثابت واحد ([[6.5 K]] لكل كيلومتر)، كما في [[2026.2b]]. وتصحيحه للإشعاع شهري: تطابق حصة الإشعاع المنتشر في كل شهر سجل الأقمار الصناعية، لكن تتابع الساعات الصافية والمغبرة من يوم إلى آخر هو تتابع ERA5.",
+    },
+  },
 };
 
 const MONTHS: Record<Lang, string[]> = {

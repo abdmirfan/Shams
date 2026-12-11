@@ -3,6 +3,8 @@
  * Nothing here holds THREE objects, so everything can cross postMessage.
  */
 
+import type { DiskFile } from "../native/modelcache";
+
 export type Units = "mm" | "cm" | "m" | "in" | "ft";
 export const UNIT_SCALE: Record<Units, number> = { mm: 0.001, cm: 0.01, m: 1, in: 0.0254, ft: 0.3048 };
 
@@ -146,6 +148,11 @@ export type ProgressFn = (phase: ProgressPhase, fraction?: number) => void;
 
 /** Error with a code the UI can translate. */
 export class ImportError extends Error {
+  /**
+   * needsMemoryOk from a disk import: the model cache copies the core already made and hashed,
+   * so "Open anyway" imports them ({cached, name}) instead of copying the user's file again.
+   */
+  retry?: { model: DiskFile; companions: DiskFile[] };
   constructor(public code: ImportErrorCode, public params: Record<string, string | number> = {}, message?: string) {
     super(message ?? code);
     this.name = "ImportError";
@@ -153,7 +160,9 @@ export class ImportError extends Error {
 }
 export type ImportErrorCode =
   | "unsupported" | "skp" | "blend" | "dwg" | "tooBig" | "empty" | "noGeometry" | "noMesh"
-  | "badFile" | "gltfExternal" | "aborted" | "workerFailedLarge" | "tooBigMemory" | "stackedFaces" | "diskFull" | "companionsTooBig";
+  | "badFile" | "gltfExternal" | "aborted" | "workerFailedLarge" | "tooBigMemory" | "stackedFaces" | "diskFull" | "companionsTooBig"
+  /** The model needs more memory than the core uses without asking, but fits its hard cap: params {gb, freeGb, mtris}; ask, then import again with `openAnyway`. */
+  | "needsMemoryOk";
 
 /** Files above this size are refused before reading (bytes). */
 export const MAX_FILE_BYTES = 1.5 * 1024 ** 3;

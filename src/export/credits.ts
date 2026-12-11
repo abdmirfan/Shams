@@ -10,6 +10,18 @@ export { APP_VERSION };
 export const ERA5_CREDIT =
   "Contains modified Copernicus Climate Change Service information 2026. Typical year selected (ISO 15927-4), months joined with 6-hour blends and direct normal irradiance derived by Noor (the full list of changes of each release is in its EPW header and on the Methods page); neither the European Commission nor ECMWF is responsible for any use of this information.";
 
+/**
+ * Credit for releases whose direct/diffuse split was corrected to satellite data (2026.2d): PVGIS
+ * asks to acknowledge the EC JRC; the CM SAF licence requires "copyright (year) EUMETSAT" and asks
+ * for the CM SAF acknowledgement and the product DOI.
+ */
+export const SARAH_CREDIT =
+  "Direct/diffuse split corrected to monthly diffuse fractions from PVGIS (Photovoltaic Geographical Information System of the European Commission Joint Research Centre), PVGIS-SARAH3 2005-2023. Satellite data copyright 2023 EUMETSAT: the work performed was done (i.a.) by using data from EUMETSAT's Satellite Application Facility on Climate Monitoring (CM SAF), SARAH-3, doi:10.5676/EUM_SAF_CM/SARAH/V003 (Pfeifroth et al. 2024, ESSD 16, 5243).";
+export const SARAH_CREDIT_SHORT = "Radiation split: PVGIS-SARAH3 (EC JRC), satellite data copyright 2023 EUMETSAT (CM SAF)";
+/** Releases built with SARAH_CREDIT data. */
+export const SATELLITE_RELEASES: ReadonlySet<string> = new Set(["2026.2d"]);
+export const satelliteRelease = (release?: string | null): boolean => !!release && SATELLITE_RELEASES.has(release);
+
 export const ERA5_CITATION = "Hersbach et al., ERA5 hourly data on single levels, DOI 10.24381/cds.adbb2d47.";
 
 /**

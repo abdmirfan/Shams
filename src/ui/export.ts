@@ -22,7 +22,7 @@ import { buildPdfChunks, type PdfImage } from "../export/pdf";
 import { paperPt } from "../export/paper";
 import { safeFileName } from "../project/format";
 import { resultCsvBlob } from "../export/csv";
-import { APP_VERSION, CMIP6_ACKNOWLEDGEMENT, CMIP6_CREDIT, ERA5_CITATION, ERA5_CREDIT } from "../export/credits";
+import { APP_VERSION, CMIP6_ACKNOWLEDGEMENT, CMIP6_CREDIT, ERA5_CITATION, ERA5_CREDIT, SARAH_CREDIT, satelliteRelease } from "../export/credits";
 import type { FutureClimateInfo } from "../project/futureclimate";
 import { ARCTIC_GRADIENT, iso, LIGHT_GRADIENT, parseCssGradient, type GradientStops, type LegendSpec } from "../export/draw2d";
 import { exportImage } from "../export/image";
@@ -447,7 +447,7 @@ export class ExportTool {
       ...climate.options(), source: data, lang: lang(), transparent,
       // Every export that uses climate data carries the full credit (spec, "Climate data").
       // The CMIP6 credit goes by the data drawn (data.future), not by the project's current setting.
-      credit: data.credit ? `${ERA5_CREDIT} ${ERA5_CITATION}${data.future ? ` ${CMIP6_CREDIT}` : ""}` : "",
+      credit: data.credit ? `${ERA5_CREDIT} ${ERA5_CITATION}${data.satellite ? ` ${SARAH_CREDIT}` : ""}${data.future ? ` ${CMIP6_CREDIT}` : ""}` : "",
     };
     const { w: W, h: H } = this.size("chart");
     const bandH = Math.max(16, Math.min(H, Math.floor(4e6 / W)));
@@ -559,6 +559,7 @@ export class ExportTool {
     if (host.climateUsed()) {
       if (T.era5Ar) credits.push({ text: T.era5Ar, rtl: true });
       credits.push({ text: ERA5_CREDIT, rtl: false }, { text: ERA5_CITATION, rtl: false });
+      if (satelliteRelease(host.climateRelease())) credits.push({ text: SARAH_CREDIT, rtl: false });
       const f = this.future();
       if (f) {
         // The sheet carries the CC BY credit; the per-model list and the WCRP acknowledgement are in the CSV and on the Methods page.
@@ -653,6 +654,7 @@ export class ExportTool {
       `Exported: ${new Date().toISOString()}`,
     ];
     if (host.climateUsed()) comments.push(ERA5_CREDIT, ERA5_CITATION);
+    if (host.climateUsed() && satelliteRelease(host.climateRelease())) comments.push(SARAH_CREDIT);
     if (host.climateUsed() && this.future()) comments.push(this.future()!.attribution ?? CMIP6_CREDIT, CMIP6_ACKNOWLEDGEMENT);
     // Rows in batches straight to text, appended to the Blob as they come, yielding so a
     // 5M-cell file never blocks the UI (csv.ts resultCsvBlob).

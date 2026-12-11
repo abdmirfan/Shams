@@ -23,9 +23,13 @@
  * The output is deterministic: the same model and options give the same bytes
  * (the input hash in the result stamp depends on it).
  */
-import { azimuthDeg, polygonArea, roomFloorArea, tiltDeg, unitNormal, type Boundary, type EnergyFace, type EnergyModel, type EnergyRoom, type Polygon, type Schedule } from "./model";
-import type { RunOptions } from "./results";
+import { azimuthDeg, polygonArea, roomFloorArea, roomVolume, tiltDeg, unitNormal, type Boundary, type EnergyFace, type EnergyModel, type EnergyRoom, type Polygon, type Schedule } from "./model";
+import { runPeriodDays, type RunOptions } from "./results";
 import type { DesignConditions } from "./design-days";
+import { COOL_CURVE_FIT_MAX_C, DEFAULT_COOL_CURVE_MAX_C, writeSplitHeatPump } from "./hvac/split";
+import { writeEvaporativeCooler } from "./hvac/evaporative";
+import { writeWindowAC } from "./hvac/window";
+import { systemOutputVariables } from "./hvac";
 
 export const IDF_VERSION = "25.2";
 
@@ -43,7 +47,17 @@ export type EnergyLayer =
       solarAbsorptance: number;
       visibleAbsorptance: number;
     }
-  | { kind: "airGap"; name: string; resistance: number /* m²K/W */ };
+  | { kind: "airGap"; name: string; resistance: number /* m²K/W */ }
+  /** A layer with resistance but no heat capacity (EnergyPlus Material:NoMass), e.g. insulation given only as R; may be an outer layer, unlike an air gap. */
+  | {
+      kind: "noMass";
+      name: string;
+      roughness: "VeryRough" | "Rough" | "MediumRough" | "MediumSmooth" | "Smooth" | "VerySmooth";
+      resistance: number; // m²K/W
+      thermalAbsorptance: number;
+      solarAbsorptance: number;
+      visibleAbsorptance: number;
+    };
 
 /** Where thermal data comes from (the material library in the app, stubs in tests). */
 export interface ThermalData {
@@ -78,6 +92,13 @@ export interface IdfInput {
    * (EnergyPlus needs a cooling air-flow limit for an economizer).
    */
   designDays?: DesignConditions;
+  /**
+   * Terrain around the site, for EnergyPlus's wind speed at each surface's height (outside
+   * convection, wind-driven ventilation). Default "City" (Honeybee's default; dense urban
+   * surroundings, the usual case for Noor's sites). "Country" is open flat land, "Suburbs" low
+   * houses and trees, "Ocean" open water.
+   */
+  terrain?: "Country" | "Suburbs" | "City" | "Ocean" | "Urban";
 }
 
 export interface IdfOutput {
@@ -93,7 +114,10 @@ export interface IdfOutput {
 /** Invariant number text: no exponent for ordinary values, at most 6 decimals, "-0" avoided. */
 export function num(x: number): string {
   if (!Number.isFinite(x)) throw new Error(`not a finite number: ${x}`);
-  const r = Math.round(x * 1e6) / 1e6;
+  // 6 decimals, but at least 7 significant digits for small values (infiltration per m² is ~1e-4).
+  // Below 1e-8 is geometry noise (no IDF input is that small): written as 0.
+  const a = Math.abs(x);
+  const r = a >= 0.1 ? Math.round(x * 1e6) / 1e6 : a < 1e-8 ? 0 : Number(x.toPrecision(7));
   return (Object.is(r, -0) ? 0 : r).toString();
 }
 
@@ -136,11 +160,14 @@ const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 /** "Until: hh:mm, v" pairs of one 24-hour profile, merging equal neighbours. */
 function untilFields(day: number[], name: string): string[] {
-  if (day.length !== 24 || day.some((v) => !Number.isFinite(v))) throw new Error(`schedule ${name}: a day needs 24 finite values`);
+  const k = day.length / 24;
+  if (![1, 2, 4, 6].includes(k) || day.some((v) => !Number.isFinite(v))) throw new Error(`schedule ${name}: a day needs 24 finite values (or 48, 96, 144 for half-hour, quarter-hour, 10-minute steps)`);
   const f: string[] = [];
-  for (let h = 0; h < 24; h++) {
-    if (h < 23 && day[h + 1] === day[h]) continue;
-    f.push(`Until: ${String(h + 1).padStart(2, "0")}:00`, num(day[h]));
+  const step = 60 / k;
+  for (let i = 0; i < day.length; i++) {
+    if (i < day.length - 1 && day[i + 1] === day[i]) continue;
+    const end = (i + 1) * step;
+    f.push(`Until: ${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`, num(day[i]));
   }
   return f;
 }
@@ -311,6 +338,29 @@ export function checkModel(model: EnergyModel): string[] {
     }
   }
   for (const s of model.shades) claim(s.id, "shade");
+  const frac = (x: number | undefined) => x === undefined || (x >= 0 && x <= 1);
+  for (const p of model.programs) {
+    const l = p.lighting, e = p.equipment;
+    if (l && !(frac(l.radiantFraction) && frac(l.visibleFraction) && (l.radiantFraction ?? 0.32) + (l.visibleFraction ?? 0.25) <= 1)) problems.push(`Program ${p.id}: lighting radiant and visible fractions must be 0-1 and add up to at most 1.`);
+    if (e && !frac(e.radiantFraction)) problems.push(`Program ${p.id}: equipment radiant fraction must be 0-1.`);
+    if (p.infiltration && (p.infiltration.perExteriorArea === undefined) === (p.infiltration.perExteriorWallArea === undefined)) problems.push(`Program ${p.id}: infiltration needs exactly one of per exterior area and per exterior wall area.`);
+    if (p.ventilationFan && !(p.ventilationFan.m3sPerArea >= 0)) problems.push(`Program ${p.id}: ventilation fan flow cannot be negative.`);
+    if (p.ventilation && !(p.ventilation.ach === undefined || p.ventilation.ach >= 0)) problems.push(`Program ${p.id}: ventilation air changes cannot be negative.`);
+  }
+  for (const h of model.hvacSystems ?? []) {
+    claim(h.id, `system ${h.names.en}`);
+    if (h.template === "split-heat-pump" && !(h.coolingCop > 0 && h.coolingCop < 15 && h.heatingCop > 0 && h.heatingCop < 15)) problems.push(`System ${h.id}: rated COPs must be between 0 and 15.`);
+    if (h.template === "window-ac" && !(h.eer > 0 && h.eer < 40)) problems.push(`System ${h.id}: EER must be between 0 and 40.`);
+    if ((h.template === "window-ac" || h.template === "split-heat-pump") && h.coolingCurveMaxOutdoorC !== undefined && !(h.coolingCurveMaxOutdoorC >= 35 && h.coolingCurveMaxOutdoorC <= 60)) problems.push(`System ${h.id}: cooling curve limit must be 35-60 °C.`);
+    if (h.template === "evaporative-cooler") {
+      if (!(h.effectiveness > 0 && h.effectiveness <= 1)) problems.push(`System ${h.id}: pad effectiveness must be above 0 and at most 1.`);
+      if (!(h.airChangesPerHour > 0 && h.airChangesPerHour <= 120)) problems.push(`System ${h.id}: air changes per hour must be above 0 and at most 120.`);
+      if (h.shutOffRh != null && !(h.shutOffRh > 0 && h.shutOffRh <= 100)) problems.push(`System ${h.id}: shut-off humidity must be 0-100 %.`);
+    }
+  }
+  for (const r of model.rooms) {
+    if (r.hvacSystemId && !(model.hvacSystems ?? []).some((h) => h.id === r.hvacSystemId)) problems.push(`Room ${r.name}: system ${r.hvacSystemId} not found.`);
+  }
   for (const { room, face } of faces.values()) {
     if (face.boundary.kind !== "surface") continue;
     const other = faces.get(face.boundary.faceId);
@@ -335,7 +385,7 @@ export function writeIdf(input: IdfInput): IdfOutput {
   const sizing = conditioned && !!input.designDays;
   // Zone sizing, system sizing, plant sizing, run sizing periods, run weather file, HVAC sizing run, max HVAC sizing passes.
   w.obj("SimulationControl", [sizing ? "Yes" : "No", "No", "No", "No", "Yes", "No", 1]);
-  w.obj("Building", [safeName(site.name || "Building"), model.northDeg, "City", 0.04, 0.4, "FullExterior", 25, 6]);
+  w.obj("Building", [safeName(site.name || "Building"), model.northDeg, input.terrain ?? "City", 0.04, 0.4, "FullExterior", 25, 6]);
   w.obj("Timestep", [6]);
   w.obj("GlobalGeometryRules", ["UpperLeftCorner", "Counterclockwise", "Relative", "Relative", "Relative"]);
   w.obj("SurfaceConvectionAlgorithm:Inside", ["TARP"]);
@@ -348,8 +398,13 @@ export function writeIdf(input: IdfInput): IdfOutput {
     if (input.groundTemps.length !== 12) throw new Error("groundTemps needs 12 monthly values");
     w.obj("Site:GroundTemperature:BuildingSurface", input.groundTemps);
   }
-  // The whole climate-file year. The start weekday comes from the calendar (Iraq: Sunday-Thursday workdays).
-  w.obj("RunPeriod", ["Year", 1, 1, null, 12, 31, null, DAY_NAMES[model.calendar.jan1], "No", "No", "No", "Yes", "Yes"]);
+  // The climate-file year, or the requested part of it (with its lead-in). The start weekday comes from
+  // the calendar (Iraq: Sunday-Thursday workdays), moved on to the first simulated day.
+  const period = runPeriodDays(options.runPeriod);
+  const md = (day: number) => { let m = 0; while (day >= MONTH_DAYS[m]) day -= MONTH_DAYS[m++]; return [m + 1, day + 1]; };
+  const [bm, bd] = md(period.first), [em, ed] = md(period.last);
+  if (options.runPeriod && period.first > options.runPeriod.startDay - (options.runPeriod.leadInDays ?? 14)) notes.push(`The lead-in before the simulated days was cut at 1 January (${options.runPeriod.startDay - period.first} days).`);
+  w.obj("RunPeriod", ["Year", bm, bd, null, em, ed, null, DAY_NAMES[(model.calendar.jan1 + period.first) % 7], "No", "No", "No", "Yes", "Yes"]);
   for (const [m, d] of model.calendar.holidays) w.obj("RunPeriodControl:SpecialDays", [`Holiday ${m}-${d}`, `${m}/${d}`, 1, "Holiday"]);
   if (sizing) {
     const { heating: h, cooling: c } = input.designDays!;
@@ -386,7 +441,9 @@ export function writeIdf(input: IdfInput): IdfOutput {
     const name = safeName(l.name);
     const fields = l.kind === "material"
       ? ["Material", [name, l.roughness, l.thickness, l.conductivity, l.density, l.specificHeat, l.thermalAbsorptance, l.solarAbsorptance, l.visibleAbsorptance]] as const
-      : ["Material:AirGap", [name, l.resistance]] as const;
+      : l.kind === "noMass"
+        ? ["Material:NoMass", [name, l.roughness, l.resistance, l.thermalAbsorptance, l.solarAbsorptance, l.visibleAbsorptance]] as const
+        : ["Material:AirGap", [name, l.resistance]] as const;
     const key = JSON.stringify(fields.slice(0, 1).concat(fields[1].slice(1) as never));
     // Materials are global in EnergyPlus: the same library material at another thickness (or bridged
     // differently) gets its own name, made unique by a hash of its values.
@@ -473,9 +530,16 @@ export function writeIdf(input: IdfInput): IdfOutput {
     const zone = safeName(room.id);
     const prog = model.programs.find((p) => p.id === room.programId)!;
     if (prog.people) w.obj("People", [`${zone}_people`, zone, useSchedule(prog.people.scheduleId), "People/Area", null, prog.people.perArea, null, 0.3, "autocalculate", useSchedule(prog.people.activityScheduleId)]);
-    if (prog.lighting) w.obj("Lights", [`${zone}_lights`, zone, useSchedule(prog.lighting.scheduleId), "Watts/Area", null, prog.lighting.wPerArea, null, 0, 0.32, 0.25, 1]);
-    if (prog.equipment) w.obj("ElectricEquipment", [`${zone}_equipment`, zone, useSchedule(prog.equipment.scheduleId), "Watts/Area", null, prog.equipment.wPerArea, null, 0, 0.3, 0]);
-    if (prog.infiltration) w.obj("ZoneInfiltration:DesignFlowRate", [`${zone}_infiltration`, zone, useSchedule(prog.infiltration.scheduleId), "Flow/ExteriorArea", null, null, prog.infiltration.perExteriorArea, null, 1, 0, 0, 0]);
+    if (prog.lighting) w.obj("Lights", [`${zone}_lights`, zone, useSchedule(prog.lighting.scheduleId), "Watts/Area", null, prog.lighting.wPerArea, null, 0, prog.lighting.radiantFraction ?? 0.32, prog.lighting.visibleFraction ?? 0.25, 1]);
+    if (prog.equipment) w.obj("ElectricEquipment", [`${zone}_equipment`, zone, useSchedule(prog.equipment.scheduleId), "Watts/Area", null, prog.equipment.wPerArea, null, 0, prog.equipment.radiantFraction ?? 0.3, 0]);
+    if (prog.ventilationFan) {
+      // Ventilation type Intake with no pressure rise: outdoor air at the scheduled rate, no fan heat; the rate does not vary with wind or temperature.
+      w.obj("ZoneVentilation:DesignFlowRate", [`${zone}_fan`, zone, useSchedule(prog.ventilationFan.scheduleId), "Flow/Area", null, prog.ventilationFan.m3sPerArea, null, null, "Intake", 0, 1, 1, 0, 0, 0]);
+    }
+    if (prog.infiltration) {
+      const wall = prog.infiltration.perExteriorWallArea !== undefined;
+      w.obj("ZoneInfiltration:DesignFlowRate", [`${zone}_infiltration`, zone, useSchedule(prog.infiltration.scheduleId), wall ? "Flow/ExteriorWallArea" : "Flow/ExteriorArea", null, null, wall ? prog.infiltration.perExteriorWallArea : prog.infiltration.perExteriorArea, null, 1, 0, 0, 0]);
+    }
   }
 
   // ------------------------------------------------ natural ventilation
@@ -510,10 +574,37 @@ export function writeIdf(input: IdfInput): IdfOutput {
 
   // ------------------------------------------------ HVAC
   const oaNodes: string[] = [];
-  if (conditioned && options.mode === "hvac") throw new Error("HVAC systems are a later stage; use ideal-loads or free-running");
+  if (!conditioned && model.programs.some((p) => p.ventilation)) notes.push("Free-running: the programs' mechanical outdoor air is not simulated (it comes with the ideal-loads system); infiltration and opening windows are.");
+  const hvac = options.mode === "hvac";
+  if (hvac && !input.designDays) throw new Error("Run mode hvac needs design days (IdfInput.designDays): real equipment is sized from them.");
+  // Systems that serve a conditioned room (only these are written and noted).
+  const usedSystems = hvac ? (model.hvacSystems ?? []).filter((h) => model.rooms.some((r) => r.conditioned && r.hvacSystemId === h.id && model.programs.find((p) => p.id === r.programId)?.setpoint)) : [];
+  if (hvac) {
+    const splits = usedSystems.filter((h) => h.template === "split-heat-pump");
+    if (splits.length) {
+      const maxC = Math.max(...splits.map((h) => h.coolingCurveMaxOutdoorC ?? DEFAULT_COOL_CURVE_MAX_C));
+      if (maxC > COOL_CURVE_FIT_MAX_C) notes.push(`Split-unit cooling performance is extrapolated from 46.1 °C (the curves' fitted range) to ${maxC} °C outdoor air, checked against measured units (Methods); hotter hours use the ${maxC} °C performance.`);
+      notes.push("Split-unit cooling curves are held at their limits below 21.1 °C outdoor air and outside 12.8-23.9 °C indoor wet-bulb.");
+      if (input.designDays && input.designDays.cooling.dryBulb > maxC) notes.push(`The cooling design day (${input.designDays.cooling.dryBulb} °C) is above ${maxC} °C: units are sized with the curves held at their limit.`);
+    }
+    const windows = usedSystems.filter((h) => h.template === "window-ac");
+    if (windows.length) {
+      const maxW = Math.max(...windows.map((h) => h.coolingCurveMaxOutdoorC ?? 55));
+      notes.push(`Window-AC cooling curves (a measured window unit) are used from 21.1 to ${maxW} °C outdoor air and 12.8-23.9 °C indoor wet-bulb, and held outside; at 52-55 °C they are at or just below units measured by ORNL.`);
+      if (windows.some((h) => h.heater === "none")) notes.push("Rooms with a window AC and no heater have no heating: every hour below the heating setpoint counts as unmet.");
+    }
+    if (usedSystems.some((h) => h.template === "evaporative-cooler")) {
+      notes.push("Evaporative coolers blow outdoor air through wet pads and cannot cool below the outdoor wet-bulb: on hot afternoons (dry or humid) the room stays above the cooling setpoint and those hours count as unmet. They run whenever the room is above its cooling setpoint, in any month. The program's outdoor air is added separately, also while the cooler runs.");
+      if (usedSystems.some((h) => h.template === "evaporative-cooler" && h.shutOffRh == null)) notes.push("Evaporative coolers keep running however humid the room gets (no humidity shut-off is set): check the room humidity results, especially in humid places such as Basra.");
+      if (usedSystems.some((h) => h.template === "evaporative-cooler" && h.heater === "none")) notes.push("Rooms with an evaporative cooler and no heater have no heating: every hour below the heating setpoint counts as unmet.");
+    }
+    const missing = model.rooms.filter((r) => r.conditioned && !r.hvacSystemId).map((r) => r.name);
+    if (missing.length) throw new Error(`Run mode hvac: these conditioned rooms have no system: ${missing.join(", ")}.`);
+  }
   if (conditioned) {
     let avail = "Always_On";
     w.obj("Schedule:Constant", ["Always_On", "OnOff", 1]);
+    if (hvac) w.obj("Schedule:Constant", ["Always_Off", "OnOff", 0]);
     if (options.availability) {
       if (options.availability.length !== 8760) throw new Error("availability needs 8760 hourly values");
       avail = "HVAC_Availability";
@@ -531,10 +622,47 @@ export function writeIdf(input: IdfInput): IdfOutput {
       let oa: string | null = null;
       if (prog.ventilation) {
         oa = `${zone}_outdoor_air`;
-        w.obj("DesignSpecification:OutdoorAir", [oa, "Sum", prog.ventilation.perPerson, prog.ventilation.perArea, 0, 0, useSchedule(prog.ventilation.scheduleId) ?? null]);
+        w.obj("DesignSpecification:OutdoorAir", [oa, "Sum", prog.ventilation.perPerson, prog.ventilation.perArea, 0, prog.ventilation.ach ?? 0, useSchedule(prog.ventilation.scheduleId) ?? null]);
       }
       // Honeybee's ideal-air defaults: 50 °C / 13 °C supply, autosized limits, differential dry-bulb
       // economizer, no heat recovery. Without design days: no limits and no economizer (see IdfInput.designDays).
+      if (hvac) {
+        const sys = model.hvacSystems!.find((x) => x.id === room.hvacSystemId)!;
+        const oaNode = `${zone}_oa_inlet`;
+        const withOa = !!oa && (sys.template === "split-heat-pump" || sys.template === "window-ac") && sys.outdoorAir;
+        oaNodes.push(oaNode);
+        const emit = (c: string, f: (string | number | null | undefined)[], m?: string) => w.obj(c, f, m);
+        const eq = sys.template === "split-heat-pump"
+          ? [writeSplitHeatPump(emit, sys, {
+            zone, availability: avail, alwaysOn: "Always_On", alwaysOff: "Always_Off",
+            inletNode: `${zone}_supply`, exhaustNode: `${zone}_exhaust`, oaNode, outdoorAir: withOa,
+            outdoorAirSchedule: withOa ? useSchedule(prog.ventilation!.scheduleId) ?? null : null,
+          })]
+          : sys.template === "window-ac"
+          ? writeWindowAC(emit, sys, {
+            zone, availability: avail, alwaysOn: "Always_On", alwaysOff: "Always_Off", inletNode: `${zone}_supply`, exhaustNode: `${zone}_exhaust`, oaNode,
+            outdoorAir: withOa, outdoorAirSchedule: withOa ? useSchedule(prog.ventilation!.scheduleId) ?? null : null,
+          })
+          : writeEvaporativeCooler(emit, sys, {
+            zone, availability: avail, alwaysOn: "Always_On", inletNode: `${zone}_supply`, exhaustNode: `${zone}_exhaust`, oaNode,
+            designFlow: roomVolume(room) * sys.airChangesPerHour / 3600,
+          });
+        if (oa && !withOa) {
+          // Ductless unit: the program's outdoor air enters on its own schedule, unconditioned (windows, vents,
+          // extract fans), the same quantity ideal-loads runs supply. Flow/Person uses the zone's design occupancy.
+          const v = prog.ventilation!, sch = useSchedule(v.scheduleId) ?? "Always_On";
+          const parts: [string, string, (number | null)[]][] = [["person", "Flow/Person", [null, null, v.perPerson, null]], ["area", "Flow/Area", [null, v.perArea, null, null]], ["ach", "AirChanges/Hour", [null, null, null, v.ach ?? 0]]];
+          for (const [k, method, vals] of parts) {
+            if (!(vals.some((x) => x !== null && x > 0))) continue;
+            w.obj("ZoneVentilation:DesignFlowRate", [`${zone}_outdoor_air_${k}`, zone, sch, method, ...vals, "Natural", 0, 1, 1, 0, 0, 0]);
+          }
+        }
+        // Supply air 13.9 °C (57 °F) cooling and 50 °C heating, as the DOE prototypes and Honeybee size zone equipment.
+        w.obj("Sizing:Zone", [zone, "SupplyAirTemperature", 13.8888889, null, "SupplyAirTemperature", 50, null, 0.008, 0.008, withOa ? oa : null, 1.25, 1.15, "DesignDay"]);
+        w.obj("ZoneHVAC:EquipmentList", [`${zone}_equipment_list`, "SequentialLoad", ...(eq as { type: string; name: string; cooling?: number; heating?: number }[]).flatMap((e, i) => [e.type, e.name, e.cooling ?? i + 1, e.heating ?? i + 1, null, null])]);
+        w.obj("ZoneHVAC:EquipmentConnections", [zone, `${zone}_equipment_list`, `${zone}_supply`, `${zone}_exhaust`, `${zone}_air_node`, `${zone}_return`]);
+        continue;
+      }
       const limit = sizing ? "LimitFlowRateAndCapacity" : "NoLimit";
       const size = sizing ? "autosize" : null;
       const oaNode = oa ? `${zone}_oa_inlet` : null;
@@ -560,15 +688,28 @@ export function writeIdf(input: IdfInput): IdfOutput {
   // ------------------------------------------------ outputs
   const hourly = (v: string) => w.obj("Output:Variable", ["*", v, "Hourly"]);
   ["Site Outdoor Air Drybulb Temperature", "Zone Mean Air Temperature", "Zone Operative Temperature", "Zone Air Relative Humidity"].forEach(hourly);
+  if (conditioned && !hvac) ["Zone Ideal Loads Zone Total Heating Energy", "Zone Ideal Loads Zone Total Cooling Energy"].forEach(hourly);
+  if (hvac) systemOutputVariables(usedSystems).forEach(hourly);
   if (conditioned) {
-    ["Zone Ideal Loads Zone Total Heating Energy", "Zone Ideal Loads Zone Total Cooling Energy", "Zone Heating Setpoint Not Met Time", "Zone Cooling Setpoint Not Met Time"].forEach(hourly);
+    ["Zone Heating Setpoint Not Met Time", "Zone Cooling Setpoint Not Met Time"].forEach(hourly);
+    // An hour counts as unmet when the room is more than 1.11 K (2 °F) off its setpoint: the tolerance
+    // commonly used for 90.1 Appendix G and LEED energy models, and by Honeybee (EnergyPlus's default: 0.2 K).
+    w.obj("OutputControl:ReportingTolerances", [1.11, 1.11]);
   }
   if (model.rooms.some((r) => r.faces.some((f) => f.apertures.length || f.doors.some((d) => d.glass)))) {
     ["Surface Window Transmitted Solar Radiation Energy", "Surface Window Heat Gain Energy", "Surface Window Heat Loss Energy"].forEach(hourly);
   }
-  const meters = ["Electricity:Facility", "InteriorLights:Electricity", "InteriorEquipment:Electricity"];
+  // Only meters that exist (EnergyPlus warns about a meter with nothing on it).
+  const used = model.programs.filter((p) => model.rooms.some((r) => r.programId === p.id));
+  const meters = ["Electricity:Facility"];
+  if (used.some((p) => p.lighting)) meters.push("InteriorLights:Electricity");
+  if (used.some((p) => p.equipment)) meters.push("InteriorEquipment:Electricity");
   // Ideal loads report their heating and cooling on the district meters.
-  if (conditioned) meters.push("DistrictHeatingWater:Facility", "DistrictCooling:Facility");
+  if (conditioned && !hvac) meters.push("DistrictHeatingWater:Facility", "DistrictCooling:Facility");
+  // Real systems: delivered electricity by end use.
+  if (hvac) meters.push("Heating:Electricity", "Cooling:Electricity", "Fans:Electricity", "Electricity:HVAC");
+  // Evaporative coolers' pad water (evaporation plus blowdown), m³.
+  if (usedSystems.some((h) => h.template === "evaporative-cooler")) meters.push("Cooling:Water");
   for (const m of meters) w.obj("Output:Meter", [m, "Hourly"]);
   w.obj("Output:SQLite", ["SimpleAndTabular"]);
   w.obj("OutputControl:Table:Style", ["CommaAndHTML", "None"]);
