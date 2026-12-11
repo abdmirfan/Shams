@@ -331,41 +331,82 @@ pub fn appdata_base(app: &AppHandle, rel: &str) -> Result<PathBuf, String> {
     if rel.starts_with("autosave/") { p.app_local_data_dir() } else { p.app_data_dir() }.map_err(|e| e.to_string())
 }
 
-/// One-time move of autosaves from the roaming app data folder (Noor before
-/// 2.0 kept them there) to the local one, with recent.json pointed at the new
-/// paths. Files already moved are left alone; a file that cannot be moved
-/// stays where it was (and is still listed).
+/// Move of autosaves from the roaming app data folder (Noor before 2.0 kept
+/// them there) to the local one, at start-up on a background thread (the
+/// roaming folder may be on a server: review NS4). The page finds a moved
+/// file by its name (storage.ts readRecentFile), so recent.json is not
+/// rewritten here, and nothing races the page's own writes of it.
 pub fn migrate_autosaves(app: &AppHandle) {
     let (Ok(roaming), Ok(local)) = (app.path().app_data_dir(), app.path().app_local_data_dir()) else { return };
     let (from, to) = (roaming.join("autosave"), local.join("autosave"));
-    if from == to || !from.is_dir() {
+    if from == to {
         return;
     }
-    let _ = fs::create_dir_all(&to);
-    let mut moved: Vec<(String, String)> = Vec::new();
-    for e in fs::read_dir(&from).into_iter().flatten().flatten() {
-        let (src, dst) = (e.path(), to.join(e.file_name()));
-        if !dst.exists() && fs::rename(&src, &dst).is_ok() {
-            moved.push((src.to_string_lossy().into_owned(), dst.to_string_lossy().into_owned()));
+    std::thread::spawn(move || {
+        for line in move_autosaves(&from, &to, |a, b| fs::rename(a, b)) {
+            eprintln!("[Noor] autosave move: {line}");
         }
+    });
+}
+
+/// Moves every `*.autosave.noor` (and `.shams`) file from `from` to `to`.
+/// `rename` fails across volumes (a roaming folder redirected to a server):
+/// the file is then copied (atomically: a temporary file, flushed, renamed
+/// into place) and the original removed. A file already in `to` (an earlier
+/// copy whose delete failed, or a newer autosave of the same project) only
+/// has its roaming copy removed. Temporary files of interrupted writes older
+/// than an hour go too, and the folder once it is empty. Returns what went
+/// wrong (and what was moved), one line each, for the log: a file that could
+/// not be moved stays, still listed, and is tried again at the next start.
+pub fn move_autosaves(from: &Path, to: &Path, rename: impl Fn(&Path, &Path) -> io::Result<()>) -> Vec<String> {
+    let mut log = Vec::new();
+    let Ok(rd) = fs::read_dir(from) else { return log };
+    if let Err(e) = fs::create_dir_all(to) {
+        log.push(format!("cannot create {}: {e}", to.display()));
+        return log;
     }
-    let recent = roaming.join("recent.json");
-    if moved.is_empty() {
-        return;
-    }
-    if let Ok(text) = fs::read_to_string(&recent) {
-        if let Ok(mut list) = serde_json::from_str::<serde_json::Value>(&text) {
-            for item in list.as_array_mut().into_iter().flatten() {
-                for key in ["id", "path"] {
-                    if let Some(v) = item.get(key).and_then(|v| v.as_str()).and_then(|v| moved.iter().find(|(a, _)| a == v)).map(|(_, b)| b.clone()) {
-                        item[key] = serde_json::Value::String(v);
-                    }
-                }
+    for e in rd.flatten() {
+        let (src, name) = (e.path(), e.file_name());
+        let Some(n) = name.to_str() else { continue };
+        let lower = n.to_ascii_lowercase();
+        if !e.file_type().is_ok_and(|t| t.is_file()) {
+            continue;
+        }
+        if lower.ends_with(".tmp") {
+            let old = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|age| age > std::time::Duration::from_secs(3600));
+            if old {
+                let _ = fs::remove_file(&src);
             }
-            let _ = write_atomic(&recent, list.to_string().as_bytes());
+            continue;
+        }
+        if !(lower.ends_with(".autosave.noor") || lower.ends_with(".autosave.shams")) {
+            continue;
+        }
+        let dst = to.join(&name);
+        if dst.is_file() {
+            if let Err(e) = fs::remove_file(&src) {
+                log.push(format!("{n}: already moved, the old copy stays ({e})"));
+            }
+            continue;
+        }
+        if rename(&src, &dst).is_ok() {
+            log.push(format!("{n}: moved"));
+            continue;
+        }
+        let copied = write_atomic_with(&dst, |out| {
+            let mut input = File::open(&src)?;
+            io::copy(&mut input, out).map(|_| ())
+        });
+        match copied {
+            Err(e) => log.push(format!("{n}: not moved, kept where it is ({e})")),
+            Ok(()) => match fs::remove_file(&src) {
+                Ok(()) => log.push(format!("{n}: copied")),
+                Err(e) => log.push(format!("{n}: copied, the old copy stays until the next start ({e})")),
+            },
         }
     }
-    let _ = fs::remove_dir(&from); // only if empty
+    let _ = fs::remove_dir(from); // only if empty
+    log
 }
 
 /// Inside one of the folders the capability lets the page write anyway (Documents, Desktop, Downloads).
@@ -426,6 +467,41 @@ mod tests {
 
     fn leftovers(d: &Path) -> Vec<String> {
         fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".tmp")).collect()
+    }
+
+    #[test]
+    fn autosaves_move_out_of_roaming_even_where_rename_cannot() {
+        // Review NS4: with AppData\Roaming redirected to a server, rename to the local folder fails
+        // (another volume). The files are copied and the roaming ones removed; never silently left.
+        let d = dir("migrate");
+        let (from, to) = (d.join("roaming"), d.join("local"));
+        fs::create_dir_all(&from).unwrap();
+        fs::create_dir_all(to.join("Stuck.autosave.noor")).unwrap(); // a folder in the way: cannot be copied over
+        for (n, b) in [("House.autosave.noor", "house"), ("Old.autosave.shams", "old"), ("Twice.autosave.noor", "roaming"), ("Stuck.autosave.noor", "stuck"), ("notes.txt", "keep")] {
+            fs::write(from.join(n), b).unwrap();
+        }
+        fs::write(to.join("Twice.autosave.noor"), "local").unwrap(); // copied before, the delete failed
+        let cross_volume = |_: &Path, _: &Path| -> io::Result<()> { Err(io::Error::new(io::ErrorKind::CrossesDevices, "not the same device")) };
+        let log = move_autosaves(&from, &to, cross_volume);
+        assert_eq!(fs::read_to_string(to.join("House.autosave.noor")).unwrap(), "house");
+        assert_eq!(fs::read_to_string(to.join("Old.autosave.shams")).unwrap(), "old");
+        assert_eq!(fs::read_to_string(to.join("Twice.autosave.noor")).unwrap(), "local");
+        for gone in ["House.autosave.noor", "Old.autosave.shams", "Twice.autosave.noor"] {
+            assert!(!from.join(gone).exists(), "{gone} left in roaming");
+        }
+        // The one that could not be copied stays (still listed, tried again at the next start) and is logged.
+        assert_eq!(fs::read_to_string(from.join("Stuck.autosave.noor")).unwrap(), "stuck");
+        assert!(log.iter().any(|l| l.starts_with("Stuck.autosave.noor: not moved")), "{log:?}");
+        assert!(log.iter().any(|l| l == "House.autosave.noor: copied"), "{log:?}");
+        assert!(from.join("notes.txt").exists(), "other files are not touched");
+        assert!(leftovers(&to).is_empty(), "no temporary files left");
+        // Where rename works it is used, and the emptied folder goes.
+        fs::remove_file(from.join("notes.txt")).unwrap();
+        fs::remove_dir(to.join("Stuck.autosave.noor")).unwrap();
+        let log = move_autosaves(&from, &to, |a, b| fs::rename(a, b));
+        assert_eq!(log, ["Stuck.autosave.noor: moved"]);
+        assert!(!from.exists());
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -502,16 +578,19 @@ mod tests {
 
     #[test]
     fn project_paths_must_be_chosen_absolute_noor_files() {
-        let picked = |p: &Path| p == Path::new("/jobs/tower.noor") || p == Path::new("/jobs/house");
-        assert!(project_target("/jobs/tower.noor", picked).is_ok());
+        // "/jobs" has no drive letter, so it is not absolute on Windows (Windows check, 2026-12-11).
+        let a = |p: &str| if cfg!(windows) { format!("C:{p}") } else { p.to_string() };
+        let (tower, house) = (a("/jobs/tower.noor"), a("/jobs/house"));
+        let picked = |p: &Path| p == Path::new(&tower) || p == Path::new(&house);
+        assert!(project_target(&a("/jobs/tower.noor"), picked).is_ok());
         // a picked name without the extension gets .noor appended
-        assert!(project_target("/jobs/house.noor", picked).is_ok());
-        assert!(project_target("/jobs/house.NOOR", |p| p == Path::new("/jobs/house")).is_ok());
-        assert!(project_target("/jobs/other.noor", picked).is_err());
-        assert!(project_target("/jobs/tower.exe", |_| true).is_err());
-        assert!(project_target("/jobs/.noor", |_| true).is_err());
+        assert!(project_target(&a("/jobs/house.noor"), picked).is_ok());
+        assert!(project_target(&a("/jobs/house.NOOR"), |p| p == Path::new(&house)).is_ok());
+        assert!(project_target(&a("/jobs/other.noor"), picked).is_err());
+        assert!(project_target(&a("/jobs/tower.exe"), |_| true).is_err());
+        assert!(project_target(&a("/jobs/.noor"), |_| true).is_err());
         assert!(project_target("jobs/tower.noor", |_| true).is_err());
-        assert!(project_target("/jobs/../etc/tower.noor", |_| true).is_err());
+        assert!(project_target(&a("/jobs/../etc/tower.noor"), |_| true).is_err());
     }
 
     #[test]

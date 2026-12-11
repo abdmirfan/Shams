@@ -516,7 +516,7 @@ fn split_node(ctx: &Ctx, order: &mut [u32], pb: &mut [f32], base: usize, depth: 
     let (pl, pr) = pb.split_at_mut(split * 6);
     if ctx.opts.parallel && count >= PARALLEL_MIN {
         let sub = |o: &mut [u32], p: &mut [f32], b: usize, n: usize| {
-            let Ok(mut v) = mem::try_capacity(estimate_nodes(n, ctx.opts.target_leaf_size)) else {
+            let Ok(mut v) = mem::try_capacity(first_reserve(n, ctx.opts)) else {
                 ctx.out_of_memory();
                 return Vec::new();
             };
@@ -528,7 +528,7 @@ fn split_node(ctx: &Ctx, order: &mut [u32], pb: &mut [f32], base: usize, depth: 
             write_leaf(out);
             return;
         }
-        if out.try_reserve(left.len() + right.len()).is_err() {
+        if out.try_reserve_exact(left.len() + right.len()).is_err() {
             ctx.out_of_memory();
             write_leaf(out);
             return;
@@ -545,6 +545,19 @@ fn split_node(ctx: &Ctx, order: &mut [u32], pb: &mut [f32], base: usize, depth: 
 
 fn estimate_nodes(count: usize, leaf: usize) -> usize {
     (2 * count / leaf.max(1) + 1) * UINT32_PER_NODE
+}
+
+/// What a subtree's node buffer reserves up front: the whole estimate when it
+/// is built in one go, one node when it splits into parallel halves, whose
+/// buffers are joined into it at the end. Reserving the estimate at every
+/// parallel level held one estimate per level at once (M2.8: 29 bytes per
+/// triangle at 5M for trees of 5.6).
+fn first_reserve(count: usize, opts: BuildOptions) -> usize {
+    if opts.parallel && count >= PARALLEL_MIN {
+        UINT32_PER_NODE
+    } else {
+        estimate_nodes(count, opts.target_leaf_size)
+    }
 }
 
 /// Builds a BVH over all triangles (one root: no geometry groups), byte for
@@ -598,7 +611,7 @@ fn build_tree(tris: &Triangles, opts: BuildOptions, progress: Option<&Progress>)
         return Err(BuildError::Cancelled);
     }
     let ctx = Ctx { opts, progress, stopped: AtomicBool::new(false), oom: AtomicBool::new(false), overflow: AtomicBool::new(false) };
-    let mut nodes = mem::try_capacity(estimate_nodes(n, opts.target_leaf_size))?;
+    let mut nodes = mem::try_capacity(first_reserve(n, opts))?;
     split_node(&ctx, &mut order, &mut pb, 0, 0, &mut nodes);
     if ctx.oom.load(Ordering::Relaxed) {
         return Err(BuildError::OutOfMemory);

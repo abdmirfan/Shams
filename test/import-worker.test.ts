@@ -92,3 +92,27 @@ describe("import worker", () => {
     await expect(big).rejects.toMatchObject({ code: "workerFailedLarge" });
   });
 });
+
+describe("files opened with a model (review NB1)", () => {
+  beforeEach(() => {
+    FakeWorker.all = [];
+    vi.resetModules();
+    vi.stubGlobal("Worker", FakeWorker);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("too many, or too large together, are refused before anything is read, in the user's language", async () => {
+    const { importFile } = await import("../src/import/importer");
+    const { MAX_COMPANION_TOTAL, MAX_COMPANIONS } = await import("../src/import/types");
+    const { en } = await import("../src/i18n/en");
+    const { ar } = await import("../src/i18n/ar");
+    const big = [fileOf("a.png", MAX_COMPANION_TOTAL / 2), fileOf("b.png", MAX_COMPANION_TOTAL / 2), fileOf("c.mtl", 1)];
+    await expect(importFile(fileOf("m.obj", 1000), { companions: big })).rejects.toMatchObject({ code: "companionsTooBig", params: { mb: 256, n: 32 } });
+    const many = Array.from({ length: MAX_COMPANIONS + 1 }, (_, i) => fileOf(`t${i}.png`, 10));
+    await expect(importFile(fileOf("m.obj", 1000), { companions: many })).rejects.toMatchObject({ code: "companionsTooBig" });
+    expect(FakeWorker.all.length).toBe(0); // nothing was read or parsed
+    expect(en.importErr.companionsTooBig).toMatch(/more than \{mb\} MB, or more than \{n\} files/);
+    expect(ar.importErr.companionsTooBig).toMatch(/\{mb\}.*\{n\}/);
+    expect(ar.importErr.companionsTooBig.replace(/\{\w+\}/g, "")).not.toMatch(/[A-Za-z]{4}/);
+  });
+});

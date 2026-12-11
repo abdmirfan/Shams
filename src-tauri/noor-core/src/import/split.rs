@@ -6,7 +6,7 @@
 
 use super::types::ImportFail;
 use crate::jsnum;
-use crate::mem::{try_vec, OutOfMemory};
+use crate::mem::{grow, try_capacity, try_vec, OutOfMemory};
 use crate::progress::Progress;
 
 /// roles.ts RADIAL_LIMIT: an edge shared by more faces than this is not
@@ -37,21 +37,18 @@ pub struct Welder {
 }
 
 impl Welder {
+    /// `capacity`: most points expected. The tables start small and grow as
+    /// points come; ids are given in order of first sight, so table sizes
+    /// change the speed, never the ids (M2.8: sized for every corner of a
+    /// 40M-triangle soup they took 4 GB before the first point). The chained
+    /// table keeps at most one point per slot on average.
     pub fn new(capacity: usize, inv: f64) -> Result<Self, OutOfMemory> {
+        let first = capacity.clamp(1, 1 << 12);
         let mut size: usize = 16;
-        while size < capacity * 2 {
+        while size < first {
             size <<= 1;
         }
-        Ok(Welder {
-            head: try_vec(size, -1)?,
-            next: try_vec(capacity, 0)?,
-            qx: try_vec(capacity, 0)?,
-            qy: try_vec(capacity, 0)?,
-            qz: try_vec(capacity, 0)?,
-            mask: (size - 1) as i32,
-            inv,
-            count: 0,
-        })
+        Ok(Welder { head: try_vec(size, -1)?, next: try_capacity(first)?, qx: try_capacity(first)?, qy: try_capacity(first)?, qz: try_capacity(first)?, mask: (size - 1) as i32, inv, count: 0 })
     }
     #[inline]
     fn slot(&self, x: i32, y: i32, z: i32) -> usize {
@@ -61,33 +58,46 @@ impl Welder {
     fn quant(&self, v: f64) -> i32 {
         jsnum::to_int32(jsnum::round(v * self.inv))
     }
-    pub fn weld(&mut self, x: f64, y: f64, z: f64) -> usize {
+    /// Doubles the hash table and chains every point again.
+    fn rehash(&mut self) -> Result<(), OutOfMemory> {
+        let size = self.head.len() * 2;
+        // The old table goes first, so the two never coexist.
+        drop(std::mem::take(&mut self.head));
+        self.head = try_vec(size, -1)?;
+        self.mask = (size - 1) as i32;
+        for id in 0..self.count {
+            let s = self.slot(self.qx[id], self.qy[id], self.qz[id]);
+            self.next[id] = self.head[s];
+            self.head[s] = id as i32;
+        }
+        Ok(())
+    }
+    pub fn weld(&mut self, x: f64, y: f64, z: f64) -> Result<usize, OutOfMemory> {
         let (qx, qy, qz) = (self.quant(x), self.quant(y), self.quant(z));
-        let s = self.slot(qx, qy, qz);
+        let mut s = self.slot(qx, qy, qz);
         let mut i = self.head[s];
         while i >= 0 {
             let iu = i as usize;
             if self.qx[iu] == qx && self.qy[iu] == qy && self.qz[iu] == qz {
-                return iu;
+                return Ok(iu);
             }
             i = self.next[iu];
         }
         let id = self.count;
-        self.count += 1;
-        if id >= self.next.len() {
-            // TS typed arrays silently drop writes past the end; never reached
-            // because capacity >= number of distinct corners.
-            self.next.push(0);
-            self.qx.push(0);
-            self.qy.push(0);
-            self.qz.push(0);
+        if id + 1 > self.head.len() {
+            self.rehash()?;
+            s = self.slot(qx, qy, qz);
         }
-        self.qx[id] = qx;
-        self.qy[id] = qy;
-        self.qz[id] = qz;
-        self.next[id] = self.head[s];
+        for v in [&mut self.next, &mut self.qx, &mut self.qy, &mut self.qz] {
+            grow(v, 1)?;
+        }
+        self.count += 1;
+        self.qx.push(qx);
+        self.qy.push(qy);
+        self.qz.push(qz);
+        self.next.push(self.head[s]);
         self.head[s] = id as i32;
-        id
+        Ok(id)
     }
 }
 
@@ -127,17 +137,20 @@ pub fn connected_components(position: &[f32], index: &[u32], shells: bool, progr
     for c in 0..n_tri * 3 {
         stop(c, progress)?;
         let v = index[c] as usize * 3;
-        cv[c] = welder.weld(position[v] as f64, position[v + 1] as f64, position[v + 2] as f64) as i32;
+        cv[c] = welder.weld(position[v] as f64, position[v + 1] as f64, position[v + 2] as f64)? as i32;
         if let Some(p) = progress {
             if c % (3 * CHUNK) == 0 {
                 p.set_done((0.3 * (c as f64 / (3 * n_tri) as f64) * 1000.0) as u64);
             }
         }
     }
+    // Only the number of welded points is needed from here on.
+    let n_vert = welder.count;
+    drop(welder);
     let mut of_triangle = try_vec(n_tri, 0u32)?;
     let mut count = 0usize;
     if shells {
-        let (piece, flip, flip_count) = shell_pieces(position, index, &cv, n_tri, welder.count, progress)?;
+        let (piece, flip, flip_count) = shell_pieces(position, index, &cv, n_tri, n_vert, progress)?;
         let mut label = try_vec(n_tri, -1i32)?;
         for t in 0..n_tri {
             let r = piece[t] as usize;
@@ -149,7 +162,7 @@ pub fn connected_components(position: &[f32], index: &[u32], shells: bool, progr
         }
         return Ok(Components { of_triangle, count, flip, flip_count });
     }
-    let mut parent: Vec<i32> = try_vec(welder.count, 0)?;
+    let mut parent: Vec<i32> = try_vec(n_vert, 0)?;
     for (i, p) in parent.iter_mut().enumerate() {
         *p = i as i32;
     }
@@ -173,7 +186,7 @@ pub fn connected_components(position: &[f32], index: &[u32], shells: bool, progr
             parent[c as usize] = a2;
         }
     }
-    let mut label = try_vec(welder.count, -1i32)?;
+    let mut label = try_vec(n_vert, -1i32)?;
     for t in 0..n_tri {
         let r = find(&mut parent, cv[3 * t]) as usize;
         if label[r] < 0 {
@@ -202,22 +215,48 @@ fn iota(n: usize) -> Result<Vec<i32>, OutOfMemory> {
     Ok(v)
 }
 
+/// The welded ends (low, high) of the edge from corner `c` to the next corner of its triangle.
+#[inline]
+fn edge_ends(cv: &[i32], c: usize) -> (i32, i32) {
+    let (t, k) = (c / 3, c % 3);
+    let (a, b) = (cv[c], cv[3 * t + if k == 2 { 0 } else { k + 1 }]);
+    if a < b {
+        (a, b)
+    } else {
+        (b, a)
+    }
+}
+
 /// roles.ts shellPieces. Returns (root triangle of each triangle's piece, flips, flip count).
 fn shell_pieces(position: &[f32], index: &[u32], cv: &[i32], n_tri: usize, n_vert: usize, progress: Option<&Progress>) -> Result<(Vec<i32>, Option<Vec<u8>>, usize), ImportFail> {
     let max_edges = n_tri * 3;
+    // The edge table grows as edges come, at most half full as roles.ts sizes
+    // it for every corner: edge ids go in order of first sight, so the sizes
+    // change the speed, never the ids (M2.8).
+    let first = max_edges.clamp(1, 1 << 12);
     let mut size: usize = 16;
-    while size < max_edges * 2 {
+    while size < first * 2 {
         size <<= 1;
     }
-    let mask = (size - 1) as i32;
+    let mut mask = (size - 1) as i32;
     let mut slot = try_vec(size, -1i32)?;
-    let mut ea = try_vec(max_edges, 0i32)?;
-    let mut eb = try_vec(max_edges, 0i32)?;
-    let mut valence = try_vec(max_edges, 0u8)?;
-    let mut t0 = try_vec(max_edges, 0i32)?;
-    let mut t1 = try_vec(max_edges, 0i32)?;
+    // Per edge: the corner it was first seen at (its ends are that corner's
+    // welded point and the next one's, its first triangle the corner's), the
+    // second triangle and the valence: 13 bytes instead of 17 (M2.8).
+    let mut ec: Vec<u32> = try_capacity(first)?;
+    // Each edge's low end: most probes are told apart by it without reading the corners.
+    let mut ea: Vec<i32> = try_capacity(first)?;
+    let mut valence: Vec<u8> = try_capacity(first)?;
+    let mut t1: Vec<i32> = try_capacity(first)?;
     let mut corner_edge = try_vec(max_edges, -1i32)?;
     let mut n_edges = 0usize;
+    let probe = |slot: &[i32], ec: &[u32], ea: &[i32], mask: i32, lo: i32, hi: i32| -> usize {
+        let mut h = ((jsnum::imul(lo, 73856093) ^ jsnum::imul(hi, 19349663)) & mask) as usize;
+        while slot[h] >= 0 && (ea[slot[h] as usize] != lo || edge_ends(cv, ec[slot[h] as usize] as usize).1 != hi) {
+            h = (h + 1) & mask as usize;
+        }
+        h
+    };
     for t in 0..n_tri {
         stop(t, progress)?;
         for k in 0..3 {
@@ -227,18 +266,33 @@ fn shell_pieces(position: &[f32], index: &[u32], cv: &[i32], n_tri: usize, n_ver
                 continue;
             }
             let (lo, hi) = if a < b { (a, b) } else { (b, a) };
-            let mut h = ((jsnum::imul(lo, 73856093) ^ jsnum::imul(hi, 19349663)) & mask) as usize;
-            while slot[h] >= 0 && (ea[slot[h] as usize] != lo || eb[slot[h] as usize] != hi) {
-                h = (h + 1) & mask as usize;
-            }
+            let mut h = probe(&slot, &ec, &ea, mask, lo, hi);
             let mut e = slot[h];
             if e < 0 {
+                if 2 * (n_edges + 1) > slot.len() {
+                    let size = slot.len() * 2;
+                    // The old table goes first, so the two never coexist.
+                    drop(std::mem::take(&mut slot));
+                    slot = try_vec(size, -1i32)?;
+                    mask = (size - 1) as i32;
+                    for (k, &c) in ec.iter().enumerate() {
+                        let (x, y) = edge_ends(cv, c as usize);
+                        let h2 = probe(&slot, &ec, &ea, mask, x, y);
+                        slot[h2] = k as i32;
+                    }
+                    h = probe(&slot, &ec, &ea, mask, lo, hi);
+                }
+                grow(&mut ec, 1)?;
+                grow(&mut ea, 1)?;
+                grow(&mut t1, 1)?;
+                grow(&mut valence, 1)?;
                 e = n_edges as i32;
                 slot[h] = e;
                 n_edges += 1;
-                ea[e as usize] = lo;
-                eb[e as usize] = hi;
-                t0[e as usize] = t as i32;
+                ec.push((3 * t + k) as u32);
+                ea.push(lo);
+                t1.push(0);
+                valence.push(0);
             } else if valence[e as usize] == 1 {
                 t1[e as usize] = t as i32;
             }
@@ -300,9 +354,10 @@ fn shell_pieces(position: &[f32], index: &[u32], cv: &[i32], n_tri: usize, n_ver
         if valence[e] != 2 {
             continue;
         }
-        union(&mut parent, t0[e], t1[e]);
-        let rel = if forward_at(t0[e], e as i32) == forward_at(t1[e], e as i32) { 1u8 } else { 0u8 };
-        let (ra, pa) = froot(&mut fp, &mut fpar, t0[e]);
+        let t0e = (ec[e] / 3) as i32;
+        union(&mut parent, t0e, t1[e]);
+        let rel = if forward_at(t0e, e as i32) == forward_at(t1[e], e as i32) { 1u8 } else { 0u8 };
+        let (ra, pa) = froot(&mut fp, &mut fpar, t0e);
         let (rb, pb) = froot(&mut fp, &mut fpar, t1[e]);
         if ra != rb {
             fp[rb as usize] = ra;
@@ -312,6 +367,8 @@ fn shell_pieces(position: &[f32], index: &[u32], cv: &[i32], n_tri: usize, n_ver
     if let Some(p) = progress {
         p.set_done(650);
     }
+    // Only edges with one triangle (t0) are looked at again.
+    drop(t1);
     let mut frag = try_vec(n_tri, 0i32)?;
     let mut tpar = try_vec(n_tri, 0u8)?;
     for t in 0..n_tri {
@@ -347,13 +404,18 @@ fn shell_pieces(position: &[f32], index: &[u32], cv: &[i32], n_tri: usize, n_ver
                 fill[e as usize] += 1;
             }
         }
+        drop(std::mem::take(&mut corner_edge));
         for e in 0..n_edges {
             stop(e, progress)?;
             if valence[e] == 3 {
-                radial(e, &start, &tris, cv, index, position, &ea, &eb, &mut ang_all, &mut side_all);
+                let (lo, hi) = edge_ends(cv, ec[e] as usize);
+                radial(e, &start, &tris, cv, index, position, lo, hi, &mut ang_all, &mut side_all);
             }
         }
     }
+    // Corners and edge ends are not needed past the radial pairing (M2.8: a third of the peak).
+    drop(corner_edge);
+    drop(ea);
 
     // Fragment flips chosen edge by edge (breadth first), fewest flips first.
     let mut frag_flip = try_vec(n_tri, -1i8)?;
@@ -535,7 +597,7 @@ fn shell_pieces(position: &[f32], index: &[u32], cv: &[i32], n_tri: usize, n_ver
     let mut open = try_vec(n_tri, 0u8)?;
     for e in 0..n_edges {
         if valence[e] == 1 {
-            let r = uf_find(&mut parent, t0[e]);
+            let r = uf_find(&mut parent, (ec[e] / 3) as i32);
             open[r as usize] = 1;
         }
     }
@@ -638,8 +700,7 @@ fn shell_pieces(position: &[f32], index: &[u32], cv: &[i32], n_tri: usize, n_ver
 
 /// roles.ts radial(): angle of each face around a multi-face edge and the side its solid lies on.
 #[allow(clippy::too_many_arguments)]
-fn radial(e: usize, start: &[i32], tris: &[i32], cv: &[i32], index: &[u32], position: &[f32], ea: &[i32], eb: &[i32], ang_all: &mut [f64], side_all: &mut [i8]) {
-    let lo = ea[e];
+fn radial(e: usize, start: &[i32], tris: &[i32], cv: &[i32], index: &[u32], position: &[f32], lo: i32, hi: i32, ang_all: &mut [f64], side_all: &mut [i8]) {
     let (mut ux, mut uy, mut uz) = (0f64, 0f64, 0f64);
     let (mut b1x, mut b1y, mut b1z) = (0f64, 0f64, 0f64);
     let (mut b2x, mut b2y, mut b2z) = (0f64, 0f64, 0f64);
@@ -658,7 +719,7 @@ fn radial(e: usize, start: &[i32], tris: &[i32], cv: &[i32], index: &[u32], posi
         }
         let kn = if k == 2 { 0 } else { k + 1 };
         let kp = if k == 0 { 2 } else { k - 1 };
-        let forward = cv[3 * t + kn] != lo && cv[3 * t + kn] == eb[e];
+        let forward = cv[3 * t + kn] != lo && cv[3 * t + kn] == hi;
         let pp = index[3 * t + k] as usize * 3;
         let q = index[3 * t + if forward { kn } else { kp }] as usize * 3;
         let r = index[3 * t + if forward { kp } else { kn }] as usize * 3;

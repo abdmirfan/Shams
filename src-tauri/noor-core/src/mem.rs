@@ -28,10 +28,17 @@ pub fn try_capacity<T>(n: usize) -> Result<Vec<T>, OutOfMemory> {
 /// Room for `extra` more elements, fallibly. `try_reserve` already grows
 /// amortised (at least doubling, as `push` does), so small vectors stay small:
 /// no fixed minimum, which cost about 2.5 KB per OBJ group (re-review R-B1).
+/// A big vector grows by an eighth instead: it grows in place without a copy
+/// (bigalloc), so doubling would only leave up to half of it committed and
+/// unused at the peak (M2.8).
 #[inline]
 pub fn grow<T>(v: &mut Vec<T>, extra: usize) -> Result<(), OutOfMemory> {
     if v.capacity() - v.len() < extra {
-        v.try_reserve(extra).map_err(|_| OutOfMemory)?;
+        if v.capacity() * std::mem::size_of::<T>() >= crate::bigalloc::BIG {
+            v.try_reserve_exact(extra.max(v.capacity() / 8)).map_err(|_| OutOfMemory)?;
+        } else {
+            v.try_reserve(extra).map_err(|_| OutOfMemory)?;
+        }
     }
     Ok(())
 }
@@ -199,29 +206,56 @@ pub fn live_bytes() -> u64 {
     LIVE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-// SAFETY: every call forwards to the system allocator with the same layout;
-// the counter is only bookkeeping.
+// SAFETY: blocks of `bigalloc::is_big` layouts go to bigalloc, all others
+// to the system allocator; the choice depends only on the layout, which
+// dealloc and realloc receive unchanged, so each block is freed by the
+// allocator that made it. realloc between the two copies min(old, new)
+// bytes and frees the old block only after the new one exists. The counter
+// is only bookkeeping.
 unsafe impl std::alloc::GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
-        let p = std::alloc::System.alloc(l);
+        let p = if crate::bigalloc::is_big(l.size(), l.align()) { crate::bigalloc::alloc(l.size()) } else { std::alloc::System.alloc(l) };
         if !p.is_null() {
             grew(l.size() as u64);
         }
         p
     }
     unsafe fn alloc_zeroed(&self, l: std::alloc::Layout) -> *mut u8 {
-        let p = std::alloc::System.alloc_zeroed(l);
+        // Fresh big blocks are zero pages already, committed but untouched.
+        let p = if crate::bigalloc::is_big(l.size(), l.align()) { crate::bigalloc::alloc(l.size()) } else { std::alloc::System.alloc_zeroed(l) };
         if !p.is_null() {
             grew(l.size() as u64);
         }
         p
     }
     unsafe fn dealloc(&self, p: *mut u8, l: std::alloc::Layout) {
-        std::alloc::System.dealloc(p, l);
+        if crate::bigalloc::is_big(l.size(), l.align()) {
+            crate::bigalloc::dealloc(p);
+        } else {
+            std::alloc::System.dealloc(p, l);
+        }
         LIVE.fetch_sub(l.size() as u64, std::sync::atomic::Ordering::Relaxed);
     }
     unsafe fn realloc(&self, p: *mut u8, l: std::alloc::Layout, new: usize) -> *mut u8 {
-        let q = std::alloc::System.realloc(p, l, new);
+        use crate::bigalloc as big;
+        let (was, will) = (big::is_big(l.size(), l.align()), big::is_big(new, l.align()));
+        let q = match (was, will) {
+            (true, true) => big::resize(p, l.size(), new),
+            (false, false) => std::alloc::System.realloc(p, l, new),
+            _ => {
+                let nl = std::alloc::Layout::from_size_align_unchecked(new, l.align());
+                let q = if will { big::alloc(new) } else { std::alloc::System.alloc(nl) };
+                if !q.is_null() {
+                    std::ptr::copy_nonoverlapping(p, q, l.size().min(new));
+                    if was {
+                        big::dealloc(p);
+                    } else {
+                        std::alloc::System.dealloc(p, l);
+                    }
+                }
+                q
+            }
+        };
         if !q.is_null() {
             if new >= l.size() {
                 grew((new - l.size()) as u64);

@@ -153,10 +153,17 @@ export class ImportError extends Error {
 }
 export type ImportErrorCode =
   | "unsupported" | "skp" | "blend" | "dwg" | "tooBig" | "empty" | "noGeometry" | "noMesh"
-  | "badFile" | "gltfExternal" | "aborted" | "workerFailedLarge" | "tooBigMemory" | "stackedFaces" | "diskFull";
+  | "badFile" | "gltfExternal" | "aborted" | "workerFailedLarge" | "tooBigMemory" | "stackedFaces" | "diskFull" | "companionsTooBig";
 
 /** Files above this size are refused before reading (bytes). */
 export const MAX_FILE_BYTES = 1.5 * 1024 ** 3;
+/**
+ * Most files opened with one model, and most bytes of them together (as the
+ * native core: import/mod.rs MAX_COMPANIONS, MAX_COMPANION_TOTAL; review NB1).
+ * Only an OBJ's .mtl is read; the rest are kept so a saved project holds them.
+ */
+export const MAX_COMPANIONS = 32;
+export const MAX_COMPANION_TOTAL = 256 * 1024 ** 2;
 /** Above this many triangles, edge lines are skipped. They are built in the worker, so this only limits memory. */
 export const EDGE_TRIANGLE_LIMIT = 1_500_000;
 

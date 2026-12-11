@@ -159,7 +159,7 @@ export class Home {
     const T = t();
     const when = new Date(e.modified).toLocaleString(lang() === "ar" ? "ar-IQ" : undefined, { dateStyle: "medium", timeStyle: "short" });
     const thumb = e.thumbnail
-      ? h("img", { class: "home-thumb", src: e.thumbnail, alt: "", loading: "lazy" })
+      ? h("img", { class: "home-thumb", src: e.thumbnail, alt: "", loading: "lazy", decoding: "async" })
       : h("div", { class: "home-thumb none" }, T.home.noThumb);
     const open = h("button", {
       class: "home-open", "aria-label": fmt(T.home.cardLabel, { name: e.name, city: cityOf(e), d: when }) + (e.autosave ? `, ${T.home.autosaved}` : ""),

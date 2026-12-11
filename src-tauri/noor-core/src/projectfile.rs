@@ -15,7 +15,8 @@
 //! thumbnail come back as bytes; other entries are skipped unread. Limits guard
 //! against damaged or hostile files, all checked before anything is inflated:
 //! entry count, entry sizes (also checked against the bytes actually inflated),
-//! the total of the small entries, names; a failed read leaves no cache files.
+//! the total of the small entries and of the companions, names; a failed read
+//! leaves no cache files.
 //!
 //! Writing: model and companion entries carry a comment naming their content
 //! (SHA-256) and deflate level; saving the same model again copies the
@@ -34,6 +35,10 @@ pub const MAX_MODEL_ENTRY: u64 = crate::import::MAX_MAPPED_FILE_BYTES;
 pub const MAX_COMPANION_ENTRY: u64 = crate::import::MAX_COMPANION_BYTES;
 /// Largest other entry (project.json, thumbnail, anything a later version adds).
 pub const MAX_SMALL_ENTRY: u64 = 64 << 20;
+/// Largest thumbnail.png read (Noor writes 512 x 320, a few hundred kB). A
+/// larger one is skipped unread, not refused: the project opens without its
+/// preview, and no 64 MB image reaches the page or recent.json (review NS1).
+pub const MAX_THUMBNAIL: u64 = 1 << 20;
 /// Most entries a project file may have.
 pub const MAX_ENTRIES: usize = 1000;
 /// Entries this large get ZIP64 fields.
@@ -132,6 +137,10 @@ fn content_tag(sha256: &str, level: u32) -> String {
     format!("noor-sha256:{sha256} level:{level}")
 }
 
+fn hex(d: &[u8]) -> String {
+    d.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// SHA-256 a cache file is named by (None for files outside the cache naming).
 fn cache_sha(p: &Path) -> Option<String> {
     let name = p.file_name()?.to_str()?;
@@ -157,8 +166,12 @@ fn now_dos() -> Option<zip::DateTime> {
 
 /// A previous version of the project file being replaced: model and companion
 /// entries with the same content and level are copied from it compressed.
-/// `verify`: inflate the old entry first (its CRC is checked), so damage on
-/// disk is never carried over (a user's Save); autosaves skip that.
+/// `verify`: inflate the old entry first, checking its CRC and its SHA-256
+/// against the tag (review NS2: the tag and the CRC are the file's own word,
+/// so a crafted file could otherwise have its content saved as the user's
+/// model), so neither damage on disk nor a forged entry is ever carried over
+/// (a user's Save). Autosaves skip that: they reuse Noor's own previous
+/// autosave.
 pub struct Reuse<R: Read + Seek> {
     pub zip: zip::ZipArchive<R>,
     pub verify: bool,
@@ -217,23 +230,31 @@ pub fn write<R: Read + Seek>(out: impl Write + Seek, entries: &[Entry], mut reus
                 let sha = cache_sha(p);
                 let tag = sha.as_deref().filter(|_| e.level > 0).map(|s| content_tag(s, e.level.min(9)));
                 // Same bytes at the same level in the file being replaced: copy them compressed.
-                if let (Some(tag), Some(r)) = (&tag, reuse.as_mut()) {
+                if let (Some(tag), Some(r), Some(want)) = (&tag, reuse.as_mut(), &sha) {
                     if let Some(i) = r.find(tag) {
                         let ok = !r.verify || {
                             let mut f = r.zip.by_index(i).map_err(|e| ProjectError::Io(e.to_string()))?;
                             let mut left = f.size();
                             let mut good = known.is_none_or(|k| k == left);
+                            // Hashed as it is inflated (in pieces: never the whole entry in memory).
+                            let mut h = <sha2::Sha256 as sha2::Digest>::new();
                             while good && left > 0 {
                                 if progress.cancelled() {
                                     return Err(ProjectError::Cancelled);
                                 }
                                 match f.read(&mut buf) {
                                     Ok(0) => good = false,
-                                    Ok(n) => left = left.saturating_sub(n as u64),
+                                    Ok(n) => {
+                                        let n = n.min(left as usize);
+                                        sha2::Digest::update(&mut h, &buf[..n]);
+                                        left -= n as u64;
+                                    }
                                     Err(_) => good = false, // damaged (CRC or deflate): deflate it again below
                                 }
                             }
-                            good && f.read(&mut buf).map(|n| n == 0).unwrap_or(false)
+                            good = good && f.read(&mut buf).map(|n| n == 0).unwrap_or(false);
+                            // Another content under the tag (a crafted file): deflated again from the working copy.
+                            good && hex(&sha2::Digest::finalize(h)) == *want
                         };
                         if ok {
                             let f = r.zip.by_index_raw(i).map_err(|e| ProjectError::Io(e.to_string()))?;
@@ -286,8 +307,7 @@ pub fn write<R: Read + Seek>(out: impl Write + Seek, entries: &[Entry], mut reus
                 }
                 // The working copy is named by its hash: a copy damaged on disk is never saved.
                 if let (Some(h), Some(want)) = (h, &sha) {
-                    let got: String = sha2::Digest::finalize(h).iter().map(|b| format!("{b:02x}")).collect();
-                    if &got != want {
+                    if hex(&sha2::Digest::finalize(h)) != *want {
                         return Err(ProjectError::WorkingCopy { damaged: true });
                     }
                 }
@@ -309,8 +329,10 @@ pub fn write_new(out: impl Write + Seek, entries: &[Entry], progress: &Progress)
     write::<std::fs::File>(out, entries, None, progress)
 }
 
-/// Most companion entries read (an .obj's .mtl and the like).
-pub const MAX_COMPANIONS: usize = 32;
+/// Most companion entries read (an .obj's .mtl and the like; later ones are
+/// skipped) and most bytes of them together (more is refused), as for an
+/// import (review NB1).
+pub use crate::import::{MAX_COMPANIONS, MAX_COMPANION_TOTAL};
 /// Most bytes of project.json and thumbnail.png together.
 pub const MAX_SMALL_TOTAL: u64 = 64 << 20;
 
@@ -320,11 +342,18 @@ fn wanted_small(name: &str) -> bool {
 }
 
 /// Reads a project file: the first model entry and up to MAX_COMPANIONS
-/// companions go into `cache_dir`; project.json and thumbnail.png come back
-/// as bytes; other entries are skipped without being inflated. Every name,
-/// size and limit is checked before anything is inflated, and on any error
-/// the cache files this read created are removed. In the zip's order.
+/// companions (MAX_COMPANION_TOTAL bytes in all) go into `cache_dir`;
+/// project.json and thumbnail.png (up to MAX_THUMBNAIL) come back as bytes;
+/// other entries are skipped without being inflated. Every name, size and
+/// limit is checked before anything is inflated, and on any error the cache
+/// files this read created are removed. In the zip's order.
 pub fn read(file: impl Read + Seek, cache_dir: &Path, progress: &Progress) -> Result<Vec<(String, Got)>, ProjectError> {
+    read_within(file, cache_dir, progress, MAX_COMPANION_TOTAL)
+}
+
+/// `read` with another companion total (tests: a scaled-down hostile file).
+#[doc(hidden)]
+pub fn read_within(file: impl Read + Seek, cache_dir: &Path, progress: &Progress, companion_total: u64) -> Result<Vec<(String, Got)>, ProjectError> {
     let mut z = zip::ZipArchive::new(file).map_err(|e| ProjectError::NotZip(e.to_string()))?;
     if z.len() > MAX_ENTRIES {
         return Err(ProjectError::Refused(format!("{} entries", z.len())));
@@ -332,7 +361,7 @@ pub fn read(file: impl Read + Seek, cache_dir: &Path, progress: &Progress) -> Re
     // 1. Plan from the central directory: names, duplicates, limits.
     let mut seen = std::collections::HashSet::new();
     let mut plan: Vec<(usize, String, u64)> = Vec::new();
-    let (mut model, mut companions, mut small) = (false, 0usize, 0u64);
+    let (mut model, mut companions, mut companion_bytes, mut small) = (false, 0usize, 0u64, 0u64);
     for i in 0..z.len() {
         let e = z.by_index_raw(i).map_err(|e| ProjectError::NotZip(e.to_string()))?;
         if e.is_dir() {
@@ -356,7 +385,15 @@ pub fn read(file: impl Read + Seek, cache_dir: &Path, progress: &Progress) -> Re
                 return Err(ProjectError::Refused(format!("{name}: {size} bytes")));
             }
             companions += 1;
-            companions <= MAX_COMPANIONS
+            companions <= MAX_COMPANIONS && {
+                companion_bytes += size;
+                if companion_bytes > companion_total {
+                    return Err(ProjectError::Refused(format!("companions: more than {companion_total} bytes in all")));
+                }
+                true
+            }
+        } else if name == "thumbnail.png" && size > MAX_THUMBNAIL {
+            false // an outsized preview is left out, the project still opens
         } else if wanted_small(&name) {
             small += size;
             if size > MAX_SMALL_ENTRY || small > MAX_SMALL_TOTAL {
@@ -552,8 +589,7 @@ mod tests {
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].0, "project.json");
         // project.json and thumbnail.png together over MAX_SMALL_TOTAL: refused.
-        let big = (MAX_SMALL_TOTAL / 2 + 1) as usize;
-        let two = zip_of(&[("project.json", vec![b' '; big]), ("thumbnail.png", vec![0u8; big])]);
+        let two = zip_of(&[("project.json", vec![b' '; MAX_SMALL_TOTAL as usize]), ("thumbnail.png", vec![0u8; 1000])]);
         assert!(matches!(read(Cursor::new(two), &cache, &Progress::new()), Err(ProjectError::Refused(_))));
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -635,6 +671,86 @@ mod tests {
         let lvl1 = d.join("lvl1.noor");
         write(std::fs::File::create(&lvl1).unwrap(), &[Entry { path: "model/house.obj".into(), level: 1, source: Source::File(src.clone()) }], Reuse::open(std::fs::File::open(&new).unwrap(), false), &Progress::new()).unwrap();
         assert_eq!(raw_of(&lvl1, "model/house.obj").0, content_tag(&sha_hex(&model), 1));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_forged_entry_under_the_models_tag_is_never_saved() {
+        // Review NS2: an old file whose entry carries the tag (SHA-256) of the user's model but holds
+        // other bytes of the same size, with a valid CRC. Save ("verify") must not copy it.
+        let d = dir("forged");
+        let model: Vec<u8> = (0..1_000_000u32).map(|i| (i % 253) as u8).collect();
+        let evil: Vec<u8> = (0..1_000_000u32).map(|i| (i % 7) as u8 + b'0').collect();
+        let src = cached_model(&d, &model);
+        let forged = d.join("forged.noor");
+        {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&forged).unwrap());
+            let opts = zip::write::FullFileOptions::default().compression_method(CompressionMethod::Deflated).compression_level(Some(3)).with_file_comment(content_tag(&sha_hex(&model), 3).as_str());
+            z.start_file("model/m.obj", opts).unwrap();
+            z.write_all(&evil).unwrap();
+            z.finish().unwrap();
+        }
+        let entries = |p: &Path| vec![Entry { path: "model/m.obj".into(), level: 3, source: Source::File(p.to_path_buf()) }];
+        let model_in = |f: &Path| {
+            let mut z = zip::ZipArchive::new(std::fs::File::open(f).unwrap()).unwrap();
+            let mut v = Vec::new();
+            z.by_name("model/m.obj").unwrap().read_to_end(&mut v).unwrap();
+            v
+        };
+        let out = d.join("out.noor");
+        write(std::fs::File::create(&out).unwrap(), &entries(&src), Reuse::open(std::fs::File::open(&forged).unwrap(), true), &Progress::new()).unwrap();
+        assert!(model_in(&out) == model, "the working copy is saved, not the forged entry");
+        // Without the working copy the forged entry is not a way out either: the save fails.
+        std::fs::remove_file(&src).unwrap();
+        let gone = write(std::fs::File::create(&out).unwrap(), &entries(&src), Reuse::open(std::fs::File::open(&forged).unwrap(), true), &Progress::new());
+        assert_eq!(gone, Err(ProjectError::WorkingCopy { damaged: false }));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_outsized_thumbnail_is_left_out_and_the_project_still_opens() {
+        // Review NS1: a 64 MB thumbnail.png froze the page and went into recent.json.
+        let d = dir("thumb");
+        let big = zip_of(&[("project.json", b"{}".to_vec()), ("thumbnail.png", vec![0u8; MAX_THUMBNAIL as usize + 1])]);
+        let got = read(Cursor::new(big), &d.join("cache"), &Progress::new()).unwrap();
+        assert_eq!(got.iter().map(|g| g.0.as_str()).collect::<Vec<_>>(), ["project.json"]);
+        let ok = zip_of(&[("project.json", b"{}".to_vec()), ("thumbnail.png", vec![1u8; 300_000])]);
+        assert_eq!(read(Cursor::new(ok), &d.join("cache"), &Progress::new()).unwrap().len(), 2);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Review N11: a model entry over 2 GiB (ZIP64) written, copied compressed and read back.
+    /// Writes about 2.1 GiB of zeros (deflated to a few MB): run with `--ignored`.
+    #[test]
+    #[ignore = "long: deflates and inflates 2.1 GiB"]
+    fn a_model_entry_over_2_gib_round_trips_as_zip64() {
+        use sha2::Digest;
+        let d = dir("zip64");
+        let size: u64 = (2 << 30) + (100 << 20);
+        let chunk = vec![0u8; 1 << 20];
+        let mut h = sha2::Sha256::new();
+        for _ in 0..size >> 20 {
+            h.update(&chunk);
+        }
+        let sha = hex(&h.finalize());
+        let src = d.join(format!("{sha}.obj"));
+        std::fs::File::create(&src).unwrap().set_len(size).unwrap(); // sparse zeros
+        let entries = [Entry { path: "project.json".into(), level: 6, source: Source::Bytes(b"{}") }, Entry { path: "model/big.obj".into(), level: 1, source: Source::File(src.clone()) }, Entry { path: "thumbnail.png".into(), level: 0, source: Source::Bytes(b"png") }];
+        let first = d.join("first.noor");
+        write_new(std::fs::File::create(&first).unwrap(), &entries, &Progress::new()).unwrap();
+        // Copied compressed from the first file, with the hash checked.
+        let second = d.join("second.noor");
+        write(std::fs::File::create(&second).unwrap(), &entries, Reuse::open(std::fs::File::open(&first).unwrap(), true), &Progress::new()).unwrap();
+        for f in [&first, &second] {
+            let cache = d.join("cache");
+            let got = read(std::fs::File::open(f).unwrap(), &cache, &Progress::new()).unwrap();
+            assert_eq!(got.iter().map(|g| g.0.as_str()).collect::<Vec<_>>(), ["project.json", "model/big.obj", "thumbnail.png"]);
+            match &got[1].1 {
+                Got::Cached(c) => assert_eq!((c.size, c.sha256.as_str()), (size, sha.as_str())),
+                _ => panic!(),
+            }
+            std::fs::remove_dir_all(&cache).unwrap();
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 
