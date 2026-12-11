@@ -201,3 +201,18 @@ export function collectorHeat(c: CollectorSpec, gGlobal: number, gEff: number, t
   const q = c.eta0 * gEff - c.a1 * dT - c.a2 * dT * dT;
   return q > 0 ? q : 0;
 }
+
+export type CollectorType = "glazedFlatPlate" | "evacuatedTube" | "unglazed";
+
+/**
+ * Typical collectors, per m2 aperture: IEA SHC Programme with ESTIF and partner
+ * associations, "Converting solar thermal collector area into installed
+ * capacity (m2 to kWth)", agreed Gleisdorf 2004, section 3.3.
+ * Mean fluid temperature defaults: 50 °C (glazed, evacuated: domestic hot
+ * water), 30 °C (unglazed: pools), as in its section 3.4.
+ */
+export const COLLECTORS: Record<CollectorType, CollectorSpec & { tFluid: number }> = {
+  glazedFlatPlate: { eta0: 0.78, a1: 3.2, a2: 0.015, tFluid: 50 },
+  evacuatedTube: { eta0: 0.76, a1: 1.2, a2: 0.008, tFluid: 50 },
+  unglazed: { eta0: 0.9, a1: 20, a2: 0, tFluid: 30 },
+};

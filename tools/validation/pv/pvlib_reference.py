@@ -46,11 +46,17 @@ for tilt, azim in planes:
     pdc = pvlib.pvsystem.pvwatts_dc(eff, tc, 1.0, -0.0037)  # kW per kWp for one hour = kWh/kWp
     pdc = np.where(glob > 0, np.maximum(pdc, 0), 0)
     months = idx.month.to_numpy() - 1
+    # Glazed flat-plate collector (IEA SHC 2004 typical: 0.78, 3.2, 0.015), plain glass IAM, Tm 50 °C.
+    fdg = pvlib.iam.marion_diffuse("physical", tilt)
+    effg = np.nan_to_num(beam * pvlib.iam.physical(aoi) + sky * fdg["sky"] + gnd * fdg["ground"])
+    dT = 50 - tair
+    q = np.where(glob > 0, np.maximum(0, 0.78 * effg - 3.2 * dT - 0.015 * dT * dT), 0)
     out["planes"].append({
         "tilt": tilt, "azimuth": azim,
         "poa": float(glob.sum() / 1000), "poaBeam": float(beam.sum() / 1000), "poaSky": float(sky.sum() / 1000), "poaGround": float(gnd.sum() / 1000),
         "eff": float(eff.sum() / 1000),
         "specific": float(pdc.sum()),
+        "thermal": float(q.sum() / 1000),
         "monthly": [float(pdc[months == m].sum()) for m in range(12)],
     })
 print(json.dumps(out, indent=1))

@@ -21,7 +21,7 @@ import type { AnalysisGrid } from "../analysis/grid";
 import type { SunHoursPool } from "../analysis/pool";
 import { wordsPerCell } from "../analysis/radiation";
 import type { PvCellsResult, PvSystemSpec, PvWeather } from "./pvgrid";
-import { INVERTER, inverterAc, MODULES, T_NOCT, totalLoss, type CollectorSpec, type Losses, type ModuleType, type Mounting } from "./pvmodel";
+import { COLLECTORS, INVERTER, inverterAc, type CollectorType, MODULES, T_NOCT, totalLoss, type CollectorSpec, type Losses, type ModuleType, type Mounting } from "./pvmodel";
 
 export interface PvRunInput {
   pool: SunHoursPool;
@@ -42,7 +42,10 @@ export interface PvRunInput {
   rack?: { tilt: number; azimuth: number };
   losses: Losses;
   dcAcRatio?: number;
+  collectorType?: CollectorType;
+  /** Overrides the collector type's coefficients. */
   collector?: CollectorSpec;
+  /** Mean fluid temperature, °C (default from the collector type). */
   tFluid?: number;
   /** Ray start offset (m), default 0.1. */
   offset?: number;
@@ -107,8 +110,12 @@ export async function runPv(input: PvRunInput): Promise<PvRunResult> {
   const mod = MODULES[input.module];
   const efficiency = input.efficiency ?? mod.efficiency;
   const spec: PvSystemSpec = {
-    mode: input.mode, efficiency, gamma: mod.gamma, arIndex: mod.arIndex, tNoct: T_NOCT[input.mounting],
-    collector: input.collector, tFluid: input.tFluid,
+    mode: input.mode, efficiency, gamma: mod.gamma, tNoct: T_NOCT[input.mounting],
+    // PV: AR-coated module glass. Collectors: plain glass cover, none when unglazed.
+    arIndex: input.mode === "pv" ? mod.arIndex : undefined,
+    noCover: input.mode === "thermal" && input.collectorType === "unglazed",
+    collector: input.mode === "thermal" ? (input.collector ?? COLLECTORS[input.collectorType ?? "glazedFlatPlate"]) : undefined,
+    tFluid: input.tFluid ?? (input.mode === "thermal" ? COLLECTORS[input.collectorType ?? "glazedFlatPlate"].tFluid : undefined),
   };
   const key = nextKey++;
   const setup = { fn: "pvSetup", args: { key, weather: input.weather, density: input.density, north: input.north, albedo: input.albedo, spec } };

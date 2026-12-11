@@ -16,7 +16,7 @@ import { pvCells, pvDirs, pvHours, type PvSystemSpec } from "../../src/solar/pvg
 
 const epw = parseEpw(readFileSync("data/epw/2026.2/IRQ_Baghdad_ERA5-Shams_2026.2.epw", "utf8"));
 const ref = JSON.parse(readFileSync("test/fixtures/pv/baghdad-pvlib.json", "utf8")) as {
-  planes: { tilt: number; azimuth: number; poa: number; eff: number; specific: number; monthly: number[] }[];
+  planes: { tilt: number; azimuth: number; poa: number; eff: number; specific: number; thermal: number; monthly: number[] }[];
 };
 const weather = { location: epw.location, dni: epw.dni, dhi: epw.dhi, ghi: epw.ghi, dryBulb: epw.dryBulb, windSpeed: epw.windSpeed };
 const spec: PvSystemSpec = { mode: "pv", efficiency: 0.19, gamma: -0.0037, arIndex: 1.29, tNoct: 45 };
@@ -45,6 +45,13 @@ describe.each([1, 2] as const)("unshaded planes, Baghdad, sky density %i", (dens
       expect(Math.abs(t.yield)).toBeLessThan(2);
       expect(Math.abs(t.poa)).toBeLessThan(2);
       expect(t.worstMonth).toBeLessThan(t.plane.startsWith("90/") ? 8 : 5);
+    }
+    // Glazed flat-plate collector, 50 °C mean fluid temperature: within 3 % (the useful heat is a
+    // difference of two large terms, so the diffuse-model gap above is amplified a little).
+    const th = { mode: "thermal" as const, efficiency: 0, gamma: 0, tNoct: 45, collector: { eta0: 0.78, a1: 3.2, a2: 0.015 }, tFluid: 50 };
+    for (const p of ref.planes.filter((q) => q.tilt <= 60)) {
+      const r = pvCells({ normals: plane(p.tilt, p.azimuth), heights: Float32Array.of(1), capacity: Float32Array.of(1), skyBits: all(dirs.count), sunBits: all(hours.sunCount) }, hours, dirs, th);
+      expect(Math.abs(r.specific[0] / p.thermal - 1)).toBeLessThan(0.03);
     }
     // System total equals the cell's own yield when capacity = 1.
     const s = rows[0].r.systemHourly.reduce((a, b) => a + b, 0);

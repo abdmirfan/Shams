@@ -104,6 +104,8 @@ export interface PvSystemSpec {
   efficiency: number;
   gamma: number;
   arIndex?: number;
+  /** No cover (unglazed collector): no reflection loss. */
+  noCover?: boolean;
   tNoct: number;
   /** Collector (thermal mode). */
   collector?: CollectorSpec;
@@ -164,9 +166,9 @@ export class DiffuseCache {
 }
 
 /** IAM by table: 4096 steps in cos(theta), linear between them (max error ~2e-6 over the useful range). */
-function iamTable(arIndex: number | undefined): Float64Array {
+function iamTable(arIndex: number | undefined, noCover = false): Float64Array {
   const N = 4096, t = new Float64Array(N + 2);
-  for (let i = 0; i <= N; i++) t[i] = iamPhysical(i / N, arIndex);
+  for (let i = 0; i <= N; i++) t[i] = noCover ? (i > 0 ? 1 : 0) : iamPhysical(i / N, arIndex);
   t[N + 1] = t[N];
   return t;
 }
@@ -186,7 +188,7 @@ export function pvCells(input: PvCellsInput, hours: PvHours, dirs: PvDirs, spec:
   const inSystem = new Uint8Array(cells);
   let accG: Float64Array, accE: Float64Array;
   const pow = new Float64Array(H);
-  const iamT = iamTable(spec.arIndex);
+  const iamT = iamTable(spec.arIndex, spec.noCover);
   const diff = hours.diffuse;
   const minSpecific = input.minSpecific ?? 0;
   // Temperature rise per W/m2 per hour for the two wind heights.
@@ -209,7 +211,7 @@ export function pvCells(input: PvCellsInput, hours: PvHours, dirs: PvDirs, spec:
       if (!(input.skyBits[base + (j >>> 5)] & (1 << (j & 31)))) continue;
       const cs = nx * dv[3 * j] + ny * dv[3 * j + 1] + nz * dv[3 * j + 2];
       if (cs <= 0) continue;
-      const ia = iamPhysical(cs, spec.arIndex);
+      const ia = spec.noCover ? 1 : iamPhysical(cs, spec.arIndex);
       if (j < P) { visIdx[nv] = j; visG[nv] = cs; visE[nv] = cs * ia; nv++; }
       else { const om = dirs.solidAngle[j - P]; gG += cs * om; gE += cs * om * ia; }
     }
