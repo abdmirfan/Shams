@@ -40,6 +40,7 @@ import { ClimateTool } from "./climate";
 import { ExportTool } from "./export";
 import { classifyGpu, gpuAdapters, shortGpuName, videoMemory } from "./gpu";
 import type { BlobFile, ProjectState, RadiationSettings, SunHoursSettings } from "../project/format";
+import { SUN_PATH_SCALE_MAX, SUN_PATH_SCALE_MIN } from "../project/format";
 import { ProjectController, type KeptModel, type PreparedModel, type ProjectHost } from "./project";
 import { setTaskHost, startTask } from "./progress";
 import { LinkController, type LinkCarry, type LinkHost } from "../link/controller";
@@ -75,6 +76,8 @@ interface State {
   moment: Moment;
   rail: RailId | AnalysisRailId;
   showSunPath: boolean;
+  /** Sun-path dome and compass size, as a multiple of the size that just encloses the model. */
+  sunPathScale: number;
   showShadows: boolean;
   playing: boolean;
   model: ImportedModel | null;
@@ -107,6 +110,7 @@ export class App implements ProjectHost {
     moment: todayNoon(DEFAULT_SITE.tz), // spec: opens on Baghdad, today, 12:00
     rail: "sun",
     showSunPath: true,
+    sunPathScale: 1,
     showShadows: true,
     playing: false,
     model: null,
@@ -344,7 +348,32 @@ export class App implements ProjectHost {
   }
 
   private domeRadius() {
-    return Math.max(this.vp.sceneRadius * 1.15, 8);
+    return Math.max(this.vp.domeFitRadius * 1.1, 8) * this.s.sunPathScale;
+  }
+
+  /** Slider for the dome and compass size: 100 % just encloses the model (with 10 % room). */
+  private sunPathSizeRow(): HTMLElement {
+    const T = t();
+    const pct = (v: number) => `${Math.round(v * 100)} %`;
+    const out = h("span", { class: "small" }, pct(this.s.sunPathScale));
+    let frame = 0;
+    const apply = (v: number) => {
+      this.s.sunPathScale = v;
+      out.textContent = pct(v);
+      if (frame) return; // one rebuild per frame while dragging
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        this.rebuildSunPath();
+        this.vp.requestRender();
+      });
+    };
+    const slider = h("input", {
+      type: "range", min: String(SUN_PATH_SCALE_MIN), max: String(SUN_PATH_SCALE_MAX), step: "0.05",
+      value: String(this.s.sunPathScale), class: "slider", "aria-label": T.sunpath.size,
+      oninput: (e: Event) => apply(Number((e.target as HTMLInputElement).value)),
+    }) as HTMLInputElement;
+    const fit = h("button", { class: "btn", title: T.sunpath.fitHint, onclick: () => { slider.value = "1"; apply(1); } }, T.sunpath.fit);
+    return h("div", { class: "field" }, h("label", {}, T.sunpath.size, " ", out), h("div", { class: "row-buttons" }, slider, fit));
   }
 
   private rebuildSunPath() {
@@ -866,6 +895,7 @@ export class App implements ProjectHost {
         this.vp.fitExtra = v ? this.domeRadius() * 1.3 : 0;
         this.vp.requestRender();
       }),
+      this.sunPathSizeRow(),
       toggle(T.sunpath.shadows, this.s.showShadows, (v) => {
         this.s.showShadows = v;
         this.vp.setShadows(v);
@@ -1340,6 +1370,7 @@ export class App implements ProjectHost {
       timeOptions: { ...s.timeOpts },
       display: this.display.mode,
       showSunPath: s.showSunPath,
+      ...(s.sunPathScale !== 1 ? { sunPathScale: s.sunPathScale } : {}),
       showShadows: s.showShadows,
       camera: this.vp.getCameraState(),
       layerRoles: rep?.layerRoles ? { ...rep.layerRoles } : undefined,
@@ -1382,6 +1413,7 @@ export class App implements ProjectHost {
     Object.assign(s.timeOpts, p.timeOptions);
     this.saveTimeOpts();
     s.showSunPath = p.showSunPath;
+    s.sunPathScale = p.sunPathScale ?? 1;
     s.showShadows = p.showShadows;
     this.vp.setShadows(p.showShadows);
     if (DISPLAY_MODES.includes(p.display as DisplayMode)) this.display.set(p.display as DisplayMode);
@@ -1443,6 +1475,7 @@ export class App implements ProjectHost {
     localStorage.setItem("shams.north", "0");
     s.moment = todayNoon(s.site.tz);
     s.showSunPath = true;
+    s.sunPathScale = 1;
     s.showShadows = true;
     this.vp.setShadows(true);
     this.afterModelChange();
