@@ -9,6 +9,7 @@ import { cleanBlock, emptyModel, heightOf, modelKey } from "../src/architect/mas
 import { MASSING_FILE } from "../src/architect/massing/mesh";
 import { readLinkHeader } from "../src/link/format";
 import type { SolarResult } from "../src/architect/massing/solar";
+import { keyForEditor } from "../src/architect/massing/editor";
 
 function setup(opts: { info?: ModelInfo; replace?: (f: File) => Promise<ReplaceResult>; confirm?: boolean; clear?: () => boolean; editor?: EditorLike } = {}) {
   let info: ModelInfo = opts.info ?? { fileName: null, isMassing: false, offset: [0, 0, 0] };
@@ -230,6 +231,27 @@ describe("massing panel", () => {
     await vi.advanceTimersByTimeAsync(COMMIT_DELAY * 2);
     expect(files.length).toBe(0);
     expect(panel.isRunning()).toBe(false);
+  });
+});
+
+describe("massing nits from laptop round 3", () => {
+  it("after Delete all, new blocks are numbered from 1 again; undo brings the old ones back", () => {
+    const { panel } = setup();
+    panel.add(); panel.add(); panel.add();
+    panel.removeAll();
+    panel.add();
+    expect(panel.model().blocks.map((b) => [b.id, b.name])).toEqual([[1, "B1"]]);
+    panel.undo(); panel.undo();
+    expect(panel.model().blocks.map((b) => b.id)).toEqual([1, 2, 3]);
+  });
+
+  it("Delete reaches the editor from a focused button (view or list), not from a field or a dialog", () => {
+    const el = (tagName: string, inDialog = false) => ({ tagName, isContentEditable: false, closest: (q: string) => (inDialog && q.includes("dialog") ? {} : null) });
+    expect(keyForEditor({ target: el("BUTTON") as unknown as EventTarget })).toBe(true);
+    expect(keyForEditor({ target: el("CANVAS") as unknown as EventTarget })).toBe(true);
+    expect(keyForEditor({ target: el("INPUT") as unknown as EventTarget })).toBe(false);
+    expect(keyForEditor({ target: el("SELECT") as unknown as EventTarget })).toBe(false);
+    expect(keyForEditor({ target: el("BUTTON", true) as unknown as EventTarget })).toBe(false);
   });
 });
 

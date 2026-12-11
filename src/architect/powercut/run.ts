@@ -118,12 +118,24 @@ export async function simulatePowerCut(
   const free = s.pattern === "freeRunning";
   const scenarioOptions: RunOptions = free ? { mode: "free-running", runPeriod } : { mode: "ideal-loads", availability: buildAvailability(window, cuts), runPeriod };
 
+  // Progress (and so the "time left" estimate) is reported only once it measures something. The
+  // first EnergyPlus run spends a long, unmeasured time on start-up, shading and warm-up days, and
+  // its day lines come only at month starts; a fixed 5 % during that time made the estimate
+  // elapsed × 19 (laptop check: "about 29 min left" for a 5 min study). So the first run reports
+  // no fraction until a day line past its first day; a later run starts at the measured share.
+  let measured = false;
   const runOne = async (st: Stage, options: RunOptions, from: number, to: number) => {
-    stage(st, from);
-    return deps.engine({ ...common, options }, {
+    stage(st, measured ? from : null);
+    const out = await deps.engine({ ...common, options }, {
       signal,
-      onProgress: (line) => { const f = progressOfLine(line, firstDay, lastDay); if (f !== null && !signal.aborted) opts.onStage?.(st, from + (to - from) * f); },
+      onProgress: (line) => {
+        const f = progressOfLine(line, firstDay, lastDay);
+        if (f === null || signal.aborted || (!measured && !(f > 0))) return;
+        opts.onStage?.(st, from + (to - from) * f);
+      },
     });
+    measured = true;
+    return out;
   };
   // Each run is reduced to its window slices at once; the run itself (whole-year buffers) is not kept.
   const byId = (r: EnergyRun) => new Map(r.result.zones.map((z) => [z.roomId, sliceWindow(z.operativeTemp, window)]));

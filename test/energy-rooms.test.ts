@@ -312,13 +312,13 @@ describe("makeRooms review cases (reviews/review-rooms-e1.md)", () => {
   });
 
   it("S2/S3: shells that touch are two rooms; crossing rooms and a room inside a room are reported", () => {
-    const a = box("a", [0, 0, 0], [4, 5, 3]), b = box("b", [-2, 1, 1], [0, 3, 2]);
+    const a = box("a", [0, 0, 0], [4, 5, 3]), b = box("b", [-2, 1, 0], [0, 3, 2.5]); // rooms are person-sized (MIN_ROOM_*)
     const both: RoomSourceObject = { ...a, id: "two", name: "two", positions: new Float32Array([...a.positions, ...b.positions]), index: Uint32Array.from({ length: (a.positions.length + b.positions.length) / 3 }, (_, i) => i) };
     const t = makeRooms({ objects: [both], northDeg: 0 });
     expect(t.issues.map((i) => i.code)).not.toContain("hollow");
     expect(t.rooms).toHaveLength(2);
     expect(makeRooms({ objects: [box("a", [0, 0, 0], [4, 4, 3]), box("b", [2, 1, 0.5], [6, 3, 2.5])], northDeg: 0 }).issues.map((i) => i.code)).toContain("overlap");
-    expect(makeRooms({ objects: [box("a", [0, 0, 0], [10, 10, 3]), box("b", [2, 2, 1], [4, 4, 2])], northDeg: 0 }).issues.map((i) => i.code)).toContain("overlap");
+    expect(makeRooms({ objects: [box("a", [0, 0, 0], [10, 10, 3]), box("b", [2, 2, 0.5], [4, 4, 2.5])], northDeg: 0 }).issues.map((i) => i.code)).toContain("overlap");
     // Touching rooms are not overlapping.
     expect(makeRooms({ objects: [box("a", [0, 0, 0], [4, 4, 3]), box("b", [4, 0, 0], [8, 4, 3]), box("c", [0, 0, 3], [4, 4, 6])], northDeg: 0 }).issues).toEqual([]);
   });
@@ -635,5 +635,29 @@ describe("room input from the imported scene", () => {
     console.error = () => {};
     store.invalidate();
     try { expect((await store.rooms()).version).toBe(5); } finally { console.error = err; off(); }
+  });
+});
+
+describe("only person-sized volumes are rooms", () => {
+  it("fins, a water tank, a column and a hood become shading objects; real rooms stay rooms", () => {
+    const r = makeRooms({
+      objects: [
+        box("Living", [0, 0, 0], [6, 5, 3]),
+        box("WC", [6, 0, 0], [7.2, 1.3, 2.7]), // 1.56 m², 2.7 m high: still a room
+        box("Fin", [0, -0.6, 0], [0.1, 0, 3]), // thin
+        box("Tank", [1, 1, 3], [2.2, 2.2, 4.5]), // 1.5 m high, on the roof
+        box("Column", [8, 0, 0], [8.3, 0.3, 3]), // 0.09 m² floor
+        box("Hood", [2, -0.8, 2.2], [4, 0, 2.3]), // 0.1 m high
+      ],
+      northDeg: 0,
+    });
+    expect(r.rooms.map((x) => x.name).sort()).toEqual(["Living", "WC"]);
+    const demoted = r.issues.filter((i) => i.code === "not-a-room").map((i) => i.objectId).sort();
+    expect(demoted).toEqual(["Column", "Fin", "Hood", "Tank"].sort());
+    for (const i of r.issues.filter((x) => x.code === "not-a-room")) expect(i.ar.length).toBeGreaterThan(10);
+    // They still cast shade, as building (attached) shading.
+    const shadeNames = new Set(r.shades.map((s) => s.name.replace(/ \d+$/, "")));
+    for (const n of ["Fin", "Tank", "Column", "Hood"]) expect(shadeNames.has(n)).toBe(true);
+    expect(r.shades.every((s) => s.kind === "attached")).toBe(true);
   });
 });

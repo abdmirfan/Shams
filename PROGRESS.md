@@ -240,6 +240,28 @@ Main build state at the pause (main 10f8ad6):
   src/export/pdf.ts, "Import cancelled" line not re-translated on a language switch, ribbon UI,
   face-level glass, full-app audit, native IFC/3DM for 2 GB, live-link manual tests. No installer.
 
+## LAST STEP BEFORE BUILD 2 IS FINISHED: "forgotten updates" audit (Irfan 2026-12-11 21:44 Baghdad)
+Do this after every other V2 task and before the Build 2 installer. Check that everything added in
+V2 reached the docs, the Methods page, the translations and the tests:
+- Methods entries: window-AC curve correction (EIR-fFF normalised; Honeybee's window AC ~13 % worse
+  than its EER), evaporative cooler method (ResearchSpecial pad, 100 % OA, water meter), split-unit
+  cooling curves extended to 55 °C (ORNL high-ambient tests), natural ventilation (AM10 stack H/18).
+- Site terrain setting in the UI: EnergyPlus terrain is hard-coded City; City vs Country moves
+  cooling ~10 %. Needs a project setting + Methods line.
+- Uncited values: typical older Iraqi split-unit efficiency, evaporative-cooler pump and fan power
+  (90 W/(m³/s) likely high), ductless fan power, size-dependent efficiency.
+- Evaporative cooler humidity cut-off: only a warning now; decide and document the behaviour.
+- Arabic labels and Arabic failure texts on every new panel (power-cut failures are English in the
+  Arabic UI today); "Import cancelled" line not re-translated on a language switch.
+- docs/ladybug-parity.md up to date with everything V2 added.
+- The person-sized room rule (closed shells under 1.8 m high or 1.5 m² floor become shading
+  objects, issue "not-a-room") in Methods and docs/engines.md.
+- Exports: table-shaped ResultExport (power-cut, overheating), multi-page PDF in src/export/pdf.ts
+  (booklet pages are images only today).
+- BESTEST case 900 cooling (2.76 vs 2.35-2.60 MWh) fixed properly before calling the energy path
+  validated; Methods entries for every E2 HVAC system.
+- Anything else added in V2 and not carried into docs, Methods, translations, notices or tests.
+
 ## Known gaps / next steps
 - Tauri CSP: `script-src` has `'unsafe-eval'` because rhino3dm's embind glue builds functions with `new Function` (review B1); `'wasm-unsafe-eval'` is for all wasm (rhino3dm, web-ifc, Draco, meshopt). web-ifc runs single-threaded (no SharedArrayBuffer, no workers, no blob:); the Draco decoder starts its own blob: workers, already covered by `worker-src 'self' blob:`.
 - Windows build paused until Irfan says go; development and testing run in the cloud with a headless browser. Sun-hours validation against Ladybug is still to do on Windows.
@@ -268,5 +290,5 @@ Main build state at the pause (main 10f8ad6):
 
 ## Architect tools thread (2026-12-11 12:05Z, PAUSED by Irfan)
 - Merged on main: thermal bridges, carbon (CLF 2025, DESNZ), panel scroll keep (PR 11), power-cut study (PR 12, src/architect/powercut, tab energy), site booklet + massing editor (PR 13), massing gumball + laptop GUI-check fixes (PR 16).
-- Code packs (src/architect/codepacks, data/codepacks): this PR (17). 40 rows verified by laptop blind double-read (ADL 2021/2026, AD O, Iraqi 501 Table 4-8/1). Still pending: 14 Al Sa'fat rows (v2.0 2020; Dubai marks it superseded by the 2nd edition Jan 2023: check whether tables changed before promoting), 4 EDGE rows (Part 1 Certification Guidance v3), 1 IECC row. Promote with tools/codepacks/verify-pdf.mjs on the laptop.
+- Code packs (src/architect/codepacks, data/codepacks): merged (PR 17) + verification round: 40 rows (ADL, AD O, Iraqi 501) + 13 Al Sa'fat v2.0 + 4 EDGE verified by laptop blind double-read; Al Sa'fat 2nd edition (Jan 2023) added as 33 verified rows (current; v2.0 rows superseded from 2023-01-01, no effective date stated in the document; it changed LT and the U for WWR >= 40 %). IECC C301.3 zone row stays pending (info only; numbers double-read, signs from one exact HTML read).
 - Traditional cooling (src/architect/cooling): DESIGN.md only, on branch claude/traditional-cooling-1796990142 (1326a28). Evaporative sizing waits for engines' padOutletTemp/padWaterLitresPerHour on main; sardab uses Kusuda-Achenbach (EPW files have no ground rows); badgir parked until analyses' src/ventilation/airflow.ts reaches main.
