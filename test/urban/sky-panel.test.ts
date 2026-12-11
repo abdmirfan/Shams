@@ -8,6 +8,7 @@ import { ar } from "../../src/i18n/ar";
 import { en } from "../../src/i18n/en";
 import { box, FakeEl, fakeHost, fakePool, installDom } from "./fakes";
 import { canyonFloorSvf } from "../../src/urban/svf";
+import { setTreeState } from "../../src/urban/treestore";
 
 type SkyModule = typeof import("../../src/ui/analyses/sky");
 type CanyonModule = typeof import("../../src/ui/analyses/canyon");
@@ -33,13 +34,13 @@ describe("registry and settings", () => {
   });
 
   it("defaults: SVF, surfaces and ground, 1.1 m, 2048 rays, automatic cell", () => {
-    expect(sky.defaultSkySettings()).toEqual({ measure: "svf", surfaces: true, ground: true, groundHeight: 1.1, rays: 2048, cellSize: 0, line: null });
+    expect(sky.defaultSkySettings()).toEqual({ measure: "svf", surfaces: true, ground: true, groundHeight: 1.1, rays: 2048, cellSize: 0, line: null, treeSeason: "leaf" });
   });
 
   it("round-trips through the panel and applySettings(undefined) gives the defaults", () => {
     const h = fakeHost();
     const p = new sky.SkyPanel(h.host);
-    const s = { measure: "exposure" as const, surfaces: false, ground: true, groundHeight: 0, rays: 4096, cellSize: 1.5, line: [[0, -60], [5, 60]] as [number, number][] };
+    const s = { measure: "exposure" as const, surfaces: false, ground: true, groundHeight: 0, rays: 4096, cellSize: 1.5, line: [[0, -60], [5, 60]] as [number, number][], treeSeason: "bare" as const };
     p.applySettings(JSON.parse(JSON.stringify(s)));
     expect(p.getSettings()).toEqual(s);
     p.applySettings(undefined);
@@ -79,6 +80,39 @@ describe("texts", () => {
 });
 
 describe("a run on a box", () => {
+  it("trees: crowns lower the ground's sky view, a bare deciduous crown less; a tree change drops the map", async () => {
+    const root = new THREE.Group();
+    root.add(box(4, 4, 3, 30, 30, "analysis"));
+    const h = fakeHost(root);
+    const panel = new sky.SkyPanel(h.host);
+    (panel as unknown as Priv).pool = fakePool(2);
+    const opts = { ...sky.defaultSkySettings(), cellSize: 4, rays: 1024, surfaces: false };
+    const groundMean = () => sky.setStats(panel.exportData()!.grids, panel.exportData()!.values).find((x) => x.kind === "ground")!.mean;
+    try {
+      setTreeState({ trees: [], leafOffMonths: [12, 1, 2] });
+      panel.applySettings(opts);
+      await panel.run();
+      const plain = groundMean();
+      const tree = { id: 1, preset: "custom", x: 0, y: 0, z: 0, height: 10, crownBase: 3, crownRadius: 6, shape: "ellipsoid" as const, trunkRadius: 0.2, tauLeaf: 0.1, tauBare: 0.6, deciduous: true };
+      setTreeState({ trees: [tree], leafOffMonths: [12, 1, 2] });
+      expect(panel.exportData()).toBeNull();
+      await panel.run();
+      const leaf = groundMean();
+      expect(panel.exportData()!.csv.comments.join(" ")).toContain("Trees: 1, crowns filter");
+      const el = new FakeEl("div");
+      panel.render(el as never);
+      expect(el.text()).toContain("Includes 1 trees");
+      panel.applySettings({ ...opts, treeSeason: "bare" });
+      await panel.run();
+      const bare = groundMean();
+      expect(leaf).toBeLessThan(bare);
+      expect(bare).toBeLessThan(plain);
+    } finally {
+      setTreeState({ trees: [], leafOffMonths: [12, 1, 2] });
+      panel.dispose();
+    }
+  }, 120_000);
+
   it("makes surface and ground results, exports them as 'svf', hides and frees them", async () => {
     const root = new THREE.Group();
     root.add(box(10, 10, 6, 0, 0, "analysis"));

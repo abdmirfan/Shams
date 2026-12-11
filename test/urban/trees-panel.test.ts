@@ -226,7 +226,7 @@ describe("select, edit, delete, undo, clear", () => {
 
 describe("settings", () => {
   it("round trips, and applySettings(undefined) gives no trees and the default months", () => {
-    const { panel } = setup();
+    const { panel, overlayRoot } = setup();
     panel.placeTree(1, 2, 0); panel.placeTree(3, 4, 0);
     panel.setLeafOff(3, true);
     panel.editParam({ crownRadius: 2 });
@@ -236,6 +236,13 @@ describe("settings", () => {
     expect(treeVersion()).toBeGreaterThan(v);
     expect(treeState().trees).toEqual([]);
     expect(treeState().leafOffMonths).toEqual(SORTED_DEFAULT);
+    // A New project (applySettings(undefined)) also clears the trees drawn in the scene group.
+    let drawn = 0;
+    grpOf(overlayRoot).traverse((o) => {
+      if ((o as THREE.InstancedMesh).isInstancedMesh) drawn += (o as THREE.InstancedMesh).count;
+      else if ((o as THREE.Mesh).isMesh && o.visible) drawn++;
+    });
+    expect(drawn).toBe(0);
     panel.applySettings(saved);
     expect(JSON.parse(JSON.stringify(panel.getSettings()))).toEqual(saved);
     expect(serializeTrees().trees).toHaveLength(2);

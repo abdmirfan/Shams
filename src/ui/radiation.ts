@@ -123,7 +123,8 @@ export class RadiationTool {
     this.legendEl = h("div", { class: "legend", hidden: true });
     vp.container.parentElement?.append(this.legendEl);
     // Trees changed: the results no longer match. The cached rays stay valid: the visibility bits
-    // are made without trees (crowns are a separate pass after them, urban/treerun.ts).
+    // are made without trees (crowns are a separate pass after them, urban/treerun.ts). This holds
+    // only while trees never enter the BVH: if they ever do, drop the trace here too.
     onTreesChanged(() => {
       if (this.running) this.running.abort();
       if (this.result) { this.clearResults(); this.rerenderPanel(); }

@@ -19,6 +19,7 @@ import { collectMeshInputs, drawGeometry } from "../../analysis/prepare";
 import type { Cell } from "../../export/csv";
 import { fmt, t } from "../../i18n";
 import { runSvf, SVF_RAYS, type SkyMeasure } from "../../urban/svf";
+import { onTreesChanged, trees } from "../../urban/treestore";
 import { resultMaterial } from "../../viewport/resultmaterial";
 import { h } from "../dom";
 import { methodsLink } from "../methods";
@@ -51,10 +52,12 @@ export interface SkySettings {
   cellSize: number;
   /** The street canyon's centre line (two ground points, model axes), saved with the project; null = none. */
   line: [XY, XY] | null;
+  /** Trees (U3): crowns in leaf, or deciduous crowns leafless. */
+  treeSeason: "leaf" | "bare";
 }
 
 export function defaultSkySettings(): SkySettings {
-  return { measure: "svf", surfaces: true, ground: true, groundHeight: 1.1, rays: SVF_RAYS, cellSize: 0, line: null };
+  return { measure: "svf", surfaces: true, ground: true, groundHeight: 1.1, rays: SVF_RAYS, cellSize: 0, line: null, treeSeason: "leaf" };
 }
 
 /** Saved settings (any version, any junk) to a complete valid SkySettings. */
@@ -70,6 +73,7 @@ export function cleanSkySettings(raw: unknown): SkySettings {
     rays: oneOfNum(o.rays, RAY_CHOICES, d.rays as 2048),
     cellSize: num(o.cellSize, 0, 1000, 0),
     line: cleanLine(o.line),
+    treeSeason: oneOf(o.treeSeason, ["leaf", "bare"] as const, d.treeSeason),
   };
   if (!s.surfaces && !s.ground) s.surfaces = true;
   return s;
@@ -156,6 +160,8 @@ interface Result {
   sets: SetStats[];
   seconds: number;
   legend: Legend & { ticks: number[] };
+  /** Trees in the run (U3). */
+  trees: number;
 }
 
 export interface CanyonResult {
@@ -196,6 +202,9 @@ export class SkyPanel implements AnalysisPanel {
   private groundZCache: number | null = null;
   /** Ray cast of the street tool; tests may replace it. */
   private castOverride: Cast | null = null;
+  private offTrees: () => void;
+  /** The sky map (not the street canyon) is running. */
+  private mapRun = false;
 
   constructor(private host: AnalysisHost) {
     this.resultsRoot.name = "sky-results";
@@ -204,6 +213,13 @@ export class SkyPanel implements AnalysisPanel {
     host.viewport.scene.add(this.resultsRoot, this.lineRoot);
     this.legendEl = h("div", { class: "legend", hidden: true });
     host.viewport.container.parentElement?.append(this.legendEl);
+    // Trees (U3) changed: the sky map no longer matches the scene. The street canyon leaves trees out.
+    this.offTrees = onTreesChanged(() => {
+      if (!this.mapRun && !this.result) return;
+      if (this.mapRun) this.running?.abort();
+      this.clearResults();
+      this.host.rerenderPanel();
+    });
   }
 
   // ---------------------------------------------------------------- AnalysisPanel
@@ -240,6 +256,7 @@ export class SkyPanel implements AnalysisPanel {
   }
 
   dispose() {
+    this.offTrees();
     this.running?.abort();
     this.drawToken++;
     this.picker?.dispose();
@@ -277,7 +294,10 @@ export class SkyPanel implements AnalysisPanel {
         title: exposure ? "sky exposure (share of the sky dome that is visible), one row per grid cell" : "sky view factor (cosine-weighted), one row per grid cell",
         columns: ["kind", "layer", "x_m", "y_m", "z_m", "nx", "ny", "nz", "area_m2", exposure ? "sky_exposure" : "svf"],
         digits: 3,
-        comments: [`Rays per cell: ${r.used.rays} (equal solid angle hemisphere)`, `Ground cells are evaluated ${fnum(r.used.groundHeight, 1)} m above the ground`],
+        comments: [
+          `Rays per cell: ${r.used.rays} (equal solid angle hemisphere)`, `Ground cells are evaluated ${fnum(r.used.groundHeight, 1)} m above the ground`,
+          `Trees: ${r.trees ? `${r.trees}, crowns filter by their transmittance (${r.used.treeSeason === "leaf" ? "in leaf" : "deciduous trees bare"}), trunks block` : "none"}`,
+        ],
         normals: "Normals: unit vectors; surface cells use the face that sees more sky, ground cells the upper side",
       },
     };
@@ -405,6 +425,7 @@ export class SkyPanel implements AnalysisPanel {
       h("label", { class: "field" }, T.measure, selectEl(busy, s.measure, [["svf", T.measureSvf], ["exposure", T.measureExposure]] as [SkyMeasure, string][], (v) => { s.measure = v; this.clearResults(); }, this.after)),
       h("p", { class: "muted small" }, T.measureHint),
       h("label", { class: "field" }, T.rays, selectEl(busy, s.rays, RAY_CHOICES.map((n) => [n, fnum(n)] as [number, string]), (v) => (s.rays = v), this.after)),
+      ...(trees().length ? [h("label", { class: "field" }, T.treeSeason, selectEl(busy, s.treeSeason, [["leaf", T.seasonLeaf], ["bare", T.seasonBare]] as ["leaf" | "bare", string][], (v) => { s.treeSeason = v; this.clearResults(); }, this.after))] : []),
       h("label", { class: "field" }, T.cell, numberEl(busy, s.cellSize || null, { min: 0, max: 1000, step: 0.25, placeholder: `${T.auto} (${fnum(this.autoCell(), 2)})` }, (v) => (s.cellSize = v ?? 0), this.after)),
     );
     return d;
@@ -421,6 +442,7 @@ export class SkyPanel implements AnalysisPanel {
     out.push(h("table", { class: "kv sky-stats" }, head, ...body));
     out.push(h("table", { class: "kv" }, row(T.cellsSize, `${fnum(r.cells)} · ${fnum(r.size, 2)} m`), row(T.raysUsed, fnum(r.used.rays)), row(T.time, `${fnum(r.seconds, 1)} s`)));
     if (r.coarsened) out.push(h("p", { class: "warn" }, fmt(T.coarsened, { s: `${fnum(r.size, 2)} m` })));
+    if (r.trees) out.push(h("p", { class: "muted small" }, fmt(T.treesNote, { n: fnum(r.trees), season: T.treesSeasonWord[r.used.treeSeason] })));
     const sel = (value: string, choices: [string, string][], f: (v: string) => void) =>
       h("select", { class: "rad-select", onchange: (e: Event) => f((e.target as HTMLSelectElement).value) }, ...choices.map(([v, l]) => h("option", { value: v, selected: v === value }, l)));
     out.push(
@@ -459,6 +481,7 @@ export class SkyPanel implements AnalysisPanel {
         row(T.shaded, fmt(T.shadedOf, { s: fnum(m.shadedHours, 1), u: fnum(m.sunUpHours, 1) })),
         row(T.samples, fmt(T.samplesOf, { n: fnum(m.valid), m: fnum(m.total), d: fnum(c.trace.spacing, 1) }))));
       out.push(h("p", { class: "muted small" }, T.note));
+      if (trees().length) out.push(h("p", { class: "muted small" }, t().sky.canyonNoTrees));
       out.push(this.sampleTable(c));
     }
     out.push(h("button", { class: "btn wide", disabled: busy || this.saving, onclick: () => void this.downloadCanyonCsv() }, T.downloadCsv));
@@ -521,6 +544,7 @@ export class SkyPanel implements AnalysisPanel {
     const T = t().sky, TT = t().tasks;
     const s = this.getSettings();
     const ctrl = this.begin(T.task, T.stageGrid);
+    this.mapRun = true;
     try {
       const { north } = this.host.site();
       const pool = (this.pool ??= analysisPool());
@@ -533,15 +557,17 @@ export class SkyPanel implements AnalysisPanel {
       const prep = await pool.prepare({ meshes, cellSize: size, ground: s.ground }, { signal: ctrl.signal, onStage: (st) => this.setStage(stageLabel[st], null) });
       const grids = prep.grids;
       if (!grids.length) throw new Error(s.surfaces ? T.noAnalysis : T.noGround);
+      const treeList = trees();
       const values = await runSvf({
         pool, grids, north, measure: s.measure, rays: s.rays, groundHeight: s.groundHeight, signal: ctrl.signal,
+        trees: treeList.length ? treeList : undefined, treeSeason: s.treeSeason,
         onProgress: (f) => this.setStage(T.stageRays, 0.1 + 0.85 * f),
       });
       if (ctrl.signal.aborted) throw abortErr();
       const nr = niceRange(0, 1, 6);
       const result: Result = {
         grids, values, used: s, size: grids[0].size, coarsened: grids.some((g) => g.coarsened), cells: grids.reduce((n, g) => n + g.count, 0),
-        sets: setStats(grids, values), seconds: (Date.now() - t0) / 1000,
+        sets: setStats(grids, values), seconds: (Date.now() - t0) / 1000, trees: treeList.length,
         legend: { min: 0, max: 1, ticks: nr.ticks, palette: this.colorSet },
       };
       this.result = result;
@@ -550,6 +576,7 @@ export class SkyPanel implements AnalysisPanel {
     } catch (err) {
       this.fail(err);
     } finally {
+      this.mapRun = false;
       this.end();
     }
   }
