@@ -1,0 +1,1309 @@
+{
+ "format": "noor-codepack",
+ "formatVersion": 1,
+ "id": "eu-uk",
+ "packVersion": "2026.12",
+ "name": {
+  "en": "EU / UK",
+  "ar": "الاتحاد الأوروبي / المملكة المتحدة"
+ },
+ "summary": {
+  "en": "England's Approved Documents L (2021 and 2026 editions) and O, CIBSE TM52/TM59, EN 17037, EN 16798-1, ISO 13788, BREEAM.",
+  "ar": "الوثائق المعتمدة L (إصداري 2021 و2026) وO في إنجلترا، وCIBSE TM52/TM59، وEN 17037، وEN 16798-1، وISO 13788، وBREEAM."
+ },
+ "requirements": [
+  {
+   "id": "uk.adl1-2021.t4-1.roof",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 1: Dwellings",
+   "edition": "2021 edition incorporating 2023 amendments",
+   "clause": "para 4.6, Table 4.1",
+   "label": {
+    "en": "Roof",
+    "ar": "سقف"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.16,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 1: Dwellings, 2021 edition incorporating 2023 amendments",
+    "url": "https://assets.publishing.service.gov.uk/media/662a2e3e55e1582b6ca7e592/Approved_Document_L__Conservation_of_fuel_and_power__Volume_1_Dwellings__2021_edition_incorporating_2023_amendments.pdf",
+    "page": "p. 24, Table 4.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "roof",
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveUntil": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl1-2021.t4-1.wall",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 1: Dwellings",
+   "edition": "2021 edition incorporating 2023 amendments",
+   "clause": "para 4.6, Table 4.1",
+   "label": {
+    "en": "External wall",
+    "ar": "جدار خارجي"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.26,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 1: Dwellings, 2021 edition incorporating 2023 amendments",
+    "url": "https://assets.publishing.service.gov.uk/media/662a2e3e55e1582b6ca7e592/Approved_Document_L__Conservation_of_fuel_and_power__Volume_1_Dwellings__2021_edition_incorporating_2023_amendments.pdf",
+    "page": "p. 24, Table 4.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "wall",
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveUntil": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl1-2021.t4-1.exposedFloor",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 1: Dwellings",
+   "edition": "2021 edition incorporating 2023 amendments",
+   "clause": "para 4.6, Table 4.1",
+   "label": {
+    "en": "Floor over outside air",
+    "ar": "أرضية فوق هواء خارجي"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.18,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 1: Dwellings, 2021 edition incorporating 2023 amendments",
+    "url": "https://assets.publishing.service.gov.uk/media/662a2e3e55e1582b6ca7e592/Approved_Document_L__Conservation_of_fuel_and_power__Volume_1_Dwellings__2021_edition_incorporating_2023_amendments.pdf",
+    "page": "p. 24, Table 4.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "exposedFloor",
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveUntil": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl1-2021.t4-1.groundFloor",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 1: Dwellings",
+   "edition": "2021 edition incorporating 2023 amendments",
+   "clause": "para 4.6, Table 4.1",
+   "label": {
+    "en": "Ground floor",
+    "ar": "أرضية على التربة"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.18,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 1: Dwellings, 2021 edition incorporating 2023 amendments",
+    "url": "https://assets.publishing.service.gov.uk/media/662a2e3e55e1582b6ca7e592/Approved_Document_L__Conservation_of_fuel_and_power__Volume_1_Dwellings__2021_edition_incorporating_2023_amendments.pdf",
+    "page": "p. 24, Table 4.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "groundFloor",
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveUntil": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl1-2021.t4-1.partyWall",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 1: Dwellings",
+   "edition": "2021 edition incorporating 2023 amendments",
+   "clause": "para 4.6, Table 4.1",
+   "label": {
+    "en": "Party wall",
+    "ar": "جدار مشترك"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.2,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 1: Dwellings, 2021 edition incorporating 2023 amendments",
+    "url": "https://assets.publishing.service.gov.uk/media/662a2e3e55e1582b6ca7e592/Approved_Document_L__Conservation_of_fuel_and_power__Volume_1_Dwellings__2021_edition_incorporating_2023_amendments.pdf",
+    "page": "p. 24, Table 4.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "partyWall",
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveUntil": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl1-2021.t4-1.window",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 1: Dwellings",
+   "edition": "2021 edition incorporating 2023 amendments",
+   "clause": "para 4.6, Table 4.1",
+   "label": {
+    "en": "Window",
+    "ar": "نافذة"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 1.6,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 1: Dwellings, 2021 edition incorporating 2023 amendments",
+    "url": "https://assets.publishing.service.gov.uk/media/662a2e3e55e1582b6ca7e592/Approved_Document_L__Conservation_of_fuel_and_power__Volume_1_Dwellings__2021_edition_incorporating_2023_amendments.pdf",
+    "page": "p. 24, Table 4.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "window",
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveUntil": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl1-2021.t4-1.rooflight",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 1: Dwellings",
+   "edition": "2021 edition incorporating 2023 amendments",
+   "clause": "para 4.6, Table 4.1",
+   "label": {
+    "en": "Rooflight",
+    "ar": "فتحة سقفية"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 2.2,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 1: Dwellings, 2021 edition incorporating 2023 amendments",
+    "url": "https://assets.publishing.service.gov.uk/media/662a2e3e55e1582b6ca7e592/Approved_Document_L__Conservation_of_fuel_and_power__Volume_1_Dwellings__2021_edition_incorporating_2023_amendments.pdf",
+    "page": "p. 24, Table 4.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "rooflight",
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveUntil": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl1-2021.t4-1.door",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 1: Dwellings",
+   "edition": "2021 edition incorporating 2023 amendments",
+   "clause": "para 4.6, Table 4.1",
+   "label": {
+    "en": "Door (incl. glazed)",
+    "ar": "باب (مع الزجاجي)"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 1.6,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 1: Dwellings, 2021 edition incorporating 2023 amendments",
+    "url": "https://assets.publishing.service.gov.uk/media/662a2e3e55e1582b6ca7e592/Approved_Document_L__Conservation_of_fuel_and_power__Volume_1_Dwellings__2021_edition_incorporating_2023_amendments.pdf",
+    "page": "p. 24, Table 4.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "door",
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveUntil": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl1-2026.t3-1.roof",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 1: Dwellings",
+   "edition": "2026 edition",
+   "clause": "para 3.7, Table 3.1",
+   "label": {
+    "en": "Roof",
+    "ar": "سقف"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.16,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 1: Dwellings, 2026 edition",
+    "url": "https://assets.publishing.service.gov.uk/media/69c122a6cfa346b9d4704a55/ADL1_2026.pdf",
+    "page": "p. 25, Table 3.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "roof",
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveFrom": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl1-2026.t3-1.wall",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 1: Dwellings",
+   "edition": "2026 edition",
+   "clause": "para 3.7, Table 3.1",
+   "label": {
+    "en": "External wall",
+    "ar": "جدار خارجي"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.26,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 1: Dwellings, 2026 edition",
+    "url": "https://assets.publishing.service.gov.uk/media/69c122a6cfa346b9d4704a55/ADL1_2026.pdf",
+    "page": "p. 25, Table 3.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "wall",
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveFrom": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl1-2026.t3-1.exposedFloor",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 1: Dwellings",
+   "edition": "2026 edition",
+   "clause": "para 3.7, Table 3.1",
+   "label": {
+    "en": "Floor over outside air",
+    "ar": "أرضية فوق هواء خارجي"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.18,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 1: Dwellings, 2026 edition",
+    "url": "https://assets.publishing.service.gov.uk/media/69c122a6cfa346b9d4704a55/ADL1_2026.pdf",
+    "page": "p. 25, Table 3.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "exposedFloor",
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveFrom": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl1-2026.t3-1.groundFloor",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 1: Dwellings",
+   "edition": "2026 edition",
+   "clause": "para 3.7, Table 3.1",
+   "label": {
+    "en": "Ground floor",
+    "ar": "أرضية على التربة"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.18,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 1: Dwellings, 2026 edition",
+    "url": "https://assets.publishing.service.gov.uk/media/69c122a6cfa346b9d4704a55/ADL1_2026.pdf",
+    "page": "p. 25, Table 3.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "groundFloor",
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveFrom": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl1-2026.t3-1.partyWall",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 1: Dwellings",
+   "edition": "2026 edition",
+   "clause": "para 3.7, Table 3.1",
+   "label": {
+    "en": "Party wall",
+    "ar": "جدار مشترك"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.2,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 1: Dwellings, 2026 edition",
+    "url": "https://assets.publishing.service.gov.uk/media/69c122a6cfa346b9d4704a55/ADL1_2026.pdf",
+    "page": "p. 25, Table 3.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "partyWall",
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveFrom": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl1-2026.t3-1.window",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 1: Dwellings",
+   "edition": "2026 edition",
+   "clause": "para 3.7, Table 3.1",
+   "label": {
+    "en": "Window",
+    "ar": "نافذة"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 1.6,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 1: Dwellings, 2026 edition",
+    "url": "https://assets.publishing.service.gov.uk/media/69c122a6cfa346b9d4704a55/ADL1_2026.pdf",
+    "page": "p. 25, Table 3.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "window",
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveFrom": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl1-2026.t3-1.rooflight",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 1: Dwellings",
+   "edition": "2026 edition",
+   "clause": "para 3.7, Table 3.1",
+   "label": {
+    "en": "Rooflight",
+    "ar": "فتحة سقفية"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 2.2,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 1: Dwellings, 2026 edition",
+    "url": "https://assets.publishing.service.gov.uk/media/69c122a6cfa346b9d4704a55/ADL1_2026.pdf",
+    "page": "p. 25, Table 3.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "rooflight",
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveFrom": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl1-2026.t3-1.door",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 1: Dwellings",
+   "edition": "2026 edition",
+   "clause": "para 3.7, Table 3.1",
+   "label": {
+    "en": "Door (incl. glazed)",
+    "ar": "باب (مع الزجاجي)"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 1.6,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 1: Dwellings, 2026 edition",
+    "url": "https://assets.publishing.service.gov.uk/media/69c122a6cfa346b9d4704a55/ADL1_2026.pdf",
+    "page": "p. 25, Table 3.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "door",
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveFrom": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl2-2021.t4-1.roof-flat",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 2: Buildings other than dwellings",
+   "edition": "2021 edition incorporating 2023 amendments",
+   "clause": "para 4.5, Table 4.1",
+   "label": {
+    "en": "Flat roof",
+    "ar": "سقف مستوٍ"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.18,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2021 edition incorporating 2023 amendments",
+    "url": "https://assets.publishing.service.gov.uk/media/63d8edbde90e0773d8af2c98/Approved_Document_L__Conservation_of_fuel_and_power__Volume_2_Buildings_other_than_dwellings__2021_edition_incorporating_2023_amendments.pdf",
+    "page": "p. 25, Table 4.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "roof",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveUntil": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl2-2021.t4-1.wall",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 2: Buildings other than dwellings",
+   "edition": "2021 edition incorporating 2023 amendments",
+   "clause": "para 4.5, Table 4.1",
+   "label": {
+    "en": "External wall",
+    "ar": "جدار خارجي"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.26,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2021 edition incorporating 2023 amendments",
+    "url": "https://assets.publishing.service.gov.uk/media/63d8edbde90e0773d8af2c98/Approved_Document_L__Conservation_of_fuel_and_power__Volume_2_Buildings_other_than_dwellings__2021_edition_incorporating_2023_amendments.pdf",
+    "page": "p. 25, Table 4.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "wall",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveUntil": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl2-2021.t4-1.exposedFloor",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 2: Buildings other than dwellings",
+   "edition": "2021 edition incorporating 2023 amendments",
+   "clause": "para 4.5, Table 4.1",
+   "label": {
+    "en": "Floor over outside air",
+    "ar": "أرضية فوق هواء خارجي"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.18,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2021 edition incorporating 2023 amendments",
+    "url": "https://assets.publishing.service.gov.uk/media/63d8edbde90e0773d8af2c98/Approved_Document_L__Conservation_of_fuel_and_power__Volume_2_Buildings_other_than_dwellings__2021_edition_incorporating_2023_amendments.pdf",
+    "page": "p. 25, Table 4.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "exposedFloor",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveUntil": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl2-2021.t4-1.groundFloor",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 2: Buildings other than dwellings",
+   "edition": "2021 edition incorporating 2023 amendments",
+   "clause": "para 4.5, Table 4.1",
+   "label": {
+    "en": "Ground floor",
+    "ar": "أرضية على التربة"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.18,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2021 edition incorporating 2023 amendments",
+    "url": "https://assets.publishing.service.gov.uk/media/63d8edbde90e0773d8af2c98/Approved_Document_L__Conservation_of_fuel_and_power__Volume_2_Buildings_other_than_dwellings__2021_edition_incorporating_2023_amendments.pdf",
+    "page": "p. 25, Table 4.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "groundFloor",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveUntil": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl2-2021.t4-1.window",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 2: Buildings other than dwellings",
+   "edition": "2021 edition incorporating 2023 amendments",
+   "clause": "para 4.5, Table 4.1",
+   "label": {
+    "en": "Window",
+    "ar": "نافذة"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 1.6,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2021 edition incorporating 2023 amendments",
+    "url": "https://assets.publishing.service.gov.uk/media/63d8edbde90e0773d8af2c98/Approved_Document_L__Conservation_of_fuel_and_power__Volume_2_Buildings_other_than_dwellings__2021_edition_incorporating_2023_amendments.pdf",
+    "page": "p. 25, Table 4.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "window",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveUntil": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl2-2021.t4-1.rooflight",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 2: Buildings other than dwellings",
+   "edition": "2021 edition incorporating 2023 amendments",
+   "clause": "para 4.5, Table 4.1",
+   "label": {
+    "en": "Rooflight",
+    "ar": "فتحة سقفية"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 2.2,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2021 edition incorporating 2023 amendments",
+    "url": "https://assets.publishing.service.gov.uk/media/63d8edbde90e0773d8af2c98/Approved_Document_L__Conservation_of_fuel_and_power__Volume_2_Buildings_other_than_dwellings__2021_edition_incorporating_2023_amendments.pdf",
+    "page": "p. 25, Table 4.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "rooflight",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveUntil": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl2-2021.t4-1.door",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 2: Buildings other than dwellings",
+   "edition": "2021 edition incorporating 2023 amendments",
+   "clause": "para 4.5, Table 4.1",
+   "label": {
+    "en": "Door (incl. glazed)",
+    "ar": "باب (مع الزجاجي)"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 1.6,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2021 edition incorporating 2023 amendments",
+    "url": "https://assets.publishing.service.gov.uk/media/63d8edbde90e0773d8af2c98/Approved_Document_L__Conservation_of_fuel_and_power__Volume_2_Buildings_other_than_dwellings__2021_edition_incorporating_2023_amendments.pdf",
+    "page": "p. 25, Table 4.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "door",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveUntil": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl2-2021.t4-1.roof-pitched",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 2: Buildings other than dwellings",
+   "edition": "2021 edition incorporating 2023 amendments",
+   "clause": "para 4.5, Table 4.1",
+   "label": {
+    "en": "Pitched roof",
+    "ar": "سقف مائل"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.16,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2021 edition incorporating 2023 amendments",
+    "url": "https://assets.publishing.service.gov.uk/media/63d8edbde90e0773d8af2c98/Approved_Document_L__Conservation_of_fuel_and_power__Volume_2_Buildings_other_than_dwellings__2021_edition_incorporating_2023_amendments.pdf",
+    "page": "p. 25, Table 4.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "roofPitched",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveUntil": "2027-03-24"
+   },
+   "note": "England only. Noor's library has no pitched-roof construction yet: shown without a value."
+  },
+  {
+   "id": "uk.adl2-2026.t3-1.roof",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 2: Buildings other than dwellings",
+   "edition": "2026 edition",
+   "clause": "para 3.5, Table 3.1",
+   "label": {
+    "en": "Roof",
+    "ar": "سقف"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.18,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2026 edition",
+    "url": "https://assets.publishing.service.gov.uk/media/69c122b9b920af63be1c763b/ADL2_2026.pdf",
+    "page": "p. 26, Table 3.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "roof",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveFrom": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl2-2026.t3-1.wall",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 2: Buildings other than dwellings",
+   "edition": "2026 edition",
+   "clause": "para 3.5, Table 3.1",
+   "label": {
+    "en": "External wall",
+    "ar": "جدار خارجي"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.26,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2026 edition",
+    "url": "https://assets.publishing.service.gov.uk/media/69c122b9b920af63be1c763b/ADL2_2026.pdf",
+    "page": "p. 26, Table 3.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "wall",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveFrom": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl2-2026.t3-1.exposedFloor",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 2: Buildings other than dwellings",
+   "edition": "2026 edition",
+   "clause": "para 3.5, Table 3.1",
+   "label": {
+    "en": "Floor over outside air",
+    "ar": "أرضية فوق هواء خارجي"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.18,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2026 edition",
+    "url": "https://assets.publishing.service.gov.uk/media/69c122b9b920af63be1c763b/ADL2_2026.pdf",
+    "page": "p. 26, Table 3.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "exposedFloor",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveFrom": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl2-2026.t3-1.groundFloor",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 2: Buildings other than dwellings",
+   "edition": "2026 edition",
+   "clause": "para 3.5, Table 3.1",
+   "label": {
+    "en": "Ground floor",
+    "ar": "أرضية على التربة"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.18,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2026 edition",
+    "url": "https://assets.publishing.service.gov.uk/media/69c122b9b920af63be1c763b/ADL2_2026.pdf",
+    "page": "p. 26, Table 3.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "groundFloor",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveFrom": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl2-2026.t3-1.window",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 2: Buildings other than dwellings",
+   "edition": "2026 edition",
+   "clause": "para 3.5, Table 3.1",
+   "label": {
+    "en": "Window",
+    "ar": "نافذة"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 1.6,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2026 edition",
+    "url": "https://assets.publishing.service.gov.uk/media/69c122b9b920af63be1c763b/ADL2_2026.pdf",
+    "page": "p. 26, Table 3.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "window",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveFrom": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl2-2026.t3-1.rooflight",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 2: Buildings other than dwellings",
+   "edition": "2026 edition",
+   "clause": "para 3.5, Table 3.1",
+   "label": {
+    "en": "Rooflight",
+    "ar": "فتحة سقفية"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 2.2,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2026 edition",
+    "url": "https://assets.publishing.service.gov.uk/media/69c122b9b920af63be1c763b/ADL2_2026.pdf",
+    "page": "p. 26, Table 3.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "rooflight",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveFrom": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.adl2-2026.t3-1.door",
+   "check": "envelope.u",
+   "code": "Approved Document L, Volume 2: Buildings other than dwellings",
+   "edition": "2026 edition",
+   "clause": "para 3.5, Table 3.1",
+   "label": {
+    "en": "Door (incl. glazed)",
+    "ar": "باب (مع الزجاجي)"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 1.6,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document L, Volume 2: Buildings other than dwellings, 2026 edition",
+    "url": "https://assets.publishing.service.gov.uk/media/69c122b9b920af63be1c763b/ADL2_2026.pdf",
+    "page": "p. 26, Table 3.1",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "door",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "jurisdiction": "England",
+    "effectiveFrom": "2027-03-24"
+   },
+   "note": "England only. Area-weighted average limiting value for new fabric elements (table note 1). Limiting values are a backstop; the dwelling/building must also pass the target emission and energy rates, which Noor does not compute."
+  },
+  {
+   "id": "uk.ado-2021.tm59",
+   "check": "info",
+   "code": "Approved Document O: Overheating",
+   "edition": "2021 edition",
+   "clause": "paras 2.3(a), 2.4",
+   "label": {
+    "en": "Dynamic thermal modelling route: the home must pass CIBSE TM59",
+    "ar": "مسار النمذجة الحرارية: يجب أن يجتاز المسكن TM59"
+   },
+   "quantity": "method",
+   "unit": "",
+   "comparison": "info",
+   "limit": null,
+   "status": "verified",
+   "source": {
+    "title": "Approved Document O: Overheating, 2021 edition",
+    "url": "https://assets.publishing.service.gov.uk/media/6218c5aad3bf7f4f0b29b624/ADO.pdf",
+    "page": "p. 8, paras 2.3-2.4",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Open Government Licence v3.0 (Crown copyright)",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read from the official text (automated extraction of a sentence, not a table); second human check pending",
+   "applicability": {
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "England"
+   },
+   "note": "England only. AD O itself does not print the TM59 criteria; those are in CIBSE TM59:2017 (paid)."
+  },
+  {
+   "id": "cibse.tm52.c1.share",
+   "check": "tm52.c1.share",
+   "code": "CIBSE TM52",
+   "edition": "2013",
+   "clause": "6.1.2 criterion 1",
+   "label": {
+    "en": "Criterion 1: share of occupied hours with ΔT ≥ 1 K",
+    "ar": "المعيار 1: نسبة الساعات المشغولة مع ΔT ≥ 1 K"
+   },
+   "quantity": "overheating criterion",
+   "unit": "share",
+   "comparison": "max",
+   "limit": null,
+   "status": "needs-purchase",
+   "source": {
+    "title": "CIBSE TM52: The limits of thermal comfort: avoiding overheating in European buildings (2013)",
+    "url": "https://www.cibse.org/knowledge-research/knowledge-portal/tm52-the-limits-of-thermal-comfort-avoiding-overheating-in-european-buildings",
+    "accessed": "2026-12-11"
+   },
+   "licence": "CIBSE publication (paid; free to CIBSE members): values not transcribed",
+   "verifiedBy": null,
+   "applicability": {
+    "buildingTypes": [
+     "nonDwelling"
+    ]
+   },
+   "note": "Noor's overheating panel uses its documented default for this value (research/urban-analysis-part2.md §4.2) until the purchased text is transcribed."
+  },
+  {
+   "id": "cibse.tm52.c2.max",
+   "check": "tm52.c2.max",
+   "code": "CIBSE TM52",
+   "edition": "2013",
+   "clause": "6.1.2 criterion 2",
+   "label": {
+    "en": "Criterion 2: daily weighted exceedance",
+    "ar": "المعيار 2: التجاوز اليومي الموزون"
+   },
+   "quantity": "overheating criterion",
+   "unit": "K·h",
+   "comparison": "max",
+   "limit": null,
+   "status": "needs-purchase",
+   "source": {
+    "title": "CIBSE TM52: The limits of thermal comfort: avoiding overheating in European buildings (2013)",
+    "url": "https://www.cibse.org/knowledge-research/knowledge-portal/tm52-the-limits-of-thermal-comfort-avoiding-overheating-in-european-buildings",
+    "accessed": "2026-12-11"
+   },
+   "licence": "CIBSE publication (paid; free to CIBSE members): values not transcribed",
+   "verifiedBy": null,
+   "applicability": {
+    "buildingTypes": [
+     "nonDwelling"
+    ]
+   },
+   "note": "Noor's overheating panel uses its documented default for this value (research/urban-analysis-part2.md §4.2) until the purchased text is transcribed."
+  },
+  {
+   "id": "cibse.tm52.c3.max",
+   "check": "tm52.c3.max",
+   "code": "CIBSE TM52",
+   "edition": "2013",
+   "clause": "6.1.2 criterion 3",
+   "label": {
+    "en": "Criterion 3: upper limit ΔT",
+    "ar": "المعيار 3: الحد الأعلى ΔT"
+   },
+   "quantity": "overheating criterion",
+   "unit": "K",
+   "comparison": "max",
+   "limit": null,
+   "status": "needs-purchase",
+   "source": {
+    "title": "CIBSE TM52: The limits of thermal comfort: avoiding overheating in European buildings (2013)",
+    "url": "https://www.cibse.org/knowledge-research/knowledge-portal/tm52-the-limits-of-thermal-comfort-avoiding-overheating-in-european-buildings",
+    "accessed": "2026-12-11"
+   },
+   "licence": "CIBSE publication (paid; free to CIBSE members): values not transcribed",
+   "verifiedBy": null,
+   "applicability": {
+    "buildingTypes": [
+     "nonDwelling"
+    ]
+   },
+   "note": "Noor's overheating panel uses its documented default for this value (research/urban-analysis-part2.md §4.2) until the purchased text is transcribed."
+  },
+  {
+   "id": "cibse.tm59.b.limitC",
+   "check": "tm59.b.limitC",
+   "code": "CIBSE TM59",
+   "edition": "2017",
+   "clause": "criterion (b)",
+   "label": {
+    "en": "Bedrooms at night: operative temperature threshold",
+    "ar": "غرف النوم ليلاً: عتبة درجة الحرارة"
+   },
+   "quantity": "overheating criterion",
+   "unit": "°C",
+   "comparison": "max",
+   "limit": null,
+   "status": "needs-purchase",
+   "source": {
+    "title": "CIBSE TM59: Design methodology for the assessment of overheating risk in homes (2017)",
+    "url": "https://www.cibse.org/knowledge-research/knowledge-portal/technical-memorandum-59-design-methodology-for-the-assessment-of-overheating-risk-in-homes",
+    "accessed": "2026-12-11"
+   },
+   "licence": "CIBSE publication (paid; free to CIBSE members): values not transcribed",
+   "verifiedBy": null,
+   "applicability": {
+    "buildingTypes": [
+     "dwelling"
+    ]
+   },
+   "note": "Required by AD O para 2.4 in England. Noor's default is used until transcribed."
+  },
+  {
+   "id": "cibse.tm59.b.maxHours",
+   "check": "tm59.b.maxHours",
+   "code": "CIBSE TM59",
+   "edition": "2017",
+   "clause": "criterion (b)",
+   "label": {
+    "en": "Bedrooms at night: hours allowed above the threshold",
+    "ar": "غرف النوم ليلاً: الساعات المسموحة فوق العتبة"
+   },
+   "quantity": "overheating criterion",
+   "unit": "h",
+   "comparison": "max",
+   "limit": null,
+   "status": "needs-purchase",
+   "source": {
+    "title": "CIBSE TM59: Design methodology for the assessment of overheating risk in homes (2017)",
+    "url": "https://www.cibse.org/knowledge-research/knowledge-portal/technical-memorandum-59-design-methodology-for-the-assessment-of-overheating-risk-in-homes",
+    "accessed": "2026-12-11"
+   },
+   "licence": "CIBSE publication (paid; free to CIBSE members): values not transcribed",
+   "verifiedBy": null,
+   "applicability": {
+    "buildingTypes": [
+     "dwelling"
+    ]
+   },
+   "note": "Required by AD O para 2.4 in England. Noor's default is used until transcribed."
+  },
+  {
+   "id": "en17037.a1",
+   "check": "en17037.a1",
+   "code": "EN 17037",
+   "edition": "2018+A1:2021",
+   "clause": "5.1, Annex A Table A.1",
+   "label": {
+    "en": "Daylight provision target illuminances (minimum / medium / high)",
+    "ar": "أهداف الإضاءة لتوفير ضوء النهار"
+   },
+   "quantity": "illuminance",
+   "unit": "lx",
+   "comparison": "min",
+   "limit": null,
+   "status": "needs-purchase",
+   "source": {
+    "title": "EN 17037:2018+A1:2021 Daylight in buildings",
+    "url": "https://standards.cencenelec.eu/",
+    "accessed": "2026-12-11"
+   },
+   "licence": "CEN standard sold by national bodies (BSI, DIN...): not transcribed",
+   "verifiedBy": null,
+   "note": "The compliance panel's EN 17037 card uses values read from EN 17037:2018 earlier (see compliance/en17037.ts); A1:2021 changes not checked."
+  },
+  {
+   "id": "iso13788.phiSiCr",
+   "check": "iso13788.phiSiCr",
+   "code": "EN ISO 13788",
+   "edition": "2012",
+   "clause": "5.3",
+   "label": {
+    "en": "Critical surface relative humidity for mould",
+    "ar": "الرطوبة النسبية الحرجة على السطح للعفن"
+   },
+   "quantity": "relative humidity",
+   "unit": "share",
+   "comparison": "max",
+   "limit": null,
+   "status": "needs-purchase",
+   "source": {
+    "title": "ISO 13788:2012 Hygrothermal performance of building components: internal surface temperature to avoid critical surface humidity and interstitial condensation",
+    "url": "https://www.iso.org/standard/51615.html",
+    "accessed": "2026-12-11"
+   },
+   "licence": "ISO standard (paid): not transcribed",
+   "verifiedBy": null,
+   "note": "The condensation panel uses 0.8 (its documented default) until transcribed."
+  },
+  {
+   "id": "en16798-1.categories",
+   "check": "info",
+   "code": "EN 16798-1",
+   "edition": "2019",
+   "clause": "Annex B",
+   "label": {
+    "en": "Indoor environment categories (adaptive comfort, ventilation)",
+    "ar": "فئات البيئة الداخلية"
+   },
+   "quantity": "comfort criteria",
+   "unit": "",
+   "comparison": "info",
+   "limit": null,
+   "status": "needs-purchase",
+   "source": {
+    "title": "EN 16798-1:2019 Energy performance of buildings: indoor environmental input parameters",
+    "url": "https://standards.cencenelec.eu/",
+    "accessed": "2026-12-11"
+   },
+   "licence": "CEN standard (paid): not transcribed",
+   "verifiedBy": null
+  },
+  {
+   "id": "breeam.hea01",
+   "check": "info",
+   "code": "BREEAM UK New Construction",
+   "edition": "2018 (v6)",
+   "clause": "Hea 01",
+   "label": {
+    "en": "Daylighting criteria",
+    "ar": "معايير ضوء النهار"
+   },
+   "quantity": "daylight",
+   "unit": "",
+   "comparison": "info",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "BREEAM UK New Construction 2018, Hea 01 Visual comfort",
+    "url": "https://bregroup.com/products/breeam/",
+    "accessed": "2026-12-11"
+   },
+   "licence": "BRE technical manual (free download after registration): not read in this pass",
+   "verifiedBy": null
+  }
+ ]
+}

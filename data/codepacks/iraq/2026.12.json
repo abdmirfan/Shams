@@ -1,0 +1,218 @@
+{
+ "format": "noor-codepack",
+ "formatVersion": 1,
+ "id": "iraq",
+ "packVersion": "2026.12",
+ "name": {
+  "en": "Iraq",
+  "ar": "العراق"
+ },
+ "summary": {
+  "en": "Iraqi Thermal Insulation Code 501 (2013) and Green Architecture Code 508 (2020): the limit tables still need a person to read the printed code.",
+  "ar": "مدونة العزل الحراري 501 (2013) ومدونة العمارة الخضراء 508 (2020): جداول الحدود ما زالت بحاجة إلى قراءة بشرية للمدونة المطبوعة."
+ },
+ "requirements": [
+  {
+   "id": "iq501.u-limit.wall",
+   "check": "envelope.u",
+   "code": "Iraqi Thermal Insulation Code (م.ب.ع 501)",
+   "edition": "2013 (1434 AH)",
+   "clause": "2-5 (Table 1/2-6); 3/3-2 (Table 1/8-4)",
+   "label": {
+    "en": "External wall",
+    "ar": "جدار خارجي"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "مدونة العزل الحراري م.ب.ع 501 (Iraqi Thermal Insulation Code 501)",
+    "url": "https://ibc.moch.gov.iq/wp-content/uploads/2026/03/مدونة-العزل-الحراري.pdf",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the Iraqi Building Council (Ministry of Construction and Housing); values to be cited with clause, text not reprinted",
+   "verifiedBy": null,
+   "applicability": {
+    "element": "wall",
+    "jurisdiction": "Iraq"
+   },
+   "note": "The clauses refer to these tables but their bodies are not in the PDF's text layer (likely images). A person must read the printed tables. Legal status (mandatory or reference) not confirmed."
+  },
+  {
+   "id": "iq501.u-limit.roof",
+   "check": "envelope.u",
+   "code": "Iraqi Thermal Insulation Code (م.ب.ع 501)",
+   "edition": "2013 (1434 AH)",
+   "clause": "2-5 (Table 1/2-6); 3/3-2 (Table 1/8-4)",
+   "label": {
+    "en": "Roof",
+    "ar": "سقف"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "مدونة العزل الحراري م.ب.ع 501 (Iraqi Thermal Insulation Code 501)",
+    "url": "https://ibc.moch.gov.iq/wp-content/uploads/2026/03/مدونة-العزل-الحراري.pdf",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the Iraqi Building Council (Ministry of Construction and Housing); values to be cited with clause, text not reprinted",
+   "verifiedBy": null,
+   "applicability": {
+    "element": "roof",
+    "jurisdiction": "Iraq"
+   },
+   "note": "The clauses refer to these tables but their bodies are not in the PDF's text layer (likely images). A person must read the printed tables. Legal status (mandatory or reference) not confirmed."
+  },
+  {
+   "id": "iq501.u-limit.exposedFloor",
+   "check": "envelope.u",
+   "code": "Iraqi Thermal Insulation Code (م.ب.ع 501)",
+   "edition": "2013 (1434 AH)",
+   "clause": "2-5 (Table 1/2-6); 3/3-2 (Table 1/8-4)",
+   "label": {
+    "en": "Floor over outside air",
+    "ar": "أرضية فوق هواء خارجي"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "مدونة العزل الحراري م.ب.ع 501 (Iraqi Thermal Insulation Code 501)",
+    "url": "https://ibc.moch.gov.iq/wp-content/uploads/2026/03/مدونة-العزل-الحراري.pdf",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the Iraqi Building Council (Ministry of Construction and Housing); values to be cited with clause, text not reprinted",
+   "verifiedBy": null,
+   "applicability": {
+    "element": "exposedFloor",
+    "jurisdiction": "Iraq"
+   },
+   "note": "The clauses refer to these tables but their bodies are not in the PDF's text layer (likely images). A person must read the printed tables. Legal status (mandatory or reference) not confirmed."
+  },
+  {
+   "id": "iq501.u-limit.window",
+   "check": "envelope.u",
+   "code": "Iraqi Thermal Insulation Code (م.ب.ع 501)",
+   "edition": "2013 (1434 AH)",
+   "clause": "2-5 (Table 1/2-6); 3/3-2 (Table 1/8-4)",
+   "label": {
+    "en": "Window",
+    "ar": "نافذة"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "مدونة العزل الحراري م.ب.ع 501 (Iraqi Thermal Insulation Code 501)",
+    "url": "https://ibc.moch.gov.iq/wp-content/uploads/2026/03/مدونة-العزل-الحراري.pdf",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the Iraqi Building Council (Ministry of Construction and Housing); values to be cited with clause, text not reprinted",
+   "verifiedBy": null,
+   "applicability": {
+    "element": "window",
+    "jurisdiction": "Iraq"
+   },
+   "note": "The clauses refer to these tables but their bodies are not in the PDF's text layer (likely images). A person must read the printed tables. Legal status (mandatory or reference) not confirmed."
+  },
+  {
+   "id": "iq508.shgc",
+   "check": "glazing.shgc",
+   "code": "Iraqi Green Architecture Code (م.ب.ع 508)",
+   "edition": "2020 (1440 AH)",
+   "clause": "32/3-1 (as extracted; confirm)",
+   "label": {
+    "en": "Recommended maximum solar heat gain factor of glazing in a warm climate (advisory)",
+    "ar": "الحد الأعلى الموصى به لمعامل اكتساب الحرارة الشمسية للزجاج في المناخ الدافئ (توصية)"
+   },
+   "quantity": "SHGC",
+   "unit": "–",
+   "comparison": "max",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "مدونة العمارة الخضراء م.ب.ع 508 (Iraqi Green Architecture Code 508)",
+    "url": "https://ibc.moch.gov.iq/wp-content/uploads/2026/03/مدونة-العمارة-الخضراء.pdf",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the Iraqi Building Council (Ministry of Construction and Housing); values to be cited with clause, text not reprinted",
+   "verifiedBy": null,
+   "applicability": {
+    "jurisdiction": "Iraq"
+   },
+   "candidate": {
+    "value": 0.4,
+    "seen": "Two automated reads of the OCR text agree on 0.4 and the wording 'ينصح' (advisory); clause and page labels came out differently, so a human must confirm"
+   }
+  },
+  {
+   "id": "iq508.wwr",
+   "check": "info",
+   "code": "Iraqi Green Architecture Code (م.ب.ع 508)",
+   "edition": "2020 (1440 AH)",
+   "clause": "8-3 / 1/8/1-3 (as extracted; confirm)",
+   "label": {
+    "en": "Efficient window-to-wall ratio range for Iraq",
+    "ar": "نسبة النوافذ إلى الواجهة الكفوءة في العراق"
+   },
+   "quantity": "window-to-wall ratio",
+   "unit": "%",
+   "comparison": "info",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "مدونة العمارة الخضراء م.ب.ع 508 (Iraqi Green Architecture Code 508)",
+    "url": "https://ibc.moch.gov.iq/wp-content/uploads/2026/03/مدونة-العمارة-الخضراء.pdf",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the Iraqi Building Council (Ministry of Construction and Housing); values to be cited with clause, text not reprinted",
+   "verifiedBy": null,
+   "applicability": {
+    "jurisdiction": "Iraq"
+   },
+   "candidate": {
+    "value": null,
+    "seen": "Automated reads give a 7-19 % range (digits reversed by the RTL extraction); clause label differs between reads"
+   }
+  },
+  {
+   "id": "iq508.points",
+   "check": "info",
+   "code": "Iraqi Green Architecture Code (م.ب.ع 508)",
+   "edition": "2020 (1440 AH)",
+   "clause": "Tables 1/1-3, 3/1-3, 1/3-3 (as extracted; confirm)",
+   "label": {
+    "en": "Wall and roof U-value point tables; mandatory (asterisked) insulation and window-ratio items",
+    "ar": "جداول نقاط معامل U للجدران والسقوف؛ البنود الإلزامية"
+   },
+   "quantity": "points",
+   "unit": "",
+   "comparison": "info",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "مدونة العمارة الخضراء م.ب.ع 508 (Iraqi Green Architecture Code 508)",
+    "url": "https://ibc.moch.gov.iq/wp-content/uploads/2026/03/مدونة-العمارة-الخضراء.pdf",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the Iraqi Building Council (Ministry of Construction and Housing); values to be cited with clause, text not reprinted",
+   "verifiedBy": null,
+   "applicability": {
+    "jurisdiction": "Iraq"
+   },
+   "candidate": {
+    "value": null,
+    "seen": "Automated read: wall U from 2.285 to 0.308, roof 3.22 to 0.27 W/m²°C; wall and roof insulation asterisked (mandatory) for all building types"
+   }
+  }
+ ]
+}

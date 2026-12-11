@@ -1,0 +1,189 @@
+{
+ "format": "noor-codepack",
+ "formatVersion": 1,
+ "id": "china",
+ "packVersion": "2026.12",
+ "name": {
+  "en": "China",
+  "ar": "الصين"
+ },
+ "summary": {
+  "en": "GB 55015-2021, GB 50189-2015, GB/T 50378-2019, GB 50033-2013, GB 50176-2016: all awaiting a Chinese-reading transcription.",
+  "ar": "GB 55015-2021 وGB 50189-2015 وGB/T 50378-2019 وGB 50033-2013 وGB 50176-2016: كلها بانتظار نقل من قارئ للصينية."
+ },
+ "requirements": [
+  {
+   "id": "gb55015.wall",
+   "check": "envelope.u",
+   "code": "GB 55015",
+   "edition": "2021",
+   "clause": "Chapter 3 envelope tables (not read)",
+   "label": {
+    "en": "External wall",
+    "ar": "جدار خارجي"
+   },
+   "quantity": "传热系数 K",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "GB 55015-2021 建筑节能与可再生能源利用通用规范 (General code for energy efficiency and renewable energy application in buildings)",
+    "url": "https://snamr.shaanxi.gov.cn/sy/ztzl/sbgxhxfpyjhx/bzcx/gjbz/202410/P020250320618912933247.pdf",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Mandatory national code, published free; the official copy found is a scanned image (no text layer) and mohurd.gov.cn was unreachable: needs a Chinese-reading person",
+   "verifiedBy": null,
+   "applicability": {
+    "element": "wall"
+   },
+   "note": "Limits depend on the GB 50176 thermal zone and building type."
+  },
+  {
+   "id": "gb55015.roof",
+   "check": "envelope.u",
+   "code": "GB 55015",
+   "edition": "2021",
+   "clause": "Chapter 3 envelope tables (not read)",
+   "label": {
+    "en": "Roof",
+    "ar": "سقف"
+   },
+   "quantity": "传热系数 K",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "GB 55015-2021 建筑节能与可再生能源利用通用规范 (General code for energy efficiency and renewable energy application in buildings)",
+    "url": "https://snamr.shaanxi.gov.cn/sy/ztzl/sbgxhxfpyjhx/bzcx/gjbz/202410/P020250320618912933247.pdf",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Mandatory national code, published free; the official copy found is a scanned image (no text layer) and mohurd.gov.cn was unreachable: needs a Chinese-reading person",
+   "verifiedBy": null,
+   "applicability": {
+    "element": "roof"
+   },
+   "note": "Limits depend on the GB 50176 thermal zone and building type."
+  },
+  {
+   "id": "gb55015.window",
+   "check": "envelope.u",
+   "code": "GB 55015",
+   "edition": "2021",
+   "clause": "Chapter 3 envelope tables (not read)",
+   "label": {
+    "en": "Window",
+    "ar": "نافذة"
+   },
+   "quantity": "传热系数 K",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "GB 55015-2021 建筑节能与可再生能源利用通用规范 (General code for energy efficiency and renewable energy application in buildings)",
+    "url": "https://snamr.shaanxi.gov.cn/sy/ztzl/sbgxhxfpyjhx/bzcx/gjbz/202410/P020250320618912933247.pdf",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Mandatory national code, published free; the official copy found is a scanned image (no text layer) and mohurd.gov.cn was unreachable: needs a Chinese-reading person",
+   "verifiedBy": null,
+   "applicability": {
+    "element": "window"
+   },
+   "note": "Limits depend on the GB 50176 thermal zone and building type."
+  },
+  {
+   "id": "gb50189.info",
+   "check": "info",
+   "code": "GB 50189",
+   "edition": "2015",
+   "clause": "—",
+   "label": {
+    "en": "Design standard for energy efficiency of public buildings",
+    "ar": "Design standard for energy efficiency of public buildings"
+   },
+   "quantity": "—",
+   "unit": "",
+   "comparison": "info",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "GB 50189-2015 Design standard for energy efficiency of public buildings",
+    "url": "https://openstd.samr.gov.cn/",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Free official text expected (MOHURD / SAMR); not read in this pass: needs a Chinese-reading verification",
+   "verifiedBy": null
+  },
+  {
+   "id": "gbt50378.info",
+   "check": "info",
+   "code": "GB/T 50378",
+   "edition": "2019",
+   "clause": "—",
+   "label": {
+    "en": "Assessment standard for green building",
+    "ar": "Assessment standard for green building"
+   },
+   "quantity": "—",
+   "unit": "",
+   "comparison": "info",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "GB/T 50378-2019 Assessment standard for green building",
+    "url": "https://openstd.samr.gov.cn/",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Free official text expected (MOHURD / SAMR); not read in this pass: needs a Chinese-reading verification",
+   "verifiedBy": null
+  },
+  {
+   "id": "gb50033.info",
+   "check": "info",
+   "code": "GB 50033",
+   "edition": "2013",
+   "clause": "—",
+   "label": {
+    "en": "Standard for daylighting design of buildings",
+    "ar": "Standard for daylighting design of buildings"
+   },
+   "quantity": "—",
+   "unit": "",
+   "comparison": "info",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "GB 50033-2013 Standard for daylighting design of buildings",
+    "url": "https://openstd.samr.gov.cn/",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Free official text expected (MOHURD / SAMR); not read in this pass: needs a Chinese-reading verification",
+   "verifiedBy": null
+  },
+  {
+   "id": "gb50176.info",
+   "check": "info",
+   "code": "GB 50176",
+   "edition": "2016",
+   "clause": "—",
+   "label": {
+    "en": "Code for thermal design of civil buildings (thermal zones)",
+    "ar": "Code for thermal design of civil buildings (thermal zones)"
+   },
+   "quantity": "—",
+   "unit": "",
+   "comparison": "info",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "GB 50176-2016 Code for thermal design of civil buildings (thermal zones)",
+    "url": "https://openstd.samr.gov.cn/",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Free official text expected (MOHURD / SAMR); not read in this pass: needs a Chinese-reading verification",
+   "verifiedBy": null
+  }
+ ]
+}

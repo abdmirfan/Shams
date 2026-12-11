@@ -1,0 +1,176 @@
+{
+ "format": "noor-codepack",
+ "formatVersion": 1,
+ "id": "international",
+ "packVersion": "2026.12",
+ "name": {
+  "en": "International (EDGE)",
+  "ar": "دولي (EDGE)"
+ },
+ "summary": {
+  "en": "IFC EDGE v3 certification thresholds; Noor fills the EDGE input sheet, the EDGE app gives the result.",
+  "ar": "عتبات شهادة EDGE الإصدار 3؛ نور يملأ ورقة مدخلات EDGE، وتطبيق EDGE يعطي النتيجة."
+ },
+ "options": [
+  {
+   "id": "level",
+   "label": {
+    "en": "EDGE level",
+    "ar": "مستوى EDGE"
+   },
+   "values": [
+    {
+     "id": "certified",
+     "label": {
+      "en": "EDGE Certified",
+      "ar": "EDGE Certified"
+     }
+    },
+    {
+     "id": "advanced",
+     "label": {
+      "en": "EDGE Advanced",
+      "ar": "EDGE Advanced"
+     }
+    }
+   ],
+   "default": "certified"
+  }
+ ],
+ "requirements": [
+  {
+   "id": "edge3.energy",
+   "check": "edge.saving",
+   "code": "EDGE",
+   "edition": "Version 3 (EDGE App 3.1.0 and later)",
+   "clause": "Part 1, 'EDGE Certification' / 'EDGE Advanced'",
+   "label": {
+    "en": "Energy savings vs EDGE base case",
+    "ar": "توفير الطاقة مقابل الحالة الأساسية"
+   },
+   "quantity": "saving",
+   "unit": "%",
+   "comparison": "min",
+   "limit": 20,
+   "status": "verified",
+   "source": {
+    "title": "EDGE Part 1: Building Certification Guidance, Version 3 (IFC), released 1 Dec 2024, updated 15 Sep 2026",
+    "url": "https://edgebuildings.com/wp-content/uploads/2024/12/Part-1-EDGE-Building-Certification-Guidance-Rev-1.pdf",
+    "page": "pp. 7-8",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by IFC; EDGE is a trademark of IFC; cited, not reprinted",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read from the official text (automated extraction of a sentence, not a table); second human check pending",
+   "applicability": {
+    "option": {
+     "id": "level",
+     "values": [
+      "certified"
+     ]
+    }
+   },
+   "note": "Noor does not compute EDGE savings (the EDGE app does): shown as the target only. Use the EDGE input sheet in Green pre-checks."
+  },
+  {
+   "id": "edge3.water",
+   "check": "edge.saving",
+   "code": "EDGE",
+   "edition": "Version 3 (EDGE App 3.1.0 and later)",
+   "clause": "Part 1, 'EDGE Certification' / 'EDGE Advanced'",
+   "label": {
+    "en": "Water savings vs base case",
+    "ar": "توفير المياه مقابل الحالة الأساسية"
+   },
+   "quantity": "saving",
+   "unit": "%",
+   "comparison": "min",
+   "limit": 20,
+   "status": "verified",
+   "source": {
+    "title": "EDGE Part 1: Building Certification Guidance, Version 3 (IFC), released 1 Dec 2024, updated 15 Sep 2026",
+    "url": "https://edgebuildings.com/wp-content/uploads/2024/12/Part-1-EDGE-Building-Certification-Guidance-Rev-1.pdf",
+    "page": "pp. 7-8",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by IFC; EDGE is a trademark of IFC; cited, not reprinted",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read from the official text (automated extraction of a sentence, not a table); second human check pending",
+   "applicability": {
+    "option": {
+     "id": "level",
+     "values": [
+      "certified",
+      "advanced"
+     ]
+    }
+   },
+   "note": "Noor does not compute EDGE savings (the EDGE app does): shown as the target only. Use the EDGE input sheet in Green pre-checks."
+  },
+  {
+   "id": "edge3.materials",
+   "check": "edge.saving",
+   "code": "EDGE",
+   "edition": "Version 3 (EDGE App 3.1.0 and later)",
+   "clause": "Part 1, 'EDGE Certification' / 'EDGE Advanced'",
+   "label": {
+    "en": "Embodied carbon in materials savings vs base case",
+    "ar": "توفير الكربون المتجسد في المواد"
+   },
+   "quantity": "saving",
+   "unit": "%",
+   "comparison": "min",
+   "limit": 20,
+   "status": "verified",
+   "source": {
+    "title": "EDGE Part 1: Building Certification Guidance, Version 3 (IFC), released 1 Dec 2024, updated 15 Sep 2026",
+    "url": "https://edgebuildings.com/wp-content/uploads/2024/12/Part-1-EDGE-Building-Certification-Guidance-Rev-1.pdf",
+    "page": "pp. 7-8",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by IFC; EDGE is a trademark of IFC; cited, not reprinted",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read from the official text (automated extraction of a sentence, not a table); second human check pending",
+   "applicability": {
+    "option": {
+     "id": "level",
+     "values": [
+      "certified",
+      "advanced"
+     ]
+    }
+   },
+   "note": "Noor does not compute EDGE savings (the EDGE app does): shown as the target only. Use the EDGE input sheet in Green pre-checks."
+  },
+  {
+   "id": "edge3.energy-advanced",
+   "check": "edge.saving",
+   "code": "EDGE",
+   "edition": "Version 3 (EDGE App 3.1.0 and later)",
+   "clause": "Part 1, 'EDGE Certification' / 'EDGE Advanced'",
+   "label": {
+    "en": "Energy savings for EDGE Advanced",
+    "ar": "توفير الطاقة لمستوى EDGE Advanced"
+   },
+   "quantity": "saving",
+   "unit": "%",
+   "comparison": "min",
+   "limit": 40,
+   "status": "verified",
+   "source": {
+    "title": "EDGE Part 1: Building Certification Guidance, Version 3 (IFC), released 1 Dec 2024, updated 15 Sep 2026",
+    "url": "https://edgebuildings.com/wp-content/uploads/2024/12/Part-1-EDGE-Building-Certification-Guidance-Rev-1.pdf",
+    "page": "pp. 7-8",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by IFC; EDGE is a trademark of IFC; cited, not reprinted",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read from the official text (automated extraction of a sentence, not a table); second human check pending",
+   "applicability": {
+    "option": {
+     "id": "level",
+     "values": [
+      "advanced"
+     ]
+    }
+   },
+   "note": "Noor does not compute EDGE savings (the EDGE app does): shown as the target only. Use the EDGE input sheet in Green pre-checks."
+  }
+ ]
+}

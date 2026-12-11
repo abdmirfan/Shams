@@ -1,0 +1,770 @@
+{
+ "format": "noor-codepack",
+ "formatVersion": 1,
+ "id": "gulf",
+ "packVersion": "2026.12",
+ "name": {
+  "en": "Gulf",
+  "ar": "الخليج"
+ },
+ "summary": {
+  "en": "Dubai Al Sa'fat (verified envelope values), Estidama Pearl, Saudi SBC 601/602, GSAS and Mostadam (not yet transcribed).",
+  "ar": "السعفات في دبي (قيم غلاف محقّقة)، استدامة، كود البناء السعودي 601/602، GSAS ومستدام (لم تُنقل بعد)."
+ },
+ "options": [
+  {
+   "id": "level",
+   "label": {
+    "en": "Al Sa'fat level",
+    "ar": "مستوى السعفات"
+   },
+   "values": [
+    {
+     "id": "silver",
+     "label": {
+      "en": "Silver Sa'fa",
+      "ar": "السعفة الفضية"
+     }
+    },
+    {
+     "id": "golden",
+     "label": {
+      "en": "Golden / Platinum Sa'fa",
+      "ar": "السعفة الذهبية / البلاتينية"
+     }
+    }
+   ],
+   "default": "silver"
+  }
+ ],
+ "requirements": [
+  {
+   "id": "dubai.safat2.501-01.t1.roof.silver",
+   "check": "envelope.u",
+   "code": "Dubai Green Building System (Al Sa'fat)",
+   "edition": "Version 2.0 (2020)",
+   "clause": "501.01, Table (1)",
+   "label": {
+    "en": "Roof",
+    "ar": "سقف"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.3,
+   "status": "verified",
+   "source": {
+    "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
+    "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
+    "page": "Section 501.01, Tables (1) and (2)",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "roof",
+    "option": {
+     "id": "level",
+     "values": [
+      "silver"
+     ]
+    },
+    "jurisdiction": "Dubai"
+   },
+   "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current. Maximum average U-value."
+  },
+  {
+   "id": "dubai.safat2.501-01.t1.roof.golden",
+   "check": "envelope.u",
+   "code": "Dubai Green Building System (Al Sa'fat)",
+   "edition": "Version 2.0 (2020)",
+   "clause": "501.01, Table (1)",
+   "label": {
+    "en": "Roof",
+    "ar": "سقف"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.3,
+   "status": "verified",
+   "source": {
+    "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
+    "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
+    "page": "Section 501.01, Tables (1) and (2)",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "roof",
+    "option": {
+     "id": "level",
+     "values": [
+      "golden"
+     ]
+    },
+    "jurisdiction": "Dubai"
+   },
+   "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current. Maximum average U-value."
+  },
+  {
+   "id": "dubai.safat2.501-01.t1.wall.silver",
+   "check": "envelope.u",
+   "code": "Dubai Green Building System (Al Sa'fat)",
+   "edition": "Version 2.0 (2020)",
+   "clause": "501.01, Table (1)",
+   "label": {
+    "en": "External wall",
+    "ar": "جدار خارجي"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.57,
+   "status": "verified",
+   "source": {
+    "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
+    "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
+    "page": "Section 501.01, Tables (1) and (2)",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "wall",
+    "option": {
+     "id": "level",
+     "values": [
+      "silver"
+     ]
+    },
+    "jurisdiction": "Dubai"
+   },
+   "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current. Maximum average U-value."
+  },
+  {
+   "id": "dubai.safat2.501-01.t1.wall.golden",
+   "check": "envelope.u",
+   "code": "Dubai Green Building System (Al Sa'fat)",
+   "edition": "Version 2.0 (2020)",
+   "clause": "501.01, Table (1)",
+   "label": {
+    "en": "External wall",
+    "ar": "جدار خارجي"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.42,
+   "status": "verified",
+   "source": {
+    "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
+    "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
+    "page": "Section 501.01, Tables (1) and (2)",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "wall",
+    "option": {
+     "id": "level",
+     "values": [
+      "golden"
+     ]
+    },
+    "jurisdiction": "Dubai"
+   },
+   "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current. Maximum average U-value."
+  },
+  {
+   "id": "dubai.safat2.501-01.t1.exposedFloor.silver",
+   "check": "envelope.u",
+   "code": "Dubai Green Building System (Al Sa'fat)",
+   "edition": "Version 2.0 (2020)",
+   "clause": "501.01, Table (1)",
+   "label": {
+    "en": "Floor over outside air",
+    "ar": "أرضية فوق هواء خارجي"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.57,
+   "status": "verified",
+   "source": {
+    "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
+    "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
+    "page": "Section 501.01, Tables (1) and (2)",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "exposedFloor",
+    "option": {
+     "id": "level",
+     "values": [
+      "silver"
+     ]
+    },
+    "jurisdiction": "Dubai"
+   },
+   "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current. Maximum average U-value."
+  },
+  {
+   "id": "dubai.safat2.501-01.t1.exposedFloor.golden",
+   "check": "envelope.u",
+   "code": "Dubai Green Building System (Al Sa'fat)",
+   "edition": "Version 2.0 (2020)",
+   "clause": "501.01, Table (1)",
+   "label": {
+    "en": "Floor over outside air",
+    "ar": "أرضية فوق هواء خارجي"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.42,
+   "status": "verified",
+   "source": {
+    "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
+    "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
+    "page": "Section 501.01, Tables (1) and (2)",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "exposedFloor",
+    "option": {
+     "id": "level",
+     "values": [
+      "golden"
+     ]
+    },
+    "jurisdiction": "Dubai"
+   },
+   "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current. Maximum average U-value."
+  },
+  {
+   "id": "dubai.safat2.501-01.t2.u.silver",
+   "check": "envelope.u",
+   "code": "Dubai Green Building System (Al Sa'fat)",
+   "edition": "Version 2.0 (2020)",
+   "clause": "501.01, Table (2) (WWR < 40 %)",
+   "label": {
+    "en": "Glazing U-value (WWR below 40 %)",
+    "ar": "معامل U للزجاج (نسبة النوافذ أقل من 40 %)"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 2.1,
+   "status": "verified",
+   "source": {
+    "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
+    "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
+    "page": "Section 501.01, Tables (1) and (2)",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "window",
+    "option": {
+     "id": "level",
+     "values": [
+      "silver"
+     ]
+    },
+    "wwr": {
+     "max": 40
+    },
+    "jurisdiction": "Dubai"
+   },
+   "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current."
+  },
+  {
+   "id": "dubai.safat2.501-01.t2.sc.silver",
+   "check": "glazing.sc",
+   "code": "Dubai Green Building System (Al Sa'fat)",
+   "edition": "Version 2.0 (2020)",
+   "clause": "501.01, Table (2) (WWR < 40 %)",
+   "label": {
+    "en": "Glazing shading coefficient (WWR below 40 %)",
+    "ar": "معامل التظليل للزجاج (نسبة النوافذ أقل من 40 %)"
+   },
+   "quantity": "shading coefficient",
+   "unit": "–",
+   "comparison": "max",
+   "limit": 0.4,
+   "status": "verified",
+   "source": {
+    "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
+    "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
+    "page": "Section 501.01, Tables (1) and (2)",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "window",
+    "option": {
+     "id": "level",
+     "values": [
+      "silver"
+     ]
+    },
+    "wwr": {
+     "max": 40
+    },
+    "jurisdiction": "Dubai"
+   },
+   "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current. Noor stores SHGC, not SC: shown without Noor's value."
+  },
+  {
+   "id": "dubai.safat2.501-01.t2.lt.silver",
+   "check": "glazing.vt",
+   "code": "Dubai Green Building System (Al Sa'fat)",
+   "edition": "Version 2.0 (2020)",
+   "clause": "501.01, Table (2) (WWR < 40 %)",
+   "label": {
+    "en": "Glazing light transmittance (WWR below 40 %)",
+    "ar": "النفاذية الضوئية للزجاج (نسبة النوافذ أقل من 40 %)"
+   },
+   "quantity": "light transmittance",
+   "unit": "–",
+   "comparison": "min",
+   "limit": 0.25,
+   "status": "verified",
+   "source": {
+    "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
+    "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
+    "page": "Section 501.01, Tables (1) and (2)",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "window",
+    "option": {
+     "id": "level",
+     "values": [
+      "silver"
+     ]
+    },
+    "wwr": {
+     "max": 40
+    },
+    "jurisdiction": "Dubai"
+   },
+   "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current."
+  },
+  {
+   "id": "dubai.safat2.501-01.t2.u.golden",
+   "check": "envelope.u",
+   "code": "Dubai Green Building System (Al Sa'fat)",
+   "edition": "Version 2.0 (2020)",
+   "clause": "501.01, Table (2) (WWR < 40 %)",
+   "label": {
+    "en": "Glazing U-value (WWR below 40 %)",
+    "ar": "معامل U للزجاج (نسبة النوافذ أقل من 40 %)"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 1.9,
+   "status": "verified",
+   "source": {
+    "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
+    "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
+    "page": "Section 501.01, Tables (1) and (2)",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "window",
+    "option": {
+     "id": "level",
+     "values": [
+      "golden"
+     ]
+    },
+    "wwr": {
+     "max": 40
+    },
+    "jurisdiction": "Dubai"
+   },
+   "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current."
+  },
+  {
+   "id": "dubai.safat2.501-01.t2.sc.golden",
+   "check": "glazing.sc",
+   "code": "Dubai Green Building System (Al Sa'fat)",
+   "edition": "Version 2.0 (2020)",
+   "clause": "501.01, Table (2) (WWR < 40 %)",
+   "label": {
+    "en": "Glazing shading coefficient (WWR below 40 %)",
+    "ar": "معامل التظليل للزجاج (نسبة النوافذ أقل من 40 %)"
+   },
+   "quantity": "shading coefficient",
+   "unit": "–",
+   "comparison": "max",
+   "limit": 0.32,
+   "status": "verified",
+   "source": {
+    "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
+    "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
+    "page": "Section 501.01, Tables (1) and (2)",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "window",
+    "option": {
+     "id": "level",
+     "values": [
+      "golden"
+     ]
+    },
+    "wwr": {
+     "max": 40
+    },
+    "jurisdiction": "Dubai"
+   },
+   "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current. Noor stores SHGC, not SC: shown without Noor's value."
+  },
+  {
+   "id": "dubai.safat2.501-01.t2.lt.golden",
+   "check": "glazing.vt",
+   "code": "Dubai Green Building System (Al Sa'fat)",
+   "edition": "Version 2.0 (2020)",
+   "clause": "501.01, Table (2) (WWR < 40 %)",
+   "label": {
+    "en": "Glazing light transmittance (WWR below 40 %)",
+    "ar": "النفاذية الضوئية للزجاج (نسبة النوافذ أقل من 40 %)"
+   },
+   "quantity": "light transmittance",
+   "unit": "–",
+   "comparison": "min",
+   "limit": 0.25,
+   "status": "verified",
+   "source": {
+    "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
+    "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
+    "page": "Section 501.01, Tables (1) and (2)",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read twice from the official PDF's text (automated extraction), both reads agree; second human check pending",
+   "applicability": {
+    "element": "window",
+    "option": {
+     "id": "level",
+     "values": [
+      "golden"
+     ]
+    },
+    "wwr": {
+     "max": 40
+    },
+    "jurisdiction": "Dubai"
+   },
+   "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current."
+  },
+  {
+   "id": "dubai.safat2.501-01.t3-7",
+   "check": "info",
+   "code": "Dubai Green Building System (Al Sa'fat)",
+   "edition": "Version 2.0 (2020)",
+   "clause": "501.01, Tables (3)-(7)",
+   "label": {
+    "en": "Glazing for WWR 40-60 %, above 60 %, shopfronts, roof glazing",
+    "ar": "الزجاج لنسب 40-60 % وأكثر من 60 % وواجهات المحلات وزجاج السقف"
+   },
+   "quantity": "U-value / SC / LT",
+   "unit": "",
+   "comparison": "info",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
+    "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
+    "page": "Section 501.01, Tables (1) and (2)",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
+   "verifiedBy": null,
+   "candidate": {
+    "value": null,
+    "seen": "Read once by automated extraction (see research/code-packs-sources.md); needs a second read"
+   }
+  },
+  {
+   "id": "dubai.safat2.501-02.villa",
+   "check": "envelope.uAverage",
+   "code": "Dubai Green Building System (Al Sa'fat)",
+   "edition": "Version 2.0 (2020)",
+   "clause": "501.02",
+   "label": {
+    "en": "Villas: average envelope U-value",
+    "ar": "الفلل: متوسط معامل U للغلاف"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": 0.4,
+   "status": "verified",
+   "source": {
+    "title": "Dubai Green Building System (Al Sa'fat), Version 2.0 - 2020",
+    "url": "https://u.ae/-/media/Documents-2023/Safat-English-(1).pdf",
+    "page": "Section 501.01, Tables (1) and (2)",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by the UAE Government portal / Dubai Municipality; values cited with clause, text not reprinted",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read from the official text (automated extraction of a sentence, not a table); second human check pending",
+   "applicability": {
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "Dubai"
+   },
+   "note": "Dubai. New air-conditioned buildings (501.01). A '2nd edition, Jan 2023' PDF is listed on dm.gov.ae but its link redirected to the home page: confirm which edition is current. Noor does not compute an area-weighted envelope average yet: shown without Noor's value."
+  },
+  {
+   "id": "estidama.pbrs1.re-r1",
+   "check": "info",
+   "code": "Estidama Pearl Building Rating System (PBRS)",
+   "edition": "Version 1.0 (2010), Information Bulletin #8",
+   "clause": "RE-R1",
+   "label": {
+    "en": "Minimum energy performance: prescriptive (Abu Dhabi IECC sections 502, 503, 505 + one option of 506) or 12 % better than ASHRAE 90.1-2007 Appendix G",
+    "ar": "الحد الأدنى لأداء الطاقة: مسار وصفي أو تحسين 12 % عن ASHRAE 90.1-2007"
+   },
+   "quantity": "energy improvement",
+   "unit": "%",
+   "comparison": "info",
+   "limit": null,
+   "status": "verified",
+   "source": {
+    "title": "Pearl Building Rating System: Design & Construction, Version 1.0 (April 2010), as amended by Information Bulletin #8 (Feb 2011)",
+    "url": "https://pages.dmt.gov.ae/-/media/F27DD7509985471C85A3E1E80BB04C9A.ashx?download=1",
+    "page": "RE-R1 Minimum Energy Performance",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Published free by Abu Dhabi DMT; cited, not reprinted",
+   "verifiedBy": "Claude agent (Noor code-packs thread), 2026-12-11: read from the official text (automated extraction of a sentence, not a table); second human check pending",
+   "applicability": {
+    "jurisdiction": "Abu Dhabi"
+   },
+   "note": "Abu Dhabi. Noor computes neither route; shown as the requirement only. The prescriptive envelope values are in the Abu Dhabi IECC (ICC, paid)."
+  },
+  {
+   "id": "sbc.601.wall",
+   "check": "envelope.u",
+   "code": "Saudi Building Code SBC 601",
+   "edition": "edition not confirmed",
+   "clause": "envelope U-factor tables (not read)",
+   "label": {
+    "en": "External wall",
+    "ar": "جدار خارجي"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "Saudi Building Code SBC 601 (non-residential) / SBC 602 (residential): Energy Conservation",
+    "url": "https://sbc.gov.sa/",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Official portal sbc.gov.sa could not be reached (robots.txt unreachable); unofficial copies (Scribd) not used",
+   "verifiedBy": null,
+   "applicability": {
+    "element": "wall",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "jurisdiction": "Saudi Arabia"
+   }
+  },
+  {
+   "id": "sbc.601.roof",
+   "check": "envelope.u",
+   "code": "Saudi Building Code SBC 601",
+   "edition": "edition not confirmed",
+   "clause": "envelope U-factor tables (not read)",
+   "label": {
+    "en": "Roof",
+    "ar": "سقف"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "Saudi Building Code SBC 601 (non-residential) / SBC 602 (residential): Energy Conservation",
+    "url": "https://sbc.gov.sa/",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Official portal sbc.gov.sa could not be reached (robots.txt unreachable); unofficial copies (Scribd) not used",
+   "verifiedBy": null,
+   "applicability": {
+    "element": "roof",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "jurisdiction": "Saudi Arabia"
+   }
+  },
+  {
+   "id": "sbc.601.window",
+   "check": "envelope.u",
+   "code": "Saudi Building Code SBC 601",
+   "edition": "edition not confirmed",
+   "clause": "envelope U-factor tables (not read)",
+   "label": {
+    "en": "Window",
+    "ar": "نافذة"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "Saudi Building Code SBC 601 (non-residential) / SBC 602 (residential): Energy Conservation",
+    "url": "https://sbc.gov.sa/",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Official portal sbc.gov.sa could not be reached (robots.txt unreachable); unofficial copies (Scribd) not used",
+   "verifiedBy": null,
+   "applicability": {
+    "element": "window",
+    "buildingTypes": [
+     "nonDwelling"
+    ],
+    "jurisdiction": "Saudi Arabia"
+   }
+  },
+  {
+   "id": "sbc.602.wall",
+   "check": "envelope.u",
+   "code": "Saudi Building Code SBC 602",
+   "edition": "edition not confirmed",
+   "clause": "envelope U-factor tables (not read)",
+   "label": {
+    "en": "External wall",
+    "ar": "جدار خارجي"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "Saudi Building Code SBC 601 (non-residential) / SBC 602 (residential): Energy Conservation",
+    "url": "https://sbc.gov.sa/",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Official portal sbc.gov.sa could not be reached (robots.txt unreachable); unofficial copies (Scribd) not used",
+   "verifiedBy": null,
+   "applicability": {
+    "element": "wall",
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "Saudi Arabia"
+   }
+  },
+  {
+   "id": "sbc.602.roof",
+   "check": "envelope.u",
+   "code": "Saudi Building Code SBC 602",
+   "edition": "edition not confirmed",
+   "clause": "envelope U-factor tables (not read)",
+   "label": {
+    "en": "Roof",
+    "ar": "سقف"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "Saudi Building Code SBC 601 (non-residential) / SBC 602 (residential): Energy Conservation",
+    "url": "https://sbc.gov.sa/",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Official portal sbc.gov.sa could not be reached (robots.txt unreachable); unofficial copies (Scribd) not used",
+   "verifiedBy": null,
+   "applicability": {
+    "element": "roof",
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "Saudi Arabia"
+   }
+  },
+  {
+   "id": "sbc.602.window",
+   "check": "envelope.u",
+   "code": "Saudi Building Code SBC 602",
+   "edition": "edition not confirmed",
+   "clause": "envelope U-factor tables (not read)",
+   "label": {
+    "en": "Window",
+    "ar": "نافذة"
+   },
+   "quantity": "U-value",
+   "unit": "W/m²K",
+   "comparison": "max",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "Saudi Building Code SBC 601 (non-residential) / SBC 602 (residential): Energy Conservation",
+    "url": "https://sbc.gov.sa/",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Official portal sbc.gov.sa could not be reached (robots.txt unreachable); unofficial copies (Scribd) not used",
+   "verifiedBy": null,
+   "applicability": {
+    "element": "window",
+    "buildingTypes": [
+     "dwelling"
+    ],
+    "jurisdiction": "Saudi Arabia"
+   }
+  },
+  {
+   "id": "gsas.mostadam",
+   "check": "info",
+   "code": "GSAS (Qatar) and Mostadam (Saudi Arabia)",
+   "edition": "not looked up",
+   "clause": "—",
+   "label": {
+    "en": "Rating systems not researched in this pass",
+    "ar": "أنظمة تقييم لم تُبحث بعد"
+   },
+   "quantity": "—",
+   "unit": "",
+   "comparison": "info",
+   "limit": null,
+   "status": "not-transcribed",
+   "source": {
+    "title": "GSAS (Global Sustainability Assessment System), Qatar / Mostadam (Saudi Arabia)",
+    "url": "https://www.gord.qa/",
+    "accessed": "2026-12-11"
+   },
+   "licence": "Not checked",
+   "verifiedBy": null
+  }
+ ]
+}
