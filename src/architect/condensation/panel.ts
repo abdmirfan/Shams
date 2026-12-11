@@ -5,6 +5,7 @@
  * construction.ts; the wording and the SVG are in format.ts. This file only
  * draws and wires them.
  */
+import { keepScroll } from "../keepscroll";
 import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
 import { AIR_GAP, constructionUValue } from "../../materials/uvalue";
@@ -85,6 +86,10 @@ export class CondensationPanel {
   }
 
   private build() {
+    keepScroll(this.root, () => this.rebuild());
+  }
+
+  private rebuild() {
     const root = this.root;
     if (!root) return;
     const T = cstr();

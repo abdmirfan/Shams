@@ -9,6 +9,7 @@
  * climate, the humidity class or the cooling setting changes. Each is shown as soon as it is
  * ready, and a failure of the requirement never hides psi.
  */
+import { keepScroll } from "../keepscroll";
 import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
 import type { Construction } from "../../materials/types";
@@ -95,6 +96,10 @@ export class BridgePanel {
   }
 
   private build(recompute = true) {
+    keepScroll(this.root, () => this.rebuild(recompute));
+  }
+
+  private rebuild(recompute = true) {
     const root = this.root;
     if (!root) return;
     const T = bstr();
