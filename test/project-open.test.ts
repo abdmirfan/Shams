@@ -147,7 +147,8 @@ describe("core save and open errors in the user's language (review S6)", () => {
     expect(err("refused")).toMatch(/did not open it/);
     expect(err("workingCopy", { damaged: 0 })).toMatch(/working copy of the model is gone/);
     expect(err("workingCopy", { damaged: 1 })).toMatch(/changed on disk/);
-    expect(err("io")).toBeNull();
+    // A plain io error: the system's words inside a sentence in the user's language.
+    expect(err("io")).toMatch(/^Noor could not read or write a file \(english detail\)/);
     expect(coreErrorText(new Error("plain"))).toBeNull();
     setLang("ar");
     const ar = err("diskFull", { gb: "2.4", drive: "project" })!;
@@ -156,6 +157,7 @@ describe("core save and open errors in the user's language (review S6)", () => {
     for (const [code, p] of [["notAllowed", {}], ["refused", {}], ["workingCopy", { damaged: 0 }], ["workingCopy", { damaged: 1 }]] as const) {
       expect(err(code, p)).not.toMatch(/[A-Za-z]{3}/);
     }
+    expect(err("io")!.replace("english detail", "")).not.toMatch(/[A-Za-z]{3}/);
     setLang("en");
   });
 });

@@ -193,8 +193,10 @@ heavy commit charge pages the whole machine first. So the import:
   vertex + 352 B per triangle + 64 B per vertex position while feature edges are drawn
   (up to 1.5M triangles; STL counts 3 positions per triangle) + 1,280 B per `o`/`g` and per
   `usemtl` + 2x the text of those lines + 384 B per `.mtl` material + 3 bytes per invalid
-  UTF-8 byte (each becomes U+FFFD); only the `.mtl` the OBJ names is decoded (other
-  companions are borrowed, never copied). The scan tokenises lines as the parser does (NBSP
+  UTF-8 byte (each becomes U+FFFD) + the companions' bytes when they are on the heap (an
+  upload; an import from disk maps their cache copies, as the model's) + each `.mtl`'s
+  decoded text; only the `.mtl` the OBJ names is decoded (other companions are borrowed,
+  never copied). The scan tokenises lines as the parser does (NBSP
   etc.). Above the budget it answers `tooBigMemory` {mtris, gb} at once, with an EN + AR
   message (`importErr.tooBigMemory`, which shows {gb}, rounded up to a tenth).
 - **calibration** (`noor-core/tests/estimate_calibration.rs`, its own test binary so nothing
@@ -451,8 +453,9 @@ The layout is the one format.ts writes (same entry names and order; the
 interop test test/project-native.test.ts opens each writer's files with the
 other reader). Model deflate level: 3 for Save, 1 for autosaves (241 MB OBJ:
 level 6 5.6 s / 50 MB, level 3 1.6 s / 53 MB, level 1 1.0 s / 82 MB; reading
-back 1.1 s). Limits on reading: 1000 entries, model 4 GiB, companions 256 MB,
-other entries 64 MB, names relative without `..`, and every entry's inflated
+back 1.1 s). Limits on reading: 1000 entries, model 4 GiB, companions 256 MB
+each and 256 MB together (32 at most), thumbnail 1 MB (a larger one is
+skipped, not refused), other entries 64 MB, names relative without `..`, and every entry's inflated
 length must match the size the zip declares (a lying entry is refused, not
 trusted). Entries of 2 GiB and more get ZIP64 fields. Paths: written as
 save_file_atomic allows; read only for `.noor`/`.shams` files the user chose
@@ -514,6 +517,51 @@ save_file_atomic allows; read only for `.noor`/`.shams` files the user chose
   directory into the temporary file before the file is deleted. It is a few
   kilobytes, and forgetting the writer would leak the file handle on Windows.
 
+### After the re-review of those fixes (reviews/rereview-2gb-fixes.md)
+
+- **Companions together (NB1).** At most 32 files are opened with a model,
+  256 MB together (`import::MAX_COMPANIONS`, `MAX_COMPANION_TOTAL`; the
+  same in types.ts). Only an OBJ's `.mtl` is ever read; textures and a
+  glTF's `.bin` are kept only so a saved project holds what was opened, so
+  one companion at its own 256 MB limit, or many small ones, fit. 32 x 256 MB
+  (8 GiB unpacked from an 8 MB project) does not: one open or import copies
+  at most the model plus 256 MB into the cache. The limits are checked from
+  sizes alone before anything is unpacked, copied or read: in the project
+  read's plan step (`refused`), in `core_import_path` and `core_cache_files`,
+  and in the page before either is called (`companionsTooBig {mb, n}`, EN +
+  AR). An import from disk maps the companions' cache copies instead of
+  reading them onto the heap. Test: `noor-core/tests/companion_limits.rs`
+  (8 x 4 MB against a 16 MB total: refused, nothing unpacked, heap peak
+  under 10 MB; sparse files over the real limit: refused before any copy).
+- **Thumbnails (NS1).** A `thumbnail.png` over 1 MB is skipped unread. The
+  page keeps a thumbnail in recent.json (roaming profile) only when it is a
+  PNG of at most 512 kB and 1024 x 1024 pixels (read from its header), and
+  encodes it with FileReader, off the main thread; outsized ones already in
+  recent.json are dropped at its next write. Home cards decode
+  asynchronously.
+- **Reuse checks the hash (NS2).** A user Save inflates the old entry once
+  and hashes it on the way (1 MB pieces), so an entry whose tag names the
+  user's model but holds other bytes is deflated again from the working
+  copy, never copied.
+- **`gpu_adapters` off the main thread (NS3):** `#[tauri::command(async)]`.
+- **Autosaves out of roaming (NS4).** The move runs on a background thread
+  at start-up (savefile.rs `move_autosaves`). Where `rename` fails (roaming
+  redirected to a server: another volume) the file is copied atomically and
+  the roaming one removed; a file already moved only loses its roaming copy.
+  Each outcome is logged; a file that cannot be moved stays, listed, and is
+  tried again at the next start. recent.json is not rewritten by the core:
+  the page points an entry at the local copy once it is there, and keeps
+  roaming entries still waiting to move.
+- **Thumbnails are the full view (NS5).** `captureThumbnail` settles the
+  simplified view while moving first, as exports do (test/e2e/motion.mjs).
+- **Errors (S6).** Plain `io` errors are shown inside a sentence in the
+  user's language, with the system's own words (in the language Windows is
+  set to) in brackets.
+- **ZIP64 (N11).** `projectfile::tests::a_model_entry_over_2_gib_round_trips_as_zip64`
+  writes a 2.1 GiB model entry, copies it compressed with the hash check and
+  reads both files back. It is `#[ignore]`d (about 30 s, 2.1 GiB of disk):
+  `cargo test -p noor-core --release -- --ignored zip64`.
+
 ## Large meshes on the GPU: display chunks (2 GB work, step 6)
 
 WebGL uploads each vertex attribute and each index as one GPU buffer. On
@@ -558,7 +606,8 @@ therefore drawn as chunks of at most 1 Mi triangles and 1 Mi vertices (at most
   `node test/e2e/motion.mjs` (after `npx vite build`) drags the camera the
   same way twice, once with every frame fast and once with every frame slow.
   It checks, in Shaded and Rendered, that the still images afterwards are
-  identical byte for byte.
+  identical byte for byte, and that a project thumbnail taken during the slow
+  drag is the full view.
 - **Fixed on the way:** after any window resize or export on a high-DPI
   screen, Rendered mode computed ambient occlusion at half resolution. The
   resize hook resized the AO pass to CSS pixels after the composer had sized

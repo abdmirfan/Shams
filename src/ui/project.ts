@@ -11,7 +11,7 @@ import { allCached, nativeProjects, readProjectNative, writeProjectNative, type 
 import { CoreError } from "../native/core";
 import type { ZipLane } from "../project/zip";
 import { startTask } from "./progress";
-import { bytesToDataUrl, getStorage, isTauri, type ProjectBody, type RecentEntry, type SaveResult } from "../project/storage";
+import { getStorage, recentThumbnail, isTauri, type ProjectBody, type RecentEntry, type SaveResult } from "../project/storage";
 import { SITES } from "../site";
 import { h } from "./dom";
 import { Home } from "./home";
@@ -95,6 +95,8 @@ export function coreErrorText(e: unknown): string | null {
     case "notAllowed": return T.notAllowed;
     case "refused": return T.refused;
     case "workingCopy": return Number(e.params.damaged) ? T.workingCopyDamaged : T.workingCopyGone;
+    // The system's own words (in the language Windows is set to) inside a sentence in Noor's (review S6).
+    case "io": return fmt(T.io, { e: e.message });
     default: return null;
   }
 }
@@ -270,7 +272,7 @@ export class ProjectController {
     return {
       name: safeFileName(state.name),
       bytes,
-      meta: { name: state.name, city: this.city(state), siteId: state.site.id, modified: state.modified, thumbnail: thumb ? bytesToDataUrl(thumb) : undefined },
+      meta: { name: state.name, city: this.city(state), siteId: state.site.id, modified: state.modified, thumbnail: await recentThumbnail(thumb) },
     };
   }
 
@@ -324,7 +326,7 @@ export class ProjectController {
       this.refreshChip();
       await this.storage.upsertRecent({
         id: res.id, path: res.path, name: res.name, city: this.city(state), siteId: state.site.id, modified: written.modified, autosave: false,
-        thumbnail: thumb ? bytesToDataUrl(thumb) : undefined,
+        thumbnail: await recentThumbnail(thumb),
       });
       this.toast(T.project.saved);
     } catch (e) {
@@ -372,7 +374,7 @@ export class ProjectController {
   /** Adds an opened project to the recent list (from the parts already read: no second unzip). */
   private async rememberOpened(id: string, path: string | undefined, r: ShamsFiles) {
     try {
-      await this.storage.upsertRecent({ id, path, name: this.name, city: this.city(r.state), siteId: r.state.site.id, modified: r.state.modified, autosave: false, thumbnail: r.thumbnail ? bytesToDataUrl(r.thumbnail) : undefined });
+      await this.storage.upsertRecent({ id, path, name: this.name, city: this.city(r.state), siteId: r.state.site.id, modified: r.state.modified, autosave: false, thumbnail: await recentThumbnail(r.thumbnail) });
     } catch { /* already reported */ }
   }
 

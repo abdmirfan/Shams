@@ -91,6 +91,45 @@ export function bytesToDataUrl(bytes: Uint8Array, mime = "image/png"): string {
   return `data:${mime};base64,${btoa(s)}`;
 }
 
+/**
+ * Largest thumbnail kept in recent.json, and its largest side (review NS1).
+ * Noor writes 512 x 320 PNGs of a few hundred kB; a project file from
+ * elsewhere may hold anything (a 64 MB render froze the window for 3 s on
+ * open, and recent.json is in the roaming profile and is read at every
+ * autosave and Home listing).
+ */
+export const MAX_RECENT_THUMB_BYTES = 512 * 1024;
+export const MAX_THUMB_SIDE = 1024;
+/** A recent.json thumbnail longer than this (written before the limit) is dropped. */
+const MAX_RECENT_THUMB_CHARS = Math.ceil(MAX_RECENT_THUMB_BYTES / 3) * 4 + 32;
+
+/** Width and height from a PNG's header (IHDR), or null when the bytes are not a PNG. */
+export function pngSize(b: Uint8Array): { w: number; h: number } | null {
+  const sig = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (b.length < 24 || sig.some((v, i) => b[i] !== v) || String.fromCharCode(b[12], b[13], b[14], b[15]) !== "IHDR") return null;
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  return { w: dv.getUint32(16), h: dv.getUint32(20) };
+}
+
+/**
+ * A project thumbnail as a data URL for recent.json, or undefined when it is
+ * not a small PNG (over MAX_RECENT_THUMB_BYTES, or a side over
+ * MAX_THUMB_SIDE: a decode bomb for the Home card). Encoded by FileReader,
+ * off the main thread.
+ */
+export async function recentThumbnail(bytes: Uint8Array | null | undefined): Promise<string | undefined> {
+  if (!bytes || bytes.length > MAX_RECENT_THUMB_BYTES) return undefined;
+  const s = pngSize(bytes);
+  if (!s || !s.w || !s.h || s.w > MAX_THUMB_SIDE || s.h > MAX_THUMB_SIDE) return undefined;
+  if (typeof FileReader === "undefined") return bytesToDataUrl(bytes); // tests: a few hundred kB at most
+  return new Promise((resolve) => {
+    const r = new FileReader();
+    r.onload = () => resolve(typeof r.result === "string" ? r.result : undefined);
+    r.onerror = () => resolve(undefined);
+    r.readAsDataURL(new Blob([bytes as BlobPart], { type: "image/png" }));
+  });
+}
+
 const byNewest = (a: RecentEntry, b: RecentEntry) => b.modified.localeCompare(a.modified);
 
 /** Same file, however the path was spelled (Windows paths are case-insensitive; / and \\ both occur). */
@@ -106,7 +145,8 @@ export function tidyRecent(list: RecentEntry[]): RecentEntry[] {
     const k = recentKey(e.id);
     if (seen.has(k)) continue;
     seen.add(k);
-    out.push(e);
+    // An outsized thumbnail from before the limit (review NS1) leaves at the next write.
+    out.push(e.thumbnail && e.thumbnail.length > MAX_RECENT_THUMB_CHARS ? { ...e, thumbnail: undefined } : e);
   }
   return [...out.filter((e) => !e.autosave).slice(0, MAX_RECENT), ...out.filter((e) => e.autosave).slice(0, MAX_AUTOSAVES)].sort(byNewest);
 }
@@ -198,10 +238,29 @@ export class TauriStorage implements ProjectStorage {
     const { recent } = await this.dirs();
     try {
       const list = JSON.parse(await fs.readTextFile(recent));
-      return Array.isArray(list) ? list : [];
+      return Array.isArray(list) ? await this.movedAutosaves(list) : [];
     } catch {
       return [];
     }
+  }
+  /**
+   * Autosaves listed in the roaming folder (Noor before 2.0) that start-up has
+   * moved to the local one (savefile.rs move_autosaves, on a background
+   * thread): their entries point at the new place once the file is there.
+   * One still on its way keeps its old place, so it is never dropped.
+   */
+  private async movedAutosaves(list: RecentEntry[]): Promise<RecentEntry[]> {
+    const d = await this.dirs();
+    const old = await d.join(d.base, "autosave");
+    if (old === d.autosave || !list.some((e) => e.autosave)) return list;
+    const fs = await this.fs();
+    return Promise.all(list.map(async (e) => {
+      if (!e.autosave || typeof e.id !== "string") return e;
+      const name = await d.basename(e.id).catch(() => "");
+      if (!name || e.id !== (await d.join(old, name))) return e;
+      const now = await d.join(d.autosave, name);
+      return (await fs.exists(now).catch(() => false)) ? { ...e, id: now, path: now } : e;
+    }));
   }
   /** Atomic, so a crash mid-write never empties the list (re-review R6). */
   private async writeRecentFile(list: RecentEntry[]) {
@@ -262,7 +321,9 @@ export class TauriStorage implements ProjectStorage {
       });
       for (const old of withTime) if (!keep.includes(old)) await fs.remove(old.path).catch(() => undefined);
       const kept = new Set(keep.map((x) => x.path));
-      const list = (await this.readRecentFile()).filter((e) => !e.autosave || kept.has(e.id));
+      // An autosave still in the roaming folder (its move at start-up is not done yet) stays listed.
+      const roaming = await d.join(d.base, "autosave");
+      const list = (await this.readRecentFile()).filter((e) => !e.autosave || kept.has(e.id) || (roaming !== d.autosave && e.id.startsWith(roaming)));
       await this.writeRecentFile([{ ...meta, id: file, path: file, autosave: true }, ...list.filter((e) => e.id !== file)]);
     });
   }

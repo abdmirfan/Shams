@@ -150,18 +150,19 @@ fn triangle_bytes(tris: u64, positions: u64) -> u64 {
     tris * CORE_BYTES_PER_TRIANGLE + edges
 }
 
-/// What a companion costs: an .mtl is decoded and parsed (decoded text, map
-/// entries); other companions are only hashed (the bytes themselves).
+/// What reading a companion adds to the heap beyond its own bytes: an .mtl
+/// is decoded and parsed (decoded text, map entries); other companions are
+/// only hashed, which holds nothing. Every .mtl is counted (the one the OBJ
+/// names is found only later), so this is an upper bound.
 pub fn estimate_companion(name: &str, bytes: &[u8]) -> u64 {
-    let len = bytes.len() as u64;
     if !name.to_lowercase().ends_with(".mtl") {
-        return len;
+        return 0;
     }
     let newmtl = bytes.split(|&b| b == b'\n').filter(|l| {
         let t = String::from_utf8_lossy(l);
         crate::jsnum::trim_start(&t).starts_with("newmtl")
     }).count() as u64;
-    len + decoded_len(bytes) + newmtl * CORE_BYTES_PER_MTL_MATERIAL
+    decoded_len(bytes) + newmtl * CORE_BYTES_PER_MTL_MATERIAL
 }
 
 /// Counts what the file holds without parsing it.
@@ -331,8 +332,9 @@ fn import_inner(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool
         }
     }
     *est = estimate_with(format, bytes, in_heap, Some(progress))?;
-    // Companions: held as the upload and a copy, plus an .mtl's decoded text and materials.
-    est.bytes += companions.iter().map(|(n, b)| b.len() as u64 + estimate_companion(n, b)).sum::<u64>();
+    // Companions: what is really held (review NB1): the bytes themselves when they came in the
+    // request (in the heap; a mapped cache file is not), plus an .mtl's decoded text and materials.
+    est.bytes += companions.iter().map(|(n, b)| if in_heap { b.len() as u64 } else { 0 } + estimate_companion(n, b)).sum::<u64>();
     if est.bytes > budget {
         return Err(ImportFail::out_of_memory());
     }
@@ -598,6 +600,7 @@ pub fn run(r: &Reader, progress: &Progress) -> Result<Container, String> {
         let b = r.u8_slice(&format!("companion{i}"))?.ok_or_else(|| format!("import: array companion{i} missing"))?;
         companions.push((n, b));
     }
+    check_companions(companions.iter().map(|(_, b)| b.len() as u64)).map_err(|e| e.to_json())?;
     let companions = as_record(companions);
     let options = r.meta.get("options").cloned().unwrap_or(json!({}));
     let t0 = std::time::Instant::now();
@@ -611,6 +614,30 @@ pub fn run(r: &Reader, progress: &Progress) -> Result<Container, String> {
 
 /// The largest companion read from disk (an .mtl or a texture list; never the model).
 pub const MAX_COMPANION_BYTES: u64 = 256 << 20;
+/// Most companions opened with one model (an import, or a project file's
+/// companions/ entries).
+pub const MAX_COMPANIONS: usize = 32;
+/// Most bytes of all companions together (review NB1). Only an OBJ's .mtl is
+/// ever read; other companions (textures, a glTF's .bin) are kept only so a
+/// saved project holds the files that were opened. One companion at its own
+/// limit fits, or many small ones; 32 at 256 MB each (8 GiB, unpacked from an
+/// 8 MB project file) do not. So one import or project open copies at most
+/// the model plus 256 MB into the model cache.
+pub const MAX_COMPANION_TOTAL: u64 = 256 << 20;
+
+/// Refuses a companion list over MAX_COMPANIONS or MAX_COMPANION_TOTAL, from
+/// the sizes alone: called before anything is read or copied.
+pub fn check_companions(sizes: impl IntoIterator<Item = u64>) -> Result<(), ImportFail> {
+    let (mut n, mut total) = (0usize, 0u64);
+    for s in sizes {
+        n += 1;
+        total = total.saturating_add(s);
+    }
+    if n > MAX_COMPANIONS || total > MAX_COMPANION_TOTAL {
+        return Err(ImportFail::new("companionsTooBig").with("mb", MAX_COMPANION_TOTAL >> 20).with("n", MAX_COMPANIONS as u64));
+    }
+    Ok(())
+}
 
 /// Import of a model file on disk (task 2): the model and its companions are
 /// copied into the private cache (hashed on the way) and the model is read
@@ -626,11 +653,20 @@ pub fn run_path(model: &std::path::Path, name: &str, companions: &[(String, std:
         CopyError::Io(e) => fail(e),
     };
     let t0 = std::time::Instant::now();
-    // The size limit before the copy, so a file that will be refused is not copied first.
+    // The size limits before the copy, so files that will be refused are not copied first.
     let size = std::fs::metadata(model).map_err(|e| fail(e.to_string()))?.len();
     if size > MAX_MAPPED_FILE_BYTES {
         return Err(ImportFail::new("tooBig").with("gb", format!("{:.1}", MAX_MAPPED_FILE_BYTES as f64 / (1u64 << 30) as f64)).to_json());
     }
+    let mut comp_sizes = Vec::with_capacity(companions.len());
+    for (_, p) in companions {
+        let size = std::fs::metadata(p).map_err(|e| fail(e.to_string()))?.len();
+        if size > MAX_COMPANION_BYTES {
+            return Err(ImportFail::new("tooBig").with("gb", "0.25").to_json());
+        }
+        comp_sizes.push(size);
+    }
+    check_companions(comp_sizes).map_err(|e| e.to_json())?;
     // A model already in the cache (a project's unpacked model, a re-import) is used where it is:
     // cache files are named by the hash they were checked against when written (review S4).
     let in_cache = |p: &std::path::Path| if p.parent() == Some(cache_dir) { crate::modelfile::Cached::existing(p) } else { None };
@@ -638,23 +674,22 @@ pub fn run_path(model: &std::path::Path, name: &str, companions: &[(String, std:
         Some(c) => c,
         None => copy_into_cache(model, cache_dir, progress).map_err(copy_fail)?,
     };
-    let mut comps: Vec<(String, Vec<u8>)> = Vec::new();
+    // Companions are read through maps of their cache copies, as the model is: none is copied
+    // onto the heap (review NB1); only an .mtl the OBJ uses is decoded.
+    let mut comps: Vec<(String, Mapped)> = Vec::new();
     let mut comp_meta = Vec::new();
     for (n, p) in companions {
-        let size = std::fs::metadata(p).map_err(|e| fail(e.to_string()))?.len();
-        if size > MAX_COMPANION_BYTES {
-            return Err(ImportFail::new("tooBig").with("gb", "0.25").to_json());
-        }
         let c = match in_cache(p) {
             Some(c) => c,
             None => copy_into_cache(p, cache_dir, progress).map_err(copy_fail)?,
         };
-        let bytes = std::fs::read(&c.path).map_err(|e| fail(e.to_string()))?;
         comp_meta.push(json!({ "name": n, "sha256": c.sha256, "size": c.size, "file": c.path.file_name().and_then(|f| f.to_str()).unwrap_or("") }));
-        comps.push((n.clone(), bytes));
+        comps.push((n.clone(), Mapped::open(&c.path).map_err(fail)?));
     }
+    // Again with the sizes copied (a file that grew since it was measured).
+    check_companions(comps.iter().map(|(_, m)| m.bytes().len() as u64)).map_err(|e| e.to_json())?;
     let comps = as_record(comps);
-    let borrowed: Vec<(String, &[u8])> = comps.iter().map(|(n, b)| (n.clone(), b.as_slice())).collect();
+    let borrowed: Vec<(String, &[u8])> = comps.iter().map(|(n, m)| (n.clone(), m.bytes())).collect();
     let map = Mapped::open(&cached.path).map_err(fail)?;
     match import_mapped(name, map.bytes(), &cached.sha256, &borrowed, options, progress) {
         Ok(imp) => {
@@ -670,11 +705,22 @@ pub fn run_path(model: &std::path::Path, name: &str, companions: &[(String, std:
 
 /// Copies files into the model cache (hashed on the way) without importing
 /// them: models the page parses itself (IFC, 3DM, glTF, ...), so a project
-/// saves them from the cache like an OBJ (review S7). A file already in the
-/// cache is used where it is. Answer meta `files`: [{sha256, size, file}] in
-/// the order given. A copy made before a failure is left for pruning.
+/// saves them from the cache like an OBJ (review S7). `files`: the model, then
+/// its companions (held to the companion limits before anything is copied).
+/// A file already in the cache is used where it is. Answer meta `files`:
+/// [{sha256, size, file}] in the order given. A copy made before a failure is
+/// left for pruning.
 pub fn cache_files(files: &[std::path::PathBuf], cache_dir: &std::path::Path, progress: &Progress) -> Result<Container, String> {
     use crate::modelfile::{copy_into_cache, Cached, CopyError};
+    let mut sizes = Vec::with_capacity(files.len());
+    for f in files.iter().skip(1) {
+        let size = std::fs::metadata(f).map_err(|e| ImportFail::new("badFile").with("detail", e.to_string()).to_json())?.len();
+        if size > MAX_COMPANION_BYTES {
+            return Err(ImportFail::new("tooBig").with("gb", "0.25").to_json());
+        }
+        sizes.push(size);
+    }
+    check_companions(sizes).map_err(|e| e.to_json())?;
     let mut out = Vec::with_capacity(files.len());
     for f in files {
         let c = match if f.parent() == Some(cache_dir) { Cached::existing(f) } else { None } {
