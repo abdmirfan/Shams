@@ -11,7 +11,7 @@ import { buildModel, layerMeshes } from "../src/import/importer";
 import { parseModel as parseImport, type ParseEnv } from "../src/import/parse";
 import { prepareLayers } from "../src/import/split";
 import { readLinkHeader } from "../src/link/format";
-import { cleanBlock, corners, emptyModel, footprint, heightOf, modelKey, parseModel, serializeModel, LIMITS, type Block, type MassingModel } from "../src/architect/massing/model";
+import { cleanBlock, corners, emptyModel, footprint, heightOf, modelKey, parseMassing, serializeModel, LIMITS, type Block, type MassingModel } from "../src/architect/massing/model";
 import { addBlock, deleteBlock, duplicateBlock, freeSpot, History, insidePlan, moveBlock, overlapsPlan, resizeFace, rotateBlock, sameModel, setBlock, setHeightByDrag, setRole } from "../src/architect/massing/ops";
 import { blockFaces, blockMesh, blockStats, isClosed, LAYERS, massingSnapshot, meshArea, meshVolume, MASSING_SOURCE } from "../src/architect/massing/mesh";
 import { cellSize, compassOf, massingRadiation, PERIODS, rayHitsBox, summarize } from "../src/architect/massing/solar";
@@ -210,7 +210,7 @@ describe("serialization", () => {
     m = addBlock(m, { x: 1.2345, y: -3, w: 11, d: 9.5, rot: 12.5, floors: 7, floorHeight: 3.35, name: "Tower" }).model;
     m = addBlock(m, { x: 40, role: "context", base: 4 }).model;
     m = deleteBlock(addBlock(m).model, 3);
-    const back = parseModel(JSON.parse(JSON.stringify(serializeModel(m))));
+    const back = parseMassing(JSON.parse(JSON.stringify(serializeModel(m))));
     expect(back).toEqual(m);
     expect(sameModel(back, m)).toBe(true);
     expect(modelKey(back)).toBe(modelKey(m));
@@ -218,12 +218,12 @@ describe("serialization", () => {
   });
 
   it("drops malformed blocks and duplicate ids, clamps the rest, never throws", () => {
-    const m = parseModel({ v: 1, next: 1, blocks: [{ id: 2, w: 5 }, { id: 2, w: 9 }, null, { id: "x" }, { id: 0 }, { id: 5, floors: 1e6, role: "nope" }] });
+    const m = parseMassing({ v: 1, next: 1, blocks: [{ id: 2, w: 5 }, { id: 2, w: 9 }, null, { id: "x" }, { id: 0 }, { id: 5, floors: 1e6, role: "nope" }] });
     expect(m.blocks.map((b) => b.id)).toEqual([2, 5]);
     expect(m.blocks[1]).toMatchObject({ floors: LIMITS.maxFloors, role: "analysis" });
     expect(m.next).toBe(6);
-    expect(parseModel(undefined)).toEqual(emptyModel());
-    expect(parseModel("garbage")).toEqual(emptyModel());
+    expect(parseMassing(undefined)).toEqual(emptyModel());
+    expect(parseMassing("garbage")).toEqual(emptyModel());
   });
 
   it("the key changes with any edit", () => {

@@ -133,7 +133,7 @@ export function toLocal(b: Block, x: number, y: number): [number, number] {
  * massing model, so a project reopens with the same editable blocks. Anything malformed is
  * dropped or clamped, never thrown: an older or hand-edited file still opens.
  */
-export function parseModel(input: unknown): MassingModel {
+export function parseMassing(input: unknown): MassingModel {
   const o = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
   const raw = Array.isArray(o.blocks) ? o.blocks : [];
   const seen = new Set<number>();

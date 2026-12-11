@@ -1,0 +1,139 @@
+// The 3D editor's pointer math without a browser: a camera above the block, pointer events
+// made at the projected screen position of a block or handle, and the resulting edits.
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as THREE from "three";
+import { MassEditor, type EditorHost } from "../src/architect/massing/editor";
+import { addBlock } from "../src/architect/massing/ops";
+import { emptyModel, heightOf, type MassingModel } from "../src/architect/massing/model";
+import { blockFaces } from "../src/architect/massing/mesh";
+
+const W = 1000, H = 800;
+let saved: unknown;
+beforeAll(() => {
+  saved = (globalThis as any).window;
+  (globalThis as any).window = new EventTarget();
+});
+afterAll(() => { (globalThis as any).window = saved; });
+
+function rig(model: MassingModel, offset: [number, number, number] = [0, 0, 0], from = new THREE.Vector3(0, -60, 80)) {
+  const dom = { getBoundingClientRect: () => ({ left: 0, top: 0, width: W, height: H }), style: {} as Record<string, string> };
+  const camera = new THREE.PerspectiveCamera(45, W / H, 0.1, 2000);
+  camera.up.set(0, 0, 1);
+  camera.position.copy(from).add(new THREE.Vector3(...offset));
+  camera.lookAt(new THREE.Vector3(...offset));
+  camera.updateMatrixWorld(true);
+  const vp = { overlayRoot: new THREE.Group(), renderer: { domElement: dom }, camera, invalidateShadows() {}, requestRender() {} };
+  let m = model;
+  let sel: number | null = null;
+  const log: string[] = [];
+  const host: EditorHost = {
+    model: () => m,
+    selected: () => sel,
+    select: (id) => { sel = id; ed.sync(); log.push(`select ${id}`); },
+    preview: (x) => { m = x; ed.sync(); },
+    commit: (x) => { m = x; log.push("commit"); },
+    remove: (id) => log.push(`remove ${id}`),
+    undo: () => log.push("undo"),
+    redo: () => log.push("redo"),
+    offset: () => offset,
+  };
+  const ed = new MassEditor(vp as never, host);
+  ed.setActive(true);
+  const screen = (p: THREE.Vector3) => {
+    const v = p.clone().add(new THREE.Vector3(...offset)).project(camera);
+    return { x: ((v.x + 1) / 2) * W, y: ((1 - v.y) / 2) * H };
+  };
+  const ev = (x: number, y: number, extra: Record<string, unknown> = {}) =>
+    ({ button: 0, clientX: x, clientY: y, target: dom, altKey: false, stopPropagation() {}, preventDefault() {}, ...extra }) as unknown as PointerEvent;
+  const e = ed as any;
+  const drag = (from: { x: number; y: number }, to: { x: number; y: number }, steps = 10, alt = false) => {
+    e.onDown(ev(from.x, from.y));
+    for (let k = 1; k <= steps; k++) e.onMove(ev(from.x + ((to.x - from.x) * k) / steps, from.y + ((to.y - from.y) * k) / steps, { altKey: alt }));
+    e.onUp(ev(to.x, to.y));
+  };
+  return { ed, host, log, screen, drag, ev, get model() { return m; }, select: (id: number) => host.select(id), handles: () => (ed as any).handles.children as THREE.Mesh[] };
+}
+
+describe("massing editor pointer math", () => {
+  const start = addBlock(emptyModel(), { x: 0, y: 0, w: 12, d: 8, floors: 3 }).model;
+
+  for (const offset of [[0, 0, 0], [37.5, -12, 0]] as [number, number, number][]) {
+    it(`dragging a block moves it on the ground with 0.5 m steps (offset ${offset})`, () => {
+      const r = rig(start, offset);
+      const roof = new THREE.Vector3(0, 0, heightOf(start.blocks[0]));
+      const a = r.screen(roof);
+      const b = r.screen(roof.clone().add(new THREE.Vector3(7.3, 4.1, 0)));
+      r.drag(a, b);
+      expect(r.log).toEqual(["select 1", "commit"]);
+      const blk = r.model.blocks[0];
+      expect(blk.x).toBe(7.5);
+      expect(blk.y).toBe(4);
+      expect(blk.w).toBe(12);
+    });
+  }
+
+  it("dragging a side handle moves that face only; the opposite face stays", () => {
+    const r = rig(start);
+    r.select(1);
+    const h = r.handles().find((x) => x.userData.handle?.face === "+x")!;
+    const p = h.position.clone();
+    r.drag(r.screen(p), r.screen(p.clone().add(new THREE.Vector3(5, 0, 0))));
+    const b = r.model.blocks[0];
+    expect(b.w).toBe(17);
+    const minus = blockFaces(b).find((f) => f.kind === "-x")!.quad;
+    expect(minus[0]).toBeCloseTo(-6, 6);
+  });
+
+  it("dragging the roof handle changes whole floors", () => {
+    const r = rig(start, [0, 0, 0], new THREE.Vector3(0, -80, 20));
+    r.select(1);
+    const h = r.handles().find((x) => x.userData.handle?.kind === "top")!;
+    const p = h.position.clone();
+    r.drag(r.screen(p), r.screen(p.clone().add(new THREE.Vector3(0, 0, 6.6))));
+    expect(r.model.blocks[0].floors).toBe(5); // 9.6 m + 6.6 m = 16.2 m = 5.06 floors of 3.2 m
+  });
+
+  it("dragging the rotate handle turns the block in 5 degree steps; Alt turns freely", () => {
+    const r = rig(start, [0, 0, 0], new THREE.Vector3(0, -1, 120));
+    r.select(1);
+    const h = r.handles().find((x) => x.userData.handle?.kind === "rotate")!;
+    const p = h.position.clone();
+    const a0 = Math.atan2(p.y, p.x);
+    const rad = Math.hypot(p.x, p.y);
+    const to = new THREE.Vector3(rad * Math.cos(a0 + (32 * Math.PI) / 180), rad * Math.sin(a0 + (32 * Math.PI) / 180), p.z);
+    r.drag(r.screen(p), r.screen(to));
+    expect(r.model.blocks[0].rot).toBe(30);
+    const r2 = rig(start, [0, 0, 0], new THREE.Vector3(0, -1, 120));
+    r2.select(1);
+    const h2 = r2.handles().find((x) => x.userData.handle?.kind === "rotate")!;
+    r2.drag(r2.screen(h2.position.clone()), r2.screen(to), 10, true);
+    expect(Math.abs(r2.model.blocks[0].rot - 32)).toBeLessThan(1.5);
+  });
+
+  it("a click on empty ground deselects; keys reach the host", () => {
+    const r = rig(start);
+    r.select(1);
+    const e = r.ed as any;
+    e.onDown(r.ev(5, 5));
+    e.onUp(r.ev(6, 5));
+    expect(r.log.at(-1)).toBe("select null");
+    r.select(1);
+    const key = (k: string, mods: Record<string, boolean> = {}) => e.onKey({ key: k, target: null, ctrlKey: false, metaKey: false, shiftKey: false, preventDefault() {}, ...mods });
+    key("Delete");
+    key("z", { ctrlKey: true });
+    key("y", { ctrlKey: true });
+    key("Z", { ctrlKey: true, shiftKey: true });
+    expect(r.log.slice(-4)).toEqual(["remove 1", "undo", "redo", "redo"]);
+  });
+
+  it("draws one mesh and one edge set per block, closed and casting shadows", () => {
+    const two = addBlock(start, { x: 30, role: "context" }).model;
+    const r = rig(two);
+    const g = (r.ed as any).blocksGroup as THREE.Group;
+    const meshes = g.children.filter((c) => (c as THREE.Mesh).isMesh && !(c as THREE.LineSegments).isLineSegments) as THREE.Mesh[];
+    expect(meshes.length).toBe(2);
+    expect(meshes.every((m) => m.castShadow && m.receiveShadow)).toBe(true);
+    r.ed.dispose();
+    expect(g.children.length).toBe(0);
+  });
+});
