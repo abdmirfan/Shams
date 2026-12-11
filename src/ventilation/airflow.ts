@@ -229,13 +229,28 @@ export function hourFlow(s: FlowSetup, openings: Opening[], h: HourState, single
     for (let i = 0; i < n; i++) m += openingFlow(s.cd, w[i], openings[i].z0, openings[i].z1, pw[i] - pin, b, rhoO, rhoI);
     return m;
   };
-  // net() falls as p_in rises: all air enters below lo, all leaves above hi.
-  let a = lo - 1, c = hi + 1;
-  for (let it = 0; it < 200 && c - a > 1e-14 * (1 + Math.abs(a) + Math.abs(c)); it++) {
-    const m = (a + c) / 2;
-    if (net(m) > 0) a = m; else c = m;
+  // net() falls as p_in rises: all air enters below lo, all leaves above hi. Root by the Illinois
+  // variant of regula falsi (keeps the bracket, converges superlinearly), with a bisection step
+  // whenever it stalls.
+  let a = lo - 1, c = hi + 1, fa = net(a), fc = net(c), side = 0;
+  const scale = Math.max(Math.abs(fa), Math.abs(fc));
+  let pin = (a + c) / 2;
+  for (let it = 0; it < 200; it++) {
+    const width = c - a;
+    let m = fa === fc ? (a + c) / 2 : (a * fc - c * fa) / (fc - fa);
+    if (!(m > a && m < c)) m = (a + c) / 2;
+    const fm = net(m);
+    pin = m;
+    if (fm === 0 || Math.abs(fm) < 1e-13 * scale || width < 1e-14 * (1 + Math.abs(a) + Math.abs(c))) break;
+    if (fm > 0) { a = m; fa = fm; if (side === 1) fc /= 2; side = 1; }
+    else { c = m; fc = fm; if (side === -1) fa /= 2; side = -1; }
+    if (c - a > 0.5 * width && it % 4 === 3) {
+      // Slow shrink: bisect once.
+      const b2 = (a + c) / 2, fb = net(b2);
+      if (fb > 0) { a = b2; fa = fb; } else { c = b2; fc = fb; }
+      side = 0;
+    }
   }
-  const pin = (a + c) / 2;
   let inMass = 0;
   for (let i = 0; i < n; i++) {
     const o = openings[i];
