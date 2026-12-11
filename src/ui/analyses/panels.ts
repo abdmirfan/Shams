@@ -64,7 +64,7 @@ export class AnalysisPanels {
 
   /** Some panel's run is in progress. */
   running(): boolean {
-    for (const p of this.panels.values()) if (p.isRunning?.()) return true;
+    for (const p of this.panels.values()) if (p.isRunning()) return true;
     return false;
   }
 

@@ -367,6 +367,25 @@ describe("controller", () => {
     }
   });
 
+  it("a late status of an earlier start is ignored (re-review N3)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { c, STOPPED, status, settle, finish, restart } = await setup();
+      status(1, { code: "noor-47960-old" }); await settle(); await finish();
+      restart();
+      status(0, { code: "noor-47961-new" });
+      // The old run's last status arrives after the new run's.
+      c.onStatus({ ...STOPPED, running: true, epoch: 1, source: "rhino", revision: 1, code: "noor-47960-old" });
+      expect(c.status.code).toBe("noor-47961-new");
+      expect(c.status.epoch).toBe(2);
+      // A stopped status is always taken.
+      c.onStatus({ ...STOPPED });
+      expect(c.status.running).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a pause from a load cancelled by Stop does not carry into the next start", async () => {
     vi.useFakeTimers();
     try {

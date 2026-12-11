@@ -181,6 +181,9 @@ export class LinkController {
   }
 
   onStatus(s: LinkStatus) {
+    // A status of an earlier start arriving late (after Stop, or after a quick Stop then Start):
+    // it would show a dead link code. Epochs grow with each start (re-review N3).
+    if (s.running && s.epoch && this.epoch && s.epoch < this.epoch) return;
     if (s.epoch && s.epoch !== this.epoch) {
       // A new start of the link: its revisions count from 1 again. What is on screen came from
       // an earlier run, so any revision of this one is newer; the root is kept, so the same

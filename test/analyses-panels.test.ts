@@ -13,6 +13,7 @@ function fake(id: string, log: string[]): AnalysisModule {
         render: (el) => { el.textContent = id; },
         setActive: (on) => log.push(`${id} ${on ? "on" : "off"}`),
         dispose: () => log.push(`dispose ${id}`),
+        isRunning: () => false,
         exportData: () => ({ kind: id } as never),
         onModelChange: () => log.push(`stale ${id}`),
         getSettings: () => settings,
