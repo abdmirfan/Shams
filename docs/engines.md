@@ -125,6 +125,36 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
 - **Cancel.** A cancel may arrive before the run registers. It is then kept, and the run starts as cancelled. On Windows each run is in its own Job Object, so cancel ends the program and everything it started; OpenStudio's Ruby starts EnergyPlus, for example. If Noor crashes, Windows kills them too. After a normal exit, anything the program left running is ended as well.
 - **Power.** The computer is kept from sleeping while a run is going (`SetThreadExecutionState`), which covers technical-risk W1. Checkpoints for long runs belong to each engine's driver, such as per-building EnergyPlus runs or CFD time steps.
 
+## Rooms from the model (E1)
+
+`makeRooms(input, opts)` in `src/energy/rooms.ts` turns the imported objects into the energy model's rooms, windows and shades.
+It uses plain data and no THREE, and runs in a worker. A model of 1,200 box rooms takes about 0.7 s in Node.
+
+- Input:
+  - each object comes as metres-world `positions` and `index`, with a `kind`: room, glass, shade, context or ignore, from click-to-assign and the glass class;
+  - `ifcClass` is optional.
+- Rooms:
+  - a room object's vertices are welded (1 mm) and its T-junctions split;
+  - it must then be closed, two faces per edge, and orientable, or it is refused with an EN/AR issue (not-closed, non-manifold, mixed-normals, hollow, too-detailed, tiny);
+  - each closed shell is one room, oriented outward;
+  - coplanar, edge-connected triangles within 1° become one face;
+  - face type comes from tilt: under 60° from up is a roof, over 130° is a floor, otherwise a wall.
+- Adjacency:
+  - opposite-facing faces of different rooms within 1 cm are intersected, so each shared part becomes a pair of `surface` faces, the same polygon reversed;
+  - the rest stays outdoors, and floors at the lowest floor height count as ground;
+  - same-facing overlaps are reported as overlapping rooms;
+  - this matches Honeybee's `intersect_adjacency` and `solve_adjacency` exactly on a 7-room test with split walls, a room in the middle of a wall, stacked rooms and an L arrangement. Honeybee is used as a check only.
+- EnergyPlus rules:
+  - surfaces have no holes, so a face with a hole is cut through each hole;
+  - outdoor faces are split into convex pieces, by ear clipping plus Hertel-Mehlhorn, because EnergyPlus shading needs convex sunlit surfaces;
+  - the generated test building runs in EnergyPlus 25.2 with no warnings, and its zone volumes are exact.
+- Windows:
+  - each glass region goes onto the nearest parallel room face within 0.5 m and is clipped to it, so glass in a wall's thickness and a glass box both give one window;
+  - glass on a face between two rooms is left out, with an issue;
+  - windows covering more than 99 % of a face are shrunk to 99 %;
+  - windows are operable by default, but curtain walls and skylights are not; `openFraction` is 0.5.
+- 2D clipping uses clipper2-ts (BSL-1.0) at 0.1 mm. Each corner of the original model keeps its exact coordinates.
+
 ## Tests
 
 - `cargo test -p noor-engines`: 53 tests, plus the env-gated `installed_pack` checks (the EnergyPlus one runs a real simulation through the runner).
