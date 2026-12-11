@@ -10,6 +10,7 @@ import { lang, onLang } from "../../i18n";
 import { AIR_GAP, constructionUValue } from "../../materials/uvalue";
 import { CONSTRUCTIONS, getConstruction, getMaterial, prop } from "../../materials/library";
 import type { Construction } from "../../materials/types";
+import { combinedLayerR } from "./combined";
 import { checkConstruction, monthlyClimate, vapourLayers, type ConstructionCheck } from "./construction";
 import { fill, AR, EN, type CStrings } from "./strings";
 import { chartSvg, criticalMonth, interfaceLabels, iso, monthRows, verdictLines } from "./format";
@@ -155,7 +156,7 @@ export class CondensationPanel {
         h("tbody", {}, ...rows.map((w) => h("tr", {}, h("th", { scope: "row" }, w.month), h("td", {}, w.mode), h("td", {}, w.ti), h("td", {}, w.te), h("td", {}, w.water))))));
     const cm = criticalMonth(r);
     const u = constructionUValue(c.kind, c.layers, (id) => prop(id, "conductivity"), c.exposure ?? "exterior");
-    const layers = vapourLayers(c, u.layerR, prop, vapourTight).layers.reverse();
+    const layers = vapourLayers(c, combinedLayerR(c.layers, u), prop, vapourTight).layers.reverse();
     const chart = chartSvg(r.months[cm], layers, name, T, cm);
     const box = h("div", { class: "condensation-chart" });
     box.innerHTML = chart.svg; // generated here from numbers and escaped strings

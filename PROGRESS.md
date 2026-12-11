@@ -258,3 +258,8 @@ Main build state at the pause (main 0db560a):
 - Tile overlap margin is capped at a quarter of the tile (512 px in AO modes): at A1/600 DPI the AO reach can exceed it, so faint AO seams are possible there (not seen at A3/300).
 - storage.ts (.noor save) still appends ".noor" to a dialog path without the fallback that exports now have (save.ts `expectedPath`); verify on Windows whether the dialog already adds the extension.
 - Sheet notes column leaves white space above the title block when there is little text.
+
+## Architect tools thread (2026-12-11 09:50Z)
+- Thermal bridges (src/architect/bridges): built, reviewed (project files reviews/review-thermal-bridges.md), all should-fix items fixed; this PR.
+- Carbon data (CLF 2025 baselines from the report PDF, DESNZ A4 defaults): PR 6.
+- In progress: site-analysis booklet then massing editor (branch claude/site-booklet-*); power-cut scenario waits on the engines' buildEnergyModel; code packs after.
