@@ -6,9 +6,10 @@
  * Rendering is on demand: nothing is drawn until something changes.
  */
 import * as THREE from "three";
-import { DisplayChunker, type ChunkProgress } from "./chunks";
+import { DisplayChunker, needsChunks, type ChunkProgress } from "./chunks";
 import { toModelAxes } from "../solar/time";
 import { Navigation, type NavScheme } from "./navigation";
+import { MotionQuality } from "./motion";
 import { onTheme, viewColors } from "../theme";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
@@ -101,7 +102,10 @@ export class Viewport {
     onTheme(() => this.applyTheme());
     this.applyTheme();
 
-    this.nav = new Navigation(this.camera, this.renderer.domElement, () => this.requestRender());
+    this.nav = new Navigation(this.camera, this.renderer.domElement, () => {
+      this.motion.moved();
+      this.requestRender();
+    });
     // Double-click the middle button (wheel) = zoom extents, as in Rhino and Revit.
     this.renderer.domElement.addEventListener("auxclick", (e) => {
       if (e.button === 1 && e.detail === 2) this.fit();
@@ -127,6 +131,45 @@ export class Viewport {
 
   requestRender() {
     this.dirty = true;
+  }
+  /**
+   * Simplified view while the camera moves on a slow machine (motion.ts): pixel ratio 1 here;
+   * edges and ambient occlusion are dropped by whoever registered `onLightweight` (display.ts).
+   */
+  readonly motion = new MotionQuality((light) => {
+    if (!this.exportSize) this.renderer.setPixelRatio(light ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.lightweightHooks.forEach((f) => f(light));
+    this.resize(); // composer and overlays follow the pixel ratio; the full view is drawn once more on the way back
+  });
+  private lightweightHooks: ((light: boolean) => void)[] = [];
+  /** Called when the simplified view while moving starts (true) and ends (false). */
+  onLightweight(f: (light: boolean) => void) {
+    this.lightweightHooks.push(f);
+  }
+  private lastTick = 0;
+  private lastTickDrew = false;
+  /**
+   * About how many bytes of video memory the model's geometry takes: shown meshes and lines
+   * uploaded as they are, plus the chunks of large ones (their source is never uploaded).
+   * Textures, the shadow map and the frame buffers come on top.
+   */
+  displayBytes(): number {
+    let n = this.chunks.bytes;
+    const seen = new Set<object>(); // parts share their layer's arrays: count each array once
+    const add = (a: { array?: { byteLength: number } | null } | null | undefined) => {
+      const arr = a?.array;
+      if (arr && !seen.has(arr)) {
+        seen.add(arr);
+        n += arr.byteLength;
+      }
+    };
+    this.modelRoot.traverseVisible((o) => {
+      const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+      if (!g?.isBufferGeometry || needsChunks(g)) return;
+      for (const a of Object.values(g.attributes)) add(a as unknown as Parameters<typeof add>[0]);
+      add(g.index as unknown as Parameters<typeof add>[0]);
+    });
+    return n;
   }
   /** Large meshes are drawn as chunks built a few per frame (chunks.ts). */
   readonly chunks = new DisplayChunker();
@@ -164,10 +207,16 @@ export class Viewport {
     this.onRenderHooks.push(f);
   }
 
-  private loop = () => {
+  private loop = (now = performance.now()) => {
     requestAnimationFrame(this.loop);
+    const drewBefore = this.lastTickDrew;
+    const dt = now - this.lastTick;
+    this.lastTick = now;
+    this.lastTickDrew = false;
     if (!this.dirty || this.gpuLost) return;
     this.dirty = false;
+    this.lastTickDrew = true;
+    if (drewBefore) this.motion.frame(dt); // frames back to back: the interval is what one frame costs
     // Large meshes: build this frame's chunks first (they upload in this draw); more frames until all are built.
     const v = this.chunks.version;
     if (this.chunks.prepare(this.scene)) this.dirty = true;
@@ -185,6 +234,7 @@ export class Viewport {
    * pixel ratio 1 for offscreen tiles; null goes back to the screen size.
    */
   setExportSize(size: { w: number; h: number } | null) {
+    if (size) this.motion.settle(); // exports always draw the full view
     this.exportSize = size;
     if (size) {
       this.renderer.setPixelRatio(1);

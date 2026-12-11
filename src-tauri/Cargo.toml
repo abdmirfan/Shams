@@ -23,6 +23,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 noor-core = { path = "noor-core" }
 
+# Video memory of the graphics card (gpu.rs); already in the tree through Tauri.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Graphics_Dxgi"] }
+
 [workspace]
 members = ["noor-core"]
 

@@ -8,6 +8,7 @@ export const en = {
   bigView: {
     preparing: "Preparing the view of a large model: {p} %",
     gpuLost: "The graphics card was reset. The model will be drawn again when it is back.",
+    vram: "This model needs about {need} GB of graphics memory to show, and this graphics card has {have} GB. The view may be slow and the card may reset. Hiding context layers you do not need helps. Calculations and exports always use the full model.",
   },
   services: {
     pickGlass: "Click a glass object in the 3D view (Esc to cancel).",
@@ -65,7 +66,7 @@ export const en = {
   theme: { title: "Theme", system: "System", light: "Light", dark: "Dark" },
   sunpath: { show: "Sun path", months: "Month arcs", hours: "Hour lines", shadows: "Shadows" },
   lang: "العربية",
-  gpu: { using: "Graphics", integratedWarn: "Noor is using the built-in graphics chip. If this laptop also has an NVIDIA or AMD graphics card, set Noor to \"High performance\" in Windows Settings > System > Display > Graphics for smoother 3D.", softwareWarn: "3D is running without graphics acceleration and will be slow. Update the graphics driver.", dismiss: "Don't show again" },
+  gpu: { using: "Graphics", integratedWarn: "Noor is using the built-in graphics chip. If this laptop also has an NVIDIA or AMD graphics card, set Noor to \"High performance\" in Windows Settings > System > Display > Graphics for smoother 3D.", softwareWarn: "3D is running without graphics acceleration and will be slow. Update the graphics driver.", dismiss: "Don't show again", dismissOnce: "Close" },
   display: { contextTitle: "Colour of context layers in Rendered mode", contextWhite: "Context: plain white", contextFile: "Context: file colours", title: "Display mode", shaded: "Shaded", rendered: "Rendered", arctic: "Arctic", ghosted: "Ghosted", wireframe: "Wireframe" },
   monthsShort: ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"],
   sunHours: {

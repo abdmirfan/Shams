@@ -34,7 +34,7 @@ import { AnalysisPanels, isAnalysisRail, railId, TAB_ICONS, type AnalysisRailId 
 import { makeServices } from "./analyses/services";
 import { ClimateTool } from "./climate";
 import { ExportTool } from "./export";
-import { classifyGpu, shortGpuName } from "./gpu";
+import { classifyGpu, gpuAdapters, shortGpuName, videoMemory } from "./gpu";
 import type { BlobFile, ProjectState, RadiationSettings, SunHoursSettings } from "../project/format";
 import { ProjectController, type KeptModel, type PreparedModel, type ProjectHost } from "./project";
 import { setTaskHost, startTask } from "./progress";
@@ -959,6 +959,28 @@ export class App implements ProjectHost {
     if (visible) (this.els.north.firstChild as SVGElement).style.transform = `rotate(${Math.atan2(dx, -dy)}rad)`;
   }
 
+  private vram: Promise<number | null> | null = null;
+
+  /**
+   * Once a model is drawn: warns when its geometry takes most of the graphics card's memory
+   * (the driver may then reset the card). A hint only; nothing is simplified.
+   */
+  private async checkVideoMemory(root: THREE.Object3D) {
+    await this.vp.displayReady();
+    this.vram ??= gpuAdapters().then((a) => videoMemory(a, this.gpu));
+    const vram = await this.vram;
+    if (!vram || this.s.model?.root !== root) return;
+    const need = this.vp.displayBytes();
+    if (need < 0.6 * vram) return;
+    const gb = (b: number) => (b / 2 ** 30).toFixed(1);
+    clear(this.els.banner);
+    this.els.banner.append(
+      h("span", {}, fmt(t().bigView.vram, { need: gb(need), have: gb(vram) })),
+      h("button", { class: "btn small-btn", onclick: () => (this.els.banner.hidden = true) }, t().gpu.dismissOnce),
+    );
+    this.els.banner.hidden = false;
+  }
+
   private checkGpu() {
     const cls = classifyGpu(this.gpu);
     const T = t();
@@ -1080,6 +1102,7 @@ export class App implements ProjectHost {
           setDisplayUnit(model.report.units);
           this.afterModelChange();
           this.vp.setView("persp");
+          void this.checkVideoMemory(model.root);
         },
       };
     } catch (err) {

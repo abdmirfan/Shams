@@ -543,3 +543,31 @@ therefore drawn as chunks of at most 1 Mi triangles and 1 Mi vertices (at most
   from the model after a lost GPU context is restored.
 - Hover and selection tints on a chunked layer copy the object's own
   positions instead of borrowing (and so uploading) the layer's.
+
+### Simpler view while moving, and the graphics-memory warning (step 6)
+
+- **While the camera moves on a slow machine** (src/viewport/motion.ts), the
+  view goes "light" after 3 frames in a row that each take more than 1/24 s.
+  Only frames drawn back to back while navigating count. In the light view:
+  - the pixel ratio drops to 1;
+  - the edges are hidden (except in Wireframe);
+  - ambient occlusion is off.
+
+  The full view returns 250 ms after the last camera move. Exports switch to
+  it at once. A machine that keeps up never sees a change.
+  `node test/e2e/motion.mjs` (after `npx vite build`) drags the camera the
+  same way twice, once with every frame fast and once with every frame slow.
+  It checks, in Shaded and Rendered, that the still images afterwards are
+  identical byte for byte.
+- **Fixed on the way:** after any window resize or export on a high-DPI
+  screen, Rendered mode computed ambient occlusion at half resolution. The
+  resize hook resized the AO pass to CSS pixels after the composer had sized
+  it correctly.
+- **Graphics memory.** On Windows, `gpu_adapters` (src-tauri/src/gpu.rs,
+  DXGI) reports each adapter's dedicated and shared memory. The page picks
+  the adapter named in the WebGL renderer string, or else the largest. For an
+  integrated chip (under 1 GB dedicated), dedicated plus shared memory
+  counts. Once a model is drawn, `vp.displayBytes()` sums the geometry buffers
+  that are uploaded, chunks included. If that is 60 % or more of the card's
+  memory, a dismissable notice says so. The notice is a hint only: nothing is
+  simplified, and analyses and exports always use the full model.

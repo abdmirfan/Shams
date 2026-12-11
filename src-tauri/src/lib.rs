@@ -5,6 +5,7 @@
 
 mod core;
 mod guard;
+mod gpu;
 mod radiance;
 mod radiance_core;
 mod projectio;
@@ -98,6 +99,7 @@ pub fn run() {
             core::core_cache_files,
             core::model_cache_read,
             core::model_cache_touch,
+            gpu::gpu_adapters,
             core::core_blob_write,
             core::core_blob_read,
             core::core_blob_free,

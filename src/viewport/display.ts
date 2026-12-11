@@ -104,16 +104,25 @@ export class Display {
   private envTex: THREE.Texture | null = null;
   private renderedCache = new Map<string, THREE.MeshStandardMaterial>();
   private sunAltitude = 45;
+  private lightweight = false;
 
   constructor(private vp: Viewport) {
     vp.renderOverride = (renderer, scene, camera) => this.render(renderer, scene, camera);
     vp.onResize((w, h) => {
       // Exports render at pixel ratio 1 (src/export/render.ts): follow the renderer's ratio.
       this.composer?.setPixelRatio(vp.renderer.getPixelRatio());
-      this.composer?.setSize(w, h);
-      this.aoPass?.setSize(w, h);
+      this.composer?.setSize(w, h); // sizes every pass at w x h times the pixel ratio (the AO pass too)
     });
     vp.modelRoot.addEventListener("childadded", () => this.refresh());
+    // Simplified view while the camera moves on a slow machine (motion.ts): no edges (except in
+    // wireframe, where they are the model) and no ambient occlusion until it stops.
+    vp.onLightweight((light) => {
+      this.lightweight = light;
+      for (const m of [EDGES.dark, EDGES.light]) m.visible = !light;
+      for (const m of [EDGES.wire, EDGES.wireContext]) m.visible = true;
+      if (this.aoPass) this.aoPass.enabled = !light;
+      vp.requestRender();
+    });
     onTheme(() => {
       this.applyEdgeColors();
       this.updateBackground();
@@ -255,6 +264,7 @@ export class Display {
     this.renderPass = new RenderPass(vp.scene, vp.camera);
     this.renderPass.clearAlpha = 0;
     this.aoPass = new ShamsGTAOPass(vp.scene, vp.camera, size.x, size.y);
+    this.aoPass.enabled = !this.lightweight;
     this.aoPass.output = GTAOPass.OUTPUT.Default;
     this.aoPass.updateGtaoMaterial({ radius: Math.max(vp.sceneRadius * 0.04, 0.4), distanceExponent: 1.5, thickness: 2, scale: 1, samples: 24 });
     // Stronger denoise: AO shading reads as a smooth gradient, not grain.
