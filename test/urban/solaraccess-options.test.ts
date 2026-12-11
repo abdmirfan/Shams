@@ -163,3 +163,32 @@ describe("the site is saved with the settings (review S9)", () => {
     r.panel.dispose();
   }, 60_000);
 });
+
+describe("envelope legend and mesh colours (review S3)", () => {
+  it("tick labels keep the decimals the step needs", async () => {
+    const { tickLabels, tickDecimals } = await import("../../src/ui/analyses/urbancommon");
+    const { niceRange } = await import("../../src/analysis");
+    expect(tickLabels(niceRange(0, 1.5, 6).ticks)).toEqual(["0.0", "0.5", "1.0", "1.5"]);
+    expect(tickLabels([0, 0.25, 0.5])).toEqual(["0.00", "0.25", "0.50"]);
+    expect(tickDecimals([0, 5, 10])).toBe(0);
+    const labels = tickLabels(niceRange(0, 4.2, 6).ticks);
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+
+  it("the mesh is coloured on the legend's scale: the top tick, not the highest height", async () => {
+    const { paletteRgb, srgbToLinear } = await import("../../src/analysis");
+    const r = await runPanel(northBlock(), {});
+    const nr = (r.panel as unknown as { envelopeRange(e: Run): { max: number; ticks: number[] } }).envelopeRange(r.env);
+    expect(nr.max).toBeGreaterThan(r.env.summary.rightsMax); // e.g. 6.8 m drawn on a 0-8 m legend
+    const ex = r.panel.exportData()!;
+    expect(ex.legend.max).toBe(nr.max);
+    const mesh = ex.root.children[0] as THREE.Mesh;
+    const pos = mesh.geometry.getAttribute("position"), col = mesh.geometry.getAttribute("color");
+    for (let i = 0; i < r.env.run.lattice.count; i++) {
+      const rgb = paletteRgb(pos.getZ(i) / nr.max, (ex.legend.palette ?? "original") as never);
+      expect(col.getX(i)).toBeCloseTo(srgbToLinear(rgb[0]), 5);
+      expect(col.getZ(i)).toBeCloseTo(srgbToLinear(rgb[2]), 5);
+    }
+    r.panel.dispose();
+  }, 60_000);
+});

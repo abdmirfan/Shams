@@ -31,7 +31,7 @@ import {
 import { disposeOverlay, GroundPicker, polylineOverlay, type XY } from "./groundpick";
 import { setStats, type SetStats } from "./sky";
 import type { AnalysisHost, AnalysisModule, AnalysisPanel } from "./index";
-import { abortErr, bool, drawLegend, fnum, hoyLabel, int, num, numberEl, oneOf, oneOfNum, rnd, row, saveCsv, selectEl, Slicer, toggle } from "./urbancommon";
+import { abortErr, bool, drawLegend, fnum, hoyLabel, int, num, numberEl, oneOf, oneOfNum, rnd, row, saveCsv, selectEl, Slicer, tickLabels, toggle } from "./urbancommon";
 
 // ------------------------------------------------------------------ settings
 
@@ -448,8 +448,7 @@ export class SolarAccessPanel implements AnalysisPanel {
     const e = this.env;
     if (!e) return null;
     const shown = this.shownEnvelope(e);
-    const max = this.envelopeMax(e);
-    const nr = niceRange(0, max > 0 ? max : 1, 6);
+    const nr = this.envelopeRange(e);
     return {
       kind: "envelope",
       grids: [envelopeGrid(e.run, shown, e.baseZ)], values: [shown], legend: { min: 0, max: nr.max, ticks: nr.ticks, palette: this.colorSet }, stats: this.envelopeStats(e, shown),
@@ -507,6 +506,12 @@ export class SolarAccessPanel implements AnalysisPanel {
       if (v !== "rights") m = Math.max(m, e.run.collection[i]);
     }
     return m;
+  }
+
+  /** The legend's range: 0 to a nice top above the highest drawn height. */
+  envelopeRange(e: EnvelopeRun): { min: number; max: number; ticks: number[] } {
+    const m = this.envelopeMax(e);
+    return niceRange(0, m > 0 ? m : 1, 6);
   }
 
   private envelopeStats(e: EnvelopeRun, shown: Float32Array): ResultExport["stats"] {
@@ -968,14 +973,14 @@ export class SolarAccessPanel implements AnalysisPanel {
     if (this.lastKind === "vsc" && this.vsc) {
       const r = this.vsc;
       drawLegend(this.legendEl, {
-        title: T.legendVsc, sub: this.vscLabel(r), palette: r.legend.palette ?? "original", ticks: r.legend.ticks.map((v) => fnum(v, 0)),
+        title: T.legendVsc, sub: this.vscLabel(r), palette: r.legend.palette ?? "original", ticks: tickLabels(r.legend.ticks),
         mark: { at: BRE_VSC_PERCENT / VSC_LEGEND_MAX, label: fmt(T.legendMark, { g: BRE_VSC_PERCENT }) }, grey: r.used.verticalOnly ? T.legendGrey : undefined,
       });
       this.legendEl.hidden = !show;
     } else if (this.env) {
       const e = this.env;
-      const nr = niceRange(0, this.envelopeMax(e) > 0 ? this.envelopeMax(e) : 1, 6);
-      drawLegend(this.legendEl, { title: T.legendEnvelope, sub: this.envLabel(e), palette: this.colorSet, ticks: nr.ticks.map((v) => fnum(v, 0)) });
+      const nr = this.envelopeRange(e);
+      drawLegend(this.legendEl, { title: T.legendEnvelope, sub: this.envLabel(e), palette: this.colorSet, ticks: tickLabels(nr.ticks) });
       this.legendEl.hidden = !show;
     } else this.legendEl.hidden = true;
   }
@@ -1016,7 +1021,8 @@ export class SolarAccessPanel implements AnalysisPanel {
     const e = this.env;
     if (!e) return;
     const token = ++this.drawToken;
-    const max = Math.max(this.envelopeMax(e), 1e-6);
+    // Coloured on the legend's scale (0 to its top tick), so a colour means the height the legend gives it (review S3).
+    const max = this.envelopeRange(e).max;
     const parts: THREE.Mesh[] = [];
     const which = e.used.view === "both" ? (["rights", "collection"] as const) : ([e.used.view] as const);
     for (const k of which) {

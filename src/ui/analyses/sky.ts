@@ -30,7 +30,7 @@ import {
 import { disposeOverlay, GroundPicker, polylineOverlay, type XY } from "./groundpick";
 import type { AnalysisHost, AnalysisModule, AnalysisPanel } from "./index";
 import {
-  abortErr, bool, drawLegend, fnum, modelMinZ, num, numberEl, oneOf, oneOfNum, rnd, row, saveCsv, selectEl, Slicer, toggle,
+  abortErr, bool, drawLegend, fnum, modelMinZ, num, numberEl, oneOf, oneOfNum, rnd, row, saveCsv, selectEl, Slicer, tickLabels, toggle,
 } from "./urbancommon";
 
 // ------------------------------------------------------------------ settings
@@ -634,7 +634,7 @@ export class SkyPanel implements AnalysisPanel {
   private renderLegend() {
     const r = this.result;
     if (!r) { this.legendEl.hidden = true; return; }
-    drawLegend(this.legendEl, { title: this.legendTitle(r), sub: this.resultLabel(r), palette: r.legend.palette ?? "original", ticks: r.legend.ticks.map((v) => fnum(v, 1)) });
+    drawLegend(this.legendEl, { title: this.legendTitle(r), sub: this.resultLabel(r), palette: r.legend.palette ?? "original", ticks: tickLabels(r.legend.ticks) });
     this.legendEl.hidden = !this.showResults || !this.active;
   }
 
