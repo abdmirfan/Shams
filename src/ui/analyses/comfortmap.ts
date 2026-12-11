@@ -21,6 +21,7 @@ import { BUILDING_SPINUP_DAYS, PERSON_HEIGHT, runComfort, type ComfortCells, typ
 import { lowUpwardFilter } from "../../urban/groundmaterial";
 import { buildingProfile, GROUND_MATERIAL_IDS, groundProfile, type BuildingSurfaceKind } from "../../urban/groundprofiles";
 import { GROUND_SPINUP_DAYS } from "../../urban/groundrun";
+import { runSurfaceClasses, SURFACE_ENCLOSED, SURFACE_SHEET } from "../../urban/surfaceclass";
 import { leafOffMask, onTreesChanged, trees } from "../../urban/treestore";
 import { resultMaterial } from "../../viewport/resultmaterial";
 import { h } from "../dom";
@@ -140,6 +141,9 @@ interface Result {
   persons: number;
   buildingCells: number;
   buildingDefaulted: string[];
+  /** Building cells with outdoor air behind them (free-standing elements), of which single sheets. */
+  freeCells: number;
+  sheetCells: number;
   used: ComfortSettings;
   climateLabel: string;
   trees: number;
@@ -267,6 +271,7 @@ export class ComfortMapPanel implements AnalysisPanel {
       `Climate file: ${r.climateLabel}; day ${r.used.day}/${r.used.month}; air ${fnum(aMin, 1)} to ${fnum(aMax, 1)} C; UTCI with the file's 10 m wind (calm hours at 0.5 m/s) and humidity`,
       `Standing person at ${PERSON_HEIGHT} m: six directions, absorptance 0.70, emissivity 0.95, weights 0.22 sides and 0.06 up and down; 290 directions traced per person`,
       `Ground: open ground ${r.used.openGround}, ${r.used.spinupDays} days of the file's weather first; walls, roofs and glass: ${r.buildingCells} cells, ${BUILDING_SPINUP_DAYS} days first, indoor air ${fnum(r.used.indoorT, 1)} C${r.buildingDefaulted.length ? `; default construction for: ${r.buildingDefaulted.join(", ")}` : ""}`,
+      `Free-standing elements (outdoor air behind them, outside film on both faces): ${r.freeCells} cells, of which ${r.sheetCells} on single sheets (seen from both sides)`,
       `Surfaces seen without a cell (taken at air temperature): ${fnum(100 * r.run.unmatchedShare, 1)} % of rays; trees: ${r.trees || "none"}`,
     ];
   }
@@ -478,7 +483,7 @@ export class ComfortMapPanel implements AnalysisPanel {
       });
       const ground: ComfortCells = { points: gPoints, normals: gNormals, profile: gProf, profiles: set.ids.map((id) => groundProfile(id).profile) };
       // Walls, roofs, soffits and glass: the material of the face each cell lies on.
-      const { cells: building, defaulted } = await this.buildingCells(model, pool, set.rest, set.groundZ, s.indoorT, ctrl.signal);
+      const { cells: building, defaulted, free, sheets } = await this.buildingCells(model, pool, set.rest, set.groundZ, s.indoorT, ctrl.signal);
       const treeList = trees();
       const e = climate.data;
       const run = await runComfort({
@@ -510,7 +515,7 @@ export class ComfortMapPanel implements AnalysisPanel {
       const profileOf = Uint8Array.from(run.personCell, (c) => gProf[c]);
       const values = comfortValues(run, persons, s.show, s.hour);
       this.result = {
-        grids, offsets, areas, profileOf, ids: set.ids, run, persons, buildingCells: building?.profile.length ?? 0, buildingDefaulted: defaulted,
+        grids, offsets, areas, profileOf, ids: set.ids, run, persons, buildingCells: building?.profile.length ?? 0, buildingDefaulted: defaulted, freeCells: free, sheetCells: sheets,
         used: s, climateLabel: climate.label, trees: treeList.length, seconds: (Date.now() - t0) / 1000,
         values, size: Math.min(...grids.map((g) => g.size)), coarsened: prep.grids.some((g) => g.coarsened),
         legend: this.legendFor(values, s.show),
@@ -528,8 +533,8 @@ export class ComfortMapPanel implements AnalysisPanel {
   }
 
   /** Profiles of the non-ground surface cells, from the material of the face each lies on (a worker finds it). */
-  private async buildingCells(model: THREE.Object3D, pool: SunHoursPool, rest: AnalysisGrid | null, groundZ: number, indoorT: number, signal: AbortSignal): Promise<{ cells: ComfortCells | null; defaulted: string[] }> {
-    if (!rest || !rest.count) return { cells: null, defaulted: [] };
+  private async buildingCells(model: THREE.Object3D, pool: SunHoursPool, rest: AnalysisGrid | null, groundZ: number, indoorT: number, signal: AbortSignal): Promise<{ cells: ComfortCells | null; defaulted: string[]; free: number; sheets: number }> {
+    if (!rest || !rest.count) return { cells: null, defaulted: [], free: 0, sheets: 0 };
     const between = async () => { await tick(); if (signal.aborted) throw abortErr(); };
     const isGround = lowUpwardFilter(groundZ, GROUND_MAX_ABOVE, GROUND_MAX_TILT);
     const tris = await materialTrianglesWhere(model, between, (c) => !isGround(c));
@@ -541,7 +546,7 @@ export class ComfortMapPanel implements AnalysisPanel {
       const under = rest.normals[3 * c + 2] <= -ROOF_COS && rest.centroids[3 * c + 2] < groundZ + GROUND_MAX_ABOVE;
       if (!under) use.push(c);
     }
-    if (!use.length) return { cells: null, defaulted: [] };
+    if (!use.length) return { cells: null, defaulted: [], free: 0, sheets: 0 };
     const nc = use.length;
     const centroids = new Float32Array(3 * nc), normals = new Float32Array(3 * nc);
     use.forEach((c, i) => { for (let k = 0; k < 3; k++) { centroids[3 * i + k] = rest.centroids[3 * c + k]; normals[3 * i + k] = rest.normals[3 * c + k]; } });
@@ -549,31 +554,37 @@ export class ComfortMapPanel implements AnalysisPanel {
     const tri = tris.count
       ? await pool.call<Int32Array>("nearestTriangles", { positions: tris.positions, points, maxDist: 0.05 }, { signal, transfer: [tris.positions.buffer, points.buffer] })
       : new Int32Array(nc).fill(-1);
+    // What is behind each cell: a room, or outdoor air (a free-standing element, a single sheet).
+    const behind = await runSurfaceClasses(pool, centroids, normals, "back", signal);
+    const twoSided = Uint8Array.from(behind, (b) => (b === SURFACE_SHEET ? 1 : 0));
+    let free = 0, sheets = 0;
+    for (const b of behind) { if (b !== SURFACE_ENCLOSED) free++; if (b === SURFACE_SHEET) sheets++; }
     const keyOf = new Map<string, number>(), profiles: ComfortCells["profiles"] = [], defaulted = new Set<string>();
     const profile = new Uint8Array(nc);
     // The default constructions first: the fallback once 255 material x kind slots are taken.
-    for (const kind of ["wall", "roof", "soffit"] as BuildingSurfaceKind[]) { keyOf.set(`|${kind}`, profiles.length); profiles.push(buildingProfile("", kind, indoorT).profile); }
+    for (const kind of ["wall", "roof", "soffit"] as BuildingSurfaceKind[]) { keyOf.set(`|${kind}|0`, profiles.length); profiles.push(buildingProfile("", kind, indoorT).profile); }
     for (let c = 0; c < nc; c++) {
       const nz = normals[3 * c + 2];
       const kind: BuildingSurfaceKind = nz >= ROOF_COS ? "roof" : nz <= -ROOF_COS ? "soffit" : "wall";
       const id = tri[c] >= 0 ? palette[material[tri[c]]] : "";
-      const key = `${id}|${kind}`;
+      const out = behind[c] === SURFACE_ENCLOSED ? 0 : 1;
+      const key = `${id}|${kind}|${out}`;
       let slot = keyOf.get(key);
       if (slot === undefined) {
         if (profiles.length >= 255) {
           // Out of profile slots: the default construction of this kind (made once), reported.
-          slot = keyOf.get(`|${kind}`)!;
+          slot = keyOf.get(`|${kind}|0`)!;
           defaulted.add(id || "—");
         }
         else {
-          const bp = buildingProfile(id, kind, indoorT);
+          const bp = buildingProfile(id, kind, indoorT, out === 1);
           slot = profiles.length; profiles.push(bp.profile); keyOf.set(key, slot);
           if (!getMaterial(id) || bp.defaulted.some((d) => !d.endsWith(": optics"))) defaulted.add(id || "—");
         }
       }
       profile[c] = slot;
     }
-    return { cells: { points: centroids, normals, profile, profiles }, defaulted: [...defaulted] };
+    return { cells: { points: centroids, normals, profile, profiles, ...(sheets ? { twoSided } : {}) }, defaulted: [...defaulted], free, sheets };
   }
 
   private fail(err: unknown) {

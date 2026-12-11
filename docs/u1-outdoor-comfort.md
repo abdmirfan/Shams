@@ -70,3 +70,19 @@ the target of 5 °C against measurements stated openly.
   6-12-6: 0.1625 outer, 0.1200 inner); the model's steady state equals a hand-solved three-node
   network to 0.001 K; a sunlit west double-clear facade in Baghdad, 21 July, peaks 2.0 K cooler
   (44.6 against 46.6 °C).
+- **S5, free-standing elements and single sheets** (`src/urban/surfaceclass.ts`, in the workers
+  with the model's context). Behind each wall, roof and soffit cell a ray from 2 cm behind the
+  face: a closed solid thinner than 0.5 m (or thinner than that across the face: a wall's top or
+  end), or a single sheet, is free-standing when the space just behind it is outdoors (one of 21
+  rays from there gets out of the model: up, level, 15°, 50°). A room behind an exterior-wall
+  solid sends none out; thicker solids (massing) keep the room. Free-standing cells exchange
+  through the ISO 6946 outside resistance (R_se 0.04) with the outdoor air of each time step
+  (`inner.outdoor`) in place of the 25 °C room; the back face's own sun is not modelled. Single
+  sheets are matched from both sides in the MRT (`MrtField.twoSided`), at the same temperature,
+  reflecting no sunlight from behind. Checks: surfaceclass.test.ts (block, garden wall solid and
+  sheet, a room of wall solids and slabs, canopy slab and sheet, parapet; the same on the pool); a
+  free-standing brick wall's steady state equals a hand-solved network (54.978 °C both; 54.181 °C
+  with a room behind); mrt-quadrature.test.ts: a person under a single-sheet canopy, 50.14 °C
+  two-sided against 50.14 from the code's 290 directions on the true geometry and 51.06 from
+  400,000 (the rest is the directions' error); one-sided it was 39.84 °C, 115 rays unmatched.
+  Closest hits now keep the face hit from behind when two faces coincide (a solid on a ground sheet).

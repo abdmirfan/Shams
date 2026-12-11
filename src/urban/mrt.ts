@@ -61,6 +61,12 @@ export interface MrtField {
    * cell reflects. Missing: all air.
    */
   skyLw?: Float32Array;
+  /**
+   * 1 for a cell of a single sheet (no thickness, outdoor air behind it): a ray hitting the sheet's
+   * back takes it too, at the same temperature, reflecting no sunlight (its back's light is not
+   * modelled). Missing: all one-sided.
+   */
+  twoSided?: Uint8Array;
   /** Cell size m (the match radius for hit points is 1.5 cells). */
   size: number;
 }
@@ -135,7 +141,8 @@ export function buildCellHash(points: Float32Array, size: number): CellHash {
 
 /**
  * The cell nearest to a hit point, within `radius`, that lies on the surface hit: its normal faces
- * the ray (dot < 0 with the ray direction, i.e. the person sees its front) and the hit point is
+ * the ray (dot < 0 with the ray direction, i.e. the person sees its front; either side for a
+ * two-sided sheet cell) and the hit point is
  * within `planeTol` of the cell's plane. Without the plane test a ray hitting a wall near its foot
  * would take the nearer ground cell (or an indoor one) on coarse grids. −1 when none.
  */
@@ -151,7 +158,7 @@ export function nearestFacingCell(hash: CellHash, f: MrtField, x: number, y: num
         for (let q = hash.start[s]; q < hash.start[s + 1]; q++) {
           const c = hash.list[q];
           const nx = f.normals[3 * c], ny = f.normals[3 * c + 1], nz = f.normals[3 * c + 2];
-          if (nx * dx + ny * dy + nz * dz >= 0) continue;
+          if (nx * dx + ny * dy + nz * dz >= 0 && !(f.twoSided && f.twoSided[c])) continue;
           const ex = f.points[3 * c] - x, ey = f.points[3 * c + 1] - y, ez = f.points[3 * c + 2] - z;
           if (Math.abs(nx * ex + ny * ey + nz * ez) > planeTol) continue;
           const d2 = ex * ex + ey * ey + ez * ez;
@@ -192,7 +199,7 @@ export function tmrtFromPlanes(K: ArrayLike<number>, L: ArrayLike<number>, beamH
   return Math.pow(s / (PERSON.emissivity * SIGMA), 0.25) - 273.15;
 }
 
-const KIND_SKY = 0, KIND_CELL = 1, KIND_OPEN = 2, KIND_AIR = 3;
+const KIND_SKY = 0, KIND_CELL = 1, KIND_OPEN = 2, KIND_AIR = 3, KIND_BACK = 4;
 
 /** The worker's tables for one run (mrtSetup): cell hash, plane weights, closest-hit caster. */
 export interface MrtTables {
@@ -251,8 +258,10 @@ export function mrtCells(s: MrtSetup, tb: MrtTables, c: MrtChunk, hit: ClosestHi
       for (;;) {
         const c = nearestFacingCell(tb.hash, f, x, y, z, dx, dy, dz, radius, tol, skip, n);
         if (c < 0) break;
-        // From just off the cell towards the hit point: blocked short of it means another surface between.
-        const px = f.points[3 * c] + 0.02 * f.normals[3 * c], py = f.points[3 * c + 1] + 0.02 * f.normals[3 * c + 1], pz = f.points[3 * c + 2] + 0.02 * f.normals[3 * c + 2];
+        // From just off the cell (on the side the ray comes from) towards the hit point: blocked short of
+        // it means another surface between.
+        const side = f.normals[3 * c] * dx + f.normals[3 * c + 1] * dy + f.normals[3 * c + 2] * dz < 0 ? 0.02 : -0.02;
+        const px = f.points[3 * c] + side * f.normals[3 * c], py = f.points[3 * c + 1] + side * f.normals[3 * c + 1], pz = f.points[3 * c + 2] + side * f.normals[3 * c + 2];
         const vx = x - px, vy = y - py, vz = z - pz, len = Math.hypot(vx, vy, vz);
         if (len < 1e-6 || hit(px, py, pz, vx / len, vy / len, vz / len) >= len - 0.02 - 1e-3 * len) return c;
         if (n === skip.length) break;
@@ -283,7 +292,10 @@ export function mrtCells(s: MrtSetup, tb: MrtTables, c: MrtChunk, hit: ClosestHi
         if (dz < 0) kind[d] = KIND_OPEN; else kind[d] = KIND_SKY;
       } else {
         const cell = matchCell(ox + dx * t, oy + dy * t, oz + dz * t, dx, dy, dz);
-        if (cell >= 0) { kind[d] = KIND_CELL; ref[d] = cell; }
+        if (cell >= 0) {
+          ref[d] = cell;
+          kind[d] = f.normals[3 * cell] * dx + f.normals[3 * cell + 1] * dy + f.normals[3 * cell + 2] * dz < 0 ? KIND_CELL : KIND_BACK;
+        }
         else if (ground) kind[d] = KIND_OPEN;
         else { kind[d] = KIND_AIR; unmatched++; }
       }
@@ -306,6 +318,7 @@ export function mrtCells(s: MrtSetup, tb: MrtTables, c: MrtChunk, hit: ClosestHi
         switch (kind[d]) {
           case KIND_SKY: skyE = d < P ? s.diffuse[h * P + d] : 0; lw = skyLw; break;
           case KIND_CELL: { const q = ref[d] * H + h; sw = tb.cellSw[q]; lw = tb.cellLw[q]; break; }
+          case KIND_BACK: lw = tb.cellLw[ref[d] * H + h]; break;
           case KIND_OPEN: sw = tb.openSw[h]; lw = tb.openLw[h]; break;
           default: lw = air;
         }

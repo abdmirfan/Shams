@@ -35,6 +35,8 @@ export interface ComfortCells {
   normals: Float32Array;
   profile: Uint8Array;
   profiles: GroundProfile[];
+  /** 1 for a cell of a single free-standing sheet: persons see it from both sides (MrtField.twoSided). */
+  twoSided?: Uint8Array;
 }
 
 export interface ComfortRunInput {
@@ -155,6 +157,7 @@ export async function runComfort(a: ComfortRunInput): Promise<ComfortRunResult> 
   const field: MrtField = {
     points: new Float32Array(3 * nf), normals: new Float32Array(3 * nf), temp: new Float32Array(nf * H), irr: new Float32Array(nf * H),
     albedo: new Float32Array(nf), emissivity: new Float32Array(nf), skyLw: new Float32Array(nf), size: a.cellSize,
+    ...(a.building?.twoSided ? { twoSided: new Uint8Array(nf) } : {}),
   };
   const put = (src: ComfortCells, run: GroundRunResult, from: number, to: number) => {
     const p = src.profiles[src.profile[from]];
@@ -166,6 +169,7 @@ export async function runComfort(a: ComfortRunInput): Promise<ComfortRunResult> 
     field.emissivity[to] = p.emissivity;
     // The surface model's sky share for longwave: sky view times β = √((1 + cos tilt)/2).
     field.skyLw![to] = Math.min(1, Math.max(0, run.skyView[from])) * Math.sqrt(Math.max(0, (1 + src.normals[3 * from + 2]) / 2));
+    if (field.twoSided && src.twoSided) field.twoSided[to] = src.twoSided[from];
   };
   kept.forEach((c, i) => put(a.ground, ground, c, i));
   for (let c = 0; c < nb; c++) put(a.building!, building!, c, nk + c);

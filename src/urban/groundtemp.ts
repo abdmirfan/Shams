@@ -62,9 +62,10 @@ export interface GroundProfile {
   /**
    * Inside boundary of a wall or roof: the last node exchanges heat with indoor air at t (°C)
    * through a combined inside film h (W/m²K). Absent: ground, held at bottomT at the model depth.
-   * With it the model depth is the build-up's own thickness.
+   * With it the model depth is the build-up's own thickness. `outdoor`: the inside face is outdoors
+   * (a free-standing element): it exchanges with the outdoor air of each time step instead of t.
    */
-  inner?: { t: number; h: number };
+  inner?: { t: number; h: number; outdoor?: boolean };
   /**
    * Shortwave absorbed below the surface: per entry, the share of the incident shortwave G taken up
    * at the outer face of layer `layer` (the inner pane of a double glazing unit, ISO 15099 / EN 410
@@ -261,7 +262,7 @@ export function groundSurfaceTemperature(
   const t0 = weather.tAir0 ?? weather.tAir[0];
   for (let i = 0; i < n; i++) {
     const f = mesh.z[i] / mesh.z[last];
-    const tEndProfile = inner ? inner.t : opt.bottomT;
+    const tEndProfile = inner ? (inner.outdoor ? t0 : inner.t) : opt.bottomT;
     T[i] = opt.initial ?? t0 + (tEndProfile - t0) * f;
   }
   if (!inner) T[last] = opt.bottomT;
@@ -311,7 +312,7 @@ export function groundSurfaceTemperature(
           if (i === last && !inner) { a[i] = 0; b[i] = 1; c[i] = 0; d[i] = opt.bottomT; continue; }
           if (i === last && inner) {
             const kw = mesh.cond[i - 1], ci = mesh.cap[i] / dt;
-            a[i] = -kw; c[i] = 0; b[i] = ci + kw + inner.h; d[i] = ci * old[i] + inner.h * inner.t;
+            a[i] = -kw; c[i] = 0; b[i] = ci + kw + inner.h; d[i] = ci * old[i] + inner.h * (inner.outdoor ? ta : inner.t);
             continue;
           }
           const kw = i > 0 ? mesh.cond[i - 1] : 0, ke = mesh.cond[i];

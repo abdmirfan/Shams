@@ -116,7 +116,16 @@ export interface ResolvedBuildingProfile extends ResolvedProfile {
  * (layerEquivalent: bridged layers and air gaps as ISO 6946 resistances) from outside to inside.
  * The outside optics (absorptance, emissivity, roughness) are always the surface material's own.
  */
-export function buildingProfile(materialId: string, kind: BuildingSurfaceKind, indoorT: number): ResolvedBuildingProfile {
+export function buildingProfile(materialId: string, kind: BuildingSurfaceKind, indoorT: number, freeStanding = false): ResolvedBuildingProfile {
+  const r = enclosedProfile(materialId, kind, indoorT);
+  // A free-standing element (garden wall, parapet, canopy, fin; review S5): outdoor air behind it,
+  // through the outside surface resistance (ISO 6946 R_se 0.04, convection and longwave together),
+  // in place of the room. Its back face's sun is not modelled.
+  if (freeStanding) r.profile = { ...r.profile, inner: { t: indoorT, h: 1 / OUTSIDE_RSE, outdoor: true } };
+  return r;
+}
+
+function enclosedProfile(materialId: string, kind: BuildingSurfaceKind, indoorT: number): ResolvedBuildingProfile {
   const m = getMaterial(materialId);
   const defaulted: string[] = [];
   const glass = !!m?.glazing || prop(materialId, "vt") !== undefined;
