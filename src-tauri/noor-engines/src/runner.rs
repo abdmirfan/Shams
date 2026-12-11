@@ -241,6 +241,56 @@ impl Runner {
         Ok(true)
     }
 
+    /// Starts job `new_id` as a copy of some files of kept job `job_id`, so
+    /// several steps can run at once on what one job prepared (rcontrib on
+    /// sensor chunks against one frozen octree). The copies keep what the
+    /// parent knew about them: octrees oconv made there stay trusted (by
+    /// checksum), and files written in parts are still checked at every run.
+    /// Not while the parent runs; the new job must not exist yet.
+    pub fn fork(&self, job_id: &str, new_id: &str, names: &[String]) -> Result<(), String> {
+        policy::check_job_id(job_id)?;
+        policy::check_job_id(new_id)?;
+        if names.len() > 256 { return Err("Too many files".into()); }
+        for n in names {
+            policy::check_file_name(n)?;
+            if policy::is_blocked_name(n) { return Err(format!("Not copied: {n}")); }
+        }
+        policy::check_unique_names(names.iter().map(String::as_str))?;
+        let mut active = self.active.lock().map_err(|_| "poisoned")?;
+        if self.closed.load(Ordering::SeqCst) { return Err("The engine folder is being changed; try again in a moment.".into()); }
+        if active.contains(job_id) { return Err(format!("Job {job_id} is running")); }
+        let engine = *self.kept.lock().map_err(|_| "poisoned")?.get(job_id).ok_or_else(|| format!("Job {job_id} has no kept files"))?;
+        let dst = self.jobs_dir().join(new_id);
+        if active.contains(new_id) || self.kept.lock().map_err(|_| "poisoned")?.contains_key(new_id) || dst.exists() { return Err(format!("Job {new_id} already exists")); }
+        // Held as running while copying, so nothing else uses either job meanwhile.
+        active.insert(new_id.to_string());
+        active.insert(job_id.to_string());
+        drop(active);
+        let src = self.jobs_dir().join(job_id);
+        let copy = (|| -> Result<(), String> {
+            std::fs::create_dir_all(&dst).map_err(|e| format!("Cannot create {}: {e}", dst.display()))?;
+            for n in names {
+                let m = std::fs::symlink_metadata(src.join(n)).map_err(|e| format!("{n}: {e}"))?;
+                if !m.is_file() { return Err(format!("{n}: not a file")); }
+                std::fs::copy(src.join(n), dst.join(n)).map_err(|e| format!("Cannot copy {n}: {e}"))?;
+            }
+            Ok(())
+        })();
+        if copy.is_ok() {
+            if let Ok(mut k) = self.kept.lock() { k.insert(new_id.to_string(), engine); }
+            if let Ok(mut o) = self.octrees.lock() { if let Some(m) = o.get(job_id).cloned() { o.insert(new_id.to_string(), m); } }
+            if let Ok(mut st) = self.staged.lock() {
+                let parent: HashSet<String> = st.get(job_id).cloned().unwrap_or_default();
+                let mine: HashSet<String> = parent.into_iter().filter(|p| names.iter().any(|n| n.eq_ignore_ascii_case(p))).collect();
+                if !mine.is_empty() { st.insert(new_id.to_string(), mine); }
+            }
+        } else {
+            let _ = std::fs::remove_dir_all(&dst);
+        }
+        if let Ok(mut a) = self.active.lock() { a.remove(new_id); a.remove(job_id); }
+        copy
+    }
+
     /// Removes a kept job folder. The active table stays locked while the
     /// folder is deleted, so a run of the same job cannot start meanwhile.
     pub fn cleanup(&self, job_id: &str) -> Result<(), String> {
@@ -835,6 +885,19 @@ mod tests {
         // Once the new folder is in use, the old one's kept jobs go.
         r.discard_kept();
         assert!(!r.jobs_dir().join("j-keep").exists());
+        // A kept job can be forked: copies of chosen files, same engine, its octrees still trusted.
+        let mut q = req("j-par", &[]);
+        q.keep = true;
+        r.run(q, quiet()).unwrap();
+        r.fork("j-par", "j-kid", &["out.txt".into()]).unwrap();
+        assert_eq!(std::fs::read(r.jobs_dir().join("j-kid").join("out.txt")).unwrap(), b"x");
+        assert!(!r.jobs_dir().join("j-kid").join("raypath.txt").exists());
+        assert!(r.fork("j-par", "j-kid", &["out.txt".into()]).unwrap_err().contains("exists"));
+        assert!(r.fork("j-none", "j-kid2", &[]).unwrap_err().contains("no kept"));
+        assert!(r.fork("j-par", "j-kid3", &["../x".into()]).is_err());
+        assert!(r.fork("j-par", "j-kid4", &["missing.txt".into()]).is_err() && !r.jobs_dir().join("j-kid4").exists());
+        assert!(r.write_part("energyplus", "j-kid", "in.idf", 0, b"Version,25.2;").unwrap_err().contains("another engine"));
+        assert!(r.run(req("j-kid", &[]), quiet()).is_ok());
         // A kept job stays with its engine.
         let mut q = req("j-eng", &[]);
         q.keep = true;

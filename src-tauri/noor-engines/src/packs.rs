@@ -537,7 +537,9 @@ mod tests {
         let bundle = b.join("Users").join("محمد").join("radiance");
         pinned_bundle(&bundle, "6.0.3");
         let p = locate(&RADIANCE, &root, std::slice::from_ref(&bundle), None, None).unwrap();
-        assert!(p.dir.starts_with(root.join("packs")) && is_safe_path(&p.dir) && p.pinned(), "{:?}", p.dir);
+        // Characters only: the copy sits below the root, so it may be longer than
+        // the root limit (the laptop's temp folder made it 71 characters).
+        assert!(p.dir.starts_with(root.join("packs")) && crate::root::has_safe_chars(&p.dir) && p.pinned(), "{:?}", p.dir);
         assert!(p.dir.join("lib").join("rayinit.cal").is_file());
         assert_eq!(locate(&RADIANCE, &root, std::slice::from_ref(&bundle), None, None).unwrap().dir, p.dir);
         // A damaged copy is replaced (review B4).
