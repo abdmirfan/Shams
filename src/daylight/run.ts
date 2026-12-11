@@ -1,0 +1,148 @@
+/**
+ * Point-in-time daylight with Radiance (stage R2): daylight factor under the
+ * CIE standard overcast sky, and illuminance under a CIE sky or the Perez
+ * all-weather sky of a weather hour (gendaylit).
+ *
+ * Recipe (every step one bundled Radiance program, same job folder):
+ *   1. sky:   gensky -ang 45 0 -c -B 55.866 -g ρg  (DF)  or  gendaylit -ang α az -W DNI DHI -g ρg
+ *             plus the sky and ground glow sources;
+ *   2. oconv  sky.rad materials.rad scene.rad > scene.oct
+ *   3. rtrace -I -h <parameters> scene.oct < sensors.pts
+ *   E = 179 (0.265 R + 0.670 G + 0.065 B) lux per sensor.
+ * Daylight factor: -B 55.866 W/m² is a horizontal diffuse illuminance of
+ * 179 × 55.866 = 10 000 lux from the sky alone, so DF (%) = E / 100. The
+ * ground below the horizon glows with reflectance ρg (default 0.2), as in
+ * gensky's own convention and in Honeybee's daylight-factor recipe.
+ *
+ * Ambient calculation: no irradiance cache (-aa 0), many ambient divisions
+ * and a weight limit, so each sensor is an independent Monte Carlo estimate
+ * without interpolation artefacts near windows. Two presets ("standard",
+ * "high"); the convergence between them is part of the tests.
+ *
+ * The engine runner is passed in (RadExec), so the same code runs on the
+ * desktop engine runner and, in tests, on Radiance built from source.
+ */
+import { modifierText, parseIlluminance, sensorText, type RadModifier } from "./radscene";
+
+export interface RadExecRequest {
+  jobId: string;
+  program: string;
+  args?: string[];
+  files?: { name: string; text: string }[];
+  stdin?: string;
+  stdoutFile?: string;
+  read?: string[];
+  keep?: boolean;
+}
+export interface RadExecResult {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+  files: { name: string; text?: string }[];
+}
+export type RadExec = (req: RadExecRequest, opts: { signal?: AbortSignal; onProgress?: (line: string) => void }) => Promise<RadExecResult>;
+
+export type RadQuality = "standard" | "high";
+
+/** rtrace ambient parameters per preset (no irradiance cache). */
+export const RTRACE_PARAMS: Record<RadQuality, string[]> = {
+  standard: ["-ab", "6", "-ad", "4096", "-as", "0", "-aa", "0", "-lr", "-12", "-lw", "2.5e-4", "-dt", "0", "-dc", "1", "-ds", "0.05", "-dr", "3", "-dp", "512", "-st", "0.15", "-ss", "1"],
+  high: ["-ab", "8", "-ad", "16384", "-as", "0", "-aa", "0", "-lr", "-16", "-lw", "6e-5", "-dt", "0", "-dc", "1", "-ds", "0.02", "-dr", "4", "-dp", "1024", "-st", "0.05", "-ss", "1"],
+};
+
+/** Horizontal diffuse irradiance that gives 10 000 lux of sky illuminance (Radiance luminous efficacy 179 lm/W). */
+export const DF_SKY_B = 10000 / 179;
+
+const GLOW = [
+  "skyfunc glow sky_glow 0 0 4 1 1 1 0",
+  "sky_glow source sky 0 0 4 0 0 1 180",
+  "skyfunc glow ground_glow 0 0 4 1 1 1 0",
+  "ground_glow source ground 0 0 4 0 0 -1 180",
+].join("\n");
+
+export type DaylightSky =
+  | { kind: "df"; groundReflectance?: number }
+  /** CIE sky by gensky: sun altitude/azimuth (deg, azimuth clockwise from north); type: clear with sun (+s), intermediate (+i), overcast (-c). Horizontal diffuse irradiance optional (W/m²). */
+  | { kind: "cie"; type: "clear" | "intermediate" | "overcast"; altitude: number; azimuth: number; diffuseHorizontal?: number; groundReflectance?: number }
+  /** Perez all-weather sky of one weather hour by gendaylit: direct normal and diffuse horizontal irradiance (W/m²). */
+  | { kind: "perez"; altitude: number; azimuth: number; dni: number; dhi: number; groundReflectance?: number };
+
+export interface PointInTimeInput {
+  exec: RadExec;
+  jobId: string;
+  modifiers: RadModifier[];
+  /** Scene text pieces from sceneChunks (already in the north-up frame). */
+  scene: string[];
+  /** Sensor points and normals, model axes. */
+  points: ArrayLike<number>;
+  normals: ArrayLike<number>;
+  northDeg: number;
+  sky: DaylightSky;
+  quality?: RadQuality;
+  signal?: AbortSignal;
+  onProgress?: (stage: "sky" | "octree" | "rays", line?: string) => void;
+}
+
+export interface PointInTimeResult {
+  /** Illuminance per sensor, lux. */
+  lux: Float64Array;
+  /** Daylight factor per sensor (%) for the "df" sky; otherwise null. */
+  df: Float64Array | null;
+  /** The exact commands that ran, for the Methods stamp and reproducibility. */
+  commands: string[];
+}
+
+/** Radiance azimuth convention for -ang: degrees from south, positive towards west. */
+export const radianceAzimuth = (azFromNorthCw: number) => {
+  let a = azFromNorthCw - 180;
+  while (a <= -180) a += 360;
+  while (a > 180) a -= 360;
+  return a;
+};
+
+function skyCommand(sky: DaylightSky): { program: string; args: string[] } {
+  const g = String(sky.groundReflectance ?? 0.2);
+  if (sky.kind === "df") return { program: "gensky", args: ["-ang", "45", "0", "-c", "-B", DF_SKY_B.toFixed(4), "-g", g] };
+  if (sky.kind === "cie") {
+    const flag = sky.type === "clear" ? "+s" : sky.type === "intermediate" ? "+i" : "-c";
+    const args = ["-ang", String(sky.altitude), String(radianceAzimuth(sky.azimuth)), flag, "-g", g];
+    if (sky.diffuseHorizontal != null) args.push("-B", String(sky.diffuseHorizontal));
+    return { program: "gensky", args };
+  }
+  return { program: "gendaylit", args: ["-ang", String(sky.altitude), String(radianceAzimuth(sky.azimuth)), "-W", String(sky.dni), String(sky.dhi), "-g", g] };
+}
+
+async function step(input: PointInTimeInput, req: Omit<RadExecRequest, "jobId">, log: string[], onLine?: (l: string) => void): Promise<RadExecResult> {
+  if (input.signal?.aborted) throw Object.assign(new Error("cancelled"), { name: "AbortError" });
+  log.push([req.program, ...(req.args ?? [])].join(" ") + (req.stdoutFile ? ` > ${req.stdoutFile}` : ""));
+  const r = await input.exec({ jobId: input.jobId, ...req }, { signal: input.signal, onProgress: onLine });
+  if (r.code !== 0) throw new Error(`${req.program} failed (${r.code}): ${r.stderr.trim().split("\n").slice(-3).join(" | ")}`);
+  return r;
+}
+
+export async function runPointInTime(input: PointInTimeInput): Promise<PointInTimeResult> {
+  const n = input.points.length / 3;
+  if (!(n >= 1) || input.normals.length !== input.points.length) throw new Error("sensors: points and normals must be xyz triples of equal length");
+  const log: string[] = [];
+  input.onProgress?.("sky");
+  const sky = skyCommand(input.sky);
+  const s = await step(input, { ...sky, keep: true }, log);
+  const skyText = s.stdout + "\n" + GLOW + "\n";
+  input.onProgress?.("octree");
+  const files = [
+    { name: "sky.rad", text: skyText },
+    { name: "materials.rad", text: modifierText(input.modifiers) },
+    ...input.scene.map((text, i) => ({ name: `scene${i}.rad`, text })),
+  ];
+  await step(input, { program: "oconv", args: ["sky.rad", "materials.rad", ...input.scene.map((_, i) => `scene${i}.rad`)], files, stdoutFile: "scene.oct", keep: true }, log);
+  input.onProgress?.("rays");
+  // rtrace reads the sensors (x y z dx dy dz) from its standard input.
+  const r = await step(input, {
+    program: "rtrace", args: ["-I", "-h", "-w", ...RTRACE_PARAMS[input.quality ?? "standard"], "scene.oct"],
+    stdin: sensorText(input.points, input.normals, input.northDeg), stdoutFile: "illum.txt", read: ["illum.txt"],
+  }, log, (line) => input.onProgress?.("rays", line));
+  const text = r.files.find((f) => f.name === "illum.txt")?.text ?? r.stdout;
+  const lux = parseIlluminance(text, n);
+  const df = input.sky.kind === "df" ? lux.map((e) => e / 100) : null;
+  return { lux, df, commands: log };
+}
