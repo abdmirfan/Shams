@@ -71,6 +71,8 @@ export interface PvSettings {
   /** Cell size, m; 0 = automatic. */
   cellSize: number;
   albedo: number;
+  /** Reflectance of the roof under racks; null = the ground reflectance. */
+  roofAlbedo: number | null;
   collector: CollectorType;
   /** Mean fluid temperature, °C; null = the collector type's. */
   tFluid: number | null;
@@ -88,7 +90,7 @@ export function defaultSettings(): PvSettings {
   return {
     mode: "pv", surfaces: "roofs", module: "standard", racks: false, tilt: null, azimuth: null,
     cleaning: "monthly", losses: { ...PVWATTS_LOSSES, shading: 0, soiling: soilingLoss("monthly") },
-    dcAc: INVERTER.dcAcRatio, efficiency: null, density: 1, cellSize: 0, albedo: 0.2,
+    dcAc: INVERTER.dcAcRatio, efficiency: null, density: 1, cellSize: 0, albedo: 0.2, roofAlbedo: null,
     collector: "glazedFlatPlate", tFluid: null, view: "perArea", onlyUsable: false,
   };
 }
@@ -123,6 +125,7 @@ export function cleanSettings(raw: unknown): PvSettings {
     density: o.density === 2 ? 2 : 1,
     cellSize: num(o.cellSize, 0, 1000, 0),
     albedo: num(o.albedo, 0, 1, d.albedo),
+    roofAlbedo: numOrNull(o.roofAlbedo, 0, 1),
     collector: oneOf(o.collector, COLLECTOR_TYPES, d.collector),
     tFluid: numOrNull(o.tFluid, -20, 150),
     view: oneOf(o.view, ["perArea", "specific"] as const, d.view),
@@ -450,20 +453,25 @@ export class PvPanel implements AnalysisPanel {
       h("label", { class: "field" }, T.mode, this.selectEl(busy, s.mode, [["pv", T.modePv], ["thermal", T.modeThermal]] as [PvMode, string][], (v) => { s.mode = v; this.clearResults(); })),
       h("label", { class: "field" }, T.surfaces, this.selectEl(busy, s.surfaces, [["roofs", T.surfRoofs], ["roofsFacades", T.surfRoofsFacades], ["all", T.surfAll]] as [SurfaceChoice, string][], (v) => (s.surfaces = v))),
     );
+    // Dust: PV modules and collector covers alike (collectors: on the optical efficiency only).
+    const cleaningEl = [
+      h("label", { class: "field" }, T.cleaning, this.selectEl(busy, s.cleaning, [
+        ...CLEANINGS.map((c) => [c, fmt(T.cleaningNames[c], { p: fnum(soilingLoss(c), 1) })] as [Cleaning, string]),
+        ...(s.cleaning === "custom" ? [["custom", fmt(T.cleaningNames.custom, { p: fnum(s.losses.soiling, 1) })] as [Cleaning, string]] : []),
+      ], (v) => { s.cleaning = v; if (v !== "custom") s.losses.soiling = soilingLoss(v); })),
+      h("p", { class: "muted small" }, thermal ? T.cleaningHintThermal : T.cleaningHint),
+    ];
     if (!thermal) {
       el.append(
         h("label", { class: "field" }, T.module, this.selectEl(busy, s.module, MODULE_TYPES.map((m) => [m, T.moduleNames[m]] as [ModuleType, string]), (v) => (s.module = v))),
-        h("label", { class: "field" }, T.cleaning, this.selectEl(busy, s.cleaning, [
-          ...CLEANINGS.map((c) => [c, fmt(T.cleaningNames[c], { p: fnum(soilingLoss(c), 1) })] as [Cleaning, string]),
-          ...(s.cleaning === "custom" ? [["custom", fmt(T.cleaningNames.custom, { p: fnum(s.losses.soiling, 1) })] as [Cleaning, string]] : []),
-        ], (v) => { s.cleaning = v; if (v !== "custom") s.losses.soiling = soilingLoss(v); })),
-        h("p", { class: "muted small" }, T.cleaningHint),
+        ...cleaningEl,
       );
     } else {
       const c = COLLECTORS[s.collector];
       el.append(
         h("label", { class: "field" }, T.collector, this.selectEl(busy, s.collector, COLLECTOR_TYPES.map((k) => [k, T.collectorNames[k]] as [CollectorType, string]), (v) => (s.collector = v))),
         h("label", { class: "field" }, T.tFluid, this.numberEl(busy, s.tFluid, { min: -20, max: 150, step: 1, placeholder: `${T.auto} (${c.tFluid})` }, (v) => (s.tFluid = v))),
+        ...cleaningEl,
         h("p", { class: "muted small" }, T.collectorHint),
       );
     }
@@ -537,7 +545,7 @@ export class PvPanel implements AnalysisPanel {
       d.append(h("h4", {}, T.lossesTitle));
       for (const k of LOSS_KEYS) {
         d.append(h("label", { class: "field" }, T.lossNames[k], this.numberEl(busy, s.losses[k], { min: 0, max: 99, step: 0.5 }, (v) => {
-          s.losses[k] = v ?? PVWATTS_LOSSES[k];
+          s.losses[k] = v ?? defaultSettings().losses[k]; // shading and soiling reset to Noor's defaults, not PVWatts' (shading is traced)
           if (k === "soiling") s.cleaning = "custom";
         })));
       }
@@ -559,6 +567,7 @@ export class PvPanel implements AnalysisPanel {
         },
       })),
       h("label", { class: "field" }, T.albedo, this.numberEl(busy, s.albedo, { min: 0, max: 1, step: 0.05 }, (v) => (s.albedo = v ?? 0.2))),
+      ...(s.racks ? [h("label", { class: "field" }, T.roofAlbedo, this.numberEl(busy, s.roofAlbedo, { min: 0, max: 1, step: 0.05, placeholder: `${T.auto} (${fnum(s.albedo, 2)})` }, (v) => (s.roofAlbedo = v)))] : []),
     );
     return d;
   }
@@ -593,7 +602,7 @@ export class PvPanel implements AnalysisPanel {
     out.push(h("table", { class: "kv" }, ...rows));
     if (sys.area <= 0) out.push(h("p", { class: "warn" }, T.noUsable));
     if (r.coarsened) out.push(h("p", { class: "warn" }, fmt(T.coarsened, { s: len(r.size) })));
-    out.push(h("p", { class: "muted small" }, T.note));
+    out.push(h("p", { class: "muted small" }, thermal ? T.noteThermal : T.note));
 
     const months = t().monthsShort, full = t().months;
     out.push(
@@ -679,7 +688,7 @@ export class PvPanel implements AnalysisPanel {
         setup: [0.05, 0.05, T.stageSetup], sky: [0.1, 0.3, T.stageSky], sun: [0.4, 0.35, T.stageSun], yield: [0.75, 0.2, T.stageYield], sweep: [0.95, 0.05, T.stageSweep],
       };
       const run = await runPv({
-        pool, grids, eligible, weather, north, density: s.density, albedo: s.albedo, mode: s.mode,
+        pool, grids, eligible, weather, north, density: s.density, albedo: s.albedo, roofAlbedo: s.roofAlbedo ?? undefined, panelFilter: s.surfaces, mode: s.mode,
         module: s.module, efficiency: !thermal && s.efficiency != null ? s.efficiency : undefined,
         mounting: s.racks ? "openRack" : "roofMount", rack,
         losses: s.losses, dcAcRatio: s.dcAc, collectorType: s.collector, tFluid: thermal && s.tFluid != null ? s.tFluid : undefined,
@@ -689,7 +698,7 @@ export class PvPanel implements AnalysisPanel {
       if (ctrl.signal.aborted) throw abortErr();
       const result: Result = {
         grids, run, used: s, climateLabel: climate.label, size: grids[0].size, coarsened: grids.some((g) => g.coarsened),
-        cells: grids.reduce((n, g) => n + g.count, 0), eligible: eligibleN, rack: rack ?? null,
+        cells: grids.reduce((n, g) => n + g.count, 0), eligible: eligibleN - run.excluded, rack: rack ?? null,
         shown: [], legend: { min: 0, max: 1, ticks: [0, 1], palette: this.colorSet, zeroColor: ZERO_GREY },
       };
       this.result = result;
@@ -818,8 +827,13 @@ export class PvPanel implements AnalysisPanel {
         `Site: ${site.name.en}, lat ${site.lat.toFixed(4)}, lon ${site.lon.toFixed(4)}, UTC+${site.tz}, north angle ${north} deg`,
         `Climate file: ${r.climateLabel}${release ? ` (release ${release})` : ""}`,
         `Surfaces: ${r.used.surfaces}; ${thermal ? `collector ${r.used.collector}` : `module ${r.used.module}`}; ${r.rack ? `racks on flat roofs, tilt ${fnum(r.rack.tilt, 1)} deg, azimuth ${fnum(r.rack.azimuth, 0)} deg` : "flush mounting"}`,
-        `System losses ${fnum(100 * r.run.lossFraction, 1)} % (${LOSS_KEYS.map((k) => `${k} ${r.used.losses[k]}`).join(", ")}); inverter mean efficiency ${fnum(100 * r.run.inverterMean, 1)} %`,
-        "Estimate: dust, heat and inverter losses included; shading from the model; no snow; +/-10 % typical-year uncertainty (NREL)",
+        thermal
+          ? `Dust on the collector cover ${fnum(r.used.losses.soiling, 1)} % of its transmission (optical efficiency only); no other system losses`
+          : `System losses ${fnum(100 * r.run.lossFraction, 1)} % (${LOSS_KEYS.map((k) => `${k} ${fnum(r.used.losses[k], 1)}`).join(", ")}); inverter mean efficiency ${fnum(100 * r.run.inverterMean, 1)} %`,
+        thermal
+          ? "Estimate: dust on the cover and heat losses at the chosen water temperature included; shading from the model; no storage or hot-water use; typical-year uncertainty of the order of +/-10 %"
+          : "Estimate: dust, heat and inverter losses included; shading from the model; no snow; typical-year uncertainty of the order of +/-10 % (NREL PVWatts)",
+        "Dust loss: one Baghdad measurement campaign (Saidan et al. 2016; season and tilt not stated), scales almost one-to-one with the result",
         ERA5_CREDIT, ERA5_CITATION,
       ];
       const between = async () => { await tick(); };

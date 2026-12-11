@@ -138,7 +138,7 @@ describe("texts and charts", () => {
     for (const s of flat({ ...ar.pv, colourNames: undefined, sheet: undefined })) expect(s).toMatch(/[؀-ۿ]|^[A-Za-z]+$/);
   });
   it("the one-line note is always in the results text", () => {
-    expect(en.pv.note).toBe("Estimate: dust, heat and inverter losses included; shading from the model; no snow; ±10 % typical-year uncertainty (NREL).");
+    expect(en.pv.note).toBe("Estimate: dust, heat and inverter losses included; shading from the model; no snow; typical-year uncertainty of the order of ±10 % (NREL PVWatts).");
   });
   it("monthly chart and tilt x azimuth chart are SVG with the best cell marked", () => {
     const months = Array.from({ length: 12 }, (_, i) => 100 + 10 * i);
@@ -215,7 +215,8 @@ describe("the panel", () => {
     const ex = panel.exportData!()!;
     expect(ex.kind).toBe("pv");
     expect(ex.stats.cells).toBeGreaterThan(20);
-    expect(ex.stats.max).toBeGreaterThan(ex.stats.mean);
+    // The box's underside no longer takes part (face-down panel faces are dropped), so every roof cell is equal.
+    expect(ex.stats.max).toBeGreaterThanOrEqual(ex.stats.mean);
     expect(ex.root.children.length).toBeGreaterThan(0);
     expect(h.scene.children).toContain(ex.root);
     // Roofs only: wall cells are not eligible (NaN), the roof cells are.

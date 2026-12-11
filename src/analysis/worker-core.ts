@@ -50,16 +50,16 @@ export const CALLS: Record<string, (args: any) => unknown> = {
     return grids.map((g, i) => gridDrawArrays(g, a.values[i], a.smooth));
   },
   /** PV run setup: builds the hourly sky/sun/weather tables once per worker (~0.2 s for a year). */
-  pvSetup: (a: { key: number; weather: PvWeather; density: 1 | 2; north: number; albedo: number; spec: PvSystemSpec }) => {
+  pvSetup: (a: { key: number; weather: PvWeather; density: 1 | 2; north: number; albedo: number; roofAlbedo?: number; spec: PvSystemSpec }) => {
     if (pvCache?.key !== a.key) {
-      const { hours, patches } = pvHours(a.weather, a.density, a.north, a.albedo);
+      const { hours, patches } = pvHours(a.weather, a.density, a.north, a.albedo, a.roofAlbedo ?? a.albedo);
       pvCache = { key: a.key, hours, dirs: pvDirs(patches, a.north), spec: a.spec, diffuse: new DiffuseCache() };
     }
     // Sun directions for the run's sun-visibility rays (a copy: the cache keeps its own).
     return { sunDirs: pvCache.hours.sunDirs.slice(), sunCount: pvCache.hours.sunCount, hours: pvCache.hours.count };
   },
   /** PV yield of one chunk of cells (solar/pvgrid.ts pvCells) with the tables of pvSetup. */
-  pvChunk: (a: { key: number; normals: Float32Array; heights: Float32Array; capacity: Float32Array; skyBits: Uint32Array; sunBits: Uint32Array }) => {
+  pvChunk: (a: { key: number; normals: Float32Array; heights: Float32Array; capacity: Float32Array; rack?: Uint8Array; skyBits: Uint32Array; sunBits: Uint32Array; minSpecific?: number }) => {
     if (!pvCache || pvCache.key !== a.key) throw new Error("pvChunk: run tables not in this worker");
     return pvCells(a, pvCache.hours, pvCache.dirs, pvCache.spec, pvCache.diffuse);
   },
@@ -79,10 +79,14 @@ export const CALLS: Record<string, (args: any) => unknown> = {
     return { hoy: pvCache.hours.hoy.slice(), month: pvCache.hours.month.slice() };
   },
   /** Unshaded tilt x azimuth sweep and optimum (pvgrid.ts pvSweep). */
-  pvSweep: (a: { key: number; north: number; tiltStep?: number; azStep?: number }) => {
+  pvSweep: (a: { key: number; north: number; tiltStep?: number; azStep?: number; windHeight?: number; openRack?: boolean }) => {
     if (!pvCache || pvCache.key !== a.key) throw new Error("pvSweep: run tables not in this worker");
-    return pvSweep(pvCache.hours, pvCache.dirs, pvCache.spec, a.north, a.tiltStep, a.azStep);
+    // The best free orientation is an open-rack plane when the run uses racks.
+    const spec = a.openRack ? { ...pvCache.spec, tNoct: pvCache.spec.tNoctRack ?? pvCache.spec.tNoct } : pvCache.spec;
+    return pvSweep(pvCache.hours, pvCache.dirs, spec, a.north, a.tiltStep, a.azStep, a.windHeight);
   },
+  /** Frees the hourly tables and the diffuse cache of the finished run (a few tens of MB per worker). */
+  pvRelease: () => { pvCache = null; return true; },
   /** Solar envelope tables for one run (urban/envelope.ts), kept per worker under `key`. */
   envelopeSetup: (a: EnvelopeSetup) => {
     envCache = { key: a.key, frames: envelopeFrames(a) };
