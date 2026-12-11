@@ -179,7 +179,7 @@ export function searchMaterials(query: string, list: Material[] = allMaterials()
 export const getConstruction = (id: string): Construction | undefined => CONSTRUCTIONS.find((c) => c.id === id);
 
 export function constructionU(c: Construction): UValueResult {
-  return constructionUValue(c.kind, c.layers, (id) => prop(id, "conductivity"));
+  return constructionUValue(c.kind, c.layers, (id) => prop(id, "conductivity"), c.exposure);
 }
 
 /** Every source id a material uses (for the Methods page and the source detail). */

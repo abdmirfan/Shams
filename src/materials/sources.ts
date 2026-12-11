@@ -36,8 +36,8 @@ export const MATERIAL_SOURCES: Record<string, SourceEntry> = {
     access: "Cited; to be checked against the printed table.",
   },
   iso6946: {
-    citation: "ISO 6946:2017. Building components and building elements — Thermal resistance and thermal transmittance — Calculation methods. Section 6.7 (combined method for inhomogeneous layers) and Table 7 (conventional surface resistances: Rsi 0.10 / 0.13 / 0.17 m²K/W for heat flow up / horizontal / down, Rse 0.04).",
-    access: "Method and Table 7 values cited; to be checked against the printed standard.",
+    citation: "ISO 6946:2017. Building components and building elements — Thermal resistance and thermal transmittance — Calculation methods. Section 6.7 (combined method for inhomogeneous layers), Table 7 (conventional surface resistances: Rsi 0.10 / 0.13 / 0.17 m²K/W for heat flow up / horizontal / down, Rse 0.04) and Table 8 (unventilated air layers, high-emissivity surfaces, 0–300 mm: up to 0.16 / 0.18 / 0.23 m²K/W for heat flow up / horizontal / down; linear interpolation allowed).",
+    access: "Surface resistances and the air-layer table read in ISO 6946:2007 (Tables 1 and 2, the same values the 2017 edition gives as Tables 7 and 8; the 2017 summary table gives Rsi 0.1–0.2, Rse 0.04 and air layers 0–0.23). The 2017 tables themselves to be checked against the printed standard.",
   },
   en673: {
     citation: "EN 673:2011. Glass in building — Determination of thermal transmittance (U value) — Calculation method (vertical glazing, 15 K across the unit, mean temperature 283 K, he = 25 W/m²K, hi = 3.6 + 4.4 ε/0.837 W/m²K).",
@@ -118,6 +118,16 @@ export const MATERIAL_SOURCES: Record<string, SourceEntry> = {
     citation: "Anthony, J.W., Bideaux, R.A., Bladh, K.W., Nichols, M.C. (2003). Handbook of Mineralogy, Vol. V (Borates, Carbonates, Sulfates). Mineral Data Publishing. Gypsum: D(meas.) 2.317, D(calc.) 2.31 g/cm³.",
     url: "https://www.handbookofmineralogy.org/pdfs/gypsum.pdf",
     access: "Read online (gypsum data sheet).",
+  },
+  eplusEng: {
+    citation: "U.S. Department of Energy. EnergyPlus Engineering Reference, Outside Surface Heat Balance, TARP algorithm: table 'Surface Roughness Multipliers (Walton 1981)': VeryRough 2.17 (stucco), Rough 1.67 (brick), MediumRough 1.52 (concrete), MediumSmooth 1.13 (clear pine), Smooth 1.11 (smooth plaster), VerySmooth 1.00 (glass).",
+    url: "https://bigladdersoftware.com/epx/docs/9-5/engineering-reference/outside-surface-heat-balance.html",
+    access: "Read online (EnergyPlus 9.5 documentation).",
+  },
+  eplusDatasets: {
+    citation: "EnergyPlus datasets: ASHRAE_2005_HOF_Materials.idf ('F08 Metal surface' Smooth, 'I01 25mm insulation board' MediumRough) and the DOE reference building RefBldgMediumOfficeNew2004_Chicago.idf ('Roof Membrane' VeryRough, 'Metal Siding' Smooth, 'Metal Roofing' MediumSmooth).",
+    url: "https://github.com/NREL/EnergyPlus/tree/develop/datasets",
+    access: "Read online (raw files in the EnergyPlus repository).",
   },
   mosulGeology: {
     citation: "Geological description of 'Mosul marble' (Iraqi farsh / marmar): a gypsum alabaster (calcium sulphate dihydrate) of the Fatha (Lower Fars) Formation.",
