@@ -3,7 +3,8 @@
  * while the camera is dragged on a slow machine the view goes light (pixel
  * ratio 1, no edges, no ambient occlusion); after the drag the full view
  * comes back, and the still image is the same, byte for byte, as before the
- * drag. "Slow" is forced (slowMs 0) so the check does not depend on the machine.
+ * drag. A project thumbnail taken during the drag is the full view too. "Slow"
+ * is forced (slowMs 0) so the check does not depend on the machine.
  *
  *   npx vite build && node test/e2e/motion.mjs
  *
@@ -103,6 +104,36 @@ try {
     check(slow.during?.ratio === 1, `${mode}: pixel ratio 1 while moving (${slow.during?.ratio})`);
     check(!slow.after.light && slow.after.ratio === 2, `${mode}: full view back after the drag (pixel ratio ${slow.after.ratio})`);
     check(Buffer.compare(fast.shot, slow.shot) === 0, `${mode}: the still image after the drag is the same with and without the light view (${fast.shot.length} / ${slow.shot.length} bytes)`);
+    // Review NS5: a thumbnail taken during a slow drag (a Save or autosave then) is the full view,
+    // the same as one taken from the same camera once the view has settled. The thumbnail's dither
+    // noise is made repeatable for the comparison.
+    const thumb = () => page.evaluate(async () => {
+      const random = Math.random;
+      Math.random = () => 0.5;
+      try {
+        const b = await window.shams.captureThumbnail();
+        return { light: window.shams.vp.motion.light, png: b ? Array.from(b) : null };
+      } finally {
+        Math.random = random;
+      }
+    });
+    await restore();
+    await settle();
+    await page.evaluate(() => { window.shams.vp.motion.opts.slowMs = 0; });
+    await page.mouse.move(cx, cy);
+    await page.mouse.down({ button: "right" });
+    let light = false;
+    for (let i = 1; i <= 20 && !light; i++) {
+      await page.mouse.move(cx + i * 6, cy + i * 2, { steps: 4 });
+      light = (await state()).light;
+    }
+    check(light, `${mode}: light view before the thumbnail is taken`);
+    const during = await thumb(); // the button is still held, within settleMs of the last move
+    await page.mouse.up({ button: "right" });
+    await settle();
+    const after = await thumb();
+    check(!during.light, `${mode}: taking a thumbnail ends the light view`);
+    check(!!during.png && !!after.png && Buffer.compare(Buffer.from(during.png), Buffer.from(after.png)) === 0, `${mode}: a thumbnail taken during the drag is the full view (${during.png?.length} / ${after.png?.length} bytes)`);
   }
 } finally {
   await browser.close();

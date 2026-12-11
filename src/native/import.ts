@@ -13,7 +13,7 @@ import type { Decoded } from "./wire";
 
 const NATIVE_FORMATS = /\.(obj|stl)$/i;
 const PHASES = new Set<ProgressPhase>(["read", "parse", "mesh", "edges", "split", "bvh"]);
-const ERROR_CODES = new Set<ImportErrorCode>(["unsupported", "skp", "blend", "dwg", "tooBig", "empty", "noGeometry", "noMesh", "badFile", "gltfExternal", "aborted", "workerFailedLarge", "tooBigMemory", "stackedFaces", "diskFull"]);
+const ERROR_CODES = new Set<ImportErrorCode>(["unsupported", "skp", "blend", "dwg", "tooBig", "empty", "noGeometry", "noMesh", "badFile", "gltfExternal", "aborted", "workerFailedLarge", "tooBigMemory", "stackedFaces", "diskFull", "companionsTooBig"]);
 
 export interface NativeImportOptions {
   companions?: File[];
@@ -133,6 +133,8 @@ export async function nativeCacheFiles(files: DiskFile[], opts: { signal?: Abort
     return (d.meta.files as { sha256: string; size: number; file: string }[]).map(kept);
   } catch (e) {
     if ((e instanceof CoreError && (e.code === "cancelled" || e.code === "aborted")) || opts.signal?.aborted) throw new ImportError("aborted");
+    // Over the companion limits: refused, not read into the page instead.
+    if (e instanceof CoreError && e.code === "companionsTooBig") throw new ImportError("companionsTooBig", e.params, e.message);
     console.warn("[Noor] could not copy the model into the model cache; it is kept in memory for saving.", e);
     return null;
   }

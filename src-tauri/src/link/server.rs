@@ -658,6 +658,14 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(200));
         }
+        // The reply may arrive in more than one segment: read it to the end.
+        let mut buf = [0u8; 512];
+        while let Ok(n) = s.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            out.extend_from_slice(&buf[..n]);
+        }
         let text = String::from_utf8_lossy(&out);
         assert!(text.starts_with("HTTP/1.1 408"), "{text}");
         assert!(t0.elapsed() < HEAD_DEADLINE + Duration::from_secs(2));

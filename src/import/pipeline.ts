@@ -6,7 +6,7 @@
 import { PartCollector } from "./parts";
 import { disableTextureLoading, readObj, type ReadResult } from "./scene";
 import type { Format, ImportReport, ParsedModel, ProgressFn } from "./types";
-import { baseReport, defaultRole, ImportError, MAX_FILE_BYTES } from "./types";
+import { baseReport, defaultRole, ImportError, MAX_COMPANION_TOTAL, MAX_COMPANIONS, MAX_FILE_BYTES } from "./types";
 import { detectUpAxis, guessUnitsFromStats } from "./units";
 
 export interface ParseInput {
@@ -54,6 +54,13 @@ export function formatOf(fileName: string): Format {
 export function checkSize(bytes: number) {
   if (bytes === 0) throw new ImportError("empty");
   if (bytes > MAX_FILE_BYTES) throw new ImportError("tooBig", { gb: (MAX_FILE_BYTES / 1024 ** 3).toFixed(1) });
+}
+
+/** Refuses too many or too large files opened with a model, from their sizes, before reading any. */
+export function checkCompanions(sizes: number[]) {
+  if (sizes.length > MAX_COMPANIONS || sizes.reduce((a, b) => a + b, 0) > MAX_COMPANION_TOTAL) {
+    throw new ImportError("companionsTooBig", { mb: MAX_COMPANION_TOTAL / 1024 ** 2, n: MAX_COMPANIONS });
+  }
 }
 
 export function start(name: string) {

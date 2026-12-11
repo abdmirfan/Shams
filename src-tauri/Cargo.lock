@@ -2229,6 +2229,7 @@ dependencies = [
 name = "noor-core"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "memmap2",
  "rayon",
  "serde",
