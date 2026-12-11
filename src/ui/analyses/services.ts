@@ -6,7 +6,7 @@
  * hides what is missing. Owned by the main build.
  */
 import * as THREE from "three";
-import { loadBuiltinClimate } from "../../climate/builtin";
+import { builtinClimateText, loadBuiltinClimate } from "../../climate/builtin";
 import { browserEnv } from "../../import/env-browser";
 import { glassState, layerWorldMatrix, objectGeometry, pickObject } from "../../import/objectroles";
 import { pickSaveTarget } from "../../export/save";
@@ -47,7 +47,9 @@ export interface HostServices {
   /** Draws temporary solids (never analysed, never saved); null clears them. */
   preview?(solids: PreviewSolid[] | null): void;
   /** Saves a file through the save dialog. Returns the label shown to the user, or null if cancelled. */
-  saveFile?(fileName: string, data: Uint8Array | string, kind: "3dm" | "ifc"): Promise<string | null>;
+  saveFile?(fileName: string, data: Uint8Array | string, kind: "3dm" | "ifc" | "epw"): Promise<string | null>;
+  /** The project's climate file as text, exactly as shipped (its site and climate release). */
+  climateText?(): Promise<string>;
   /** The rhino3dm module (MIT), loaded once. */
   rhino?(): Promise<unknown>;
   /** A world point in the imported file's own axes and units (identity before any import). */
@@ -79,6 +81,8 @@ export function makeServices(d: ServiceDeps): HostServices {
       const src = await loadBuiltinClimate(d.siteId(), d.release() ?? undefined);
       return { dni: src.data.dni, dryBulb: src.data.dryBulb, dewPoint: src.data.dewPoint, rh: src.data.rh, label: src.label };
     },
+
+    climateText: () => builtinClimateText(d.siteId(), d.release() ?? undefined),
 
     pickGlass() {
       return new Promise((resolve) => {
@@ -141,7 +145,7 @@ export function makeServices(d: ServiceDeps): HostServices {
     },
 
     async saveFile(fileName, data, kind) {
-      const target = await pickSaveTarget(fileName, { name: kind.toUpperCase(), ext: kind }, d.saveTitle());
+      const target = await pickSaveTarget(fileName, { name: kind === "epw" ? "EnergyPlus weather (EPW)" : kind.toUpperCase(), ext: kind }, d.saveTitle());
       if (!target) return null;
       await target.write(new Blob([data as BlobPart]));
       return target.label;

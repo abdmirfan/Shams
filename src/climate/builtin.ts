@@ -88,7 +88,35 @@ export class ClimateMissingError extends Error {
 }
 
 const loaded = new Map<string, Promise<ClimateSource>>();
+const texts = new Map<string, Promise<string>>();
 let last: ClimateSource | null = null;
+
+/** The installed file for a site and release (the site's default release when that one is not installed). */
+function builtinEntry(siteId: string, release?: string) {
+  const list = BUILTIN.get(siteId);
+  return list?.find((e) => e.release === release) ?? list?.find((e) => e.release === builtinRelease(siteId));
+}
+
+/**
+ * The text of a site's built-in EPW, exactly as shipped (fetched once per site and release; same
+ * choice of release as loadBuiltinClimate). For tools that rewrite the file line by line, such as
+ * future-climate morphing. Rejects with ClimateMissingError if the site has no file.
+ */
+export function builtinClimateText(siteId = "baghdad", release?: string): Promise<string> {
+  const entry = builtinEntry(siteId, release);
+  if (!entry) return Promise.reject(new ClimateMissingError(siteId));
+  const key = `${siteId}@${entry.release}`;
+  let p = texts.get(key);
+  if (!p) {
+    p = fetch(entry.url).then((r) => {
+      if (!r.ok) throw new Error(`Climate file could not be read (${r.status}).`);
+      return r.text();
+    });
+    p.catch(() => texts.delete(key));
+    texts.set(key, p);
+  }
+  return p;
+}
 
 /**
  * Load (once) and parse the built-in file of a site. `release` picks a specific installed release
@@ -96,18 +124,12 @@ let last: ClimateSource | null = null;
  * Rejects with ClimateMissingError if the site has no file.
  */
 export function loadBuiltinClimate(siteId = "baghdad", release?: string): Promise<ClimateSource> {
-  const list = BUILTIN.get(siteId);
-  const entry = list?.find((e) => e.release === release) ?? list?.find((e) => e.release === builtinRelease(siteId));
+  const entry = builtinEntry(siteId, release);
   const key = `${siteId}@${entry?.release ?? ""}`;
   let p = loaded.get(key);
   if (!p) {
     if (!entry) return Promise.reject(new ClimateMissingError(siteId));
-    p = fetch(entry.url)
-      .then((r) => {
-        if (!r.ok) throw new Error(`Climate file could not be read (${r.status}).`);
-        return r.text();
-      })
-      .then((text) => (last = sourceFromText(text)));
+    p = builtinClimateText(siteId, entry.release).then((text) => (last = sourceFromText(text)));
     p.catch(() => loaded.delete(key));
     loaded.set(key, p);
   }
