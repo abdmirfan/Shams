@@ -13,6 +13,7 @@ import { skyExposure } from "../urban/svf";
 import { envelopeAt, envelopeFrames, type EnvelopeSetup, type SunFrame } from "../urban/envelope";
 import { buildTreeIndex, integrateTreeFiltered, treeRayScratch, type Tree, type TreeIndex, type TreeRay } from "../urban/trees";
 import { splitSkyByLeaf } from "../urban/treesky";
+import { groundCells, type GroundChunk, type GroundSetup } from "../urban/groundcells";
 import { reduceChunk, reduceSetup, type ReduceSetup, type ReduceState } from "../daylight/reduce";
 import type { ChunkCoefficients } from "../daylight/annual";
 import { computeSunHours, emptyOccluder, packOccluder, type PackedOccluder } from "./sunhours";
@@ -50,6 +51,9 @@ let treeCache: {
 /** Sky tables and settings of the current annual daylight run (dayReduceSetup), reused by its dayReduceChunk calls. */
 let dayCache: { key: number; state: ReduceState } | null = null;
 
+/** Ground surface-temperature run (groundSetup). */
+let groundCache: { key: number; setup: GroundSetup; trees: { index: TreeIndex; scratch: TreeRay } | null } | null = null;
+
 export const CALLS: Record<string, (args: any) => unknown> = {
   /** Tree index and run constants for integrateWithTrees (urban/treerun.ts). */
   treeSetup: (a: { key: number; trees: Tree[]; dirs: { count: number; vectors: Float32Array }; valsOn: Float64Array; valsOff: Float64Array; cosine: boolean; twoSided: boolean; offset: number; combine?: "max" | "sum" }) => {
@@ -62,6 +66,18 @@ export const CALLS: Record<string, (args: any) => unknown> = {
     if (!t || t.key !== a.key) throw new Error("treeIntegrate: run tables not in this worker");
     return integrateTreeFiltered({ points: a.points, normals: a.normals, dirs: t.dirs, bits: a.bits, twoSided: t.twoSided, offset: t.offset, combine: t.combine }, t.index, t.valsOn, t.valsOff, t.cosine, t.scratch);
   },
+  /** Ground surface-temperature run (urban/groundrun.ts): the run's weather, sky and profiles, kept per worker under `key`. */
+  groundSetup: (a: { key: number; setup: GroundSetup; trees: Tree[] | null }) => {
+    const index = a.trees?.length ? buildTreeIndex(a.trees) : null;
+    groundCache = { key: a.key, setup: a.setup, trees: index ? { index, scratch: treeRayScratch(index) } : null };
+    return true;
+  },
+  groundChunk: (a: GroundChunk & { key: number }) => {
+    const g = groundCache;
+    if (!g || g.key !== a.key) throw new Error("groundChunk: run tables not in this worker");
+    return groundCells(g.setup, a, g.trees);
+  },
+  groundRelease: () => { groundCache = null; return true; },
   /** The period's sky split into leaf-on and leaf-off months, for trees (urban/treesky.ts). */
   skySplit: (a: { weather: SkyWeather; period: SkyPeriod; options: SkyOptions; leafOff: Uint8Array }) => splitSkyByLeaf(a.weather, a.period, a.options, a.leafOff),
   /** Cumulative sky of a period (sky.ts): ~90-200 ms for a year. */

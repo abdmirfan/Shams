@@ -86,6 +86,24 @@ describe("U4 conduction solver", () => {
   });
 });
 
+describe("U4 mesh", () => {
+  it("default mesh against a 4x finer one (1 mm, x1.08) within 0.1 K on a hot day; about 40 nodes", () => {
+    const profile: GroundProfile = { layers: [{ k: 0.7, rho: 2100, c: 1000, thickness: 0.1 }, soil], solAbs: 0.88, emissivity: 0.95, roughness: "MediumRough", evaporation: "none" };
+    const H = 24 * 5, w = (2 * Math.PI) / 24;
+    const tAir = Float64Array.from({ length: H }, (_, i) => 38 + 8 * Math.sin(w * (i - 9)));
+    const G = Float64Array.from({ length: H }, (_, i) => Math.max(0, 950 * Math.sin(w * ((i % 24) - 6))));
+    const wx = weather(H, { tAir, ir: flat(H, 400), wind: flat(H, 3), rh: flat(H, 20) });
+    const a = groundSurfaceTemperature(profile, wx, G, 1, { bottomT: 26 }).surface;
+    const b = groundSurfaceTemperature(profile, wx, G, 1, { bottomT: 26, mesh: { first: 0.001, growth: 1.08 } }).surface;
+    let worst = 0;
+    for (let i = 0; i < H; i++) worst = Math.max(worst, Math.abs(a[i] - b[i]));
+    const n = groundMesh(profile).z.length, nf = groundMesh(profile, 2, 0.001, 1.08).z.length;
+    process.stderr.write(`U4 mesh: ${n} nodes vs ${nf}, worst ${worst.toFixed(3)} K\n`);
+    expect(worst).toBeLessThan(0.1);
+    expect(n).toBeLessThan(50);
+  });
+});
+
 describe("U4 convection and wind (EnergyPlus Engineering Reference)", () => {
   it("DOE-2 on an upward-facing surface: Walton natural convection, MoWiTT windward forced term, roughness multiplier", () => {
     // Still air, surface 27 K warmer: enhanced natural convection 9.482·3/(7.283 − 1).

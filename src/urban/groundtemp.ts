@@ -6,7 +6,8 @@
  * Method (own code from the published equations):
  * - Layers from the surface down to `depth` (2 m): the profile's top layer(s), then moist soil.
  *   Nodes sit on the surface, on every layer boundary and in between, spaced 4 mm at the surface
- *   and growing by 1.25 per node (finer at every boundary); the bottom node is held at the
+ *   and at both faces of every layer, growing by 1.25 per node towards the layer's middle (the
+ *   bottom layer only from its top); the bottom node is held at the
  *   period's deep-soil temperature (annual mean air temperature of the climate file).
  * - Backward-Euler (fully implicit) finite volumes on the nodes, 5-minute steps, tridiagonal
  *   solve. The surface balance is linearised around the latest estimate and solved twice per step.
@@ -86,6 +87,8 @@ export interface GroundOptions {
   terrain?: { alpha: number; delta: number };
   /** Initial temperature of all nodes (default: linear from the first air temperature to bottomT). */
   initial?: number;
+  /** Mesh: first node spacing m (default 0.004) and growth per node (default 1.25); for convergence checks. */
+  mesh?: { first: number; growth: number };
   /** Fixed convection coefficient W/m²K in place of the DOE-2 model (checks against closed-form solutions). */
   fixedConvection?: number;
 }
@@ -122,7 +125,7 @@ export function satPressure(tC: number): number {
 /** Node layout: depths, capacities per unit area (J/m²K) and conductances between nodes (W/m²K). */
 export interface GroundMesh { z: Float64Array; cap: Float64Array; cond: Float64Array }
 
-export function groundMesh(profile: GroundProfile, depth = 2): GroundMesh {
+export function groundMesh(profile: GroundProfile, depth = 2, first = 0.004, growth = 1.25): GroundMesh {
   const z: number[] = [0];
   const capHalf: [number, number][] = []; // per interval: rho*c*dz/2 to each end
   const cond: number[] = [];
@@ -134,17 +137,22 @@ export function groundMesh(profile: GroundProfile, depth = 2): GroundMesh {
     let cuts: number[];
     if (l.mixed) cuts = [t];
     else {
-      // Grow from both faces of the layer: 4 mm, x1.25, symmetric, so every boundary is finely resolved.
+      // Grow from the top face (and, except for the bottom layer, from the bottom face too): 4 mm, x1.25,
+      // so every boundary between materials is finely resolved; the fixed-temperature bottom is not.
+      const lastLayer = li === profile.layers.length - 1;
       const steps: number[] = [];
-      let s = 0.004, acc = 0;
-      while (acc + s < t / 2) { steps.push(s); acc += s; s *= 1.25; }
-      const half = [...steps];
-      const rest = t - 2 * acc;
+      let s = first, acc = 0;
+      const span = lastLayer ? t : t / 2;
+      while (acc + s < span) { steps.push(s); acc += s; s *= growth; }
       cuts = [];
       let p = 0;
-      for (const d of half) { p += d; cuts.push(p); }
-      if (rest > 1e-9) { p += rest; cuts.push(p); }
-      for (let i = half.length - 1; i >= 0; i--) { p += half[i]; cuts.push(p); }
+      for (const d of steps) { p += d; cuts.push(p); }
+      if (lastLayer) cuts.push(t);
+      else {
+        const rest = t - 2 * acc;
+        if (rest > 1e-9) { p += rest; cuts.push(p); }
+        for (let i = steps.length - 1; i >= 0; i--) { p += steps[i]; cuts.push(p); }
+      }
       cuts[cuts.length - 1] = t;
     }
     let prev = 0;
@@ -180,7 +188,7 @@ export function groundSurfaceTemperature(
   profile: GroundProfile, weather: GroundWeather, shortwave: ArrayLike<number>, skyView: number, opt: GroundOptions,
   withBalance = false,
 ): GroundRunResult {
-  const mesh = groundMesh(profile, opt.depth ?? 2);
+  const mesh = groundMesh(profile, opt.depth ?? 2, opt.mesh?.first, opt.mesh?.growth);
   const n = mesh.z.length, last = n - 1;
   const dt = opt.dt ?? 300;
   const steps = Math.max(1, Math.round(3600 / dt));
