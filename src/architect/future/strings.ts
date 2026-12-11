@@ -55,6 +55,11 @@ export interface FStrings {
   creditFull: string;
   creditRun: string;
   save: string;
+  useForProject: string;
+  backToToday: string;
+  inUse: string;
+  otherInUse: string;
+  status: Record<"building" | "applied" | "notApplied" | "failed", string>;
   saved: string;
   notesTitle: string;
   notes: string[];
@@ -110,6 +115,11 @@ export const EN: FStrings = {
   creditFull: "Institutions, data citations and acknowledgement",
   creditRun: "Credit written into the saved file",
   save: "Save future weather file (.epw)",
+  useForProject: "Use this future climate for the project",
+  backToToday: "Back to today's climate",
+  inUse: "The project uses this future climate ({label}): {status}",
+  otherInUse: "The project uses another future climate ({label}). Choosing \"Use\" replaces it.",
+  status: { building: "being made", applied: "in use by every analysis", notApplied: "not applied here (other site or climate release)", failed: "could not be made" },
   saved: "Saved: {where}",
   notesTitle: "What this is, and what it is not",
   notes: [
@@ -173,6 +183,11 @@ export const AR: FStrings = {
   creditFull: "المؤسسات والاستشهادات بالبيانات والشكر",
   creditRun: "الإسناد المكتوب في الملف المحفوظ",
   save: "حفظ الملف المناخي المستقبلي (.epw)",
+  useForProject: "استخدام هذا المناخ المستقبلي للمشروع",
+  backToToday: "العودة إلى مناخ اليوم",
+  inUse: "يستخدم المشروع هذا المناخ المستقبلي ({label}): {status}",
+  otherInUse: "يستخدم المشروع مناخًا مستقبليًا آخر ({label}). اختيار «استخدام» يستبدله.",
+  status: { building: "قيد الإنشاء", applied: "مستخدم في كل التحليلات", notApplied: "غير مطبق هنا (موقع أو إصدار مناخي آخر)", failed: "تعذر إنشاؤه" },
   saved: "تم الحفظ: {where}",
   notesTitle: "ما هذا وما ليس هو",
   notes: [
