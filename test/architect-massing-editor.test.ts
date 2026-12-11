@@ -47,9 +47,9 @@ function rig(model: MassingModel, offset: [number, number, number] = [0, 0, 0], 
   const ev = (x: number, y: number, extra: Record<string, unknown> = {}) =>
     ({ button: 0, clientX: x, clientY: y, target: dom, altKey: false, stopPropagation() {}, preventDefault() {}, ...extra }) as unknown as PointerEvent;
   const e = ed as any;
-  const drag = (from: { x: number; y: number }, to: { x: number; y: number }, steps = 10, alt = false) => {
+  const drag = (from: { x: number; y: number }, to: { x: number; y: number }, steps = 10, alt = false, shift = false) => {
     e.onDown(ev(from.x, from.y));
-    for (let k = 1; k <= steps; k++) e.onMove(ev(from.x + ((to.x - from.x) * k) / steps, from.y + ((to.y - from.y) * k) / steps, { altKey: alt }));
+    for (let k = 1; k <= steps; k++) e.onMove(ev(from.x + ((to.x - from.x) * k) / steps, from.y + ((to.y - from.y) * k) / steps, { altKey: alt, shiftKey: shift }));
     e.onUp(ev(to.x, to.y));
   };
   /** Screen point of a gumball part (world anchor, offset already in it). */
@@ -85,16 +85,32 @@ describe("massing editor pointer math", () => {
 
   const P = (kind: GPart["kind"], axis: GPart["axis"], sign: 1 | -1 = 1): GPart => ({ kind, axis, sign });
 
-  it("gumball: a scale box moves that face only; the opposite face stays (+x and -x)", () => {
+  it("gumball: a scale box scales about the centre by default (both faces move), as Rhino", () => {
     const r = rig(start);
     r.select(1);
-    r.drag(r.at(P("scale", "x")), r.atPlus(P("scale", "x"), new THREE.Vector3(5, 0, 0)));
+    r.drag(r.at(P("scale", "x")), r.atPlus(P("scale", "x"), new THREE.Vector3(2.6, 0, 0)));
+    let b = r.model.blocks[0];
+    expect(b.w).toBe(17); // 12 + 2 x 2.6 = 17.2, in 0.5 m steps
+    expect(b.x).toBe(0); // the centre stays
+    expect(r.log.filter((x) => x === "commit").length).toBe(1);
+    const r2 = rig(start);
+    r2.select(1);
+    r2.drag(r2.at(P("scale", "y", -1)), r2.atPlus(P("scale", "y", -1), new THREE.Vector3(0, 1.5, 0))); // inward
+    b = r2.model.blocks[0];
+    expect(b.d).toBe(5);
+    expect(b.y).toBe(0);
+  });
+
+  it("gumball: Shift + a scale box moves that face only; the opposite face stays (+x and -y)", () => {
+    const r = rig(start);
+    r.select(1);
+    r.drag(r.at(P("scale", "x")), r.atPlus(P("scale", "x"), new THREE.Vector3(5, 0, 0)), 10, false, true);
     let b = r.model.blocks[0];
     expect(b.w).toBe(17);
     expect(blockFaces(b).find((f) => f.kind === "-x")!.quad[0]).toBeCloseTo(-6, 6);
     const r2 = rig(start);
     r2.select(1);
-    r2.drag(r2.at(P("scale", "y", -1)), r2.atPlus(P("scale", "y", -1), new THREE.Vector3(0, -3.2, 0)));
+    r2.drag(r2.at(P("scale", "y", -1)), r2.atPlus(P("scale", "y", -1), new THREE.Vector3(0, -3.2, 0)), 10, false, true);
     b = r2.model.blocks[0];
     expect(b.d).toBe(11); // 8 + 3 (0.5 m steps)
     expect(b.y + b.d / 2).toBeCloseTo(4, 6); // the +y face stays

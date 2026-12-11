@@ -62,8 +62,10 @@ app's import worker, 1.2 s after edits pause (and at once when the panel is left
 **Gumball.** The selected block carries a Rhino-style gumball (`gumball.ts`, own code, no
 TransformControls: Rhino shows arrows, scale boxes and the rotate arc at once, which
 TransformControls does in separate modes). Red / green arrows move along the block's own
-x / y, the blue arrow raises the base (never below 0); boxes on ±x, ±y move that face with
-the opposite face fixed (`resizeFace`), the blue box sets whole floors; the blue ring
+x / y, the blue arrow raises the base (never below 0); boxes on ±x, ±y scale the block about
+its centre, both faces moving (`scaleAxis`, as Rhino; taken from the laptop gumball), and with
+Shift move that face only with the opposite face fixed (`resizeFace`); the blue box sets whole
+floors; the blue ring
 rotates about Z only. 0.5 m / 5° snaps, Alt free; one undo step per drag; the typed fields
 stay. It is drawn in the editor group under `vp.overlayRoot` with depth test off, aligned to
 the block's rotation, and scaled to a constant 100 px arrow from each part's

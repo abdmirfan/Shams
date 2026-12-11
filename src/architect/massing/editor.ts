@@ -7,8 +7,9 @@
  *   drag a block                  move it in plan (0.5 m steps; Alt: free)
  *   red / green arrow             move along the block's own x / y (0.5 m steps; Alt: free)
  *   blue arrow                    raise or lower the base above ground (0.5 m steps, not below 0)
- *   box on an axis                move that face, the opposite face stays (0.5 m steps);
- *                                 the blue box sets the height in whole floors
+ *   box on an axis                scale about the centre, both faces move (as Rhino);
+ *                                 Shift: move that face only, the opposite face stays
+ *                                 (0.5 m steps); the blue box sets the height in whole floors
  *   blue ring                     rotate about the vertical (5 deg steps; Alt: free)
  *   hover                         the part under the pointer turns yellow
  *   click empty ground            deselect
@@ -27,7 +28,7 @@ import * as THREE from "three";
 import type { Viewport } from "../../viewport/viewport";
 import { paletteRgb, srgbToLinear, type PaletteName } from "../../analysis/colors";
 import { axes, heightOf, type Block, type MassingModel } from "./model";
-import { blockById, moveBlock, resizeFace, rotateBlock, setBlock, setHeightByDrag, type Face, type SideFace } from "./ops";
+import { blockById, moveBlock, resizeFace, rotateBlock, scaleAxis, setBlock, setHeightByDrag, type Face, type SideFace } from "./ops";
 import { axisParam, Gumball, type GPart } from "./gumball";
 import { blockFaces, blockMesh } from "./mesh";
 import type { SolarResult } from "./solar";
@@ -389,7 +390,9 @@ export class MassEditor {
           next = moveBlock(d.start, d.id, tt * d.axis!.u.x, tt * d.axis!.u.y, 0);
         }
       } else if (g.axis === "z") next = setHeightByDrag(d.start, d.id, heightOf(b) + t);
-      else next = resizeFace(d.start, d.id, `${g.sign > 0 ? "+" : "-"}${g.axis}` as SideFace, t, free ? 0 : MOVE_SNAP);
+      else if (e.shiftKey) next = resizeFace(d.start, d.id, `${g.sign > 0 ? "+" : "-"}${g.axis}` as SideFace, t, free ? 0 : MOVE_SNAP);
+      // About the centre: the dragged face moves t outward and so does the opposite one.
+      else next = scaleAxis(d.start, d.id, g.axis, (g.axis === "x" ? b.w : b.d) + 2 * t, free ? 0 : MOVE_SNAP);
     }
     if (!d.moved && moved < 1e-6) return;
     d.moved = true;
