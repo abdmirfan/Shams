@@ -1,0 +1,11 @@
+{
+ "_fixtureNote": "SYNTHETIC fixture in the documented soda4LCA search-result shape (startIndex, pageSize, totalCount, data[] with uuid, name, version, classific, type, subType, geo, refYear). Not a recorded response: www.oekobaudat.de was not reachable from the build environment. UUIDs are made up.",
+ "startIndex": 0,
+ "pageSize": 25,
+ "totalCount": 3,
+ "data": [
+  { "uuid": "11111111-2222-4333-8444-555555555555", "name": "Mauerziegel (Fixture)", "version": "00.01.000", "classific": "Mineralische Baustoffe / Steine und Elemente / Ziegel", "type": "EPD", "subType": "generic dataset", "geo": "DE", "refYear": "2023" },
+  { "uuid": "0b4c397d-c7a1-4ceb-9718-184334f6364e", "name": "Cement-based insulation foam: MasterProtect NFF 2070 IN", "version": "00.02.000", "classific": "Dämmstoffe / Ortschaum / Mineralisch", "type": "EPD", "subType": "specific dataset", "geo": "DE", "refYear": "2021" },
+  { "uuid": "not-a-uuid", "name": "broken row", "version": "1", "subType": "generic dataset" }
+ ]
+}

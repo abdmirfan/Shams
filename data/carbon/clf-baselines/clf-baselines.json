@@ -1,0 +1,17 @@
+{
+ "dataset": "CLF North American Material Baselines",
+ "publisher": "Carbon Leadership Forum",
+ "version": null,
+ "revision": null,
+ "status": "not-converted",
+ "statusNote": "The 2026 Table of Values spreadsheet (rev. 2026-07-20) and the 2025 report PDF (figshare 10.6084/m9.figshare.30979495) could not be downloaded from the build environment on 2026-12-11: the CLF page serves the spreadsheet only through a JavaScript button, and the figshare file host was refused by the network proxy. No values were transcribed by hand or from text extraction, so this file holds no entries. Run tools/carbon/clf-convert.mjs on the official spreadsheet to fill it.",
+ "sourcePage": "https://carbonleadershipforum.org/clf-north-american-material-baselines/",
+ "scope": "A1-A3 (cradle to gate), GWP in kgCO2e per declared unit, North American industry averages",
+ "licence": {
+  "name": "Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)",
+  "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+ },
+ "attribution": "Data: Carbon Leadership Forum, CLF North American Material Baselines (Waldman, B., Habchi, R. and Palmeri, J.), https://carbonleadershipforum.org/clf-north-american-material-baselines/, licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). This data file is distributed under CC BY-SA 4.0.",
+ "changes": "Changes by Noor: rows without a numeric baseline GWP left out; declared unit parsed into kind and amount; kg per declared unit taken from the row's density/mass where given; GWP per kg computed from those two. Values otherwise unmodified.",
+ "entries": []
+}

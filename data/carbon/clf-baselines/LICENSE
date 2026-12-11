@@ -1,0 +1,17 @@
+The data file clf-baselines.json in this folder is licensed under the
+Creative Commons Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0).
+Full legal code: https://creativecommons.org/licenses/by-sa/4.0/legalcode
+
+Source: Carbon Leadership Forum, CLF North American Material Baselines
+(Waldman, B., Habchi, R. and Palmeri, J.; 2025 report, 2026 Table of Values),
+https://carbonleadershipforum.org/clf-north-american-material-baselines/
+Published by the Carbon Leadership Forum under CC BY-SA 4.0.
+
+Changes made: see the "changes" field of clf-baselines.json.
+
+This licence covers only the data in this folder. It does not apply to the Noor
+application code, which reads this file as separate data.
+
+No warranty: the Carbon Leadership Forum and Noor give the data as is. The values
+are North American industry averages for A1-A3 and are indicative only; they do
+not replace product-specific EPDs.

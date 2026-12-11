@@ -9,6 +9,7 @@ import type { FutureResult } from "./compute";
 import { CancelledError, FutureClient, FutureWorkerError } from "./client";
 import { CMIP6_CREDITS } from "./credits";
 import type { FutureJob, FutureOutcome } from "./run";
+import type { FutureClimateInfo } from "../../project/futureclimate";
 import { chartSvg, describe, iso, monthRows, summaryRows } from "./format";
 import { defaultSettings, normalizeSettings, type FutureSettings } from "./settings";
 import { AR, EN, fill, type FStrings } from "./strings";
@@ -25,6 +26,10 @@ export interface FutureDeps {
   climateKey?(): string;
   /** Save the future file; absent when the host cannot save .epw files. Returns where it went, or null if cancelled. */
   saveEpw?(fileName: string, text: string): Promise<string | null>;
+  /** The project's future climate, if any (host service futureClimate). */
+  projectFuture?(): FutureClimateInfo | null;
+  /** Makes these settings the project's climate (null = back to today's); rejects and changes nothing on failure. */
+  useFuture?(settings: FutureSettings | null): Promise<FutureClimateInfo | null>;
   onEdit?(): void;
 }
 
@@ -180,9 +185,41 @@ export class FuturePanel {
         } catch (e) { status.textContent = fill(T.failed, { why: e instanceof Error ? e.message : String(e) }); }
       } }, T.save), status);
     }
+    if (this.deps.useFuture) el.append(this.projectUse(T));
     el.append(
       h("h3", {}, T.notesTitle), h("ul", { class: "muted small", style: "padding-inline-start:20px" }, ...T.notes.map((n) => h("li", {}, n))),
       h("h3", {}, T.creditRun), h("p", { class: "muted small", dir: "ltr" }, r.attribution),
     );
+  }
+
+  /** "Use for this project" / "Back to today's climate", with the project's current state. */
+  private projectUse(T: FStrings): HTMLElement {
+    const box = h("div", { class: "future-project", style: "margin:8px 0" });
+    // Only the latest request of this box redraws it; an older one was replaced by it.
+    let latest = 0;
+    const draw = (info: FutureClimateInfo | null, msg?: string) => {
+      clear(box);
+      const same = !!info && info.recipe.scenario === this.s.scenario && info.recipe.horizon === this.s.horizon && info.recipe.ensemble === this.s.ensemble;
+      const label = info ? `\u2066${info.label}\u2069` : "";
+      if (info) box.append(h("p", { class: "small", role: "status" }, same
+        ? fill(T.inUse, { label, status: T.status[info.status] }) + (info.error ? ` (${info.error})` : "")
+        : fill(T.otherInUse, { label })));
+      const busy = (p: Promise<FutureClimateInfo | null>) => {
+        const mine = ++latest;
+        for (const b of box.querySelectorAll("button")) (b as HTMLButtonElement).disabled = true;
+        p.then((i) => { if (mine === latest && !this.disposed) draw(i); }, (e) => {
+          if (mine !== latest || this.disposed) return;
+          // Cancelled (another call, e.g. from elsewhere in the app, replaced this one): redraw from
+          // the project's current state so the buttons are enabled again; no error is shown.
+          if (e instanceof CancelledError || (e as Error)?.name === "CancelledError") { draw(this.deps.projectFuture?.() ?? null); return; }
+          draw(this.deps.projectFuture?.() ?? null, fill(T.failed, { why: e instanceof Error ? e.message : String(e) }));
+        });
+      };
+      if (!same || info!.status === "retry") box.append(h("button", { type: "button", onclick: () => busy(this.deps.useFuture!({ ...this.s })) }, T.useForProject));
+      if (info) box.append(" ", h("button", { type: "button", onclick: () => busy(this.deps.useFuture!(null)) }, T.backToToday));
+      if (msg) box.append(h("p", { class: "error small", role: "alert" }, msg));
+    };
+    draw(this.deps.projectFuture?.() ?? null);
+    return box;
   }
 }

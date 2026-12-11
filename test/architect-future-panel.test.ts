@@ -297,4 +297,37 @@ describe("panel", () => {
     vi.unstubAllGlobals();
     expect(readFileSync(join(root_, "src/architect/future/client.ts"), "utf8")).not.toMatch(/broken = true/);
   });
+  it("S7: after a cancelled 'Use for this project' the buttons are enabled again", async () => {
+    class El extends FakeEl {
+      on: Record<string, (e: unknown) => void> = {};
+      disabled?: boolean;
+      addEventListener(k: string, f: (e: unknown) => void) { this.on[k] = f; }
+      all(): El[] { return [this, ...this.children.flatMap((c) => (typeof c === "string" ? [] : (c as El).all()))]; }
+      querySelectorAll(tag: string) { return this.all().filter((e) => e !== this && e.tag === tag); }
+    }
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+    vi.stubGlobal("document", { createElement: (t: string) => new El(t), documentElement: { lang: "en", dir: "ltr" } });
+    const { FuturePanel } = await import("../src/architect/future/panel");
+    const { CancelledError } = await import("../src/architect/future/client");
+    let reject: (e: unknown) => void = () => {};
+    const panel = new FuturePanel({
+      baseText: async () => BASE,
+      site: () => ({ id: "baghdad", name: "Baghdad" }),
+      compute: (job) => runFutureJob(job, F),
+      projectFuture: () => null,
+      useFuture: () => new Promise((_, rj) => { reject = rj; }),
+    });
+    const root = new El("div");
+    panel.renderPanel(root as never);
+    await settle(); await settle();
+    const useBtn = () => root.all().find((e) => e.tag === "button" && e.textContent === EN.useForProject)!;
+    useBtn().on.click({});
+    expect(useBtn().disabled).toBe(true);
+    reject(new CancelledError());
+    await settle();
+    expect(useBtn().disabled).not.toBe(true);
+    expect(root.textContent).not.toContain("cancelled");
+    panel.dispose();
+    vi.unstubAllGlobals();
+  });
 });

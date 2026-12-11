@@ -1,0 +1,27 @@
+{
+ "_fixtureNote": "COPIED FROM THE LIVE ÖKOBAUDAT API, abridged: GET https://www.oekobaudat.de/OEKOBAU.DAT/resource/processes/b822aa09-3cb6-49a3-98f6-a3ebf325a70b?format=JSON&view=extended, dataset UUID b822aa09-3cb6-49a3-98f6-a3ebf325a70b, version 20.26.070 (EN 15804+A2, EF 3.1), read 11 Dec 2026 by the independent review (reviews/review-carbon-overheating-compliance.md, finding B1). Only the fields Noor's parser reads are kept, with their structure and values as served (only the GWP-total and GWP-fossil indicators of the LCIA results, and of GWP-total only the modules A1-A3, C1, C2, C3 and D). The real Mass flow property has no referenceUnit. Data: ÖKOBAUDAT (BBSR), unmodified values; used here as a parser test fixture only.",
+ "processInformation": {
+  "dataSetInformation": {
+   "UUID": "b822aa09-3cb6-49a3-98f6-a3ebf325a70b",
+   "name": { "baseName": [ { "lang": "en", "value": "Plan bricks (filled with polystyrene)" }, { "lang": "de", "value": "Mauerziegel (mit Polystyrol gefüllt)" } ] }
+  },
+  "quantitativeReference": { "referenceToReferenceFlow": [ 100874 ] }
+ },
+ "administrativeInformation": { "publicationAndOwnership": { "dataSetVersion": "20.26.070" } },
+ "exchanges": { "exchange": [ {
+  "dataSetInternalID": 100874, "meanAmount": 1, "resultingflowAmount": 1,
+  "flowProperties": [
+   { "name": [ { "lang": "en", "value": "Volume" } ], "referenceFlowProperty": true, "meanValue": 1, "referenceUnit": "m3" },
+   { "name": [ { "lang": "en", "value": "Mass" } ], "meanValue": 605 }
+  ],
+  "materialProperties": [ { "name": "gross density", "value": "605.0", "unit": "kg/m^3" } ]
+ } ] },
+ "LCIAResults": { "LCIAResult": [
+  { "referenceToLCIAMethodDataSet": { "refObjectId": "a7ea142a-9749-11ed-a8fc-0242ac120002",
+     "shortDescription": [ { "lang": "en", "value": "Climate change" }, { "lang": "de", "value": "Globales Erwärmungspotenzial - total (GWP-total)" } ] },
+    "other": { "anies": [ { "module": "A1-A3", "value": "284.238532665967" }, { "module": "C1", "value": "0.187" }, { "module": "C2", "value": "2.30" }, { "module": "C3", "value": "148.19" }, { "module": "D", "value": "-46.78" } ] } },
+  { "referenceToLCIAMethodDataSet": { "refObjectId": "a7ea19c0-9749-11ed-a8fc-0242ac120002",
+     "shortDescription": [ { "lang": "en", "value": "Climate change-Fossil" }, { "lang": "de", "value": "Globales Erwärmungspotenzial - fossil (GWP-fossil)" } ] },
+    "other": { "anies": [ { "module": "A1-A3", "value": "283.05" } ] } }
+ ] }
+}
