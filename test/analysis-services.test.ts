@@ -50,4 +50,23 @@ describe("analysis host services", () => {
     expect(group.children).toHaveLength(0);
     expect(renders()).toBe(2);
   });
+
+  it("sceneGroup is one named group under the overlay root and dispose removes and frees it", () => {
+    const { s, overlayRoot } = deps(null);
+    const g = s.sceneGroup!("trees");
+    expect(g.name).toBe("trees");
+    expect(g.parent).toBe(overlayRoot);
+    expect(s.sceneGroup!("trees")).toBe(g);
+    expect(s.sceneGroup!("other")).not.toBe(g);
+    // Never under the scene root or the model root: only the overlay root holds it.
+    const geo = new THREE.BoxGeometry(), mat = new THREE.MeshBasicMaterial();
+    let freed = 0;
+    geo.addEventListener("dispose", () => freed++);
+    mat.addEventListener("dispose", () => freed++);
+    g.add(new THREE.Mesh(geo, mat));
+    s.dispose!();
+    expect(freed).toBe(2);
+    expect(g.parent).toBeNull();
+    expect(overlayRoot.children).toHaveLength(0);
+  });
 });
