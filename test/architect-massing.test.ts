@@ -14,7 +14,7 @@ import { readLinkHeader } from "../src/link/format";
 import { cleanBlock, corners, emptyModel, footprint, heightOf, modelKey, parseMassing, serializeModel, LIMITS, type Block, type MassingModel } from "../src/architect/massing/model";
 import { addBlock, deleteBlock, duplicateBlock, freeSpot, History, insidePlan, moveBlock, overlapsPlan, resizeFace, rotateBlock, sameModel, setBlock, setHeightByDrag, setRole } from "../src/architect/massing/ops";
 import { blockFaces, blockMesh, blockStats, isClosed, LAYERS, massingSnapshot, meshArea, meshVolume, MASSING_SOURCE } from "../src/architect/massing/mesh";
-import { cellSize, compassOf, massingRadiation, PERIODS, rayHitsBox, summarize } from "../src/architect/massing/solar";
+import { cellSize, compassOf, inFront, massingRadiation, PERIODS, rayHitsBox, summarize } from "../src/architect/massing/solar";
 import { LiveScheduler, type Timers } from "../src/architect/massing/scheduler";
 import { MassCore } from "../src/architect/massing/compute";
 import { MassClient } from "../src/architect/massing/client";
@@ -335,6 +335,36 @@ describe("live radiation", () => {
     close(px.mean, unobstructedPlane(YEAR_SKY, 0, -1, 0), 1);
   });
 
+  it("abutting blocks: the shared wall is a party wall, out of the mean and of 'lost to neighbours' (S6)", () => {
+    // Two 10 m cubes side by side along x: A's +x wall and B's -x wall touch.
+    const a = blk({ x: 0, w: 10, d: 10, floors: 4, floorHeight: 2.5 });
+    const b = blk({ x: 10, w: 10, d: 10, floors: 4, floorHeight: 2.5 }, 2);
+    const r = massingRadiation([a, b], YEAR_SKY, north, "year", 2);
+    const shared = r.faces.filter((f) => (f.block === 1 && f.kind === "+x") || (f.block === 2 && f.kind === "-x"));
+    for (const f of shared) { close(f.buried, f.area, 1e-6); expect(f.mean).toBe(0); }
+    const s = Object.fromEntries(summarize(r).map((x) => [x.compass, x]));
+    close(s.E.buried + s.W.buried, 200, 1e-6);
+    // The exposed E and W walls are those of a lone cube: nothing "lost" to the neighbour there.
+    const lone = Object.fromEntries(summarize(massingRadiation([a], YEAR_SKY, north, "year", 2)).map((x) => [x.compass, x]));
+    close(s.E.mean, lone.E.mean, 1e-6 * lone.E.mean);
+    expect(s.E.shaded).toBeLessThan(1e-9);
+    close(s.E.area, 100, 1e-6);
+  });
+
+  it("broad phase: a block wholly behind a face changes nothing on it (S9)", () => {
+    const a = blk({ w: 20, d: 10, floors: 3 });
+    const far = blk({ y: 30, w: 30, d: 10, floors: 30, role: "context" }, 2); // north of a, behind its south wall
+    const S = (bs: Block[]) => massingRadiation(bs, YEAR_SKY, north, "year", 2).faces.find((f) => f.kind === "-y")!;
+    expect(Array.from(S([a, far]).values)).toEqual(Array.from(S([a]).values));
+    const o = (cx: number, cy: number) => ({ cx, cy, cz: 5, hx: 2, hy: 2, hz: 5, c: 1, s: 0, id: 1 });
+    expect(inFront(o(0, -10), 0, 0, 0, [0, -1, 0])).toBe(true);
+    expect(inFront(o(0, 10), 0, 0, 0, [0, -1, 0])).toBe(false);
+    expect(inFront(o(0, 1.5), 0, 0, 0, [0, -1, 0])).toBe(true); // reaches across the plane
+    // Rotated 45 deg: half-diagonal 2.83 reaches a plane 2.5 away.
+    const r45 = { ...o(0, 2.5), c: Math.SQRT1_2, s: Math.SQRT1_2 };
+    expect(inFront(r45, 0, 0, 0, [0, -1, 0])).toBe(true);
+  });
+
   it("ray-box test", () => {
     const o = { cx: 0, cy: 0, cz: 5, hx: 2, hy: 2, hz: 5, c: 1, s: 0, id: 1 };
     expect(rayHitsBox(o, -10, 0, 1, 1, 0, 0)).toBe(true);
@@ -447,6 +477,62 @@ describe("scheduler: debounced, one job at a time, latest input only", () => {
     await advance(1);
     expect(got).toEqual([3]);
     expect(s.busy).toBe(false);
+  });
+
+  it("a stale job running over 300 ms is aborted when newer input is due; a short one is waited for (S9)", async () => {
+    let now = 0;
+    const q: { at: number; f: () => void; id: number }[] = [];
+    let ids = 0;
+    const timers: Timers = {
+      set: (f, ms) => { const id = ++ids; q.push({ at: now + ms, f, id }); return id; },
+      clear: (h) => { const i = q.findIndex((x) => x.id === h); if (i >= 0) q.splice(i, 1); },
+      now: () => now,
+    };
+    const advance = async (ms: number) => {
+      const end = now + ms;
+      for (;;) {
+        q.sort((a, b) => a.at - b.at);
+        const t = q[0];
+        if (!t || t.at > end) break;
+        q.shift();
+        now = t.at;
+        t.f();
+        for (let k = 0; k < 5; k++) await Promise.resolve();
+      }
+      now = end;
+      for (let k = 0; k < 5; k++) await Promise.resolve();
+    };
+    const ran: number[] = [];
+    const got: number[] = [];
+    const pending: { x: number; res: (v: number) => void; rej: (e: Error) => void }[] = [];
+    let aborted = 0;
+    const s = new LiveScheduler<number, number>(
+      (x) => new Promise<number>((res, rej) => { ran.push(x); pending.push({ x, res, rej }); }),
+      (o) => got.push(o), () => {}, 100, timers,
+      { abort: () => { aborted++; for (const p of pending.splice(0)) p.rej(new Error("aborted")); }, after: 300 });
+    s.schedule(1);
+    await advance(100); // job 1 starts at t = 100
+    s.schedule(2);
+    await advance(100); // t = 200: debounce over, job 1 is 100 ms old: not aborted yet
+    expect(aborted).toBe(0);
+    await advance(250); // t = 450: job 1 is over 300 ms old: aborted, job 2 starts at once
+    expect(aborted).toBe(1);
+    expect(s.aborts).toBe(1);
+    expect(ran).toEqual([1, 2]);
+    pending.shift()!.res(2);
+    await advance(1);
+    expect(got).toEqual([2]);
+    // A short stale job: waited for, not aborted.
+    s.schedule(3);
+    await advance(100);
+    s.schedule(4);
+    await advance(100);
+    pending.shift()!.res(3);
+    await advance(1);
+    expect(aborted).toBe(1);
+    expect(ran).toEqual([1, 2, 3, 4]);
+    expect(got).toEqual([2]); // 3 was stale
+    s.dispose();
   });
 
   it("cancel and dispose drop pending work", async () => {

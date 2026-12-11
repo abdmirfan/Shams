@@ -14,6 +14,10 @@ export class MassWorkerError extends Error {
   constructor(why: string) { super(`massing worker failed: ${why}`); this.name = "MassWorkerError"; }
 }
 
+export class MassAbortedError extends Error {
+  constructor() { super("aborted"); this.name = "AbortError"; }
+}
+
 export type MassRequest = Omit<MassJob, "id" | "text">;
 
 export class MassClient {
@@ -62,6 +66,20 @@ export class MassClient {
     const again = this.local!.run({ ...job, text: t });
     if ("result" in again) { this.sentKey = job.climateKey; return again.result; }
     throw new Error("error" in again ? again.error : "climate not accepted");
+  }
+
+  /**
+   * Stops the running job now: the worker is terminated (a fresh one starts with the next job
+   * and is sent the climate again) and every pending job rejects with MassAbortedError. In Node
+   * (no Worker) jobs run in one piece and cannot be stopped: nothing happens.
+   */
+  abort() {
+    if (!this.worker) return;
+    this.worker.terminate();
+    this.worker = null;
+    this.sentKey = null;
+    for (const p of this.pending.values()) p.reject(new MassAbortedError());
+    this.pending.clear();
   }
 
   dispose() {

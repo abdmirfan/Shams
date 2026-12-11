@@ -3,12 +3,16 @@
  * Runs in the massing worker (worker.ts), never on the UI thread.
  *
  * Method: the cumulative all-weather sky of the period (src/analysis/sky.ts cumulativeSky:
- * Perez 1990/1993 sky, Tregenza 145 patches with the sun's energy in its patch, the
- * method of Radiance gendaymtx, validated in test/sky.test.ts) is summed at the centre of
+ * Perez 1990/1993 sky, Tregenza 145 patches, the direct sun shared among the 4 nearest patches
+ * (as src/analysis/sky.ts and the booklet describe it), validated in test/sky.test.ts) is summed at the centre of
  * every cell of every face: patch energy x cos(incidence) for each patch the point sees,
  * where a patch is hidden when the ray towards its centre hits another block
  * (ray-box slab test). The ground-reflected part (albedo 0.2) is added unobstructed, as
  * if the ground were open: a small overestimate between close blocks.
+ * Cells inside another block (party walls, a podium roof under a tower) get nothing and are
+ * left out of the means and of the "lost to neighbours" share: they are reported apart.
+ * Broad phase: for each face only the blocks with some corner in front of the face's plane
+ * are tested (a block wholly behind a face can neither shade it nor bury its cells).
  * The full Radiation tool (more patches, the whole model, smooth cells) gives the numbers
  * for a report; this one is for comparing options while dragging.
  */
@@ -39,8 +43,10 @@ export interface FaceResult {
   nv: number;
   centres: Float32Array;
   values: Float32Array;
-  /** Area-weighted mean, kWh/m2. */
+  /** Area-weighted mean over the exposed cells (not inside another block), kWh/m2. */
   mean: number;
+  /** Area of the face's cells that are inside another block (party wall, covered roof), m2. */
+  buried: number;
   /** The same face with nothing around it (unobstructed), kWh/m2, for the "shaded by neighbours" share. */
   open: number;
 }
@@ -143,10 +149,11 @@ export function massingRadiation(blocks: Block[], sky: SkyMatrix, north: number,
   let max = 0;
   for (const b of blocks) {
     if (b.role !== "analysis") continue;
-    const others = occ.filter((o) => o.id !== b.id);
+    const all = occ.filter((o) => o.id !== b.id);
     for (const f of blockFaces(b)) {
       if (f.kind === "bottom") continue;
       const q = f.quad;
+      const others = all.filter((o) => inFront(o, q[0], q[1], q[2], f.normal));
       const e1 = [q[3] - q[0], q[4] - q[1], q[5] - q[2]];
       const e2 = [q[9] - q[0], q[10] - q[1], q[11] - q[2]];
       const l1 = Math.hypot(e1[0], e1[1], e1[2]), l2 = Math.hypot(e2[0], e2[1], e2[2]);
@@ -163,7 +170,7 @@ export function massingRadiation(blocks: Block[], sky: SkyMatrix, north: number,
       open += ground;
       const centres = new Float32Array(3 * nu * nv);
       const values = new Float32Array(nu * nv);
-      let sum = 0;
+      let sum = 0, nBuried = 0;
       for (let j = 0; j < nv; j++) {
         for (let i = 0; i < nu; i++) {
           const a = (i + 0.5) / nu, bb = (j + 0.5) / nv;
@@ -183,7 +190,7 @@ export function massingRadiation(blocks: Block[], sky: SkyMatrix, north: number,
               if (!hit) s += (vx * nx + vy * ny + vz * nz) * energy[k];
             }
             s += ground;
-          }
+          } else nBuried++;
           const c = j * nu + i;
           centres[3 * c] = px; centres[3 * c + 1] = py; centres[3 * c + 2] = pz;
           values[c] = s;
@@ -193,12 +200,21 @@ export function massingRadiation(blocks: Block[], sky: SkyMatrix, north: number,
       }
       faces.push({
         block: b.id, kind: f.kind, compass: f.kind === "top" ? null : compassOf(nx, ny, north),
-        area: f.area, nu, nv, centres, values, mean: sum / (nu * nv), open,
+        area: f.area, nu, nv, centres, values, mean: nBuried < nu * nv ? sum / (nu * nv - nBuried) : 0,
+        buried: (f.area * nBuried) / (nu * nv), open,
       });
     }
   }
   const t1 = typeof performance !== "undefined" ? performance.now() : Date.now();
   return { period, cell, faces, max, ms: t1 - t0 };
+}
+
+/** Some corner of the box lies in front of the plane through (px, py, pz) with normal n. */
+export function inFront(o: Occluder, px: number, py: number, pz: number, n: readonly number[]): boolean {
+  const d0 = (o.cx - px) * n[0] + (o.cy - py) * n[1] + (o.cz - pz) * n[2];
+  // Largest reach of the box along n: half sizes projected on n (box axes rotated by rot).
+  const ax = Math.abs(o.hx * (o.c * n[0] + o.s * n[1])) + Math.abs(o.hy * (-o.s * n[0] + o.c * n[1])) + Math.abs(o.hz * n[2]);
+  return d0 + ax > 1e-6;
 }
 
 function insideBox(o: Occluder, px: number, py: number, pz: number): boolean {
@@ -216,8 +232,11 @@ export function periodSky(weather: SkyWeather, period: MassPeriod): SkyMatrix {
 
 export interface OrientationSummary {
   compass: Compass | "roof";
+  /** Exposed area (not inside another block), m2. */
   area: number;
-  /** Area-weighted mean, kWh/m2. */
+  /** Area inside other blocks (party walls, covered roofs), m2: no sun, left out of mean and shaded. */
+  buried: number;
+  /** Area-weighted mean over the exposed area, kWh/m2. */
   mean: number;
   /** Total energy on these faces, MWh. */
   total: number;
@@ -229,13 +248,15 @@ export interface OrientationSummary {
 export function summarize(r: SolarResult): OrientationSummary[] {
   const order: (Compass | "roof")[] = ["N", "E", "S", "W", "roof"];
   return order.map((k) => {
-    let area = 0, energy = 0, open = 0;
+    let area = 0, energy = 0, open = 0, buried = 0;
     for (const f of r.faces) {
       if ((f.compass ?? "roof") !== k) continue;
-      area += f.area;
-      energy += f.mean * f.area;
-      open += f.open * f.area;
+      const exposed = f.area - f.buried;
+      area += exposed;
+      buried += f.buried;
+      energy += f.mean * exposed;
+      open += f.open * exposed;
     }
-    return { compass: k, area, mean: area > 0 ? energy / area : 0, total: energy / 1000, shaded: open > 0 ? Math.max(0, 1 - energy / open) : 0 };
+    return { compass: k, area, buried, mean: area > 0 ? energy / area : 0, total: energy / 1000, shaded: open > 0 ? Math.max(0, 1 - energy / open) : 0 };
   });
 }
