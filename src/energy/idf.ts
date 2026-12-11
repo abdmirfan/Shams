@@ -96,6 +96,13 @@ export function safeName(s: string): string {
   return clean;
 }
 
+/** FNV-1a, 32 bits, as 8 hex digits: short stable suffixes for names. */
+function fnv(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, "0");
+}
+
 class Writer {
   private out: string[] = [];
   obj(cls: string, fields: (string | number | null | undefined)[], comment?: string) {
@@ -304,11 +311,16 @@ export function writeIdf(input: IdfInput): IdfOutput {
     const fields = l.kind === "material"
       ? ["Material", [name, l.roughness, l.thickness, l.conductivity, l.density, l.specificHeat, l.thermalAbsorptance, l.solarAbsorptance, l.visibleAbsorptance]] as const
       : ["Material:AirGap", [name, l.resistance]] as const;
-    const key = JSON.stringify(fields);
-    const prev = writtenMaterials.get(name);
-    if (prev === undefined) { w.obj(fields[0], [...fields[1]]); writtenMaterials.set(name, key); }
-    else if (prev !== key) throw new Error(`two different layers share the name ${name}`);
-    return name;
+    const key = JSON.stringify(fields.slice(0, 1).concat(fields[1].slice(1) as never));
+    // Materials are global in EnergyPlus: the same library material at another thickness (or bridged
+    // differently) gets its own name, made unique by a hash of its values.
+    let unique = name;
+    if (writtenMaterials.has(name) && writtenMaterials.get(name) !== key) unique = safeName(`${name.slice(0, 90)}_${fnv(key)}`);
+    if (!writtenMaterials.has(unique)) {
+      w.obj(fields[0], [unique, ...fields[1].slice(1)]);
+      writtenMaterials.set(unique, key);
+    }
+    return unique;
   };
   /** Writes the construction (or its reverse, for the second face of an interior pair); returns its name. */
   const opaqueConstruction = (id: string, reversed = false): string => {

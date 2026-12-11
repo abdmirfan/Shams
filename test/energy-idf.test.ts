@@ -11,6 +11,7 @@ import { boxRoom } from "./energy-model.test";
 import { designConditions } from "../src/energy/design-days";
 import { parseEpw } from "../src/climate/epw";
 import { readFileSync } from "node:fs";
+import { libraryThermal } from "../src/energy/thermal";
 
 const baghdad = parseEpw(readFileSync(new URL("../data/epw/2026.2b/IRQ_Baghdad_ERA5-Shams_2026.2b.epw", import.meta.url), "utf8"));
 
@@ -177,6 +178,31 @@ describe("IDF writer", () => {
     expect(d.heating.dryBulb).toBeGreaterThan(-6);
     expect(d.heating.dryBulb).toBeLessThan(6);
     expect([12, 1, 2]).toContain(d.heating.month);
+  });
+
+  it("takes constructions and glazing from the material library", () => {
+    const m = fixture();
+    m.constructionSets = [{ id: "c", names: { en: "Library", ar: "المكتبة" }, exteriorWall: "wall-brick-240", interiorWall: "partition-brick-120", roof: "roof-slab-insulated",
+      interiorFloor: "floor-intermediate", groundFloor: "floor-ground-slab", exposedFloor: "floor-exposed", window: "glass-double-clear", skylight: "glass-double-clear", door: "door-timber" }];
+    m.rooms[0].faces.find((f) => f.name === "south")!.apertures[0].glazingId = "glass-double-clear";
+    m.rooms[1].faces.find((f) => f.name === "north")!.doors[0].constructionId = "door-timber";
+    const thermal = libraryThermal();
+    const out = writeIdf({ model: m, options: { mode: "ideal-loads" }, thermal, site, designDays: designConditions(baghdad) });
+    const objs = objects(out.idf);
+    const mats = objs.filter((o) => o[0] === "Material");
+    expect(mats.length).toBeGreaterThan(3);
+    // Material names are unique even when one library material appears at two thicknesses.
+    expect(new Set(mats.map((o) => o[1])).size).toBe(mats.length);
+    expect(objs.find((o) => o[0] === "WindowMaterial:SimpleGlazingSystem")![1]).toBe("glz_glass-double-clear_mat");
+    if (process.env.NOOR_EP_OUT) {
+      const dir = join(process.env.NOOR_EP_OUT, "library");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "in.idf"), out.idf);
+      for (const f of out.files) writeFileSync(join(dir, f.name), f.text);
+      // Noor's ISO 6946 U-values, to compare with EnergyPlus's envelope summary.
+      const us = Object.fromEntries(["wall-brick-240", "partition-brick-120", "roof-slab-insulated", "floor-ground-slab", "door-timber"].map((id) => [id, thermal.opaque(id).uValue]));
+      writeFileSync(join(dir, "noor-u.json"), JSON.stringify(us, null, 1));
+    }
   });
 
   it("summarises the envelope for reports", () => {
