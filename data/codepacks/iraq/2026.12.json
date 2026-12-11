@@ -26,7 +26,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.5,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "مدونة العزل الحراري م.ب.ع 501 (Iraqi Thermal Insulation Code 501)",
     "url": "https://ibc.moch.gov.iq/wp-content/uploads/2026/03/مدونة-العزل-الحراري.pdf",
@@ -34,7 +34,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the Iraqi Building Council (Ministry of Construction and Housing); values to be cited with clause, text not reprinted",
-   "verifiedBy": "read from page image of the official PDF (ibc.moch.gov.iq) by the laptop session, one read; awaiting owner confirmation",
+   "verifiedBy": "double-read from page image (laptop), 2026-12-11, 2026-12-11: checked against Iraq-501-2013.pdf (sha256 ab7cc33c7bfc788a…), page 127, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "jurisdiction": "Iraq",
     "element": "roof"
@@ -55,7 +55,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.8,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "مدونة العزل الحراري م.ب.ع 501 (Iraqi Thermal Insulation Code 501)",
     "url": "https://ibc.moch.gov.iq/wp-content/uploads/2026/03/مدونة-العزل-الحراري.pdf",
@@ -63,7 +63,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the Iraqi Building Council (Ministry of Construction and Housing); values to be cited with clause, text not reprinted",
-   "verifiedBy": "read from page image of the official PDF (ibc.moch.gov.iq) by the laptop session, one read; awaiting owner confirmation",
+   "verifiedBy": "double-read from page image (laptop), 2026-12-11, 2026-12-11: checked against Iraq-501-2013.pdf (sha256 ab7cc33c7bfc788a…), page 127, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "jurisdiction": "Iraq",
     "element": "wall"
@@ -84,7 +84,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 5.2,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "مدونة العزل الحراري م.ب.ع 501 (Iraqi Thermal Insulation Code 501)",
     "url": "https://ibc.moch.gov.iq/wp-content/uploads/2026/03/مدونة-العزل-الحراري.pdf",
@@ -92,7 +92,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the Iraqi Building Council (Ministry of Construction and Housing); values to be cited with clause, text not reprinted",
-   "verifiedBy": "read from page image of the official PDF (ibc.moch.gov.iq) by the laptop session, one read; awaiting owner confirmation",
+   "verifiedBy": "double-read from page image (laptop), 2026-12-11, 2026-12-11: checked against Iraq-501-2013.pdf (sha256 ab7cc33c7bfc788a…), page 127, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "jurisdiction": "Iraq",
     "element": "window",
@@ -116,7 +116,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 3.5,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "مدونة العزل الحراري م.ب.ع 501 (Iraqi Thermal Insulation Code 501)",
     "url": "https://ibc.moch.gov.iq/wp-content/uploads/2026/03/مدونة-العزل-الحراري.pdf",
@@ -124,7 +124,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the Iraqi Building Council (Ministry of Construction and Housing); values to be cited with clause, text not reprinted",
-   "verifiedBy": "read from page image of the official PDF (ibc.moch.gov.iq) by the laptop session, one read; awaiting owner confirmation",
+   "verifiedBy": "double-read from page image (laptop), 2026-12-11, 2026-12-11: checked against Iraq-501-2013.pdf (sha256 ab7cc33c7bfc788a…), page 127, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "jurisdiction": "Iraq",
     "element": "window",
@@ -148,7 +148,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 1.5,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "مدونة العزل الحراري م.ب.ع 501 (Iraqi Thermal Insulation Code 501)",
     "url": "https://ibc.moch.gov.iq/wp-content/uploads/2026/03/مدونة-العزل-الحراري.pdf",
@@ -156,7 +156,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the Iraqi Building Council (Ministry of Construction and Housing); values to be cited with clause, text not reprinted",
-   "verifiedBy": "read from page image of the official PDF (ibc.moch.gov.iq) by the laptop session, one read; awaiting owner confirmation",
+   "verifiedBy": "double-read from page image (laptop), 2026-12-11, 2026-12-11: checked against Iraq-501-2013.pdf (sha256 ab7cc33c7bfc788a…), page 127, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "jurisdiction": "Iraq"
    },
@@ -176,7 +176,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 1,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "مدونة العزل الحراري م.ب.ع 501 (Iraqi Thermal Insulation Code 501)",
     "url": "https://ibc.moch.gov.iq/wp-content/uploads/2026/03/مدونة-العزل-الحراري.pdf",
@@ -184,7 +184,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the Iraqi Building Council (Ministry of Construction and Housing); values to be cited with clause, text not reprinted",
-   "verifiedBy": "read from page image of the official PDF (ibc.moch.gov.iq) by the laptop session, one read; awaiting owner confirmation",
+   "verifiedBy": "double-read from page image (laptop), 2026-12-11, 2026-12-11: checked against Iraq-501-2013.pdf (sha256 ab7cc33c7bfc788a…), page 127, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "jurisdiction": "Iraq",
     "element": "groundFloor"
@@ -205,7 +205,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 1,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "مدونة العزل الحراري م.ب.ع 501 (Iraqi Thermal Insulation Code 501)",
     "url": "https://ibc.moch.gov.iq/wp-content/uploads/2026/03/مدونة-العزل-الحراري.pdf",
@@ -213,7 +213,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the Iraqi Building Council (Ministry of Construction and Housing); values to be cited with clause, text not reprinted",
-   "verifiedBy": "read from page image of the official PDF (ibc.moch.gov.iq) by the laptop session, one read; awaiting owner confirmation",
+   "verifiedBy": "double-read from page image (laptop), 2026-12-11, 2026-12-11: checked against Iraq-501-2013.pdf (sha256 ab7cc33c7bfc788a…), page 127, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "jurisdiction": "Iraq"
    },
@@ -233,7 +233,7 @@
    "unit": "W/m²K",
    "comparison": "max",
    "limit": 0.5,
-   "status": "transcribed-pending",
+   "status": "verified",
    "source": {
     "title": "مدونة العزل الحراري م.ب.ع 501 (Iraqi Thermal Insulation Code 501)",
     "url": "https://ibc.moch.gov.iq/wp-content/uploads/2026/03/مدونة-العزل-الحراري.pdf",
@@ -241,7 +241,7 @@
     "accessed": "2026-12-11"
    },
    "licence": "Published free by the Iraqi Building Council (Ministry of Construction and Housing); values to be cited with clause, text not reprinted",
-   "verifiedBy": "read from page image of the official PDF (ibc.moch.gov.iq) by the laptop session, one read; awaiting owner confirmation",
+   "verifiedBy": "double-read from page image (laptop), 2026-12-11, 2026-12-11: checked against Iraq-501-2013.pdf (sha256 ab7cc33c7bfc788a…), page 127, with tools/codepacks/verify-pdf.mjs",
    "applicability": {
     "jurisdiction": "Iraq",
     "element": "exposedFloor"
