@@ -219,7 +219,7 @@ export class App implements ProjectHost {
     // ones are reported, not guessed), context objects shade. Glass marks and roles fire "rolechange",
     // which the store listens to; north and the ground level are read when rooms are made.
     this.rooms = new RoomStore(
-      (o) => (o.role === "context" ? "context" : o.glass === "all" ? "glass" : "room"),
+      (o) => (o.role === "context" ? "context" : o.glass === "all" ? "glass" : o.glass === "some" ? "room+glass" : "room"),
       () => this.s.north,
       () => (this.roomGroundZ == null ? {} : { groundZ: this.roomGroundZ }),
     );
