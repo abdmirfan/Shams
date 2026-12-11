@@ -33,13 +33,13 @@ describe("registry and settings", () => {
   });
 
   it("defaults: SVF, surfaces and ground, 1.1 m, 2048 rays, automatic cell", () => {
-    expect(sky.defaultSkySettings()).toEqual({ measure: "svf", surfaces: true, ground: true, groundHeight: 1.1, rays: 2048, cellSize: 0 });
+    expect(sky.defaultSkySettings()).toEqual({ measure: "svf", surfaces: true, ground: true, groundHeight: 1.1, rays: 2048, cellSize: 0, line: null });
   });
 
   it("round-trips through the panel and applySettings(undefined) gives the defaults", () => {
     const h = fakeHost();
     const p = new sky.SkyPanel(h.host);
-    const s = { measure: "exposure" as const, surfaces: false, ground: true, groundHeight: 0, rays: 4096, cellSize: 1.5 };
+    const s = { measure: "exposure" as const, surfaces: false, ground: true, groundHeight: 0, rays: 4096, cellSize: 1.5, line: [[0, -60], [5, 60]] as [number, number][] };
     p.applySettings(JSON.parse(JSON.stringify(s)));
     expect(p.getSettings()).toEqual(s);
     p.applySettings(undefined);
@@ -52,6 +52,9 @@ describe("registry and settings", () => {
     expect(c).toMatchObject({ measure: "svf", surfaces: true, ground: false, groundHeight: 3, rays: 2048, cellSize: 0 });
     expect(sky.cleanSkySettings("junk")).toEqual(sky.defaultSkySettings());
     expect(sky.cleanSkySettings({ rays: 1024, groundHeight: "tall" })).toMatchObject({ rays: 1024, groundHeight: 1.1 });
+    // The saved street line (review S9): two distinct finite points, else none.
+    expect(sky.cleanSkySettings({ line: [[0, 0], [1, 2]] }).line).toEqual([[0, 0], [1, 2]]);
+    for (const bad of [[[0, 0]], [[0, 0], [0, 0]], [[0, "a"], [1, 1]], "x", [[0, 0], [1, NaN]]]) expect(sky.cleanSkySettings({ line: bad }).line).toBeNull();
   });
 });
 
@@ -189,12 +192,13 @@ describe("street canyon", () => {
     expect(c.trace.orientation).toBeCloseTo(30, 12); // along +y with the project north 30° counter-clockwise from +y
     expect(c.trace.rays).toBeLessThanOrEqual(canyon.MAX_RAYS);
     expect(c.trace.maxSliceMs).toBeLessThan(100);
-    // Traced SVF at 1.1 m is close to cos(atan(2H/W)) (long street, centre line).
-    const ref = canyonFloorSvf(H / W);
+    // The analytic value is at the traced height, 1.1 m: cos(atan(2(H - 1.1)/W)) (review S10), above the floor value.
+    const ref = Math.cos(Math.atan((2 * (H - canyon.EYE_HEIGHT)) / W));
     expect(Math.abs(m.svfAnalytic - ref)).toBeLessThan(0.01);
-    // At 1.1 m the wall tops are lower in the sky than from the floor, so the traced value is a little above the floor formula.
-    expect(m.svf).toBeGreaterThan(ref);
-    expect(m.svf - ref).toBeLessThan(0.05);
+    expect(m.svfAnalytic).toBeGreaterThan(canyonFloorSvf(H / W));
+    // Traced and analytic at the same height agree within the ray sampling (1024 rays) and the street's finite length.
+    process.stderr.write(`canyon H/W ${(H / W).toFixed(2)}: traced ${m.svf.toFixed(4)}, analytic at 1.1 m ${m.svfAnalytic.toFixed(4)}, floor ${canyonFloorSvf(H / W).toFixed(4)}\n`);
+    expect(Math.abs(m.svf - m.svfAnalytic)).toBeLessThan(0.015);
     // Summer: 7 sun-up hours between 10:00 and 17:00; the street is shaded part of them, not all and not none.
     expect(m.sunUpHours).toBeCloseTo(7, 6);
     expect(m.shadedHours).toBeGreaterThan(0.5);
@@ -210,12 +214,23 @@ describe("street canyon", () => {
     expect(text).toContain(en.sky.canyon.shaded);
     expect(h.tasks).toContain(en.sky.canyon.task);
 
-    // The street line goes away with the model.
+    // A model change (or a north-angle change) clears the result but keeps the street line, which is saved with the settings.
     panel.onModelChange();
     const el2 = new FakeEl("div");
     panel.render(el2 as never);
     expect(el2.text()).not.toContain(en.sky.canyon.svfAnalytic);
+    expect(panel.getSettings().line).toEqual([[0, -60], [0, 60]]);
+    // A new panel with the saved settings can run the street again.
+    const saved = JSON.parse(JSON.stringify(panel.getSettings()));
     panel.dispose();
+    const again = new sky.SkyPanel(h.host);
+    (again as unknown as Priv).pool = fakePool(2);
+    again.applySettings({ ...saved, rays: 1024 });
+    await again.runCanyon();
+    const c2 = (again as unknown as Priv).canyon!;
+    expect(c2.means.total).toBe(60);
+    expect(c2.means.svf).toBeCloseTo(m.svf, 6);
+    again.dispose();
   }, 120_000);
 
   it("a street along x reads 90° and a side without a wall is left out of the means", async () => {

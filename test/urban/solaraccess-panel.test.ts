@@ -49,7 +49,9 @@ describe("registry and settings", () => {
     const p = new sa.SolarAccessPanel(h.host);
     const s = {
       verticalOnly: true, rays: 4096, cellSize: 0.5, envelope: "both" as const, period: "custom" as const, customStart: { month: 6, day: 21 }, customEnd: { month: 9, day: 23 },
-      hourFrom: 8, hourTo: 16, timestep: 2 as const, heightCap: 45, spacing: 2, baseHeight: 3.5, view: "collection" as const,
+      hourFrom: 8, hourTo: 16, timestep: 2 as const, heightCap: 45, spacing: 2, baseHeight: 3.5, view: "collection" as const, protectGround: true,
+      minAltitude: 12, cutoffHours: 2, protect: "fence" as const, fenceHeight: 2.5, southFacing: true,
+      site: [[0, 0], [20, 0], [20, 20], [0, 20]] as [number, number][], holes: [[[5, 5], [8, 5], [8, 8]]] as [number, number][][],
     };
     p.applySettings(JSON.parse(JSON.stringify(s)));
     expect(p.getSettings()).toEqual(s);
@@ -62,6 +64,13 @@ describe("registry and settings", () => {
     const c = sa.cleanSolarSettings({ rays: 5, envelope: "x", period: 3, customStart: { month: 2, day: 40 }, customEnd: "a", hourFrom: 20, hourTo: 3, timestep: 3, heightCap: -1, spacing: 0, baseHeight: "a", view: "collection", verticalOnly: 1 });
     expect(c).toMatchObject({ rays: 2048, envelope: "rights", period: "winter", customStart: { month: 2, day: 28 }, customEnd: { month: 12, day: 21 }, hourFrom: 20, hourTo: 20, timestep: 4, heightCap: 1, spacing: 0.1, baseHeight: 0, view: "rights", verticalOnly: false });
     expect(sa.cleanSolarSettings(null)).toEqual(sa.defaultSolarSettings());
+    // The saved site: junk gives no site; a courtyard outside the site is dropped.
+    expect(sa.cleanSolarSettings({ site: [[0, 0], [1, "a"], [2, 2]] }).site).toEqual([]);
+    const sq = [[0, 0], [10, 0], [10, 10], [0, 10]];
+    const cs = sa.cleanSolarSettings({ site: sq, holes: [[[2, 2], [4, 2], [4, 4]], [[8, 8], [12, 8], [12, 12]], "x"] });
+    expect(cs.site).toEqual(sq);
+    expect(cs.holes).toEqual([[[2, 2], [4, 2], [4, 4]]]);
+    expect(sa.cleanSolarSettings({ minAltitude: 99, cutoffHours: -1, protect: "x", fenceHeight: -3 })).toMatchObject({ minAltitude: 60, cutoffHours: 0, protect: "context", fenceHeight: 0 });
     // View follows the type unless both are computed.
     expect(sa.cleanSolarSettings({ envelope: "both", view: "collection" }).view).toBe("collection");
   });
@@ -91,7 +100,14 @@ describe("vertical sky component", () => {
 
     const el = new FakeEl("div");
     panel.render(el as never);
-    expect(el.text()).toContain("Share of window cells at or above 27 %");
+    expect(el.text()).toContain("Share of window cells (vertical faces) at or above 27 %");
+    expect(el.text()).toContain("0.8 times its former value");
+    // The headline share is over vertical cells whatever the map shows (review S7): roofs and floors are not window cells.
+    const vr = (panel as unknown as { vsc: { share: { of: number; n: number } } }).vsc;
+    let vertical = 0;
+    for (let c = 0; c < grid.count; c++) if (Math.abs(grid.normals[3 * c + 2]) <= sa.VERTICAL_NZ) vertical++;
+    expect(vertical).toBeLessThan(grid.count);
+    expect(vr.share.of).toBe(vertical);
     const legend = h.parent.find((e) => e.className === "legend")[0];
     expect(legend.text()).toContain("27 % = BRE 209 guideline");
     expect(String(legend.find((e) => e.className === "legend-mark")[0].style)).toContain("67.50%");
@@ -128,6 +144,9 @@ describe("vertical sky component", () => {
     expect(Number.isNaN(shown[0][0])).toBe(true);
     expect(shown[0][1]).toBeCloseTo(30, 4);
     expect(sa.shareAtOrAbove(shown, 27)).toEqual({ share: 0.5, n: 1, of: 2 });
+    // vscShare: vertical cells only (|nz| <= 0.3), whatever is shown; the roof at 100 % does not count.
+    expect(sa.vscShare([grid], [Float32Array.from([1, 0.3, 0.2])])).toEqual({ share: 0.5, n: 1, of: 2 });
+    expect(sa.vscShare([grid], [Float32Array.from([1, 0.2, 0.1])])).toEqual({ share: 0, n: 0, of: 2 });
   });
 });
 
@@ -268,6 +287,34 @@ describe("solar envelope", () => {
     panel.render(el as never);
     expect(el.text()).toContain(en.solarAccess.bandVolume);
     panel.dispose();
+  }, 120_000);
+
+  it("a context ground plane and an existing building on the site are left out (review PB1)", async () => {
+    const run = async (extra: THREE.Object3D[]) => {
+      const root = scene();
+      root.add(...extra);
+      const h = fakeHost(root);
+      const panel = new sa.SolarAccessPanel(h.host);
+      (panel as unknown as Priv).pool = fakePool(2);
+      panel.applySettings({ ...sa.defaultSolarSettings(), spacing: 2 });
+      panel.setSite(SITE);
+      await panel.runEnvelope();
+      const env = (panel as unknown as { env: import("../../src/ui/analyses/solaraccess").EnvelopeRun }).env;
+      const el = new FakeEl("div");
+      panel.render(el as never);
+      panel.dispose();
+      return { env, text: el.text() };
+    };
+    const plain = await run([]);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshBasicMaterial());
+    ground.userData.role = "context";
+    const old = box(8, 8, 12, 0, 0, "context"); // an existing building on the site, to be replaced
+    const withGround = await run([ground, old]);
+    expect(plain.env.summary.rightsMax).toBeGreaterThan(5);
+    expect(Array.from(withGround.env.run.rights)).toEqual(Array.from(plain.env.run.rights));
+    expect(withGround.env.excluded.onSite).toBe(2 + 12); // the plane's two triangles and the whole box
+    expect(withGround.text).toContain(en.solarAccess.excludedRow);
+    expect(withGround.text).toContain("14 over the site");
   }, 120_000);
 
   it("needs a site; a site with fewer than 3 corners is not accepted", async () => {

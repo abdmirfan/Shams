@@ -3,11 +3,13 @@
  * the analysis surfaces, and the solar envelope of a site drawn by clicking
  * its corners on the ground.
  *
- * VSC: rays in the analysis workers, CIE overcast sky, one-sided cells
- * (src/urban/envelope.ts runVsc). Envelope: the exact half-line method on the
- * context buildings (runEnvelope), protected surfaces = context triangles for
- * the rights envelope, obstacles = context triangles for the collection
- * envelope. Everything on the main thread is sliced (Slicer).
+ * VSC: rays in the analysis workers, CIE overcast sky, both faces of a cell
+ * tested and the brighter one reported (src/urban/envelope.ts runVsc); the
+ * 27 % share is over vertical cells. Envelope: heights exact for each lattice
+ * cell (runEnvelope), protected surfaces and obstacles = the context triangles
+ * minus those over the site and the ground (contextExclusion), or a shadow
+ * fence on the site boundary; only suns at or above the minimum altitude (and
+ * inside the cut-off hours) count. Everything on the main thread is sliced (Slicer).
  */
 import * as THREE from "three";
 import { analysisPool, isColorSetName, niceRange, paletteFor, USER_COLORSETS, ZERO_GREY, type AnalysisGrid, type ColorSetName, type Legend, type SunHoursPool } from "../../analysis";
@@ -15,7 +17,9 @@ import { STACKED_FACES } from "../../analysis/context";
 import { collectMeshInputs, drawGeometry } from "../../analysis/prepare";
 import type { Cell } from "../../export/csv";
 import { fmt, t } from "../../i18n";
-import { runEnvelope, runVsc, type EnvelopeResult } from "../../urban/envelope";
+import {
+  ENVELOPE_MIN_ALTITUDE, fenceTriangles, GROUND_TOLERANCE, insidePolygon, runEnvelope, runVsc, usedSunIndices, type EnvelopeResult, type SunFilter,
+} from "../../urban/envelope";
 import { SVF_RAYS } from "../../urban/svf";
 import { resultMaterial } from "../../viewport/resultmaterial";
 import { h } from "../dom";
@@ -29,7 +33,7 @@ import {
 import { disposeOverlay, GroundPicker, polylineOverlay, type XY } from "./groundpick";
 import { setStats, type SetStats } from "./sky";
 import type { AnalysisHost, AnalysisModule, AnalysisPanel } from "./index";
-import { abortErr, bool, drawLegend, fnum, hoyLabel, int, num, numberEl, oneOf, oneOfNum, rnd, row, saveCsv, selectEl, Slicer, toggle } from "./urbancommon";
+import { abortErr, bool, drawLegend, fnum, hoyLabel, int, num, numberEl, oneOf, oneOfNum, rnd, row, saveCsv, selectEl, Slicer, tickLabels, toggle } from "./urbancommon";
 
 // ------------------------------------------------------------------ settings
 
@@ -65,13 +69,29 @@ export interface SolarSettings {
   baseHeight: number;
   /** Which envelope is drawn. */
   view: EnvelopeType;
+  /** Protect the ground around the site too (BRE 209 amenity areas, gardens); default off. */
+  protectGround: boolean;
+  /** Lowest sun altitude that counts (deg); BRE 209 (2022) §3.3.8: sunlight at 10° or less does not count. */
+  minAltitude: number;
+  /** Only suns within ± this many hours of apparent solar noon count (Knowles' cut-off times); 0 = no cut-off. */
+  cutoffHours: number;
+  /** What the rights envelope protects: the context surfaces, or a shadow fence on the site boundary (Knowles). */
+  protect: "context" | "fence";
+  /** Shadow fence height above the base (m), with protect "fence". */
+  fenceHeight: number;
+  /** Protect only context faces within 90° of due south, plus horizontal faces (BRE 209 §3.2.2-3.2.3). */
+  southFacing: boolean;
+  /** The site boundary (model axes, at least 3 corners or empty) and its courtyards: saved with the project. */
+  site: XY[];
+  holes: XY[][];
 }
 
 export function defaultSolarSettings(): SolarSettings {
   return {
     verticalOnly: false, rays: SVF_RAYS, cellSize: 0, envelope: "rights", period: "winter",
     customStart: { month: 12, day: 21 }, customEnd: { month: 12, day: 21 }, hourFrom: 9, hourTo: 15, timestep: 4,
-    heightCap: 30, spacing: 1, baseHeight: 0, view: "rights",
+    heightCap: 30, spacing: 1, baseHeight: 0, view: "rights", protectGround: false,
+    minAltitude: ENVELOPE_MIN_ALTITUDE, cutoffHours: 0, protect: "context", fenceHeight: 3.7, southFacing: false, site: [], holes: [],
   };
 }
 
@@ -105,7 +125,70 @@ export function cleanSolarSettings(raw: unknown): SolarSettings {
     baseHeight: num(o.baseHeight, -1000, 10000, d.baseHeight),
     // The drawn envelope must be one that was computed.
     view: envelope === "both" ? view : envelope,
+    protectGround: bool(o.protectGround, d.protectGround),
+    minAltitude: num(o.minAltitude, 0, 60, d.minAltitude),
+    cutoffHours: num(o.cutoffHours, 0, 12, d.cutoffHours),
+    protect: oneOf(o.protect, ["context", "fence"] as const, d.protect),
+    fenceHeight: num(o.fenceHeight, 0, 1000, d.fenceHeight),
+    southFacing: bool(o.southFacing, d.southFacing),
+    ...cleanSite(o.site, o.holes),
   };
+}
+
+const MAX_SITE_CORNERS = 2000, MAX_HOLES = 100;
+
+/** A ring of [x, y] points (at least 3, all finite), or null. */
+function cleanRing(v: unknown): XY[] | null {
+  if (!Array.isArray(v) || v.length < 3 || v.length > MAX_SITE_CORNERS) return null;
+  const out: XY[] = [];
+  for (const p of v) {
+    if (!Array.isArray(p) || p.length < 2 || typeof p[0] !== "number" || typeof p[1] !== "number" || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return null;
+    out.push([p[0], p[1]]);
+  }
+  return out;
+}
+
+/** The saved site and courtyards: a courtyard must lie inside the site (every corner), else it is dropped. */
+export function cleanSite(site: unknown, holes: unknown): { site: XY[]; holes: XY[][] } {
+  const ring = cleanRing(site);
+  if (!ring) return { site: [], holes: [] };
+  const flat = ring.flat();
+  const hs: XY[][] = [];
+  if (Array.isArray(holes)) for (const h0 of holes.slice(0, MAX_HOLES)) {
+    const hr = cleanRing(h0);
+    if (hr && holeInside(hr, flat)) hs.push(hr);
+  }
+  return { site: ring, holes: hs };
+}
+
+/** Every corner of the courtyard strictly inside the site's outline. */
+export function holeInside(hole: XY[], site: ArrayLike<number>): boolean {
+  return hole.every(([x, y]) => insidePolygon(x, y, site));
+}
+
+/** The sun filter of the settings: the one predicate the engine and the panel's counts use (isUsableSun). */
+export function sunFilterOf(s: SolarSettings, latitude: number, north: number): SunFilter {
+  return { minAltitude: s.minAltitude, cutoff: s.cutoffHours > 0 ? { hours: s.cutoffHours, latitude, north } : undefined };
+}
+
+/**
+ * Knowles shadow fence on the site boundary at base + height: protected segments with their inward
+ * normals, so that with sunFacingOnly a segment counts only for suns on the site's side of it (the
+ * boundary the site's shadows fall on), and the boundary on the sun's side never caps its own cells.
+ */
+export function boundaryFence(site: XY[], z: number): { tris: Float32Array; normals: Float32Array } {
+  const flat = site.flat();
+  const tris = fenceTriangles(flat, z, true);
+  let area2 = 0;
+  for (let i = 0, j = site.length - 1; i < site.length; j = i++) area2 += site[j][0] * site[i][1] - site[i][0] * site[j][1];
+  const sgn = area2 >= 0 ? 1 : -1; // counter-clockwise: the inside is on the left of each edge
+  const normals = new Float32Array(3 * site.length);
+  for (let i = 0; i < site.length; i++) {
+    const a = site[i], b = site[(i + 1) % site.length];
+    const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+    normals[3 * i] = (-dy / l) * sgn; normals[3 * i + 1] = (dx / l) * sgn;
+  }
+  return { tris, normals };
 }
 
 export function periodSpec(s: SolarSettings): PeriodSpec {
@@ -119,6 +202,24 @@ export function periodSpec(s: SolarSettings): PeriodSpec {
 export function shareAtOrAbove(values: Float32Array[], limit: number): { share: number; n: number; of: number } {
   let n = 0, of = 0;
   for (const v of values) for (let i = 0; i < v.length; i++) { if (!Number.isFinite(v[i])) continue; of++; if (v[i] >= limit - 1e-9) n++; }
+  return { share: of ? n / of : 0, n, of };
+}
+
+/**
+ * The BRE 209 headline: share of window cells, i.e. vertical cells (|nz| ≤ VERTICAL_NZ), with VSC at or
+ * above the guideline, whatever the map shows (roofs at ~100 % would inflate it; review S7). §2.2.7
+ * applies the 27 % test to windows.
+ */
+export function vscShare(grids: AnalysisGrid[], vsc: Float32Array[], limit = BRE_VSC_PERCENT): { share: number; n: number; of: number } {
+  let n = 0, of = 0;
+  for (let g = 0; g < grids.length; g++) {
+    const v = vsc[g], nrm = grids[g].normals;
+    for (let c = 0; c < v.length; c++) {
+      if (!Number.isFinite(v[c]) || Math.abs(nrm[3 * c + 2]) > VERTICAL_NZ) continue;
+      of++;
+      if (100 * v[c] >= limit - 1e-9) n++;
+    }
+  }
   return { share: of ? n / of : 0, n, of };
 }
 
@@ -171,6 +272,40 @@ export function envelopeGrid(r: EnvelopeResult, heights: Float32Array, baseZ: nu
   } as unknown as AnalysisGrid;
 }
 
+/** The run's conventions for the CSV comments (English, like the rest of the CSV). */
+export function envelopeNotes(e: EnvelopeRun): string[] {
+  const u = e.used;
+  const out = [
+    `Sun positions: ${countedSuns(e)} of ${e.suns.count} count; below ${short(u.minAltitude)} deg they do not (BRE 209 (2022) 3.3.8)` +
+      (u.cutoffHours > 0 ? `; only within +-${short(u.cutoffHours)} h of apparent solar noon (cut-off)` : ""),
+    `Heights in metres above the base height (${fnum(e.baseZ, 2)} m), capped at ${fnum(e.maxHeight, 1)} m; lattice spacing ${fnum(e.spacing, 2)} m; each height holds for the whole cell, boundary cells counted whole in volumes`,
+  ];
+  if (u.envelope !== "collection") {
+    out.push(u.protect === "fence"
+      ? `Rights: protects a shadow fence on the site boundary at ${fnum(e.baseZ + u.fenceHeight, 2)} m (base + ${short(u.fenceHeight)} m), each boundary segment only for suns on the site's side of it`
+      : `Rights: every kept context surface is protected at every counted sun position (conservative)${u.southFacing ? "; only faces within 90 deg of due south, and horizontal faces (BRE 209 3.2.2-3.2.3)" : ""}`);
+  }
+  if (u.envelope !== "rights") out.push("Collection: height 0 where no obstacle rises into the sun's path");
+  out.push(`Context left out: ${e.excluded.onSite} triangles over the site, ${e.excluded.ground} ground triangles (near-horizontal, highest point up to ${fnum(e.excluded.groundZ + GROUND_TOLERANCE, 2)} m)` +
+    (u.protectGround ? "; the ground around the site is protected" : ""));
+  if (e.holes.length) out.push(`Courtyards (holes in the site): ${e.holes.length}`);
+  return out;
+}
+
+/** A setting for a sentence: at most 2 decimals, no trailing zeros. */
+const short = (v: number) => String(Math.round(v * 100) / 100);
+
+/** Sun positions the engine counted (its usedSuns: isUsableSun with the run's filter). */
+export function countedSuns(e: { run: EnvelopeResult; suns: EnvelopeSuns }): number {
+  return e.run.usedSuns ? e.run.usedSuns.length : e.suns.count;
+}
+
+/** Which suns count, in words (panel and CSV): minimum altitude, cut-off hours. */
+export function sunRuleText(u: SolarSettings): string {
+  const T = t().solarAccess;
+  return fmt(T.sunRule, { a: short(u.minAltitude) }) + (u.cutoffHours > 0 ? ` ${fmt(T.sunRuleCutoff, { h: short(u.cutoffHours) })}` : "");
+}
+
 // ------------------------------------------------------------------ the module
 
 export const solarAccessModule: AnalysisModule = {
@@ -200,6 +335,7 @@ export interface EnvelopeRun {
   run: EnvelopeResult;
   used: SolarSettings;
   polygon: XY[];
+  holes: XY[][];
   spacing: number;
   coarsened: boolean;
   suns: EnvelopeSuns;
@@ -207,6 +343,8 @@ export interface EnvelopeRun {
   maxHeight: number;
   summary: EnvelopeSummary;
   triangles: number;
+  /** Context triangles left out: over the site, and ground (with the ground level used). */
+  excluded: { onSite: number; ground: number; groundZ: number };
   seconds: number;
   /** Selected lattice point (null = the highest limited one). */
   selected: number | null;
@@ -219,7 +357,10 @@ export class SolarAccessPanel implements AnalysisPanel {
   private lastKind: "vsc" | "envelope" = "vsc";
   private site: XY[] = [];
   private siteDone = false;
-  private picking: "site" | "point" | null = null;
+  /** Courtyards (holes) of the site, and the one being drawn. */
+  private holes: XY[][] = [];
+  private holeDraft: XY[] = [];
+  private picking: "site" | "hole" | "point" | null = null;
   private running: AbortController | null = null;
   private task: TaskHandle | null = null;
   private stage = "";
@@ -256,11 +397,22 @@ export class SolarAccessPanel implements AnalysisPanel {
   // ---------------------------------------------------------------- AnalysisPanel
 
   getSettings(): SolarSettings {
-    return { ...this.s, customStart: { ...this.s.customStart }, customEnd: { ...this.s.customEnd } };
+    return {
+      ...this.s, customStart: { ...this.s.customStart }, customEnd: { ...this.s.customEnd },
+      site: this.siteDone ? this.site.map((p) => [p[0], p[1]] as XY) : [], holes: this.siteDone ? this.holes.map((r) => r.map((p) => [p[0], p[1]] as XY)) : [],
+    };
   }
 
   applySettings(raw: unknown) {
+    this.picker?.stop();
+    this.picking = null;
     this.s = cleanSolarSettings(raw);
+    this.site = this.s.site.map((p) => [p[0], p[1]]);
+    this.siteDone = this.site.length >= 3;
+    this.holes = this.s.holes.map((r) => r.map((p) => [p[0], p[1]] as XY));
+    this.holeDraft = [];
+    this.clearEnvelope();
+    this.redrawSite();
   }
 
   onModelChange() {
@@ -280,6 +432,8 @@ export class SolarAccessPanel implements AnalysisPanel {
 
   dispose() {
     this.running?.abort();
+    // Runs free the workers' envelope tables when they end; this covers a run cut short by the dispose.
+    this.pool?.callAll("envelopeRelease", {}).catch(() => undefined);
     this.drawToken++;
     this.picker?.dispose();
     this.picker = null;
@@ -308,7 +462,7 @@ export class SolarAccessPanel implements AnalysisPanel {
         sheet: { title: S.title, map: S.mapVsc, stats: T.legendVsc, unitsValue: fmt(S.unitsValue, { r: "%", u: "{u}" }), method: fmt(S.methodVsc, { n: r.used.rays, g: BRE_VSC_PERCENT }) },
         csv: {
           title: "vertical sky component (BRE 209, CIE overcast sky), one row per grid cell", columns: ["kind", "layer", "x_m", "y_m", "z_m", "nx", "ny", "nz", "area_m2", "vsc_percent"], digits: 1,
-          comments: [`Rays per cell: ${r.used.rays}`, `Guideline: ${BRE_VSC_PERCENT} % (BRE 209); share of cells at or above it: ${fnum(100 * r.share.share, 1)} %`, r.used.verticalOnly ? "Vertical faces only: |nz| <= 0.3, other cells are empty" : "All analysis cells"],
+          comments: [`Rays per cell: ${r.used.rays}`, `Guideline: ${BRE_VSC_PERCENT} % (BRE 209 2.2.7); share of vertical (window) cells, |nz| <= ${VERTICAL_NZ}, at or above it: ${fnum(100 * r.share.share, 1)} % (${r.share.n} of ${r.share.of})`, "BRE 209 2.2.7: an existing window is affected when its VSC is below 27 % and below 0.8 times its former value; only the 27 % test is shown here", r.used.verticalOnly ? "Vertical faces only: |nz| <= 0.3, other cells are empty" : "All analysis cells"],
           normals: "Normals: unit vectors; each cell sees the sky on the side its normal faces",
         },
       };
@@ -316,17 +470,16 @@ export class SolarAccessPanel implements AnalysisPanel {
     const e = this.env;
     if (!e) return null;
     const shown = this.shownEnvelope(e);
-    const max = this.envelopeMax(e);
-    const nr = niceRange(0, max > 0 ? max : 1, 6);
+    const nr = this.envelopeRange(e);
     return {
       kind: "envelope",
       grids: [envelopeGrid(e.run, shown, e.baseZ)], values: [shown], legend: { min: 0, max: nr.max, ticks: nr.ticks, palette: this.colorSet }, stats: this.envelopeStats(e, shown),
       label: this.envLabel(e), period: this.periodWord(e.used), root: this.envRoot, shown: this.showResults && this.active,
       legendTitle: T.legendEnvelope, unit: "m", decimals: 1, climateUsed: false, sunFormula: "noaa", colourSet: this.colorSet, rayOffset: 0, fileWord: T.fileEnvelope,
-      sheet: { title: S.title, map: S.mapEnvelope, stats: T.legendEnvelope, unitsValue: fmt(S.unitsValue, { r: "m", u: "{u}" }), method: fmt(S.methodEnvelope, { p: this.periodWord(e.used), n: e.suns.count, s: fnum(e.spacing, 2) }) },
+      sheet: { title: S.title, map: S.mapEnvelope, stats: T.legendEnvelope, unitsValue: fmt(S.unitsValue, { r: "m", u: "{u}" }), method: fmt(S.methodEnvelope, { p: this.periodWord(e.used), n: countedSuns(e), a: short(e.used.minAltitude), s: fnum(e.spacing, 2), r: this.protectedWords(e) }) },
       csv: {
         title: "solar envelope heights above the base, one row per lattice point", columns: ["kind", "layer", "x_m", "y_m", "z_m", "nx", "ny", "nz", "area_m2", "height_m"], digits: 2,
-        comments: [`Period: ${this.periodWord(e.used)}; ${e.suns.count} sun positions`, `Base height ${fnum(e.baseZ, 2)} m, height cap ${fnum(e.maxHeight, 1)} m`, "z_m = base + height (the envelope surface)"],
+        comments: [`Period: ${this.periodWord(e.used)}`, ...envelopeNotes(e), "z_m = base + height (the envelope surface)"],
         normals: "Normals: all (0, 0, 1)",
       },
     };
@@ -362,6 +515,13 @@ export class SolarAccessPanel implements AnalysisPanel {
     return `${t().solarAccess.types[e.used.view]} · ${this.periodWord(e.used)}`;
   }
 
+  /** What the rights envelope protected, in words (panel and sheet). */
+  private protectedWords(e: EnvelopeRun): string {
+    const T = t().solarAccess, u = e.used;
+    if (u.protect === "fence") return fmt(T.fenceNote, { f: short(u.fenceHeight) });
+    return T.conservative + (u.southFacing ? ` ${T.southNote}` : "");
+  }
+
   /** Heights drawn and exported: rights, collection, or rights when both are drawn. */
   private shownEnvelope(e: EnvelopeRun): Float32Array {
     return e.used.view === "collection" ? e.run.collection : e.run.rights;
@@ -377,6 +537,12 @@ export class SolarAccessPanel implements AnalysisPanel {
     return m;
   }
 
+  /** The legend's range: 0 to a nice top above the highest drawn height. */
+  envelopeRange(e: EnvelopeRun): { min: number; max: number; ticks: number[] } {
+    const m = this.envelopeMax(e);
+    return niceRange(0, m > 0 ? m : 1, 6);
+  }
+
   private envelopeStats(e: EnvelopeRun, shown: Float32Array): ResultExport["stats"] {
     let min = Infinity, max = -Infinity, sum = 0;
     for (const v of shown) { min = Math.min(min, v); max = Math.max(max, v); sum += v; }
@@ -386,25 +552,61 @@ export class SolarAccessPanel implements AnalysisPanel {
 
   // ---------------------------------------------------------------- site and point picking
 
-  /** Sets the site boundary (at least 3 corners, model axes). */
+  /** Sets the site boundary (at least 3 corners, model axes); its courtyards are cleared. */
   setSite(pts: XY[]) {
     this.site = pts.map((p) => [p[0], p[1]]);
     this.siteDone = pts.length >= 3;
+    this.holes = [];
     this.clearEnvelope();
     this.redrawSite();
+    this.host.markDirty();
     this.host.rerenderPanel();
+  }
+
+  /** Adds a courtyard (a hole in the site); refused unless every corner is inside the site. */
+  addHole(pts: XY[]): boolean {
+    if (!this.siteDone || pts.length < 3 || !holeInside(pts, this.site.flat())) {
+      this.message = { ok: false, text: t().solarAccess.holeOutside };
+      this.redrawSite();
+      this.host.rerenderPanel();
+      return false;
+    }
+    this.holes.push(pts.map((p) => [p[0], p[1]]));
+    this.message = null;
+    this.clearEnvelope();
+    this.redrawSite();
+    this.host.markDirty();
+    this.host.rerenderPanel();
+    return true;
   }
 
   private redrawSite() {
     for (const c of [...this.siteRoot.children]) disposeOverlay(c);
-    if (this.site.length) this.siteRoot.add(polylineOverlay(this.site, this.s.baseHeight + 0.05, this.siteDone, 0x2f9d5f));
+    const z = this.s.baseHeight + 0.05;
+    if (this.site.length) this.siteRoot.add(polylineOverlay(this.site, z, this.siteDone, 0x2f9d5f));
+    for (const r of this.holes) this.siteRoot.add(polylineOverlay(r, z, true, 0x2f9d5f));
+    if (this.holeDraft.length) this.siteRoot.add(polylineOverlay(this.holeDraft, z, false, 0x2f9d5f));
     this.host.requestRender();
+  }
+
+  private startPickHole() {
+    if (this.picking) { this.picker?.stop(); this.picking = null; this.holeDraft = []; this.redrawSite(); this.host.rerenderPanel(); return; }
+    this.picker ??= new GroundPicker(this.host.viewport);
+    this.picking = "hole";
+    this.picker.start({
+      mode: "polygon", z: () => this.s.baseHeight,
+      onChange: (pts) => { this.holeDraft = pts; this.redrawSite(); this.host.rerenderPanel(); },
+      onDone: (pts) => { this.picking = null; this.holeDraft = []; this.addHole(pts); },
+      onCancel: () => { this.picking = null; this.holeDraft = []; this.redrawSite(); this.host.rerenderPanel(); },
+    });
+    this.host.rerenderPanel();
   }
 
   private startPickSite() {
     if (this.picking) { this.picker?.stop(); this.picking = null; this.host.rerenderPanel(); return; }
     this.picker ??= new GroundPicker(this.host.viewport);
     this.picking = "site";
+    this.holes = [];
     this.picker.start({
       mode: "polygon", z: () => this.s.baseHeight,
       onChange: (pts) => { this.site = pts; this.siteDone = false; this.redrawSite(); this.host.rerenderPanel(); },
@@ -495,6 +697,7 @@ export class SolarAccessPanel implements AnalysisPanel {
       row(T.cellsAtOrAbove, fmt(T.nOfM, { n: fnum(r.share.n), m: fnum(r.share.of) })),
       row(T.cellsSize, `${fnum(r.cells)} · ${fnum(r.size, 2)} m`), row(T.time, `${fnum(r.seconds, 1)} s`)));
     if (!r.share.of) out.push(h("p", { class: "warn" }, T.noVertical));
+    out.push(h("p", { class: "muted small" }, fmt(T.breNote, { g: BRE_VSC_PERCENT })));
     if (r.coarsened) out.push(h("p", { class: "warn" }, fmt(T.coarsened, { s: `${fnum(r.size, 2)} m` })));
     out.push(
       toggle(T.show, this.showResults, (on) => { this.showResults = on; this.applyVisibility(); this.host.requestRender(); }, false),
@@ -532,16 +735,27 @@ export class SolarAccessPanel implements AnalysisPanel {
       dateEls(T.customFrom, s.customStart), dateEls(T.customTo, s.customEnd),
       h("label", { class: "field" }, T.hourFrom, numberEl(busy, s.hourFrom, { min: 0, max: 23, step: 1 }, (v) => { s.hourFrom = Math.round(v ?? 9); s.hourTo = Math.max(s.hourFrom, s.hourTo); }, this.after)),
       h("label", { class: "field" }, T.hourTo, numberEl(busy, s.hourTo, { min: 0, max: 23, step: 1 }, (v) => (s.hourTo = Math.max(s.hourFrom, Math.round(v ?? 15))), this.after)),
+      toggle(T.protectGround, s.protectGround, (v) => { s.protectGround = v; this.after(); }, busy),
+      h("label", { class: "field" }, T.minAltitude, numberEl(busy, s.minAltitude, { min: 0, max: 60, step: 1 }, (v) => (s.minAltitude = v ?? ENVELOPE_MIN_ALTITUDE), this.after)),
+      h("label", { class: "field" }, T.cutoffHours, numberEl(busy, s.cutoffHours || null, { min: 0, max: 12, step: 0.5, placeholder: T.cutoffOff }, (v) => (s.cutoffHours = v ?? 0), this.after)),
+      h("label", { class: "field" }, T.protect, selectEl(busy, s.protect, ([["context", T.protectContext], ["fence", T.protectFence]] as ["context" | "fence", string][]), (v) => (s.protect = v), this.after)),
+      h("label", { class: "field" }, T.fenceHeight, numberEl(busy || s.protect !== "fence", s.fenceHeight, { min: 0, max: 1000, step: 0.1 }, (v) => (s.fenceHeight = v ?? 0), this.after)),
+      toggle(T.southFacing, s.southFacing, (v) => { s.southFacing = v; this.after(); }, busy || s.protect === "fence"),
+      h("p", { class: "muted small" }, T.advancedHint),
     ];
   }
 
   private envelopeControls(busy: boolean): HTMLElement[] {
     const T = t().solarAccess;
     const s = this.s;
-    const out: HTMLElement[] = [h("h3", {}, T.envTitle), h("p", { class: "muted small" }, this.picking === "site" ? T.siteHintPicking : T.envIntro)];
+    const out: HTMLElement[] = [h("h3", {}, T.envTitle), h("p", { class: "muted small" }, this.picking === "site" || this.picking === "hole" ? T.siteHintPicking : T.envIntro)];
     const n = this.site.length;
-    out.push(h("p", { class: "small" }, this.siteDone ? fmt(T.siteSet, { n }) : n ? fmt(T.siteDrawing, { n }) : T.siteNone));
-    out.push(h("button", { class: "btn wide", disabled: busy || this.picking === "point", onclick: () => this.startPickSite() }, this.picking === "site" ? T.siteCancel : this.siteDone ? T.siteAgain : T.siteDraw));
+    out.push(h("p", { class: "small" }, this.siteDone ? fmt(T.siteSet, { n }) + (this.holes.length ? ` ${fmt(T.holesSet, { n: this.holes.length })}` : "") : n ? fmt(T.siteDrawing, { n }) : T.siteNone));
+    out.push(h("button", { class: "btn wide", disabled: busy || (this.picking !== null && this.picking !== "site"), onclick: () => this.startPickSite() }, this.picking === "site" ? T.siteCancel : this.siteDone ? T.siteAgain : T.siteDraw));
+    if (this.siteDone) {
+      out.push(h("button", { class: "btn wide", disabled: busy || (this.picking !== null && this.picking !== "hole"), onclick: () => this.startPickHole() }, this.picking === "hole" ? T.holeCancel : T.holeAdd));
+      if (this.holes.length) out.push(h("button", { class: "btn wide", disabled: busy || this.picking !== null, onclick: () => { this.holes = []; this.clearEnvelope(); this.redrawSite(); this.after(); } }, T.holesClear));
+    }
     out.push(
       h("label", { class: "field" }, T.envType, selectEl(busy, s.envelope, (["rights", "collection", "both"] as EnvelopeType[]).map((k) => [k, T.types[k]] as [EnvelopeType, string]), (v) => { s.envelope = v; s.view = v === "both" ? s.view : v; this.clearEnvelope(); }, this.after)),
       h("label", { class: "field" }, T.period, selectEl(busy, s.period, ([["winter", T.periodWinter], ["yearRound", T.periodYear], ["custom", T.periodCustom]] as [PeriodPreset, string][]), (v) => { s.period = v; this.clearEnvelope(); }, this.after)),
@@ -564,12 +778,19 @@ export class SolarAccessPanel implements AnalysisPanel {
       row(T.freeCells, fmt(T.nOfM, { n: fnum(sm.rightsFree), m: fnum(sm.points) })));
     if (hasC) rows.push(row(T.collMax, `${fnum(sm.collectionMax, 1)} m`), row(T.collMean, `${fnum(sm.collectionMean, 1)} m`));
     if (hasR && hasC) rows.push(row(T.bandVolume, `${fnum(sm.bandVolume, 0)} m³`), row(T.conflicts, fmt(T.nOfM, { n: fnum(sm.conflicts), m: fnum(sm.points) })));
-    rows.push(row(T.sunPositions, fnum(e.suns.count)), row(T.latticeRow, `${fnum(sm.points)} · ${fnum(e.spacing, 2)} m`), row(T.triangles, fnum(e.triangles)), row(T.time, `${fnum(e.seconds, 1)} s`));
+    rows.push(row(T.sunPositions, fmt(T.nOfM, { n: fnum(countedSuns(e)), m: fnum(e.suns.count) })), row(T.latticeRow, `${fnum(sm.points)} · ${fnum(e.spacing, 2)} m`), row(T.triangles, fnum(e.triangles)),
+      row(T.excludedRow, fmt(T.excludedValue, { a: fnum(e.excluded.onSite), b: fnum(e.excluded.ground) })), row(T.time, `${fnum(e.seconds, 1)} s`));
     out.push(h("table", { class: "kv" }, ...rows));
+    if (e.excluded.onSite || e.excluded.ground) {
+      out.push(h("p", { class: "muted small" }, fmt(u.protectGround ? T.excludedHintGround : T.excludedHint, { z: fnum(e.excluded.groundZ + GROUND_TOLERANCE, 2) })));
+    }
+    if (hasR && hasC && sm.conflicts > 0) out.push(h("p", { class: "muted small" }, T.conflictsHint));
     if (e.coarsened) out.push(h("p", { class: "warn" }, fmt(T.spacingRaised, { s: `${fnum(e.spacing, 2)} m` })));
     if (e.suns.count === 0) out.push(h("p", { class: "warn" }, T.noSun));
+    else if (countedSuns(e) === 0) out.push(h("p", { class: "warn" }, fmt(T.noSunCounts, { a: short(u.minAltitude) })));
+    if (e.suns.count > 0) out.push(h("p", { class: "muted small" }, sunRuleText(u)));
     out.push(...this.bindingEls(e));
-    out.push(h("p", { class: "muted small" }, T.conservative));
+    if (u.envelope !== "collection") out.push(h("p", { class: "muted small" }, this.protectedWords(e)));
     if (u.envelope === "both") {
       out.push(h("label", { class: "field" }, T.view, selectEl(false, u.view, (["rights", "collection"] as EnvelopeType[]).map((k) => [k, T.types[k]] as [EnvelopeType, string]), (v) => { this.s.view = v; e.used.view = v; this.redrawEnvelope(); }, this.after)));
     }
@@ -655,7 +876,7 @@ export class SolarAccessPanel implements AnalysisPanel {
       const nr = niceRange(0, VSC_LEGEND_MAX, 6);
       this.vsc = {
         grids, raw: vsc, shown, used: s, size: grids[0].size, coarsened: grids.some((g) => g.coarsened), cells: grids.reduce((n, g) => n + g.count, 0),
-        sets: setStats(grids, shown), share: shareAtOrAbove(shown, BRE_VSC_PERCENT), seconds: (Date.now() - t0) / 1000,
+        sets: setStats(grids, shown), share: vscShare(grids, vsc), seconds: (Date.now() - t0) / 1000,
         legend: { min: 0, max: VSC_LEGEND_MAX, ticks: nr.ticks, palette: this.colorSet, zeroColor: s.verticalOnly ? ZERO_GREY : null },
       };
       this.lastKind = "vsc";
@@ -675,7 +896,6 @@ export class SolarAccessPanel implements AnalysisPanel {
     r.used = { ...r.used, verticalOnly: this.s.verticalOnly };
     r.shown = shownVsc(r.grids, r.raw, this.s.verticalOnly);
     r.sets = setStats(r.grids, r.shown);
-    r.share = shareAtOrAbove(r.shown, BRE_VSC_PERCENT);
     r.legend = { ...r.legend, zeroColor: this.s.verticalOnly ? ZERO_GREY : null };
     this.redrawVsc();
   }
@@ -694,28 +914,42 @@ export class SolarAccessPanel implements AnalysisPanel {
       const t0 = Date.now();
       const suns = await envelopeSuns({ lat: site.lat, lon: site.lon, tz: site.tz, northDeg: north }, periodSpec(s), slicer, ctrl.signal);
       this.setStage(T.stageContext, 0.1);
-      const ctx = await contextTriangles(model, slicer, ctrl.signal);
       const polyFlat = polygon.flatMap((p) => p);
-      const fit = fitSpacing(polyFlat, s.spacing);
+      const holes = this.holes.map((r) => r.flat());
+      const filter = sunFilterOf(s, site.lat, north);
+      const counted = usedSunIndices(suns.vectors, filter).length;
+      const fence = s.protect === "fence";
+      const needContext = !fence || s.envelope !== "rights";
+      const context = needContext
+        ? await contextTriangles(model, slicer, ctrl.signal, { polygon: polyFlat, holes, baseZ: s.baseHeight, protectGround: s.protectGround })
+        : { tris: new Float32Array(0), total: 0, onSite: 0, ground: 0, groundZ: s.baseHeight };
+      const ctx = context.tris;
+      const fenceSet = fence ? boundaryFence(polygon, s.baseHeight + s.fenceHeight) : null;
+      const fit = fitSpacing(polyFlat, s.spacing, undefined, holes);
       const nTri = ctx.length / 9;
-      const sets = (s.envelope === "both" ? 2 : 1);
+      const empty = new Float32Array(0);
+      const protectedTris = s.envelope === "collection" ? empty : fenceSet ? fenceSet.tris : ctx;
+      const obstacleTris = s.envelope === "rights" ? empty : ctx;
+      // One copy per worker: the same array for both sets is cloned once.
+      const sentTris = (protectedTris === obstacleTris ? 0 : protectedTris.length / 9) + obstacleTris.length / 9;
       const xs = polygon.map((p) => p[0]), ys = polygon.map((p) => p[1]);
       let ext = 0;
       for (const v of [xs, ys]) { let lo = Infinity, hi = -Infinity; for (const q of v) { if (q < lo) lo = q; if (q > hi) hi = q; } ext = Math.max(ext, hi - lo); }
-      if (frameBytes(suns.count, nTri * sets, pool.size, ext, fit.spacing) > FRAME_BUDGET_BYTES) {
-        throw new Error(fmt(T.tooHeavy, { s: fnum(suns.count), t: fnum(nTri) }));
+      if (frameBytes(counted, sentTris, pool.size, ext, fit.spacing) > FRAME_BUDGET_BYTES) {
+        throw new Error(fmt(T.tooHeavy, { s: fnum(counted), t: fnum(nTri) }));
       }
       this.setStage(T.stageEnvelope, 0.15);
-      const empty = new Float32Array(0);
       const run = await runEnvelope({
-        pool, polygon: polyFlat, spacing: fit.spacing, baseZ: s.baseHeight, suns: suns.vectors,
-        protectedTris: s.envelope === "collection" ? empty : ctx, obstacleTris: s.envelope === "rights" ? empty : ctx, maxHeight: s.heightCap,
+        pool, polygon: polyFlat, holes, spacing: fit.spacing, baseZ: s.baseHeight, suns: suns.vectors, ...filter,
+        protectedTris, obstacleTris, maxHeight: s.heightCap,
+        ...(fenceSet && s.envelope !== "collection" ? { protectedNormals: fenceSet.normals, sunFacingOnly: true } : {}),
+        ...(!fence && s.southFacing ? { southFacing: { north } } : {}),
         signal: ctrl.signal, onProgress: (f) => this.setStage(T.stageEnvelope, 0.15 + 0.8 * f),
       });
       if (ctrl.signal.aborted) throw abortErr();
       this.env = {
-        run, used: s, polygon, spacing: fit.spacing, coarsened: fit.coarsened, suns, baseZ: s.baseHeight, maxHeight: s.heightCap,
-        summary: summarize(run), triangles: nTri, seconds: (Date.now() - t0) / 1000, selected: null,
+        run, used: s, polygon, holes: this.holes.map((r) => r.map((p) => [p[0], p[1]] as XY)), spacing: fit.spacing, coarsened: fit.coarsened, suns, baseZ: s.baseHeight, maxHeight: s.heightCap,
+        summary: summarize(run), triangles: nTri, excluded: { onSite: context.onSite, ground: context.ground, groundZ: context.groundZ }, seconds: (Date.now() - t0) / 1000, selected: null,
       };
       this.lastKind = "envelope";
       this.setStage(t().tasks.stageColours, null);
@@ -769,14 +1003,14 @@ export class SolarAccessPanel implements AnalysisPanel {
     if (this.lastKind === "vsc" && this.vsc) {
       const r = this.vsc;
       drawLegend(this.legendEl, {
-        title: T.legendVsc, sub: this.vscLabel(r), palette: r.legend.palette ?? "original", ticks: r.legend.ticks.map((v) => fnum(v, 0)),
+        title: T.legendVsc, sub: this.vscLabel(r), palette: r.legend.palette ?? "original", ticks: tickLabels(r.legend.ticks),
         mark: { at: BRE_VSC_PERCENT / VSC_LEGEND_MAX, label: fmt(T.legendMark, { g: BRE_VSC_PERCENT }) }, grey: r.used.verticalOnly ? T.legendGrey : undefined,
       });
       this.legendEl.hidden = !show;
     } else if (this.env) {
       const e = this.env;
-      const nr = niceRange(0, this.envelopeMax(e) > 0 ? this.envelopeMax(e) : 1, 6);
-      drawLegend(this.legendEl, { title: T.legendEnvelope, sub: this.envLabel(e), palette: this.colorSet, ticks: nr.ticks.map((v) => fnum(v, 0)) });
+      const nr = this.envelopeRange(e);
+      drawLegend(this.legendEl, { title: T.legendEnvelope, sub: this.envLabel(e), palette: this.colorSet, ticks: tickLabels(nr.ticks) });
       this.legendEl.hidden = !show;
     } else this.legendEl.hidden = true;
   }
@@ -817,7 +1051,8 @@ export class SolarAccessPanel implements AnalysisPanel {
     const e = this.env;
     if (!e) return;
     const token = ++this.drawToken;
-    const max = Math.max(this.envelopeMax(e), 1e-6);
+    // Coloured on the legend's scale (0 to its top tick), so a colour means the height the legend gives it (review S3).
+    const max = this.envelopeRange(e).max;
     const parts: THREE.Mesh[] = [];
     const which = e.used.view === "both" ? (["rights", "collection"] as const) : ([e.used.view] as const);
     for (const k of which) {
@@ -848,7 +1083,9 @@ export class SolarAccessPanel implements AnalysisPanel {
     try {
       const label = await saveCsv(T.fileVsc, T.saveTitle, [
         "Noor - vertical sky component (BRE 209, CIE overcast sky)",
-        `Rays per cell: ${r.used.rays}; guideline ${BRE_VSC_PERCENT} %; share of cells at or above: ${fnum(100 * r.share.share, 1)} %`,
+        `Rays per cell: ${r.used.rays}; guideline ${BRE_VSC_PERCENT} % (BRE 209 2.2.7); share of vertical (window) cells, |nz| <= ${VERTICAL_NZ}, at or above it: ${fnum(100 * r.share.share, 1)} % (${r.share.n} of ${r.share.of})`,
+        "Each cell reports the face that sees more sky (both faces are tested, so flipped imported normals do no harm)",
+        "BRE 209 2.2.7: an existing window is affected when its VSC is below 27 % and below 0.8 times its former value; only the 27 % test is shown here",
         r.used.verticalOnly ? "Vertical faces only (|nz| <= 0.3): other cells are empty" : "All analysis cells",
       ], VSC_COLUMNS, vscRows(r.grids, r.shown));
       if (label) this.message = { ok: true, text: fmt(T.saved, { f: label }) };
@@ -869,11 +1106,10 @@ export class SolarAccessPanel implements AnalysisPanel {
     try {
       const { site, north } = this.host.site();
       const label = await saveCsv(T.fileEnvelope, T.saveTitle, [
-        "Noor - solar envelope, one row per lattice point",
-        `Site: ${site.name.en}, north angle ${north} deg; ${this.periodWord(e.used)}; ${e.suns.count} sun positions; ${e.used.envelope}`,
-        `Heights are metres above the base height (${fnum(e.baseZ, 2)} m), capped at ${fnum(e.maxHeight, 1)} m; lattice spacing ${fnum(e.spacing, 2)} m`,
+        "Noor - solar envelope, one row per lattice cell (the square of the lattice spacing centred on the point)",
+        `Site: ${site.name.en}, north angle ${north} deg; ${this.periodWord(e.used)}; envelope: ${e.used.envelope}`,
+        ...envelopeNotes(e),
         "Binding time: the sun position (date, local standard time) that sets the height; empty where the cap or the ground sets it",
-        "Rights envelope assumes every context surface is protected at every listed sun position (conservative); collection height 0 where no obstacle rises into the sun's path",
       ], ENVELOPE_COLUMNS, envelopeRows(e.run, e.suns));
       if (label) this.message = { ok: true, text: fmt(T.saved, { f: label }) };
     } catch (err) {

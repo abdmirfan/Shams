@@ -30,7 +30,7 @@ import {
 import { disposeOverlay, GroundPicker, polylineOverlay, type XY } from "./groundpick";
 import type { AnalysisHost, AnalysisModule, AnalysisPanel } from "./index";
 import {
-  abortErr, bool, drawLegend, fnum, modelMinZ, num, numberEl, oneOf, oneOfNum, rnd, row, saveCsv, selectEl, Slicer, toggle,
+  abortErr, bool, drawLegend, fnum, modelMinZ, num, numberEl, oneOf, oneOfNum, rnd, row, saveCsv, selectEl, Slicer, tickLabels, toggle,
 } from "./urbancommon";
 
 // ------------------------------------------------------------------ settings
@@ -49,10 +49,12 @@ export interface SkySettings {
   rays: number;
   /** Cell size, m; 0 = automatic. */
   cellSize: number;
+  /** The street canyon's centre line (two ground points, model axes), saved with the project; null = none. */
+  line: [XY, XY] | null;
 }
 
 export function defaultSkySettings(): SkySettings {
-  return { measure: "svf", surfaces: true, ground: true, groundHeight: 1.1, rays: SVF_RAYS, cellSize: 0 };
+  return { measure: "svf", surfaces: true, ground: true, groundHeight: 1.1, rays: SVF_RAYS, cellSize: 0, line: null };
 }
 
 /** Saved settings (any version, any junk) to a complete valid SkySettings. */
@@ -67,9 +69,19 @@ export function cleanSkySettings(raw: unknown): SkySettings {
     groundHeight: num(o.groundHeight, 0, 3, d.groundHeight),
     rays: oneOfNum(o.rays, RAY_CHOICES, d.rays as 2048),
     cellSize: num(o.cellSize, 0, 1000, 0),
+    line: cleanLine(o.line),
   };
   if (!s.surfaces && !s.ground) s.surfaces = true;
   return s;
+}
+
+/** Two distinct finite ground points, or null. */
+function cleanLine(v: unknown): [XY, XY] | null {
+  if (!Array.isArray(v) || v.length !== 2) return null;
+  const pt = (p: unknown): XY | null =>
+    Array.isArray(p) && typeof p[0] === "number" && typeof p[1] === "number" && Number.isFinite(p[0]) && Number.isFinite(p[1]) ? [p[0], p[1]] : null;
+  const a = pt(v[0]), b = pt(v[1]);
+  return a && b && (a[0] !== b[0] || a[1] !== b[1]) ? [a, b] : null;
 }
 
 // ------------------------------------------------------------------ result helpers
@@ -197,11 +209,16 @@ export class SkyPanel implements AnalysisPanel {
   // ---------------------------------------------------------------- AnalysisPanel
 
   getSettings(): SkySettings {
-    return { ...this.s };
+    return { ...this.s, line: this.line ? [[...this.line[0]], [...this.line[1]]] : null };
   }
 
   applySettings(raw: unknown) {
+    this.picker?.stop();
+    this.picking = false;
     this.s = cleanSkySettings(raw);
+    this.line = this.s.line;
+    this.canyon = null;
+    this.redrawLine();
   }
 
   onModelChange() {
@@ -209,7 +226,7 @@ export class SkyPanel implements AnalysisPanel {
     this.picker?.stop();
     this.picking = false;
     this.groundZCache = null;
-    this.line = null;
+    // The street line stays (as the solar panel's site): a north-angle change or a re-import does not move the street.
     this.canyon = null;
     this.redrawLine();
     this.clearResults();
@@ -315,6 +332,7 @@ export class SkyPanel implements AnalysisPanel {
     this.line = [a, b];
     this.canyon = null;
     this.redrawLine();
+    this.host.markDirty();
     this.host.rerenderPanel();
   }
 
@@ -634,7 +652,7 @@ export class SkyPanel implements AnalysisPanel {
   private renderLegend() {
     const r = this.result;
     if (!r) { this.legendEl.hidden = true; return; }
-    drawLegend(this.legendEl, { title: this.legendTitle(r), sub: this.resultLabel(r), palette: r.legend.palette ?? "original", ticks: r.legend.ticks.map((v) => fnum(v, 1)) });
+    drawLegend(this.legendEl, { title: this.legendTitle(r), sub: this.resultLabel(r), palette: r.legend.palette ?? "original", ticks: tickLabels(r.legend.ticks) });
     this.legendEl.hidden = !this.showResults || !this.active;
   }
 
@@ -676,9 +694,9 @@ export class SkyPanel implements AnalysisPanel {
         "Noor - street canyon, one row per sample along the street centre line",
         `Site: ${site.name.en}, north angle ${north} deg; street orientation ${fnum(c.trace.orientation, 1)} deg from true north (0-180)`,
         `Samples every ${fnum(c.trace.spacing, 2)} m at ${EYE_HEIGHT} m; walls found by horizontal rays perpendicular to the axis, heights by raising the ray until it stops hitting`,
-        `Means over ${m.valid} of ${m.total} samples with a wall on both sides: W ${fnum(m.width, 2)} m, H ${fnum(m.height, 2)} m, H/W ${fnum(m.hw, 3)}, SVF ${fnum(m.svf, 3)}, analytic ${fnum(m.svfAnalytic, 3)}, shaded ${fnum(m.shadedHours, 2)} h of ${fnum(m.sunUpHours, 2)} h`,
+        `Means over ${m.valid} of ${m.total} samples with a wall on both sides: W ${fnum(m.width, 2)} m, H ${fnum(m.height, 2)} m, H/W ${fnum(m.hw, 3)}, SVF ${fnum(m.svf, 3)}, analytic at ${EYE_HEIGHT} m ${fnum(m.svfAnalytic, 3)}, shaded ${fnum(m.shadedHours, 2)} h of ${fnum(m.sunUpHours, 2)} h`,
         "Shaded hours = sun-up hours minus sunlit hours on 21 July, 10:00 to 17:00, every 15 minutes, at the sample point",
-        `SVF rays per sample: ${c.rays}`,
+        `SVF rays per sample: ${c.rays}; svf_analytic = cos(atan(2 (H - ${EYE_HEIGHT}) / W)), the infinite symmetric canyon at the traced height (H/W stays measured from the ground)`,
       ], CANYON_COLUMNS, canyonRows(c.samples));
       if (label) this.message = { ok: true, text: fmt(T.saved, { f: label }) };
     } catch (e) {

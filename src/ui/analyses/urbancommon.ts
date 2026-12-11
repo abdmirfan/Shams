@@ -118,6 +118,21 @@ export interface LegendSpec {
   grey?: string;
 }
 
+/** Fewest decimals (0-6) that show every tick exactly, so 0, 0.5, 1, 1.5 is not shown as 0, 1, 1, 2. */
+export function tickDecimals(ticks: number[]): number {
+  for (let d = 0; d < 6; d++) {
+    const f = 10 ** d;
+    if (ticks.every((v) => Math.abs(Math.round(v * f) / f - v) <= 1e-9 * Math.max(1, Math.abs(v)))) return d;
+  }
+  return 6;
+}
+
+/** Tick labels with the decimals the ticks need. */
+export const tickLabels = (ticks: number[]): string[] => {
+  const d = tickDecimals(ticks);
+  return ticks.map((v) => fnum(v, d));
+};
+
 /** Fills a legend element (same look as the other result legends). */
 export function drawLegend(el: HTMLElement, s: LegendSpec) {
   clear(el);
