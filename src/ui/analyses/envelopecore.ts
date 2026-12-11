@@ -12,7 +12,8 @@ import type { EnvelopeResult, SiteLattice } from "../../urban/envelope";
 import type { Slicer } from "./urbancommon";
 
 /** The engine's default cap on lattice points (siteLattice maxPoints); the panel coarsens the spacing to stay under it. */
-export const ENVELOPE_MAX_POINTS = 250_000;
+export { ENVELOPE_MAX_POINTS } from "../../urban/envelope";
+import { ENVELOPE_MAX_POINTS, envelopeMemoryEstimate } from "../../urban/envelope";
 
 export interface DateRange { startMonth: number; startDay: number; endMonth: number; endDay: number }
 export interface PeriodSpec {
@@ -80,9 +81,12 @@ export function fitSpacing(polygon: ArrayLike<number>, spacing: number, maxPoint
   return { spacing: Math.ceil(s * 100) / 100, coarsened: true };
 }
 
-/** Bytes the engine's per-sun frames need in the workers: every sun keeps a rotated copy of the triangles (72 B each) per worker. */
-export function frameBytes(suns: number, triangles: number, workers: number): number {
-  return suns * triangles * 72 * workers;
+/**
+ * Bytes the engine's per-sun tables need in all workers (engine's own upper bound per worker,
+ * envelopeMemoryEstimate: one shared triangle copy plus kept indices per sun).
+ */
+export function frameBytes(suns: number, triangles: number, workers: number, siteExtent = 1000, spacing = 1): number {
+  return workers * envelopeMemoryEstimate({ protectedTris: 0, obstacleTris: triangles, suns, siteExtent, binWidth: spacing });
 }
 export const FRAME_BUDGET_BYTES = CONTEXT_BUDGET_BYTES;
 

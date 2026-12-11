@@ -87,7 +87,10 @@ export const CALLS: Record<string, (args: any) => unknown> = {
   },
   /** Frees the hourly tables and the diffuse cache of the finished run (a few tens of MB per worker). */
   pvRelease: () => { pvCache = null; return true; },
-  /** Solar envelope tables for one run (urban/envelope.ts), kept per worker under `key`. */
+  /**
+   * Solar envelope tables for one run (urban/envelope.ts), kept per worker under `key`: per counted sun only
+   * the kept triangle indices; the frames share this message's triangle arrays (one copy per worker).
+   */
   envelopeSetup: (a: EnvelopeSetup) => {
     envCache = { key: a.key, frames: envelopeFrames(a) };
     return envCache.frames.length;

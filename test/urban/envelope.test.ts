@@ -102,17 +102,20 @@ describe("site lattice and pool run", () => {
     });
     const t = Math.tan(30 * rad);
     expect(res.lattice.count).toBe(400);
+    expect(res.cellSize).toBe(0.5);
+    expect(Array.from(res.usedSuns!)).toEqual([1]);
+    // Per cell: the height at the cell's north edge, 0.25 m nearer the protected strip than its centre.
     for (let i = 0; i < res.lattice.count; i++) {
-      expect(res.rights[i]).toBeCloseTo(-res.lattice.points[2 * i + 1] * t, 4);
+      expect(res.rights[i]).toBeCloseTo((-res.lattice.points[2 * i + 1] - 0.25) * t, 4);
       expect(res.rightsSun[i]).toBe(1);
     }
-    expect(res.rightsVolume).toBeCloseTo(1000 * t, 2); // ∫∫ −y tan a over the site, exact for a linear field
+    expect(res.rightsVolume).toBeCloseTo((1000 - 100 * 0.25) * t, 2); // ∫∫ (−y − s/2) tan a over the site
     expect(res.conflicts).toBe(0);
     const capped = await runEnvelope({
       pool, polygon: [-5, -15, 5, -15, 5, -5, -5, -5], spacing: 0.5, baseZ: 1, suns,
       protectedTris: Float32Array.from(hRect(-200, 200, 0, 2, 0)), obstacleTris: new Float32Array(), maxHeight: 5,
     });
-    for (let i = 0; i < capped.lattice.count; i++) expect(capped.rights[i]).toBeCloseTo(Math.min(5, -capped.lattice.points[2 * i + 1] * t - 1), 4);
+    for (let i = 0; i < capped.lattice.count; i++) expect(capped.rights[i]).toBeCloseTo(Math.min(5, (-capped.lattice.points[2 * i + 1] - 0.25) * t - 1), 4);
     const free = await runEnvelope({
       pool, polygon: [-5, -15, 5, -15, 5, -5, -5, -5], spacing: 1, baseZ: 0, suns, protectedTris: new Float32Array(), obstacleTris: new Float32Array(), maxHeight: 30,
     });
@@ -147,13 +150,22 @@ describe("vertical sky component (CIE overcast)", () => {
     const [open] = await runVsc({ pool, grids: [cells([0, 0, 1, 0, 0, 1], [0, 1, 0, 0, 0, 1])], north: 0, offset: 0.01 });
     expect(Math.abs(open[0] - VSC_OPEN_VERTICAL)).toBeLessThan(0.005);
     expect(Math.abs(open[1] - 1)).toBeLessThan(0.005);
-    // Obstruction: a long block 20 m away whose top is tan 25° · 20 m above the window.
+    // Obstruction: a long block 20 m away whose top is tan 25° · 20 m above the window; the
+    // window sits on the face y = 0 of its own building (behind it, y < 0).
     const h = Math.tan(25 * rad) * 20 + 1;
-    pool.setContext(buildContext([new THREE.BoxGeometry(4000, 2, h).translate(0, 21, h / 2)]));
+    pool.setContext(buildContext([
+      new THREE.BoxGeometry(4000, 2, h).translate(0, 21, h / 2),
+      new THREE.BoxGeometry(4000, 10, 6).translate(0, -5, 3),
+    ]));
     const [obs] = await runVsc({ pool, grids: [cells([0, 0, 1], [0, 1, 0])], north: 0, offset: 0.01 });
     const ref = analyticVsc(25);
     process.stderr.write(`VSC 25°: ref ${ref.toFixed(4)} got ${obs[0].toFixed(4)}\n`);
     expect(Math.abs(obs[0] - ref)).toBeLessThan(0.005);
+    // S6: a flipped (inward) normal gives the same value by default; side "normal" trusts it and sees the building.
+    const [flipped] = await runVsc({ pool, grids: [cells([0, 0, 1], [0, -1, 0])], north: 0, offset: 0.01 });
+    expect(flipped[0]).toBeCloseTo(obs[0], 6);
+    const [trusted] = await runVsc({ pool, grids: [cells([0, 0, 1], [0, -1, 0])], north: 0, offset: 0.01, side: "normal" });
+    expect(trusted[0]).toBeLessThan(0.01);
     pool.dispose();
   }, 60_000);
 });

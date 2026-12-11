@@ -699,7 +699,10 @@ export class SolarAccessPanel implements AnalysisPanel {
       const fit = fitSpacing(polyFlat, s.spacing);
       const nTri = ctx.length / 9;
       const sets = (s.envelope === "both" ? 2 : 1);
-      if (frameBytes(suns.count, nTri * sets, pool.size) > FRAME_BUDGET_BYTES) {
+      const xs = polygon.map((p) => p[0]), ys = polygon.map((p) => p[1]);
+      let ext = 0;
+      for (const v of [xs, ys]) { let lo = Infinity, hi = -Infinity; for (const q of v) { if (q < lo) lo = q; if (q > hi) hi = q; } ext = Math.max(ext, hi - lo); }
+      if (frameBytes(suns.count, nTri * sets, pool.size, ext, fit.spacing) > FRAME_BUDGET_BYTES) {
         throw new Error(fmt(T.tooHeavy, { s: fnum(suns.count), t: fnum(nTri) }));
       }
       this.setStage(T.stageEnvelope, 0.15);

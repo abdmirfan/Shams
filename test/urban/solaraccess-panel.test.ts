@@ -181,13 +181,14 @@ describe("solar envelope", () => {
     expect(r.lattice.count).toBe(100);
     expect(env.suns.count).toBe(25);
     // The block's south face is the plane y = 12. A mass at p shades its foot (z = 0) when h > (12 - y) sz / |sy|; the envelope is the minimum over the suns.
+    // Heights are per cell (safe for the whole cell), so the binding point is the cell's north edge, y + s/2 (s = 2 m lattice).
     const sun = sunVectors({ lat: DEFAULT_SITE.lat, lon: DEFAULT_SITE.lon, tz: 3, northDeg: 0 }, { startMonth: 12, startDay: 21, endMonth: 12, endDay: 21, startHour: 9, endHour: 15, timestep: 4 });
     const sy = (i: number) => sun.vectors[3 * i + 1], sz = (i: number) => sun.vectors[3 * i + 2];
     let checked = 0;
     for (let i = 0; i < r.lattice.count; i++) {
       const y = r.lattice.points[2 * i + 1];
       let best = Infinity;
-      for (let k = 0; k < env.suns.count; k++) if (env.suns.hoys[k] <= 354 * 24 + 15) best = Math.min(best, ((12 - y) * sz(k)) / -sy(k));
+      for (let k = 0; k < env.suns.count; k++) if (env.suns.hoys[k] <= 354 * 24 + 15) best = Math.min(best, ((12 - (y + 1)) * sz(k)) / -sy(k));
       expect(r.rights[i]).toBeCloseTo(Math.min(30, best), 3);
       expect(r.rightsFree[i]).toBe(0);
       expect(r.rightsSun[i]).toBeGreaterThanOrEqual(0);
@@ -282,7 +283,7 @@ describe("solar envelope", () => {
   });
 
   it("refuses a run whose per-sun frames would not fit in memory", () => {
-    expect(core.frameBytes(25, 1000, 4)).toBe(25 * 1000 * 72 * 4);
+    expect(core.frameBytes(25, 1000, 4, 100, 1)).toBeLessThanOrEqual(4 * (1000 * 45 + 25 * (1000 * 8 + 4096)));
     expect(core.frameBytes(50, 5_000_000, 8)).toBeGreaterThan(core.FRAME_BUDGET_BYTES);
   });
 });
