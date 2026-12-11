@@ -24,7 +24,7 @@
  * (the input hash in the result stamp depends on it).
  */
 import { azimuthDeg, polygonArea, roomFloorArea, tiltDeg, unitNormal, type Boundary, type EnergyFace, type EnergyModel, type EnergyRoom, type Polygon, type Schedule } from "./model";
-import type { RunOptions } from "./results";
+import { runPeriodDays, type RunOptions } from "./results";
 import type { DesignConditions } from "./design-days";
 
 export const IDF_VERSION = "25.2";
@@ -379,8 +379,13 @@ export function writeIdf(input: IdfInput): IdfOutput {
     if (input.groundTemps.length !== 12) throw new Error("groundTemps needs 12 monthly values");
     w.obj("Site:GroundTemperature:BuildingSurface", input.groundTemps);
   }
-  // The whole climate-file year. The start weekday comes from the calendar (Iraq: Sunday-Thursday workdays).
-  w.obj("RunPeriod", ["Year", 1, 1, null, 12, 31, null, DAY_NAMES[model.calendar.jan1], "No", "No", "No", "Yes", "Yes"]);
+  // The climate-file year, or the requested part of it (with its lead-in). The start weekday comes from
+  // the calendar (Iraq: Sunday-Thursday workdays), moved on to the first simulated day.
+  const period = runPeriodDays(options.runPeriod);
+  const md = (day: number) => { let m = 0; while (day >= MONTH_DAYS[m]) day -= MONTH_DAYS[m++]; return [m + 1, day + 1]; };
+  const [bm, bd] = md(period.first), [em, ed] = md(period.last);
+  if (options.runPeriod && period.first > options.runPeriod.startDay - (options.runPeriod.leadInDays ?? 14)) notes.push(`The lead-in before the simulated days was cut at 1 January (${options.runPeriod.startDay - period.first} days).`);
+  w.obj("RunPeriod", ["Year", bm, bd, null, em, ed, null, DAY_NAMES[(model.calendar.jan1 + period.first) % 7], "No", "No", "No", "Yes", "Yes"]);
   for (const [m, d] of model.calendar.holidays) w.obj("RunPeriodControl:SpecialDays", [`Holiday ${m}-${d}`, `${m}/${d}`, 1, "Holiday"]);
   if (sizing) {
     const { heating: h, cooling: c } = input.designDays!;
