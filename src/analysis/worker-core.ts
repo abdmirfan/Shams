@@ -83,7 +83,10 @@ export const CALLS: Record<string, (args: any) => unknown> = {
     if (!pvCache || pvCache.key !== a.key) throw new Error("pvSweep: run tables not in this worker");
     return pvSweep(pvCache.hours, pvCache.dirs, pvCache.spec, a.north, a.tiltStep, a.azStep);
   },
-  /** Solar envelope tables for one run (urban/envelope.ts), kept per worker under `key`. */
+  /**
+   * Solar envelope tables for one run (urban/envelope.ts), kept per worker under `key`: per counted sun only
+   * the kept triangle indices; the frames share this message's triangle arrays (one copy per worker).
+   */
   envelopeSetup: (a: EnvelopeSetup) => {
     envCache = { key: a.key, frames: envelopeFrames(a) };
     return envCache.frames.length;
