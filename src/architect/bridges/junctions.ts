@@ -69,23 +69,26 @@ export interface JunctionModel {
   info?: Record<string, number>;
 }
 
-/** Dummy window panel: ISO 10077-2's insulating panel, lambda 0.035 W/m·K, frame depth 70 mm. */
+/**
+ * Dummy window panel in place of frame and glass: lambda 0.035 W/m·K as ISO 10077-2's insulating
+ * panel; its depth of 70 mm is Noor's choice (ISO 10077-2 sizes the panel to the real frame).
+ */
 export const PANEL_LAMBDA = 0.035, PANEL_DEPTH = 0.07;
 /** Equivalent conductivity assumed for a load-bearing balcony thermal break, 80 mm thick (W/m·K; Noor's stated assumption). */
 export const BREAK_LAMBDA = 0.15, BREAK_WIDTH = 0.08;
 /** IPE 100 steel lintel beams: height, flange width, flange and web thickness (m). */
 const IPE = { h: 0.1, b: 0.055, tf: 0.0057, tw: 0.0041 };
-/** Ground model: finished floor 0.15 m above outside ground, foundation 0.8 m deep. */
+/** Ground model (Noor's assumptions, stated in the ground note): finished floor 0.15 m above outside ground, foundation wall 0.8 m deep. */
 export const FLOOR_RAISE = 0.15, FOUNDATION_DEPTH = 0.8;
 
 class Builder {
   materials: Model["materials"] = [];
   regions: Region[] = [];
   private index = new Map<string, number>();
-  mat(id: string, lambda: number, noSurfaceCheck = false): number {
-    const key = `${id}|${lambda}|${noSurfaceCheck}`;
+  mat(id: string, lambda: number, noSurfaceCheck = false, glazing = false): number {
+    const key = `${id}|${lambda}|${noSurfaceCheck}|${glazing}`;
     let k = this.index.get(key);
-    if (k == null) { k = this.materials.length; this.materials.push({ id, lambda, noSurfaceCheck }); this.index.set(key, k); }
+    if (k == null) { k = this.materials.length; this.materials.push(glazing ? { id, lambda, noSurfaceCheck, glazing } : { id, lambda, noSurfaceCheck }); this.index.set(key, k); }
     return k;
   }
   solid(mat: number, x0: number, y0: number, x1: number, y1: number) {
@@ -124,9 +127,13 @@ export function structuralIndex(layers: ModelLayer[], prefer = /^concrete|^brick
 const RC = /^concrete/;
 const offsetOf = (layers: ModelLayer[], i: number) => thicknessOf(layers.slice(0, i));
 
-/** Concrete layer of a slab stack (lower face first): [y0, y1] and the layer. */
-function slabCore(layers: ModelLayer[]): { y0: number; y1: number; layer: ModelLayer; index: number } {
-  const i = structuralIndex(layers, RC);
+/**
+ * Load-bearing layer of a slab stack (lower face first): [y0, y1] and the layer. The concrete
+ * slab when there is one; otherwise the thickest masonry layer (the brick arch of a traditional
+ * jack-arch roof, which bears on the wall), never a fill or a finish just because it is thick.
+ */
+export function slabCore(layers: ModelLayer[]): { y0: number; y1: number; layer: ModelLayer; index: number } {
+  const i = layers.some((l) => RC.test(l.material)) ? structuralIndex(layers, RC) : structuralIndex(layers);
   const y0 = offsetOf(layers, i);
   return { y0, y1: y0 + layers[i].thickness, layer: layers[i], index: i };
 }
@@ -134,6 +141,18 @@ function slabCore(layers: ModelLayer[]): { y0: number; y1: number; layer: ModelL
 function check(inp: JunctionInput) {
   const pos = (v: number, what: string) => { if (!(v > 0)) throw new RangeError(`${what} must be > 0`); };
   pos(thicknessOf(inp.wall), "wall thickness");
+}
+
+/** Insulation materials: the wall insulation of the tool (EPS/XPS) or any library layer with lambda <= 0.06 W/(m·K). */
+const isInsulation = (l: ModelLayer) => /^(eps|xps)/.test(l.material) || l.lambda <= 0.06;
+
+/**
+ * Edge insulation actually modelled: the user's thickness, but at most the depth from the
+ * structural layer's outer face to 50 mm short of the inside face (the slab must still bear).
+ */
+export function edgeInsulationUsed(wall: ModelLayer[], wanted: number): number {
+  const t = thicknessOf(wall), xs0 = offsetOf(wall, structuralIndex(wall));
+  return Math.min(Math.max(0, wanted), Math.max(0, t - xs0 - 0.05));
 }
 
 /** Intermediate floor through the wall (slab edge), optionally with a balcony cantilever. */
@@ -154,7 +173,7 @@ function slabJunction(inp: JunctionInput, balcony: boolean): JunctionModel {
   if (!balcony) {
     // The slab runs through the structural and inner layers to the outer layers (render, ETICS),
     // with optional insulation on its edge.
-    const e = Math.min(inp.edgeInsulation, Math.max(0, t - xs0 - 0.05));
+    const e = edgeInsulationUsed(W, inp.edgeInsulation);
     b.solid(rc, xs0 + e, core.y0, t, core.y1);
     if (e > 0) b.solid(b.mat("edge-insulation", inp.insLambda), xs0, core.y0, xs0 + e, core.y1);
   } else {
@@ -162,11 +181,19 @@ function slabJunction(inp: JunctionInput, balcony: boolean): JunctionModel {
     b.stackY(F, 0, -D, 0);
     b.solid(rc, -D, core.y0, t, core.y1);
     // Finishes above the slab inside the wall line belong to the wall above.
-    if (inp.thermalBreak) b.solid(b.mat("thermal-break", BREAK_LAMBDA), -BREAK_WIDTH, core.y0, 0, core.y1);
+    if (inp.thermalBreak) {
+      // A load-bearing break sits in the insulation plane: with insulation outside the structure
+      // (ETICS) against the structural layer's outer face, so the concrete inside it stays behind
+      // the insulation; without, at the wall's outer face. Above and below the slab the wall's
+      // own layers (render, insulation) are untouched.
+      const xb1 = W.slice(0, s).some(isInsulation) ? xs0 : 0;
+      b.solid(b.mat("thermal-break", BREAK_LAMBDA), xb1 - BREAK_WIDTH, core.y0, xb1, core.y1);
+    }
   }
   const U = uOf(W, RSI_SIDE, RSE);
   const view = { x0: -Math.min(D, 0.7) - 0.12, y0: -0.6, x1: t + 0.6, y1: f + 0.6 };
-  return { model: b.model([EXT, INT]), flanks: [{ key: "wall", U, lExt: 2 * CUT + f, lInt: 2 * CUT }], view };
+  const e = balcony ? undefined : edgeInsulationUsed(W, inp.edgeInsulation);
+  return { model: b.model([EXT, INT]), flanks: [{ key: "wall", U, lExt: 2 * CUT + f, lInt: 2 * CUT }], view, info: e != null && e < inp.edgeInsulation - 1e-9 ? { edgeInsulation: e } : undefined };
 }
 
 /** Roof slab bearing on the wall, with an optional parapet. */
@@ -186,7 +213,7 @@ function roofJunction(inp: JunctionInput): JunctionModel {
   // Roof build-up: inside the room, and (no parapet) over the wall's inner layers up to the outer layers.
   b.stackY(R, 0, t, t + CUT);
   const rc = b.layer(core.layer);
-  const e = Math.min(inp.edgeInsulation, Math.max(0, t - xs0 - 0.05));
+  const e = edgeInsulationUsed(W, inp.edgeInsulation);
   b.solid(rc, xs0 + e, core.y0, t, core.y1);
   if (e > 0) b.solid(b.mat("edge-insulation", inp.insLambda), xs0, core.y0, xs0 + e, core.y1);
   if (p === 0) {
@@ -205,6 +232,7 @@ function roofJunction(inp: JunctionInput): JunctionModel {
       { key: "roof", U: Ur, lExt: CUT + t, lInt: CUT },
     ],
     view: { x0: -0.12, y0: -0.6, x1: t + 0.6, y1: top + 0.12 },
+    info: e < inp.edgeInsulation - 1e-9 ? { edgeInsulation: e } : undefined,
   };
 }
 
@@ -230,7 +258,7 @@ function windowJunction(inp: JunctionInput): JunctionModel {
       b.solid(st, xm, IPE.tf, xm + IPE.tw, IPE.h - IPE.tf);
     }
   }
-  b.solid(b.mat("window-panel", PANEL_LAMBDA, true), ws, -CUT, we, 0);
+  b.solid(b.mat("window-panel", PANEL_LAMBDA, true, true), ws, -CUT, we, 0);
   const Uw = uOf(W, RSI_SIDE, RSE);
   const Up = 1 / (RSI_SIDE + PANEL_DEPTH / PANEL_LAMBDA + RSE);
   return {
@@ -277,7 +305,24 @@ export function slabOnGroundU(lambda: number, B: number, w: number, Rf: number):
  * extending 2.5 B sideways and down (ISO 10211's ground block, B = floor width), half the floor
  * modelled (symmetry plane at B/2), finished floor FLOOR_RAISE above the outside ground,
  * foundation wall of plain concrete down to FOUNDATION_DEPTH, no footing, no water table, no
- * periodic (annual) effect. psi_g = L2D - U_w l_w - U_g l_f with U_g by ISO 13370 (ISO 14683 convention).
+ * periodic (annual) effect. psi_g = L2D - U_w l_w - U_g l_f with U_g by ISO 13370.
+ *
+ * Lengths: the ISO 10211 wall/floor-junction formula as reproduced by Nyberg [1], eqs. 3.4 and
+ * 3.5 (read with the brackets the PDF text drops; his section 2.4: the two systems differ by the
+ * wall thickness w and the floor height above ground h_f). ISO 10211 / 13789 / 14683 themselves
+ * were not available here, so this is Noor's chosen convention, stated in the ground note:
+ *  - internal: psi = L2D - U_w h_w - U_g B'/2, h_w measured up from the finished floor level;
+ *  - external: psi = L2D - U_w (h_w + h_f) - U_g (B'/2 + w), h_f = height of the finished floor
+ *    above the outside ground, so the external wall length starts at the outside ground level
+ *    (not at the underside of the floor slab), and the floor reaches the outer face of the wall.
+ * B' = B, the floor width between the inside faces of the walls (a long strip: B' = A / (P/2) = B,
+ * ISO 13370), also in dt and U_g. The Passive House Institute measures the external wall down to
+ * the underside of the floor build-up instead [2]; the two differ by U_w times that depth.
+ * [1] H. Nyberg, "Thermal bridges at foundations: evaluation of heat calculation methods",
+ *     MSc thesis 2011:146, Chalmers University of Technology, sections 2.4 and 3.2,
+ *     https://publications.lib.chalmers.se/records/fulltext/155743.pdf
+ * [2] Passipedia, "Thermal bridge calculation example: exterior wall - floor slab",
+ *     https://passipedia.org/basics/building_physics_-_basics/thermal_bridges/tbcalculation/examples/ewfs
  */
 function groundJunction(inp: JunctionInput): JunctionModel {
   const b = new Builder();
@@ -299,7 +344,7 @@ function groundJunction(inp: JunctionInput): JunctionModel {
   return {
     model: b.model([EXT, INT]),
     flanks: [
-      { key: "wall", U: Uw, lExt: top - yb, lInt: CUT },
+      { key: "wall", U: Uw, lExt: top, lInt: CUT }, // from the outside ground (y = 0) / from the finished floor
       { key: "floor", U: Ug, lExt: half + t, lInt: half },
     ],
     view: { x0: -0.7, y0: -1.0, x1: t + 0.8, y1: yFloor + 0.6 },

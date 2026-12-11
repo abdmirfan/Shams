@@ -21,9 +21,9 @@ import { describe, expect, it } from "vitest";
 import { solve, temperatureAt, type Model, type SurfaceRs } from "../src/architect/bridges/solver";
 import { gradedLines, intervalCells, MESH_NORMAL, refined } from "../src/architect/bridges/mesh";
 import { runBridge } from "../src/architect/bridges/compute";
-import { buildJunction, JUNCTION_TYPES, slabOnGroundU } from "../src/architect/bridges/junctions";
-import { modelLayers, uOf, RSE, RSI_SIDE } from "../src/architect/bridges/layers";
-import { defaultSettings, junctionInput, type BridgeSettings } from "../src/architect/bridges/settings";
+import { buildJunction, CUT, edgeInsulationUsed, FLOOR_RAISE, JUNCTION_TYPES, slabCore, slabOnGroundU, structuralIndex, BREAK_WIDTH } from "../src/architect/bridges/junctions";
+import { modelLayers, uOf, RSE, RSI_SIDE, thicknessOf } from "../src/architect/bridges/layers";
+import { defaultSettings, FLOORS, junctionInput, ROOFS, type BridgeSettings } from "../src/architect/bridges/settings";
 import { requiredFRsi } from "../src/architect/bridges/criterion";
 import { CONSTRUCTIONS, getConstruction, getMaterial, prop } from "../src/materials/library";
 import { constructionUValue } from "../src/materials/uvalue";
@@ -186,9 +186,12 @@ describe("junctions: conventions and physics", () => {
     const climate = monthlyClimate(new Array(8760).fill(5), new Array(8760).fill(80));
     const g = checkConstruction(c, prop, climate, { humidityClass: 2, coolTo: null }, (id) => getMaterial(id)?.category === "metal");
     expect(fRsi).toBeCloseTo(1 - 0.25 / (0.25 + W.reduce((a, l) => a + l.R, 0) + RSE), 9);
-    // The condensation check sums the layers' lower-limit (equivalent-layer) resistances, this tool
-    // ISO 6946's combined-method value (mean of upper and lower limit) for the brick: 0.002 apart.
-    expect(Math.abs(fRsi - g.result!.surface!.fRsi)).toBeLessThan(0.005);
+    // Both this tool and the condensation check use layer resistances that add up to ISO 6946's
+    // combined-method R_T (condensation/combined.ts), so the plain-wall f_Rsi is the same number.
+    expect(fRsi).toBeCloseTo(g.result!.surface!.fRsi, 9);
+    // ... and consistent with the U shown by the condensation check: f = 1 - 0.25 U / (1 + (0.25 - Rsi) U).
+    const Ushown = g.uValue;
+    expect(g.result!.surface!.fRsi).toBeCloseTo(1 - 0.25 / (1 / Ushown - RSI_SIDE + 0.25), 12);
   });
 
   it("psi_int - psi_ext = sum U (l_ext - l_int) and the signs of ISO 14683", () => {
@@ -264,5 +267,106 @@ describe("Baghdad defaults (brick 240) and timings", () => {
       expect(r.ms).toBeLessThan(5000);
     }
     console.log(rows.join("\n"));
+  });
+});
+
+describe("review fixes (2026-12-11)", () => {
+  /** Solid regions that paint the slab's load-bearing layer into the wall (x from the structure to the inside face). */
+  const coreInWall = (o: Partial<BridgeSettings>) => {
+    const inp = junctionInput({ ...defaultSettings(), ...o });
+    const jm = buildJunction(inp);
+    const W = inp.wall, t = thicknessOf(W), xs0 = thicknessOf(W.slice(0, structuralIndex(W)));
+    return jm.model.regions.filter((r) => r.kind === "solid" && Math.abs(r.x0 - xs0) < 1e-9 && Math.abs(r.x1 - t) < 1e-9).map((r) => jm.model.materials[(r as { mat: number }).mat].id);
+  };
+  it("S1: every library roof and floor bears on the wall with its structural layer (concrete slab or brick arch)", () => {
+    for (const c of ROOFS()) {
+      const ids = coreInWall({ junction: "roof", roof: c.id });
+      expect(ids.length, c.id).toBeGreaterThan(0);
+      for (const id of ids) expect(id, c.id).toMatch(/^concrete|^brick-solid$/);
+    }
+    for (const c of FLOORS()) for (const id of coreInWall({ junction: "slab", floor: c.id })) expect(id, c.id).toMatch(/^concrete/);
+    const trad = junctionInput({ ...defaultSettings(), junction: "roof", roof: "roof-traditional" });
+    expect(slabCore(trad.roof.slice().reverse()).layer.material).toBe("brick-solid");
+    // Independent check (review, brick arch as the bearing layer): psi_e -0.587, psi_i 0.221, f_Rsi 0.565.
+    const r = runBridge({ input: trad, meshCheck: false });
+    expect(r.psiExt).toBeCloseTo(-0.587, 2);
+    expect(r.psiInt).toBeCloseTo(0.221, 2);
+    expect(r.fRsi).toBeCloseTo(0.565, 2);
+  });
+
+  it("S2: with ETICS the balcony's thermal break sits in the insulation plane, against the structure", () => {
+    const o = { junction: "balcony" as const, thermalBreak: true, wallInsulation: 0.15 };
+    const inp = junctionInput({ ...defaultSettings(), ...o });
+    const jm = buildJunction(inp);
+    const xs0 = thicknessOf(inp.wall.slice(0, structuralIndex(inp.wall)));
+    const brk = jm.model.regions.find((r) => r.kind === "solid" && jm.model.materials[r.mat].id === "thermal-break")!;
+    expect(brk.x1).toBeCloseTo(xs0, 12);
+    expect(brk.x0).toBeCloseTo(xs0 - BREAK_WIDTH, 12);
+    // Without ETICS the break stays at the wall's outer face.
+    const plain = buildJunction(junctionInput({ ...defaultSettings(), junction: "balcony", thermalBreak: true }));
+    const b0 = plain.model.regions.find((r) => r.kind === "solid" && plain.model.materials[r.mat].id === "thermal-break")!;
+    expect(b0.x1).toBe(0);
+    // The break in the insulation plane cuts the loss: well below the slab through the ETICS.
+    const none = runBridge({ ...job({ ...o, thermalBreak: false }), meshCheck: false });
+    const withBreak = runBridge({ ...job(o), meshCheck: false });
+    expect(withBreak.psiExt).toBeLessThan(0.6 * none.psiExt);
+  });
+
+  it("S6: the ground block's mesh grows with B (B = 50 m: few nodes, mesh check < 1 %), unchanged up to B = 8 m", () => {
+    const g8 = runBridge(job({ junction: "ground" }));
+    expect(g8.nodes).toBe(26990); // the same grid as before the far-field rule (hFar 0.5 m)
+    const g50 = runBridge(job({ junction: "ground", floorWidth: 50 }));
+    console.log(`ground B = 50 m: psi_e ${g50.psiExt.toFixed(4)} psi_i ${g50.psiInt.toFixed(4)} nodes ${g50.nodes} mesh ${(100 * g50.meshChange!).toFixed(2)} % (psi ${g50.meshPsiChange!.toFixed(4)}) ${g50.ms.toFixed(0)} ms for three solves`);
+    expect(g50.nodes).toBeLessThan(45000);
+    expect(g50.meshChange!).toBeLessThan(0.01);
+    expect(g50.meshPsiChange!).toBeLessThan(0.03); // n/2 -> n; against a 2.5x finer grid psi_e is within 0.008 (review fix notes)
+  });
+
+  it("S8: ground lengths: external wall from the outside ground, floor to the wall's outer face", () => {
+    const inp = junctionInput({ ...defaultSettings(), junction: "ground" });
+    const jm = buildJunction(inp);
+    const t = thicknessOf(inp.wall);
+    const wall = jm.flanks.find((f) => f.key === "wall")!, floor = jm.flanks.find((f) => f.key === "floor")!;
+    expect(wall.lExt).toBeCloseTo(FLOOR_RAISE + CUT, 12);
+    expect(wall.lInt).toBeCloseTo(CUT, 12);
+    expect(floor.lExt).toBeCloseTo(inp.floorWidth / 2 + t, 12);
+    expect(floor.lInt).toBeCloseTo(inp.floorWidth / 2, 12);
+  });
+
+  it("N2: a solid island with no surface to any environment is refused, not returned as a start value", () => {
+    const m: Model = {
+      materials: [{ id: "a", lambda: 1 }],
+      envs: [{ theta: 0, rs: R(0.04), interior: false }, { theta: 20, rs: R(0.13), interior: true }],
+      regions: [
+        { kind: "env", env: 0, x0: -0.1, y0: 0, x1: 0, y1: 1 },
+        { kind: "solid", mat: 0, x0: 0, y0: 0, x1: 0.2, y1: 1 },
+        { kind: "env", env: 1, x0: 0.2, y0: 0, x1: 0.3, y1: 1 },
+        { kind: "solid", mat: 0, x0: 1, y0: 0, x1: 1.2, y1: 1 }, // floating, surrounded by void
+      ],
+    };
+    expect(() => solve(m, MESH_NORMAL)).toThrow(/no boundary condition/);
+  });
+
+  it("N3: glazing surfaces take rsGlazing in the f_Rsi run; the window panel is glazing", () => {
+    const m: Model = {
+      materials: [{ id: "glass", lambda: 1, glazing: true }],
+      envs: [{ theta: 0, rs: R(0.04), interior: false }, { theta: 20, rs: R(0.25), interior: true, rsGlazing: 0.13 }],
+      regions: [
+        { kind: "env", env: 0, x0: -0.1, y0: 0, x1: 0, y1: 1 },
+        { kind: "solid", mat: 0, x0: 0, y0: 0, x1: 0.1, y1: 1 },
+        { kind: "env", env: 1, x0: 0.1, y0: 0, x1: 0.2, y1: 1 },
+      ],
+    };
+    expect(solve(m, MESH_NORMAL).envFlow[1]).toBeCloseTo(20 / (0.04 + 0.1 + 0.13), 9);
+    const w = buildJunction(junctionInput({ ...defaultSettings(), junction: "window" }));
+    expect(w.model.materials.find((x) => x.id === "window-panel")).toMatchObject({ noSurfaceCheck: true, glazing: true });
+  });
+
+  it("N5: edge insulation is limited so 50 mm of slab bears inside it, and the result says so", () => {
+    const inp = { ...junctionInput({ ...defaultSettings(), junction: "slab" }), edgeInsulation: 0.5 };
+    const e = edgeInsulationUsed(inp.wall, 0.5);
+    expect(e).toBeCloseTo(thicknessOf(inp.wall) - thicknessOf(inp.wall.slice(0, structuralIndex(inp.wall))) - 0.05, 12);
+    expect(buildJunction(inp).info?.edgeInsulation).toBeCloseTo(e, 12);
+    expect(buildJunction(junctionInput({ ...defaultSettings(), junction: "slab", edgeInsulation: 0.05 })).info).toBeUndefined();
   });
 });

@@ -23,9 +23,11 @@
  * environment temperature. Rs = 0 prescribes the surface temperature (Dirichlet).
  *
  * Solution: the system is symmetric positive definite (5-point stencil on the full node grid;
- * inactive and prescribed nodes are identity rows). Preconditioned conjugate gradients with an
- * incomplete Cholesky IC(0) preconditioner, to a relative residual of 1e-11 by default; the
- * heat balance (sum of all boundary heat flows) is reported so callers can check it.
+ * inactive and prescribed nodes are identity rows). Preconditioned conjugate gradients with a
+ * modified incomplete Cholesky (MIC(0), relaxation omega = 0.95) preconditioner, to a relative
+ * residual of 1e-11 by default; the heat balance (sum of all boundary heat flows) is reported so
+ * callers can check it. Before solving, every solid part must reach an environment through
+ * conduction links, else the problem has no unique solution and a RangeError is thrown.
  */
 import { gradedLines, type MeshOptions } from "./mesh";
 
@@ -42,6 +44,8 @@ export interface Material {
   id: string;
   /** Surfaces of this material are left out of the f_Rsi minimum (dummy window panel). */
   noSurfaceCheck?: boolean;
+  /** Glazing or a window frame (or its dummy panel): its surfaces take the environment's rsGlazing when set. */
+  glazing?: boolean;
 }
 
 /** Surface resistance by the direction of the surface's outward normal (from the solid into the air). */
@@ -60,6 +64,8 @@ export interface Environment {
   rs: SurfaceRs;
   /** An interior (heated) space: its surfaces count for f_Rsi. */
   interior: boolean;
+  /** Surface resistance on glazing materials in every direction, instead of rs (ISO 13788: 0.13 on glazing and frames in the f_Rsi run). */
+  rsGlazing?: number;
 }
 
 export interface Model {
@@ -129,6 +135,8 @@ export interface SolveOptions extends MeshOptions {
   envs?: Environment[];
   /** Reuse a grid built by buildGrid for this model. */
   grid?: Grid;
+  /** Starting temperatures (a Solution's T on the same grid), e.g. the psi run for the f_Rsi run. */
+  start?: Float64Array;
 }
 
 export function solve(model: Model, opts: SolveOptions): Solution {
@@ -162,7 +170,7 @@ export function solve(model: Model, opts: SolveOptions): Solution {
         if (!isEnv(nb)) return;
         const e = envOf(nb);
         const env = envs[e];
-        const rs = model.plan ? env.rs.side : env.rs[dir];
+        const rs = env.rsGlazing != null && model.materials[c].glazing ? env.rsGlazing : model.plan ? env.rs.side : env.rs[dir];
         if (rs <= 0) {
           for (const k of [a, b]) { dirSum[k] += env.theta; dirCnt[k]++; dirEnv[k] = e; }
         } else {
@@ -205,12 +213,29 @@ export function solve(model: Model, opts: SolveOptions): Solution {
   }
   // A free node that only touches adiabatic faces and fixed nodes still has diag > 0 (links to fixed nodes).
   for (let k = 0; k < N; k++) if (free(k) && !(ad[k] > 0)) throw new RangeError("a solid region has no boundary condition (no surface to an environment)");
+  // A solid island with no surface to any environment (floating) gives a singular, consistent
+  // system that CG would return unchanged: find it by a flood fill from the boundary nodes.
+  {
+    const reached = new Uint8Array(N), stack: number[] = [];
+    for (const r of robin) if (!reached[r.node]) { reached[r.node] = 1; stack.push(r.node); }
+    for (let k = 0; k < N; k++) if (fixed[k] && !reached[k]) { reached[k] = 1; stack.push(k); }
+    while (stack.length) {
+      const k = stack.pop()!;
+      const go = (g: number, o: number) => { if (g && !reached[o]) { reached[o] = 1; stack.push(o); } };
+      go(ge[k], k + 1);
+      if (k >= 1) go(ge[k - 1], k - 1);
+      go(gn[k], k + NX);
+      if (k >= NX) go(gn[k - NX], k - NX);
+    }
+    for (let k = 0; k < N; k++) if (free(k) && !reached[k]) throw new RangeError("a solid region has no boundary condition (no surface to an environment)");
+  }
   let iterations = 0, residual = 0;
   const x = new Float64Array(N);
   if (anyFree) {
     // Start from the mean environment temperature.
     const t0 = envs.reduce((s, e) => s + e.theta, 0) / Math.max(1, envs.length);
-    for (let k = 0; k < N; k++) if (free(k)) x[k] = t0;
+    const st = opts.start && opts.start.length === N ? opts.start : null;
+    for (let k = 0; k < N; k++) if (free(k)) x[k] = st && Number.isFinite(st[k]) ? st[k] : t0;
     const r = pcg(ad, ae, an, b, x, NX, opts.tol ?? 1e-11, opts.maxIter ?? 20000);
     iterations = r.iterations; residual = r.residual;
   }

@@ -14,7 +14,7 @@
 import { buildGrid, nodeXY, solve, temperatureAt, type Environment, type Solution } from "./solver";
 import { MESH_NORMAL, refined, type MeshOptions } from "./mesh";
 import { buildJunction, THETA_E, THETA_I, type Flank, type JunctionInput, type JunctionType } from "./junctions";
-import { RSI_MOULD } from "./layers";
+import { RSI_MOULD, RSI_MOULD_GLAZING } from "./layers";
 
 export interface BridgeJob {
   input: JunctionInput;
@@ -52,6 +52,8 @@ export interface BridgeResult {
   iterations: number;
   /** Relative change of L2D between the coarse (n/2) and the used mesh; null when not checked. */
   meshChange: number | null;
+  /** The same change in psi, W/(m·K) (psi moves by the change of L2D: the flanks are the same); null when not checked. */
+  meshPsiChange: number | null;
   ms: number;
   info?: Record<string, number>;
   plot: Plot;
@@ -74,26 +76,27 @@ export function runBridge(job: BridgeJob): BridgeResult {
   const dT = THETA_I - THETA_E;
   const L2D = interiorFlow(main, model.envs) / dT;
   const psi = (k: "lExt" | "lInt") => L2D - jm.flanks.reduce((s, f) => s + f.U * f[k], 0);
-  // Surface-temperature run: Rsi = 0.25 on every inside surface.
-  const mouldEnvs = model.envs.map((e) => (e.interior ? { ...e, rs: { side: RSI_MOULD, up: RSI_MOULD, down: RSI_MOULD } } : e));
-  const mould = solve(model, { ...mesh, grid, envs: mouldEnvs });
+  // Surface-temperature run: Rsi = 0.25 on every inside surface, 0.13 on glazing and frames (the window panel).
+  const mouldEnvs = model.envs.map((e) => (e.interior ? { ...e, rs: { side: RSI_MOULD, up: RSI_MOULD, down: RSI_MOULD }, rsGlazing: RSI_MOULD_GLAZING } : e));
+  const mould = solve(model, { ...mesh, grid, envs: mouldEnvs, start: main.T });
   let fRsi = Infinity, at: [number, number] = [0, 0];
   for (const sn of mould.surfaces) {
     if (!mouldEnvs[sn.env].interior || model.materials[sn.mat].noSurfaceCheck) continue;
     const f = (mould.T[sn.node] - THETA_E) / dT;
     if (f < fRsi) { fRsi = f; at = nodeXY(grid, sn.node); }
   }
-  let meshChange: number | null = null;
+  let meshChange: number | null = null, meshPsiChange: number | null = null;
   if (job.meshCheck !== false) {
     const coarse = solve(model, refined(mesh, 0.5));
     const L2 = interiorFlow(coarse, model.envs) / dT;
     meshChange = Math.abs(L2D - L2) / Math.abs(L2D);
+    meshPsiChange = Math.abs(L2D - L2);
   }
   const plot = makePlot(main, jm.view, job.raster ?? 120);
   return {
     type: job.input.type, L2D, psiExt: psi("lExt"), psiInt: psi("lInt"), flanks: jm.flanks,
     fRsi, fRsiAt: at, balance: main.balance, nodes: main.nodes, iterations: main.iterations + mould.iterations,
-    meshChange, ms: now() - t0, info: jm.info, plot,
+    meshChange, meshPsiChange, ms: now() - t0, info: jm.info, plot,
   };
 }
 

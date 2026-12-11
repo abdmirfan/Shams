@@ -23,6 +23,8 @@ export const BRIDGES_MODULE: AnalysisModule = {
       isRunning: () => false,
       getSettings: () => panel.getSettings(),
       applySettings: (s) => panel.applySettings(s),
+      // A model edit may come with a new site: refresh() then works out the site's requirement
+      // again (and only that); it never solves the section again, which does not use the model.
       onModelChange: () => panel.refresh(),
     };
   },

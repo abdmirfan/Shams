@@ -4,7 +4,10 @@ import { runBridge, type BridgeJob } from "./compute";
 const scope = self as unknown as {
   postMessage(msg: unknown): void;
   onmessage: ((ev: MessageEvent<{ id: number; job: BridgeJob }>) => void) | null;
+  onmessageerror: ((ev: MessageEvent) => void) | null;
 };
+// A job that cannot be deserialised has no readable id: answer with id null, which fails the pending run.
+scope.onmessageerror = () => scope.postMessage({ id: null, error: "job message could not be deserialised", name: "BridgeWorkerError" });
 scope.onmessage = (ev) => {
   const { id, job } = ev.data;
   try {

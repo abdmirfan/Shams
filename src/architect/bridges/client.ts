@@ -1,8 +1,11 @@
 /**
  * Main-thread side of the thermal-bridge worker. One job at a time; a new job cancels the
- * running one (the worker is terminated). A section takes 50-700 ms to solve (three solves:
- * psi, f_Rsi and the mesh check), so it never runs on the UI thread in the app. Only where Web
- * Workers do not exist at all (Node tests) does the job run in place after one yield.
+ * running one (the worker is terminated). A section takes three solves (psi, f_Rsi and the mesh
+ * check). Measured under Node on the review machine (2026-12-11): 40-250 ms for the default
+ * junctions above ground, about 0.5 s for the ground floor at B = 8 m, and 0.8-1.2 s for the
+ * ground floor at B = 50 m (38 000-44 000 nodes, 0.25-0.5 s per solve), so it never runs on
+ * the UI thread in the app. Only where Web Workers do not exist at all (Node tests) does the
+ * job run in place after one yield.
  */
 import type { BridgeJob, BridgeResult } from "./compute";
 
@@ -64,12 +67,23 @@ export class BridgeClient {
   private getWorker(): Worker {
     if (this.worker) return this.worker;
     const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module", name: "noor-bridges" });
-    w.onmessage = (ev: MessageEvent<{ id: number; result?: BridgeResult; error?: string; name?: string }>) => {
+    w.onmessage = (ev: MessageEvent<{ id: number | null; result?: BridgeResult; error?: string; name?: string }>) => {
       const p = this.pending;
-      if (!p || p.id !== ev.data.id) return;
+      if (!p || (ev.data.id !== null && p.id !== ev.data.id)) return;
       this.pending = null;
-      if (ev.data.error != null) p.reject(ev.data.name === "RangeError" ? new RangeError(ev.data.error) : new Error(ev.data.error));
+      if (ev.data.name === "BridgeWorkerError") p.reject(new BridgeWorkerError(ev.data.error ?? "error"));
+      else if (ev.data.error != null) p.reject(ev.data.name === "RangeError" ? new RangeError(ev.data.error) : new Error(ev.data.error));
       else p.resolve(ev.data.result!);
+    };
+    // A message that cannot be deserialised (structured clone failure) would otherwise leave the
+    // panel on "Calculating..." for ever: reject the pending run as for a worker error.
+    w.onmessageerror = () => {
+      console.error("thermal-bridge worker: a message could not be deserialised");
+      const p = this.pending;
+      this.pending = null;
+      this.worker = null;
+      w.terminate();
+      p?.reject(new BridgeWorkerError("message could not be deserialised"));
     };
     w.onerror = (ev) => {
       ev.preventDefault?.();

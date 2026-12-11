@@ -3,10 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { AR, EN } from "../src/architect/bridges/strings";
 import { BOUNDS, defaultSettings, FLOORS, GROUND_FLOORS, junctionInput, normalizeSettings, ROOFS, WALLS } from "../src/architect/bridges/settings";
 import { runBridge, type BridgeResult } from "../src/architect/bridges/compute";
-import { flankRows, fRsiLines, htbLines, meshLine, num, psiLines, sectionSvg, tempColor } from "../src/architect/bridges/format";
+import { errorText, flankRows, fRsiLines, htbLines, meshLine, num, psiLines, sectionSvg, tempColor } from "../src/architect/bridges/format";
 import { JUNCTION_TYPES } from "../src/architect/bridges/junctions";
 
 const LRI = "⁦", PDI = "⁩";
+const fillAR = (t: string, month: string) => t.replace("{month}", month);
 
 describe("bridge settings", () => {
   it("defaults use library constructions of the right kind", () => {
@@ -158,6 +159,87 @@ describe("bridge panel", () => {
     expect(r2.textContent).toContain("ψ, external dimensions");
     expect(r2.textContent).toContain("no weather file");
     p2.dispose();
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("bridge panel: review fixes", () => {
+  const settle = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+  const stubs = () => {
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+    vi.stubGlobal("document", { createElement: (t: string) => new FakeEl(t) });
+  };
+  it("S3: psi is shown before the requirement is known and stays when the requirement cannot be worked out", async () => {
+    stubs();
+    const { BridgePanel } = await import("../src/architect/bridges/panel");
+    // The climate never arrives: psi is shown with a pending note.
+    const p1 = new BridgePanel({ compute: async (j) => runBridge({ ...j, meshCheck: false }), climate: () => new Promise(() => {}) });
+    const r1 = new FakeEl("div");
+    p1.renderPanel(r1 as never);
+    for (let k = 0; k < 100 && !r1.textContent.includes("ψ, external"); k++) await settle(20);
+    expect(r1.textContent).toContain("ψ, external dimensions");
+    expect(r1.textContent).toContain(EN.fRsiPending);
+    p1.dispose();
+    // A weather file with an empty month: monthlyClimate throws inside the requirement, psi stays, the reason is in the UI language.
+    const empty = { dryBulb: new Array(8760).fill(5).map((v, h) => (h < 744 ? NaN : v)), rh: new Array(8760).fill(70), label: "gap" };
+    const p2 = new BridgePanel({ compute: async (j) => runBridge({ ...j, meshCheck: false }), climate: async () => empty });
+    const r2 = new FakeEl("div");
+    p2.renderPanel(r2 as never);
+    for (let k = 0; k < 100 && p2.isRunning(); k++) await settle(20);
+    expect(r2.textContent).toContain("ψ, external dimensions");
+    expect(r2.textContent).toContain("Mould check unavailable: the site's weather file has no data for January.");
+    p2.dispose();
+    vi.unstubAllGlobals();
+  });
+  it("S4: a model edit solves nothing again; a new site only works out the requirement again", async () => {
+    stubs();
+    const { BridgePanel } = await import("../src/architect/bridges/panel");
+    let solves = 0, reads = 0, site = "a";
+    const panel = new BridgePanel({
+      compute: async (j) => { solves++; return runBridge({ ...j, meshCheck: false }); },
+      climateKey: () => site,
+      climate: async () => { reads++; return { dryBulb: new Array(8760).fill(5), rh: new Array(8760).fill(70), label: site }; },
+    });
+    const root = new FakeEl("div");
+    panel.renderPanel(root as never);
+    for (let k = 0; k < 100 && panel.isRunning(); k++) await settle(20);
+    expect([solves, reads]).toEqual([1, 1]);
+    for (let k = 0; k < 5; k++) panel.refresh(); // model edits, same site
+    await settle(20);
+    expect([solves, reads]).toEqual([1, 1]);
+    site = "b";
+    panel.refresh();
+    for (let k = 0; k < 100 && panel.isRunning(); k++) await settle(20);
+    expect([solves, reads]).toEqual([1, 2]);
+    expect(root.all().find((e) => e.attrs["data-role"] === "weather-file")?.textContent).toContain("b");
+    expect(root.textContent).toContain("ψ, external dimensions");
+    panel.dispose();
+    vi.unstubAllGlobals();
+  });
+  it("N8/N9: Arabic colour bar unit and Arabic error sentences", () => {
+    const r = runBridge({ input: junctionInput(defaultSettings()), meshCheck: false });
+    expect(sectionSvg(r.plot, r.fRsiAt, AR)).toContain("20 °م");
+    expect(sectionSvg(r.plot, r.fRsiAt, EN)).toContain("20 °C");
+    expect(errorText(new RangeError("no weather data in month 2"), AR)).toBe(fillAR(AR.errors.weatherMonth, "شباط"));
+    expect(errorText(new Error("solver did not converge (residual 1e-3 after 20000 iterations)"), AR)).toBe(AR.errors.converge);
+    expect(errorText(new RangeError("wall thickness must be > 0"), AR)).toBe(AR.errors.dimension);
+    expect(errorText(new RangeError('no conductivity for material "x"'), AR)).toContain(`${LRI}x${PDI}`);
+    expect(errorText(new Error("offline"), AR)).toBe(`${LRI}offline${PDI}`);
+    expect(AR.errors.worker).toMatch(/[؀-ۿ]/);
+  });
+  it("N12: a message the worker's reply cannot be read from fails the run instead of hanging", async () => {
+    class FakeWorker {
+      onmessage: ((ev: unknown) => void) | null = null;
+      onmessageerror: ((ev: unknown) => void) | null = null;
+      onerror: ((ev: unknown) => void) | null = null;
+      postMessage() { setTimeout(() => this.onmessageerror?.({}), 0); }
+      terminate() {}
+    }
+    vi.stubGlobal("Worker", FakeWorker);
+    const { BridgeClient, BridgeWorkerError } = await import("../src/architect/bridges/client");
+    const c = new BridgeClient();
+    await expect(c.run({ input: junctionInput(defaultSettings()) })).rejects.toBeInstanceOf(BridgeWorkerError);
+    c.dispose();
     vi.unstubAllGlobals();
   });
 });

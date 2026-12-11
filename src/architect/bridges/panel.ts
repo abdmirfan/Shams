@@ -3,6 +3,11 @@
  * then psi in both dimension systems, the flanking elements, f_Rsi against the site's
  * requirement, the effect on the wall's heat loss, the picture of the section and the notes.
  * The section is solved in a Web Worker (client.ts); the wording and the SVG are in format.ts.
+ *
+ * Two independent results: the section (psi, f_Rsi, picture), solved again only when the solver
+ * input changes; and the site's requirement f_Rsi,min, worked out again only when the site's
+ * climate, the humidity class or the cooling setting changes. Each is shown as soon as it is
+ * ready, and a failure of the requirement never hides psi.
  */
 import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
@@ -10,9 +15,11 @@ import type { Construction } from "../../materials/types";
 import { monthlyClimate } from "../condensation/construction";
 import type { ClimateRh } from "../condensation/panel";
 import type { BridgeJob, BridgeResult } from "./compute";
+import type { JunctionInput } from "./junctions";
 import { BridgeClient, CancelledError } from "./client";
 import { requiredFRsi, type Required } from "./criterion";
-import { flankRows, fRsiLines, htbLines, iso, meshLine, psiLines, sectionSvg, type Line } from "./format";
+import { errorText, flankRows, fRsiLines, htbLines, iso, meshLine, psiLines, sectionSvg, type Line } from "./format";
+import type { Climate12 } from "../condensation/glaser";
 import { JUNCTION_TYPES, type JunctionType, type Lintel } from "./junctions";
 import { BOUNDS, defaultSettings, FLOORS, GROUND_FLOORS, junctionInput, normalizeSettings, ROOFS, WALLS, type BridgeSettings, type HumidityClass } from "./settings";
 import { AR, EN, fill, type BStrings } from "./strings";
@@ -38,9 +45,13 @@ export class BridgePanel {
   private busy = false;
   private disposed = false;
   private client: BridgeClient | null = null;
-  private climateP: Promise<ClimateRh> | null = null;
-  private climateFor: string | null = null;
-  private last: { result: BridgeResult; req: Required | null | undefined | Error; label?: string } | null = null;
+  /** The section for the solver input `key`: being solved, solved, or failed. */
+  private section: { key: string; state: "running" } | { key: string; state: "done"; result: BridgeResult } | { key: string; state: "error"; error: unknown } | null = null;
+  /** The requirement for `key` (climate key, humidity class, cooling): undefined while it is being worked out. */
+  private req: { key: string; value: Required | null | undefined | Error; label?: string } | null = null;
+  private reqRun = 0;
+  /** Monthly climate of the site with climate key `key` (read once per site). */
+  private monthly: { key: string; p: Promise<{ climate: Climate12; label?: string }> } | null = null;
   private langSet: Set<() => void> | null = null;
   private readonly langFn = () => { if (!this.disposed && this.root) this.build(false); };
 
@@ -48,14 +59,17 @@ export class BridgePanel {
 
   getSettings(): BridgeSettings { return { ...this.s }; }
   applySettings(s: unknown) { this.s = normalizeSettings(s); if (this.root) this.build(); }
-  isRunning() { return this.busy; }
+  /** A section is being solved or the site's requirement is being worked out. */
+  isRunning() { return this.busy || (this.req != null && this.req.value === undefined); }
 
-  /** The site or the material library changed. */
-  refresh() { this.climateP = null; void this.compute(); }
+  /**
+   * The model or the site may have changed. The section does not depend on the model, so it is
+   * solved again only if its input changed (it does not, unless the library did); the requirement
+   * is worked out again only if the site's climate key changed. Nothing else happens.
+   */
+  refresh() { if (this.root && !this.disposed) this.update(false); }
 
-  setActive(on: boolean) {
-    if (on && this.root && this.climateFor !== null && this.climateFor !== (this.deps.climateKey?.() ?? "")) this.refresh();
-  }
+  setActive(on: boolean) { if (on) this.refresh(); }
 
   renderPanel(el: HTMLElement) {
     this.root = el;
@@ -77,7 +91,7 @@ export class BridgePanel {
   private changed(rebuild = false) {
     this.deps.onEdit?.();
     if (rebuild) this.build();
-    else void this.compute();
+    else this.update(true);
   }
 
   private build(recompute = true) {
@@ -154,52 +168,103 @@ export class BridgePanel {
       h("h3", {}, T.limitsTitle),
       h("ul", { class: "muted small", style: "margin:4px 0;padding-inline-start:20px" }, ...T.limits.map((t) => h("li", {}, t))),
     );
-    if (recompute || !this.last) void this.compute();
-    else this.show();
+    if (recompute) {
+      // Opening the panel again retries a requirement that failed (the weather file may be back).
+      if (this.req?.value instanceof Error) this.req = null;
+      this.update(true);
+    } else this.show();
   }
 
-  private climate(): Promise<ClimateRh> {
-    const key = this.deps.climateKey?.() ?? "";
-    if (key !== this.climateFor) { this.climateP = null; this.climateFor = key; }
-    return (this.climateP ??= this.deps.climate());
-  }
-
-  private async compute() {
-    const el = this.resultsEl;
-    if (!el || this.disposed) return;
-    const my = ++this.run;
-    const T = bstr();
-    clear(el);
-    el.append(h("p", { class: "muted" }, T.computing));
-    this.busy = true;
+  /**
+   * Brings both results up to date with the settings and the site, solving or working out only
+   * what changed. `render`: draw the results even when nothing changed.
+   */
+  private update(render: boolean) {
+    if (!this.resultsEl || this.disposed) return;
+    let changed = this.ensureRequirement();
+    let input: JunctionInput | null = null, key = "";
     try {
-      const job: BridgeJob = { input: junctionInput(this.s) };
-      const run = this.deps.compute ? this.deps.compute(job) : (this.client ??= new BridgeClient()).run(job);
-      // The requirement comes from the site's climate; a climate failure does not stop psi.
-      const reqP = this.climate().then(
-        (c) => ({ req: requiredFRsi(monthlyClimate(c.dryBulb, c.rh), { humidityClass: this.s.humidityClass, coolTo: this.s.cooled ? 24 : null }), label: c.label }),
-        (e: unknown) => { this.climateP = null; this.climateFor = null; return { req: e instanceof Error ? e : new Error(String(e)), label: undefined }; });
-      const [result, rq] = await Promise.all([run, reqP]);
-      if (my !== this.run || this.disposed) return;
-      this.busy = false;
-      this.last = { result, req: rq.req, label: rq.label };
-      this.show();
+      input = junctionInput(this.s);
+      key = JSON.stringify(input);
     } catch (e) {
-      if (my !== this.run || this.disposed) return;
+      // Bad settings (an unknown construction): nothing to solve.
+      this.run++;
       this.busy = false;
-      if (e instanceof CancelledError) return;
-      clear(el);
-      el.append(h("p", { class: "warn", role: "alert" }, fill(T.failed, { why: e instanceof Error ? e.message : String(e) })));
+      this.section = { key: "", state: "error", error: e };
+      changed = true;
     }
+    // Same input: keep the result (or the running solve). A failed solve is tried again only on a
+    // user action (render), never on a model edit.
+    if (input && !(this.section && this.section.key === key && (this.section.state !== "error" || !render))) {
+      void this.solve(key, input);
+      return; // solve() draws
+    }
+    if (changed || render) this.show();
+  }
+
+  private async solve(key: string, input: JunctionInput) {
+    const my = ++this.run;
+    this.section = { key, state: "running" };
+    this.busy = true;
+    this.show();
+    try {
+      const job: BridgeJob = { input };
+      const result = await (this.deps.compute ? this.deps.compute(job) : (this.client ??= new BridgeClient()).run(job));
+      if (my !== this.run || this.disposed) return;
+      this.section = { key, state: "done", result };
+    } catch (e) {
+      if (my !== this.run || this.disposed || e instanceof CancelledError) return;
+      this.section = { key, state: "error", error: e };
+    }
+    this.busy = false;
+    this.show();
+  }
+
+  /** The site's monthly climate, read once per climate key; a failed read is tried again next time. */
+  private monthlyClimate(ck: string): Promise<{ climate: Climate12; label?: string }> {
+    if (this.monthly?.key === ck) return this.monthly.p;
+    const p = this.deps.climate().then((c: ClimateRh) => ({ climate: monthlyClimate(c.dryBulb, c.rh), label: c.label }));
+    this.monthly = { key: ck, p };
+    p.catch(() => { if (this.monthly?.p === p) this.monthly = null; });
+    return p;
+  }
+
+  /** Starts working out the requirement if its inputs changed; true when it did (the results need drawing). */
+  private ensureRequirement(): boolean {
+    const ck = this.deps.climateKey?.() ?? "";
+    const rules = { humidityClass: this.s.humidityClass, coolTo: this.s.cooled ? 24 : null };
+    const key = `${ck}|${rules.humidityClass}|${rules.coolTo}`;
+    if (this.req?.key === key) return false;
+    const my = ++this.reqRun;
+    this.req = { key, value: undefined };
+    const err = (e: unknown) => (e instanceof Error ? e : new Error(String(e)));
+    void this.monthlyClimate(ck)
+      .then(
+        (m) => {
+          // A climate the criterion cannot use (no heated month data, bad values) fails here, not psi.
+          try { return { value: requiredFRsi(m.climate, rules), label: m.label }; } catch (e) { return { value: err(e), label: m.label }; }
+        },
+        (e: unknown) => ({ value: err(e), label: undefined }),
+      )
+      .then((r) => {
+        if (my !== this.reqRun || this.disposed) return;
+        this.req = { key, ...r };
+        this.show();
+      });
+    return true;
   }
 
   private show() {
     const el = this.resultsEl;
-    if (!el || !this.last) return;
+    if (!el || this.disposed) return;
     const T = bstr();
-    const { result: r, req, label } = this.last;
-    const s = this.s;
     clear(el);
+    const sec = this.section;
+    if (!sec || sec.state === "running") { el.append(h("p", { class: "muted" }, T.computing)); return; }
+    if (sec.state === "error") { el.append(h("p", { class: "warn", role: "alert" }, fill(T.failed, { why: errorText(sec.error, T) }))); return; }
+    const r = sec.result;
+    const req = this.req?.value, label = this.req?.label;
+    const s = this.s;
     const para = (l: Line) => h("p", { class: l.kind === "warn" ? "warn" : l.kind === "ok" ? "ok" : "muted", role: "note" }, l.text);
     if (label) el.append(h("p", { class: "muted small", "data-role": "weather-file" }, fill(T.weatherFile, { label: iso(label) })));
     for (const l of psiLines(r, T)) el.append(para(l));

@@ -28,7 +28,26 @@ export function psiLines(r: BridgeResult, T: BStrings): Line[] {
     { kind: "info", text: fill(T.l2d, { x: iso(num(r.L2D, 3)) }) },
   ];
   if (r.info?.Ug != null) out.push({ kind: "info", text: fill(T.ug, { x: iso(num(r.info.Ug, 3)) }) });
+  if (r.info?.edgeInsulation != null) out.push({ kind: "warn", text: fill(T.edgeClamped, { x: iso(num(r.info.edgeInsulation * 1000, 0)) }) });
   return out;
+}
+
+/**
+ * An error in the user's language: the known failures (bad input, weather file, solver) have
+ * their own sentences; anything else is shown as its own message, isolated.
+ */
+export function errorText(e: unknown, T: BStrings): string {
+  const msg = e instanceof Error ? e.message : String(e);
+  const name = e instanceof Error ? e.name : "";
+  let m: RegExpMatchArray | null;
+  if ((m = msg.match(/^no weather data in month (\d+)/))) return fill(T.errors.weatherMonth, { month: T.months[Number(m[1]) - 1] ?? iso(m[1]) });
+  if (/must be > 0/.test(msg)) return T.errors.dimension;
+  if (/did not converge/.test(msg)) return T.errors.converge;
+  if (/no boundary condition/.test(msg)) return T.errors.island;
+  if ((m = msg.match(/^no conductivity for material "(.*)"/))) return fill(T.errors.conductivity, { id: iso(m[1]) });
+  if ((m = msg.match(/^unknown construction "(.*)"/))) return fill(T.errors.construction, { id: iso(m[1]) });
+  if (name === "BridgeWorkerError" || /^thermal-bridge worker failed/.test(msg)) return T.errors.worker;
+  return fill(T.errors.other, { msg: iso(msg) });
 }
 
 export interface FlankRow { name: string; U: string; lExt: string; lInt: string }
@@ -39,12 +58,13 @@ export function flankRows(r: BridgeResult, T: BStrings): FlankRow[] {
 
 /**
  * f_Rsi of the junction and its verdict against the site's requirement.
- * @param req the required f_Rsi,min (null: no heated month); undefined while it is unknown, or an Error when the climate failed.
+ * @param req the required f_Rsi,min (null: no heated month); undefined while it is being worked out, or an Error when it could not be (weather file, climate).
  */
 export function fRsiLines(r: BridgeResult, req: Required | null | undefined | Error, T: BStrings): Line[] {
   const f = iso(num(r.fRsi, 3));
   const out: Line[] = [{ kind: "info", text: fill(T.fRsi, { f, t: iso(num(THETA_E + r.fRsi * (THETA_I - THETA_E), 1)) }) }];
-  if (req instanceof Error) out.push({ kind: "info", text: fill(T.fRsiNoClimate, { why: req.message }) });
+  if (req instanceof Error) out.push({ kind: "warn", text: fill(T.fRsiUnavailable, { why: errorText(req, T) }) });
+  else if (req === undefined) out.push({ kind: "info", text: T.fRsiPending });
   else if (req === null) out.push({ kind: "info", text: T.fRsiNoHeating });
   else if (req) {
     const ok = r.fRsi > req.fMin;
@@ -63,7 +83,8 @@ export function htbLines(r: BridgeResult, dims: "external" | "internal", length:
   if (wall && wallArea > 0) {
     const HA = wall.U * wallArea;
     out.push({ kind: "info", text: fill(T.htbWall, { u: iso(num(wall.U, 3)), a: iso(num(wallArea, 1)), h: iso(num(HA, 2)) }) });
-    out.push({ kind: H > 0.1 * HA ? "warn" : "info", text: fill(T.htbShare, { p: iso(num((100 * H) / HA, 1)) }) });
+    // Shown as information only: there is no standard limit on this share to warn against.
+    out.push({ kind: "info", text: fill(T.htbShare, { p: iso(num((100 * H) / HA, 1)) }) });
   }
   out.push({ kind: "info", text: T.htbExplain });
   return out;
@@ -75,6 +96,7 @@ export function meshLine(r: BridgeResult, T: BStrings): Line[] {
     text: fill(T.meshLine, {
       n: iso(String(r.nodes)),
       c: iso(r.meshChange == null ? "–" : num(100 * r.meshChange, 2)),
+      d: iso(r.meshPsiChange == null ? "–" : num(r.meshPsiChange, 4)),
       b: iso(r.balance.toExponential(0)),
       ms: iso(String(Math.round(r.ms))),
     }),
@@ -144,7 +166,7 @@ export function sectionSvg(p: Plot, minAt: [number, number] | null, T: BStrings)
   const by = ph + 8, bw = Math.min(200, pw - 40), bx = 20;
   for (let k = 0; k < 40; k++) parts.push(`<rect x="${(bx + (k * bw) / 40).toFixed(1)}" y="${by}" width="${(bw / 40 + 0.3).toFixed(1)}" height="8" fill="${tempColor((k + 0.5) / 2)}"/>`);
   const txt = `fill="currentColor" font-size="10"`;
-  parts.push(`<text x="${bx}" y="${by + 20}" ${txt} text-anchor="middle">0</text><text x="${bx + bw / 2}" y="${by + 20}" ${txt} text-anchor="middle">10</text><text x="${bx + bw}" y="${by + 20}" ${txt} text-anchor="middle">20 °C</text>`);
+  parts.push(`<text x="${bx}" y="${by + 20}" ${txt} text-anchor="middle">0</text><text x="${bx + bw / 2}" y="${by + 20}" ${txt} text-anchor="middle">10</text><text x="${bx + bw}" y="${by + 20}" ${txt} text-anchor="middle">20 ${esc(T.unitC)}</text>`);
   parts.push("</svg>");
   return parts.join("");
 }
