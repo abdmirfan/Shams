@@ -83,7 +83,7 @@ def solve_month(ghi, dni, cosz, etrn, kd_target, iters=80):
     return dt, beam(dt)[0]
 
 
-def correct(path, kd, out_path, note):
+def correct(path, kd, out_path, note, release=None):
     head, rows = read_epw(path)
     loc = head[0].split(",")
     lat, lon, tz = float(loc[6]), float(loc[7]), float(loc[8])
@@ -106,6 +106,11 @@ def correct(path, kd, out_path, note):
     if not head[5].startswith("COMMENTS 1"):
         raise ValueError(f"{path}: line 6 is not COMMENTS 1")
     head[5] = head[5] + " " + note.replace(",", ";")
+    if release:
+        old = re.search(r"Noor climate data release ([0-9.]+[a-z]?)", head[6])
+        if not old:
+            raise ValueError(f"{path}: COMMENTS 2 names no release")
+        head[6] = head[6].replace(old.group(0), f"Noor climate data release {release}", 1)
     Path(out_path).write_text("\n".join(head + [",".join(r) for r in rows]) + "\n", encoding="utf-8")
     kd_out = [float(dhi_i[month == m].sum() / max(ghi[month == m].sum(), 1e-9)) for m in range(1, 13)]
     return {"d_tau": taus, "kd": [round(k, 4) for k in kd_out],
@@ -133,7 +138,7 @@ def main():
             raise SystemExit(f"no target for {key}")
         base = next(Path(a.base).glob(f"IRQ_{site['name']}_ERA5-Shams_*.epw"))
         out = Path(a.out) / re.sub(r"_ERA5-Shams_[0-9.]+[a-z]?\.epw$", f"_ERA5-Shams_{a.release}.epw", base.name)
-        report[key] = correct(base, targets[key]["kd"], out, NOTE)
+        report[key] = correct(base, targets[key]["kd"], out, NOTE, a.release)
         print(out.name, report[key]["dni_kWh_m2"], report[key]["dhi_kWh_m2"])
     (Path(a.out) / "split-correction.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
 
