@@ -64,8 +64,8 @@ export function monthRows(r: GlaserResult, T: CStrings): MonthRow[] {
   return r.months.map((m) => ({
     month: T.months[m.month],
     mode: T.modes[m.mode],
-    ti: iso(`${m.ti.toFixed(1)} °C`),
-    te: iso(`${m.te.toFixed(1)} °C`),
+    ti: iso(m.ti.toFixed(1)),
+    te: iso(m.te.toFixed(1)),
     water: iso(kg(total(m))),
   }));
 }
@@ -75,7 +75,7 @@ export interface Chart { svg: string; legend: string[] }
 
 /** The Glaser diagram of one month: s_d on x, pressure (top) and temperature (bottom) against the layers. */
 export function chartSvg(m: MonthState, layersInsideFirst: GLayer[], name: (material: string) => string, T: CStrings, month: number): Chart {
-  const W = 380, H = 300, ml = 50, mr = 12, w = W - ml - mr;
+  const W = 280, H = 272, ml = 40, mr = 8, w = W - ml - mr;
   // Display widths: s_d, but a vapour-tight layer (s_d = VAPOUR_TIGHT_SD) is drawn shortened.
   const finite = layersInsideFirst.filter((l) => l.sd < VAPOUR_TIGHT_SD).reduce((a, l) => a + l.sd, 0);
   const dw = layersInsideFirst.map((l) => (l.sd >= VAPOUR_TIGHT_SD ? Math.max(0.5 * finite, 0.5) : l.sd));
@@ -92,7 +92,7 @@ export function chartSvg(m: MonthState, layersInsideFirst: GLayer[], name: (mate
   const xs = X.slice(0, n);
   const p = [`${px(0)},${py(m.pi)}`, pts(xs, m.p, py), `${px(xs[n - 1])},${py(m.pe)}`].join(" ");
   const ax = "stroke=\"currentColor\" stroke-opacity=\"0.45\" stroke-width=\"1\"";
-  const txt = "fill=\"currentColor\" font-size=\"10\"";
+  const txt = "fill=\"currentColor\" font-size=\"11\"";
   const bands = layersInsideFirst.map((_, i) => {
     const x0 = Number(px(X[i])), x1 = Number(px(X[i + 1]));
     const label = x1 - x0 >= 9 ? `<text x="${((x0 + x1) / 2).toFixed(1)}" y="${bandY + 13}" text-anchor="middle" ${txt}>${i + 1}</text>` : "";
@@ -107,7 +107,7 @@ export function chartSvg(m: MonthState, layersInsideFirst: GLayer[], name: (mate
     `<line x1="${ml}" x2="${ml}" y1="${tTop}" y2="${tTop + tH}" ${ax}/><line x1="${ml}" x2="${ml + w}" y1="${tTop + tH}" y2="${tTop + tH}" ${ax}/>`,
     yt(0, py, "0"), yt(pMax / 1.08, py, String(Math.round(pMax / 1.08))),
     yt(tMin, ty, tMin.toFixed(0)), yt(tMax, ty, tMax.toFixed(0)),
-    `<text x="${ml + 2}" y="${pTop + 9}" ${txt} fill-opacity="0.8">${esc(T.axisP)}</text>`,
+    `<text x="${ml + w}" y="${pTop - 3}" text-anchor="end" ${txt} fill-opacity="0.8">${esc(T.axisP)}</text>`,
     `<text x="${ml + 2}" y="${tTop - 4}" ${txt} fill-opacity="0.8">${esc(T.axisT)}</text>`,
     `<polyline points="${pts(xs, m.psats, py)}" fill="none" stroke="#c0392b" stroke-width="1.8" stroke-dasharray="5 3"/>`,
     `<polyline points="${p}" fill="none" stroke="#1f6fb5" stroke-width="2"/>`,
@@ -115,9 +115,6 @@ export function chartSvg(m: MonthState, layersInsideFirst: GLayer[], name: (mate
     `<polyline points="${pts(xs, m.temps, ty)}" fill="none" stroke="#d9822b" stroke-width="2"/>`,
     `<text x="${ml}" y="${tTop + tH + 14}" ${txt}>${esc(T.insideSide)}</text><text x="${ml + w}" y="${tTop + tH + 14}" text-anchor="end" ${txt}>${esc(T.outsideSide)}</text>`,
     `<text x="${ml + w / 2}" y="${tTop + tH + 14}" text-anchor="middle" ${txt} fill-opacity="0.8">${esc(T.axisSd)}</text>`,
-    `<g font-size="10" fill="currentColor"><line x1="${ml}" x2="${ml + 16}" y1="${H - 12}" y2="${H - 12}" stroke="#1f6fb5" stroke-width="2"/><text x="${ml + 20}" y="${H - 9}">${esc(T.legendP)}</text>`,
-    `<line x1="${ml + 105}" x2="${ml + 121}" y1="${H - 12}" y2="${H - 12}" stroke="#c0392b" stroke-width="1.8" stroke-dasharray="5 3"/><text x="${ml + 125}" y="${H - 9}">${esc(T.legendPsat)}</text>`,
-    `<line x1="${ml + 235}" x2="${ml + 251}" y1="${H - 12}" y2="${H - 12}" stroke="#d9822b" stroke-width="2"/><text x="${ml + 255}" y="${H - 9}">${esc(T.legendT)}</text></g>`,
     `</svg>`,
   ].join("");
   const legend = layersInsideFirst.map((l, i) => `${i + 1}. ${name(l.name)} (s_d = ${iso(l.sd >= VAPOUR_TIGHT_SD ? `${T.vapourTight}` : `${l.sd.toFixed(2)} m`)})`);

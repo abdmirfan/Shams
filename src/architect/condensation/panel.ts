@@ -77,16 +77,16 @@ export class CondensationPanel {
     const T = cstr();
     const ar = lang() === "ar";
     clear(root);
-    const cons = h("select", { onchange: (e: Event) => { this.s.construction = (e.target as HTMLSelectElement).value; this.changed(); } },
+    const cons = h("select", { style: "width:100%;min-width:0", onchange: (e: Event) => { this.s.construction = (e.target as HTMLSelectElement).value; this.changed(); } },
       ...CONSTRUCTIONS.map((c) => h("option", { value: c.id, selected: c.id === this.s.construction }, ar ? c.names.ar : c.names.en)));
-    const hum = h("select", { onchange: (e: Event) => { this.s.humidityClass = Number((e.target as HTMLSelectElement).value) as HumidityClass; this.changed(); } },
+    const hum = h("select", { style: "width:100%;min-width:0", onchange: (e: Event) => { this.s.humidityClass = Number((e.target as HTMLSelectElement).value) as HumidityClass; this.changed(); } },
       ...T.humidityClasses.map((text, i) => h("option", { value: String(i + 1), selected: i + 1 === this.s.humidityClass }, text)));
     this.resultsEl = h("div", { class: "condensation-results", role: "status", "aria-live": "polite" });
     root.append(
       h("h2", {}, T.title),
       h("p", { class: "muted small" }, T.intro),
-      h("label", { class: "field stack" }, h("span", {}, T.construction), cons),
-      h("label", { class: "field stack" }, h("span", {}, T.humidity), hum),
+      h("label", { class: "field stack", style: "flex-direction:column;align-items:stretch;gap:4px" }, h("span", {}, T.construction), cons),
+      h("label", { class: "field stack", style: "flex-direction:column;align-items:stretch;gap:4px" }, h("span", {}, T.humidity), hum),
       h("label", { class: "toggle" },
         h("input", { type: "checkbox", checked: this.s.cooled, onchange: (e: Event) => { this.s.cooled = (e.target as HTMLInputElement).checked; this.changed(); } }),
         h("span", {}, T.cooled)),
@@ -143,6 +143,9 @@ export class CondensationPanel {
     const chart = chartSvg(r.months[cm], layers, name, T, cm);
     const box = h("div", { class: "condensation-chart" });
     box.innerHTML = chart.svg; // generated here from numbers and escaped strings
-    el.append(h("h3", {}, fill(T.chartTitle, { month: T.months[cm] })), box, h("ol", { class: "muted small", style: "margin:6px 0;padding-inline-start:20px" }, ...chart.legend.map((t) => h("li", {}, t.replace(/^\d+\.\s*/, "")))));
+    const key = (color: string, dash: boolean, label: string) => h("span", { style: "display:inline-flex;align-items:center;gap:4px;margin-inline-end:10px" },
+      h("span", { style: `display:inline-block;width:16px;border-top:2px ${dash ? "dashed" : "solid"} ${color}` }), label);
+    const keys = h("div", { class: "small", style: "margin:4px 0" }, key("#1f6fb5", false, T.legendP), key("#c0392b", true, T.legendPsat), key("#d9822b", false, T.legendT));
+    el.append(h("h3", {}, fill(r.maxAccum > 0 ? T.chartTitle : T.chartTitleNear, { month: T.months[cm] })), box, keys, h("ol", { class: "muted small", style: "margin:6px 0;padding-inline-start:20px" }, ...chart.legend.map((t) => h("li", {}, t.replace(/^\d+\.\s*/, "")))));
   }
 }

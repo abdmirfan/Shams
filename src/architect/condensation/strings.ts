@@ -36,6 +36,7 @@ export interface CStrings {
   colWater: string;
   modes: { heated: string; cooled: string; free: string };
   chartTitle: string;
+  chartTitleNear: string;
   chartAlt: string;
   axisSd: string;
   axisP: string;
@@ -86,11 +87,12 @@ export const EN: CStrings = {
   tableTitle: "Month by month",
   colMonth: "Month",
   colMode: "Mode",
-  colInside: "θi",
-  colOutside: "θe",
+  colInside: "θi (°C)",
+  colOutside: "θe (°C)",
   colWater: "Water (kg/m²)",
   modes: { heated: "Heated", cooled: "Cooled", free: "Free-running" },
   chartTitle: "Critical month: {month}",
+  chartTitleNear: "Month closest to condensation: {month}",
   chartAlt: "Temperature and vapour pressure across the layers in {month}",
   axisSd: "s_d = μ · d (m)",
   axisP: "Vapour pressure (Pa)",
@@ -142,11 +144,12 @@ export const AR: typeof EN = {
   tableTitle: "شهراً بشهر",
   colMonth: "الشهر",
   colMode: "النمط",
-  colInside: "θi",
-  colOutside: "θe",
+  colInside: "θi (°C)",
+  colOutside: "θe (°C)",
   colWater: "الماء (كغم/م²)",
   modes: { heated: "تدفئة", cooled: "تبريد", free: "بلا تكييف" },
   chartTitle: "الشهر الحرج: {month}",
+  chartTitleNear: "الشهر الأقرب إلى التكثف: {month}",
   chartAlt: "الحرارة وضغط البخار عبر الطبقات في {month}",
   axisSd: "s_d = μ · d (م)",
   axisP: "ضغط البخار (باسكال)",
