@@ -153,7 +153,9 @@ export class ImportError extends Error {
 }
 export type ImportErrorCode =
   | "unsupported" | "skp" | "blend" | "dwg" | "tooBig" | "empty" | "noGeometry" | "noMesh"
-  | "badFile" | "gltfExternal" | "aborted" | "workerFailedLarge" | "tooBigMemory" | "stackedFaces" | "diskFull" | "companionsTooBig";
+  | "badFile" | "gltfExternal" | "aborted" | "workerFailedLarge" | "tooBigMemory" | "stackedFaces" | "diskFull" | "companionsTooBig"
+  /** The model needs more memory than the core uses without asking, but fits its hard cap: params {gb, freeGb, mtris}; ask, then import again with `openAnyway`. */
+  | "needsMemoryOk";
 
 /** Files above this size are refused before reading (bytes). */
 export const MAX_FILE_BYTES = 1.5 * 1024 ** 3;
