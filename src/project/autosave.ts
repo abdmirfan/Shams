@@ -57,6 +57,23 @@ export class Autosaver {
     this.interval = this.timer = null;
   }
 
+  /** The write in progress, if any (closing waits for it). */
+  private running: Promise<boolean> | null = null;
+
+  /**
+   * For closing the app: waits for a write in progress, then writes the latest
+   * changes. True when the newest state is on disk (or nothing changed since
+   * the last write or save); false otherwise (the next start then offers the
+   * newest recovery copy).
+   */
+  async settle(): Promise<boolean> {
+    if (this.running) await this.running.catch(() => false);
+    if (this.paused) return false;
+    if (this.host.fingerprint() === this.last) return true;
+    await this.flush(true).catch(() => false);
+    return this.host.fingerprint() === this.last;
+  }
+
   /** The project is now as saved or freshly opened: nothing to autosave until it changes. */
   markClean() {
     this.last = this.host.fingerprint();
@@ -84,6 +101,16 @@ export class Autosaver {
     const fp = this.host.fingerprint();
     if (fp === this.last) return false;
     this.busy = true;
+    const run = this.write(fp);
+    this.running = run;
+    try {
+      return await run;
+    } finally {
+      if (this.running === run) this.running = null;
+    }
+  }
+
+  private async write(fp: string): Promise<boolean> {
     try {
       const snap = await this.host.snapshot();
       if (!snap) return false;

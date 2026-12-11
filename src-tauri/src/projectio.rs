@@ -23,18 +23,23 @@ fn fail(code: &str, message: impl std::fmt::Display) -> String {
     json!({ "code": code, "message": message.to_string() }).to_string()
 }
 
-/// {code: "diskFull", params: {gb}}: `gb` is what was needed (0 when unknown).
-fn disk_full(needed: u64) -> String {
+/// {code: "diskFull", params: {gb, drive}}: `gb` is what was needed (0 when
+/// unknown); `drive` is "project" (the folder the project is saved in) or
+/// "data" (Noor's own data folder, which holds the model cache).
+fn disk_full(needed: u64, drive: &str) -> String {
     let gb = (needed as f64 / (1u64 << 30) as f64 * 10.0).ceil() / 10.0;
-    json!({ "code": "diskFull", "params": { "gb": format!("{gb:.1}") }, "message": "not enough disk space" }).to_string()
+    json!({ "code": "diskFull", "params": { "gb": format!("{gb:.1}"), "drive": drive }, "message": "not enough disk space" }).to_string()
 }
 
-fn project_error(e: ProjectError) -> String {
+/// `estimate`: bytes the operation may need, used when the error gives none
+/// (a write that hit a full disk only knows that it did).
+fn project_error(e: ProjectError, drive: &str, estimate: u64) -> String {
     match e {
         ProjectError::Cancelled => fail("aborted", "cancelled"),
         ProjectError::NotZip(m) => fail("notZip", m),
         ProjectError::Refused(m) => fail("refused", m),
-        ProjectError::DiskFull { needed } => disk_full(needed),
+        ProjectError::DiskFull { needed } => disk_full(if needed == 0 { estimate } else { needed }, drive),
+        ProjectError::WorkingCopy { damaged } => json!({ "code": "workingCopy", "params": { "damaged": damaged as u8 }, "message": e.to_string() }).to_string(),
         ProjectError::Io(m) => fail("io", m),
     }
 }
@@ -46,9 +51,9 @@ fn write_target(app: &AppHandle, kind: &str, path: &str) -> Result<PathBuf, Stri
             let scope = app.fs_scope();
             crate::savefile::project_target(path, |p| (scope.is_allowed(p) && !scope.is_forbidden(p)) || crate::savefile::in_user_folders(app, p))
         }
-        "appdata" => {
-            let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
-            let t = crate::savefile::appdata_target(&base, path)?;
+        // Autosaves only (recent.json is written by save_file_atomic).
+        "appdata" if path.starts_with("autosave/") => {
+            let t = crate::savefile::appdata_target(&crate::savefile::appdata_base(app, path)?, path)?;
             if let Some(d) = t.parent() {
                 std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
             }
@@ -65,11 +70,11 @@ fn read_source(app: &AppHandle, path: &str) -> Result<PathBuf, String> {
     let p = PathBuf::from(path);
     let lower = path.to_lowercase();
     let plain = p.is_absolute() && p.components().all(|c| !matches!(c, std::path::Component::ParentDir | std::path::Component::CurDir));
-    if !plain || !(lower.ends_with(".noor") || lower.ends_with(".shams")) {
+    if !plain || !(lower.ends_with(".noor") || lower.ends_with(".shams")) || crate::savefile::has_odd_name(&p) {
         return Err(fail("notAllowed", "not a project file path"));
     }
     let scope = app.fs_scope();
-    let autosave = app.path().app_data_dir().map(|d| p.starts_with(d.join("autosave"))).unwrap_or(false);
+    let autosave = app.path().app_local_data_dir().map(|d| p.starts_with(d.join("autosave"))).unwrap_or(false);
     if (scope.is_allowed(&p) && !scope.is_forbidden(&p)) || crate::savefile::in_user_folders(app, &p) || autosave {
         Ok(p)
     } else {
@@ -92,6 +97,8 @@ pub async fn project_write(app: AppHandle, state: State<'_, CoreState>, request:
         let cache = model_cache_dir(&app)?;
         // Checked here, before the job: names, arrays and cache files.
         let mut plan: Vec<(String, u32, Result<String, PathBuf>)> = Vec::new();
+        // Upper bound of the file's size (entries stored), for a disk-full message.
+        let mut estimate = 0u64;
         for e in r.meta.get("entries").and_then(Value::as_array).map(|a| a.as_slice()).unwrap_or(&[]) {
             let name = e.get("path").and_then(Value::as_str).unwrap_or("").to_string();
             let level = e.get("level").and_then(Value::as_u64).unwrap_or(6).min(9) as u32;
@@ -99,13 +106,17 @@ pub async fn project_write(app: AppHandle, state: State<'_, CoreState>, request:
                 if !r.has(a) {
                     return Err(format!("array {a} missing"));
                 }
+                estimate += r.u8_slice(a)?.map_or(0, |b| b.len() as u64);
                 plan.push((name, level, Ok(a.to_string())));
             } else if let Some(c) = e.get("cached").and_then(Value::as_str) {
-                let f = cache.join(c);
-                if !is_cache_name(c) || !f.is_file() {
-                    return Err(fail("io", "the model's working copy is gone: open the model again"));
+                if !is_cache_name(c) {
+                    return Err("bad cache file name".into());
                 }
+                // A missing working copy is reported by the write only if the file being
+                // replaced does not hold the same model (projectfile::write).
+                let f = cache.join(c);
                 touch(&f);
+                estimate += std::fs::metadata(&f).map_or(0, |m| m.len());
                 plan.push((name, level, Err(f)));
             } else {
                 return Err("entry without data".into());
@@ -122,17 +133,26 @@ pub async fn project_write(app: AppHandle, state: State<'_, CoreState>, request:
                 entries.push(Entry { path: name.clone(), level: *level, source });
             }
             let mut err = None;
-            let res = crate::savefile::write_atomic_with(&target, |f| {
-                let w = std::io::BufWriter::with_capacity(1 << 20, f);
-                projectfile::write(w, &entries, p).map_err(|e| {
-                    err = Some(e);
-                    std::io::Error::other("project write failed")
-                })
-            });
+            // The file being replaced supplies an unchanged model compressed (projectfile.rs);
+            // a user's Save checks it first, an autosave does not (the working copy is the truth).
+            let reuse = std::fs::File::open(&target).ok().and_then(|f| projectfile::Reuse::open(std::io::BufReader::with_capacity(1 << 20, f), kind == "project"));
+            let res = crate::savefile::write_atomic_commit(
+                &target,
+                |f| {
+                    let w = std::io::BufWriter::with_capacity(1 << 20, f);
+                    projectfile::write(w, &entries, reuse, p).map_err(|e| {
+                        err = Some(e);
+                        std::io::Error::other("project write failed")
+                    })
+                },
+                // Point of no return: a cancel before it leaves the file as it was; after it, the save stands.
+                || if p.commit() { Ok(()) } else { Err(std::io::Error::from(std::io::ErrorKind::Interrupted)) },
+            );
             match (res, err) {
                 (Ok(()), _) => Ok(Writer::new(json!({ "ok": true })).finish()),
-                (Err(_), Some(e)) => Err(project_error(e)),
-                (Err(e), None) if e.kind() == std::io::ErrorKind::StorageFull => Err(disk_full(0)),
+                (Err(_), Some(e)) => Err(project_error(e, "project", estimate)),
+                (Err(e), None) if e.kind() == std::io::ErrorKind::Interrupted => Err(fail("aborted", "cancelled")),
+                (Err(e), None) if e.kind() == std::io::ErrorKind::StorageFull => Err(disk_full(estimate, "project")),
                 (Err(e), None) => Err(fail("io", e)),
             }
         })
@@ -154,14 +174,16 @@ pub async fn project_read(app: AppHandle, state: State<'_, CoreState>, request: 
         let source = read_source(&app, r.meta.get("path").and_then(Value::as_str).unwrap_or(""))?;
         let cache = model_cache_dir(&app)?;
         let out = run_job(&app, &state, &id, move |p| read_job(&source, &cache, p)).await?;
-        respond(&state, Container::from_bytes(out))
+        respond(&state, out)
     })
     .await
 }
 
-fn read_job(source: &Path, cache: &Path, p: &noor_core::progress::Progress) -> Result<Vec<u8>, String> {
+fn read_job(source: &Path, cache: &Path, p: &noor_core::progress::Progress) -> Result<Container, String> {
+    // The small entries are capped (projectfile::MAX_SMALL_TOTAL); this is the safety net on top.
+    p.set_memory_budget(256 << 20);
     let f = std::fs::File::open(source).map_err(|e| fail("io", format!("open: {e}")))?;
-    let got = projectfile::read(std::io::BufReader::with_capacity(1 << 20, f), cache, p).map_err(project_error)?;
+    let got = projectfile::read(std::io::BufReader::with_capacity(1 << 20, f), cache, p).map_err(|e| project_error(e, "data", 0))?;
     let mut w = Writer::new(Value::Null);
     let mut list = Vec::with_capacity(got.len());
     for (i, (name, g)) in got.into_iter().enumerate() {
@@ -178,5 +200,5 @@ fn read_job(source: &Path, cache: &Path, p: &noor_core::progress::Progress) -> R
         }
     }
     w.set_meta(json!({ "entries": list }));
-    w.try_finish().map_err(|_| fail("io", "out of memory"))
+    Ok(w.into_container())
 }

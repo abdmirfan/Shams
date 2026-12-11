@@ -12,7 +12,7 @@ export const FALLBACK_MAX_TRIANGLES = 1_000_000;
 
 /** Rough bytes per triangle by extension (ASCII/binary mixes averaged); only used to decide the fallback. */
 const BYTES_PER_TRIANGLE: Record<string, number> = {
-  obj: 45, stl: 50, ply: 40, "3ds": 30, glb: 25, gltf: 25, fbx: 40, dae: 150, "3dm": 30, ifc: 100,
+  obj: 45, stl: 50, ply: 40, "3ds": 30, glb: 25, gltf: 25, fbx: 40, dae: 150, "3dm": 30, ifc: 100, noorlink: 24,
 };
 
 /** Estimated triangle count from the file size alone (before parsing). */

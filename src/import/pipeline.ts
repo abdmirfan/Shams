@@ -20,6 +20,7 @@ export interface ParseInput {
 
 export const FORMATS: Record<string, Format> = {
   obj: "obj", "3dm": "3dm", gltf: "gltf", glb: "glb", fbx: "fbx", stl: "stl", dae: "dae", "3ds": "3ds", ply: "ply", ifc: "ifc",
+  noorlink: "noorlink",
 };
 /** For the file dialog. */
 export const ACCEPT = Object.keys(FORMATS).map((e) => `.${e}`).join(",");
@@ -36,6 +37,7 @@ const AXIS: Record<Format, { up: "y" | "z"; fromFile: boolean; units?: "guess" }
   fbx: { up: "y", fromFile: true }, // overwritten from GlobalSettings
   dae: { up: "y", fromFile: true }, // overwritten from <up_axis>
   ifc: { up: "z", fromFile: true },
+  noorlink: { up: "z", fromFile: true }, // metres, Z-up by definition (src/link/format.ts)
 };
 
 export function formatOf(fileName: string): Format {
@@ -102,7 +104,7 @@ export function finishParse(report: ImportReport, collector: PartCollector, res:
   report.layers = out.layers.map((l) => l.name || "default");
   out.layers.forEach((l) => (l.name ||= "default"));
   for (const l of out.layers) {
-    report.layerRoles[l.name] = defaultRole(l.name);
+    report.layerRoles[l.name] = res.layerRoles?.[l.name] ?? defaultRole(l.name);
     report.layerTriangles[l.name] = l.index.length / 3;
   }
   return { report, layers: out.layers };

@@ -426,7 +426,7 @@ To be researched (urban research part 2 covers them) before building.
 | A2 | Overheating risk check | CIBSE TM52 (free-running) and TM59 (homes); needs hourly operative temperature from the energy engine (E-stages) |
 | A3 | Green building compliance **pre-checks** (not certification) | LEED v4.1 EQ Daylight sDA/ASE per IES LM-83 (Radiance annual), quality views; EDGE energy/water/materials pre-estimates per its published methodology; Iraqi energy code envelope limits. Labelled clearly as pre-checks; trademarks used only descriptively, per each owner's rules |
 
-Live links with Rhino and Revit: under discussion with Irfan, not planned yet.
+Live links with Rhino and Revit: built on branch `feature/live-links` (not merged); design, install and test plan in `docs/live-link.md`.
 
 ## Totals and order
 

@@ -77,6 +77,10 @@ export class SunHoursTool {
     return s && isColorSetName(s) ? s : paletteFor("sunHours");
   })();
   private running: AbortController | null = null;
+  /** A run is in progress (the live link does not replace the model meanwhile). */
+  get isRunning(): boolean {
+    return this.running !== null;
+  }
   private progress = 0;
   private error: string | null = null;
   private result: Result | null = null;

@@ -33,7 +33,7 @@ export interface NativeProjectWrite {
 export const isNativeWrite = (b: unknown): b is NativeProjectWrite => !!b && typeof b === "object" && (b as NativeProjectWrite).native === true;
 
 /** Error codes the core answers with (projectio.rs). */
-export type NativeProjectCode = "notZip" | "refused" | "diskFull" | "notAllowed" | "io" | "cancelled" | "aborted";
+export type NativeProjectCode = "notZip" | "refused" | "diskFull" | "notAllowed" | "workingCopy" | "io" | "cancelled" | "aborted";
 
 /** True when projects can be written and read by the core (desktop app with the core on). */
 export async function nativeProjects(): Promise<boolean> {
@@ -49,8 +49,10 @@ function abortError(): Error {
   return new DOMException("Cancelled", "AbortError");
 }
 
-function rethrow(e: unknown, signal?: AbortSignal): never {
-  if (signal?.aborted || (e instanceof CoreError && (e.code === "cancelled" || e.code === "aborted"))) throw abortError();
+function rethrow(e: unknown, signal?: AbortSignal, settled = false): never {
+  const coreCancel = e instanceof CoreError && (e.code === "cancelled" || e.code === "aborted");
+  // Settled writes report what the core did: an error after a cancel is that error, not "cancelled".
+  if (coreCancel || (signal?.aborted && !settled)) throw abortError();
   throw e;
 }
 
@@ -65,9 +67,10 @@ export async function writeProjectNative(kind: AtomicKind, path: string, entries
     return { path: e.path, level: e.level, cached: e.data.cached };
   });
   try {
-    await callCore("project_write", { kind, path, entries: list }, arrays, { signal: opts.signal, onProgress: (_s, f) => opts.onProgress?.(f) });
+    // A cancel waits for the core's answer: a save already renamed over the file is reported as saved.
+    await callCore("project_write", { kind, path, entries: list }, arrays, { signal: opts.signal, onProgress: (_s, f) => opts.onProgress?.(f), settleOnCancel: true });
   } catch (e) {
-    rethrow(e, opts.signal);
+    rethrow(e, opts.signal, true);
   }
 }
 

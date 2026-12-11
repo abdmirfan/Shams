@@ -3,10 +3,13 @@
 //! Native engines: the engine runner (engines.rs over noor-engines; Radiance
 //! through radiance.rs) and the
 //! geometry core noor-core (core.rs: BVH, sun hours/radiation rays, import).
+//! Live link with Rhino and Revit: link/ (docs/live-link.md).
 
 mod core;
 mod engines;
 mod guard;
+mod gpu;
+pub mod link;
 mod radiance;
 mod projectio;
 mod savefile;
@@ -47,10 +50,12 @@ pub fn run() {
             app.manage(LaunchFile(Mutex::new(file)));
             app.manage(engines::init(app.handle()));
             app.manage(savefile::SaveUploads::default());
+            app.manage(link::LinkState::default());
             // IPC throughput measurement and core self-test (docs/native-core.md): only when asked
             // for at start-up; otherwise their commands refuse (review S6).
             let diagnostics = core::env_flag("NOOR_IPC_BENCH") || core::env_flag("NOOR_CORE_SELFTEST");
             app.manage(core::CoreState::new(diagnostics));
+            savefile::migrate_autosaves(app.handle());
             core::prune_model_cache(app.handle());
             for (var, js) in [("NOOR_IPC_BENCH", core::IPC_BENCH_JS), ("NOOR_CORE_SELFTEST", core::CORE_SELFTEST_JS)] {
                 if core::env_flag(var) {
@@ -67,13 +72,20 @@ pub fn run() {
         // A file dropped on the window may be read, as one picked in the open dialog
         // may (Tauri itself only opens the asset protocol to it): the import reads
         // models by path (core_import_path), never through a copy in the page.
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+        // The live link's port closes with the window (link/mod.rs).
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
                 let scope = window.fs_scope();
                 for p in paths.iter().filter(|p| p.is_file()) {
                     let _ = scope.allow_file(p);
                 }
             }
+            tauri::WindowEvent::Destroyed => {
+                if let Some(l) = window.app_handle().try_state::<link::LinkState>() {
+                    l.shutdown();
+                }
+            }
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             launch_file,
@@ -104,13 +116,22 @@ pub fn run() {
             core::core_footprint,
             core::core_import,
             core::core_import_path,
+            core::core_cache_files,
             core::model_cache_read,
+            core::model_cache_touch,
+            gpu::gpu_adapters,
             core::core_blob_write,
             core::core_blob_read,
             core::core_blob_free,
             core::core_ipc_bench,
             core::core_ipc_bench_upload,
-            core::core_ipc_bench_report
+            core::core_ipc_bench_report,
+            link::link_start,
+            link::link_stop,
+            link::link_status,
+            link::link_snapshot_open,
+            link::link_snapshot_read,
+            link::link_snapshot_close
         ])
         .run(tauri::generate_context!())
         .expect("error while running Noor");

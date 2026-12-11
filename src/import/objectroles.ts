@@ -25,6 +25,7 @@ import { partId, setPartsOn } from "./pieces";
 import { DEFAULT_GLASS_TRANSMITTANCE } from "./glass";
 import { cleanObjectRoles, resolveRole, Welder, weldScale } from "./roles";
 import { splitIntoPieces } from "./split";
+import { compactPositions, needsChunks } from "../viewport/chunks";
 
 /**
  * No limit: splitting runs in the import worker (split.ts). The main-thread
@@ -231,6 +232,18 @@ export interface ObjectInfo {
 export function objectCount(root: THREE.Object3D, layer: string): number {
   const s = sourcesOf(root).get(layer);
   return s ? structure(s).length : 0;
+}
+
+/**
+ * Source ids of a layer's objects in index order (the live link keeps clicked roles, glass marks
+ * and materials across updates by id, src/link/carry.ts), or null for a layer split into
+ * connected pieces, whose ids ("part<k>") say nothing about the source.
+ */
+export function objectIds(root: THREE.Object3D, layer: string): string[] | null {
+  const s = sourcesOf(root).get(layer);
+  if (!s) return null;
+  const objs = structure(s);
+  return s.fromComponents ? null : objs.map((o) => o.id);
 }
 
 export function objectInfo(root: THREE.Object3D, layer: string, index: number): ObjectInfo | null {
@@ -579,6 +592,8 @@ export function objectGeometry(root: THREE.Object3D, layer: string, index: numbe
     idx.set(src.subarray(r.start, r.start + r.count), at);
     at += r.count;
   }
+  // A layer drawn as display chunks never uploads its own positions: copy this object's instead.
+  if (needsChunks(s.mesh.geometry)) return compactPositions(s.mesh.geometry, idx);
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", s.mesh.geometry.getAttribute("position"));
   g.setIndex(new THREE.BufferAttribute(idx, 1));

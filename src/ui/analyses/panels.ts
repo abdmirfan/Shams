@@ -62,6 +62,12 @@ export class AnalysisPanels {
     return this.shown ? this.panels.get(this.shown)?.exportData?.() ?? null : null;
   }
 
+  /** Some panel's run is in progress. */
+  running(): boolean {
+    for (const p of this.panels.values()) if (p.isRunning()) return true;
+    return false;
+  }
+
   /** The model, roles, materials or site changed. */
   modelChanged() {
     for (const p of this.panels.values()) p.onModelChange?.();
@@ -77,13 +83,18 @@ export class AnalysisPanels {
     return Object.keys(out).length ? out : undefined;
   }
 
-  /** A project was opened (or reset, with undefined): each panel gets its settings or undefined (defaults). */
+  /**
+   * A project was opened (or reset, with undefined): each panel gets its settings or undefined
+   * (defaults). A module the project has settings for gets its panel made now, not when first
+   * opened: its settings can matter to other analyses (trees count in sun hours and radiation).
+   */
   apply(all: Record<string, unknown> | undefined) {
     this.pending = { ...(all ?? {}) };
     for (const [id, p] of this.panels) {
       p.applySettings?.(this.pending[id]);
       delete this.pending[id];
     }
+    for (const m of this.modules) if (m.id in this.pending) this.panel(m);
   }
 
   dispose() {

@@ -129,3 +129,33 @@ describe("opening a project is all or nothing (R2)", () => {
     expect(await ctx.savedModel()).toEqual({ target: "D:\\Jobs\\tower.noor", name: "Tower", model: "TOWER MODEL" });
   });
 });
+
+describe("core save and open errors in the user's language (review S6)", () => {
+  beforeEach(() => stubDom());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("maps every code with its numbers, in English and Arabic", async () => {
+    const { coreErrorText } = await import("../src/ui/project");
+    const { CoreError } = await import("../src/native/core");
+    const { setLang } = await import("../src/i18n");
+    const err = (code: string, params: Record<string, string | number> = {}) => coreErrorText(new CoreError("english detail", code, params));
+    setLang("en");
+    expect(err("diskFull", { gb: "2.4", drive: "project" })).toMatch(/drive you are saving to.*2\.4 GB/);
+    expect(err("diskFull", { gb: "3.0", drive: "data" })).toMatch(/3\.0 GB.*usually C:/);
+    expect(err("diskFull", { gb: "0.0", drive: "project" })).toBe("There is not enough free disk space. Free some space and try again.");
+    expect(err("notAllowed")).toMatch(/Open or Save as/);
+    expect(err("refused")).toMatch(/did not open it/);
+    expect(err("workingCopy", { damaged: 0 })).toMatch(/working copy of the model is gone/);
+    expect(err("workingCopy", { damaged: 1 })).toMatch(/changed on disk/);
+    expect(err("io")).toBeNull();
+    expect(coreErrorText(new Error("plain"))).toBeNull();
+    setLang("ar");
+    const ar = err("diskFull", { gb: "2.4", drive: "project" })!;
+    expect(ar).toContain("2.4");
+    expect(ar).not.toMatch(/[A-Za-z]{3}/);
+    for (const [code, p] of [["notAllowed", {}], ["refused", {}], ["workingCopy", { damaged: 0 }], ["workingCopy", { damaged: 1 }]] as const) {
+      expect(err(code, p)).not.toMatch(/[A-Za-z]{3}/);
+    }
+    setLang("en");
+  });
+});

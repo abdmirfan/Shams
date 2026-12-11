@@ -34,10 +34,14 @@ import { AnalysisPanels, isAnalysisRail, railId, TAB_ICONS, type AnalysisRailId 
 import { makeServices } from "./analyses/services";
 import { ClimateTool } from "./climate";
 import { ExportTool } from "./export";
-import { classifyGpu, shortGpuName } from "./gpu";
+import { classifyGpu, gpuAdapters, shortGpuName, videoMemory } from "./gpu";
 import type { BlobFile, ProjectState, RadiationSettings, SunHoursSettings } from "../project/format";
 import { ProjectController, type KeptModel, type PreparedModel, type ProjectHost } from "./project";
 import { setTaskHost, startTask } from "./progress";
+import { LinkController, type LinkCarry, type LinkHost } from "../link/controller";
+import { linkAvailable } from "../link/client";
+import { linkSection } from "../link/ui";
+import { placementDelta } from "../link/carry";
 import { diskFile, isCached, toBlob, type DiskFile, type ModelBytes } from "../native/modelcache";
 import { isTauri } from "../project/storage";
 import { FORMATS } from "../import/pipeline";
@@ -133,6 +137,8 @@ export class App implements ProjectHost {
   /** File name and bytes of the last imported model, stored inside saved projects. */
   lastModel: KeptModel | null = null;
   private project: ProjectController;
+  /** Live link with Rhino / Revit (desktop app only; src/link). */
+  private link: LinkController | null = null;
   private thumbWaiters: (() => void)[] = [];
   /**
    * Climate release of the open project (project/climaterelease.ts): the saved one when installed,
@@ -244,7 +250,21 @@ export class App implements ProjectHost {
     this.els.hint = h("div", { class: "banner view-hint", role: "status", hidden: true });
     this.els.header = h("div", { class: "result-header" });
     this.els.drop = h("div", { class: "dropzone", hidden: true });
-    this.els.view.append(this.els.viewbar, this.els.north, this.els.banner, this.els.hint, this.els.header, this.els.drop);
+    // Large models are drawn as chunks over a few frames (viewport/chunks.ts); a GPU reset redraws them.
+    this.els.displayNote = h("div", { class: "banner view-hint display-note", role: "status", hidden: true });
+    let gpuLost = false;
+    const note = (text: string | null) => {
+      this.els.displayNote.hidden = text == null;
+      this.els.displayNote.textContent = text ?? "";
+    };
+    this.vp.onDisplayProgress = (p) => {
+      if (!gpuLost) note(p ? fmt(t().bigView.preparing, { p: Math.floor((100 * p.done) / Math.max(p.total, 1)) }) : null);
+    };
+    this.vp.onGpuState = (s) => {
+      gpuLost = s === "lost";
+      note(gpuLost ? t().bigView.gpuLost : null);
+    };
+    this.els.view.append(this.els.viewbar, this.els.north, this.els.banner, this.els.hint, this.els.displayNote, this.els.header, this.els.drop);
     setTaskHost(this.els.view); // progress cards of long tasks (progress.ts)
     // The view bar grows (e.g. the context-colour dropdown in Rendered mode) and wraps on small screens:
     // when it would run into the result header, the header drops below it.
@@ -260,6 +280,7 @@ export class App implements ProjectHost {
     // Thumbnails are copied right after a frame is drawn (the canvas does not keep its pixels).
     this.vp.onRender(() => this.thumbWaiters.splice(0).forEach((f) => f()));
     this.project = new ProjectController(this, root);
+    if (linkAvailable()) this.link = new LinkController(this.linkHost());
     this.bindDrop();
     this.bindKeys();
     onTheme(() => {
@@ -427,6 +448,17 @@ export class App implements ProjectHost {
     );
   }
 
+  /** Sets the north angle (Site panel, or true north from a live link). */
+  setNorth(v: number) {
+    this.s.north = v;
+    this.sunHours.reset(); // results were for the old north angle
+    this.radiation.reset();
+    this.analyses.modelChanged();
+    localStorage.setItem("shams.north", String(v));
+    this.sunPath.setNorth(v);
+    this.updateSun();
+  }
+
   private viewFromSun() {
     if (!this.sun.up) return;
     this.vp.lookFrom(new THREE.Vector3(...toModelAxes(this.sun.vector, this.s.north)), true);
@@ -489,6 +521,7 @@ export class App implements ProjectHost {
     const T = t();
     el.append(h("button", { class: "btn primary wide", onclick: () => void this.openModel() }, T.open));
     el.append(h("button", { class: "btn wide", onclick: () => showGuide() }, guideButtonLabel()));
+    if (this.link) el.append(linkSection(this.link));
     if (this.s.busy) {
       el.append(h("p", { class: "muted", role: "status" }, this.s.busy));
       if (this.importAbort) el.append(h("button", { class: "btn", onclick: () => this.importAbort?.abort() }, T.report.cancelImport));
@@ -689,14 +722,7 @@ export class App implements ProjectHost {
       type: "number", step: "1", min: "-360", max: "360", value: String(this.s.north),
       oninput: (e: Event) => {
         const v = Number((e.target as HTMLInputElement).value);
-        if (!Number.isFinite(v)) return;
-        this.s.north = v;
-        this.sunHours.reset(); // results were for the old north angle
-        this.radiation.reset();
-        this.analyses.modelChanged();
-        localStorage.setItem("shams.north", String(v));
-        this.sunPath.setNorth(v);
-        this.updateSun();
+        if (Number.isFinite(v)) this.setNorth(v);
       },
     });
     const s = this.s.site;
@@ -945,6 +971,28 @@ export class App implements ProjectHost {
     if (visible) (this.els.north.firstChild as SVGElement).style.transform = `rotate(${Math.atan2(dx, -dy)}rad)`;
   }
 
+  private vram: Promise<number | null> | null = null;
+
+  /**
+   * Once a model is drawn: warns when its geometry takes most of the graphics card's memory
+   * (the driver may then reset the card). A hint only; nothing is simplified.
+   */
+  private async checkVideoMemory(root: THREE.Object3D) {
+    await this.vp.displayReady();
+    this.vram ??= gpuAdapters().then((a) => videoMemory(a, this.gpu));
+    const vram = await this.vram;
+    if (!vram || this.s.model?.root !== root) return;
+    const need = this.vp.displayBytes();
+    if (need < 0.6 * vram) return;
+    const gb = (b: number) => (b / 2 ** 30).toFixed(1);
+    clear(this.els.banner);
+    this.els.banner.append(
+      h("span", {}, fmt(t().bigView.vram, { need: gb(need), have: gb(vram) })),
+      h("button", { class: "btn small-btn", onclick: () => (this.els.banner.hidden = true) }, t().gpu.dismissOnce),
+    );
+    this.els.banner.hidden = false;
+  }
+
   private checkGpu() {
     const cls = classifyGpu(this.gpu);
     const T = t();
@@ -1019,7 +1067,7 @@ export class App implements ProjectHost {
    * they are until `commit()` puts the new model in. A cancelled or failed import changes nothing
    * (project open relies on this, re-review R2).
    */
-  async importStaged(file: File | DiskFile, companions: (File | DiskFile)[] = [], parse: ParseOptions = this.parseOpts): Promise<PreparedModel> {
+  async importStaged(file: File | DiskFile, companions: (File | DiskFile)[] = [], parse: ParseOptions = this.parseOpts, opts: StageOptions = {}): Promise<PreparedModel> {
     const T = t();
     const phaseLabel = { read: T.report.reading, parse: T.report.parsing, mesh: T.report.meshing, edges: T.report.edges, split: T.report.splitting, bvh: T.report.picking };
     this.importAbort?.abort();
@@ -1027,8 +1075,10 @@ export class App implements ProjectHost {
     let lastRender = 0;
     this.s.busy = `${file.name}…`;
     this.s.error = null;
-    this.s.rail = "model";
-    this.renderRail();
+    if (!opts.quiet) {
+      this.s.rail = "model";
+      this.renderRail();
+    }
     this.renderPanel();
     const task = startTask(`${T.tasks.importModel} · ${file.name}`, { onCancel: () => abort.abort() });
     task.update(T.report.reading, null);
@@ -1042,10 +1092,10 @@ export class App implements ProjectHost {
           this.renderPanel();
         }
       };
-      const opts = { signal: abort.signal, parse, onProgress };
+      const io = { signal: abort.signal, parse, onProgress };
       const model = isDisk(file)
-        ? await importDisk(file, companions.filter(isDisk), opts)
-        : await importFile(file, { ...opts, companions: companions.filter((c): c is File => !isDisk(c)) });
+        ? await importDisk(file, companions.filter(isDisk), io)
+        : await importFile(file, { ...io, companions: companions.filter((c): c is File => !isDisk(c)) });
       // The copy the import read and hashed, in memory or in the model cache (never the user's
       // disk-backed File, which cannot be read once the user changes, moves or deletes the file,
       // and whose bytes might no longer match report.sha256). Every import path returns one; if
@@ -1059,13 +1109,23 @@ export class App implements ProjectHost {
         ok: true,
         commit: () => {
           this.lastModel = { name: file.name, data: src.model, companions: src.companions };
-          if (this.s.model) disposeModel(this.s.model.root);
+          const prev = this.s.model;
+          // Live link: the old model's settings are taken before it goes, the view is kept.
+          if (prev) opts.carry?.capture(prev.root);
+          const cam = opts.keepView && prev ? this.vp.getCameraState() : null;
+          const delta = prev && cam ? placementDelta(prev.report, model.report) : null;
+          if (prev) disposeModel(prev.root);
           this.vp.modelRoot.clear();
           this.vp.modelRoot.add(model.root);
           this.s.model = model;
-          setDisplayUnit(model.report.units);
+          opts.carry?.apply(model.root);
+          setDisplayUnit(opts.displayUnit ?? model.report.units);
           this.afterModelChange();
-          this.vp.setView("persp");
+          if (cam && delta) {
+            for (let k = 0; k < 3; k++) { cam.position[k] += delta[k]; cam.target[k] += delta[k]; }
+            this.vp.setCameraState(cam);
+          } else this.vp.setView("persp");
+          void this.checkVideoMemory(model.root);
         },
       };
     } catch (err) {
@@ -1262,6 +1322,33 @@ export class App implements ProjectHost {
     return this.s.error;
   }
 
+  /** Sun hours, radiation or an analysis panel is running. */
+  private analysisRunning(): boolean {
+    return !!this.sunHours?.isRunning || !!this.radiation?.isRunning || !!this.analyses?.running();
+  }
+
+  /** What the live link needs from the app (src/link/controller.ts). */
+  private linkHost(): LinkHost {
+    return {
+      importLinked: async (file, o) => {
+        const display = this.link?.status.units || undefined;
+        const r = await this.importStaged(file, [], this.parseOpts, { quiet: true, carry: o.carry, keepView: o.keepView, displayUnit: display });
+        // An analysis started while the update was read: keep its model; the update waits (review S3).
+        if (r.ok && this.analysisRunning()) return { ok: false, held: true };
+        if (r.ok) r.commit();
+        this.renderPanel();
+        this.renderHeader();
+        return r.ok ? { ok: true } : { ok: false, cancelled: r.cancelled, error: r.error };
+      },
+      busy: () => !!this.s.busy || this.importAbort !== null,
+      analysisRunning: () => this.analysisRunning(),
+      model: () => this.s.model,
+      north: () => this.s.north,
+      setNorth: (v) => { this.setNorth(v); this.renderPanel(); },
+      changed: () => { if (this.s.rail === "model") this.renderPanel(); },
+    };
+  }
+
   /** Imports a project's model without touching the scene (ProjectHost; see importStaged). */
   prepareModel(name: string, data: ModelBytes | Uint8Array, companions: { name: string; data: ModelBytes | Uint8Array }[] = [], parse?: ParseOptions): Promise<PreparedModel> {
     // A project opened by the core: the model and companions are cache files the importer reads by path.
@@ -1354,6 +1441,15 @@ export class App implements ProjectHost {
       e.preventDefault();
     });
   }
+}
+
+/** How importStaged runs: quietly (no panel switch) and, for a live-link update, keeping settings and view. */
+interface StageOptions {
+  quiet?: boolean;
+  carry?: LinkCarry | null;
+  keepView?: boolean;
+  /** Display unit to show instead of the model's (a linked model is metres; its source may draw in mm). */
+  displayUnit?: Units;
 }
 
 function todayNoon(tz: number, minutes = 12 * 60): Moment {

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Checks for the shared plugin code (plugins/shared): the encoder against the fixture the Rust
+    and TypeScript tests use, the link code and discovery file, the session tables, and (when
+    given the link_echo test server) a real round trip through Noor's link server.
+
+      dotnet run -c Release
+      dotnet run -c Release (two dashes) path/to/link_echo
+    The second form adds the round trip; build link_echo with
+    "cargo build -p shams (two dashes)example link_echo" in src-tauri.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>Noor.Link.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../shared/*.cs" />
+  </ItemGroup>
+</Project>

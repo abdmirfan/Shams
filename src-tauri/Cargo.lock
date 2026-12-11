@@ -3244,7 +3244,7 @@ dependencies = [
 name = "shams"
 version = "0.2.0"
 dependencies = [
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "noor-core",
  "noor-engines",
  "serde",
@@ -3255,6 +3255,8 @@ dependencies = [
  "tauri-plugin-fs",
  "tauri-plugin-opener",
  "tauri-plugin-persisted-scope",
+ "windows",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

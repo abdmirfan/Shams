@@ -79,3 +79,18 @@ export async function readDiskFile(f: DiskFile, signal?: AbortSignal): Promise<F
     await handle.close().catch(() => {});
   }
 }
+
+/** The model-cache names a kept model uses (its model and companions that are cache copies). */
+export function cacheNames(data: ModelBytes | null | undefined, companions?: { data: ModelBytes }[]): string[] {
+  return [data, ...(companions ?? []).map((c) => c.data)].filter((d): d is CachedFile => !!d && isCached(d)).map((d) => d.cached);
+}
+
+/**
+ * Marks cache files as used now, so pruning at another Noor window's start
+ * never takes them (review S2). Returns the names that are gone.
+ */
+export async function touchCache(files: string[]): Promise<string[]> {
+  if (!files.length) return [];
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string[]>("model_cache_touch", { files });
+}

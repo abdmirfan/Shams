@@ -175,6 +175,7 @@ table.kv td { text-align: end; font-variant-numeric: tabular-nums; padding: 3px 
 .small-btn { margin-inline-start: 10px; padding: 2px 8px; font-size: 12px; }
 .banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .view-hint { inset-block-end: auto; inset-block-start: 56px; inset-inline: 25% 25%; justify-content: center; background: var(--panel, #fff); color: inherit; border-color: var(--line, #ccc); pointer-events: none; z-index: 5; }
+.display-note { inset-block-start: 96px; }
 .display-select { border: 0; background: transparent; font-size: 12px; padding: 3px 4px; }
 
 /* Sun hours */
@@ -439,3 +440,11 @@ dialog.material-detail form { margin-top: 14px; text-align: end; }
 
 /* Read by screen readers only. */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Live link block (Model panel, src/link/ui.ts) */
+.link-block { margin-top: 10px; }
+.link-state { display: flex; align-items: center; gap: 6px; }
+.link-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.link-dot.on { background: var(--accent); }
+.link-code-row { display: flex; gap: 6px; align-items: center; margin: 4px 0 8px; }
+.link-code { flex: 1; min-width: 0; font-size: 11px; overflow-wrap: anywhere; user-select: all; padding: 3px 5px; border-radius: 4px; background: color-mix(in srgb, var(--muted) 12%, transparent); }

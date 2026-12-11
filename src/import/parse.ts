@@ -13,6 +13,7 @@ import type { IfcAPI } from "web-ifc";
 import { readDae, readFbx, readGltf, readPly, readStl, readTds } from "./formats";
 import { readIfc } from "./ifc";
 import { readRhino } from "./rhino";
+import { readLinkSnapshot } from "../link/format";
 import { checkSize, findMtl, finishParse, start, type ParseInput } from "./pipeline";
 import { readObj, type ReadResult } from "./scene";
 import { combinedSha256, sha256Hex } from "./hash";
@@ -67,6 +68,7 @@ export async function parseModel(input: ParseInput, env: ParseEnv, onProgress?: 
     case "ply": res = readPly(input.bytes, input.name, collector, report); break;
     case "3dm": res = readRhino(await env.rhino(), input.bytes, collector, report); break;
     case "ifc": res = readIfc(await env.ifc(), input.bytes, collector, report, onProgress, opts); break;
+    case "noorlink": res = readLinkSnapshot(input.bytes, collector, report); break;
   }
   report.options = { ...opts };
   return finishParse(report, collector, res, onProgress);

@@ -79,6 +79,8 @@ export interface ProjectStorage {
 }
 
 export const MAX_AUTOSAVES = 10;
+/** Most bytes all autosaves may take together (each one embeds its model). */
+export const MAX_AUTOSAVE_BYTES = 5 * 1024 ** 3;
 export const MAX_RECENT = 40;
 
 export const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -124,7 +126,7 @@ class Mutex {
 /** What TauriStorage uses from the Tauri plugins (injected in tests). */
 export interface TauriDeps {
   fs(): Promise<Pick<typeof import("@tauri-apps/plugin-fs"), "readFile" | "readTextFile" | "readDir" | "remove" | "stat" | "exists">>;
-  path(): Promise<Pick<typeof import("@tauri-apps/api/path"), "appDataDir" | "join" | "basename">>;
+  path(): Promise<Pick<typeof import("@tauri-apps/api/path"), "appDataDir" | "appLocalDataDir" | "join" | "basename">>;
   dialog(): Promise<Pick<typeof import("@tauri-apps/plugin-dialog"), "save" | "open">>;
   invoke?: InvokeFn;
 }
@@ -149,7 +151,10 @@ export class TauriStorage implements ProjectStorage {
   private async dirs() {
     const p = await this.deps.path();
     const base = await p.appDataDir();
-    return { base, autosave: await p.join(base, "autosave"), recent: await p.join(base, "recent.json"), join: p.join, basename: p.basename };
+    // Autosaves embed the model: the local app data folder, never roamed with a Windows profile
+    // (savefile.rs appdata_base; older autosaves are moved there at start-up).
+    const local = await p.appLocalDataDir();
+    return { base, autosave: await p.join(local, "autosave"), recent: await p.join(base, "recent.json"), join: p.join, basename: p.basename };
   }
 
   async save(build: (name: string) => ProjectBody | Promise<ProjectBody>, suggestedName: string, opts: SaveOptions): Promise<SaveResult | null> {
@@ -233,17 +238,30 @@ export class TauriStorage implements ProjectStorage {
       // Prune: newest 10 files stay. Temporary files of a write a crash interrupted go too
       // (every autosave write runs under this lock, so none is in progress now).
       const all = await fs.readDir(d.autosave);
-      for (const e of all) if (e.isFile && STALE_TMP.test(e.name)) await fs.remove(await d.join(d.autosave, e.name)).catch(() => undefined);
+      // Only leftovers older than an hour: another Noor window may be writing its own autosave now.
+      for (const e of all) {
+        if (!e.isFile || !STALE_TMP.test(e.name)) continue;
+        const p = await d.join(d.autosave, e.name);
+        const st = await fs.stat(p).catch(() => null);
+        if (st?.mtime && Date.now() - new Date(st.mtime).getTime() > 3600_000) await fs.remove(p).catch(() => undefined);
+      }
       const entries = all.filter((e) => e.isFile && /\.autosave\.(noor|shams)$/i.test(e.name));
-      const withTime: { path: string; t: number }[] = [];
+      const withTime: { path: string; t: number; size: number }[] = [];
       for (const e of entries) {
         const p = await d.join(d.autosave, e.name);
         const st = await fs.stat(p).catch(() => null);
-        withTime.push({ path: p, t: st?.mtime ? new Date(st.mtime).getTime() : 0 });
+        withTime.push({ path: p, t: st?.mtime ? new Date(st.mtime).getTime() : 0, size: st?.size ?? 0 });
       }
-      withTime.sort((a, b) => b.t - a.t);
-      for (const old of withTime.slice(MAX_AUTOSAVES)) await fs.remove(old.path).catch(() => undefined);
-      const kept = new Set(withTime.slice(0, MAX_AUTOSAVES).map((x) => x.path));
+      withTime.sort((a, b) => (b.path === file ? 1 : 0) - (a.path === file ? 1 : 0) || b.t - a.t);
+      // Newest MAX_AUTOSAVES, and at most MAX_AUTOSAVE_BYTES in all (each embeds its model);
+      // the one just written always stays.
+      let total = 0;
+      const keep = withTime.filter((x, i) => {
+        total += x.size;
+        return x.path === file || (i < MAX_AUTOSAVES && total <= MAX_AUTOSAVE_BYTES);
+      });
+      for (const old of withTime) if (!keep.includes(old)) await fs.remove(old.path).catch(() => undefined);
+      const kept = new Set(keep.map((x) => x.path));
       const list = (await this.readRecentFile()).filter((e) => !e.autosave || kept.has(e.id));
       await this.writeRecentFile([{ ...meta, id: file, path: file, autosave: true }, ...list.filter((e) => e.id !== file)]);
     });

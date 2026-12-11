@@ -6,7 +6,7 @@
  * hides what is missing. Owned by the main build.
  */
 import * as THREE from "three";
-import { currentClimate, loadBuiltinClimate } from "../../climate/builtin";
+import { builtinClimateText, loadBuiltinClimate } from "../../climate/builtin";
 import { browserEnv } from "../../import/env-browser";
 import { glassState, layerWorldMatrix, objectGeometry, pickObject } from "../../import/objectroles";
 import { pickSaveTarget } from "../../export/save";
@@ -24,6 +24,10 @@ export interface HostClimate {
   dni: Float32Array;
   /** Dry-bulb temperature, °C, 8760 hours. */
   dryBulb: Float32Array;
+  /** Dew-point temperature, °C, 8760 hours. */
+  dewPoint: Float32Array;
+  /** Relative humidity, %, 8760 hours. */
+  rh: Float32Array;
   /** The climate file's label, e.g. "Baghdad ERA5 2026.2". */
   label: string;
 }
@@ -36,14 +40,16 @@ export interface PickedGlass {
 }
 
 export interface HostServices {
-  /** The project's climate file (the one Radiation and the charts use). */
+  /** The project's climate file: its site and climate release (the one Radiation uses). */
   climate?(): Promise<HostClimate>;
   /** The user clicks one glass object in the viewport (Esc cancels: null). */
   pickGlass?(): Promise<PickedGlass | null>;
   /** Draws temporary solids (never analysed, never saved); null clears them. */
   preview?(solids: PreviewSolid[] | null): void;
   /** Saves a file through the save dialog. Returns the label shown to the user, or null if cancelled. */
-  saveFile?(fileName: string, data: Uint8Array | string, kind: "3dm" | "ifc"): Promise<string | null>;
+  saveFile?(fileName: string, data: Uint8Array | string, kind: "3dm" | "ifc" | "epw"): Promise<string | null>;
+  /** The project's climate file as text, exactly as shipped (its site and climate release). */
+  climateText?(): Promise<string>;
   /** The rhino3dm module (MIT), loaded once. */
   rhino?(): Promise<unknown>;
   /** A world point in the imported file's own axes and units (identity before any import). */
@@ -70,9 +76,13 @@ export function makeServices(d: ServiceDeps): HostServices {
 
   return {
     async climate() {
-      const src = currentClimate() ?? (await loadBuiltinClimate(d.siteId(), d.release() ?? undefined));
-      return { dni: src.data.dni, dryBulb: src.data.dryBulb, label: src.label };
+      // Always the project's own site and climate release (loaded once, then cached): the
+      // most recently loaded file can be another city's after the site changed.
+      const src = await loadBuiltinClimate(d.siteId(), d.release() ?? undefined);
+      return { dni: src.data.dni, dryBulb: src.data.dryBulb, dewPoint: src.data.dewPoint, rh: src.data.rh, label: src.label };
     },
+
+    climateText: () => builtinClimateText(d.siteId(), d.release() ?? undefined),
 
     pickGlass() {
       return new Promise((resolve) => {
@@ -135,7 +145,7 @@ export function makeServices(d: ServiceDeps): HostServices {
     },
 
     async saveFile(fileName, data, kind) {
-      const target = await pickSaveTarget(fileName, { name: kind.toUpperCase(), ext: kind }, d.saveTitle());
+      const target = await pickSaveTarget(fileName, { name: kind === "epw" ? "EnergyPlus weather (EPW)" : kind.toUpperCase(), ext: kind }, d.saveTitle());
       if (!target) return null;
       await target.write(new Blob([data as BlobPart]));
       return target.label;
