@@ -9,7 +9,9 @@
 //                                                 (bin/ and lib/ inside; no checksum, VERSION says so)
 //
 // Only the programs listed in the pin are copied (plus DLLs next to them on
-// Windows). Nothing is installed when the checksum does not match.
+// Windows). Nothing is installed when the checksum does not match. A
+// noor-pack.json manifest (SHA-256 of every installed file) pins the result
+// for the engine runner.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -35,7 +37,7 @@ function walk(dir, found = []) {
   return found;
 }
 
-function install(fromRoot, versionLine) {
+function install(fromRoot, versionLine, source, version) {
   const files = walk(fromRoot);
   const gdm = files.find((f) => basename(f).toLowerCase() === exe("gendaymtx").toLowerCase() || basename(f) === "gendaymtx");
   if (!gdm) throw new Error(`No gendaymtx found under ${fromRoot}`);
@@ -55,15 +57,30 @@ function install(fromRoot, versionLine) {
   if (existsSync(libDir) && statSync(libDir).isDirectory()) cpSync(libDir, join(dest, "lib"), { recursive: true });
   else mkdirSync(join(dest, "lib"), { recursive: true });
   writeFileSync(join(dest, "VERSION"), versionLine + "\n");
+  writeManifest(source, version);
   const missing = pin.programs.filter((p) => !copied.some((c) => c.replace(/\.exe$/i, "") === p));
   console.log(`Installed ${copied.length} files into ${dest}`);
   if (missing.length) console.log(`Not in this Radiance: ${missing.join(", ")}`);
 }
 
+// noor-pack.json (src-tauri/noor-engines/src/packs.rs): every installed file's SHA-256. The engine
+// runner refuses a pack whose files no longer match, and stamps results with this manifest's own hash.
+function writeManifest(source, version) {
+  const files = {};
+  for (const f of walk(dest).sort()) {
+    const rel = f.slice(dest.length + 1).split(/[\\/]/).join("/");
+    if (rel === "noor-pack.json" || rel === "README.md" || rel === "LICENSE-Radiance.txt") continue;
+    files[rel] = createHash("sha256").update(readFileSync(f)).digest("hex");
+  }
+  const manifest = { engine: "radiance", version, source, licence: pin.licence, files };
+  writeFileSync(join(dest, "noor-pack.json"), JSON.stringify(manifest, null, 2) + "\n");
+  console.log(`Wrote noor-pack.json (${Object.keys(files).length} files)`);
+}
+
 async function main() {
   const dir = opt("--dir");
   if (dir) {
-    install(resolve(dir), `Radiance (local build from ${resolve(dir)}; not checksum-verified)`);
+    install(resolve(dir), `Radiance (local build from ${resolve(dir)}; not checksum-verified)`, `local build ${resolve(dir)}`, `${pin.version}-local`);
     return;
   }
   const w = pin.windows;
@@ -95,7 +112,7 @@ async function main() {
   // bsdtar (Windows 10+ tar.exe, macOS) reads .zip; on Linux fall back to unzip.
   try { execFileSync("tar", ["-xf", zip, "-C", out], { stdio: "ignore" }); }
   catch { execFileSync("unzip", ["-q", zip, "-d", out], { stdio: "inherit" }); }
-  install(out, `Radiance ${pin.version} (${basename(zip)}, sha256 ${sha})`);
+  install(out, `Radiance ${pin.version} (${basename(zip)}, sha256 ${sha})`, w.url ?? basename(zip), pin.version);
 }
 
 main().catch((e) => { console.error(e.message ?? e); process.exit(1); });

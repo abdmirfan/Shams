@@ -528,6 +528,27 @@ fn split_node(ctx: &Ctx, order: &mut [u32], pb: &mut [f32], base: usize, depth: 
             write_leaf(out);
             return;
         }
+        if node_index == 0 {
+            // `out` holds only this node (a parallel subtree always starts its own
+            // vector): the left subtree's vector becomes the output, grown in place
+            // and moved up by one node, so the peak is left + 2 x right instead of
+            // 2 x (left + right) (M2.8 review N5). Same bytes as appending both.
+            let l = left.len();
+            let mut left = left;
+            if left.try_reserve_exact(UINT32_PER_NODE + right.len()).is_err() {
+                ctx.out_of_memory();
+                write_leaf(out);
+                return;
+            }
+            left.resize(l + UINT32_PER_NODE, 0);
+            left.copy_within(0..l, UINT32_PER_NODE);
+            left[..UINT32_PER_NODE].copy_from_slice(&out[..UINT32_PER_NODE]);
+            left[6] = (1 + l / UINT32_PER_NODE) as u32;
+            left.extend_from_slice(&right);
+            drop(right);
+            *out = left;
+            return;
+        }
         if out.try_reserve_exact(left.len() + right.len()).is_err() {
             ctx.out_of_memory();
             write_leaf(out);

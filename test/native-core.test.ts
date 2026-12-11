@@ -160,6 +160,41 @@ describe.skipIf(!HAVE)("native core vs TypeScript", () => {
     }, 120_000);
   }
 
+  it("closest hits (MRT rays): identical to the TS closest-hit traversal, grid and pairs layouts", () => {
+    const prep = prepared(exampleText(EXAMPLES[0]), `${EXAMPLES[0]}.obj`, 0.5);
+    const positions = prep.bvh!.geometry.getAttribute("position").array as Float32Array;
+    const closest = closestHitReference(packOccluder(prep.bvh));
+    const grid = prep.grids[0];
+    const nO = Math.min(60, grid.centroids.length / 3);
+    const origins = new Float32Array(3 * nO);
+    for (let i = 0; i < nO; i++) {
+      const c = Math.floor((i * grid.centroids.length) / 3 / nO);
+      origins.set([grid.centroids[3 * c], grid.centroids[3 * c + 1], grid.centroids[3 * c + 2] + 1.1], 3 * i);
+    }
+    const nD = 48;
+    const dirs = new Float32Array(3 * nD);
+    for (let j = 0; j < nD; j++) {
+      const a = (j * 2.399963) % (2 * Math.PI), z = 1 - (2 * (j + 0.5)) / nD, r = Math.sqrt(1 - z * z);
+      dirs.set([r * Math.cos(a), r * Math.sin(a), z], 3 * j);
+    }
+    const g = core({ op: "closest" }, { positions, origins, dirs }).arrays.dist as Float32Array;
+    expect(g.length).toBe(nO * nD);
+    let hits = 0, diff = 0;
+    for (let i = 0; i < nO; i++) for (let j = 0; j < nD; j++) {
+      const want = Math.fround(closest(origins[3 * i], origins[3 * i + 1], origins[3 * i + 2], dirs[3 * j], dirs[3 * j + 1], dirs[3 * j + 2]));
+      if (g[i * nD + j] !== want) diff++;
+      if (Number.isFinite(want)) hits++;
+    }
+    expect(diff).toBe(0);
+    expect(hits).toBeGreaterThan(nO * nD * 0.2);
+    expect(hits).toBeLessThan(nO * nD);
+    // One direction per origin: the same rays as the grid's diagonal.
+    const nP = Math.min(nO, nD);
+    const p = core({ op: "closest", pairs: true }, { positions, origins: origins.subarray(0, 3 * nP), dirs: dirs.subarray(0, 3 * nP) }).arrays.dist as Float32Array;
+    expect(p.length).toBe(nP);
+    for (let i = 0; i < nP; i++) expect(p[i]).toBe(g[i * nD + i]);
+  }, 120_000);
+
   it("non-finite cells and a shared maxAbs: same sun hours, visibility and ray offset (review S3, N1)", () => {
     // A 4 x 4 m roof 3 m up; three cells under it, the middle one NaN; the sun overhead.
     const roof = new THREE.PlaneGeometry(4, 4).translate(0, 0, 3).toNonIndexed();
@@ -204,3 +239,64 @@ describe.skipIf(!HAVE)("native core vs TypeScript", () => {
     expect(Array.from(r.arrays.hours)).toEqual(Array.from(ts));
   }, 120_000);
 });
+
+/**
+ * The closest-hit traversal of src/urban/mrtrays.ts makeClosestHit (analyses branch; copied here
+ * until it is in main, then import it): the packed occluder's BVH, its box test and Möller–Trumbore
+ * in f64, both faces. A plain loop over all triangles is not the reference: a ray lying in a box's
+ * face plane is culled by the box test in both implementations (measure zero, never a real view).
+ */
+function closestHitReference(occ: ReturnType<typeof packOccluder>) {
+  const roots = occ.roots.map((buf: ArrayBuffer) => ({ f32: new Float32Array(buf), u32: new Uint32Array(buf), u16: new Uint16Array(buf) }));
+  const tris = occ.tris;
+  const stack = new Int32Array(128);
+  return (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): number => {
+    const ix = 1 / (dx === 0 ? 1e-30 : dx), iy = 1 / (dy === 0 ? 1e-30 : dy), iz = 1 / (dz === 0 ? 1e-30 : dz);
+    let best = Infinity;
+    for (const { f32, u32, u16 } of roots) {
+      let sp = 0;
+      stack[sp++] = 0;
+      while (sp > 0) {
+        const n = stack[--sp];
+        let t0 = (f32[n] - ox) * ix, t1 = (f32[n + 3] - ox) * ix;
+        let tmin = t0 < t1 ? t0 : t1, tmax = t0 < t1 ? t1 : t0;
+        t0 = (f32[n + 1] - oy) * iy; t1 = (f32[n + 4] - oy) * iy;
+        if (t0 > t1) { const s = t0; t0 = t1; t1 = s; }
+        if (t0 > tmin) tmin = t0;
+        if (t1 < tmax) tmax = t1;
+        t0 = (f32[n + 2] - oz) * iz; t1 = (f32[n + 5] - oz) * iz;
+        if (t0 > t1) { const s = t0; t0 = t1; t1 = s; }
+        if (t0 > tmin) tmin = t0;
+        if (t1 < tmax) tmax = t1;
+        if (tmax < 0 || tmin > tmax || tmin > best) continue;
+        if (u16[2 * n + 15] === 0xffff) {
+          const first = u32[n + 6], end = first + u16[2 * n + 14];
+          for (let t = first; t < end; t++) {
+            const o = 9 * t;
+            const ax = tris[o], ay = tris[o + 1], az = tris[o + 2];
+            const e1x = tris[o + 3] - ax, e1y = tris[o + 4] - ay, e1z = tris[o + 5] - az;
+            const e2x = tris[o + 6] - ax, e2y = tris[o + 7] - ay, e2z = tris[o + 8] - az;
+            const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
+            const det = e1x * px + e1y * py + e1z * pz;
+            if (det === 0) continue;
+            const inv = 1 / det;
+            const sx = ox - ax, sy = oy - ay, sz = oz - az;
+            const u = (sx * px + sy * py + sz * pz) * inv;
+            if (u < 0 || u > 1) continue;
+            const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+            const v = (dx * qx + dy * qy + dz * qz) * inv;
+            if (v < 0 || u + v > 1) continue;
+            const dist = (e2x * qx + e2y * qy + e2z * qz) * inv;
+            if (dist > 1e-9 && dist < best) best = dist;
+          }
+        } else {
+          const left = n + 8, right = n + u32[n + 6] * 8;
+          const axis = u32[n + 7];
+          const forward = (axis === 0 ? dx : axis === 1 ? dy : dz) >= 0;
+          if (forward) { stack[sp++] = right; stack[sp++] = left; } else { stack[sp++] = left; stack[sp++] = right; }
+        }
+      }
+    }
+    return best;
+  };
+}

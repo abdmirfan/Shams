@@ -634,6 +634,15 @@ pub async fn core_footprint(app: AppHandle, state: State<'_, CoreState>, request
     cell_job(app, state, request, |occ, r, _p| noor_core::ops::footprint(occ, r)).await
 }
 
+/// First-hit distance per ray on the current context (MRT, view rays). Body:
+/// origins, dirs (f32 xyz); meta {jobId, contextId, pairs?}. Without `pairs`
+/// every origin is cast along every direction (origin-major). Returns `dist`
+/// (f32, infinity = no hit) and meta {rays, seconds}.
+#[tauri::command]
+pub async fn core_closest(app: AppHandle, state: State<'_, CoreState>, request: Request<'_>) -> Result<Response, String> {
+    cell_job(app, state, request, noor_core::ops::closest).await
+}
+
 /// Frees the shading context (model closed or changed, review S5). With
 /// `contextId`, only that context; without, any, and a build still running
 /// is not installed when it finishes.

@@ -88,7 +88,22 @@ export class NativeRays {
       "bits", opts) as Promise<{ bits: Uint32Array; stats: NativeRunStats } | null>;
   }
 
-  private async call(cmd: string, meta: Record<string, unknown>, arrays: Record<string, Float32Array>, out: "hours" | "bits",
+  /**
+   * First-hit distance per ray (MRT and view rays; the core's port of urban/mrtrays.ts
+   * makeClosestHit, same arithmetic). Without `pairs`, every origin is cast along every
+   * direction and `dist[o * dirs + d]` is origin-major; with it, ray i is origin i along
+   * direction i. Infinity = no hit. Null when the core cannot do it (use the workers).
+   */
+  async closestHits(version: number, job: { origins: Float32Array; dirs: Float32Array; pairs?: boolean },
+    opts: { onProgress?: (f: number) => void; signal?: AbortSignal }): Promise<{ dist: Float32Array; stats: NativeRunStats } | null> {
+    const contextId = await this.contextFor(version);
+    if (contextId === null) return null;
+    return this.call("core_closest", { contextId, pairs: job.pairs ?? false },
+      { origins: job.origins, dirs: job.dirs },
+      "dist", opts) as Promise<{ dist: Float32Array; stats: NativeRunStats } | null>;
+  }
+
+  private async call(cmd: string, meta: Record<string, unknown>, arrays: Record<string, Float32Array>, out: "hours" | "bits" | "dist",
     opts: { onProgress?: (f: number) => void; signal?: AbortSignal }) {
     try {
       const d = await callCore(cmd, meta, arrays, {

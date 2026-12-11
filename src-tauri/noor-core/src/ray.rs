@@ -183,6 +183,149 @@ impl Occluder {
     }
 }
 
+impl Occluder {
+    /// Distance along the ray origin + t * dir to the first triangle (t > 1e-9, both faces), or
+    /// infinity: TS urban/mrtrays.ts makeClosestHit, the same box test, Möller–Trumbore and
+    /// operation order in f64 as `any_hit`, without its early exit. Boxes farther than the best
+    /// hit so far are skipped and the near child is visited first, which changes only the speed.
+    #[inline]
+    pub fn closest_hit(&self, ox: f64, oy: f64, oz: f64, dx: f64, dy: f64, dz: f64) -> f64 {
+        let mut best = f64::INFINITY;
+        if self.nodes.is_empty() {
+            return best;
+        }
+        let nodes = &self.nodes[..];
+        let tris = &self.tris[..];
+        let ix = 1.0 / (if dx == 0.0 { 1e-30 } else { dx });
+        let iy = 1.0 / (if dy == 0.0 { 1e-30 } else { dy });
+        let iz = 1.0 / (if dz == 0.0 { 1e-30 } else { dz });
+        let mut stack = [0usize; 256];
+        let mut sp = 1usize;
+        stack[0] = 0;
+        let f = |i: usize| f32::from_bits(nodes[i]) as f64;
+        while sp > 0 {
+            sp -= 1;
+            let n = stack[sp];
+            let mut t0 = (f(n) - ox) * ix;
+            let mut t1 = (f(n + 3) - ox) * ix;
+            let mut tmin = if t0 < t1 { t0 } else { t1 };
+            let mut tmax = if t0 < t1 { t1 } else { t0 };
+            t0 = (f(n + 1) - oy) * iy;
+            t1 = (f(n + 4) - oy) * iy;
+            if t0 > t1 {
+                std::mem::swap(&mut t0, &mut t1);
+            }
+            if t0 > tmin { tmin = t0; }
+            if t1 < tmax { tmax = t1; }
+            t0 = (f(n + 2) - oz) * iz;
+            t1 = (f(n + 5) - oz) * iz;
+            if t0 > t1 {
+                std::mem::swap(&mut t0, &mut t1);
+            }
+            if t0 > tmin { tmin = t0; }
+            if t1 < tmax { tmax = t1; }
+            if tmax < 0.0 || tmin > tmax || tmin > best {
+                continue;
+            }
+            let w7 = nodes[n + 7];
+            if w7 >> 16 == LEAF_FLAG {
+                let first = nodes[n + 6] as usize;
+                let end = first + (w7 & 0xFFFF) as usize;
+                for t in first..end {
+                    let o = 9 * t;
+                    let tr = &tris[o..o + 9];
+                    let (ax, ay, az) = (tr[0] as f64, tr[1] as f64, tr[2] as f64);
+                    let (e1x, e1y, e1z) = (tr[3] as f64 - ax, tr[4] as f64 - ay, tr[5] as f64 - az);
+                    let (e2x, e2y, e2z) = (tr[6] as f64 - ax, tr[7] as f64 - ay, tr[8] as f64 - az);
+                    let px = dy * e2z - dz * e2y;
+                    let py = dz * e2x - dx * e2z;
+                    let pz = dx * e2y - dy * e2x;
+                    let det = e1x * px + e1y * py + e1z * pz;
+                    if det == 0.0 {
+                        continue;
+                    }
+                    let inv = 1.0 / det;
+                    let (sx, sy, sz) = (ox - ax, oy - ay, oz - az);
+                    let u = (sx * px + sy * py + sz * pz) * inv;
+                    if u < 0.0 || u > 1.0 {
+                        continue;
+                    }
+                    let qx = sy * e1z - sz * e1y;
+                    let qy = sz * e1x - sx * e1z;
+                    let qz = sx * e1y - sy * e1x;
+                    let v = (dx * qx + dy * qy + dz * qz) * inv;
+                    if v < 0.0 || u + v > 1.0 {
+                        continue;
+                    }
+                    let dist = (e2x * qx + e2y * qy + e2z * qz) * inv;
+                    if dist > T_MIN && dist < best {
+                        best = dist;
+                    }
+                }
+            } else {
+                let left = n + UINT32_PER_NODE;
+                let right = n + nodes[n + 6] as usize * UINT32_PER_NODE;
+                let axis = nodes[n + 7];
+                let forward = (if axis == 0 { dx } else if axis == 1 { dy } else { dz }) >= 0.0;
+                if sp + 2 > stack.len() {
+                    // Cannot happen for trees of depth <= 40; never index out of range.
+                    continue;
+                }
+                // Near child last (popped first), so the best distance shrinks early.
+                if forward {
+                    stack[sp] = right;
+                    stack[sp + 1] = left;
+                } else {
+                    stack[sp] = left;
+                    stack[sp + 1] = right;
+                }
+                sp += 2;
+            }
+        }
+        best
+    }
+}
+
+/// Origins per work item of `closest_hits`.
+const ORIGIN_CHUNK: usize = 16;
+
+/// First-hit distances for MRT and view rays (urban/mrtrun.ts). `pairs`: ray i is origin i
+/// along direction i; otherwise every origin is cast along every direction, origin-major
+/// (`out[o * dirs + d]`). Directions are used as given (callers pass unit vectors for metres).
+/// Infinity where nothing is hit. None when cancelled or out of memory (`oom` set).
+pub fn closest_hits(occ: &Occluder, origins: &[f32], dirs: &[f32], pairs: bool, progress: &Progress, oom: &mut bool) -> Option<Vec<f32>> {
+    let no = origins.len() / 3;
+    let nd = dirs.len() / 3;
+    let per = if pairs { 1 } else { nd };
+    let Ok(mut out) = crate::mem::try_vec(if pairs { no.min(nd) } else { no * nd }, f32::INFINITY) else {
+        *oom = true;
+        return None;
+    };
+    progress.set_total(no as u64);
+    if per == 0 {
+        return Some(out);
+    }
+    out.par_chunks_mut(ORIGIN_CHUNK * per).enumerate().for_each(|(ci, chunk)| {
+        if progress.cancelled() {
+            return;
+        }
+        for (k, row) in chunk.chunks_mut(per).enumerate() {
+            let o = ci * ORIGIN_CHUNK + k;
+            let (ox, oy, oz) = (origins[3 * o] as f64, origins[3 * o + 1] as f64, origins[3 * o + 2] as f64);
+            for (j, d) in row.iter_mut().enumerate() {
+                let r = if pairs { o } else { j };
+                *d = occ.closest_hit(ox, oy, oz, dirs[3 * r] as f64, dirs[3 * r + 1] as f64, dirs[3 * r + 2] as f64) as f32;
+            }
+        }
+        progress.add(chunk.len().div_ceil(per) as u64);
+    });
+    if progress.cancelled() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
 /// TS effectiveRayOffset: the nominal offset raised to ~32 float32 steps at the largest coordinate.
 #[inline]
 pub fn effective_ray_offset(nominal: f64, max_abs: f64) -> f64 {
@@ -568,4 +711,88 @@ fn intersect_triangle_three(o: [f64; 3], d: [f64; 3], tr: &[f32]) -> Option<f64>
     let p = [dx * t + o[0], dy * t + o[1], dz * t + o[2]];
     let (ex, ey, ez) = (p[0] - o[0], p[1] - o[1], p[2] - o[2]);
     Some((ex * ex + ey * ey + ez * ez).sqrt())
+}
+
+#[cfg(test)]
+mod closest_tests {
+    use super::*;
+
+    /// Möller–Trumbore over every triangle, both faces (the reference for closest_hit).
+    fn brute(pos: &[f32], o: [f64; 3], d: [f64; 3]) -> f64 {
+        let mut best = f64::INFINITY;
+        for tr in pos.chunks_exact(9) {
+            let a = [tr[0] as f64, tr[1] as f64, tr[2] as f64];
+            let e1 = [tr[3] as f64 - a[0], tr[4] as f64 - a[1], tr[5] as f64 - a[2]];
+            let e2 = [tr[6] as f64 - a[0], tr[7] as f64 - a[1], tr[8] as f64 - a[2]];
+            let p = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]];
+            let det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
+            if det == 0.0 {
+                continue;
+            }
+            let inv = 1.0 / det;
+            let s = [o[0] - a[0], o[1] - a[1], o[2] - a[2]];
+            let u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) * inv;
+            if !(0.0..=1.0).contains(&u) {
+                continue;
+            }
+            let q = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]];
+            let v = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) * inv;
+            if v < 0.0 || u + v > 1.0 {
+                continue;
+            }
+            let t = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) * inv;
+            if t > T_MIN && t < best {
+                best = t;
+            }
+        }
+        best
+    }
+
+    #[test]
+    fn closest_hit_is_the_nearest_triangle_of_all() {
+        let mut seed = 7u64;
+        let mut r = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        // 3,000 random triangles in a 100 m box (several BVH levels), plus a ground plane.
+        let mut pos = Vec::new();
+        for _ in 0..3000 {
+            let (x, y, z) = (r() * 100.0, r() * 100.0, r() * 30.0);
+            for _ in 0..3 {
+                pos.extend_from_slice(&[(x + r() * 4.0) as f32, (y + r() * 4.0) as f32, (z + r() * 4.0) as f32]);
+            }
+        }
+        pos.extend_from_slice(&[-500.0, -500.0, 0.0, 500.0, -500.0, 0.0, 0.0, 500.0, 0.0]);
+        let (_, occ) = Occluder::build_context(&Triangles { pos: &pos, index: None }, None);
+        let (mut hits, mut misses) = (0, 0);
+        for _ in 0..2000 {
+            let o = [r() * 120.0 - 10.0, r() * 120.0 - 10.0, r() * 40.0 + 0.5];
+            let (a, b) = (r() * std::f64::consts::TAU, (r() * 2.0 - 1.0).acos());
+            let d = [b.sin() * a.cos(), b.sin() * a.sin(), b.cos()];
+            let want = brute(&pos, o, d);
+            let got = occ.closest_hit(o[0], o[1], o[2], d[0], d[1], d[2]);
+            assert_eq!(got.to_bits(), want.to_bits(), "origin {o:?} dir {d:?}");
+            if got.is_finite() { hits += 1 } else { misses += 1 }
+        }
+        assert!(hits > 500 && misses > 100, "{hits} hits, {misses} misses");
+        // Consistent with any_hit, and an empty occluder hits nothing.
+        assert_eq!(Occluder::empty().closest_hit(0.0, 0.0, 1.0, 0.0, 0.0, -1.0), f64::INFINITY);
+        assert!(occ.any_hit(50.0, 50.0, 10.0, 0.0, 0.0, -1.0));
+        assert!(occ.closest_hit(50.0, 50.0, 10.0, 0.0, 0.0, -1.0) <= 10.0 + 1e-9);
+    }
+
+    #[test]
+    fn closest_hits_grid_and_pairs_layouts() {
+        let pos = [-10.0f32, -10.0, 0.0, 10.0, -10.0, 0.0, 0.0, 10.0, 0.0];
+        let (_, occ) = Occluder::build_context(&Triangles { pos: &pos, index: None }, None);
+        let origins = [0.0f32, 0.0, 2.0, 1.0, 1.0, 5.0];
+        let dirs = [0.0f32, 0.0, -1.0, 0.0, 0.0, 1.0];
+        let p = Progress::new();
+        let mut oom = false;
+        let grid = closest_hits(&occ, &origins, &dirs, false, &p, &mut oom).unwrap();
+        assert_eq!(grid, vec![2.0, f32::INFINITY, 5.0, f32::INFINITY]);
+        let pairs = closest_hits(&occ, &origins, &dirs, true, &p, &mut oom).unwrap();
+        assert_eq!(pairs, vec![2.0, f32::INFINITY]);
+    }
 }

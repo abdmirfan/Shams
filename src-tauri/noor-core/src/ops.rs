@@ -123,6 +123,35 @@ pub fn visibility(occ: &Occluder, r: &Reader, progress: &Progress) -> Result<Vec
     w.try_finish().map_err(|_| "out of memory".to_string())
 }
 
+/// First-hit distance per ray on a given occluder (MRT, view): arrays `origins` and `dirs`
+/// (f32 xyz); meta `pairs` (one direction per origin) or else every origin along every
+/// direction. Returns `dist` (f32, infinity = no hit) and meta {rays, seconds}.
+pub fn closest(occ: &Occluder, r: &Reader, progress: &Progress) -> Result<Vec<u8>, String> {
+    let origins = r.need_f32("origins")?;
+    let dirs = r.need_f32("dirs")?;
+    let pairs = r.meta.get("pairs").and_then(|v| v.as_bool()).unwrap_or(false);
+    if origins.len() % 3 != 0 || dirs.len() % 3 != 0 || (pairs && dirs.len() != origins.len()) {
+        return Err("origins and dirs must be xyz arrays (of the same length with pairs)".into());
+    }
+    if origins.iter().chain(dirs.iter()).any(|v| !v.is_finite()) {
+        return Err("origins and dirs must be finite".into());
+    }
+    let rays = if pairs { origins.len() / 3 } else { (origins.len() / 3) * (dirs.len() / 3) } as u64;
+    if rays.saturating_mul(4) > crate::mem::import_budget() {
+        return Err("out of memory for the ray results".into());
+    }
+    progress.stage("rays", origins.len() as u64 / 3);
+    let t0 = Instant::now();
+    let mut oom = false;
+    let dist = crate::pool().install(|| ray::closest_hits(occ, &origins, &dirs, pairs, progress, &mut oom));
+    let Some(dist) = dist else {
+        return Err(if oom { "out of memory for the ray results" } else { "cancelled" }.into());
+    };
+    let mut w = Writer::new(json!({ "rays": rays, "seconds": t0.elapsed().as_secs_f64(), "threads": crate::pool().current_num_threads() }));
+    w.f32s_owned("dist", dist);
+    w.try_finish().map_err(|_| "out of memory".to_string())
+}
+
 /// Ground cells inside building footprints (TS insideFootprint), 1 = inside.
 pub fn footprint(occ: &Occluder, r: &Reader) -> Result<Vec<u8>, String> {
     let c = r.need_f32("centroids")?;
@@ -152,17 +181,18 @@ pub fn build_bvh(r: &Reader) -> Result<Vec<u8>, String> {
 }
 
 /// Stateless job by `meta.op` (CLI and tests): bvh, sunHours, visibility,
-/// footprint (the last three build the context from positions/index first).
+/// footprint, closest (the last four build the context from positions/index first).
 pub fn run(bytes: &[u8], progress: &Progress) -> Result<Vec<u8>, String> {
     let r = Reader::parse(bytes)?;
     let op = r.meta.get("op").and_then(|v| v.as_str()).unwrap_or("").to_string();
     match op.as_str() {
         "bvh" => build_bvh(&r),
-        "sunHours" | "visibility" | "footprint" => {
+        "sunHours" | "visibility" | "footprint" | "closest" => {
             let (occ, build_s) = crate::pool().install(|| context_from(&r, progress))?;
             let out = match op.as_str() {
                 "sunHours" => sun_hours(&occ, &r, progress)?,
                 "visibility" => visibility(&occ, &r, progress)?,
+                "closest" => closest(&occ, &r, progress)?,
                 _ => footprint(&occ, &r)?,
             };
             // Add the context build time to the result's meta.

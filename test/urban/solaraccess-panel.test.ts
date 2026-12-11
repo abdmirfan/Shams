@@ -36,7 +36,9 @@ describe("registry and settings", () => {
     const m = ANALYSES.find((a) => a.id === "solarAccess");
     expect(m?.tab).toBe("urban");
     expect(m?.title()).toBe("Solar access");
-    expect(ANALYSES.map((a) => a.id)).toEqual(["pv", "daylight", "sky", "solarAccess", "trees", "groundTemp", "outdoorComfort"]);
+    // This thread's panels, in order (other threads add their own panels after them).
+    const mine = ["pv", "daylight", "sky", "solarAccess", "trees", "groundTemp", "outdoorComfort"];
+    expect(ANALYSES.map((a) => a.id).filter((id) => mine.includes(id))).toEqual(mine);
   });
 
   it("defaults follow the brief", () => {

@@ -24,8 +24,12 @@
 
 /// Blocks of this size or more use their own reservation.
 pub const BIG: usize = 16 << 20;
-/// Page size assumed for the header and commit rounding (both systems commit in 4 KB pages).
-const PAGE: usize = 4096;
+/// Unit of the header and of commit rounding. Windows x64 and x86-64 Linux
+/// use 4 KiB pages, but Apple silicon and some aarch64 Linux kernels use 16
+/// or 64 KiB, where 4 KiB steps would be misaligned for `mprotect` (review
+/// N1). 64 KiB is a multiple of every common page size and Windows'
+/// reservation granularity; it costs at most 60 KiB per block of 16 MB+.
+const PAGE: usize = 64 << 10;
 
 /// Does a block of this layout live in its own reservation?
 #[inline]
@@ -53,7 +57,7 @@ const EXTRA: usize = if cfg!(test) { 256 << 20 } else { 8 << 30 };
 /// and grows to a model's size (1.5 GB for 40M triangles' positions) stays put.
 fn reservation(size: usize) -> Option<usize> {
     let want = size.checked_mul(4)?.max(size.checked_add(EXTRA)?);
-    round_up(want.checked_add(PAGE)?, 64 << 10)
+    round_up(want.checked_add(PAGE)?, PAGE)
 }
 
 #[cfg(windows)]
@@ -136,9 +140,16 @@ pub unsafe fn alloc(size: usize) -> *mut u8 {
     let (Some(reserved), Some(committed)) = (reservation(size), size.checked_add(PAGE).and_then(|n| round_up(n, PAGE))) else {
         return core::ptr::null_mut();
     };
-    let base = os::reserve(reserved);
+    let (mut reserved, mut base) = (reserved, os::reserve(reserved));
     if base.is_null() {
-        return base;
+        // Under an address-space limit (RLIMIT_AS on some Linux CI, review
+        // N2) the headroom itself can fail: reserve just the block, which then
+        // moves when it grows, as with the system allocator.
+        reserved = committed;
+        base = os::reserve(reserved);
+        if base.is_null() {
+            return base;
+        }
     }
     if !os::commit(base, committed) {
         os::release(base, reserved);

@@ -144,3 +144,25 @@ Database (ISD-Lite). Not original NOAA data; no endorsement by NOAA or the Iraqi
 Organization and Seismology is implied." Plus, if relying on the NCEI notice: "The non-U.S.
 data cannot be redistributed for commercial purposes. Re-distribution of these data by others
 must provide this same notification."
+
+## CMIP6 climate-model data (Future climate panel)
+
+**What ships:** `data/future/cmip6-deltas.json`. It holds monthly change factors derived by Noor from CMIP6 model output (the Pangeo/Google Cloud mirror of ESGF) for the 18 built-in cities, SSP2-4.5 and SSP5-8.5, 2041-2070 and 2071-2100 against 2011-2025. The future weather files the panel saves are ERA5 typical years morphed with these factors (Belcher et al. 2005).
+
+**Licence:**
+- The CMIP6 Terms of Use (https://pcmdi.llnl.gov/CMIP6/TermsOfUse/TermsOfUse6-2.html) say the licence in the CMIP6 controlled vocabulary supersedes the files' own "license" attribute.
+- Noor uses only models whose CV licence (WCRP-CMIP/CMIP6_CVs `CMIP6_source_id.json`, pinned to commit 78a465a7dabb01e357928ea223bc5da871a6e6dc) is CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) or CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/; GISS-E2-1-G).
+- The 24 models in the file are all licensed (23 under CC BY 4.0, 1 under CC0).
+
+**What CC BY 4.0 §3(a) requires, and where Noor does it:**
+- **Creators, in the manner the licensor asks.** The CMIP6 Data Citation Guidelines ask for the data citations, the institutions and the acknowledgement.
+  - The model names with institution_ids are in each saved EPW (COMMENTS 1).
+  - The full list is in `data/future/CMIP6-CREDITS.txt`: institutions with names, and the CMIP6 Citation Service data citations with DOIs (CMIP for historical, ScenarioMIP for the SSPs), taken from CMIP6_CVs `docs/CMIP6_source_id_citation.html` at the pinned commit.
+  - The same list is shown in the panel before any run, and in THIRD_PARTY_NOTICES.md.
+- **Changes indicated.** EPW COMMENTS 1 and the panel say "Changed by Noor: monthly change factors … applied by Belcher et al. 2005 morphing".
+- **Licence URI.** It appears in the EPW COMMENTS 1, the panel and the credits list.
+- **Acknowledgement and papers.**
+  - The WCRP/ESGF acknowledgement sentence of the Terms of Use is in the credits list and the panel.
+  - The papers cited are Eyring et al. 2016 (GMD 9:1937, doi:10.5194/gmd-9-1937-2016) and O'Neill et al. 2016 (ScenarioMIP, GMD 9:3461, doi:10.5194/gmd-9-3461-2016).
+
+**Short credit, in each saved future EPW (COMMENTS 1, commas replaced by semicolons):** "Contains CMIP6 model output (Eyring et al. 2016 doi:10.5194/gmd-9-1937-2016; <SSP> ScenarioMIP and historical runs) from <model (institution)> …, licensed CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ (GISS-E2-1-G: CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/). Changed by Noor: monthly change factors <period> vs 2011-2025, interpolated to the city and averaged over the models, applied by Belcher et al. 2005 morphing. Data citations, institutions and the WCRP/ESGF acknowledgement: Noor Methods/credits (CMIP6-CREDITS.txt)."
