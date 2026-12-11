@@ -1119,6 +1119,128 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
       },
     ],
   },
+  // ===================================================================== outdoorComfort (src/urban/mrt.ts, mrtrun.ts, comfortrun.ts, src/climate/utci.ts)
+  outdoorComfort: {
+    groups: [
+      {
+        en: "Weights of the six planes", ar: "أوزان المستويات الستة",
+        eqs: [
+          {
+            en: "Weight of a direction on a plane", ar: "وزن الاتجاه على مستوى",
+            tex: r`w_{d,i} = \frac{\pi\,c_{d,i}\,\Omega_d}{\sum_{e=1}^{290} c_{e,i}\,\Omega_e}, \qquad c_{d,i} = \max(\mathbf{s}_d\cdot\mathbf{n}_i,\,0), \qquad \sum_{d=1}^{290} w_{d,i} = \pi`,
+            where: [
+              s(r`\mathbf{s}_d,\,\Omega_d`, "unit vector and solid angle of direction d: the 145 Tregenza patch centres and their mirror images below the horizon", "متجه الوحدة والزاوية المجسمة للاتجاه d: مراكز رقع Tregenza الـ[[145]] وصورها المعكوسة تحت الأفق", "–, sr"),
+              s(r`\mathbf{n}_i`, "normal of plane i of the person: +x, −x, +y, −y (the model's horizontal axes), up, down", "عمود المستوى i للشخص: [[+x]] و[[−x]] و[[+y]] و[[−y]] (المحوران الأفقيان للنموذج) وأعلى وأسفل", "–"),
+            ],
+            noteEn: "Each plane's weights are scaled to sum to exactly π, so a uniform radiance L gives πL on every plane. Without the scaling the 290 directions sum to between 0.991 π and 1.005 π.",
+            noteAr: "تُقاس أوزان كل مستوى ليساوي مجموعها π تماماً، فتعطي إشعاعية منتظمة L القيمة πL على كل مستوى. وبلا القياس يقع مجموع الاتجاهات الـ[[290]] بين [[0.991 π]] و[[1.005 π]].",
+          },
+        ],
+      },
+      {
+        en: "What each direction sends to the person", ar: "ما يرسله كل اتجاه إلى الشخص",
+        eqs: [
+          {
+            en: "Longwave radiance of a direction (before trees)", ar: "الإشعاعية الطويلة الموجة للاتجاه (قبل الأشجار)",
+            tex: r`\ell_{d,h} = \begin{cases} L_{\mathrm{sky},h}\,/\,\pi & d \in \mathcal{S} \\[1ex] \big[\varepsilon_c\,\sigma T_{c,h}^{4} + (1-\varepsilon_c)\,\sigma T_{a,h}^{4}\big]\,/\,\pi & d \in \mathcal{C} \\[1ex] \sigma T_{a,h}^{4}\,/\,\pi & d \in \mathcal{A} \end{cases}`,
+            where: [
+              s(r`\mathcal{S},\,\mathcal{C},\,\mathcal{A}`, "directions that see the sky; that hit a surface cell or open ground (the closest hit, matched to the nearest cell facing the ray within 1.5 cells, else the open-ground reference if the hit is the ground plane); that hit a surface with no cell near", "الاتجاهات التي ترى السماء؛ والتي تصيب خلية سطح أو أرضاً مكشوفة (أقرب إصابة، مطابَقة لأقرب خلية تواجه الشعاع ضمن [[1.5]] خلية، وإلا المرجع المكشوف إن كانت الإصابة مستوى الأرض)؛ والتي تصيب سطحاً لا خلية قربه", "–"),
+              s(r`L_{\mathrm{sky},h}`, "horizontal infrared radiation from the sky in hour h (climate file)", "الإشعاع تحت الأحمر الأفقي من السماء في الساعة h (ملف المناخ)", "W/m²"),
+              s(r`\varepsilon_c,\,T_{c,h}`, "emissivity and hour-mean surface temperature of the matched cell (or of the open ground)", "انبعاثية الخلية المطابَقة وحرارة سطحها المتوسطة للساعة (أو الأرض المكشوفة)", "–, K"),
+              s(r`T_{a,h}`, "air temperature of hour h (the file's value for the hour)", "حرارة الهواء في الساعة h (قيمة الملف للساعة)", "K"),
+              s(r`\sigma`, "Stefan-Boltzmann constant, 5.670374419 × 10⁻⁸", "ثابت ستيفان-بولتزمان [[5.670374419 × 10⁻⁸]]", "W/m²K⁴"),
+            ],
+          },
+          {
+            en: "Sunlight reflected by a surface (one bounce, Lambertian)", ar: "ضوء الشمس المنعكس عن سطح (ارتداد واحد، لامبرتي)",
+            tex: r`r_{d,h} = [\,d \in \mathcal{C}\,]\;(1-\alpha_c)\,\frac{E_{c,h}}{\pi}`,
+            where: [
+              s(r`\alpha_c`, "solar absorptance of the matched cell (1 − albedo)", "الامتصاصية الشمسية للخلية المطابَقة (1 − الألبيدو)", "–"),
+              s(r`E_{c,h}`, "shortwave that reached the cell in hour h: sun, sky and ground-reflected light, trees applied (the cell's own run)", "الإشعاع القصير الذي بلغ الخلية في الساعة h: الشمس والسماء والضوء المنعكس من الأرض، مع الأشجار (تشغيل الخلية نفسها)", "W/m²"),
+            ],
+            noteEn: "Open-sky and air directions reflect nothing. A glass cell has α = 1 − τ_sol − ρ_sol, so it returns the sunlight the glass transmits as well.",
+            noteAr: "اتجاهات السماء المفتوحة والهواء لا تعكس شيئاً. وخلية الزجاج لها [[α = 1 − τ_sol − ρ_sol]]، فتعيد أيضاً ضوء الشمس الذي ينفذه الزجاج.",
+          },
+          {
+            en: "Tree crowns on the ray", ar: "تيجان الأشجار على الشعاع",
+            tex: r`\tau_{d,h} = \prod_{j \in J_d} \tau_{j,h}, \qquad \ell'_{d,h} = \tau_{d,h}\,\ell_{d,h} + (1-\tau_{d,h})\,\frac{\sigma T_{a,h}^{4}}{\pi}, \qquad r'_{d,h} = \tau_{d,h}\,r_{d,h}`,
+            where: [
+              s(r`J_d`, "crowns the ray crosses between the person and the hit (the whole ray for the sky)", "التيجان التي يعبرها الشعاع بين الشخص والإصابة (الشعاع كله للسماء)", "–"),
+              s(r`\tau_{j,h}`, "transmittance of crown j (leafless value in leaf-off months); τ is 0 if a trunk is on the ray", "نفاذية التاج j (قيمة التاج العاري في أشهر التساقط)؛ وτ تساوي [[0]] إن كان جذع على الشعاع", "–"),
+            ],
+            noteEn: "A crown radiates at air temperature over the share 1 − τ and reflects no sunlight. The sky's diffuse shortwave below is multiplied by τ in the same way.",
+            noteAr: "يشعّ التاج بحرارة الهواء في الحصة [[1 − τ]] ولا يعكس ضوء الشمس. ويُضرب الإشعاع القصير المنتشر للسماء أدناه في τ بالطريقة نفسها.",
+          },
+        ],
+      },
+      {
+        en: "Planes and mean radiant temperature", ar: "المستويات ومتوسط درجة الحرارة المشعّة",
+        eqs: [
+          {
+            en: "Irradiance on the six planes in hour h", ar: "الإشعاع على المستويات الستة في الساعة h",
+            tex: r`K_{i,h} = \sum_{d \in \mathcal{S}} \tau_{d,h}\,D_{h,d}\,c_{d,i} \;+\; \sum_{d=1}^{290} r'_{d,h}\,w_{d,i} \;+\; K^{\odot}_{i,h}, \qquad L_{i,h} = \sum_{d=1}^{290} w_{d,i}\,\ell'_{d,h}`,
+            where: [
+              s(r`D_{h,d}`, "diffuse irradiance of sky patch d in hour h, on a surface facing it (Perez sky, as for the ground cells)", "الإشعاع المنتشر لرقعة السماء d في الساعة h، على سطح يواجهها (سماء Perez، كما لخلايا الأرض)", "W/m²"),
+              s(r`K_{i,h},\,L_{i,h}`, "shortwave and longwave irradiance on plane i", "الإشعاع القصير والطويل على المستوى i", "W/m²"),
+            ],
+          },
+          {
+            en: "Direct sun", ar: "الشمس المباشرة",
+            tex: r`K^{\odot}_{i,h} = V_{\odot,h}\,\tau_{\odot,h}\,I_{\mathrm{dn},h}\,\max(\mathbf{n}_i\cdot\mathbf{s}_{\odot,h},\,0)`,
+            where: [
+              s(r`I_{\mathrm{dn},h},\,\mathbf{s}_{\odot,h}`, "direct normal irradiance of the hour and the unit vector towards the sun (hours with the sun up only)", "الإشعاع المباشر العمودي للساعة ومتجه الوحدة نحو الشمس (في ساعات وجود الشمس فوق الأفق فقط)", "W/m², –"),
+              s(r`V_{\odot,h}`, "1 if no triangle of the model is on the ray from the person to the sun, 0 if one is", "[[1]] إن لم يكن على الشعاع من الشخص إلى الشمس أي مثلث من النموذج، و[[0]] إن وُجد", "–"),
+              s(r`\tau_{\odot,h}`, "product of the transmittances of the crowns on that ray (1 with no tree)", "حاصل ضرب نفاذيات التيجان على ذلك الشعاع ([[1]] بلا أشجار)", "–"),
+            ],
+          },
+          {
+            en: "Mean radiant temperature (six directions)", ar: "متوسط درجة الحرارة المشعّة (ستة اتجاهات)",
+            tex: r`S_h = \alpha_k \sum_{i=1}^{6} F_i\,K_{i,h} + \varepsilon_p \sum_{i=1}^{6} F_i\,L_{i,h}, \qquad T_{\mathrm{mrt},h} = \left(\frac{S_h}{\varepsilon_p\,\sigma}\right)^{1/4} - 273.15`,
+            where: [
+              s(r`F_i`, "plane weights of the person: 0.22 for each of the four sides, 0.06 up and 0.06 down (they add to 1)", "أوزان مستويات الشخص: [[0.22]] لكل جانب من الجوانب الأربعة، و[[0.06]] لأعلى و[[0.06]] لأسفل (مجموعها [[1]])", "–"),
+              s(r`\alpha_k,\,\varepsilon_p`, "shortwave absorptance 0.70 and longwave emissivity 0.95 of the person", "امتصاصية الشخص للموجة القصيرة [[0.70]] وانبعاثيته للموجة الطويلة [[0.95]]", "–"),
+              s(r`T_{\mathrm{mrt},h}`, "mean radiant temperature of the standing person (body centre 1.1 m above the ground cell)", "متوسط درجة الحرارة المشعّة للشخص الواقف (مركز الجسم على [[1.1 م]] فوق خلية الأرض)", "°C"),
+            ],
+            noteEn: "In a uniform enclosure at T (no shortwave) this gives exactly T.",
+            noteAr: "في حيّز منتظم عند حرارة T (بلا موجة قصيرة) تعطي هذه المعادلة T تماماً.",
+          },
+        ],
+      },
+      {
+        en: "UTCI", ar: "UTCI",
+        eqs: [
+          {
+            en: "Vapour pressure", ar: "ضغط البخار",
+            tex: r`P_a = \frac{\mathrm{RH}}{100}\cdot\frac{e^{\,g(T)}}{1000}, \qquad g(T) = 2.7150305\,\ln T - \frac{2836.5744}{T^{2}} - \frac{6028.076559}{T} + 19.54263612 - 0.02737830188\,T + 1.6261698\times10^{-5}\,T^{2} + 7.0229056\times10^{-10}\,T^{3} - 1.8680009\times10^{-13}\,T^{4}`,
+            where: [
+              s(r`T`, "air temperature in K, T_a + 273.15", "حرارة الهواء بالكلفن، [[T_a + 273.15]]", "K"),
+              s(r`\mathrm{RH}`, "relative humidity of the hour (climate file)", "الرطوبة النسبية للساعة (ملف المناخ)", "%"),
+              s(r`P_a`, "vapour pressure (the formula UTCI was fitted with, not the one of the comfort chart)", "ضغط البخار (الصيغة التي ضُبط بها UTCI، لا صيغة مخطط الراحة)", "kPa"),
+            ],
+          },
+          {
+            en: "UTCI: the operational polynomial", ar: "UTCI: متعددة الحدود التشغيلية",
+            tex: r`\mathrm{UTCI} = T_a + f(T_a,\,v,\,D,\,P_a) = T_a + \sum_{j=1}^{210} a_j\,T_a^{\,p_j}\,v^{\,q_j}\,D^{\,r_j}\,P_a^{\,u_j}, \qquad D = T_{\mathrm{mrt}} - T_a, \quad v = \max(v_{10},\,0.5)`,
+            where: [
+              s(r`a_j;\ p_j,\,q_j,\,r_j,\,u_j`, "coefficient and the powers of T_a, v, D and P_a of term j (the table of Bröde et al. 2012 in src/climate/utci.ts, checked against pythermalcomfort)", "معامل الحد j وأسس [[T_a]] و[[v]] و[[D]] و[[P_a]] فيه (جدول Bröde وآخرين 2012 في [[src/climate/utci.ts]]، مفحوص مقابل pythermalcomfort)", "–"),
+              s(r`T_a,\,v_{10}`, "air temperature and the 10 m wind of the climate file (the same for every person); wind under 0.5 m/s is evaluated at 0.5", "حرارة الهواء ورياح [[10 م]] في ملف المناخ (نفسها لكل شخص)؛ والرياح الأقل من [[0.5 م/ث]] تُقيَّم عند [[0.5]]", "°C, m/s"),
+            ],
+            noteEn: "Valid for T_a −50 to 50 °C, D −30 to 70 K, v₁₀ 0.5 to 17 m/s, RH 0 to 100 %, P_a up to 5 kPa; a calm hour is evaluated at 0.5 m/s and counted, any other value outside is left blank.",
+            noteAr: "تصح لـ [[T_a]] من [[−50]] إلى [[50 °م]]، و[[D]] من [[−30]] إلى [[70 K]]، و[[v₁₀]] من [[0.5]] إلى [[17 م/ث]]، والرطوبة من [[0]] إلى [[100 %]]، و[[P_a]] حتى [[5 kPa]]؛ والساعة الهادئة تُقيَّم عند [[0.5 م/ث]] وتُحصى، وأي قيمة أخرى خارج المدى تُترك فارغة.",
+          },
+          {
+            en: "One hour for every person: seven coefficients and a Horner sum", ar: "ساعة واحدة لكل الأشخاص: سبعة معاملات ومجموع هورنر",
+            tex: r`c_k = [\,k = 0\,]\,T_a + \sum_{j=1}^{210} [\,r_j = k\,]\;a_j\,T_a^{\,p_j}\,v^{\,q_j}\,P_a^{\,u_j}\quad(k = 0,\dots,6), \qquad \mathrm{UTCI} = c_0 + D\Big(c_1 + D\Big(c_2 + D\big(c_3 + D(c_4 + D(c_5 + D\,c_6))\big)\Big)\Big)`,
+            where: [
+              s(r`c_k`, "coefficient of D^k for the hour (T_a, v and P_a are shared by every person in an hour); c₀ includes the leading T_a", "معامل [[D^k]] للساعة ([[T_a]] و[[v]] و[[P_a]] مشتركة بين كل الأشخاص في الساعة)؛ و[[c₀]] تشمل [[T_a]] الأول", "°C / K^k"),
+            ],
+            noteEn: "A map costs one collapse per hour and one 7-term sum per person and hour; the result equals the 210-term sum to about 10⁻¹¹ °C.",
+            noteAr: "تكلّف الخريطة اختزالاً واحداً في الساعة ومجموعاً من 7 حدود لكل شخص وساعة؛ والناتج يساوي مجموع الحدود الـ210 إلى نحو [[10⁻¹¹ °م]].",
+          },
+        ],
+      },
+    ],
+  },
   // ===================================================================== daylight (src/daylight/*.ts)
   daylight: {
     groups: [
