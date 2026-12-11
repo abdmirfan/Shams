@@ -737,6 +737,7 @@ export class App implements ProjectHost {
         this.radiation.reset(); // and for its climate file
         this.analyses.modelChanged();
         this.climate.reset(); // charts load the new city's climate file
+        this.future.ensure(); // back on the future file's own city: build it
         this.rebuildSunPath();
         this.updateSun();
         this.renderPanel();
@@ -776,9 +777,11 @@ export class App implements ProjectHost {
       f.status === "applied" ? fmt(T.futureApplied, { f: f.label })
       : f.status === "building" ? fmt(T.futureBuilding, { f: f.label })
       : f.status === "notApplied" ? fmt(T.futureNotApplied, { f: f.label, c: site ? site.name[lang()] : f.recipe.site, r: f.recipe.baseRelease })
+      : f.status === "retry" ? fmt(T.futureRetry, { f: f.label, why: f.error ?? "" })
       : fmt(T.futureFailed, { f: f.label, why: f.error ?? "" });
     const off = h("button", { class: "btn", onclick: () => void this.future.use(null) }, T.futureOff);
-    return [h("p", { class: f.status === "applied" || f.status === "building" ? "small" : "warn small", role: "note" }, text), off];
+    const again = f.status === "retry" ? h("button", { class: "btn", onclick: () => this.future.retry() }, T.futureTryAgain) : null;
+    return [h("p", { class: f.status === "applied" || f.status === "building" ? "small" : "warn small", role: "note" }, text), h("div", { class: "row-buttons" }, again, off)];
   }
 
   private panelSun(el: HTMLElement) {
