@@ -10,6 +10,7 @@ import { drawGrid, gridBuffers, gridDrawArrays, prepareAnalysis, type DrawArrays
 import { cumulativeSky, type SkyOptions, type SkyPeriod, type SkyWeather } from "./sky";
 import { DiffuseCache, orientToSky, pvCells, pvDirs, pvHours, pvSweep, type PvDirs, type PvHours, type PvSystemSpec, type PvWeather } from "../solar/pvgrid";
 import { skyExposure } from "../urban/svf";
+import { envelopeAt, envelopeFrames, type EnvelopeSetup, type SunFrame } from "../urban/envelope";
 import { computeSunHours, emptyOccluder, packOccluder, type PackedOccluder } from "./sunhours";
 
 export type Post = (msg: FromWorker, transfer?: Transferable[]) => void;
@@ -36,6 +37,7 @@ function copyDrawGrid(g: DrawGrid): DrawGrid {
 let drawCache: { key: number; grids: DrawGrid[] } | null = null;
 /** Hourly tables of the current PV run (pvSetup), reused by its pvChunk calls. */
 let pvCache: { key: number; hours: PvHours; dirs: PvDirs; spec: PvSystemSpec; diffuse: DiffuseCache } | null = null;
+let envCache: { key: number; frames: SunFrame[] } | null = null;
 
 export const CALLS: Record<string, (args: any) => unknown> = {
   /** Cumulative sky of a period (sky.ts): ~90-200 ms for a year. */
@@ -80,6 +82,15 @@ export const CALLS: Record<string, (args: any) => unknown> = {
   pvSweep: (a: { key: number; north: number; tiltStep?: number; azStep?: number }) => {
     if (!pvCache || pvCache.key !== a.key) throw new Error("pvSweep: run tables not in this worker");
     return pvSweep(pvCache.hours, pvCache.dirs, pvCache.spec, a.north, a.tiltStep, a.azStep);
+  },
+  /** Solar envelope tables for one run (urban/envelope.ts), kept per worker under `key`. */
+  envelopeSetup: (a: EnvelopeSetup) => {
+    envCache = { key: a.key, frames: envelopeFrames(a) };
+    return envCache.frames.length;
+  },
+  envelopeChunk: (a: { key: number; points: Float64Array }) => {
+    if (!envCache || envCache.key !== a.key) throw new Error("envelopeChunk: run tables not in this worker");
+    return envelopeAt(envCache.frames, a.points);
   },
   /** Sky exposure per cell (urban/svf.ts). */
   skyExposure: (a: { bits: Uint32Array; normals: Float32Array; dirs: { count: number; vectors: Float32Array }; twoSided: boolean }) =>
