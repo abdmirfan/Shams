@@ -1034,6 +1034,102 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
     ],
   },
 
+  // ===================================================================== daylight (src/daylight/*.ts)
+  daylight: {
+    groups: [
+      {
+        en: "Materials sent to Radiance", ar: "المواد المرسلة إلى Radiance",
+        eqs: [
+          {
+            en: "Glass transmissivity from visible transmittance", ar: "نفاذية الزجاج من النفاذية المرئية",
+            tex: r`t_n = \frac{\sqrt{0.8402528435 + 0.0072522239\,T_n^{2}} - 0.9166530661}{0.0036261119\,T_n}`,
+            where: [
+              s(r`T_n`, "visible transmittance of the glazing at normal incidence (library value), limited to 0.01–0.99", "النفاذية المرئية للزجاج عند السقوط العمودي (قيمة المكتبة)، محدودة بين [[0.01]] و[[0.99]]", "–"),
+              s(r`t_n`, "transmissivity written in the Radiance glass modifier (the same for red, green and blue)", "النفاذية المكتوبة في معدِّل glass في Radiance (نفسها للأحمر والأخضر والأزرق)", "–"),
+            ],
+            noteEn: "Radiance's glass adds the two surface reflections itself, so its transmissivity is higher than the transmittance of the pane (the manual's example: 0.88 gives 0.96).",
+            noteAr: "يضيف glass في Radiance الانعكاسين على السطحين بنفسه، فتكون نفاذيته أعلى من نفاذية اللوح (مثال الدليل: [[0.88]] يعطي [[0.96]]).",
+          },
+          {
+            en: "Opaque surface", ar: "السطح المعتم",
+            tex: r`\text{plastic}\;(\rho,\rho,\rho;\; \text{spec},\; \text{rough})`,
+            where: [s(r`\rho`, "visible reflectance of the material (library value or its stated default)", "الانعكاسية المرئية للمادة (قيمة المكتبة أو افتراضيها المعلن)", "–")],
+          },
+        ],
+      },
+      {
+        en: "Illuminance and daylight factor", ar: "الإضاءة ومعامل ضوء النهار",
+        eqs: [
+          {
+            en: "Illuminance of a sensor", ar: "إضاءة الحسّاس",
+            tex: r`E = 179\,(0.265\,R + 0.670\,G + 0.065\,B)`,
+            where: [
+              s(r`R, G, B`, "irradiance Radiance reports at the sensor, in each channel", "الإشعاع الذي يبلّغ عنه Radiance عند الحسّاس في كل قناة", "W/m²"),
+              s(r`E`, "illuminance on the sensor's upper side", "الإضاءة على الوجه العلوي للحسّاس", "lx"),
+              s(r`179`, "luminous efficacy of white light used by Radiance", "الفعالية الضوئية للضوء الأبيض التي يستعملها Radiance", "lm/W"),
+            ],
+          },
+          {
+            en: "CIE standard overcast sky and daylight factor", ar: "سماء CIE القياسية الملبّدة ومعامل ضوء النهار",
+            tex: r`L(\gamma) = L_z\,\frac{1 + 2\sin\gamma}{3}, \qquad E_{\text{out}} = \frac{7}{9}\,\pi\,L_z = 179 \times 55.866 = 10\,000\ \text{lx}, \qquad \mathrm{DF} = 100\,\frac{E}{E_{\text{out}}}`,
+            where: [
+              s(r`\gamma`, "altitude of a sky point above the horizon", "ارتفاع نقطة من السماء فوق الأفق", "°"),
+              s(r`L_z`, "zenith luminance, set so that an unobstructed horizontal plane gets E_out", "سطوع السمت، مضبوط ليعطي مستوى أفقياً غير محجوب الإضاءة [[E_out]]", "cd/m²"),
+              s(r`\mathrm{DF}`, "daylight factor of the sensor", "معامل ضوء النهار للحسّاس", "%"),
+            ],
+            noteEn: "Moon & Spencer (1942) / CIE S 011. The ground below the horizon glows with the ground reflectance (0.2 by default). The summary share is the area of cells with DF ≥ 2 %, divided by the area of all cells.",
+            noteAr: "Moon & Spencer (1942) / CIE S 011. وتتوهّج الأرض تحت الأفق بانعكاسية الأرض ([[0.2]] افتراضياً). والنسبة في الملخص هي مساحة الخلايا ذات [[DF ≥ 2 %]] مقسومة على مساحة كل الخلايا.",
+          },
+        ],
+      },
+      {
+        en: "Annual daylight coefficients", ar: "معاملات ضوء النهار السنوية",
+        eqs: [
+          {
+            en: "Hourly illuminance with the exact sun", ar: "الإضاءة الساعية مع الشمس الدقيقة",
+            tex: r`E(s,h) = 179 \sum_{c} w_c \Big[ \sum_{p} \mathrm{DC}^{\text{tot}}_{s,p,c}\, S^{\text{tot}}_{p,h,c} \;-\; \sum_{p} \mathrm{DC}^{\text{dir}}_{s,p,c}\, S^{\text{dir}}_{p,h,c} \;+\; \mathrm{SUN}_{s,h,c} \Big]`,
+            where: [
+              s(r`\mathrm{DC}^{\text{tot}}`, "rcontrib: sensor irradiance per unit radiance of sky patch p (145 Tregenza patches and the ground), all bounces", "rcontrib: إشعاع الحسّاس لكل وحدة سطوع من رقعة السماء p ([[145]] رقعة تريغنزا والأرض)، بكل الارتدادات", "m²·sr"),
+              s(r`S^{\text{tot}}`, "gendaymtx: radiance of every patch in hour h, with the sun spread over the nearest patches", "gendaymtx: سطوع كل رقعة في الساعة h، والشمس موزعة على أقرب الرقع", "W/(m²·sr)"),
+              s(r`\mathrm{DC}^{\text{dir}},\, S^{\text{dir}}`, "the same two terms for direct sky view only (one bounce, black opaque surfaces) and the sun-only sky (gendaymtx -d); their product is the smeared sun taken out", "الحدّان نفساهما لرؤية السماء المباشرة فقط (ارتداد واحد وأسطح معتمة سوداء) ولسماء الشمس وحدها ([[gendaymtx -d]])؛ وحاصل ضربهما الشمس الموزعة التي تُزال", "–"),
+              s(r`\mathrm{SUN}`, "rcontrib with no bounces: the sun of hour h at its true position, coefficient times the sun's radiance (gendaymtx -D)", "rcontrib بلا ارتدادات: شمس الساعة h في موضعها الحقيقي، المعامل في سطوع الشمس ([[gendaymtx -D]])", "W/m²"),
+              s(r`w_c`, "photopic weights 0.265, 0.670, 0.065 for red, green, blue", "أوزان الرؤية الضوئية [[0.265]] و[[0.670]] و[[0.065]] للأحمر والأخضر والأزرق", "–"),
+            ],
+            noteEn: "Subramaniam (2017). Hours are the weather file's records (hh:00 to hh+1:00, local standard time; sun at hh:30). A small negative difference of the two sky terms in the dark is set to zero. Direct sun alone, for ASE, is 179 Σc wc SUN.",
+            noteAr: "Subramaniam (2017). الساعات هي سجلات ملف الطقس (من [[hh:00]] إلى [[hh+1:00]] بالتوقيت المحلي القياسي؛ والشمس عند [[hh:30]]). وأي فرق سالب صغير بين حدّي السماء في العتمة يُجعل صفراً. والشمس المباشرة وحدها، من أجل ASE، هي [[179 Σc wc SUN]].",
+          },
+        ],
+      },
+      {
+        en: "Metrics over the occupied hours", ar: "المقاييس على ساعات الإشغال",
+        eqs: [
+          {
+            en: "Daylight autonomy, continuous DA and UDI", ar: "استقلالية ضوء النهار والمستمرة وUDI",
+            tex: r`\mathrm{DA} = \frac{1}{N}\sum_{h\in O} [E_h \ge 300], \qquad \mathrm{cDA} = \frac{1}{N}\sum_{h\in O} \min\!\Big(1, \frac{E_h}{300}\Big), \qquad \mathrm{UDI}_{\text{useful}} = \frac{1}{N}\sum_{h\in O} [100 \le E_h \le 3000]`,
+            where: [
+              s(r`O,\; N`, "occupied hours of the year (every day 8:00 to 18:00 by default) and their number (3,650)", "ساعات الإشغال في السنة (كل يوم من [[8:00]] إلى [[18:00]] افتراضياً) وعددها ([[3,650]])", "h"),
+              s(r`E_h`, "illuminance of the sensor in hour h", "إضاءة الحسّاس في الساعة h", "lx"),
+              s(r`[\cdot]`, "1 when the condition holds, else 0; UDI below is E < 100 and above is E > 3000", "[[1]] إذا تحقق الشرط وإلا [[0]]؛ وUDI الأدنى هو [[E < 100]] والأعلى [[E > 3000]]", "–"),
+            ],
+            noteEn: "Reinhart & Walkenhorst (2001); Rogers (2006); Nabil & Mardaljevic (2005).",
+            noteAr: "Reinhart & Walkenhorst (2001)؛ Rogers (2006)؛ Nabil & Mardaljevic (2005).",
+          },
+          {
+            en: "Spatial daylight autonomy and annual sunlight exposure", ar: "الاستقلالية المكانية والتعرض السنوي لضوء الشمس",
+            tex: r`\mathrm{sDA} = \frac{\sum_i a_i\,[\mathrm{DA}_i \ge 0.5]}{\sum_i a_i}, \qquad \mathrm{ASE} = \frac{\sum_i a_i\,[H_i > 250]}{\sum_i a_i}, \qquad H_i = \sum_{h\in O} [E^{\text{sun}}_{i,h} \ge 1000]`,
+            where: [
+              s(r`a_i`, "area of cell i", "مساحة الخلية i", "m²"),
+              s(r`E^{\text{sun}}`, "illuminance from direct sun alone, no reflections (179 Σc wc SUN)", "الإضاءة من الشمس المباشرة وحدها دون انعكاسات ([[179 Σc wc SUN]])", "lx"),
+              s(r`H_i`, "occupied hours with at least 1000 lx of direct sun", "ساعات الإشغال التي فيها [[1000]] لوكس على الأقل من الشمس المباشرة", "h"),
+            ],
+            noteEn: "IES LM-83. The operable-blinds rule of LM-83 is not applied yet.",
+            noteAr: "IES LM-83. وقاعدة الستائر القابلة للتشغيل في LM-83 لم تُطبَّق بعد.",
+          },
+        ],
+      },
+    ],
+  },
+
   // ===================================================================== solarAccess (src/urban/envelope.ts)
   solarAccess: {
     groups: [

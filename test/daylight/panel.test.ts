@@ -1,0 +1,373 @@
+/**
+ * The Daylight panel (src/ui/analyses/daylight.ts) with a fake DOM, in-process workers and a fake
+ * Radiance runner: settings, texts in both languages, the floor sensors, the scene sent to Radiance,
+ * the three modes, annual metrics through the worker reducer, cancel, stale results, CSV and disposal.
+ */
+import { readFileSync } from "node:fs";
+import * as THREE from "three";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { parseEpw } from "../../src/climate/epw";
+import { setRadianceExec, getRadianceExec, radianceAvailable } from "../../src/daylight/exec";
+import { ar } from "../../src/i18n/ar";
+import { en } from "../../src/i18n/en";
+import { FakeEl, fakeHost, fakePool, installDom } from "../urban/fakes";
+import { fakeRadExec } from "./fakeexec";
+import { roomModel } from "./room";
+
+const epwText = readFileSync("data/epw/2026.2/IRQ_Baghdad_ERA5-Shams_2026.2.epw", "utf8");
+vi.mock("../../src/climate/builtin", async () => {
+  const { parseEpw: parse } = await import("../../src/climate/epw");
+  return { loadBuiltinClimate: async () => ({ data: parse(epwText), label: "Baghdad ERA5 test", credit: "", text: epwText }) };
+});
+const saved: { name: string; text: string }[] = [];
+vi.mock("../../src/export/save", () => ({
+  pickSaveTarget: async (name: string) => ({ label: name, write: async (blob: Blob) => { saved.push({ name, text: await blob.text() }); } }),
+}));
+
+type Mod = typeof import("../../src/ui/analyses/daylight");
+let dl: Mod;
+type Priv = { pool: unknown; result: any; running: AbortController | null; error: string | null };
+
+beforeAll(async () => {
+  installDom();
+  dl = await import("../../src/ui/analyses/daylight");
+});
+afterEach(() => setRadianceExec(null));
+
+function panelFor(root: THREE.Object3D, o: { north?: number } = {}) {
+  const h = fakeHost(root, o.north ?? 0);
+  const panel = new dl.DaylightPanel(h.host);
+  (panel as unknown as Priv).pool = fakePool(2);
+  return { h, panel, p: panel as unknown as Priv };
+}
+const render = (panel: { render(el: never): void }) => { const el = new FakeEl("div"); panel.render(el as never); return el; };
+
+describe("registry and settings", () => {
+  it("is the daylight module of the daylight tab", async () => {
+    const { ANALYSES } = await import("../../src/ui/analyses");
+    const { TAB_ICONS } = await import("../../src/ui/analyses/panels");
+    const m = ANALYSES.find((a) => a.id === "daylight");
+    expect(m?.tab).toBe("daylight");
+    expect(m?.title()).toBe("Daylight");
+    expect(TAB_ICONS.daylight).toBeTruthy();
+    expect(ar.daylight.title).toBe("ضوء النهار");
+  });
+
+  it("defaults: daylight factor, 0.75 m, 0.5 m, standard, ground 0.2, LM-83 hours", () => {
+    expect(dl.defaultDaylightSettings()).toEqual({
+      mode: "df", layers: null, height: 0.75, cellSize: 0.5, quality: "standard", ground: 0.2, sky: "clear", month: 3, day: 21, hour: 12, occStart: 8, occEnd: 18, metric: "da",
+    });
+  });
+
+  it("round-trips through the panel; undefined gives the defaults; junk is cleaned", () => {
+    const h = fakeHost();
+    const p = new dl.DaylightPanel(h.host);
+    const s = { mode: "annual" as const, layers: ["Floor"], height: 0.85, cellSize: 1, quality: "high" as const, ground: 0.3, sky: "epw" as const, month: 6, day: 30, hour: 9.5, occStart: 9, occEnd: 17, metric: "udiUseful" as const };
+    p.applySettings(JSON.parse(JSON.stringify(s)));
+    expect(p.getSettings()).toEqual(s);
+    p.applySettings(undefined);
+    expect(p.getSettings()).toEqual(dl.defaultDaylightSettings());
+    const c = dl.cleanDaylightSettings({ mode: "x", layers: [1, "A", ""], height: -3, cellSize: 0, quality: "ultra", ground: 7, sky: "foggy", month: 2, day: 31, hour: 30, occStart: -1, occEnd: 99, metric: "nope" });
+    expect(c).toEqual({ ...dl.defaultDaylightSettings(), layers: ["A"], height: 0, cellSize: 0.1, ground: 1, month: 2, day: 28, hour: 23.99, occStart: 0, occEnd: 24 });
+    expect(dl.cleanDaylightSettings("junk")).toEqual(dl.defaultDaylightSettings());
+    p.dispose();
+  });
+
+  it("the Methods page has a Daylight section in both languages with known sources", async () => {
+    const { methodsContent, SECTION_IDS, SOURCES } = await import("../../src/ui/methods-content");
+    expect(SECTION_IDS).toContain("daylight");
+    for (const lang of ["en", "ar"] as const) {
+      const sec = methodsContent[lang].sections.find((x) => x.id === "daylight")!;
+      expect(sec.method.length).toBeGreaterThan(1000);
+      for (const k of sec.sources) expect(SOURCES[k], k).toBeTruthy();
+      expect(sec.validation!.rows.length).toBeGreaterThanOrEqual(5);
+    }
+    expect(methodsContent.en.sections.find((x) => x.id === "daylight")!.method).toMatch(/179 Σc wc \[ DCtot·Stot − DCdir·Sdir \+ SUN \]/);
+    for (const k of ["lm83", "nabil05", "reinhart01"]) expect(SOURCES[k]).toBeTruthy();
+    expect(methodsContent.en.sections.find((x) => x.id === "daylight")!.limits.join(" ")).toMatch(/blinds is not applied yet/);
+  });
+});
+
+describe("texts", () => {
+  const keys = (o: unknown, p = ""): string[] => (o && typeof o === "object" && !Array.isArray(o) ? Object.entries(o).flatMap(([k, v]) => keys(v, `${p}${k}.`)) : [p.slice(0, -1)]);
+  const get = (o: unknown, k: string) => k.split(".").reduce((x: any, p) => x?.[p], o);
+  const ph = (s: unknown) => (typeof s === "string" ? (s.match(/\{\w+\}/g) ?? []).sort().join() : "");
+  it("daylight: same keys in English and Arabic, same placeholders, Arabic is Arabic", () => {
+    expect(keys(ar.daylight).sort()).toEqual(keys(en.daylight).sort());
+    for (const k of keys(en.daylight)) {
+      const e = get(en.daylight, k), a = get(ar.daylight, k);
+      expect(ph(a), k).toBe(ph(e));
+      expect(typeof a, k).toBe(typeof e);
+      if (typeof a === "string") expect(a.length, k).toBeGreaterThan(0);
+    }
+    const flat = (o: unknown): string[] => (typeof o === "string" ? [o] : o && typeof o === "object" ? Object.values(o).flatMap(flat) : []);
+    for (const s of flat(ar.daylight)) expect(s).toMatch(/[؀-ۿ]|^[\sA-Za-z0-9/().°%-]+$/);
+    expect(en.daylight.noEngine).toBe("Radiance engine not available in this build");
+  });
+});
+
+describe("the engine adapter", () => {
+  it("an injected runner wins; window.__noorEngine.runEngine is found when none is injected; otherwise null", async () => {
+    const g = globalThis as { __noorEngine?: unknown };
+    expect(getRadianceExec()).toBeNull();
+    expect(radianceAvailable()).toBe(false);
+    const seen: string[] = [];
+    g.__noorEngine = { runEngine: async function (this: unknown, req: { program: string }) { seen.push(req.program + (this === g.__noorEngine ? "!" : "")); return { code: 0, stdout: "", stderr: "", files: [] }; } };
+    try {
+      await getRadianceExec()!({ jobId: "a", program: "oconv" }, {});
+      expect(seen).toEqual(["oconv!"]);
+      const fake = fakeRadExec();
+      setRadianceExec(fake);
+      expect(getRadianceExec()).toBe(fake);
+    } finally { delete g.__noorEngine; }
+    setRadianceExec(null);
+    expect(radianceAvailable()).toBe(false);
+  });
+});
+
+describe("without an engine", () => {
+  it("says so, disables Run, and run() reports it", async () => {
+    const { panel, p } = panelFor(roomModel().root);
+    const el = render(panel);
+    expect(el.text()).toContain("Radiance engine not available in this build");
+    expect(el.button(en.daylight.run)!.disabled).toBe(true);
+    await panel.run();
+    expect(p.error).toBe(en.daylight.noEngine);
+    expect(panel.exportData()).toBeNull();
+    panel.dispose();
+  });
+});
+
+describe("daylight factor", () => {
+  it("floor sensors 0.75 m up facing up, a Radiance scene of every triangle, CIE overcast sky, summary and export", async () => {
+    const fake = fakeRadExec({ rtrace: (x) => 2.79 + 0.01 * x });
+    setRadianceExec(fake);
+    const model = roomModel();
+    const { h, panel, p } = panelFor(model.root);
+    await panel.run();
+    expect(p.error).toBeNull();
+    expect(h.tasks).toEqual([en.daylight.task]);
+    // Sky and scene.
+    const sky = fake.calls.find((c) => c.program === "gensky")!;
+    expect(sky.args!.slice(0, 7)).toEqual(["-ang", "45", "0", "-c", "-B", "55.8659", "-g"]);
+    const oconv = fake.calls.find((c) => c.program === "oconv")!;
+    expect(oconv.args![0]).toBe("sky.rad");
+    const sceneText = oconv.files!.filter((f) => /^scene\d+\.rad$/.test(f.name)).map((f) => f.text).join("");
+    expect(sceneText.split("\n").filter(Boolean)).toHaveLength(20);
+    const mats = oconv.files!.find((f) => f.name === "materials.rad")!.text;
+    expect(mats).toMatch(/void glass m\d+ 0 0 3/);
+    expect(mats.match(/void plastic/g)!.length).toBeGreaterThanOrEqual(2);
+    // Sensors: a 6 x 5 m floor at 0.5 m is 12 x 10 cells, 0.75 m above the floor, normal up.
+    const rt = fake.calls.find((c) => c.program === "rtrace")!;
+    const lines = rt.stdin!.split("\n").filter(Boolean).map((l) => l.split(" ").map(Number));
+    expect(lines).toHaveLength(120);
+    expect(lines.every((l) => Math.abs(l[2] - 0.75) < 1e-6 && l[3] === 0 && l[4] === 0 && l[5] === 1)).toBe(true);
+    // Result.
+    const ex = panel.exportData()!;
+    expect(ex.kind).toBe("daylight");
+    expect(ex.grids[0].count).toBe(120);
+    expect(ex.legendTitle).toBe(en.daylight.legendDf);
+    const r = p.result;
+    expect(r.stats.mean).toBeGreaterThan(4.9);
+    expect(r.stats.mean).toBeLessThan(5.3);
+    expect(r.stats.share).toBe(1);
+    expect(ex.csv.comments.join("\n")).toMatch(/Quality: standard; ground reflectance 0\.20; sensors 120 at 0\.75 m/);
+    expect(h.scene.children).toContain(ex.root);
+    expect(ex.root.children.length).toBe(1);
+    const el = render(panel);
+    expect(el.text()).toContain(en.daylight.meanDf);
+    expect(el.text()).toContain("DF of 2 % or more");
+    const legend = h.parent.find((e) => e.className === "legend")[0];
+    expect(legend.hidden).toBe(false);
+    expect(legend.text()).toContain(en.daylight.legendDf);
+    panel.setActive(false);
+    expect(ex.root.visible).toBe(false);
+    expect(legend.hidden).toBe(true);
+    panel.dispose();
+  }, 60_000);
+
+  it("the north angle turns the scene and the sensors (north-up frame)", async () => {
+    const fake = fakeRadExec();
+    setRadianceExec(fake);
+    const { panel } = panelFor(roomModel().root, { north: 90 });
+    await panel.run();
+    const rt = fake.calls.find((c) => c.program === "rtrace")!;
+    const sx = rt.stdin!.split("\n").filter(Boolean).map((l) => l.split(" ").map(Number));
+    // Model x spans -3..3 and y -2.5..2.5; rotated by -90 degrees about Z the extents swap.
+    const xs = sx.map((l) => l[0]), ys = sx.map((l) => l[1]);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(4);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(5);
+    panel.dispose();
+  }, 60_000);
+
+  it("only the ticked layers give floor; a downward-facing floor and a missing floor are reported", async () => {
+    setRadianceExec(fakeRadExec());
+    const a = panelFor(roomModel().root);
+    a.panel.applySettings({ ...dl.defaultDaylightSettings(), layers: ["Walls"] });
+    await a.panel.run();
+    expect(a.p.error).toBe(en.daylight.noFloor);
+    a.panel.dispose();
+    const b = panelFor(roomModel({ floorUp: false }).root);
+    await b.panel.run();
+    expect(b.p.error).toBe(en.daylight.noFloor);
+    b.panel.dispose();
+    // The layer list in the panel: every analysis layer is a checkbox.
+    const c = panelFor(roomModel().root);
+    const el = render(c.panel);
+    for (const name of ["Floor", "Ceiling", "Walls", "Window"]) expect(el.text()).toContain(name);
+    expect(dl.analysisLayerNames(roomModel({ boxes: [{ name: "Site neighbour", x0: 8, x1: 10, y0: 0, y1: 4, z1: 6 }] }).root)).not.toContain("Site neighbour");
+    c.panel.dispose();
+  }, 60_000);
+
+  it("more sensors than the cap: a clear message with the spacing that fits", async () => {
+    setRadianceExec(fakeRadExec());
+    const { panel, p } = panelFor(roomModel({ w: 100, d: 100 }).root);
+    await panel.run();
+    expect(p.error).toContain("40,000 sensors is more than the 20,000 the Standard quality allows");
+    expect(p.error).toMatch(/spacing of 0\.71 m or more/);
+    expect(p.result).toBeNull();
+    panel.dispose();
+  }, 60_000);
+
+  it("a failing Radiance program shows its message", async () => {
+    setRadianceExec(fakeRadExec({ failOn: "rtrace" }));
+    const { panel, p } = panelFor(roomModel().root);
+    await panel.run();
+    expect(p.error).toMatch(/rtrace failed \(1\): rtrace: fake failure/);
+    panel.dispose();
+  }, 60_000);
+
+  it("a model change clears the result; dispose frees the GPU objects", async () => {
+    setRadianceExec(fakeRadExec());
+    const { h, panel, p } = panelFor(roomModel().root);
+    await panel.run();
+    const ex = panel.exportData()!;
+    const geoms: THREE.BufferGeometry[] = [];
+    ex.root.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g) { geoms.push(g); g.addEventListener("dispose", () => geoms.splice(geoms.indexOf(g), 1)); } });
+    expect(geoms.length).toBe(1);
+    panel.onModelChange();
+    expect(panel.exportData()).toBeNull();
+    expect(geoms.length).toBe(0);
+    await panel.run();
+    expect(p.result).not.toBeNull();
+    const ex2 = panel.exportData()!;
+    panel.dispose();
+    expect(h.scene.children).not.toContain(ex2.root);
+    expect(ex2.root.children).toHaveLength(0);
+  }, 60_000);
+});
+
+describe("illuminance at a moment", () => {
+  it("CIE skies place the sun by NOAA; the sun below the horizon is refused", async () => {
+    const fake = fakeRadExec({ rtrace: () => 1 });
+    setRadianceExec(fake);
+    const { panel, p } = panelFor(roomModel().root);
+    panel.applySettings({ ...dl.defaultDaylightSettings(), mode: "point", sky: "intermediate", month: 3, day: 21, hour: 12 });
+    await panel.run();
+    expect(p.error).toBeNull();
+    const sky = fake.calls.find((c) => c.program === "gensky")!;
+    expect(sky.args![0]).toBe("-ang");
+    expect(+sky.args![1]).toBeGreaterThan(50);
+    expect(+sky.args![1]).toBeLessThan(65);
+    expect(sky.args).toContain("+i");
+    expect(p.result.stats.mean).toBeCloseTo(179, 6); // rtrace returned RGB 1 1 1 everywhere
+    expect(panel.exportData()!.legendTitle).toBe(en.daylight.legendLux);
+    expect(p.result.skyLabel).toContain("21 Mar 12:00");
+    panel.applySettings({ ...panel.getSettings(), hour: 2 });
+    await panel.run();
+    expect(p.error).toBe(en.daylight.sunDown);
+    panel.dispose();
+  }, 60_000);
+
+  it("a weather file hour uses gendaylit with the hour's DNI and DHI and the short-formula sun", async () => {
+    const fake = fakeRadExec({ rtrace: () => 0.5 });
+    setRadianceExec(fake);
+    const { panel, p } = panelFor(roomModel().root);
+    panel.applySettings({ ...dl.defaultDaylightSettings(), mode: "point", sky: "epw", month: 6, day: 21, hour: 11 });
+    await panel.run();
+    expect(p.error).toBeNull();
+    const epw = parseEpw(epwText);
+    const hoy = (31 + 28 + 31 + 30 + 31 + 20) * 24 + 11;
+    const sky = fake.calls.find((c) => c.program === "gendaylit")!;
+    expect(sky.args![sky.args!.indexOf("-W") + 1]).toBe(String(epw.dni[hoy]));
+    expect(sky.args![sky.args!.indexOf("-W") + 2]).toBe(String(epw.dhi[hoy]));
+    expect(p.result.skyLabel).toContain("11:00–12:00");
+    expect(p.result.climateLabel).toBe("Baghdad ERA5 test");
+    panel.applySettings({ ...panel.getSettings(), hour: 1 });
+    await panel.run();
+    expect(p.error).toBe(en.daylight.sunDown);
+    panel.dispose();
+  }, 60_000);
+});
+
+describe("annual metrics", () => {
+  it("run through the worker reducer: per-sensor metrics, summary, switchable map, CSV with a stamp", async () => {
+    const fake = fakeRadExec({ suns: 120, dc: 100 });
+    setRadianceExec(fake);
+    const { h, panel, p } = panelFor(roomModel().root);
+    panel.applySettings({ ...dl.defaultDaylightSettings(), mode: "annual" });
+    await panel.run();
+    expect(p.error).toBeNull();
+    const r = p.result;
+    expect(r.out.metrics.da).toHaveLength(120);
+    // Uniform 1 960 lx in every daylight hour: DA, cDA and UDI-useful are 1, no sun exposure.
+    expect(r.annual.da).toBeCloseTo(1, 6);
+    expect(r.annual.cda).toBeCloseTo(1, 6);
+    expect(r.annual.udiUseful).toBeCloseTo(1, 6);
+    expect(r.annual.sda).toBe(1);
+    expect(r.annual.ase).toBe(0);
+    expect(r.annual.occupiedHours).toBe(3650);
+    // The calls: skies, three octrees, three rcontrib per chunk.
+    expect(fake.calls.filter((c) => c.program === "gendaymtx")).toHaveLength(3);
+    expect(fake.calls.filter((c) => c.program === "rcontrib")).toHaveLength(3);
+    // The map switches metric; the legend follows.
+    const el = render(panel);
+    expect(el.text()).toContain(en.daylight.metricNames.da);
+    expect(el.text()).toContain("Spatial DA");
+    expect(el.text()).toContain("not applied yet");
+    expect(panel.exportData()!.legendTitle).toBe(en.daylight.legendMetric.da);
+    expect(panel.exportData()!.legend.max).toBe(100);
+    panel.applySettings({ ...panel.getSettings(), metric: "aseHours" });
+    const sel = el.find((e) => e.tagName === "select" && e.text().includes(en.daylight.metricNames.aseHours))[0];
+    sel.value = "aseHours";
+    sel.fire("change", { target: sel });
+    expect(panel.exportData()!.legendTitle).toBe(en.daylight.legendMetric.aseHours);
+    expect(panel.exportData()!.legend.max).toBe(250);
+    // CSV.
+    const csv = el.button(en.daylight.downloadCsv)!;
+    csv.fire("click");
+    await vi.waitFor(() => expect(saved.length).toBe(1));
+    const text = saved[0].text.replace(/^﻿/, "");
+    const lines = text.split(/\r?\n/);
+    expect(lines.some((l) => /^# Noor .* - daylight \(Radiance\); material library/.test(l))).toBe(true);
+    expect(text).toContain("Weather file: Baghdad ERA5 test");
+    expect(text).toContain("Quality: standard");
+    expect(text).toContain("not applied");
+    expect(text).toContain("Occupied hours: 8:00 to 18:00");
+    const head = lines.find((l) => l.startsWith("x_m"))!;
+    expect(head).toBe("x_m,y_m,z_m,area_m2,da_300lx_percent,cda_300lx_percent,udi_below_100lx_percent,udi_100_3000lx_percent,udi_above_3000lx_percent,ase_hours_over_1000lx_direct");
+    const rows = lines.slice(lines.indexOf(head) + 1).filter(Boolean);
+    expect(rows).toHaveLength(120);
+    expect(rows[0].split(",").slice(4)).toEqual(["100", "100", "0", "100", "0", "0"]);
+    expect(+rows[0].split(",")[2]).toBeCloseTo(0.75, 2);
+    saved.length = 0;
+    panel.dispose();
+    void h;
+  }, 120_000);
+
+  it("a cancel stops the run quietly and leaves no result", async () => {
+    setRadianceExec(fakeRadExec({ delayMs: 30 }));
+    const { h, panel, p } = panelFor(roomModel().root);
+    panel.applySettings({ ...dl.defaultDaylightSettings(), mode: "annual" });
+    const run = panel.run();
+    await vi.waitFor(() => expect(p.running).not.toBeNull());
+    await new Promise((r) => setTimeout(r, 120));
+    p.running!.abort();
+    await run;
+    expect(p.error).toBeNull();
+    expect(p.result).toBeNull();
+    expect(p.running).toBeNull();
+    expect(h.tasks).toEqual([en.daylight.task]);
+    panel.dispose();
+  }, 60_000);
+});
