@@ -42,6 +42,27 @@ export const FAN_EFFICIENCY = 0.55;
 export const FAN_PRESSURE_PA = 62.2703;
 export const PUMP_W_PER_M3S = 90;
 
+/** Blowdown concentration ratio: water bought = water evaporated x CR / (CR - 1). */
+export const BLOWDOWN_CONCENTRATION = 3;
+
+/**
+ * The pad's outlet dry-bulb (°C) for inlet dry-bulb and wet-bulb (°C), as EnergyPlus's ResearchSpecial direct cooler at
+ * fixed effectiveness computes it. The inlet is outdoor air after the fan (about 0.1 K warmer with Noor's fan).
+ */
+export function padOutletTemp(dryBulbIn: number, wetBulbIn: number, effectiveness: number): number {
+  return dryBulbIn - effectiveness * (dryBulbIn - wetBulbIn);
+}
+
+/**
+ * Water bought (litres per hour) for a cooler moving `dryAirKgPerS` of dry air and raising its humidity ratio from
+ * `wIn` to `wOut` (kg/kg): evaporation plus blowdown at BLOWDOWN_CONCENTRATION, water at 1000 kg/m³
+ * (EnergyPlus gives 0.5 % more, from water density at its temperature).
+ */
+export function padWaterLitresPerHour(dryAirKgPerS: number, wIn: number, wOut: number): number {
+  const evaporatedKgPerS = dryAirKgPerS * Math.max(0, wOut - wIn);
+  return evaporatedKgPerS * 3600 * (BLOWDOWN_CONCENTRATION / (BLOWDOWN_CONCENTRATION - 1));
+}
+
 export const evaporativeUnitName = (zone: string) => `${zone}_evaporative_cooler`;
 export const evaporativeHeaterName = (zone: string) => `${zone}_electric_heater`;
 
@@ -59,7 +80,7 @@ export function writeEvaporativeCooler(emit: Emit, sys: EvaporativeCooler, c: Ev
   emit("Fan:OnOff", [n("fan"), c.alwaysOn, FAN_EFFICIENCY, FAN_PRESSURE_PA, c.designFlow, 0.8, 1, c.oaNode, fanOut, null, null, "Evaporative cooler fans"]);
   emit("EvaporativeCooler:Direct:ResearchSpecial", [
     n("pad"), c.alwaysOn, sys.effectiveness, null, c.designFlow, "Autosize", PUMP_W_PER_M3S, null,
-    fanOut, c.inletNode, c.inletNode, null, 0, 3, null, null, null,
+    fanOut, c.inletNode, c.inletNode, null, 0, BLOWDOWN_CONCENTRATION, null, null, null,
   ]);
   // The pad needs a setpoint on its outlet; one far below any wet-bulb keeps it at full effectiveness
   // (a real pad does not modulate; the unit cycles on the room's thermostat instead).

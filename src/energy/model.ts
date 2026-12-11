@@ -228,7 +228,25 @@ export interface EvaporativeCooler {
   shutOffRh?: number | null;
 }
 
-export type HvacSystem = SplitHeatPump | EvaporativeCooler;
+/**
+ * Window air conditioner (مكيف شباك): cooling only, one unit per room, with an optional electric heater for winter.
+ * Details and sources: src/energy/hvac/window.ts.
+ */
+export interface WindowAC {
+  id: string;
+  names: { en: string; ar: string };
+  template: "window-ac";
+  /** Net energy efficiency ratio at 35 °C outdoor (Btu/Wh, fan included): cooling capacity / electric input. */
+  eer: number;
+  /** Winter heating: an electric heater sized from the heating design day, or none. */
+  heater: "electric" | "none";
+  /** true: the vent damper is open and the unit brings in the room's design outdoor air while its fan runs; false: the program's outdoor air enters separately. */
+  outdoorAir: boolean;
+  /** Outdoor dry-bulb (°C) above which the cooling curves are held. Default 55. */
+  coolingCurveMaxOutdoorC?: number;
+}
+
+export type HvacSystem = SplitHeatPump | EvaporativeCooler | WindowAC;
 
 export interface EnergyModel {
   schema: 1;

@@ -28,6 +28,7 @@ import { runPeriodDays, type RunOptions } from "./results";
 import type { DesignConditions } from "./design-days";
 import { COOL_CURVE_FIT_MAX_C, DEFAULT_COOL_CURVE_MAX_C, writeSplitHeatPump } from "./hvac/split";
 import { writeEvaporativeCooler } from "./hvac/evaporative";
+import { writeWindowAC } from "./hvac/window";
 import { systemOutputVariables } from "./hvac";
 
 export const IDF_VERSION = "25.2";
@@ -349,6 +350,8 @@ export function checkModel(model: EnergyModel): string[] {
   for (const h of model.hvacSystems ?? []) {
     claim(h.id, `system ${h.names.en}`);
     if (h.template === "split-heat-pump" && !(h.coolingCop > 0 && h.coolingCop < 15 && h.heatingCop > 0 && h.heatingCop < 15)) problems.push(`System ${h.id}: rated COPs must be between 0 and 15.`);
+    if (h.template === "window-ac" && !(h.eer > 0 && h.eer < 40)) problems.push(`System ${h.id}: EER must be between 0 and 40.`);
+    if ((h.template === "window-ac" || h.template === "split-heat-pump") && h.coolingCurveMaxOutdoorC !== undefined && !(h.coolingCurveMaxOutdoorC >= 35 && h.coolingCurveMaxOutdoorC <= 60)) problems.push(`System ${h.id}: cooling curve limit must be 35-60 °C.`);
     if (h.template === "evaporative-cooler") {
       if (!(h.effectiveness > 0 && h.effectiveness <= 1)) problems.push(`System ${h.id}: pad effectiveness must be above 0 and at most 1.`);
       if (!(h.airChangesPerHour > 0 && h.airChangesPerHour <= 120)) problems.push(`System ${h.id}: air changes per hour must be above 0 and at most 120.`);
@@ -584,6 +587,12 @@ export function writeIdf(input: IdfInput): IdfOutput {
       notes.push("Split-unit cooling curves are held at their limits below 21.1 °C outdoor air and outside 12.8-23.9 °C indoor wet-bulb.");
       if (input.designDays && input.designDays.cooling.dryBulb > maxC) notes.push(`The cooling design day (${input.designDays.cooling.dryBulb} °C) is above ${maxC} °C: units are sized with the curves held at their limit.`);
     }
+    const windows = usedSystems.filter((h) => h.template === "window-ac");
+    if (windows.length) {
+      const maxW = Math.max(...windows.map((h) => h.coolingCurveMaxOutdoorC ?? 55));
+      notes.push(`Window-AC cooling curves (a measured window unit) are used from 21.1 to ${maxW} °C outdoor air and 12.8-23.9 °C indoor wet-bulb, and held outside; at 52-55 °C they are at or just below units measured by ORNL.`);
+      if (windows.some((h) => h.heater === "none")) notes.push("Rooms with a window AC and no heater have no heating: every hour below the heating setpoint counts as unmet.");
+    }
     if (usedSystems.some((h) => h.template === "evaporative-cooler")) {
       notes.push("Evaporative coolers blow outdoor air through wet pads and cannot cool below the outdoor wet-bulb: on hot afternoons (dry or humid) the room stays above the cooling setpoint and those hours count as unmet. They run whenever the room is above its cooling setpoint, in any month. The program's outdoor air is added separately, also while the cooler runs.");
       if (usedSystems.some((h) => h.template === "evaporative-cooler" && h.shutOffRh == null)) notes.push("Evaporative coolers keep running however humid the room gets (no humidity shut-off is set): check the room humidity results, especially in humid places such as Basra.");
@@ -620,7 +629,7 @@ export function writeIdf(input: IdfInput): IdfOutput {
       if (hvac) {
         const sys = model.hvacSystems!.find((x) => x.id === room.hvacSystemId)!;
         const oaNode = `${zone}_oa_inlet`;
-        const withOa = !!oa && sys.template === "split-heat-pump" && sys.outdoorAir;
+        const withOa = !!oa && (sys.template === "split-heat-pump" || sys.template === "window-ac") && sys.outdoorAir;
         oaNodes.push(oaNode);
         const emit = (c: string, f: (string | number | null | undefined)[], m?: string) => w.obj(c, f, m);
         const eq = sys.template === "split-heat-pump"
@@ -629,6 +638,11 @@ export function writeIdf(input: IdfInput): IdfOutput {
             inletNode: `${zone}_supply`, exhaustNode: `${zone}_exhaust`, oaNode, outdoorAir: withOa,
             outdoorAirSchedule: withOa ? useSchedule(prog.ventilation!.scheduleId) ?? null : null,
           })]
+          : sys.template === "window-ac"
+          ? writeWindowAC(emit, sys, {
+            zone, availability: avail, alwaysOn: "Always_On", alwaysOff: "Always_Off", inletNode: `${zone}_supply`, exhaustNode: `${zone}_exhaust`, oaNode,
+            outdoorAir: withOa, outdoorAirSchedule: withOa ? useSchedule(prog.ventilation!.scheduleId) ?? null : null,
+          })
           : writeEvaporativeCooler(emit, sys, {
             zone, availability: avail, alwaysOn: "Always_On", inletNode: `${zone}_supply`, exhaustNode: `${zone}_exhaust`, oaNode,
             designFlow: roomVolume(room) * sys.airChangesPerHour / 3600,
@@ -645,7 +659,7 @@ export function writeIdf(input: IdfInput): IdfOutput {
         }
         // Supply air 13.9 °C (57 °F) cooling and 50 °C heating, as the DOE prototypes and Honeybee size zone equipment.
         w.obj("Sizing:Zone", [zone, "SupplyAirTemperature", 13.8888889, null, "SupplyAirTemperature", 50, null, 0.008, 0.008, withOa ? oa : null, 1.25, 1.15, "DesignDay"]);
-        w.obj("ZoneHVAC:EquipmentList", [`${zone}_equipment_list`, "SequentialLoad", ...eq.flatMap((e, i) => [e.type, e.name, i + 1, i + 1, null, null])]);
+        w.obj("ZoneHVAC:EquipmentList", [`${zone}_equipment_list`, "SequentialLoad", ...(eq as { type: string; name: string; cooling?: number; heating?: number }[]).flatMap((e, i) => [e.type, e.name, e.cooling ?? i + 1, e.heating ?? i + 1, null, null])]);
         w.obj("ZoneHVAC:EquipmentConnections", [zone, `${zone}_equipment_list`, `${zone}_supply`, `${zone}_exhaust`, `${zone}_air_node`, `${zone}_return`]);
         continue;
       }

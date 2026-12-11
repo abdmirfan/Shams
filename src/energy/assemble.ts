@@ -68,6 +68,14 @@ export const DEFAULT_HVAC_SYSTEMS: HvacSystem[] = [{
   effectiveness: 0.8,
   airChangesPerHour: 30,
   heater: "electric",
+}, {
+  // Sources for these values: src/energy/hvac/window.ts.
+  id: "window-ac-eer-8.5",
+  names: { en: "Window AC, older unit (EER 8.5), electric heater in winter", ar: "مكيف شباك قديم (EER 8.5)، مدفأة كهربائية شتاءً" },
+  template: "window-ac",
+  eer: 8.5,
+  heater: "electric",
+  outdoorAir: false,
 }];
 export const DEFAULT_HVAC_SYSTEM_ID = "split-901-2019";
 

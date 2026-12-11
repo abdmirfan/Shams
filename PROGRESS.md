@@ -218,6 +218,8 @@ Shared material system (docs/ladybug-parity.md sections 11-12). Library version 
 - Rooms merged (PR 5). The main thread wires the UI (room role, issues list, `services.rooms`, ground level).
 - BESTEST (Standard 140 Section 7): `tools/engines/bestest/`, results in its README and project files `validation/bestest/`. Opus review done (project files reviews/review-bestest.md): 41 of 42 annual loads in limits (650/950 with the ventilation fan, 960 sunspace as two rooms), 900 cooling fails (+10.8 % vs E+). Next: terrain setting in the UI (main thread); E2 real HVAC.
 - Energy model builder: `buildEnergyModel` (src/energy/assemble.ts) + default programs from DOE prototypes (programs-data.ts, Iraqi week) + construction set iraq-typical. E+ clean on 4 programs.
+- E2 real HVAC (docs/energy-hvac.md, Progress): system 1 split unit (PR 15), system 2 evaporative cooler (PR 18), system 3 window AC + heater (reviewed, merged 2026-12-11 ~12:10Z). Next when resumed: system 4 VRF + DOAS. Open items listed per system in docs/energy-hvac.md.
+- PAUSED 2026-12-11 ~12:10Z Baghdad 15:10 at Irfan's request (whole project); resume only on his go.
 
 ## PAUSED 2026-12-11 14:59 Baghdad (Irfan: pause the whole project; resume only on his go)
 Main build state at the pause (main 10f8ad6):

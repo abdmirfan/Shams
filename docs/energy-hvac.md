@@ -34,7 +34,7 @@ annual delivered energy per carrier within 5 % of Honeybee, or the difference ex
 |---|---|---|---|
 | 1 | Split unit, ductless (heat pump) / سبلت | Homes, small offices; the main system in Iraq | `ZoneHVAC:PackagedTerminalHeatPump` with DX coils, as Honeybee's "PTHP" (no outdoor air through the unit unless the program asks) |
 | 2 | Evaporative air cooler / مبردة هواء | Homes, schools, workshops; very common in dry summers | `ZoneHVAC:EvaporativeCoolerUnit` + `EvaporativeCooler:Direct:ResearchSpecial` (100 % outdoor air, relief through the zone); water use reported |
-| 3 | Window AC + electric or kerosene heater | Older homes | `ZoneHVAC:WindowAirConditioner` + `ZoneHVAC:Baseboard:Convective:Electric` (kerosene heater: fuel `FuelOilNo1`, labelled as an approximation) |
+| 3 | Window AC + electric heater | Older homes | `ZoneHVAC:PackagedTerminalAirConditioner` (as Honeybee's window AC) + `ZoneHVAC:Baseboard:Convective:Electric`; kerosene heater later |
 | 4 | VRF with DOAS / VRF | Offices, hotels, newer apartments | `AirConditioner:VariableRefrigerantFlow` + terminal units, plus `AirLoopHVAC` DOAS (optional heat recovery) |
 | 5 | Packaged rooftop unit (PSZ-AC) | Shops, halls | `AirLoopHVAC:UnitarySystem` per zone, DX cooling, gas or electric heating, economiser per climate rule |
 | 6 | Fan coils + chilled-water plant + DOAS | Hotels, hospitals, large offices | Air-cooled chillers, boiler, `ZoneHVAC:FourPipeFanCoil`, plant loops with pumps |
@@ -108,3 +108,25 @@ room-humidity shut-off. Results: total (enthalpy) cooling per room, heater heat,
 - Open: pump power for Iraqi coolers (EnergyPlus's 90 W per m³/s gives 150 W for a 6000 m³/h unit, likely high; no cited
   figure); fan power of real Iraqi units; the program's outdoor air is still added separately while the cooler runs (small
   next to 30 ACH).
+
+**System 3, window AC + electric heater (مكيف شباك): built.** `src/energy/hvac/window.ts`. One
+`ZoneHVAC:PackagedTerminalAirConditioner` per room (outdoor-air mixer, single-speed DX coil, on/off fan cycling with the
+compressor, built-in heating coil kept off) and an optional electric heater (`ZoneHVAC:Baseboard:Convective:Electric`).
+Efficiency is a net EER (fan included) entered as the coil COP with a zero-power fan, as openstudio-standards/Honeybee do.
+Curves: NREL-measured 10.7 EER window unit (Winkler et al. 2013, via openstudio-standards), used to 55 °C; at 52/55 °C they
+sit inside ORNL's measured mini-split range. The EIR-vs-flow curve is normalised to 1 at rated flow (the shipped one is
+1.155, a hidden 13 % efficiency cut). Vent damper closed by default (`outdoorAir: false`, program air separately).
+- Preset: `window-ac-eer-8.5` (older unit, the openstudio-standards/Honeybee value) with an electric heater. A high-efficiency
+  preset (US DOE CEER 16.0 from May 2026, 88 FR 34298) was dropped in review: such ratings need inverter units credited at
+  part load, which a single-speed coil with these curves cannot represent (needs a variable-speed coil, later).
+- Review (project files `reviews/review-window-ac.md`) fixes: curves held inside the DOE packaged domain (12.8-23.9 °C
+  indoor wet-bulb, 21.1 °C up to 55 °C outdoor); heater heats first (the unit's fan no longer runs through heating hours);
+  with the vent open the fan runs on the program's outdoor-air schedule; rated fan-power fields 0 (net EER); curve limit
+  checked (35-60 °C).
+- Honeybee (`validation/honeybee-hvac/RESULTS.md`): identical at equal sizes once its flow curve is normalised
+  (cooling electricity 0.00 %, heater 0.01 %); as shipped it uses 13 % more cooling electricity.
+- 4 default programs in Baghdad: 0 warnings, 0 severe.
+- Open: Iraqi window-unit efficiencies (no cited survey); rated capacity per unit size (one unit per room, autosized);
+  the window curves' steep indoor wet-bulb slope (about 25 % more input than the split's curve at 14.5 °C wet-bulb, the
+  Baghdad median; holding at 17 °C would cut cooling electricity about 10 %) until the source test range is found; rated
+  SHR 0.65 (0.75 changes cooling electricity about 10 %). The Honeybee twin was compared before these fixes (equal model).

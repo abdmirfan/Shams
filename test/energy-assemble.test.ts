@@ -162,6 +162,12 @@ describe("buildEnergyModel", () => {
         mkdirSync(join(d, "evap"), { recursive: true });
         writeFileSync(join(d, "evap", "in.idf"), eo.idf);
         for (const f of eo.files) writeFileSync(join(d, "evap", f.name), f.text);
+        // And with window ACs (older unit, electric heaters).
+        const wm = buildEnergyModel(rooms, { northDeg: 0, modelSha: "t", programId: prog.id, hvacSystemId: "window-ac-eer-8.5" }).model;
+        const wo = writeIdf({ model: wm, options: { mode: "hvac" }, thermal: libraryThermal(), site, designDays });
+        mkdirSync(join(d, "window"), { recursive: true });
+        writeFileSync(join(d, "window", "in.idf"), wo.idf);
+        for (const f of wo.files) writeFileSync(join(d, "window", f.name), f.text);
       }
     });
   }
