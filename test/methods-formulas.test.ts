@@ -24,7 +24,7 @@ import { rackCoverage } from "../src/solar/pvrun";
 import { optimumTilt } from "../src/solar/pvtilt";
 import { radiationDirections } from "../src/analysis/radiation";
 import { packOccluder } from "../src/analysis/sunhours";
-import { mrtCells, mrtTables, PERSON, planeWeights, SIGMA, tmrtFromPlanes, type MrtSetup } from "../src/urban/mrt";
+import { mrtCells, mrtTables, PERSON, planeWeights, SIGMA, tmrtFromPlanes, WORLD_PLANES, type MrtSetup } from "../src/urban/mrt";
 import { makeClosestHit } from "../src/urban/mrtrays";
 import { buildTreeIndex, traceTrees, treeRayScratch, type Tree } from "../src/urban/trees";
 import { UTCI_LIMITS, utci, utciFromPoly, utciHourPoly, utciVapourPressureKPa } from "../src/climate/utci";
@@ -344,13 +344,14 @@ describe("Outdoor comfort equations reproduce the code", () => {
 
   it("mean radiant temperature: S = α_k Σ F K + ε_p Σ F L, T = (S/(ε_p σ))^¼ − 273.15; F adds to 1; uniform longwave gives itself", () => {
     expect([PERSON.fSide, PERSON.fSide, PERSON.fSide, PERSON.fSide, PERSON.fVertical, PERSON.fVertical].reduce((a, b) => a + b, 0)).toBeCloseTo(1, 12);
-    expect(PERSON).toMatchObject({ absorptance: 0.7, emissivity: 0.95, fSide: 0.22, fVertical: 0.06 });
+    expect(PERSON).toMatchObject({ absorptance: 0.7, emissivity: 0.97, fSide: 0.22, fVertical: 0.06, fCylinder: 0.28 });
     expect(SIGMA).toBe(5.670374419e-8);
     const F = [0.22, 0.22, 0.22, 0.22, 0.06, 0.06];
     const K = [310, 95, 140, 20, 640, 120], L = [520, 540, 505, 560, 430, 610];
-    let S = 0;
-    for (let i = 0; i < 6; i++) S += 0.7 * F[i] * K[i] + 0.95 * F[i] * L[i];
-    expect(tmrtFromPlanes(K, L)).toBeCloseTo((S / (0.95 * 5.670374419e-8)) ** 0.25 - 273.15, 10);
+    const beam = 520; // B cos γ
+    let S = 0.7 * 0.28 * beam;
+    for (let i = 0; i < 6; i++) S += 0.7 * F[i] * K[i] + 0.97 * F[i] * L[i];
+    expect(tmrtFromPlanes(K, L, beam)).toBeCloseTo((S / (0.97 * 5.670374419e-8)) ** 0.25 - 273.15, 10);
     for (const t of [-5, 20, 47.3]) {
       const l = 5.670374419e-8 * (t + 273.15) ** 4;
       expect(tmrtFromPlanes([0, 0, 0, 0, 0, 0], new Array(6).fill(l))).toBeCloseTo(t, 9);
@@ -367,7 +368,7 @@ describe("Outdoor comfort equations reproduce the code", () => {
     const s: MrtSetup = {
       field: { points: new Float32Array(0), normals: new Float32Array(0), temp: new Float32Array(0), irr: new Float32Array(0), albedo: new Float32Array(0), emissivity: new Float32Array(0), size: 1 },
       open: { temp: new Float32Array(H).fill(tg), irr: new Float32Array(H).fill(irr), albedo: rho, emissivity: eps },
-      groundZ: 0, hours: H, dirs, omega, patches: P, diffuse, ir: new Float32Array(H).fill(ir), tAir: new Float32Array(H).fill(tAirC),
+      groundZ: 0, hours: H, planes: WORLD_PLANES, dirs, omega, patches: P, diffuse, ir: new Float32Array(H).fill(ir), tAir: new Float32Array(H).fill(tAirC),
       sunVectors: Float32Array.from(sv), sunHour: Int32Array.of(h), dni: Float32Array.of(dni), leafOff: new Uint8Array(H),
     };
     const tree: Tree = { x: 6, y: 0, z: 0, height: 8, crownBase: 3, crownRadius: 3, shape: "ellipsoid", trunkRadius: 0.8, tauLeaf: 0.1, tauBare: 0.5, deciduous: false };
@@ -383,7 +384,8 @@ describe("Outdoor comfort equations reproduce the code", () => {
       traceTrees(idx, sc, 0, 0, 1.1, dx, dy, dz, sky ? Infinity : 1.1 / -dz);
       const tau = sc.on;
       taus.push(tau);
-      const ell = sky ? ir / Math.PI : (eps * SIGMA * (tg + 273.15) ** 4 + (1 - eps) * SIGMA * (tAirC + 273.15) ** 4) / Math.PI;
+      // Open ground: k_c = 1, it reflects the sky's infrared.
+      const ell = sky ? ir / Math.PI : (eps * SIGMA * (tg + 273.15) ** 4 + (1 - eps) * ir) / Math.PI;
       const ellP = tau * ell + (1 - tau) * Ta4;
       const rr = sky ? 0 : (rho * irr) / Math.PI; // r = (1 − α) E / π, with 1 − α the albedo
       for (let i = 0; i < 6; i++) {
@@ -393,10 +395,11 @@ describe("Outdoor comfort equations reproduce the code", () => {
     }
     traceTrees(idx, sc, 0, 0, 1.1, sv[0], sv[1], sv[2]);
     const tauSun = sc.on;
-    for (let i = 0; i < 6; i++) K[i] += 1 * tauSun * dni * Math.max(0, NORMALS[i][0] * sv[0] + NORMALS[i][1] * sv[1] + NORMALS[i][2] * sv[2]);
-    let S = 0;
-    for (let i = 0; i < 6; i++) S += (i < 4 ? 0.22 : 0.06) * (0.7 * K[i] + 0.95 * L[i]);
-    const want = (S / (0.95 * SIGMA)) ** 0.25 - 273.15;
+    const B = 1 * tauSun * dni, sinG = sv[2], cosG = Math.hypot(sv[0], sv[1]);
+    K[4] += B * sinG; // the up plane
+    let S = 0.7 * 0.28 * B * cosG; // the cylinder
+    for (let i = 0; i < 6; i++) S += (i < 4 ? 0.22 : 0.06) * (0.7 * K[i] + 0.97 * L[i]);
+    const want = (S / (0.97 * SIGMA)) ** 0.25 - 273.15;
     expect(taus.some((t) => t > 0 && t < 1)).toBe(true); // crowns are crossed
     expect(taus.some((t) => t === 0)).toBe(true); // and the trunk
     expect(r.unmatched).toBe(0);

@@ -59,7 +59,7 @@ describe("settings and helpers", () => {
     const r = { utci, tmrt, invalid, open };
     expect(Array.from(cm.comfortValues(r, 2, "utci", 5))).toEqual([35, 20]);
     expect(Array.from(cm.comfortValues(r, 2, "utciMax", 0))).toEqual([52, 20]); // hour 23 is out of range
-    expect(Array.from(cm.comfortValues(r, 2, "heatHours", 0))).toEqual([15, 0]); // 38..52 at hours 8..22
+    expect(Array.from(cm.comfortValues(r, 2, "heatHours", 0))).toEqual([14, 0]); // above 38: 39..52 at hours 9..22 (38 itself is "strong", not "very strong")
     expect(Array.from(cm.comfortValues(r, 2, "vsOpen", 10))).toEqual([5, -15]);
     expect(Array.from(cm.comfortValues(r, 2, "mrtMax", 0))).toEqual([63, 25]);
     expect(Number.isNaN(cm.comfortValues(r, 2, "utci", 23)[0])).toBe(true);

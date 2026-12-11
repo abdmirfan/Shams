@@ -18,13 +18,16 @@ import type { Tree } from "./trees";
 
 /**
  * Spin-up days of wall, roof and glass cells. Their inside face is held through the inside film at
- * the indoor temperature, so they forget their start within days: 3 days were within 0.003 K of
+ * the indoor temperature, so they forget their start within days: 4 days were within 0.0009 K of
  * 60 days for a 240 mm brick wall and a roof slab in Baghdad (January, May, July; comfort.test.ts).
  */
 export const BUILDING_SPINUP_DAYS = 4;
 /** Body centre of a standing person above the ground (SOLWEIG, Thorsson et al. 2007). */
 export const PERSON_HEIGHT = 1.1;
-/** Ground cells that see less sky than this are indoors (a slab inside a building): no person there. */
+/**
+ * Ground cells whose (cosine-weighted) sky view is below this are indoors (a slab inside a
+ * building): no person stands there and the cell is left out of what the persons see.
+ */
 export const MIN_SKY = 1e-3;
 
 export interface ComfortCells {
@@ -74,40 +77,57 @@ export interface ComfortRunResult {
   ground: GroundRunResult;
   building: GroundRunResult | null;
   open: { surface: Float32Array; tmrt: Float32Array; utci: Float32Array; invalid: Uint8Array };
-  /** The day's air temperature °C, 10 m wind m/s and relative humidity %. */
+  /** The day's hour-mean air temperature °C, 10 m wind m/s and relative humidity % (NaN: missing in the file). */
   air: Float32Array;
   wind: Float32Array;
   rh: Float32Array;
+  /** Hours with no wind or humidity in the climate file (their UTCI is not shown). */
+  missingHours: number;
   /** Share of the persons' rays that hit a surface without a cell (taken at air temperature). */
   unmatchedShare: number;
 }
 
 const H = 24;
 
-/** Albedo and emissivity per cell from the cells' profiles. */
-function optics(c: ComfortCells, albedo: Float32Array, emissivity: Float32Array, at: number) {
-  for (let i = 0; i < c.profile.length; i++) {
-    const p = c.profiles[c.profile[i]];
-    // Glass sends back only its outside reflectance; the share it transmits goes into the room.
-    albedo[at + i] = p.solRefl ?? 1 - p.solAbs;
-    emissivity[at + i] = p.emissivity;
-  }
-}
-
-/** UTCI of person-hours from T_mrt; one 7-term polynomial per hour (utciHourPoly). */
+/**
+ * UTCI of person-hours from T_mrt; one 7-term polynomial per hour (utciHourPoly). The limits on
+ * air, wind, humidity and vapour pressure are checked once per hour, only T_mrt − T_a per person
+ * (~20 ms for 100k persons x 24 hours). Hours with missing wind or humidity (NaN) are all invalid.
+ */
 export function utciOf(tmrt: Float32Array, persons: number, air: ArrayLike<number>, wind: ArrayLike<number>, rh: ArrayLike<number>): { utci: Float32Array; invalid: Uint8Array } {
   const utci = new Float32Array(persons * H), invalid = new Uint8Array(persons * H);
   const poly = new Float64Array(7);
+  const { dMin, dMax, vaMin } = UTCI_LIMITS;
   for (let h = 0; h < H; h++) {
-    utciHourPoly(air[h], wind[h], rh[h], poly);
+    const ta = air[h], va = wind[h], r = rh[h];
+    // T_mrt = T_a passes the D test, so this checks the hour's own inputs.
+    const hourBad = !Number.isFinite(va) || !Number.isFinite(r) || utciLimitFailed(ta, ta, Math.max(vaMin, va), r) !== null;
+    if (hourBad) {
+      for (let p = 0; p < persons; p++) { utci[p * H + h] = NaN; invalid[p * H + h] = 2; }
+      continue;
+    }
+    const calm = va < vaMin ? 1 : 0;
+    utciHourPoly(ta, va, r, poly);
     for (let p = 0; p < persons; p++) {
-      const q = p * H + h, t = tmrt[q];
-      utci[q] = utciFromPoly(poly, t - air[h]);
-      if (utciLimitFailed(air[h], t, Math.max(UTCI_LIMITS.vaMin, wind[h]), rh[h]) !== null) invalid[q] = 2;
-      else if (wind[h] < UTCI_LIMITS.vaMin) invalid[q] = 1;
+      const q = p * H + h, d = tmrt[q] - ta;
+      utci[q] = utciFromPoly(poly, d);
+      invalid[q] = d >= dMin && d <= dMax ? calm : 2;
     }
   }
   return { utci, invalid };
+}
+
+/**
+ * Hour means (hh:00 to hh+1:00) of a file series whose values are at the end of each hour, like the
+ * air temperature the surfaces and T_mrt use. One missing end: the other; both: NaN.
+ */
+export function hourMeans(v: ArrayLike<number>, doy: number): Float32Array {
+  return Float32Array.from({ length: H }, (_, h) => {
+    const i = doy * 24 + h;
+    const a = v[(i + 8759) % 8760], b = v[i];
+    const fa = Number.isFinite(a), fb = Number.isFinite(b);
+    return fa && fb ? (a + b) / 2 : fb ? b : fa ? a : NaN;
+  });
 }
 
 export async function runComfort(a: ComfortRunInput): Promise<ComfortRunResult> {
@@ -126,20 +146,29 @@ export async function runComfort(a: ComfortRunInput): Promise<ComfortRunResult> 
       spinupDays: BUILDING_SPINUP_DAYS, onProgress: (_s, f) => a.onProgress?.("building", f),
     })
     : null;
-  // The field: every ground and building cell, with its day of surface temperatures and irradiance.
-  const ng = a.ground.profile.length, nb = building ? a.building!.profile.length : 0, nf = ng + nb;
+  // The field: the ground cells that see sky (indoor slabs left out: a ray hitting a wall's foot
+  // must not take one) and every building cell, with its day of surface temperatures and irradiance.
+  const ng = a.ground.profile.length, nb = building ? a.building!.profile.length : 0;
+  const kept: number[] = [];
+  for (let c = 0; c < ng; c++) if (ground.skyView[c] >= MIN_SKY) kept.push(c);
+  const nk = kept.length, nf = nk + nb;
   const field: MrtField = {
     points: new Float32Array(3 * nf), normals: new Float32Array(3 * nf), temp: new Float32Array(nf * H), irr: new Float32Array(nf * H),
-    albedo: new Float32Array(nf), emissivity: new Float32Array(nf), size: a.cellSize,
+    albedo: new Float32Array(nf), emissivity: new Float32Array(nf), skyLw: new Float32Array(nf), size: a.cellSize,
   };
-  field.points.set(a.ground.points); field.normals.set(a.ground.normals);
-  field.temp.set(ground.surface); field.irr.set(ground.irradiance);
-  optics(a.ground, field.albedo, field.emissivity, 0);
-  if (building) {
-    field.points.set(a.building!.points, 3 * ng); field.normals.set(a.building!.normals, 3 * ng);
-    field.temp.set(building.surface, ng * H); field.irr.set(building.irradiance, ng * H);
-    optics(a.building!, field.albedo, field.emissivity, ng);
-  }
+  const put = (src: ComfortCells, run: GroundRunResult, from: number, to: number) => {
+    const p = src.profiles[src.profile[from]];
+    for (let k = 0; k < 3; k++) { field.points[3 * to + k] = src.points[3 * from + k]; field.normals[3 * to + k] = src.normals[3 * from + k]; }
+    field.temp.set(run.surface.subarray(from * H, from * H + H), to * H);
+    field.irr.set(run.irradiance.subarray(from * H, from * H + H), to * H);
+    // Glass sends back only its outside reflectance; the share it transmits goes into the room.
+    field.albedo[to] = p.solRefl ?? 1 - p.solAbs;
+    field.emissivity[to] = p.emissivity;
+    // The surface model's sky share for longwave: sky view times β = √((1 + cos tilt)/2).
+    field.skyLw![to] = Math.min(1, Math.max(0, run.skyView[from])) * Math.sqrt(Math.max(0, (1 + src.normals[3 * from + 2]) / 2));
+  };
+  kept.forEach((c, i) => put(a.ground, ground, c, i));
+  for (let c = 0; c < nb; c++) put(a.building!, building!, c, nk + c);
   // Persons over the ground cells that see sky.
   const cells: number[] = [];
   for (let c = 0; c < ng; c++) if (ground.skyView[c] >= MIN_SKY) cells.push(c);
@@ -149,22 +178,24 @@ export async function runComfort(a: ComfortRunInput): Promise<ComfortRunResult> 
     persons[3 * i] = a.ground.points[3 * c]; persons[3 * i + 1] = a.ground.points[3 * c + 1]; persons[3 * i + 2] = a.ground.points[3 * c + 2] + PERSON_HEIGHT;
   });
   const op = a.ground.profiles[a.openProfile];
-  const open = { temp: ground.open!.surface, irr: ground.open!.irradiance, albedo: 1 - op.solAbs, emissivity: op.emissivity };
+  const open = { temp: ground.open!.surface, irr: ground.open!.irradiance, albedo: op.solRefl ?? 1 - op.solAbs, emissivity: op.emissivity };
   const w = a.weather;
   const mrt = await runMeanRadiant({
     pool: a.pool, persons, field, open, weather: w, north: a.north, month: a.month, day: a.day, groundZ: a.groundZ,
     trees: a.trees, leafOff: a.leafOff, signal: a.signal, onProgress: (f) => a.onProgress?.("mrt", f),
   });
   const doy = dayOfYear({ month: a.month, day: a.day });
-  const day = (v: ArrayLike<number>, d: number) => Float32Array.from({ length: H }, (_, h) => { const x = v[doy * 24 + h]; return Number.isFinite(x) ? x : d; });
-  const air = mrt.air, wind = day(w.windSpeed, 0).map((v) => Math.max(0, v)), rh = day(w.rh, 50);
+  // Wind and humidity as hour means, like the air (the vapour pressure then belongs to the same hour).
+  const air = mrt.air, wind = hourMeans(w.windSpeed, doy).map((v) => Math.max(0, v)), rh = hourMeans(w.rh, doy);
+  let missingHours = 0;
+  for (let h = 0; h < H; h++) if (!Number.isFinite(wind[h]) || !Number.isFinite(rh[h])) missingHours++;
   const { utci, invalid } = utciOf(mrt.tmrt, cells.length, air, wind, rh);
   // The open reference: a person over flat open ground, nothing in view but sky and ground.
   const ref = openReference(open, w, a);
   const o = utciOf(ref, 1, air, wind, rh);
   return {
     personCell, tmrt: mrt.tmrt, utci, invalid, skyView: mrt.skyView, ground, building,
-    open: { surface: open.temp, tmrt: ref, utci: o.utci, invalid: o.invalid }, air, wind, rh, unmatchedShare: mrt.unmatchedShare,
+    open: { surface: open.temp, tmrt: ref, utci: o.utci, invalid: o.invalid }, air, wind, rh, missingHours, unmatchedShare: mrt.unmatchedShare,
   };
 }
 

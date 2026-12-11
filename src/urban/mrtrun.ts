@@ -8,7 +8,7 @@ import type { SunHoursPool } from "../analysis/pool";
 import { radiationDirections } from "../analysis/radiation";
 import { forEachSkyHour, skyPatches } from "../analysis/sky";
 import { dayOfYear, toModelAxes } from "../solar/time";
-import type { MrtChunkResult, MrtField, MrtSetup } from "./mrt";
+import { personPlanes, type MrtChunkResult, type MrtField, type MrtSetup } from "./mrt";
 import type { Tree } from "./trees";
 
 export interface MrtRunWeather {
@@ -85,7 +85,7 @@ export function mrtSetupFor(a: Pick<MrtRunInput, "field" | "open" | "weather" | 
   const omega = new Float64Array(2 * P);
   omega.set(patches.solidAngle); omega.set(patches.solidAngle, P);
   return {
-    field: a.field, open: a.open, groundZ: a.groundZ, hours: H,
+    field: a.field, open: a.open, groundZ: a.groundZ, hours: H, planes: personPlanes((v) => toModelAxes(v, a.north)),
     dirs: radiationDirections(patches, a.north).vectors, omega, patches: P, diffuse, ir, tAir,
     sunVectors: Float32Array.from(sunV), sunHour: Int32Array.from(sunH), dni: Float32Array.from(dniL),
     leafOff: new Uint8Array(H).fill(a.leafOff ? a.leafOff[a.month - 1] : 0),

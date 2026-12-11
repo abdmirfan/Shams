@@ -14,7 +14,7 @@ import { forEachSkyHour, skyPatches } from "../../src/analysis/sky";
 import { packOccluder } from "../../src/analysis/sunhours";
 import { parseEpw } from "../../src/climate/epw";
 import { dayOfYear } from "../../src/solar/time";
-import { mrtCells, mrtTables, PERSON, planeWeights, SIGMA, type MrtField, type MrtSetup } from "../../src/urban/mrt";
+import { mrtCells, mrtTables, PERSON, planeWeights, SIGMA, WORLD_PLANES, type MrtField, type MrtSetup } from "../../src/urban/mrt";
 import { makeClosestHit } from "../../src/urban/mrtrays";
 import { runMeanRadiant } from "../../src/urban/mrtrun";
 import { buildTreeIndex, traceTrees, treeRayScratch, type Tree } from "../../src/urban/trees";
@@ -62,7 +62,7 @@ function quietSetup(field: MrtField, tAir: number, ir: number, open = { temp: 30
   const omega = new Float64Array(2 * P); omega.set(patches.solidAngle); omega.set(patches.solidAngle, P);
   return {
     field, open: { temp: new Float32Array(H).fill(open.temp), irr: new Float32Array(H).fill(open.irr), albedo: 0.2, emissivity: 0.95 },
-    groundZ: 0, hours: H, dirs: radiationDirections(patches, 0).vectors, omega, patches: P,
+    groundZ: 0, hours: H, planes: WORLD_PLANES, dirs: radiationDirections(patches, 0).vectors, omega, patches: P,
     diffuse: new Float32Array(H * P), ir: new Float32Array(H).fill(ir), tAir: new Float32Array(H).fill(tAir),
     sunVectors: new Float32Array(0), sunHour: new Int32Array(0), dni: new Float32Array(0), leafOff: new Uint8Array(H),
   };
@@ -123,7 +123,8 @@ describe("U1 mean radiant temperature", () => {
     const hit = makeClosestHit(packOccluder(null));
     const s = quietSetup(emptyField(), 28, 380, { temp: 31, irr: 0 });
     const r = mrtCells(s, mrtTables(s), { points: Float32Array.of(0, 0, 1.1) }, hit, null);
-    const lg = 0.95 * K4(31) + 0.05 * K4(28);
+    // Open ground reflects the sky's infrared it receives (it sees the whole sky).
+    const lg = 0.95 * K4(31) + 0.05 * 380;
     expect(r.tmrt[5]).toBeCloseTo(fromS(0.5 * (380 + lg)), 4);
     expect(r.skyView[0]).toBeCloseTo(1, 12);
   });
@@ -135,7 +136,7 @@ describe("U1 mean radiant temperature", () => {
     const month = 7, day = 21, doy = dayOfYear({ month, day });
     // Open ground's irradiance: the horizontal sum of the same sky (as groundrun gives it).
     const patches = skyPatches(1), P = patches.count;
-    const G = new Float32Array(H), side = Array.from({ length: H }, () => new Float64Array(4)), up = new Float64Array(H);
+    const G = new Float32Array(H), side = Array.from({ length: H }, () => new Float64Array(4)), up = new Float64Array(H), cyl = new Float64Array(H);
     const sidesN = [[1, 0], [-1, 0], [0, 1], [0, -1]];
     forEachSkyHour(weather as never, { startMonth: month, startDay: day, endMonth: month, endDay: day, startHour: 0, endHour: 23 }, { density: 1 }, (hr) => {
       const h = hr.hoy - doy * 24;
@@ -146,7 +147,8 @@ describe("U1 mean radiant temperature", () => {
       }
       if (hr.alt > 0 && hr.dni > 1e-4) {
         G[h] += hr.dni * hr.sun[2]; up[h] += hr.dni * hr.sun[2];
-        sidesN.forEach(([x, y], i) => { side[h][i] += hr.dni * Math.max(0, hr.sun[0] * x + hr.sun[1] * y); });
+        // The beam falls on the cylinder (cos h), not on the side planes.
+        cyl[h] += hr.dni * Math.hypot(hr.sun[0], hr.sun[1]);
       }
     });
     const open = { temp: tg, irr: G, albedo: 0.2, emissivity: 0.95 };
@@ -156,9 +158,10 @@ describe("U1 mean radiant temperature", () => {
     let worst = 0;
     for (let h = 0; h < H; h++) {
       const i = doy * 24 + h, ta = (epw.dryBulb[i - 1] + epw.dryBulb[i]) / 2, ir = epw.horIR[doy * 24 + h];
-      const lg = 0.95 * K4(tg[h]) + 0.05 * K4(ta), kg = 0.2 * G[h];
-      // Up: sky; down: ground; each side: its own sky and sun, plus half the ground's.
-      let s = PERSON.fVertical * (PERSON.absorptance * (up[h] + kg) + PERSON.emissivity * (ir + lg));
+      void ta;
+      const lg = 0.95 * K4(tg[h]) + 0.05 * ir, kg = 0.2 * G[h];
+      // Up: sky and beam; down: ground; each side: its own diffuse sky, plus half the ground's; the beam's cylinder.
+      let s = PERSON.fCylinder * PERSON.absorptance * cyl[h] + PERSON.fVertical * (PERSON.absorptance * (up[h] + kg) + PERSON.emissivity * (ir + lg));
       for (let i = 0; i < 4; i++) s += PERSON.fSide * (PERSON.absorptance * (side[h][i] + kg / 2) + PERSON.emissivity * (ir + lg) / 2);
       const want = fromS(s / PERSON.emissivity);
       for (let p = 0; p < 2; p++) worst = Math.max(worst, Math.abs(r.tmrt[p * H + h] - want));

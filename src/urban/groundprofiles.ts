@@ -127,6 +127,8 @@ export function buildingProfile(materialId: string, kind: BuildingSurfaceKind, i
   const want = kind === "soffit" ? "roof" : kind;
   const own = CONSTRUCTIONS.find((c) => c.kind === want && !c.door && c.exposure !== "interior" && c.layers[0]?.material === materialId);
   const cons = own ?? CONSTRUCTIONS.find((c) => c.id === DEFAULT_CONSTRUCTION[kind])!;
+  // No library construction faces with this material: the default build-up behind its optics.
+  if (!own && materialId) defaulted.push(`${materialId}: construction`);
   let eq = layerEquivalent(cons);
   if (kind === "soffit") eq = reversedConstruction(eq);
   const layers: GroundLayer[] = eq.layers.map((l) => {

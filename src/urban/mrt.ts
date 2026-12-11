@@ -2,9 +2,13 @@
  * Mean radiant temperature of a standing person (U1 stage 3), worker side.
  *
  * Six-direction method (Höppe 1992; Thorsson et al. 2007; SOLWEIG, Lindberg et al. 2008): the
- * shortwave K_i and longwave L_i irradiance on six planes facing up, down and four horizontal
- * ways, weighted F = 0.06 (up, down) and 0.22 (each side):
- *   S = α_k Σ F_i K_i + ε_p Σ F_i L_i,   T_mrt = (S / (ε_p σ))^¼ − 273.15.
+ * shortwave K_i and longwave L_i irradiance on six planes facing up, down and the four cardinal
+ * points (east, west, north, south: the sides follow the compass, not the model's axes, so a
+ * rotated model gives the same result), weighted F = 0.06 (up, down) and 0.22 (each side). The
+ * direct beam falls on a vertical cylinder (SOLWEIG 2015a and later), projected-area factor
+ * f_cyl = 0.28 for a standing person, which does not depend on the sun's azimuth:
+ *   S = α_k (Σ F_i K_i + f_cyl I cos h) + ε_p Σ F_i L_i,   T_mrt = (S / (ε_p σ))^¼ − 273.15,
+ * where the K_i hold the diffuse and reflected light and the beam on the up plane (I sin h).
  * The plane irradiances are sums over a fixed set of directions (the 145 Tregenza patch centres
  * and their mirror images below the horizon), each with its solid angle and its cosine to the
  * plane. Each direction sees, from the person, the first surface hit (a surface cell of the
@@ -12,7 +16,8 @@
  * bounce), or the sky (the Perez patch radiance and the file's sky infrared, isotropic), or, below
  * the horizon with nothing modelled, the ground plane. Tree crowns on the way pass the fraction τ
  * and radiate at air temperature over the rest; they reflect no sunlight. The direct sun adds
- * DNI·cos on the planes facing it when the person sees the sun (τ through crowns).
+ * DNI·cos h on the cylinder and DNI·sin h on the up plane when the person sees the sun (τ through
+ * crowns).
  *
  * Not modelled (stated in Methods): reflections beyond one bounce, light reflected by crowns, the
  * direct sun reflected specularly (glass), and surfaces outside the temperature field (taken at
@@ -22,11 +27,23 @@ import { traceTrees, type TreeIndex, type TreeRay } from "./trees";
 import type { ClosestHit } from "./mrtrays";
 
 export const SIGMA = 5.670374419e-8;
-/** Standing person: absorptance for shortwave, emissivity (SOLWEIG defaults), and plane weights. */
-export const PERSON = { absorptance: 0.7, emissivity: 0.95, fSide: 0.22, fVertical: 0.06 } as const;
-/** Plane normals in model axes: +x, −x, +y, −y (sides), +z (up), −z (down). */
-const PLANES: [number, number, number][] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+/**
+ * Standing person: shortwave absorptance 0.70 and emissivity 0.97 (ISO 7726; current SOLWEIG),
+ * plane weights, and the direct-beam cylinder factor (SOLWEIG, standing).
+ */
+export const PERSON = { absorptance: 0.7, emissivity: 0.97, fSide: 0.22, fVertical: 0.06, fCylinder: 0.28 } as const;
 const PLANE_F = [PERSON.fSide, PERSON.fSide, PERSON.fSide, PERSON.fSide, PERSON.fVertical, PERSON.fVertical];
+
+/**
+ * The six plane normals in model axes (18 numbers): east, west, north, south, up, down. `toModel`
+ * turns a world vector (x east, y north, z up) into model axes (the model's north angle).
+ */
+export function personPlanes(toModel: (v: [number, number, number]) => [number, number, number]): Float32Array {
+  const e = toModel([1, 0, 0]), n = toModel([0, 1, 0]);
+  return Float32Array.of(e[0], e[1], 0, -e[0], -e[1], 0, n[0], n[1], 0, -n[0], -n[1], 0, 0, 0, 1, 0, 0, -1);
+}
+/** Planes of a model whose axes are the world's (north angle 0). */
+export const WORLD_PLANES = personPlanes((v) => v);
 
 /** Surface cells whose temperatures and irradiance the persons see. */
 export interface MrtField {
@@ -38,6 +55,12 @@ export interface MrtField {
   /** Shortwave reflectance (1 − solar absorptance) and longwave emissivity per cell. */
   albedo: Float32Array;
   emissivity: Float32Array;
+  /**
+   * Share of each cell's hemisphere that sees the sky's infrared (sky view times EnergyPlus's β for
+   * its tilt): the rest of what reaches it is taken at air temperature. Sets the longwave a grey
+   * cell reflects. Missing: all air.
+   */
+  skyLw?: Float32Array;
   /** Cell size m (the match radius for hit points is 1.5 cells). */
   size: number;
 }
@@ -48,6 +71,8 @@ export interface MrtSetup {
   open: { temp: Float32Array; irr: Float32Array; albedo: number; emissivity: number };
   groundZ: number;
   hours: number;
+  /** The person's six plane normals in model axes (personPlanes). */
+  planes: Float32Array;
   /** Directions (model axes, D × 3) and solid angles; the first P are the sky patches. */
   dirs: Float32Array;
   omega: Float64Array;
@@ -109,10 +134,13 @@ export function buildCellHash(points: Float32Array, size: number): CellHash {
 }
 
 /**
- * The cell nearest to a hit point, within `radius`, whose normal faces the ray (dot < 0 with the
- * ray direction, i.e. the person sees its front), or −1.
+ * The cell nearest to a hit point, within `radius`, that lies on the surface hit: its normal faces
+ * the ray (dot < 0 with the ray direction, i.e. the person sees its front) and the hit point is
+ * within `planeTol` of the cell's plane. Without the plane test a ray hitting a wall near its foot
+ * would take the nearer ground cell (or an indoor one) on coarse grids. −1 when none.
  */
-export function nearestFacingCell(hash: CellHash, f: MrtField, x: number, y: number, z: number, dx: number, dy: number, dz: number, radius: number): number {
+export function nearestFacingCell(hash: CellHash, f: MrtField, x: number, y: number, z: number, dx: number, dy: number, dz: number, radius: number,
+  planeTol = Infinity, skip?: ArrayLike<number>, skipCount = 0): number {
   const h = hash.size, r = Math.ceil(radius / h);
   const gx = Math.floor((x - hash.x0) / h), gy = Math.floor((y - hash.y0) / h), gz = Math.floor((z - hash.z0) / h);
   let best = -1, bd = radius * radius;
@@ -122,9 +150,12 @@ export function nearestFacingCell(hash: CellHash, f: MrtField, x: number, y: num
         const s = (k * hash.ny + j) * hash.nx + i;
         for (let q = hash.start[s]; q < hash.start[s + 1]; q++) {
           const c = hash.list[q];
-          if (f.normals[3 * c] * dx + f.normals[3 * c + 1] * dy + f.normals[3 * c + 2] * dz >= 0) continue;
+          const nx = f.normals[3 * c], ny = f.normals[3 * c + 1], nz = f.normals[3 * c + 2];
+          if (nx * dx + ny * dy + nz * dz >= 0) continue;
           const ex = f.points[3 * c] - x, ey = f.points[3 * c + 1] - y, ez = f.points[3 * c + 2] - z;
+          if (Math.abs(nx * ex + ny * ey + nz * ez) > planeTol) continue;
           const d2 = ex * ex + ey * ey + ez * ez;
+          if (d2 < bd && skipCount) { let k = 0; while (k < skipCount && skip![k] !== c) k++; if (k < skipCount) continue; }
           if (d2 < bd) { bd = d2; best = c; }
         }
       }
@@ -139,11 +170,11 @@ export function nearestFacingCell(hash: CellHash, f: MrtField, x: number, y: num
  * hemisphere it faces), so a uniform radiance L gives exactly πL on every plane (a person inside a
  * uniform enclosure has T_mrt equal to it): the 290 directions alone are within ~1 % of π.
  */
-export function planeWeights(dirs: Float32Array, omega: Float64Array): { cos: Float64Array; w: Float64Array } {
+export function planeWeights(dirs: Float32Array, omega: Float64Array, planes: Float32Array = WORLD_PLANES): { cos: Float64Array; w: Float64Array } {
   const D = omega.length, cos = new Float64Array(6 * D), w = new Float64Array(6 * D), sum = new Float64Array(6);
   for (let d = 0; d < D; d++) {
     for (let i = 0; i < 6; i++) {
-      const c = dirs[3 * d] * PLANES[i][0] + dirs[3 * d + 1] * PLANES[i][1] + dirs[3 * d + 2] * PLANES[i][2];
+      const c = dirs[3 * d] * planes[3 * i] + dirs[3 * d + 1] * planes[3 * i + 1] + dirs[3 * d + 2] * planes[3 * i + 2];
       if (c > 0) { cos[6 * d + i] = c; sum[i] += c * omega[d]; }
     }
   }
@@ -151,9 +182,12 @@ export function planeWeights(dirs: Float32Array, omega: Float64Array): { cos: Fl
   return { cos, w };
 }
 
-/** T_mrt °C from the six plane irradiances (W/m²): shortwave K and longwave L. */
-export function tmrtFromPlanes(K: ArrayLike<number>, L: ArrayLike<number>): number {
-  let s = 0;
+/**
+ * T_mrt °C from the six plane irradiances (W/m²): shortwave K and longwave L, and the direct beam's
+ * irradiance on a surface normal to it times cos h (`beamHorizontal`, W/m²) for the cylinder.
+ */
+export function tmrtFromPlanes(K: ArrayLike<number>, L: ArrayLike<number>, beamHorizontal = 0): number {
+  let s = PERSON.fCylinder * PERSON.absorptance * beamHorizontal;
   for (let i = 0; i < 6; i++) s += PLANE_F[i] * (PERSON.absorptance * K[i] + PERSON.emissivity * L[i]);
   return Math.pow(s / (PERSON.emissivity * SIGMA), 0.25) - 273.15;
 }
@@ -178,20 +212,23 @@ export function mrtTables(s: MrtSetup): MrtTables {
   const airRad = Float64Array.from(s.tAir, (t) => (SIGMA * (t + 273.15) ** 4) / Math.PI);
   const cellLw = new Float32Array(n * H), cellSw = new Float32Array(n * H);
   for (let c = 0; c < n; c++) {
-    const e = f.emissivity[c], a = f.albedo[c];
+    const e = f.emissivity[c], a = f.albedo[c], k = f.skyLw ? f.skyLw[c] : 0;
     for (let h = 0; h < H; h++) {
       const q = c * H + h;
-      // Emitted, plus the air's longwave reflected by a grey surface (ε < 1).
-      cellLw[q] = e * (SIGMA * (f.temp[q] + 273.15) ** 4) / Math.PI + (1 - e) * airRad[h];
+      // Emitted, plus the longwave reaching a grey surface (ε < 1) reflected: sky infrared over its
+      // sky share, air temperature over the rest (as the surface model takes it).
+      const incident = k * (s.ir[h] / Math.PI) + (1 - k) * airRad[h];
+      cellLw[q] = e * (SIGMA * (f.temp[q] + 273.15) ** 4) / Math.PI + (1 - e) * incident;
       cellSw[q] = (a * f.irr[q]) / Math.PI;
     }
   }
   const openLw = new Float64Array(H), openSw = new Float64Array(H), o = s.open;
   for (let h = 0; h < H; h++) {
-    openLw[h] = o.emissivity * (SIGMA * (o.temp[h] + 273.15) ** 4) / Math.PI + (1 - o.emissivity) * airRad[h];
+    // Open flat ground sees the whole sky.
+    openLw[h] = o.emissivity * (SIGMA * (o.temp[h] + 273.15) ** 4) / Math.PI + (1 - o.emissivity) * (s.ir[h] / Math.PI);
     openSw[h] = (o.albedo * o.irr[h]) / Math.PI;
   }
-  return { hash: buildCellHash(f.points, f.size), planes: planeWeights(s.dirs, s.omega), airRad, cellLw, cellSw, openLw, openSw };
+  return { hash: buildCellHash(f.points, f.size), planes: planeWeights(s.dirs, s.omega, s.planes), airRad, cellLw, cellSw, openLw, openSw };
 }
 
 /**
@@ -202,6 +239,28 @@ export function mrtCells(s: MrtSetup, tb: MrtTables, c: MrtChunk, hit: ClosestHi
   trees: { index: TreeIndex; scratch: TreeRay } | null): MrtChunkResult {
   const n = c.points.length / 3, D = s.omega.length, P = s.patches, H = s.hours, S = s.sunHour.length;
   const f = s.field, radius = 1.5 * f.size, { cos, w } = tb.planes;
+  // A hit lies on a cell's plane to float precision on flat faces: first the cells on the hit's own
+  // plane (2 cm + 1 % of a cell), then, for curved faceted surfaces whose next facet is tilted, any
+  // facing cell within half a cell of the hit's plane. Either way the cell must see the hit point
+  // (no wall between them): on coarse grids the nearest cell can lie across a thin wall.
+  const tolStrict = 0.02 + 0.01 * f.size, tolLoose = 0.5 * f.size;
+  const skip = new Int32Array(4);
+  const matchCell = (x: number, y: number, z: number, dx: number, dy: number, dz: number): number => {
+    for (const tol of [tolStrict, tolLoose]) {
+      let n = 0;
+      for (;;) {
+        const c = nearestFacingCell(tb.hash, f, x, y, z, dx, dy, dz, radius, tol, skip, n);
+        if (c < 0) break;
+        // From just off the cell towards the hit point: blocked short of it means another surface between.
+        const px = f.points[3 * c] + 0.02 * f.normals[3 * c], py = f.points[3 * c + 1] + 0.02 * f.normals[3 * c + 1], pz = f.points[3 * c + 2] + 0.02 * f.normals[3 * c + 2];
+        const vx = x - px, vy = y - py, vz = z - pz, len = Math.hypot(vx, vy, vz);
+        if (len < 1e-6 || hit(px, py, pz, vx / len, vy / len, vz / len) >= len - 0.02 - 1e-3 * len) return c;
+        if (n === skip.length) break;
+        skip[n++] = c;
+      }
+    }
+    return -1;
+  };
   const tmrt = new Float32Array(n * H), skyView = new Float32Array(n);
   const kind = new Uint8Array(D), ref = new Int32Array(D), tauOn = new Float64Array(D), tauOff = new Float64Array(D);
   const K = new Float64Array(6), L = new Float64Array(6);
@@ -223,7 +282,7 @@ export function mrtCells(s: MrtSetup, tb: MrtTables, c: MrtChunk, hit: ClosestHi
         // Below the horizon with nothing modelled (a person under the ground level): open ground.
         if (dz < 0) kind[d] = KIND_OPEN; else kind[d] = KIND_SKY;
       } else {
-        const cell = nearestFacingCell(tb.hash, f, ox + dx * t, oy + dy * t, oz + dz * t, dx, dy, dz, radius);
+        const cell = matchCell(ox + dx * t, oy + dy * t, oz + dz * t, dx, dy, dz);
         if (cell >= 0) { kind[d] = KIND_CELL; ref[d] = cell; }
         else if (ground) kind[d] = KIND_OPEN;
         else { kind[d] = KIND_AIR; unmatched++; }
@@ -237,6 +296,7 @@ export function mrtCells(s: MrtSetup, tb: MrtTables, c: MrtChunk, hit: ClosestHi
     skyView[p] = sv / upOmega;
     for (let h = 0; h < H; h++) {
       K.fill(0); L.fill(0);
+      let beam = 0;
       const air = tb.airRad[h], skyLw = s.ir[h] / Math.PI;
       for (let d = 0; d < D; d++) {
         const tau = s.leafOff[h] ? tauOff[d] : tauOn[d];
@@ -260,7 +320,7 @@ export function mrtCells(s: MrtSetup, tb: MrtTables, c: MrtChunk, hit: ClosestHi
           L[i] += lw * wi;
         }
       }
-      // Direct sun on the planes facing it, if the person sees the sun (through crowns at τ).
+      // Direct sun on the cylinder and the up plane, if the person sees the sun (through crowns at τ).
       for (let k = 0; k < S; k++) {
         if (s.sunHour[k] !== h) continue;
         const dx = s.sunVectors[3 * k], dy = s.sunVectors[3 * k + 1], dz = s.sunVectors[3 * k + 2];
@@ -268,12 +328,10 @@ export function mrtCells(s: MrtSetup, tb: MrtTables, c: MrtChunk, hit: ClosestHi
         let tau = 1;
         if (trees) { traceTrees(trees.index, trees.scratch, ox, oy, oz, dx, dy, dz); tau = s.leafOff[h] ? trees.scratch.off : trees.scratch.on; }
         const b = s.dni[k] * tau;
-        for (let i = 0; i < 6; i++) {
-          const cs = dx * PLANES[i][0] + dy * PLANES[i][1] + dz * PLANES[i][2];
-          if (cs > 0) K[i] += b * cs;
-        }
+        beam += b * Math.hypot(dx, dy);
+        if (dz > 0) K[4] += b * dz;
       }
-      tmrt[p * H + h] = tmrtFromPlanes(K, L);
+      tmrt[p * H + h] = tmrtFromPlanes(K, L, beam);
     }
   }
   return { tmrt, skyView, unmatched, rays: n * D };

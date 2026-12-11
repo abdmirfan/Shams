@@ -39,7 +39,10 @@ export type ComfortTerrain = "open" | "suburbs" | "city";
 const SHOWS: ComfortShow[] = ["utci", "utciMax", "heatHours", "vsOpen", "mrt", "mrtMax"];
 const TERRAINS: ComfortTerrain[] = ["open", "suburbs", "city"];
 const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-/** Strong heat stress and above (Bröde et al. 2012; Błażejczyk et al. 2013). */
+/**
+ * Upper edge of "strong heat stress" (32–38 °C, Błażejczyk et al. 2013): hours above it are very
+ * strong (38–46) or extreme (above 46) heat stress. utciCategory puts 38 itself in "strong".
+ */
 export const STRONG_HEAT = 38;
 /** A surface facing up (down) within 45° is a roof (soffit); otherwise a wall. */
 const ROOF_COS = Math.SQRT1_2;
@@ -93,7 +96,7 @@ export function comfortValues(r: Pick<ComfortRunResult, "utci" | "tmrt" | "inval
       case "utci": out[p] = u(hour); break;
       case "vsOpen": out[p] = u(hour) - (r.open.invalid[hour] === 2 ? NaN : r.open.utci[hour]); break;
       case "mrt": out[p] = r.tmrt[o + hour]; break;
-      case "heatHours": { let c = 0; for (let k = 0; k < 24; k++) if (u(k) >= STRONG_HEAT) c++; out[p] = c; break; }
+      case "heatHours": { let c = 0; for (let k = 0; k < 24; k++) if (u(k) > STRONG_HEAT) c++; out[p] = c; break; }
       case "utciMax": { let m = -Infinity; for (let k = 0; k < 24; k++) { const v = u(k); if (v > m) m = v; } out[p] = Number.isFinite(m) ? m : NaN; break; }
       case "mrtMax": { let m = -Infinity; for (let k = 0; k < 24; k++) m = Math.max(m, r.tmrt[o + k]); out[p] = m; break; }
     }
@@ -270,7 +273,8 @@ export class ComfortMapPanel implements AnalysisPanel {
 
   private autoCell(): number {
     const rad = this.host.viewport.sceneRadius;
-    const raw = Math.min(Math.max(rad / 60, 0.5), 4);
+    // At most 2 m: a coarser cell averages a street's shade and sun into one temperature.
+    const raw = Math.min(Math.max(rad / 60, 0.5), 2);
     return Math.max(0.5, Math.round(raw * 2) / 2);
   }
 
@@ -377,11 +381,13 @@ export class ComfortMapPanel implements AnalysisPanel {
     const body = shares.map((sh, c) => (sh > 0 ? h("tr", {}, h("th", {}, names[c]), h("td", {}, h("bdi", { dir: "ltr" }, `${fnum(100 * sh, 1)} %`))) : null)).filter((x) => x !== null).reverse() as HTMLElement[];
     out.push(h("p", { class: "muted small" }, fmt(T.categoriesAt, { h: this.hourLabel(hh) })), h("table", { class: "kv sky-stats" }, ...body));
     let uSum = 0, aSum = 0, cooler = 0;
+    // The open reference outside UTCI's range has no value: no "cooler by" either.
+    const openOk = run.open.invalid[hh] !== 2;
     for (let p = 0; p < r.persons; p++) {
       const v = utciAt[p];
       if (!Number.isFinite(v)) continue;
       uSum += v * r.areas[p]; aSum += r.areas[p];
-      cooler += (run.open.utci[hh] - v) * r.areas[p];
+      if (openOk) cooler += (run.open.utci[hh] - v) * r.areas[p];
     }
     let aMin = Infinity, aMax = -Infinity;
     for (const v of run.air) { if (v < aMin) aMin = v; if (v > aMax) aMax = v; }
@@ -389,8 +395,8 @@ export class ComfortMapPanel implements AnalysisPanel {
     for (const v of run.invalid) { if (v === 1) calm++; else if (v === 2) bad++; }
     out.push(h("table", { class: "kv" },
       row(fmt(T.meanUtci, { h: this.hourLabel(hh) }), `${fnum(aSum ? uSum / aSum : NaN, 1)} °C`),
-      row(T.openUtci, `${fnum(run.open.utci[hh], 1)} °C · ${T.categories[utciCategory(run.open.utci[hh])] ?? "–"}`),
-      row(T.coolerBy, `${fnum(aSum ? cooler / aSum : NaN, 1)} °C`),
+      row(T.openUtci, openOk ? `${fnum(run.open.utci[hh], 1)} °C · ${T.categories[utciCategory(run.open.utci[hh])] ?? "–"}` : "–"),
+      row(T.coolerBy, openOk && aSum ? `${fnum(cooler / aSum, 1)} °C` : "–"),
       row(T.openMrt, `${fnum(run.open.tmrt[hh], 1)} °C`),
       row(T.air, `${fnum(run.air[hh], 1)} °C · ${fmt(T.airValue, { min: fnum(aMin, 1), max: fnum(aMax, 1) })}`),
       row(T.wind, `${fnum(run.wind[hh], 1)} m/s · ${fnum(run.rh[hh], 0)} %`),
@@ -476,7 +482,8 @@ export class ComfortMapPanel implements AnalysisPanel {
       const treeList = trees();
       const e = climate.data;
       const run = await runComfort({
-        pool, ground, openProfile: 0, building, cellSize: Math.min(...prep.grids.map((g) => g.size)),
+        // The largest cell size: the match radius must cover a hit on the coarsest grid.
+        pool, ground, openProfile: 0, building, cellSize: Math.max(...prep.grids.map((g) => g.size)),
         weather: { location: e.location, dryBulb: e.dryBulb, rh: e.rh, pressure: e.pressure, windSpeed: e.windSpeed, windDir: e.windDir, horIR: e.horIR, dni: e.dni, dhi: e.dhi, ghi: e.ghi },
         north, month: s.month, day: s.day, groundZ: set.groundZ, spinupDays: s.spinupDays, terrain: s.terrain,
         trees: treeList.length ? treeList : undefined, leafOff: leafOffMask(), maxAbs: prep.maxAbs, signal: ctrl.signal,
@@ -527,20 +534,37 @@ export class ComfortMapPanel implements AnalysisPanel {
     const isGround = lowUpwardFilter(groundZ, GROUND_MAX_ABOVE, GROUND_MAX_TILT);
     const tris = await materialTrianglesWhere(model, between, (c) => !isGround(c));
     const material = tris.material, palette = tris.palette;
-    const points = rest.centroids.slice();
+    // Faces looking down at the ground level (a building's underside on the ground) are never seen
+    // by a person: no cells, no 1-D runs.
+    const use: number[] = [];
+    for (let c = 0; c < rest.count; c++) {
+      const under = rest.normals[3 * c + 2] <= -ROOF_COS && rest.centroids[3 * c + 2] < groundZ + GROUND_MAX_ABOVE;
+      if (!under) use.push(c);
+    }
+    if (!use.length) return { cells: null, defaulted: [] };
+    const nc = use.length;
+    const centroids = new Float32Array(3 * nc), normals = new Float32Array(3 * nc);
+    use.forEach((c, i) => { for (let k = 0; k < 3; k++) { centroids[3 * i + k] = rest.centroids[3 * c + k]; normals[3 * i + k] = rest.normals[3 * c + k]; } });
+    const points = centroids.slice();
     const tri = tris.count
       ? await pool.call<Int32Array>("nearestTriangles", { positions: tris.positions, points, maxDist: 0.05 }, { signal, transfer: [tris.positions.buffer, points.buffer] })
-      : new Int32Array(rest.count).fill(-1);
+      : new Int32Array(nc).fill(-1);
     const keyOf = new Map<string, number>(), profiles: ComfortCells["profiles"] = [], defaulted = new Set<string>();
-    const profile = new Uint8Array(rest.count);
-    for (let c = 0; c < rest.count; c++) {
-      const nz = rest.normals[3 * c + 2];
+    const profile = new Uint8Array(nc);
+    // The default constructions first: the fallback once 255 material x kind slots are taken.
+    for (const kind of ["wall", "roof", "soffit"] as BuildingSurfaceKind[]) { keyOf.set(`|${kind}`, profiles.length); profiles.push(buildingProfile("", kind, indoorT).profile); }
+    for (let c = 0; c < nc; c++) {
+      const nz = normals[3 * c + 2];
       const kind: BuildingSurfaceKind = nz >= ROOF_COS ? "roof" : nz <= -ROOF_COS ? "soffit" : "wall";
       const id = tri[c] >= 0 ? palette[material[tri[c]]] : "";
       const key = `${id}|${kind}`;
       let slot = keyOf.get(key);
       if (slot === undefined) {
-        if (profiles.length >= 255) slot = 0;
+        if (profiles.length >= 255) {
+          // Out of profile slots: the default construction of this kind (made once), reported.
+          slot = keyOf.get(`|${kind}`)!;
+          defaulted.add(id || "—");
+        }
         else {
           const bp = buildingProfile(id, kind, indoorT);
           slot = profiles.length; profiles.push(bp.profile); keyOf.set(key, slot);
@@ -549,7 +573,7 @@ export class ComfortMapPanel implements AnalysisPanel {
       }
       profile[c] = slot;
     }
-    return { cells: { points: rest.centroids, normals: rest.normals, profile, profiles }, defaulted: [...defaulted] };
+    return { cells: { points: centroids, normals, profile, profiles }, defaulted: [...defaulted] };
   }
 
   private fail(err: unknown) {
