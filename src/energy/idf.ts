@@ -443,7 +443,9 @@ export function writeIdf(input: IdfInput): IdfOutput {
   // ------------------------------------------------ outputs
   const hourly = (v: string) => w.obj("Output:Variable", ["*", v, "Hourly"]);
   ["Site Outdoor Air Drybulb Temperature", "Zone Mean Air Temperature", "Zone Operative Temperature", "Zone Air Relative Humidity"].forEach(hourly);
-  if (conditioned) ["Zone Ideal Loads Zone Total Heating Energy", "Zone Ideal Loads Zone Total Cooling Energy"].forEach(hourly);
+  if (conditioned) {
+    ["Zone Ideal Loads Zone Total Heating Energy", "Zone Ideal Loads Zone Total Cooling Energy", "Zone Heating Setpoint Not Met Time", "Zone Cooling Setpoint Not Met Time"].forEach(hourly);
+  }
   if (model.rooms.some((r) => r.faces.some((f) => f.apertures.length || f.doors.some((d) => d.glass)))) {
     ["Surface Window Transmitted Solar Radiation Energy", "Surface Window Heat Gain Energy", "Surface Window Heat Loss Energy"].forEach(hourly);
   }

@@ -1,0 +1,124 @@
+/**
+ * EnergyPlus results into Noor's EnergyResult (results.ts). The runner turns
+ * eplusout.eso and eplusout.mtr into one binary file, noor-series.bin
+ * (noor-engines/src/eso.rs): a JSON header and Float32 series. Here the
+ * series are matched to rooms, windows and meters by the names idf.ts wrote
+ * (EnergyPlus reports names in upper case), converted to kWh / Wh, and
+ * summarised.
+ */
+import { roomFloorArea, type EnergyModel } from "./model";
+import { runningMeanOutdoor } from "./comfort-inputs";
+import type { EndUseTotal, EnergyResult, ResultStamp, RunOptions, SurfaceSummary, WindowSeries, ZoneSeries } from "./results";
+
+export interface RawSeries { key: string; name: string; units: string; source: "eso" | "mtr"; values: Float32Array }
+export interface SeriesFile { environment: string; hours: number; series: RawSeries[] }
+
+/** Reads noor-series.bin. */
+export function decodeSeries(bytes: Uint8Array): SeriesFile {
+  const magic = new TextDecoder().decode(bytes.subarray(0, 8));
+  if (magic !== "NOORSER1") throw new Error("not a Noor series file");
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const hl = dv.getUint32(8, true);
+  const header = JSON.parse(new TextDecoder().decode(bytes.subarray(12, 12 + hl))) as { environment: string; hours: number; series: Omit<RawSeries, "values">[] };
+  const start = 12 + hl;
+  const n = header.hours;
+  if (bytes.byteLength !== start + header.series.length * n * 4) throw new Error("series file has the wrong length");
+  // One aligned copy, then views into it (the input may not be 4-byte aligned).
+  const data = new Float32Array(bytes.slice(start).buffer);
+  return { environment: header.environment, hours: n, series: header.series.map((s, i) => ({ ...s, values: data.subarray(i * n, (i + 1) * n) })) };
+}
+
+const J_PER_KWH = 3.6e6;
+
+/** EnergyPlus warnings and severe errors from eplusout.err, one line each (with their first detail line). */
+export function errWarnings(err: string): string[] {
+  const out: string[] = [];
+  const lines = err.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^\s*\*\* (Warning|Severe|\s*Fatal)\s*\*\* (.*)$/.exec(lines[i]);
+    if (!m) continue;
+    const detail = /^\s*\*\*\s+~~~\s+\*\* (.*)$/.exec(lines[i + 1] ?? "");
+    out.push(`${m[1].trim()}: ${m[2].trim()}${detail ? ` (${detail[1].trim()})` : ""}`);
+  }
+  return out;
+}
+
+export interface BuildInput {
+  model: EnergyModel;
+  options: RunOptions;
+  series: SeriesFile;
+  stamp: ResultStamp;
+  envelope: SurfaceSummary[];
+  err: string;
+}
+
+export function buildResult({ model, options, series, stamp, envelope, err }: BuildInput): EnergyResult {
+  if (series.hours !== 8760) throw new Error(`expected 8760 hourly values, got ${series.hours}`);
+  const find = (key: string, name: string) => series.series.find((s) => s.key.toUpperCase() === key.toUpperCase() && s.name === name)?.values;
+  const need = (key: string, name: string) => {
+    const v = find(key, name);
+    if (!v) throw new Error(`EnergyPlus output missing: ${name} for ${key}`);
+    return v;
+  };
+  const meter = (name: string) => series.series.find((s) => s.source === "mtr" && s.name === name)?.values;
+  const scale = (v: Float32Array, k: number) => Float32Array.from(v, (x) => x * k);
+  const conditioned = options.mode !== "free-running";
+  const wanted = options.hourlyRooms ? new Set(options.hourlyRooms) : null;
+
+  const zones: ZoneSeries[] = [];
+  const peakH = new Float64Array(8760), peakC = new Float64Array(8760);
+  // Facility unmet time per hour: the largest not-met fraction of any conditioned room (EnergyPlus's
+  // "Time Setpoint Not Met" counts the same way), only while the system may run (power cuts excluded).
+  const unmetH = new Float32Array(8760), unmetC = new Float32Array(8760);
+  for (const r of model.rooms) {
+    const z: ZoneSeries = { roomId: r.id, airTemp: need(r.id, "Zone Mean Air Temperature"), operativeTemp: need(r.id, "Zone Operative Temperature"), relativeHumidity: need(r.id, "Zone Air Relative Humidity") };
+    const h = conditioned ? find(`${r.id}_ideal_loads`, "Zone Ideal Loads Zone Total Heating Energy") : undefined;
+    const c = conditioned ? find(`${r.id}_ideal_loads`, "Zone Ideal Loads Zone Total Cooling Energy") : undefined;
+    if (h && c) {
+      // Per room as simulated; the building totals count the zone multiplier.
+      z.heatingLoad = scale(h, 1 / J_PER_KWH);
+      z.coolingLoad = scale(c, 1 / J_PER_KWH);
+      for (let i = 0; i < 8760; i++) { peakH[i] += (h[i] * r.multiplier) / J_PER_KWH; peakC[i] += (c[i] * r.multiplier) / J_PER_KWH; }
+      const nh = find(r.id, "Zone Heating Setpoint Not Met Time"), nc = find(r.id, "Zone Cooling Setpoint Not Met Time");
+      for (let i = 0; i < 8760; i++) {
+        if (options.availability && !options.availability[i]) continue;
+        if (nh) unmetH[i] = Math.max(unmetH[i], nh[i]);
+        if (nc) unmetC[i] = Math.max(unmetC[i], nc[i]);
+      }
+    }
+    if (!wanted || wanted.has(r.id)) zones.push(z);
+  }
+
+  const windows: WindowSeries[] = [];
+  for (const r of model.rooms) for (const f of r.faces) for (const a of f.apertures) {
+    const t = find(a.id, "Surface Window Transmitted Solar Radiation Energy");
+    const g = find(a.id, "Surface Window Heat Gain Energy"), l = find(a.id, "Surface Window Heat Loss Energy");
+    if (!t || !g || !l) continue;
+    windows.push({ apertureId: a.id, roomId: r.id, transmittedSolar: scale(t, 1 / 3600), netHeatGain: Float32Array.from(g, (x, i) => (x - l[i]) / 3600) });
+  }
+
+  const endUses: EndUseTotal[] = [];
+  const total = (v: Float32Array | undefined) => (v ? v.reduce((s, x) => s + x, 0) / J_PER_KWH : 0);
+  const add = (endUse: EndUseTotal["endUse"], carrier: EndUseTotal["carrier"], v: Float32Array | undefined) => { const a = total(v); if (a > 0) endUses.push({ endUse, carrier, annual: a }); };
+  add("interiorLighting", "electricity", meter("InteriorLights:Electricity"));
+  add("interiorEquipment", "electricity", meter("InteriorEquipment:Electricity"));
+  if (conditioned) {
+    // Ideal loads report delivered heat on the district meters: loads, not fuel.
+    add("heating", "districtHeating", meter("DistrictHeatingWater:Facility"));
+    add("cooling", "districtCooling", meter("DistrictCooling:Facility"));
+  }
+  const floorArea = model.rooms.reduce((s, r) => s + roomFloorArea(r) * r.multiplier, 0);
+  const conditionedArea = model.rooms.filter((r) => r.conditioned).reduce((s, r) => s + roomFloorArea(r) * r.multiplier, 0);
+  const annual = endUses.reduce((s, e) => s + e.annual, 0);
+  const dryBulb = need("Environment", "Site Outdoor Air Drybulb Temperature");
+  return {
+    stamp, options, conditionedArea, floorArea, zones,
+    outdoor: { dryBulb, runningMean: runningMeanOutdoor(dryBulb) },
+    endUses,
+    eui: annual / (conditionedArea || floorArea || 1),
+    peaks: { heating: Math.max(0, ...peakH), cooling: Math.max(0, ...peakC) },
+    unmetHours: { heating: unmetH.reduce((s, x) => s + x, 0), cooling: unmetC.reduce((s, x) => s + x, 0) },
+    envelope, windows,
+    warnings: errWarnings(err),
+  };
+}

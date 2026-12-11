@@ -214,3 +214,34 @@ describe("IDF writer", () => {
     expect([win.kind, win.area, win.shgc]).toEqual(["window", 4.5, 0.6]);
   });
 });
+
+describe("EnergyPlus results", () => {
+  it("decodes the series file and builds the result", async () => {
+    const { decodeSeries, buildResult, errWarnings } = await import("../src/energy/read-results");
+    const m = fixture();
+    const names: [string, string, string][] = [["Environment", "Site Outdoor Air Drybulb Temperature", "C"]];
+    for (const r of m.rooms) for (const n of ["Zone Mean Air Temperature", "Zone Operative Temperature", "Zone Air Relative Humidity"]) names.push([r.id.toUpperCase(), n, n.includes("Humidity") ? "%" : "C"]);
+    names.push(["ROOM-A_IDEAL_LOADS", "Zone Ideal Loads Zone Total Cooling Energy", "J"], ["ROOM-A_IDEAL_LOADS", "Zone Ideal Loads Zone Total Heating Energy", "J"]);
+    const meters = ["InteriorLights:Electricity", "DistrictCooling:Facility"];
+    const n = 8760, count = names.length + meters.length;
+    const header = new TextEncoder().encode(JSON.stringify({ environment: "YEAR", hours: n, series: [...names.map(([key, name, units]) => ({ key, name, units, source: "eso" })), ...meters.map((name) => ({ key: "", name, units: "J", source: "mtr" }))] }));
+    const pad = (4 - ((12 + header.length) % 4)) % 4;
+    const bytes = new Uint8Array(12 + header.length + pad + count * n * 4);
+    bytes.set(new TextEncoder().encode("NOORSER1"));
+    new DataView(bytes.buffer).setUint32(8, header.length + pad, true);
+    bytes.set(header, 12);
+    bytes.fill(32, 12 + header.length, 12 + header.length + pad);
+    const data = new Float32Array(bytes.buffer, 12 + header.length + pad);
+    for (let s = 0; s < count; s++) data.fill(s === names.length - 2 || s === count - 1 ? 3.6e6 : 20 + s, s * n, (s + 1) * n); // 1 kWh/h of cooling
+    const series = decodeSeries(bytes);
+    expect(series.series).toHaveLength(count);
+    const res = buildResult({ model: m, options: { mode: "ideal-loads" }, series, stamp: {} as never, envelope: [], err: "   ** Warning ** GetHTSurfaceData: x\n   **   ~~~   ** detail\n" });
+    expect(res.zones[0].coolingLoad![5]).toBeCloseTo(1, 6);
+    expect(res.endUses.find((e) => e.endUse === "cooling")!.annual).toBeCloseTo(8760, 1);
+    expect(res.peaks.cooling).toBeCloseTo(1, 6);
+    expect(res.conditionedArea).toBeCloseTo(30, 10);
+    expect(res.floorArea).toBeCloseTo(60, 10);
+    expect(res.warnings).toEqual(["Warning: GetHTSurfaceData: x (detail)"]);
+    expect(errWarnings("")).toEqual([]);
+  });
+});

@@ -10,9 +10,11 @@
 //! - `process`: one program run with cancel (whole process tree) and progress;
 //! - `cache`: identical runs return stored outputs;
 //! - `runner`: the job API the Tauri commands call;
+//! - `eso`: EnergyPlus hourly output to one compact binary file;
 //! - `sys`: Job Objects, keep-awake, RAM size.
 
 pub mod cache;
+pub mod eso;
 pub mod packs;
 pub mod policy;
 pub mod process;
