@@ -1412,7 +1412,7 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
             tex: r`U(z) = U_{10}\left(\frac{270}{10}\right)^{0.14}\left(\frac{z}{\delta}\right)^{\alpha}`,
             where: [
               s(r`U_{10}`, "wind speed of the climate file (10 m over open country)", "سرعة الرياح في ملف المناخ (عند [[10 م]] فوق أرض مفتوحة)", "m/s"),
-              s(r`z`, "height of the window's middle above the lowest room point", "ارتفاع منتصف النافذة فوق أخفض نقطة في الغرف", "m"),
+              s(r`z`, "height of the window's middle above the ground", "ارتفاع منتصف النافذة فوق الأرض", "m"),
               s(r`\alpha,\;\delta`, "terrain exponent and boundary-layer thickness: 0.14, 270 m open country; 0.22, 370 m suburbs; 0.33, 460 m city centre; 0.10, 210 m open water", "أس التضاريس وسُمك الطبقة الحدّية: [[0.14]] و[[270 م]] أرض مفتوحة؛ [[0.22]] و[[370 م]] ضواحٍ؛ [[0.33]] و[[460 م]] مركز مدينة؛ [[0.10]] و[[210 م]] مسطح مائي", "–, m"),
             ],
             noteEn: "EnergyPlus's local wind speed with its weather-station defaults.",
@@ -1441,7 +1441,7 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
               s(r`\rho_o,\;\rho_i`, "outdoor and indoor air density, dry air at the file's pressure; indoor air ΔT warmer", "كثافة الهواء الخارجي والداخلي، هواء جاف بضغط الملف؛ والداخل أدفأ بـ ΔT", "kg/m³"),
               s(r`\rho_{\uparrow}`, "density of the side the air comes from: ρ_o where Δp > 0, ρ_i where Δp < 0", "كثافة الجانب الذي يأتي منه الهواء: ρ_o حيث [[Δp > 0]] وρ_i حيث [[Δp < 0]]", "kg/m³"),
               s(r`C_d,\;w_j`, "discharge coefficient 0.6; open width = open area / window height", "معامل التصريف [[0.6]]؛ والعرض المفتوح هو المساحة المفتوحة مقسومة على ارتفاع النافذة", "–, m"),
-              s(r`z_{0,j},\;z_{1,j}`, "bottom and top of window j above the lowest room point", "أسفل النافذة j وأعلاها فوق أخفض نقطة في الغرف", "m"),
+              s(r`z_{0,j},\;z_{1,j}`, "bottom and top of window j above the ground", "أسفل النافذة j وأعلاها فوق الأرض", "m"),
             ],
             noteEn: "The integral is taken in closed form on each side of the neutral level.",
             noteAr: "يُحسب التكامل بصيغة مغلقة على جانبي المستوى المحايد.",

@@ -50,11 +50,13 @@ export interface VentPanelSettings {
   to: number;
   targetAch: number;
   usefulMin: number;
+  /** Ground level (m, model z); null = automatic (annual.ts fitBlock). */
+  groundLevel: number | null;
   show: VentShow;
 }
 
 export function defaultVentSettings(): VentPanelSettings {
-  return { terrain: VENT_DEFAULTS.terrain, dT: VENT_DEFAULTS.dT, from: VENT_DEFAULTS.hours[0], to: VENT_DEFAULTS.hours[1], targetAch: VENT_DEFAULTS.targetAch, usefulMin: VENT_DEFAULTS.usefulMin, show: "mean" };
+  return { terrain: VENT_DEFAULTS.terrain, dT: VENT_DEFAULTS.dT, from: VENT_DEFAULTS.hours[0], to: VENT_DEFAULTS.hours[1], targetAch: VENT_DEFAULTS.targetAch, usefulMin: VENT_DEFAULTS.usefulMin, groundLevel: null, show: "mean" };
 }
 
 export function cleanVentSettings(raw: unknown): VentPanelSettings {
@@ -70,6 +72,7 @@ export function cleanVentSettings(raw: unknown): VentPanelSettings {
     from, to,
     targetAch: num(o.targetAch, 0.1, 100, d.targetAch),
     usefulMin: num(o.usefulMin, 0, 35, d.usefulMin),
+    groundLevel: typeof o.groundLevel === "number" && Number.isFinite(o.groundLevel) ? Math.min(1e4, Math.max(-1e4, o.groundLevel)) : null,
     show: oneOf(o.show, SHOWS, d.show),
   };
 }
@@ -104,6 +107,8 @@ export interface Result {
   /** Rooms with a result, in the order of `rows`; the grid's room indices point here. */
   rows: VentRoomResult[];
   closed: string[];
+  /** Rooms with windows but no closed volume (left out). */
+  unclosed: string[];
   grid: RoomGrid;
   counted: number;
   useful: number;
@@ -142,6 +147,8 @@ export class VentilationPanel implements AnalysisPanel {
   private pool: SunHoursPool | null = null;
   private saving = false;
   private offRooms: () => void = () => {};
+  /** Bumped by every room-store change; a run started before the last change is out of date. */
+  private roomChanges = 0;
 
   constructor(private host: AnalysisHost) {
     this.resultsRoot.name = "ventilation-results";
@@ -151,7 +158,9 @@ export class VentilationPanel implements AnalysisPanel {
     host.viewport.container.parentElement?.append(this.legendEl);
     // The rooms went out of date (roles, glass, another model): the result no longer matches them.
     this.offRooms = roomSource(host)?.subscribe((snap) => {
-      if (!this.result || (snap && snap.version === this.result.version)) return;
+      if (snap && this.result && snap.version === this.result.version) return;
+      this.roomChanges++;
+      if (!this.result) return;
       this.stale = true;
       this.host.rerenderPanel();
     }) ?? (() => {});
@@ -241,7 +250,9 @@ export class VentilationPanel implements AnalysisPanel {
       `Wind: file wind at 10 m brought to each window's mid height over ${r.used.terrain} terrain (EnergyPlus power law); indoor air ${r.used.dT} K above outdoor`,
       `Block for the wind pressure coefficients: ${b.type}, long axis ${fnum(b.azimuth, 1)} deg from north, ${fnum(r.fit.long, 2)} x ${fnum(r.fit.short, 2)} m, ${fnum(r.fit.height, 2)} m high (EnergyPlus AirflowNetwork surface averages)`,
       `Useful outdoor air: ${r.used.usefulMin} C to the EN 16798-1 category II upper limit (${r.useful} of the counted hours)`,
-      ...(r.closed.length ? [`No operable window (left out): ${r.closed.join(", ")}`] : []),
+      `Ground level: ${fnum(r.fit.groundZ, 2)} m (${r.fit.groundFrom === "set" ? "set in the panel" : r.fit.groundFrom === "groundFaces" ? "top of the room faces touching the ground" : "lowest room point"})`,
+      ...(r.closed.length ? [`No operable window in a wall (left out): ${r.closed.join(", ")}`] : []),
+      ...(r.unclosed.length ? [`Windows but no closed volume (left out): ${r.unclosed.join(", ")}`] : []),
     ];
   }
 
@@ -263,7 +274,7 @@ export class VentilationPanel implements AnalysisPanel {
       h("p", { class: "muted small" }, T.targetHint),
       h("h4", {}, T.hours),
       h("label", { class: "field" }, T.from, selectEl(busy, s.from, hours(0, 23), (v) => { s.from = v; if (s.to === v) s.to = (v + 1) % 24 || 24; }, this.after)),
-      h("label", { class: "field" }, T.to, selectEl(busy, s.to, hours(1, 24), (v) => { s.to = v; if (s.from === v % 24) s.from = (v + 23) % 24; }, this.after)),
+      h("label", { class: "field" }, T.to, selectEl(busy, s.to, hours(1, 24), (v) => { s.to = v; if (s.from === v) s.from = v - 1; }, this.after)),
       this.advanced(busy), methodsLink("crossVent"),
     );
     if (busy) el.append(...this.busyEls());
@@ -293,6 +304,8 @@ export class VentilationPanel implements AnalysisPanel {
       h("p", { class: "muted small" }, T.dTHint),
       h("label", { class: "field" }, T.usefulMin, numberEl(busy, s.usefulMin, { min: 0, max: 35, step: 1 }, (v) => (s.usefulMin = v == null ? VENT_DEFAULTS.usefulMin : Math.min(35, Math.max(0, v))), this.after)),
       h("p", { class: "muted small" }, T.usefulHint),
+      h("label", { class: "field" }, T.ground, numberEl(busy, s.groundLevel, { min: -1e4, max: 1e4, step: 0.1, placeholder: T.groundAuto }, (v) => (s.groundLevel = v == null || !Number.isFinite(v) ? null : Math.min(1e4, Math.max(-1e4, v))), this.after)),
+      h("p", { class: "muted small" }, T.groundHint),
     );
     return d;
   }
@@ -307,16 +320,18 @@ export class VentilationPanel implements AnalysisPanel {
     const cell = (s: string) => h("td", {}, h("bdi", { dir: "ltr" }, s));
     const body = [...r.rows].sort((a, b) => a.name.localeCompare(b.name)).map((row) => h("tr", {},
       h("th", {}, h("bdi", {}, row.name)), h("td", {}, row.cross ? T.crossYes : T.crossNo),
-      cell(`${fnum(row.openArea, 2)} m²`), cell(fnum(row.mean, 1)), cell(`${fnum(100 * row.atTarget, 0)} %`)));
+      cell(`${fnum(row.openArea, 2)} m²`), cell(fnum(row.mean, 1)), cell(Number.isFinite(row.atTarget) ? `${fnum(100 * row.atTarget, 0)} %` : "–")));
     out.push(h("table", { class: "kv sky-stats" }, head, ...body));
     const b = r.fit.block;
     out.push(h("table", { class: "kv" },
       row(T.block, fmt(T.blockValue, { type: T.blockTypes[b.type], az: fnum(b.azimuth, 0), l: fnum(r.fit.long, 1), s: fnum(r.fit.short, 1), h: fnum(r.fit.height, 1) })),
+      row(T.groundRow, fmt(T.groundValue, { z: fnum(r.fit.groundZ, 2), from: T.groundFrom[r.fit.groundFrom] })),
       row(T.counted, fmt(T.countedValue, { n: fnum(r.counted), from: String(r.used.from).padStart(2, "0"), to: String(r.used.to).padStart(2, "0") })),
       row(T.useful, fmt(T.usefulValue, { n: fnum(r.useful), p: fnum(r.counted ? (100 * r.useful) / r.counted : 0, 0) })),
       row(T.time, `${fnum(r.seconds, 1)} s`)));
     if (r.rows.some((x) => !x.cross)) out.push(h("p", { class: "muted small" }, T.singleNote));
     if (r.closed.length) out.push(h("p", { class: "warn" }, fmt(T.closed, { list: r.closed.join(", ") })));
+    if (r.unclosed.length) out.push(h("p", { class: "warn" }, fmt(T.unclosed, { list: r.unclosed.join(", ") })));
     const sel = (value: string, choices: [string, string][], f: (v: string) => void) =>
       h("select", { class: "rad-select", onchange: (e: Event) => f((e.target as HTMLSelectElement).value) }, ...choices.map(([v, l]) => h("option", { value: v, selected: v === value }, l)));
     out.push(
@@ -382,6 +397,8 @@ export class VentilationPanel implements AnalysisPanel {
     const t0 = Date.now();
     const pool = (this.pool ??= analysisPool());
     let setUp = false;
+    const key = nextKey++;
+    const changesAtStart = this.roomChanges;
     try {
       const snap = await src.rooms(ctrl.signal);
       if (!snap.rooms.length) throw new Error(T.noRoomsFound);
@@ -390,16 +407,17 @@ export class VentilationPanel implements AnalysisPanel {
       const climate = await loadBuiltinClimate(site.id, release ?? undefined);
       if (ctrl.signal.aborted) throw abortErr();
       const e = climate.data;
-      const fit = fitBlock(snap.rooms, north);
+      let fit;
+      try { fit = fitBlock(snap.rooms, north, s.groundLevel); } catch { throw new Error(T.noRoomsFound); }
       // Rooms to openings on this thread, in short slices.
       const slicer = new Slicer();
       const vrs = [];
       for (const room of snap.rooms) { vrs.push(ventRoom(room, north, fit)); await slicer.check(ctrl.signal); }
       slicer.finish();
       const open = vrs.filter(ventilated);
-      const closed = vrs.filter((v) => !ventilated(v)).map((v) => v.name);
+      const closed = vrs.filter((v) => !ventilated(v) && !v.windows).map((v) => v.name);
+      const unclosed = vrs.filter((v) => !ventilated(v) && v.windows > 0).map((v) => v.name);
       const settings = toVentSettings(s);
-      const key = nextKey++;
       const weather = { dryBulb: e.dryBulb, windSpeed: e.windSpeed, windDir: e.windDir, pressure: e.pressure };
       const setup: VentSetupMessage = { key, block: fit.block, weather, settings };
       const chunks = [];
@@ -417,20 +435,22 @@ export class VentilationPanel implements AnalysisPanel {
       const byId = new Map(snap.rooms.map((rm) => [rm.id, rm]));
       const grid = roomGrid(rows.map((x) => byId.get(x.id)!));
       const r: Result = {
-        used: s, version: snap.version, fit, rows, closed, grid, counted, useful,
+        used: s, version: snap.version, fit, rows, closed, unclosed, grid, counted, useful,
         weather: { dryBulb: e.dryBulb, windSpeed: e.windSpeed, windDir: e.windDir }, usefulHour: prep.usefulHour,
         climateLabel: climate.label, seconds: (Date.now() - t0) / 1000,
         values: new Float32Array(0), legend: { min: 0, max: 1, ticks: [0, 1], palette: this.colorSet },
       };
       this.recolour(r);
       this.result = r;
-      this.stale = false;
+      // The rooms changed while this ran: the result is already out of date.
+      this.stale = this.roomChanges !== changesAtStart;
       this.setStage(T.stageColours, null);
       this.draw();
     } catch (err) {
       if ((err as Error)?.name !== "AbortError") this.error = (err as Error)?.message ?? String(err);
     } finally {
-      if (setUp) await pool.callAll("ventRelease", {}).catch(() => undefined);
+      // Not awaited: the release waits in the shared queue behind other tools' work, and this run is over.
+      if (setUp) void pool.callAll("ventRelease", { key }).catch(() => undefined);
       this.task?.done();
       this.task = null;
       this.running = null;

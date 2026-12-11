@@ -1,7 +1,7 @@
 /** Natural ventilation through the year (src/ventilation/annual.ts). */
 import { describe, expect, it } from "vitest";
 import type { EnergyAperture, EnergyFace, EnergyRoom, Polygon, Vec3 } from "../../src/energy/model";
-import { adaptiveUpper, fitBlock, runVentilation, ventRoom, VENT_DEFAULTS } from "../../src/ventilation/annual";
+import { adaptiveUpper, fitBlock, runVentilation, ventPrepare, ventRoom, VENT_DEFAULTS } from "../../src/ventilation/annual";
 import { airDensity, facadeOf, flowSetup, hourFlow, windAt } from "../../src/ventilation/airflow";
 
 const ap = (id: string, polygon: Polygon, openFraction = 1, operable = true): EnergyAperture => ({ id, name: id, polygon, glazingId: "generic-window", operable, openFraction });
@@ -65,6 +65,69 @@ describe("rooms to openings", () => {
     const r = afnRoom(false);
     r.faces[2].apertures = [];
     expect(ventRoom(r, 0, fitBlock([r], 0)).cross).toBe(false);
+  });
+});
+
+describe("ground level, skylights and odd inputs", () => {
+  const shift = (r: EnergyRoom, dz: number) => { for (const f of r.faces) { for (const v of f.polygon) v[2] += dz; for (const ap of f.apertures) for (const v of ap.polygon) v[2] += dz; } return r; };
+
+  it("the ground is the top of the faces that touch it: a 3 m basement below does not lift the windows", () => {
+    const room = afnRoom();
+    const fit0 = fitBlock([room], 0);
+    expect(fit0.groundFrom).toBe("groundFaces");
+    expect(fit0.groundZ).toBeCloseTo(0, 12);
+    // A basement under it: its walls and floor touch the ground, their tops at z = 0.
+    const base = shift(afnRoom(false), -3);
+    base.id = "base";
+    for (const f of base.faces) { f.apertures = []; if (f.type !== "roof") f.boundary = { kind: "ground" }; }
+    const fit = fitBlock([room, base], 0);
+    expect(fit.groundZ).toBeCloseTo(0, 12);
+    expect(fit.height).toBeCloseTo(3, 12);
+    const v = ventRoom(room, 0, fit);
+    expect(Math.min(...v.openings.map((o) => o.z0))).toBeCloseTo(0.9, 9);
+  });
+
+  it("a flat modelled alone at 30 m: lowest room point unless the ground level is set", () => {
+    const flat = shift(afnRoom(), 30);
+    flat.faces[5].boundary = { kind: "adiabatic" } as EnergyFace["boundary"];
+    const auto = fitBlock([flat], 0);
+    expect(auto.groundFrom).toBe("lowestRoom");
+    expect(auto.groundZ).toBeCloseTo(30, 9);
+    const set = fitBlock([flat], 0, 0);
+    expect(set.groundFrom).toBe("set");
+    expect(set.height).toBeCloseTo(33, 9);
+    expect(set.block.type).toBe("highRise"); // 33 m ≥ 3 × 5 m
+    const v = ventRoom(flat, 0, set);
+    expect(Math.min(...v.openings.map((o) => o.z0))).toBeCloseTo(30.9, 9);
+  });
+
+  it("high-rise from exactly three times the short side (EnergyPlus: LowRise when less than 3 × width)", () => {
+    const r = afnRoom();
+    for (const fc of r.faces) for (const v of fc.polygon) v[2] *= 5; // 15 m tall, short side 5 m
+    expect(fitBlock([r], 0).block.type).toBe("highRise");
+  });
+
+  it("skylights stay shut; open fraction is held to 0–1; a face out of the wind gets no wind pressure", () => {
+    const r = afnRoom();
+    r.faces[4].apertures = [ap("Sky", [[2, 2, 3], [4, 2, 3], [4, 3, 3], [2, 3, 3]])];
+    r.faces[0].apertures[0].openFraction = 3;
+    r.faces[2].boundary = { kind: "outdoors", sun: true, wind: false };
+    const fit = fitBlock([r], 0);
+    const v = ventRoom(r, 0, fit);
+    expect(v.openings.length).toBe(3);
+    expect(v.openings.find((o) => Math.round(o.azimuth) === 180)!.area).toBeCloseTo(3, 9);
+    expect(v.openings.find((o) => Math.round(o.azimuth) === 0)!.facade).toBe(0);
+    // Only the skylight is operable: nothing opens, the room is closed.
+    const sky = afnRoom(false);
+    for (const f of sky.faces) f.apertures = [];
+    sky.faces[4].apertures = [ap("Sky", [[2, 2, 3], [4, 2, 3], [4, 3, 3], [2, 3, 3]])];
+    expect(ventRoom(sky, 0, fitBlock([sky], 0)).windows).toBe(0);
+  });
+
+  it("a missing input gives NaN at once", () => {
+    const s = flowSetup({ type: "lowRise", azimuth: 0, aspect: 1 }, "country");
+    const f = hourFlow(s, [{ area: 1, z0: 1, z1: 2, facade: 1, azimuth: 0 }], { tOut: 30, tIn: 32, wind: NaN, windDir: 0 }, false);
+    expect(Number.isNaN(f.inflow)).toBe(true);
   });
 });
 
@@ -132,6 +195,22 @@ describe("the year", () => {
     expect(res.closed.map((c) => c.id)).toEqual(["shut"]);
     expect(Number.isNaN(res.rooms[0].ach[10])).toBe(true);
     expect(res.rooms[0].hours).toBe(19);
+    expect(res.counted[10]).toBe(0);
+  });
+
+  it("one missing temperature hour does not switch off the useful hours for the rest of the year", () => {
+    const N = 8760;
+    const year = {
+      dryBulb: Float32Array.from({ length: N }, (_, i) => 25 + 5 * Math.sin((i / 24) * 2 * Math.PI)),
+      windSpeed: new Float32Array(N).fill(2), windDir: new Float32Array(N).fill(90), pressure: new Float32Array(N).fill(99500),
+    };
+    const a = ventPrepare({ type: "lowRise", azimuth: 90, aspect: 1 }, year, VENT_DEFAULTS);
+    const gap = { ...year, dryBulb: Float32Array.from(year.dryBulb) };
+    gap.dryBulb[100] = NaN; gap.dryBulb[8750] = NaN;
+    const b = ventPrepare({ type: "lowRise", azimuth: 90, aspect: 1 }, gap, VENT_DEFAULTS);
+    const count = (m: Uint8Array) => m.reduce((x, y) => x + y, 0);
+    expect(count(b.usefulHour)).toBeGreaterThan(count(a.usefulHour) - 3);
+    expect(count(b.counted)).toBe(count(a.counted) - 1); // hour 8750 is 14:00 (counted); hour 100 is 04:00
   });
 
   it("density check: the E+ fixture's first hour through the year runner equals the flow model", () => {

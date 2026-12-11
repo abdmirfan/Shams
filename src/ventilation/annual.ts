@@ -1,11 +1,12 @@
 /**
  * Natural (cross-) ventilation through the year, room by room (docs/cross-ventilation.md).
  *
- * Rooms come from the energy model (src/energy/rooms.ts makeRooms): every operable window on an
- * outdoor face is an opening of area × open fraction over its full height. The building block for
- * the wind-pressure coefficients is the minimum-area rectangle around all rooms in plan (long-axis
- * azimuth and side ratio) and low-rise unless it is taller than three times its shorter side
- * (EnergyPlus AirflowNetwork's rule). Each hour (airflow.ts): wind at the opening heights, Cp per
+ * Rooms come from the energy model (src/energy/rooms.ts makeRooms): every operable window in a
+ * wall (tilt 60–120°) on an outdoor face is an opening of area × open fraction over its full height;
+ * roof windows and skylights stay shut. Heights are measured from the ground (see fitBlock). The
+ * building block for the wind-pressure coefficients is the minimum-area rectangle around all rooms
+ * in plan (long-axis azimuth and side ratio) and low-rise unless it is at least three times as tall
+ * as its shorter side (EnergyPlus AirflowNetwork: LowRise when the height is less than 3 × width). Each hour (airflow.ts): wind at the opening heights, Cp per
  * façade, large-opening flow with stack, indoor pressure by mass balance; single-sided rooms also
  * get the wind-turbulence flow 0.025 A U (CIBSE AM10).
  *
@@ -28,9 +29,13 @@ export interface BlockFit {
   long: number;
   short: number;
   height: number;
-  /** Lowest room point (m): opening heights are measured from it. */
+  /** Ground level (m): opening heights and the block height are measured from it. */
   groundZ: number;
+  /** Where the ground level came from: set by the user, the top of the rooms' ground-contact faces, or the lowest room point. */
+  groundFrom: GroundFrom;
 }
+
+export type GroundFrom = "set" | "groundFaces" | "lowestRoom";
 
 /** Convex hull of plan points (Andrew's monotone chain), counter-clockwise. */
 function hull(pts: [number, number][]): [number, number][] {
@@ -53,15 +58,19 @@ function hull(pts: [number, number][]): [number, number][] {
 /**
  * The block of the rooms: the minimum-area rectangle around them in plan (one of its sides lies on a
  * hull edge), its long-axis azimuth (degrees clockwise from true north, 0–180) and side ratio.
+ *
+ * Ground level: `groundZ` when given; else the top of the faces that touch the ground (the slab on
+ * grade, the tops of basement walls); else the lowest room point.
  */
-export function fitBlock(rooms: EnergyRoom[], northDeg: number): BlockFit {
+export function fitBlock(rooms: EnergyRoom[], northDeg: number, groundZ?: number | null): BlockFit {
   const pts: [number, number][] = [];
-  let zMin = Infinity, zMax = -Infinity;
+  let zMin = Infinity, zMax = -Infinity, gTop = -Infinity;
   for (const r of rooms) for (const f of r.faces) for (const v of f.polygon) {
     pts.push([v[0], v[1]]);
     zMin = Math.min(zMin, v[2]); zMax = Math.max(zMax, v[2]);
+    if (f.boundary.kind === "ground") gTop = Math.max(gTop, v[2]);
   }
-  if (!pts.length) throw new Error("fitBlock: no rooms");
+  if (!pts.length) throw new Error("no rooms");
   const h = hull(pts);
   let best = { area: Infinity, ux: 1, uy: 0, w: 0, d: 0 };
   for (let i = 0; i < h.length; i++) {
@@ -83,9 +92,11 @@ export function fitBlock(rooms: EnergyRoom[], northDeg: number): BlockFit {
   if (best.d > best.w) { ax = -best.uy; ay = best.ux; long = best.d; short = best.w; }
   const fromY = (Math.atan2(ax, ay) * 180) / Math.PI;
   const azimuth = (((fromY + northDeg) % 180) + 180) % 180;
-  const height = zMax - zMin;
-  const type = short > 0 && height > 3 * short ? "highRise" : "lowRise";
-  return { block: { type, azimuth, aspect: long > 0 ? short / long : 1 }, long, short, height, groundZ: zMin };
+  const [ground, groundFrom]: [number, GroundFrom] = groundZ != null && Number.isFinite(groundZ) ? [groundZ, "set"]
+    : Number.isFinite(gTop) ? [gTop, "groundFaces"] : [zMin, "lowestRoom"];
+  const height = Math.max(0, zMax - ground);
+  const type = short > 0 && height >= 3 * short ? "highRise" : "lowRise";
+  return { block: { type, azimuth, aspect: long > 0 ? short / long : 1 }, long, short, height, groundZ: ground, groundFrom };
 }
 
 // ------------------------------------------------------------------ rooms
@@ -99,6 +110,8 @@ export interface VentRoom {
   openArea: number;
   /** Openings on wall façades at least 90° apart (as the EnergyPlus export of the engines thread). */
   cross: boolean;
+  /** Operable windows in walls on outdoor faces (0 = nothing opens; with a non-positive volume the room is not closed). */
+  windows: number;
   /** Counts for the occupied-hours statistics (EnergyRoom.regularlyOccupied). */
   occupied: boolean;
 }
@@ -115,7 +128,7 @@ const minMax = (p: Vec3[]) => {
 /** Angle between two azimuths, 0–180. */
 const azDiff = (a: number, b: number) => { const d = Math.abs((((a - b) % 360) + 360) % 360); return Math.min(d, 360 - d); };
 
-/** The openings of a room: its operable windows on outdoor faces. */
+/** The openings of a room: its operable windows in walls (tilt 60–120°) on outdoor faces. */
 export function ventRoom(room: EnergyRoom, northDeg: number, fit: BlockFit): VentRoom {
   const openings: Opening[] = [];
   const wallAz: number[] = [];
@@ -123,23 +136,26 @@ export function ventRoom(room: EnergyRoom, northDeg: number, fit: BlockFit): Ven
     if (f.boundary.kind !== "outdoors") continue;
     for (const a of f.apertures) {
       if (!a.operable) continue;
-      const area = polygonArea(a.polygon) * (a.openFraction ?? OPEN_FRACTION);
-      if (!(area > 1e-6)) continue;
+      // Roof windows and skylights stay shut (stated on the Methods page).
       const tilt = tiltDeg(a.polygon);
+      if (!(tilt >= 60 && tilt <= 120)) continue;
+      const frac = Math.min(1, Math.max(0, a.openFraction ?? OPEN_FRACTION));
+      const area = polygonArea(a.polygon) * frac;
+      if (!(area > 1e-6)) continue;
       const az = azimuthDeg(a.polygon, northDeg);
       const [lo, hi] = minMax(a.polygon);
-      // Near-horizontal openings are taken at one height (their mid height).
-      const vertical = tilt > 60 && tilt < 120;
-      const z0 = (vertical ? lo : (lo + hi) / 2) - fit.groundZ, z1 = (vertical ? hi : (lo + hi) / 2) - fit.groundZ;
-      openings.push({ area, z0: Math.max(0, z0), z1: Math.max(0, z1), azimuth: Number.isFinite(az) ? az : 0, facade: facadeOf(fit.block, Number.isFinite(az) ? az : 0, tilt) });
-      if (vertical && Number.isFinite(az)) wallAz.push(az);
+      const azz = Number.isFinite(az) ? az : 0;
+      // A face the model keeps out of the wind (EnergyPlus NoWind) gets no wind pressure: façade 0.
+      const facade = f.boundary.wind === false ? 0 : facadeOf(fit.block, azz, tilt);
+      openings.push({ area, z0: Math.max(0, lo - fit.groundZ), z1: Math.max(0, hi - fit.groundZ), azimuth: azz, facade });
+      if (Number.isFinite(az)) wallAz.push(az);
     }
   }
   let cross = false;
   for (let i = 0; i < wallAz.length && !cross; i++) for (let j = i + 1; j < wallAz.length; j++) if (azDiff(wallAz[i], wallAz[j]) >= 90 - 1e-9) { cross = true; break; }
   return {
     id: room.id, name: room.name, volume: roomVolume(room), openings,
-    openArea: openings.reduce((s, o) => s + o.area, 0), cross, occupied: room.regularlyOccupied,
+    openArea: openings.reduce((s, o) => s + o.area, 0), cross, occupied: room.regularlyOccupied, windows: openings.length,
   };
 }
 
@@ -230,8 +246,10 @@ export function ventPrepare(block: Block, weather: VentWeather, settings: VentSe
   const [h0, h1] = settings.hours;
   for (let i = 0; i < n; i++) {
     const h = i % 24;
-    counted[i] = (h0 <= h1 ? h >= h0 && h < h1 : h >= h0 || h < h1) ? 1 : 0;
     const t = weather.dryBulb[i];
+    // Hours with no temperature or wind in the file are not counted.
+    const ok = Number.isFinite(t) && Number.isFinite(weather.windSpeed[i]) && Number.isFinite(weather.windDir[i]);
+    counted[i] = ok && (h0 <= h1 ? h >= h0 && h < h1 : h >= h0 || h < h1) ? 1 : 0;
     usefulHour[i] = t >= settings.usefulMin && t <= adaptiveUpper(rm[i]) ? 1 : 0;
   }
   return { setup, weather, settings, counted, usefulHour };
@@ -261,8 +279,8 @@ export function ventRoomYear(p: VentPrep, r: VentRoom): VentRoomResult {
   const sorted = Float64Array.from(vals).sort();
   return {
     id: r.id, name: r.name, volume: r.volume, openArea: r.openArea, cross: r.cross, ach,
-    hours: vals.length, mean: vals.length ? sum / vals.length : 0, median: pct(sorted, 0.5), p10: pct(sorted, 0.1),
-    atTarget: vals.length ? atT / vals.length : 0, useful, usefulAtTarget: useful ? usefulT / useful : 0,
+    hours: vals.length, mean: vals.length ? sum / vals.length : NaN, median: vals.length ? pct(sorted, 0.5) : NaN, p10: vals.length ? pct(sorted, 0.1) : NaN,
+    atTarget: vals.length ? atT / vals.length : NaN, useful, usefulAtTarget: useful ? usefulT / useful : NaN,
   };
 }
 

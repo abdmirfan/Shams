@@ -75,12 +75,13 @@ describe("texts", () => {
 });
 
 describe("settings", () => {
-  it("defaults: suburbs, 2 K, 08:00–18:00, target 5 per hour, useful from 20 °C, mean shown", () => {
-    expect(vp.defaultVentSettings()).toEqual({ terrain: "suburbs", dT: 2, from: 8, to: 18, targetAch: 5, usefulMin: 20, show: "mean" });
+  it("defaults: suburbs, 2 K, 08:00–18:00, target 5 per hour, useful from 20 °C, automatic ground, mean shown", () => {
+    expect(vp.defaultVentSettings()).toEqual({ terrain: "suburbs", dT: 2, from: 8, to: 18, targetAch: 5, usefulMin: 20, groundLevel: null, show: "mean" });
   });
   it("cleans junk and keeps from ≠ to", () => {
-    expect(vp.cleanVentSettings({ terrain: "moon", dT: 40, from: -3, to: 99, targetAch: 0, usefulMin: "x", show: "max" }))
-      .toEqual({ terrain: "suburbs", dT: 10, from: 0, to: 24, targetAch: 0.1, usefulMin: 20, show: "mean" });
+    expect(vp.cleanVentSettings({ terrain: "moon", dT: 40, from: -3, to: 99, targetAch: 0, usefulMin: "x", groundLevel: "low", show: "max" }))
+      .toEqual({ terrain: "suburbs", dT: 10, from: 0, to: 24, targetAch: 0.1, usefulMin: 20, groundLevel: null, show: "mean" });
+    expect(vp.cleanVentSettings({ groundLevel: -2.5 }).groundLevel).toBe(-2.5);
     const c = vp.cleanVentSettings({ from: 18, to: 18 });
     expect(c.from).not.toBe(c.to);
     expect(vp.cleanVentSettings(null)).toEqual(vp.defaultVentSettings());
@@ -88,11 +89,28 @@ describe("settings", () => {
   it("round-trips through the panel", () => {
     const h = fakeHost();
     const p = new vp.VentilationPanel(h.host);
-    const s = { terrain: "city" as const, dT: 3, from: 20, to: 6, targetAch: 10, usefulMin: 18, show: "p10" as const };
+    const s = { terrain: "city" as const, dT: 3, from: 20, to: 6, targetAch: 10, usefulMin: 18, groundLevel: 12.5, show: "p10" as const };
     p.applySettings(JSON.parse(JSON.stringify(s)));
     expect(p.getSettings()).toEqual(s);
     p.applySettings(undefined);
     expect(p.getSettings()).toEqual(vp.defaultVentSettings());
+    p.dispose();
+  });
+});
+
+describe("hour pickers", () => {
+  it("From 00:00 then To 24:00 keeps the whole day", async () => {
+    const THREE = await import("three");
+    const h = fakeHost(new THREE.Group());
+    (h.host as unknown as { services: unknown }).services = { rooms: roomStore([]) };
+    const p = new vp.VentilationPanel(h.host);
+    p.applySettings({ from: 0, to: 18 });
+    const el = new FakeEl("div");
+    p.render(el as never);
+    const selects = el.find((e) => e.tagName === "select" && e.children.some((c) => typeof c !== "string" && c.text().includes("24:00")));
+    expect(selects.length).toBe(1);
+    selects[0].fire("change", { target: { value: "24" } });
+    expect(p.getSettings()).toMatchObject({ from: 0, to: 24 });
     p.dispose();
   });
 });
@@ -191,7 +209,7 @@ describe("a year in Baghdad", () => {
       expect(rowsOut.length).toBe(8760);
       expect(rowsOut[0].slice(0, 3)).toEqual([1, 1, 0]);
       expect(rowsOut[8759].slice(0, 3)).toEqual([12, 31, 23]);
-      expect(ex!.csv.comments.join(" ")).toContain("No operable window (left out): B");
+      expect(ex!.csv.comments.join(" ")).toContain("No operable window in a wall (left out): B");
       // The rooms change: the result is kept but marked out of date.
       store.change();
       const el2 = new FakeEl("div");

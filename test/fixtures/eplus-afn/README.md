@@ -21,3 +21,5 @@ Hourly means are not used: within an hour EnergyPlus's AFN solver sometimes stop
 contradicts its own opening equations (roughly one system time step in six here, no warning), which
 drags some hourly mean flows down. The test keeps the hour ends whose state solves the network.
 EnergyPlus is a test reference only; it is not bundled for this analysis.
+
+High-rise check: the same file with `LowRise` changed to `HighRise` in AirflowNetwork:SimulationControl (one day is enough) prints the Akins wall tables in eplusout.eio; they are in test/ventilation/airflow.test.ts.

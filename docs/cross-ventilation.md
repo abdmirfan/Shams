@@ -1,5 +1,13 @@
 # Natural (cross-) ventilation, simplified (design)
 
+**Superseded by the code and the in-app Methods page (section "Natural ventilation").** This file is the
+first design and is kept for its reasoning only. Where they differ, the code is right: the block is the
+minimum-area rectangle around the rooms (not editable); each window is a large vertical opening
+integrated over its height and the indoor pressure is found by regula falsi (not orifices and
+bisection); single-sided rooms take max(pressure-model flow, 0.025·A·U); roof windows and skylights stay
+shut; heights are measured from the ground level (set, or the top of the ground-contact faces, or the
+lowest room point); rooms come from the app's room store.
+
 Status: design, 2026-12-11. Owner: V2 analyses thread. Not EnergyPlus: a fast hourly airflow estimate for
 every room with operable openings, for early design (which rooms cross-ventilate, how much, how often the
 outdoor air is useful). EnergyPlus natural ventilation (engines thread, src/energy/idf.ts) stays the

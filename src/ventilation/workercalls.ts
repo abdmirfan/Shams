@@ -15,5 +15,6 @@ export const ventWorkerCalls = {
     if (!cache || cache.key !== a.key) throw new Error("ventChunk: run setup not in this worker");
     return a.rooms.map((r) => ventRoomYear(cache!.prep, r));
   },
-  ventRelease: () => { cache = null; return true; },
+  /** Drops the run's setup; with a key, only that run's (a later run may already have set up). */
+  ventRelease: (a?: { key?: number }) => { if (a?.key === undefined || cache?.key === a.key) cache = null; return true; },
 };

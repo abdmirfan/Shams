@@ -232,6 +232,7 @@ export function hourFlow(s: FlowSetup, openings: Opening[], h: HourState, single
   // net() falls as p_in rises: all air enters below lo, all leaves above hi. Root by the Illinois
   // variant of regula falsi (keeps the bracket, converges superlinearly), with a bisection step
   // whenever it stalls.
+  if (!Number.isFinite(lo + hi)) return { inflow: NaN, driven: NaN, turbulence: NaN, pIn: NaN }; // a missing input
   let a = lo - 1, c = hi + 1, fa = net(a), fc = net(c), side = 0;
   const scale = Math.max(Math.abs(fa), Math.abs(fc));
   let pin = (a + c) / 2;

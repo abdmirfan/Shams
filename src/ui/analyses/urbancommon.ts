@@ -152,7 +152,8 @@ export function drawLegend(el: HTMLElement, s: LegendSpec) {
 export async function saveCsv(fileName: string, dialogTitle: string, comments: string[], columns: string[], rows: Iterable<Cell[]>): Promise<string | null> {
   const target = await pickSaveTarget(`${fileName}.csv`, { name: "CSV", ext: "csv" }, dialogTitle);
   if (!target) return null;
-  const parts = await csvParts([...comments, `Exported: ${new Date().toISOString()}`], columns, rows, async () => { await tick(); });
+  // Batches by cells, not rows, so a wide file (one column per room) still yields every ~50 ms.
+  const parts = await csvParts([...comments, `Exported: ${new Date().toISOString()}`], columns, rows, async () => { await tick(); }, Math.max(100, Math.min(5000, Math.floor(150_000 / Math.max(1, columns.length)))));
   await target.write(new Blob(parts as BlobPart[], { type: "text/csv;charset=utf-8" }));
   return target.label;
 }

@@ -102,6 +102,16 @@ describe("EnergyPlus AirflowNetwork comparison", () => {
     for (const f of [1, 2, 4]) for (let k = 0; k < 12; k++) expect(Math.abs(s.tables[f][k] - eio[f][k])).toBeLessThanOrEqual(0.005 + 1e-9);
   });
 
+  it("high-rise: the Akins wall tables equal EnergyPlus's (same room run as HighRise, eplusout.eio)", () => {
+    const eio: Record<number, number[]> = {
+      1: [-0.57, 0.02, 0.48, 0.6, 0.48, 0.02, -0.57, -0.56, -0.41, -0.36, -0.41, -0.56],
+      2: [-0.4, -0.45, -0.57, -0.49, 0.0822, 0.49, 0.6, 0.49, 0.0822, -0.49, -0.57, -0.45],
+      4: [0.6, 0.49, 0.0822, -0.49, -0.57, -0.45, -0.4, -0.45, -0.57, -0.49, 0.0822, 0.49],
+    };
+    const hr = flowSetup({ type: "highRise", azimuth: 90, aspect: 5 / 6 }, "country");
+    for (const f of [1, 2, 4]) for (let k = 0; k < 12; k++) expect(Math.abs(hr.tables[f][k] - eio[f][k]), `façade ${f}, ${30 * k}°`).toBeLessThanOrEqual(0.005 + 1e-9);
+  });
+
   it("wind pressures on the three openings match EnergyPlus's external nodes every hour", () => {
     let worst = 0;
     for (const r of rows) {
