@@ -60,7 +60,10 @@ const has = (cmd) => { try { execFileSync(cmd, ["-v"], { stdio: "ignore" }); ret
 
 async function pageText(pdf, bytes, page, lib) {
   if (lib) {
-    const doc = await lib.getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, disableFontFace: true }).promise;
+    // Without the standard font data, text in non-embedded fonts (e.g. Times in the Iraqi codes)
+    // is left out of the PNG: table cells then look blank. Always give pdf.js its font folder.
+    const fonts = join(dirname(createRequire(join(ROOT, "package.json")).resolve("pdfjs-dist/package.json")), "standard_fonts").replace(/\\/g, "/") + "/";
+    const doc = await lib.getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, disableFontFace: true, standardFontDataUrl: fonts }).promise;
     if (page < 1 || page > doc.numPages) throw new Error(`page ${page} is outside 1-${doc.numPages}`);
     const p = await doc.getPage(page);
     return { text: layoutText((await p.getTextContent()).items), doc, via: "pdf.js" };

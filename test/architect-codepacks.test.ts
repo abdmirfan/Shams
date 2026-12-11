@@ -96,7 +96,7 @@ describe("pack format", () => {
     expect(bad((p) => { p.requirements[0].applicability = { options: [{ id: "level", values: ["gold"] }] }; })).toMatchObject({ ok: false });
     expect(bad((p) => { p.requirements[0].source.page = undefined as never; })).toMatchObject({ ok: false });
     expect(bad((p) => { p.requirements[0].applicability = { wwr: { min: 0.6, max: 0.4 } }; })).toMatchObject({ ok: false });
-    expect(bad((p) => { const r = p.requirements.find((x) => x.status === "transcribed-pending")!; r.candidate = 0.3; })).toMatchObject({ ok: false });
+    expect(bad((p) => { const r = p.requirements.find((x) => x.check === "envelope.u")!; r.status = "transcribed-pending"; r.candidate = 0.3; })).toMatchObject({ ok: false }); // eu-uk has no pending rows left
     expect(bad((p) => { p.requirements[0].applicability = { effectiveFrom: "2028-01-01", effectiveUntil: "2027-01-01" }; })).toMatchObject({ ok: false });
     const r = bad((p) => { p.formatVersion = 2 as never; });
     expect(r.ok ? [] : r.errors.join()).toContain("formatVersion");
@@ -321,7 +321,7 @@ describe("envelope check", () => {
   it("transcribed rows give a provisional verdict; superseded rows give none; not-yet rows keep one (shown as 'would')", () => {
     const s = { ...defaultCodePackSettings(), pack: "eu-uk" };
     const row = (today: string, id: string) => evaluatePack(pack("eu-uk"), { settings: s, zone: null, today }, {}).rows.find((r) => r.req.id === id)!;
-    expect(row("2026-12-11", "uk.adl2-2021.t4-1.wall")).toMatchObject({ verdict: "exceeds", provisional: true });
+    expect(row("2026-12-11", "uk.adl2-2021.t4-1.wall")).toMatchObject({ verdict: "exceeds", provisional: false }); // verified against the PDF on 2026-12-11
     expect(row("2026-12-11", "uk.adl2-2026.t3-1.wall")).toMatchObject({ inForce: "notYet", verdict: "exceeds" });
     const later = row("2028-01-01", "uk.adl2-2021.t4-1.wall");
     expect(later).toMatchObject({ inForce: "superseded", verdict: null, why: "superseded" });

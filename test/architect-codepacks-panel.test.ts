@@ -63,9 +63,7 @@ describe("code-pack panel", () => {
     panel.applySettings({ pack: "eu-uk", extras: ["iraq"], buildingType: "nonDwelling" });
     expect(performance.now() - t0).toBeLessThan(100);
     const row = (id: string) => root.all().find((e) => e.attrs["data-req"] === id)!;
-    expect(row("uk.adl2-2021.t4-1.wall").attrs).toMatchObject({ "data-status": "transcribed-pending", "data-verdict": "exceeds", "data-provisional": "yes" });
-    expect(row("uk.adl2-2021.t4-1.wall").textContent).toContain("pending check against the official PDF");
-    expect(row("uk.adl2-2021.t4-1.wall").textContent).toContain("transcribed, source check pending");
+    expect(row("uk.adl2-2021.t4-1.wall").attrs).toMatchObject({ "data-status": "verified", "data-verdict": "exceeds" });
     expect(row("uk.adl2-2021.t4-1.wall").attrs.style ?? "").not.toContain("opacity");
     expect(row("uk.adl2-2021.t4-1.wall").textContent).toContain("para 4.5, Table 4.1");
     expect(row("uk.adl2-2026.t3-1.wall").textContent).toContain("takes effect");
