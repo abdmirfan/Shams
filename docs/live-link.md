@@ -75,7 +75,9 @@ else. It is off until the user starts it and closes with the window.
   even where the app data folder is a junction to another drive (as on the
   laptop: `D:\Shams\appdata`, whose folders inherit *Authenticated Users:
   Modify*); elsewhere with mode 0600. It is written to a new temporary file
-  and renamed into place. The page's file-system scope denies
+  and renamed into place. The temporary file is created so nobody else can
+  open it before its permissions are set (Windows: no sharing, and the DACL
+  is set through that handle; Unix: created with mode 0600). The page's file-system scope denies
   `live-link.json`, so page code can neither read nor rewrite it. If the
   file cannot be written, the panel says so and the link code still works.
   The file is removed when the link
@@ -160,9 +162,16 @@ its pieces); `owner#k` is allowed for plugins that split an object. A record
 has at least 3 vertices, 1 triangle and 1 to 4,096 material runs; the
 plugins sort each object's triangles by material (`PartBuilder.Build`, a
 stable counting sort), so the run count is the number of distinct materials
-in the object, and check every record against Noor's limits before sending
-(`Wire.Validate`): an object that would be refused is skipped and named,
-the rest goes through. A refusal from Noor names the object too
+in the object. Before a record is sent, its name is cleaned (control
+characters dropped, cut to 400 UTF-8 bytes on a character boundary: names
+are only labels) and the rest is checked against Noor's rules
+(`Wire.Validate`): the id, the vertex, triangle and run counts, indices,
+finite coordinates within 10⁷ m of the origin, and an origin within 10⁹ m
+(a stray object, common after a DWG import). An object that fails is
+skipped and named in the plugin's message, and the other objects in the
+same frame go through. What a plugin cannot check by itself (a table index
+Noor does not have: a plugin bug) is refused by Noor, which refuses the
+whole frame. A refusal from Noor names the object too
 (`object <id>: ...`).
 
 **Snapshot** (`.noorlink`, what the page imports and a project saves):
@@ -194,8 +203,13 @@ real server.
   hello and, if another program holds the link, asks first. The program
   that lost the link gets 409 on its next frame, then `taken` on its full
   sync, and stops with that message: the two never take the link back and
-  forth. Frames of a session that is not the current one are refused
-  without touching the current session.
+  forth. Noor remembers the program it replaced: its frames and its full
+  syncs without `takeOver` are refused with `taken` however long the new
+  program stays idle (it never takes the link back without asking); the
+  record is cleared when the current program says bye. Frames of a session
+  that is not the current one are refused without touching the current
+  session, and a refusal is shown in Noor's panel only when it concerns the
+  program Noor follows.
 - **Epoch.** Every start of the link has its own `epoch` (in hello and in
   the status the page reads). Revisions count from 1 again with each epoch,
   so the page treats a new epoch as "nothing of this run is on screen yet". A **transaction** is `begin`, any number of `objects` and
@@ -276,7 +290,9 @@ not answer or answers 503, the same frame is tried again after 1, 3 and
 6 s before the agent treats it as an error. Disconnecting or closing the
 document queues a `bye` and waits for it at most 200 ms; the sender's
 thread sends it and closes the connection itself, so the CAD never waits
-for the network.
+for the network. Frames of an update left unfinished are dropped then;
+what was queued up to the last commit still goes. `hello`, which runs on
+the CAD's main thread when connecting, gives up after 5 s.
 
 **Server**: transactions as in section 5. Records are kept as the bytes
 received (one shared buffer per frame, no copies); when most records of a
@@ -320,7 +336,9 @@ not change); the camera moves with the model so the view stays where it was.
   material changed (`OldState` against `NewState`; expanding, locking or a
   print colour is ignored) → objects on the layer and its sublayers, and
   block instances whose definition (nested included) has a piece on one of
-  those layers; block definition edits → instances that use it, nested too;
+  those layers (the event only notes the layer; the objects are found in
+  the next step, with one walk for every layer changed meanwhile, so "One
+  layer on" over 50 layers is one walk, not 50); block definition edits → instances that use it, nested too;
   a material edit → its table entry only; a deleted material, a render
   material table loaded or cleared, a unit change → full sync; a location
   (north) change → the document's details only; closing the document → bye.
@@ -431,15 +449,16 @@ not change); the camera moves with the model so the view stays where it was.
 | Wrong or old link code | 401; plugin asks for the current code. |
 | Noor stops the link or quits while linked | Plugin stops with "Noor is not reachable"; the CAD is unaffected. Connect again after restarting the link. |
 | A frame is lost or out of order, or Noor restarted | 409 `resync` → the plugin sends the whole model again (new session). Not shown as an error in Noor. |
-| A second CAD connects while one is linked | It asks before taking over; if the user says no nothing is sent. Without asking its full sync gets 409 `taken` and it stops with "Noor is linked to ...". After a take-over the first CAD stops with the same message instead of taking the link back. |
-| The plugin sends a frame Noor cannot read (bug, NaN, too many runs) | 400 `badFrame` naming the object; the model is unchanged; the panel says (in English or Arabic) that the plugin sends the whole model once more and stops if that is refused too; the plugin does exactly that (the plugins check every object first, so an object Noor would refuse is skipped and named before it is sent). |
+| A second CAD connects while one is linked | It asks before taking over; if the user says no nothing is sent. Without asking its full sync gets 409 `taken` and it stops with "Noor is linked to ...". After a take-over the first CAD stops with the same message on its next frame, however long the new CAD has been idle; it never takes the link back without asking. |
+| An object with a tab or a very long name, or far from the origin | The name is cleaned and the object sent; an object more than 10⁹ m away is skipped and named; the rest of the model goes through. |
+| The plugin sends a frame Noor cannot read (a plugin bug) | 400 `badFrame` naming the object; the model is unchanged; the panel says (in English or Arabic) that the plugin sends the whole model once more and stops if that is refused too; the plugin does exactly that. |
 | Plugin and Noor of different protocol versions | 400 `version`; the panel asks to update the plugin or Noor; the plugin stops. |
 | Noor busy (503) or not answering for a moment | The plugin tries the same frame again after 1, 3 and 6 s; still failing, it stops with "Noor stayed busy" / "Noor is not reachable". |
 | Model above 1.5 GB | 413 `tooBig`; the plugin stops and says so; the panel suggests hiding layers or leaving categories out. |
 | CAD crashes mid-transaction | The open transaction expires after 5 minutes; the model stays at the last commit. The panel says "connected" until the next start or bye. |
 | User cancels an update in Noor | Following pauses ("Update now" resumes; a new start of the link clears the pause). |
 | An analysis is running when an update arrives | The update waits; "Update now" is offered when the analysis is done. |
-| Stop then Start the link in Noor | A new epoch: the next revision from the plugin loads, onto the same model's settings. |
+| Stop then Start the link in Noor | A new epoch: the next revision from the plugin loads, onto the same model's settings. Nothing is announced once stopping begins, and the page ignores a late status of an earlier epoch, so the panel never shows a dead link code. |
 | The discovery file cannot be written | The panel says so; plugins connect with the link code. |
 | User has another model open | Updates wait ("Load linked model"). |
 | A Rhino object cannot be meshed / a Revit element throws | Skipped, reported once per update, the rest is sent. |
@@ -520,10 +539,13 @@ Automated (all run in CI or here):
   not sent and no new revision, a material edit sent as a table entry only,
   5,000 triangles alternating two materials in one object, a second program
   refused with `taken`, an explicit take-over and the first program
-  stopping rather than fighting, bye; a frame Noor refuses resent once then
+  stopping rather than fighting, bye; a name with a tab or of 402 bytes is
+  cleaned and an object 2·10⁹ m away is skipped while the rest goes
+  through; a frame Noor refuses resent once then
   the link stops; against a stand-in server: 503 retried then sent, always
-  503 reported after 4 tries (hello too), and closing returns at once while
-  Noor does not answer.
+  503 reported after 4 tries (hello too), closing returns at once while
+  Noor does not answer, hello gives up after 5 s, and closing mid-update
+  still sends the committed frames and the bye but not the unfinished update.
 
 Manual on the laptop (Rhino):
 
