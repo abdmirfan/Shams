@@ -69,8 +69,9 @@ export class RoomStore {
       const ctrl = new AbortController();
       let promise: Promise<RoomSnapshot>;
       try {
-        const { input, transfer } = collectRoomInput(this.root, this.kindOf, this.northDeg());
-        promise = makeRoomsOffThread(input, this.opts(), ctrl.signal, transfer).then((r) => {
+        const root = this.root;
+        promise = collectRoomInput(root, this.kindOf, this.northDeg(), ctrl.signal)
+          .then(({ input, transfer }) => makeRoomsOffThread(input, this.opts(), ctrl.signal, transfer)).then((r) => {
           const snap: RoomSnapshot = { ...r, version: ++this.version };
           if (this.running?.ctrl === ctrl) { this.running = null; this.cached = snap; this.emit(snap); }
           return snap;

@@ -1504,21 +1504,61 @@ Models, institutions and data citations (CMIP6 Citation Service, via WCRP-CMIP/C
     Good, Peter et al. (2019). MOHC UKESM1.0-LL model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1567
 ```
 
+## Energy program data (`src/energy/programs-data.ts`): openstudio-standards, BSD-3-Clause
+
+Loads and schedules of Noor's default room programs are values from the U.S. DOE commercial prototype building models, as published in NREL openstudio-standards v0.7.1 (data files only, converted to SI by `tools/engines/programs/extract.py`; no code used). OpenStudio is a registered trademark of the Alliance for Sustainable Energy, LLC; Noor is not endorsed by it.
+
+```
+OpenStudio(R), Copyright (c) 2008-2023, Alliance for Sustainable Energy, LLC.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+following conditions are met:
+
+(1) Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+disclaimer.
+
+(2) Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+disclaimer in the documentation and/or other materials provided with the distribution.
+
+(3) Redistribution of this software, without modification, must refer to the software by the same designation.
+Redistribution of a modified version of this software (i) may not refer to the modified version by the same designation,
+or by any confusingly similar designation, and (ii) must refer to the underlying software originally provided by
+Alliance as “OpenStudio(R)”. Except to comply with the foregoing, the term “OpenStudio(R)”, or any confusingly similar
+designation may not be used to refer to any modified version of this software or any modified version of the underlying
+software originally provided by Alliance without the prior written consent of Alliance.
+
+Neither the name of the copyright holder nor the names of any contributors may be used to endorse or promote products
+derived from this software without specific prior written permission from the respective party.
+
+(4) The name of the copyright holder(s), any contributors, the United States Government, the United States Department
+of Energy, or any of their employees may not be used to endorse or promote products derived from this software without
+specific prior written permission from the respective party.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDER(S) AND ANY CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER(S), ANY CONTRIBUTORS, THE UNITED STATES GOVERNMENT, OR THE UNITED
+STATES DEPARTMENT OF ENERGY, NOR ANY OF THEIR EMPLOYEES, BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF
+USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
+ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
 ## Carbon tool data (Carbon panel, `src/architect/carbon/`)
 
 ### CLF North American Material Baselines (bundled data file, CC BY-SA 4.0)
 
 - File: `data/carbon/clf-baselines/clf-baselines.json`. It has its own `LICENSE` and `README.md` in that folder.
 - Licence: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0), https://creativecommons.org/licenses/by-sa/4.0/
-- Attribution: Data: Carbon Leadership Forum, CLF North American Material Baselines (Waldman, B., Habchi, R. and Palmeri, J.; 2025 report, 2026 Table of Values), https://carbonleadershipforum.org/clf-north-american-material-baselines/, licensed under CC BY-SA 4.0.
+- Attribution: Data: Waldman, B., Habchi, R. and Palmeri, J. (2025). 2025 CLF North American Material Baselines Report. Carbon Leadership Forum. https://doi.org/10.6084/m9.figshare.30979495.v1, licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
 - Changes made by Noor:
-  - rows without a numeric baseline GWP left out;
-  - declared unit parsed into kind and amount;
-  - kg per declared unit taken from the row's density or mass where given;
-  - GWP per kg computed from those two.
+  - values of Tables ES.1, ES.2 and ES.3 read from the report PDF's text;
+  - rows without a numeric baseline ("--" or "See …") left out;
+  - the ready-mixed concrete grids turned into one entry per region and strength;
+  - declared unit parsed into kind and amount; per-kg value computed where the declared unit is a mass.
   - Values are otherwise unmodified.
 - Scope of the licence: ShareAlike applies to this data file only. Noor's code reads it as separate data and is not covered.
-- **Current state:** the file ships with `status: "not-converted"` and no entries until it is filled from the official 2026 spreadsheet with `tools/carbon/clf-convert.mjs`.
+- **Current state:** converted, 365 entries (ES.1 156, ES.2 92, ES.3 117), each with its table and printed page. The text dump it was made from is `data/carbon/clf-baselines/source/clf-2025-pages.txt` (same licence).
 
 ### ÖKOBAUDAT (fetched on the user's machine, not redistributed)
 
@@ -1538,7 +1578,9 @@ Models, institutions and data citations (CMIP6 Citation Service, via WCRP-CMIP/C
 ### UK DESNZ GHG conversion factors 2026 (OGL v3.0)
 
 - Contains public sector information licensed under the Open Government Licence v3.0.
-- Source: UK Government GHG Conversion Factors for Company Reporting 2026, DESNZ, methodology report, Table 5 (p. 23): diesel (100 % mineral diesel) well-to-tank, 17.5 kgCO2e/GJ (NCV).
+- Source: UK Government GHG Conversion Factors for Company Reporting 2026, DESNZ:
+  - methodology report, Table 5 (p. 23): diesel (100 % mineral diesel) well-to-tank, 17.5 kgCO2e/GJ (NCV);
+  - full set, sheets "Freighting goods" and "WTT- delivery vehs & freight": A4 defaults per tonne·km (tank-to-wheel + well-to-tank): HGV average non-refrigerated, all diesel, average laden 0.10356 + 0.02359 = 0.12715 (rows 63 / 58); freight train 0.02583 + 0.00691 = 0.03274 (rows 106 / 101); cargo ship, general cargo, average 0.01321 + 0.00300 = 0.01621 (rows 152 / 147).
 - https://www.gov.uk/government/publications/greenhouse-gas-reporting-conversion-factors-2026
 
 ### IPCC 2006 Guidelines (cited default factors)

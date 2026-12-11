@@ -215,7 +215,9 @@ Shared material system (docs/ladybug-parity.md sections 11-12). Library version 
   - the reviewer's EnergyPlus scenarios run clean;
   - Honeybee comparison identical.
 - Opus re-review (`reviews/rereview-rooms-e1.md`) fixed: T-junction early exit removed, glass edges by orientation + width, glass assigned by area nearest first, ground below groundZ, check-ground only for rooms standing on nothing, edge-crossing overlap test, near-straight corners dropped, centre-fan windows, RoomStore restarts waiters, faster Hertel-Mehlhorn. Open nits: N3 (gap side), N4 (closure helper), N6 (averaged plane).
-- Next: PR to main on Irfan's OK. The main thread wires the UI (room role, issues list, `services.rooms`).
+- Rooms merged (PR 5). The main thread wires the UI (room role, issues list, `services.rooms`, ground level).
+- BESTEST (Standard 140 Section 7): `tools/engines/bestest/`, results in its README and project files `validation/bestest/`. Opus review done (project files reviews/review-bestest.md): 35 of 36 annual loads in limits, 900 cooling fails (+10.8 % vs E+). Next: 650/950 (ventilation fan) and 960 (sunspace); terrain setting in the UI (main thread).
+- Energy model builder: `buildEnergyModel` (src/energy/assemble.ts) + default programs from DOE prototypes (programs-data.ts, Iraqi week) + construction set iraq-typical. E+ clean on 4 programs.
 
 ## PAUSED 2026-12-11 08:07 Baghdad (Irfan asleep; resume only on his go)
 Main build state at the pause (main 0db560a):
@@ -258,3 +260,8 @@ Main build state at the pause (main 0db560a):
 - Tile overlap margin is capped at a quarter of the tile (512 px in AO modes): at A1/600 DPI the AO reach can exceed it, so faint AO seams are possible there (not seen at A3/300).
 - storage.ts (.noor save) still appends ".noor" to a dialog path without the fallback that exports now have (save.ts `expectedPath`); verify on Windows whether the dialog already adds the extension.
 - Sheet notes column leaves white space above the title block when there is little text.
+
+## Architect tools thread (2026-12-11 09:50Z)
+- Thermal bridges (src/architect/bridges): built, reviewed (project files reviews/review-thermal-bridges.md), all should-fix items fixed; this PR.
+- Carbon data (CLF 2025 baselines from the report PDF, DESNZ A4 defaults): PR 6.
+- In progress: site-analysis booklet then massing editor (branch claude/site-booklet-*); power-cut scenario waits on the engines' buildEnergyModel; code packs after.

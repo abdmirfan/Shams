@@ -541,7 +541,7 @@ describe("room input from the imported scene", () => {
   it("collects rooms and glass in world metres and makes rooms off the UI thread", async () => {
     const { collectRoomInput } = await import("../src/energy/room-input");
     const { makeRoomsOffThread } = await import("../src/energy/rooms-client");
-    const { input, transfer } = collectRoomInput(await scene(), kind, 0);
+    const { input, transfer } = await collectRoomInput(await scene(), kind, 0);
     expect(input.objects.map((o) => [o.name, o.kind])).toEqual([["RoomA", "room"], ["RoomB", "room"], ["Pane", "glass"]]);
     expect(transfer).toHaveLength(6);
     const res = await makeRoomsOffThread(input, {}, undefined, transfer);
@@ -549,6 +549,40 @@ describe("room input from the imported scene", () => {
     expect(res.rooms.map((r) => +roomVolume(r).toFixed(3))).toEqual([300, 300]);
     expect(res.rooms[0].faces.filter((f) => f.boundary.kind === "surface")).toHaveLength(1);
     expect(res.rooms.flatMap((r) => r.faces.flatMap((f) => f.apertures)).map((a) => +polygonArea(a.polygon).toFixed(3))).toEqual([4]);
+  });
+
+  it("sends a room with glass on its own faces twice: room (all triangles) and glass (its glass)", async () => {
+    const { collectRoomInput } = await import("../src/energy/room-input");
+    const { makeRoomsOffThread } = await import("../src/energy/rooms-client");
+    const { importObj } = await import("../src/import/importer");
+    const { prepareAssignable } = await import("../src/import/objectroles");
+    // One box whose south face (y = 0) uses the glazing material: a wall object with face-level glass.
+    const v = [[0, 0, 0], [6, 0, 0], [6, 5, 0], [0, 5, 0], [0, 0, 3], [6, 0, 3], [6, 5, 3], [0, 5, 3]];
+    const wall = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
+    const south = [[0, 1, 5], [0, 5, 4]];
+    const f = (t: number[][]) => t.map((x) => `f ${x.map((k) => k + 1).join(" ")}`).join("\n");
+    const obj = "mtllib m.mtl\no Room\n" + v.map((p) => `v ${p.join(" ")}`).join("\n") + "\nusemtl Wall\n" + f(wall) + "\nusemtl Glazing\n" + f(south) + "\n";
+    const m = importObj(obj, "glassroom.obj", "newmtl Wall\nKd 0.8 0.8 0.8\nnewmtl Glazing\nKd 0.5 0.7 0.9\nd 1\n");
+    prepareAssignable(m.root);
+    const both = (o: { glass: string }) => (o.glass === "some" ? "room+glass" as const : "room" as const);
+    const { input, transfer } = await collectRoomInput(m.root, both, 0);
+    expect(input.objects.map((o) => [o.kind, o.index.length / 3])).toEqual([["room", 12], ["glass", 2]]);
+    expect(input.objects[1].id).toBe(input.objects[0].id + "#glass");
+    const res = await makeRoomsOffThread(input, {}, undefined, transfer);
+    expect(res.rooms.map((r) => +roomVolume(r).toFixed(3))).toEqual([90]);
+    // The pane fills its whole wall, so it is shrunk slightly to sit inside it (EnergyPlus needs a frame of wall).
+    const win = res.rooms[0].faces.flatMap((x) => x.apertures).map((a) => polygonArea(a.polygon));
+    expect(win).toHaveLength(1);
+    expect(win[0]).toBeGreaterThan(17.5);
+    expect(win[0]).toBeLessThan(18);
+    expect([...new Set(res.issues.map((i) => i.code))]).toEqual(["window-shrunk"]);
+  });
+
+  it("stops collecting when cancelled", async () => {
+    const { collectRoomInput } = await import("../src/energy/room-input");
+    const ctrl = new AbortController();
+    ctrl.abort();
+    await expect(collectRoomInput(await scene(), kind, 0, ctrl.signal)).rejects.toThrow("Cancelled");
   });
 
   it("shares one result per model state and remakes rooms when roles change", async () => {

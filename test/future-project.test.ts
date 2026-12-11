@@ -70,6 +70,16 @@ describe("project file", () => {
     };
     expect(migrateProject({ schemaVersion: 4, ...minimal, futureClimate: saved }).futureClimate).toEqual(saved);
     expect(migrateProject({ schemaVersion: 4, ...minimal, futureClimate: { recipe: 5 } }).futureClimate).toBeUndefined();
+    // Room ground level (Model panel): kept when it is a sane number, dropped otherwise.
+    expect(migrateProject({ schemaVersion: 4, ...minimal, roomGroundZ: -3.2 }).roomGroundZ).toBe(-3.2);
+    expect(migrateProject({ schemaVersion: 4, ...minimal, roomGroundZ: "x" }).roomGroundZ).toBeUndefined();
+    expect(migrateProject({ schemaVersion: 4, ...minimal, roomGroundZ: 1e9 }).roomGroundZ).toBeUndefined();
+    // Sun-path size (Sun panel slider): absent = fit, clamped to the slider's range.
+    expect(migrateProject({ schemaVersion: 4, ...minimal }).sunPathScale).toBeUndefined();
+    expect(migrateProject({ schemaVersion: 4, ...minimal, sunPathScale: 1.75 }).sunPathScale).toBe(1.75);
+    expect(migrateProject({ schemaVersion: 4, ...minimal, sunPathScale: 99 }).sunPathScale).toBe(4);
+    expect(migrateProject({ schemaVersion: 4, ...minimal, sunPathScale: 0 }).sunPathScale).toBe(0.5);
+    expect(migrateProject({ schemaVersion: 4, ...minimal, sunPathScale: "big" }).sunPathScale).toBeUndefined();
   });
 });
 
