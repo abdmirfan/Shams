@@ -259,8 +259,7 @@ Main build state at the pause (main 0db560a):
 - storage.ts (.noor save) still appends ".noor" to a dialog path without the fallback that exports now have (save.ts `expectedPath`); verify on Windows whether the dialog already adds the extension.
 - Sheet notes column leaves white space above the title block when there is little text.
 
-## Architect tools thread: paused 2026-12-11 05:07Z (Irfan asleep)
-- PR 4 (branch claude/project-thread-zk6ppg, head 8881f25): carbon, A2, A3, future-climate button. Waiting for Irfan's OK; the main build merges it.
-- This branch (claude/thermal-bridges-1796965364): thermal-bridge tool f31b366 (src/architect/bridges). tsc clean, 343 tests pass. Opus review was stopped before it finished: re-run it on resume (report to reviews/review-thermal-bridges.md), fix the findings, then open PR 5.
-- Open: condensation plain-wall f_Rsi uses the lower-limit brick R, against ISO 6946 combined here (0.002 difference).
-- Next after that: CLF, DESNZ and ÖKOBAUDAT source files from the laptop; site booklet, massing editor, power-cut scenario, code packs.
+## Architect tools thread (2026-12-11 09:50Z)
+- Thermal bridges (src/architect/bridges): built, reviewed (project files reviews/review-thermal-bridges.md), all should-fix items fixed; this PR.
+- Carbon data (CLF 2025 baselines from the report PDF, DESNZ A4 defaults): PR 6.
+- In progress: site-analysis booklet then massing editor (branch claude/site-booklet-*); power-cut scenario waits on the engines' buildEnergyModel; code packs after.
