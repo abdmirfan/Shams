@@ -24,6 +24,8 @@ import { OVERHEATING_MODULE } from "../../architect/overheating/module";
 import { COMPLIANCE_MODULE } from "../../architect/compliance/module";
 import { BRIDGES_MODULE } from "../../architect/bridges/module";
 import { POWERCUT_MODULE } from "../../architect/powercut/module";
+import { BOOKLET_MODULE } from "../../architect/booklet/module";
+import { MASSING_MODULE } from "../../architect/massing/module";
 
 export type AnalysisTab = "sun" | "climate" | "daylight" | "energy" | "urban" | "comfort" | "reports";
 
@@ -78,4 +80,4 @@ export interface AnalysisModule {
 }
 
 /** All V2 analysis panels, in display order within each tab. */
-export const ANALYSES: AnalysisModule[] = [SHADING_MODULE, CONDENSATION_MODULE, FUTURE_MODULE, OVERHEATING_MODULE, COMPLIANCE_MODULE, CARBON_MODULE, BRIDGES_MODULE, POWERCUT_MODULE];
+export const ANALYSES: AnalysisModule[] = [SHADING_MODULE, CONDENSATION_MODULE, FUTURE_MODULE, OVERHEATING_MODULE, COMPLIANCE_MODULE, CARBON_MODULE, BRIDGES_MODULE, POWERCUT_MODULE, BOOKLET_MODULE, MASSING_MODULE];
