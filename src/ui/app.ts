@@ -4,6 +4,8 @@
  */
 import * as THREE from "three";
 import { fmt, lang, onLang, setLang, t } from "../i18n";
+import { RoomStore } from "../energy/room-store";
+import type { RoomIssue } from "../energy/rooms";
 import iconDark from "../assets/brand/icon-dark.svg";
 import { onTheme, setCaptureLight, setThemePref, themePref, type ThemePref } from "../theme";
 import { displayUnit, lenNum, setDisplayUnit } from "./lengths";
@@ -131,6 +133,13 @@ export class App implements ProjectHost {
   private climate!: ClimateTool;
   /** The project's future weather file, when it uses one instead of the present-day file. */
   private future!: ProjectFutureClimate;
+  /** The one room store (energy, cross-ventilation, reports); see src/energy/room-store.ts. */
+  private rooms!: RoomStore;
+  /** Ground level for room making, world metres (null: the lowest floor). Saved in the project. */
+  private roomGroundZ: number | null = null;
+  /** Rooms made for the Model panel's summary: null until asked for, or out of date. */
+  private roomSummary: { rooms: number; issues: RoomIssue[] } | null = null;
+  private roomsBusy = false;
   private exporter!: ExportTool;
   private lastPanelUpdate = 0;
   private playToken = 0;
@@ -206,6 +215,18 @@ export class App implements ProjectHost {
     this.defaultSettings = { sun: this.sunHours.getSettings(), rad: this.radiation.getSettings() };
     this.sunPath = new SunPath({ ...this.siteOpts(), labels: t().compass });
     this.vp.overlayRoot.add(this.sunPath.group);
+    // Rooms: analysis objects marked all glass are windows, other analysis objects are rooms (open
+    // ones are reported, not guessed), context objects shade. Glass marks and roles fire "rolechange",
+    // which the store listens to; north and the ground level are read when rooms are made.
+    this.rooms = new RoomStore(
+      (o) => (o.role === "context" ? "context" : o.glass === "all" ? "glass" : "room"),
+      () => this.s.north,
+      () => (this.roomGroundZ == null ? {} : { groundZ: this.roomGroundZ }),
+    );
+    this.rooms.subscribe((snap) => {
+      this.roomSummary = snap ? { rooms: snap.rooms.length, issues: snap.issues } : null;
+      if (this.s.rail === "model") this.renderPanel();
+    });
     this.future = new ProjectFutureClimate({
       siteId: () => this.s.site.id,
       release: () => this.climateRelease(),
@@ -238,6 +259,7 @@ export class App implements ProjectHost {
       // The project's poll notices the change through getProjectState (analyses settings).
       markDirty: () => this.vp.requestRender(),
       services: makeServices({
+        rooms: this.rooms,
         vp: this.vp,
         model: () => this.s.model?.root ?? null,
         siteId: () => this.s.site.id,
@@ -463,6 +485,7 @@ export class App implements ProjectHost {
   /** Sets the north angle (Site panel, or true north from a live link). */
   setNorth(v: number) {
     this.s.north = v;
+    this.rooms?.invalidate(); // room orientations were for the old north angle
     this.sunHours.reset(); // results were for the old north angle
     this.radiation.reset();
     this.analyses.modelChanged();
@@ -725,6 +748,54 @@ export class App implements ProjectHost {
       }
       // Undo also covers layer role changes and Reset, so it shows with the tool off too.
       if (this.assign.canUndo) el.append(h("button", { class: "btn", onclick: () => this.assign.undo() }, T.assign.undo));
+    }
+    el.append(...this.roomsSection());
+  }
+
+  /** Model panel: make the rooms on request, show their count and issues once, and the ground level. */
+  private roomsSection(): HTMLElement[] {
+    const T = t().rooms;
+    const out: HTMLElement[] = [h("h3", {}, T.title)];
+    const ground = h("input", {
+      type: "number", step: "0.1", class: "num", "aria-label": T.ground,
+      value: this.roomGroundZ == null ? "" : String(this.roomGroundZ), placeholder: T.groundAuto,
+      onchange: (e: Event) => {
+        const raw = (e.target as HTMLInputElement).value.trim();
+        const v = raw === "" ? null : Number(raw);
+        if (v != null && !Number.isFinite(v)) return;
+        this.roomGroundZ = v;
+        this.rooms.invalidate();
+        this.vp.requestRender(); // the project's poll notices the change through getProjectState
+      },
+    });
+    out.push(h("label", { class: "row" }, h("span", {}, T.ground), ground), h("p", { class: "muted small" }, T.groundHint));
+    if (this.roomsBusy) out.push(h("p", { class: "muted", role: "status" }, T.making));
+    else if (!this.roomSummary) {
+      out.push(h("button", { class: "btn", onclick: () => void this.makeRoomsNow() }, T.make));
+    } else {
+      out.push(h("p", {}, fmt(T.count, { n: this.roomSummary.rooms })));
+      const ar = lang() === "ar";
+      const issues = this.roomSummary.issues;
+      if (issues.length) {
+        const list = h("ul", { class: "warn small" });
+        for (const i of issues.slice(0, 50)) list.append(h("li", {}, ar ? i.ar : i.en));
+        out.push(list);
+        if (issues.length > 50) out.push(h("p", { class: "muted small" }, fmt(T.more, { n: issues.length - 50 })));
+      }
+    }
+    return out;
+  }
+
+  private async makeRoomsNow() {
+    this.roomsBusy = true;
+    this.renderPanel();
+    try {
+      await this.rooms.rooms();
+    } catch (e) {
+      this.s.error = fmt(t().rooms.failed, { why: e instanceof Error ? e.message : String(e) });
+    } finally {
+      this.roomsBusy = false;
+      if (this.s.rail === "model") this.renderPanel();
     }
   }
 
@@ -1228,6 +1299,7 @@ export class App implements ProjectHost {
   }
 
   private afterModelChange() {
+    this.rooms.setRoot(this.s.model?.root ?? null);
     this.sunHours?.reset();
     this.radiation?.reset();
     this.analyses?.modelChanged();
@@ -1287,6 +1359,7 @@ export class App implements ProjectHost {
       // A saved release not installed here is kept, so the project gets it back where it is installed.
       ...(this.climatePin?.site === s.site.id && this.climatePin.missing ? { climateReleaseRequested: this.climatePin.missing } : {}),
       ...(this.future?.toSaved() ? { futureClimate: this.future.toSaved() } : {}),
+      ...(this.roomGroundZ != null ? { roomGroundZ: this.roomGroundZ } : {}),
       ...(rep?.sha256 ? { modelSha256: rep.sha256 } : {}),
       ...(rep?.sha256Combined ? { modelSha256Combined: rep.sha256Combined } : {}),
       ...(this.radiation ? { radiationSettings: this.radiation.getSettings() } : {}),
@@ -1303,6 +1376,8 @@ export class App implements ProjectHost {
     localStorage.setItem("shams.north", String(p.north));
     this.climatePin = { site: s.site.id, ...pickRelease(p.climateReleaseRequested ?? p.climateRelease, builtinReleases(s.site.id), builtinRelease(s.site.id)) };
     this.future.open(p.futureClimate); // after the pin: it applies only to its own city and release
+    this.roomGroundZ = p.roomGroundZ ?? null;
+    this.rooms.invalidate();
     Object.assign(s.moment, p.moment);
     Object.assign(s.timeOpts, p.timeOptions);
     this.saveTimeOpts();
@@ -1348,6 +1423,8 @@ export class App implements ProjectHost {
     if (s.model) disposeModel(s.model.root);
     this.vp.modelRoot.clear();
     s.model = null;
+    this.rooms?.setRoot(null);
+    this.roomGroundZ = null;
     setDisplayUnit("m");
     s.error = null;
     this.lastModel = null;

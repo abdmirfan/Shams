@@ -99,6 +99,8 @@ export interface ProjectState {
    * morph of climateRelease) and the SHA-256 of the file it gave. Rebuilt on open (futureclimate.ts).
    */
   futureClimate?: SavedFutureClimate;
+  /** Ground level for room making, world metres (absent: the lowest floor). Floors at or below it touch the ground. */
+  roomGroundZ?: number;
   /** Settings of the V2 analysis panels (src/ui/analyses), by module id; each panel validates its own. */
   analyses?: Record<string, unknown>;
 }
@@ -419,6 +421,7 @@ function validate(o: Record<string, any>): ProjectState {
   if (typeof o.climateReleaseRequested === "string") state.climateReleaseRequested = o.climateReleaseRequested;
   const future = cleanSavedFutureClimate(o.futureClimate);
   if (future) state.futureClimate = future;
+  if (typeof o.roomGroundZ === "number" && Number.isFinite(o.roomGroundZ) && Math.abs(o.roomGroundZ) < 1e5) state.roomGroundZ = o.roomGroundZ;
   if (typeof o.modelSha256 === "string" && /^[0-9a-f]{64}$/.test(o.modelSha256)) state.modelSha256 = o.modelSha256;
   if (typeof o.modelSha256Combined === "string" && /^[0-9a-f]{64}$/.test(o.modelSha256Combined)) state.modelSha256Combined = o.modelSha256Combined;
   const rad = cleanRadiation(o.radiationSettings);

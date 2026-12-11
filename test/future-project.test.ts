@@ -70,6 +70,10 @@ describe("project file", () => {
     };
     expect(migrateProject({ schemaVersion: 4, ...minimal, futureClimate: saved }).futureClimate).toEqual(saved);
     expect(migrateProject({ schemaVersion: 4, ...minimal, futureClimate: { recipe: 5 } }).futureClimate).toBeUndefined();
+    // Room ground level (Model panel): kept when it is a sane number, dropped otherwise.
+    expect(migrateProject({ schemaVersion: 4, ...minimal, roomGroundZ: -3.2 }).roomGroundZ).toBe(-3.2);
+    expect(migrateProject({ schemaVersion: 4, ...minimal, roomGroundZ: "x" }).roomGroundZ).toBeUndefined();
+    expect(migrateProject({ schemaVersion: 4, ...minimal, roomGroundZ: 1e9 }).roomGroundZ).toBeUndefined();
   });
 });
 
