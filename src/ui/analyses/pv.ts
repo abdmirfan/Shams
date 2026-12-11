@@ -38,6 +38,7 @@ import { COLLECTORS, MODULES, PVWATTS_LOSSES, INVERTER, soilingLoss, type Collec
 import { optimumTilt } from "../../solar/pvtilt";
 import { runPv, type PvRunResult, type PvStage } from "../../solar/pvrun";
 import { resultMaterial } from "../../viewport/resultmaterial";
+import { onTreesChanged, treeState } from "../../urban/treestore";
 import { clear, h } from "../dom";
 import { displayUnit, fromMetres, len, lenNum, toMetres } from "../lengths";
 import { methodsLink } from "../methods";
@@ -318,6 +319,7 @@ export class PvPanel implements AnalysisPanel {
   private pool: SunHoursPool | null = null;
   private drawToken = 0;
   private saving = false;
+  private offTrees: () => void;
 
   constructor(private host: AnalysisHost) {
     this.resultsRoot.name = "pv-results";
@@ -325,6 +327,13 @@ export class PvPanel implements AnalysisPanel {
     host.viewport.scene.add(this.resultsRoot);
     this.legendEl = h("div", { class: "legend", hidden: true });
     host.viewport.container.parentElement?.append(this.legendEl);
+    // Trees (U3) changed: the yields no longer match the scene.
+    this.offTrees = onTreesChanged(() => {
+      if (!this.running && !this.result) return;
+      this.running?.abort();
+      this.clearResults();
+      this.host.rerenderPanel();
+    });
   }
 
   // ---------------------------------------------------------------- AnalysisPanel
@@ -349,6 +358,7 @@ export class PvPanel implements AnalysisPanel {
   }
 
   dispose() {
+    this.offTrees();
     this.running?.abort();
     this.drawToken++;
     this.disposeMeshes();
@@ -692,6 +702,7 @@ export class PvPanel implements AnalysisPanel {
         module: s.module, efficiency: !thermal && s.efficiency != null ? s.efficiency : undefined,
         mounting: s.racks ? "openRack" : "roofMount", rack,
         losses: s.losses, dcAcRatio: s.dcAc, collectorType: s.collector, tFluid: thermal && s.tFluid != null ? s.tFluid : undefined,
+        trees: treeState().trees, leafOffMonths: treeState().leafOffMonths,
         signal: ctrl.signal,
         onProgress: (st, f) => { const [a, w, label] = share[st]; this.setStage(label, a + w * f); },
       });
