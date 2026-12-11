@@ -214,7 +214,8 @@ Shared material system (docs/ladybug-parity.md sections 11-12). Library version 
   - all review fixes (`reviews/review-rooms-e1.md` in project files), with tests;
   - the reviewer's EnergyPlus scenarios run clean;
   - Honeybee comparison identical.
-- Next: Opus re-review of the fixes (`reviews/rereview-rooms-e1.md`), then a PR to main on Irfan's OK. The main thread wires the UI (room role, issues list, `services.rooms`).
+- Opus re-review (`reviews/rereview-rooms-e1.md`) fixed: T-junction early exit removed, glass edges by orientation + width, glass assigned by area nearest first, ground below groundZ, check-ground only for rooms standing on nothing, edge-crossing overlap test, near-straight corners dropped, centre-fan windows, RoomStore restarts waiters, faster Hertel-Mehlhorn. Open nits: N3 (gap side), N4 (closure helper), N6 (averaged plane).
+- Next: PR to main on Irfan's OK. The main thread wires the UI (room role, issues list, `services.rooms`).
 
 ## Known gaps / next steps
 - Tauri CSP: `script-src` has `'unsafe-eval'` because rhino3dm's embind glue builds functions with `new Function` (review B1); `'wasm-unsafe-eval'` is for all wasm (rhino3dm, web-ifc, Draco, meshopt). web-ifc runs single-threaded (no SharedArrayBuffer, no workers, no blob:); the Draco decoder starts its own blob: workers, already covered by `worker-src 'self' blob:`.

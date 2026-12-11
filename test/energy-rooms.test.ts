@@ -363,6 +363,8 @@ describe("makeRooms review cases (reviews/review-rooms-e1.md)", () => {
     const r = makeRooms({ objects: objs, northDeg: 0 }, { groundZ: 0 });
     expect(r.issues).toEqual([]);
     expect(r.rooms[1].faces.find((f) => f.type === "floor")!.boundary.kind).toBe("ground");
+    // The basement floor, below the ground level, touches the ground too.
+    expect(r.rooms[0].faces.find((f) => f.type === "floor")!.boundary.kind).toBe("ground");
   });
 
   it("N8: a sloped interface is a ceiling on one side and a floor on the other", () => {
@@ -404,6 +406,118 @@ describe.skipIf(!process.env.NOOR_EP_OUT)("makeRooms -> EnergyPlus input", () =>
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "in.idf"), out.idf);
     for (const f of out.files) writeFileSync(join(dir, f.name), f.text);
+  });
+});
+
+describe("makeRooms re-review cases (reviews/rereview-rooms-e1.md)", () => {
+  const opts = { programId: "p", constructionSetId: "c" };
+  const wins = (r: EnergyRoom) => r.faces.flatMap((f) => f.apertures.map((a) => ({ face: f, area: polygonArea(a.polygon), n: a.polygon.length })));
+
+  it("S-new-1: a curved room whose roof rim is finer than its walls closes (T-junctions only)", () => {
+    const cyl = (fine: boolean) => {
+    const N = 500, R = 5, H = 3, P: Vec3[] = [];
+    const pt = (k: number, z: number): Vec3 => [R * Math.cos((2 * Math.PI * k) / N), R * Math.sin((2 * Math.PI * k) / N), z];
+    for (let k = 0; k < N; k++) {
+      P.push([0, 0, 0], pt(k + 1, 0), pt(k, 0));
+      P.push(pt(k, 0), pt(k + 1, 0), pt(k + 1, H), pt(k, 0), pt(k + 1, H), pt(k, H));
+      const a = pt(k, H), b = pt(k + 1, H), m: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, H];
+      if (fine) P.push([0, 0, H], a, m, [0, 0, H], m, b); else P.push([0, 0, H], a, b);
+    }
+    const obj: RoomSourceObject = { id: "cyl", name: "cyl", layer: "L", positions: new Float32Array(P.flat()), index: Uint32Array.from({ length: P.length }, (_, i) => i), kind: "room" };
+    return makeRooms({ objects: [obj], northDeg: 0 });
+    };
+    const fine = cyl(true), coarse = cyl(false);
+    expect(fine.issues).toEqual([]);
+    // Same room as with matching tessellation (wall facets within the 1° tolerance merge the same way in both).
+    expect(roomVolume(fine.rooms[0])).toBeCloseTo(roomVolume(coarse.rooms[0]), 6);
+  });
+
+  it("S-new-2/3: edges of a narrow glass box make no window; a small lite in the same object is kept", () => {
+    let r = makeRooms({ objects: [box("a", [0, 0, 0], [4, 5, 3]), box("g", [0.05, -0.05, 0.5], [0.65, 0.05, 2.5], "glass")], northDeg: 0 });
+    expect(wins(r.rooms[0]).map((w) => [w.face.polygon.every((q) => Math.abs(q[1]) < 1e-9), +w.area.toFixed(6)])).toEqual([[true, 1.2]]);
+    const big = quad("w", [[0.5, -0.1, 0.5], [2.5, -0.1, 0.5], [2.5, -0.1, 1.5], [0.5, -0.1, 1.5]]);
+    const vent = quad("w", [[3, -0.1, 1], [3.4, -0.1, 1], [3.4, -0.1, 1.4], [3, -0.1, 1.4]]);
+    const obj: RoomSourceObject = { ...big, positions: new Float32Array([...big.positions, ...vent.positions]), index: Uint32Array.from({ length: 12 }, (_, i) => i) };
+    r = makeRooms({ objects: [box("a", [0, 0, 0], [4, 5, 3]), obj], northDeg: 0 });
+    expect(r.issues).toEqual([]);
+    expect(wins(r.rooms[0]).map((w) => +w.area.toFixed(6)).sort()).toEqual([0.16, 2]);
+  });
+
+  it("S-new-4: glass across a set-back goes onto both walls, nearest first", () => {
+    const r = makeRooms({ objects: [box("a", [0, 0, 0], [4, 5, 3]), box("b", [4, -0.25, 0], [8, 5, 3]), quad("w", [[1, -0.3, 1], [4.2, -0.3, 1], [4.2, -0.3, 2], [1, -0.3, 2]])], northDeg: 0 });
+    expect(r.issues).toEqual([]);
+    expect(wins(r.rooms[0]).reduce((s, w) => s + w.area, 0)).toBeCloseTo(3, 6);
+    expect(wins(r.rooms[1]).reduce((s, w) => s + w.area, 0)).toBeCloseTo(0.2, 6);
+  });
+
+  it("S-new-5: an upper floor that overhangs is not taken for a floor on the ground", () => {
+    const r = makeRooms({ objects: [box("gf", [0, 0, 0], [4, 4, 3]), box("up", [0, 0, 3], [6, 4, 6])], northDeg: 0 });
+    expect(r.issues).toEqual([]);
+    expect(r.rooms[1].faces.filter((f) => f.type === "floor").map((f) => f.boundary.kind).sort()).toEqual(["outdoors", "surface"]);
+  });
+
+  it("S-new-7: rooms that cross in a plus shape are reported", () => {
+    const r = makeRooms({ objects: [box("A", [0, 1, 0], [10, 2, 3]), box("B", [4, -5, 0.5], [5, 8, 2.5])], northDeg: 0 });
+    expect(r.issues.map((i) => i.code)).toEqual(["overlap"]);
+    // Rooms that only touch, or sit side by side, are not.
+    expect(makeRooms({ objects: [box("A", [0, 0, 0], [4, 4, 3]), box("B", [4, 1, 0], [6, 3, 2]), box("C", [1, 4, 0], [3, 6, 3])], northDeg: 0 }).issues).toEqual([]);
+  });
+
+  it("S-new-8: no near-straight corners on a rotated roof with a room touching its edge", () => {
+    for (const rot of [0.3, Math.PI / 6]) {
+      const R = (x: number, y: number): [number, number] => [x * Math.cos(rot) - y * Math.sin(rot), x * Math.sin(rot) + y * Math.cos(rot)];
+      const prismOf = (id: string, base: [number, number][], z0: number, z1: number): RoomSourceObject => {
+        const b = base.map(([x, y]) => R(x, y)), P: Vec3[] = [];
+        for (let i = 1; i + 1 < b.length; i++) { P.push([...b[0], z0], [...b[i + 1], z0], [...b[i], z0]); P.push([...b[0], z1], [...b[i], z1], [...b[i + 1], z1]); }
+        b.forEach((p, i) => { const q = b[(i + 1) % b.length]; P.push([...p, z0], [...q, z0], [...q, z1], [...p, z0], [...q, z1], [...p, z1]); });
+        return { id, name: id, layer: "L", positions: new Float32Array(P.flat()), index: Uint32Array.from({ length: P.length }, (_, i) => i), kind: "room" };
+      };
+      const r = makeRooms({ objects: [prismOf("big", [[0, 0], [10, 0], [10, 10], [0, 10]], 0, 3), prismOf("dia", [[5, 0], [6, 1], [5, 2], [4, 1]], 3, 5)], northDeg: 0 }, opts);
+      expect(r.issues).toEqual([]);
+      expect(roomVolume(r.rooms[0])).toBeCloseTo(300, 3);
+      for (const f of r.rooms[0].faces) {
+        const n = f.polygon.length;
+        for (let i = 0; i < n; i++) {
+          const a = f.polygon[(i + n - 1) % n], b = f.polygon[i], c = f.polygon[(i + 1) % n];
+          const ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+          const x = [ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
+          expect(Math.hypot(...x) / Math.hypot(...ac)).toBeGreaterThan(5e-5);
+        }
+      }
+      expect(checkModel({ ...fixture(), rooms: r.rooms, shades: r.shades })).toEqual([]);
+    }
+  });
+
+  it("N-new-1: a round pane becomes triangles of even size", () => {
+    const c: Vec3[] = Array.from({ length: 64 }, (_, k) => [2 + 0.6 * Math.cos((k * Math.PI) / 32), -0.1, 1.5 + 0.6 * Math.sin((k * Math.PI) / 32)] as Vec3).reverse();
+    const P: Vec3[] = [];
+    for (let i = 1; i + 1 < c.length; i++) P.push(c[0], c[i], c[i + 1]);
+    const pane: RoomSourceObject = { id: "c", name: "c", layer: "G", positions: new Float32Array(P.flat()), index: Uint32Array.from({ length: P.length }, (_, i) => i), kind: "glass" };
+    const w = wins(makeRooms({ objects: [box("a", [0, 0, 0], [4, 5, 3]), pane], northDeg: 0 }).rooms[0]);
+    expect(w.every((x) => x.n === 3)).toBe(true);
+    const a = w.map((x) => x.area);
+    expect(Math.min(...a) / Math.max(...a)).toBeGreaterThan(0.99);
+    expect(a.reduce((s, x) => s + x, 0)).toBeCloseTo(32 * 0.36 * Math.sin(Math.PI / 32), 4);
+  });
+
+  it("N-new-3: a curved room of 4,800 triangles is split into convex pieces quickly", () => {
+    const N = 600, P: Vec3[] = [];
+    const p = (r: number, k: number, z: number): Vec3 => [r * Math.cos((Math.PI * k) / N), r * Math.sin((Math.PI * k) / N), z];
+    const q4 = (a: Vec3, b: Vec3, c: Vec3, d: Vec3) => P.push(a, b, c, a, c, d);
+    for (let k = 0; k < N; k++) {
+      q4(p(8, k, 0), p(8, k + 1, 0), p(10, k + 1, 0), p(10, k, 0));
+      q4(p(8, k, 3), p(10, k, 3), p(10, k + 1, 3), p(8, k + 1, 3));
+      q4(p(10, k, 0), p(10, k + 1, 0), p(10, k + 1, 3), p(10, k, 3));
+      q4(p(8, k, 0), p(8, k, 3), p(8, k + 1, 3), p(8, k + 1, 0));
+    }
+    q4(p(8, 0, 0), p(10, 0, 0), p(10, 0, 3), p(8, 0, 3));
+    q4(p(8, N, 0), p(8, N, 3), p(10, N, 3), p(10, N, 0));
+    const obj: RoomSourceObject = { id: "s", name: "s", layer: "L", positions: new Float32Array(P.flat()), index: Uint32Array.from({ length: P.length }, (_, i) => i), kind: "room" };
+    const t0 = performance.now();
+    const r = makeRooms({ objects: [obj], northDeg: 0 });
+    expect(performance.now() - t0).toBeLessThan(3000);
+    expect(r.issues).toEqual([]);
+    expect(area(r.rooms[0], (f) => f.type === "roof")).toBeCloseTo(0.5 * N * (100 - 64) * Math.sin(Math.PI / N), 3);
   });
 });
 
@@ -460,5 +574,16 @@ describe("room input from the imported scene", () => {
     ctrl.abort();
     await expect(p).rejects.toThrow("Cancelled");
     expect((await store.rooms()).version).toBe(3);
+    // Roles change while a run is going on: the waiter gets rooms for the new state, not a cancel.
+    store.invalidate();
+    const q = store.rooms();
+    root.dispatchEvent({ type: "rolechange" } as never);
+    expect((await q).version).toBe(4);
+    // A listener that throws does not break the run for callers.
+    const off = store.subscribe(() => { throw new Error("listener"); });
+    const err = console.error;
+    console.error = () => {};
+    store.invalidate();
+    try { expect((await store.rooms()).version).toBe(5); } finally { console.error = err; off(); }
   });
 });

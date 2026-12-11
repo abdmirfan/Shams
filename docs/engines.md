@@ -145,18 +145,36 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
 - Opposite-facing faces of different rooms within 1 cm are intersected in 2D. The other face's corners are first snapped onto this face's corners within 1 cm, so rooms a few mm out of line share the whole wall, with no slivers.
 - Each shared part becomes a pair of `surface` faces, the same polygon reversed, typed from one side (a ceiling always meets a floor).
 - Pieces narrower than 1 cm are dropped.
-- Overlapping rooms are reported, found by sample points just inside one room lying inside another.
-- Floors at the lowest floor height are ground. If an outdoor floor sits level with the top of a lower room, a `check-ground` issue asks the user to set the ground level (basements, split levels).
+- Overlapping rooms are reported: sample points just inside one room that lie inside another, or an edge of one room passing through a face of the other (rooms crossing in a plus shape). Ray tests use a grid of each room's triangles.
+- Floors at or below the ground level are ground. By default the ground level is the lowest floor. With `groundZ` set, basement floors under it are ground too. Their walls stay outdoors: below-grade walls are not modelled yet.
+- `check-ground`: a room that stands on nothing has an outdoor floor level with another room's outdoor roof. That usually means a basement set the ground too low, so the user is asked to set the ground level. Upper floors that overhang stand partly on a room, so they never trigger it.
 - Validation: identical to Honeybee's `intersect_adjacency` and `solve_adjacency` on a 7-room test.
 
 **EnergyPlus rules**
 - Surfaces have no holes: a hole is cut through.
-- Outdoor faces and shades are split into convex pieces (Hertel-Mehlhorn). Polygons that touch themselves fall back to exact horizontal slabs, and the total area is checked so it is always kept.
-- Windows are rectangles or triangles, never other 4-sided shapes: EnergyPlus would move those to an "equivalent rectangle".
-- The review's scenarios all run in EnergyPlus 25.2 with 0 warnings and 0 severe errors: hexagonal window, straddling glass box, windows touching edges, 150-sided cylinder, rooms meeting at a point, 6 mm offset, 5 mm gap, L-shaped shade.
+- Outdoor faces and shades are split into convex pieces (Hertel-Mehlhorn, with an edge map so it stays near-linear).
+  - Corners within 0.1 mm of a straight line are dropped first. EnergyPlus reads them as folds ("non-planar", "upside down"), and a tessellated curve then stays one piece.
+  - Polygons that touch themselves fall back to exact horizontal slabs.
+  - The total area is checked, so area is always kept.
+- Windows are rectangles or triangles, never other 4-sided shapes: EnergyPlus would move those to an "equivalent rectangle". Other shapes are fanned from their centre, so a round pane gives even triangles.
+- Both reviews' scenarios all run in EnergyPlus 25.2 with 0 warnings and 0 severe errors:
+  - hexagonal and 64-sided round windows;
+  - straddling glass box and narrow corner slit;
+  - windows touching edges;
+  - 150-sided cylinder;
+  - rooms meeting at a point, and the same rotated 17° and 30°;
+  - 6 mm offset and 5 mm gap;
+  - L-shaped shade;
+  - overhang;
+  - crossing rooms;
+  - glass across a set-back.
 
 **Windows**
-- Each pane region (regions smaller than 10 % of the object's largest are its edges) goes onto the nearest parallel wall or roof within 0.5 m and is clipped to it. Never floors or ground faces.
+- Glass placement:
+  - A glass region not parallel to the object's largest one and narrower than 0.3 m (2 × area / perimeter) is a pane's edge and is skipped.
+  - Every other region is placed, small lites included.
+  - Each region goes onto parallel walls or roofs within 0.5 m, nearest first. Each face takes the part it covers, so glass across a set-back reaches both walls.
+  - Never on floors or ground faces.
 - Glass between two rooms is left out, with an issue.
 - Glazing over 99 % of a face is shrunk to 99 %.
 - Windows are operable except curtain walls and skylights; `openFraction` is 0.5.
@@ -165,6 +183,7 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
 - 1,200 rooms: about 0.7 s.
 - 1,000 rooms with 1,000 glass boxes: well under the 6 s test limit (host grid).
 - An open 20k-triangle soup is refused in under 3 s.
+- A curved room of 4,800 triangles: under 1 s.
 
 2D clipping uses clipper2-ts (BSL-1.0) at 0.1 mm. Each corner of the original model keeps its exact coordinates.
 

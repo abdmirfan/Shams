@@ -48,21 +48,7 @@ export class RoomStore {
    * goes on for the others unless the store is invalidated.
    */
   rooms(signal?: AbortSignal): Promise<RoomSnapshot> {
-    if (!this.root) return Promise.reject(new Error("No model is open."));
-    let p: Promise<RoomSnapshot>;
-    if (this.cached) p = Promise.resolve(this.cached);
-    else if (this.running) p = this.running.promise;
-    else {
-      const ctrl = new AbortController();
-      const { input, transfer } = collectRoomInput(this.root, this.kindOf, this.northDeg());
-      const promise = makeRoomsOffThread(input, this.opts(), ctrl.signal, transfer).then((r) => {
-        const snap: RoomSnapshot = { ...r, version: ++this.version };
-        if (this.running?.ctrl === ctrl) { this.running = null; this.cached = snap; this.emit(snap); }
-        return snap;
-      }, (e) => { if (this.running?.ctrl === ctrl) this.running = null; throw e; });
-      this.running = { promise, ctrl };
-      p = promise;
-    }
+    const p = this.shared();
     if (!signal) return p;
     return new Promise((resolve, reject) => {
       if (signal.aborted) return reject(new DOMException("Cancelled.", "AbortError"));
@@ -70,6 +56,32 @@ export class RoomStore {
       signal.addEventListener("abort", stop, { once: true });
       p.then((v) => { signal.removeEventListener("abort", stop); resolve(v); }, (e) => { signal.removeEventListener("abort", stop); reject(e); });
     });
+  }
+
+  /**
+   * The cached result or the shared run. A run dropped by `invalidate` (roles changed while it worked)
+   * starts again for those waiting on it, so their wait ends with rooms for the new state, not a cancel.
+   */
+  private shared(): Promise<RoomSnapshot> {
+    if (!this.root) return Promise.reject(new Error("No model is open."));
+    if (this.cached) return Promise.resolve(this.cached);
+    if (!this.running) {
+      const ctrl = new AbortController();
+      let promise: Promise<RoomSnapshot>;
+      try {
+        const { input, transfer } = collectRoomInput(this.root, this.kindOf, this.northDeg());
+        promise = makeRoomsOffThread(input, this.opts(), ctrl.signal, transfer).then((r) => {
+          const snap: RoomSnapshot = { ...r, version: ++this.version };
+          if (this.running?.ctrl === ctrl) { this.running = null; this.cached = snap; this.emit(snap); }
+          return snap;
+        }, (e) => { if (this.running?.ctrl === ctrl) this.running = null; throw e; });
+      } catch (e) {
+        promise = Promise.reject(e as Error);
+      }
+      this.running = { promise, ctrl };
+    }
+    const { promise, ctrl } = this.running;
+    return promise.catch((e) => { if (ctrl.signal.aborted) return this.shared(); throw e; });
   }
 
   /** Forget the rooms (the next request makes them again); a run going on is cancelled. */
@@ -85,5 +97,8 @@ export class RoomStore {
     return () => this.listeners.delete(fn);
   }
 
-  private emit(s: RoomSnapshot | null) { for (const f of this.listeners) f(s); }
+  private emit(s: RoomSnapshot | null) {
+    // One listener's error must not reject the run for every caller (the result is already cached).
+    for (const f of this.listeners) { try { f(s); } catch (e) { console.error("Room listener failed:", e); } }
+  }
 }
