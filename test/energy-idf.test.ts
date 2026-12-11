@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkModel, envelopeSummary, exposedPerimeter, num, safeName, upperLeftFirst, writeIdf, type EnergyLayer, type ThermalData } from "../src/energy/idf";
+import { checkModel, envelopeSummary, glazingLayersProblem, exposedPerimeter, num, safeName, upperLeftFirst, writeIdf, type EnergyLayer, type ThermalData } from "../src/energy/idf";
 import { fixture, stubThermal } from "./energy-fixture";
 import { designConditions } from "../src/energy/design-days";
 import { parseEpw } from "../src/climate/epw";
@@ -342,6 +342,24 @@ describe("IDF writer", () => {
     expect([12, 1, 2]).toContain(d.heating.month);
   });
 
+  it("writes glazing layers when given, the simple model otherwise, and refuses impossible panes", () => {
+    const base = stubThermal;
+    const pane = { name: "p", thickness: 0.006, conductivity: 0.9, solTrans: 0.775, solReflFront: 0.071, solReflBack: 0.071, visTrans: 0.881, visReflFront: 0.08, visReflBack: 0.08, irFront: 0.84, irBack: 0.84 };
+    const withLayers = (layers: unknown): ThermalData => ({ opaque: base.opaque, glazing: (id) => ({ ...base.glazing(id), layers: layers as never }) });
+    // Custom glazing (U, SHGC, VT only): simple glazing model.
+    expect(writeIdf({ model: fixture(), options: { mode: "ideal-loads" }, thermal: base, site }).idf).toContain("WindowMaterial:SimpleGlazingSystem");
+    // Triple glazing with argon.
+    const triple = writeIdf({ model: fixture(), options: { mode: "ideal-loads" }, thermal: withLayers({ panes: [pane, pane, pane], gaps: [{ width: 0.012, gas: "Argon" }, { width: 0.012, gas: "Argon" }] }), site }).idf;
+    expect(triple).not.toContain("SimpleGlazingSystem");
+    expect(triple.match(/WindowMaterial:Glazing,/g)).toHaveLength(3);
+    expect(triple).toMatch(/WindowMaterial:Gas,\s*\S+_gap2,\s*Argon,\s*0\.012;/);
+    expect(glazingLayersProblem({ panes: [pane, pane], gaps: [] })).toMatch(/gaps/);
+    expect(glazingLayersProblem({ panes: [{ ...pane, solTrans: 0.95 }], gaps: [] })).toMatch(/transmittance/);
+    expect(glazingLayersProblem({ panes: [{ ...pane, irBack: 0 }], gaps: [] })).toMatch(/emissivity/);
+    expect(glazingLayersProblem({ panes: [pane, pane], gaps: [{ width: 0, gas: "Air" }] })).toMatch(/gap width/);
+    expect(() => writeIdf({ model: fixture(), options: { mode: "ideal-loads" }, thermal: withLayers({ panes: [pane, pane], gaps: [] }), site })).toThrow(/gaps for 2 panes/);
+  });
+
   it("takes constructions and glazing from the material library", () => {
     const m = fixture();
     m.constructionSets = [{ id: "c", names: { en: "Library", ar: "المكتبة" }, exteriorWall: "wall-brick-240", interiorWall: "partition-brick-120", roof: "roof-slab-insulated",
@@ -355,7 +373,13 @@ describe("IDF writer", () => {
     expect(mats.length).toBeGreaterThan(3);
     // Material names are unique even when one library material appears at two thicknesses.
     expect(new Set(mats.map((o) => o[1])).size).toBe(mats.length);
-    expect(objs.find((o) => o[0] === "WindowMaterial:SimpleGlazingSystem")![1]).toBe("glz_glass-double-clear_mat");
+    // A library glazing goes to EnergyPlus as its panes (IGDB clear 6 mm) and air gap, not the simple model.
+    expect(objs.some((o) => o[0] === "WindowMaterial:SimpleGlazingSystem")).toBe(false);
+    const panes = objs.filter((o) => o[0] === "WindowMaterial:Glazing");
+    expect(panes.map((o) => o[1])).toEqual(["glz_glass-double-clear_pane1", "glz_glass-double-clear_pane2"]);
+    expect(panes[0].slice(2, 15)).toEqual(["SpectralAverage", "", "0.006", "0.775", "0.071", "0.071", "0.881", "0.08", "0.08", "0", "0.84", "0.84", "0.9"]);
+    expect(objs.find((o) => o[0] === "WindowMaterial:Gas")).toEqual(["WindowMaterial:Gas", "glz_glass-double-clear_gap1", "Air", "0.012"]);
+    expect(objs.find((o) => o[0] === "Construction" && o[1] === "glz_glass-double-clear")).toEqual(["Construction", "glz_glass-double-clear", "glz_glass-double-clear_pane1", "glz_glass-double-clear_gap1", "glz_glass-double-clear_pane2"]);
     if (process.env.NOOR_EP_OUT) {
       const dir = join(process.env.NOOR_EP_OUT, "library");
       mkdirSync(dir, { recursive: true });

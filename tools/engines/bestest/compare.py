@@ -52,7 +52,7 @@ def main():
     rows, fails = [], 0
     for case in sorted(os.listdir(runs), key=lambda s: (s.endswith("FF"), s)):
         d = os.path.join(runs, case)
-        base = case.replace("-detailed", "")
+        base = case.replace("-simple", "")
         ref = REF["cases"].get(base)
         if not ref or not os.path.isfile(os.path.join(d, "in.idf")):
             continue
@@ -79,7 +79,7 @@ def main():
             ep = e["programs"][EPI] if "programs" in e else None
             diff = (v - ep) if ep is not None else None
             rel = (diff / ep * 100) if ep else None
-            if in_lim is False and not case.endswith("-detailed"):
+            if in_lim is False and not case.endswith("-simple"):
                 fails += 1
             rows.append((case, k, v, lim, False, in_lim, (lo_p, hi_p), in_progs, ep, diff, rel))
         rows.append((case, "errors", r["warnings"], None, False, None, None, r["severe"] == 0, None, r["severe"], None))
@@ -94,7 +94,7 @@ def main():
         ep_s = "" if ep is None else f"{ep:.3f}"
         d_s = "" if diff is None else (f"{diff:+.3f} ({rel:+.1f} %)" if rel is not None and unit != "°C" else f"{diff:+.2f}")
         md.append(f"| {case} | {k} {unit} | {v:.3f} | {lim_s} | {in_l} | {rng[0]:.3f}-{rng[1]:.3f} | {'yes' if in_r else 'no'} | {ep_s} | {d_s} |")
-    text = "\n".join(md) + f"\n\nFailures (outside the acceptance limits, severe errors or no results; detailed-glazing variants not counted): {fails}\n"
+    text = "\n".join(md) + f"\n\nFailures (outside the acceptance limits, severe errors or no results; simple-glazing comparison runs not counted): {fails}\n"
     if len(sys.argv) > 2:
         open(sys.argv[2], "w").write(text)
     print(text)

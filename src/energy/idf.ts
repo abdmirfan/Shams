@@ -8,8 +8,12 @@
  *   hour, CTF heat balance, TARP inside / DOE-2 outside convection,
  *   full exterior shadowing with reflections off, as Honeybee's defaults;
  * - materials and constructions from the thermal data (thermal.ts): opaque
- *   layers as Material / Material:AirGap, glazing as
- *   WindowMaterial:SimpleGlazingSystem (U, SHGC, VT);
+ *   layers as Material / Material:AirGap; glazing as its glass panes and
+ *   gas gaps (WindowMaterial:Glazing, spectral averages, + WindowMaterial:Gas)
+ *   when the glazing is defined by layers, else as
+ *   WindowMaterial:SimpleGlazingSystem (U, SHGC, VT). The simple model is an
+ *   approximation of the layers: in BESTEST it ran up to 5 % warmer in
+ *   cooling than the same glass as layers;
  * - zones, surfaces (BuildingSurface:Detailed), windows and doors
  *   (FenestrationSurface:Detailed), shades (Shading:Building:Detailed);
  * - schedules (Schedule:Compact by day type, or Schedule:File for 8760
@@ -63,8 +67,28 @@ export type EnergyLayer =
 export interface ThermalData {
   /** Opaque construction layers, outside first, and the U-value Noor shows for it. */
   opaque(constructionId: string): { layers: EnergyLayer[]; uValue: number };
-  /** Glazing whole-unit values. */
-  glazing(glazingId: string): { u: number; shgc: number; vt: number };
+  /**
+   * Glazing whole-unit values (shown to the user, and used by EnergyPlus's simple glazing model) and, when
+   * the glazing is defined by its panes, the layers: EnergyPlus then models the panes themselves.
+   */
+  glazing(glazingId: string): { u: number; shgc: number; vt: number; layers?: EnergyGlazingLayers };
+}
+
+/** One glass pane, spectral averages at normal incidence; "front" faces outside. */
+export interface EnergyGlassPane {
+  name: string;
+  thickness: number; // m
+  conductivity: number; // W/m·K
+  solTrans: number; solReflFront: number; solReflBack: number;
+  visTrans: number; visReflFront: number; visReflBack: number;
+  /** Hemispherical infrared emissivity of the front and back face (infrared transmittance 0). */
+  irFront: number; irBack: number;
+}
+
+/** Glazing by layers: panes outside first, one gas gap between each pair. */
+export interface EnergyGlazingLayers {
+  panes: EnergyGlassPane[];
+  gaps: { width: number; gas: "Air" | "Argon" | "Krypton" | "Xenon" }[];
 }
 
 export interface IdfInput {
@@ -126,6 +150,21 @@ export function num(x: number): string {
  * and nothing the engine runner reads as a path or a macro ('\\', "..", a
  * leading '/', '~', '#' or drive letter), which it would refuse.
  */
+/** Why EnergyPlus would refuse these glazing layers, or null. */
+export function glazingLayersProblem(L: EnergyGlazingLayers): string | null {
+  if (L.panes.length < 1 || L.panes.length > 4) return `${L.panes.length} panes (1 to 4 supported)`;
+  if (L.gaps.length !== L.panes.length - 1) return `${L.gaps.length} gaps for ${L.panes.length} panes`;
+  const in01 = (v: number) => Number.isFinite(v) && v >= 0 && v <= 1;
+  for (const p of L.panes) {
+    if (!(p.thickness > 0 && p.thickness <= 0.05 && p.conductivity > 0 && p.conductivity <= 10)) return `pane ${p.name}: thickness ${p.thickness} m, conductivity ${p.conductivity}`;
+    const v = [p.solTrans, p.solReflFront, p.solReflBack, p.visTrans, p.visReflFront, p.visReflBack];
+    if (!v.every(in01) || p.solTrans + p.solReflFront > 1 || p.solTrans + p.solReflBack > 1 || p.visTrans + p.visReflFront > 1 || p.visTrans + p.visReflBack > 1) return `pane ${p.name}: transmittance + reflectance outside 0-1`;
+    if (!(p.irFront > 0 && p.irFront < 1 && p.irBack > 0 && p.irBack < 1)) return `pane ${p.name}: infrared emissivity outside 0-1`;
+  }
+  for (const gap of L.gaps) if (!(gap.width > 0 && gap.width <= 0.1)) return `gap width ${gap.width} m`;
+  return null;
+}
+
 export function safeName(s: string): string {
   const clean = s.replace(/[,;!\r\n\\]/g, "_").replace(/\.\.+/g, "_").trim().replace(/^[/~#]/, "_").replace(/^([A-Za-z]):/, "$1_");
   if (!clean) throw new Error("empty EnergyPlus name");
@@ -472,11 +511,29 @@ export function writeIdf(input: IdfInput): IdfOutput {
     const g = thermal.glazing(id);
     if (!(g.u > 0 && g.u <= 7 && g.shgc > 0 && g.shgc < 1 && g.vt >= 0 && g.vt <= 1)) throw new Error(`glazing ${id}: U ${g.u}, SHGC ${g.shgc}, VT ${g.vt} outside EnergyPlus's simple glazing range`);
     const name = safeName(`glz_${id}`);
-    if (!writtenConstructions.has(name)) {
+    if (writtenConstructions.has(name)) return name;
+    const L = g.layers;
+    if (L) {
+      const bad = glazingLayersProblem(L);
+      if (bad) throw new Error(`glazing ${id}: ${bad}`);
+      const names: string[] = [];
+      L.panes.forEach((p, i) => {
+        const pn = `${name}_pane${i + 1}`;
+        w.obj("WindowMaterial:Glazing", [pn, "SpectralAverage", null, p.thickness, p.solTrans, p.solReflFront, p.solReflBack, p.visTrans, p.visReflFront, p.visReflBack, 0, p.irFront, p.irBack, p.conductivity]);
+        names.push(pn);
+        const gap = L.gaps[i];
+        if (gap) {
+          const gn = `${name}_gap${i + 1}`;
+          w.obj("WindowMaterial:Gas", [gn, gap.gas, gap.width]);
+          names.push(gn);
+        }
+      });
+      w.obj("Construction", [name, ...names]);
+    } else {
       w.obj("WindowMaterial:SimpleGlazingSystem", [`${name}_mat`, g.u, g.shgc, g.vt]);
       w.obj("Construction", [name, `${name}_mat`]);
-      writtenConstructions.add(name);
     }
+    writtenConstructions.add(name);
     return name;
   };
 
