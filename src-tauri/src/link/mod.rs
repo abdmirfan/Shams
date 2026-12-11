@@ -99,7 +99,10 @@ fn write_discovery_in(dir: &std::path::Path, port: u16, token: &str) -> std::io:
     let body = serde_json::json!({ "app": "Noor", "protocol": protocol::VERSION, "port": port, "token": token, "pid": std::process::id() });
     let write = || -> std::io::Result<()> {
         let _ = std::fs::remove_file(&tmp);
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        private::exclusive(&mut opts);
+        let mut f = opts.open(&tmp)?;
         private::owner_only(&tmp, &f)?;
         f.write_all(&serde_json::to_vec_pretty(&body).map_err(std::io::Error::other)?)?;
         f.sync_all()?;
@@ -118,6 +121,28 @@ mod private {
     use std::io;
     use std::path::Path;
 
+    /// Opened so that nobody else can open the file before its permissions are set (re-review
+    /// W1): created with mode 0600 on Unix; on Windows no sharing at all (other opens fail until
+    /// the handle is closed), with the right to change the file's DACL through this handle.
+    #[cfg(unix)]
+    pub fn exclusive(o: &mut std::fs::OpenOptions) {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+
+    #[cfg(windows)]
+    pub fn exclusive(o: &mut std::fs::OpenOptions) {
+        use std::os::windows::fs::OpenOptionsExt;
+        const GENERIC_READ: u32 = 0x8000_0000;
+        const GENERIC_WRITE: u32 = 0x4000_0000;
+        const READ_CONTROL: u32 = 0x0002_0000;
+        const WRITE_DAC: u32 = 0x0004_0000;
+        o.share_mode(0).access_mode(GENERIC_READ | GENERIC_WRITE | READ_CONTROL | WRITE_DAC);
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    pub fn exclusive(_o: &mut std::fs::OpenOptions) {}
+
     #[cfg(unix)]
     pub fn owner_only(_path: &Path, f: &File) -> io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
@@ -125,16 +150,17 @@ mod private {
     }
 
     /// A protected DACL (no inherited entries): full access for the file's owner (OW, the
-    /// user Noor runs as) and SYSTEM, nobody else.
+    /// user Noor runs as) and SYSTEM, nobody else. Set through the open handle (the file is
+    /// not shared, so it cannot be opened by name meanwhile).
     #[cfg(windows)]
-    pub fn owner_only(path: &Path, _f: &File) -> io::Result<()> {
+    pub fn owner_only(_path: &Path, f: &File) -> io::Result<()> {
         use std::os::windows::ffi::OsStrExt;
+        use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::Foundation::{LocalFree, ERROR_SUCCESS};
-        use windows_sys::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT};
+        use windows_sys::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SetSecurityInfo, SDDL_REVISION_1, SE_FILE_OBJECT};
         use windows_sys::Win32::Security::{GetSecurityDescriptorDacl, ACL, DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
         let wide = |s: &std::ffi::OsStr| s.encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
         let sddl = wide(std::ffi::OsStr::new("D:P(A;;FA;;;OW)(A;;FA;;;SY)"));
-        let name = wide(path.as_os_str());
         // SAFETY: plain Win32 calls with NUL-terminated buffers that outlive them; the
         // descriptor the system allocates is freed with LocalFree below.
         unsafe {
@@ -148,7 +174,7 @@ mod private {
             let r = if got == 0 || present == 0 {
                 Err(io::Error::last_os_error())
             } else {
-                let e = SetNamedSecurityInfoW(name.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, std::ptr::null_mut(), std::ptr::null_mut(), dacl, std::ptr::null());
+                let e = SetSecurityInfo(f.as_raw_handle() as _, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, std::ptr::null_mut(), std::ptr::null_mut(), dacl, std::ptr::null());
                 if e == ERROR_SUCCESS { Ok(()) } else { Err(io::Error::from_raw_os_error(e as i32)) }
             };
             LocalFree(sd as _);

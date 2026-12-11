@@ -99,6 +99,10 @@ pub struct LinkModel {
     client: Option<String>,
     /// When the session last sent a frame that was applied.
     last_active: Option<Instant>,
+    /// The program the current one replaced (its session and client): it is refused with
+    /// `taken` however long the current program stays idle, so the two never take the link
+    /// back and forth. Cleared when the current program says bye.
+    displaced: Option<(String, Option<String>)>,
     seq: u64,
     /// After a failed frame: only a full begin is accepted.
     needs_full: bool,
@@ -181,10 +185,15 @@ impl LinkModel {
         if m.take_over || (m.client.is_some() && m.client == self.client) {
             return None;
         }
-        let info = self.active_link(now)?;
+        let displaced = m.client.is_some() && self.displaced.as_ref().is_some_and(|d| d.1 == m.client);
+        let info = if displaced { &self.info } else { self.active_link(now)? };
+        Some(Self::taken_error(info))
+    }
+
+    fn taken_error(info: &DocInfo) -> LinkError {
         let who = if info.app.is_empty() { info.source.clone() } else { info.app.clone() };
         let doc = if info.document.is_empty() { String::new() } else { format!(" \u{2013} {}", info.document) };
-        Some(LinkError::new(409, "taken", format!("Noor is linked to {who}{doc}; disconnect it there first, or take the link over")))
+        LinkError::new(409, "taken", format!("Noor is linked to {who}{doc}; disconnect it there first, or take the link over"))
     }
 
     /// As `apply`, with the records of an objects frame already parsed (by the caller, off any lock).
@@ -192,6 +201,10 @@ impl LinkModel {
         let m = &frame.meta;
         let now = Instant::now();
         let current = self.session.as_deref() == Some(m.session.as_str());
+        // A frame of the program that was replaced: it is told, not asked to resync.
+        if !current && !m.take_over && self.displaced.as_ref().is_some_and(|d| d.0 == m.session) {
+            return Err(Self::taken_error(&self.info));
+        }
         if !current {
             // Frames of another session never touch this one: a full begin may replace it
             // (unless its program is still active), anything else is told to resync.
@@ -202,6 +215,7 @@ impl LinkModel {
                 return Err(e);
             }
         }
+        let previous = if !current && frame.kind == Kind::Begin && m.full { self.session.clone().map(|s| (s, self.client.clone())) } else { None };
         let r = self.apply_inner(frame, body, records);
         match &r {
             Err(_) => {
@@ -211,9 +225,16 @@ impl LinkModel {
             Ok(Outcome::Closed) => {
                 self.client = None;
                 self.last_active = None;
+                self.displaced = None;
             }
             Ok(_) => {
                 if frame.kind == Kind::Begin && m.full {
+                    // Another program's session replaced: remember it (its own resync is not a replacement).
+                    if let Some(old) = previous.filter(|(_, c)| c.is_none() || *c != m.client) {
+                        self.displaced = Some(old);
+                    } else if self.displaced.as_ref().is_some_and(|d| d.1.is_some() && d.1 == m.client) {
+                        self.displaced = None; // the displaced program took the link back, as asked
+                    }
                     self.client = m.client.clone();
                 }
                 self.last_active = Some(now);
@@ -709,12 +730,38 @@ mod tests {
         // Revit asks to take over: allowed.
         assert_eq!(send(&mut m, 1, begin("revit-session", "revit-client", true), &[]).unwrap(), Outcome::Open);
         send(&mut m, 4, json!({"session": "revit-session", "seq": 1}), &[]).unwrap();
-        // An idle session (no frame for ACTIVE_WINDOW) can be replaced without asking.
+        // An idle session (no frame for ACTIVE_WINDOW) can be replaced without asking by a third program.
         m.last_active = Some(Instant::now() - ACTIVE_WINDOW - Duration::from_secs(1));
-        assert_eq!(send(&mut m, 1, begin("rhino-session-3", "rhino-client", false), &[]).unwrap(), Outcome::Open);
+        assert_eq!(send(&mut m, 1, begin("other-session", "other-client", false), &[]).unwrap(), Outcome::Open);
         // After bye the link is free at once.
-        send(&mut m, 5, json!({"session": "rhino-session-3", "seq": 1}), &[]).unwrap();
+        send(&mut m, 5, json!({"session": "other-session", "seq": 1}), &[]).unwrap();
         assert_eq!(send(&mut m, 1, begin("revit-session-2", "revit-client", false), &[]).unwrap(), Outcome::Open);
+    }
+
+    #[test]
+    fn a_program_that_was_taken_over_does_not_take_the_link_back_when_the_new_one_is_idle() {
+        // Re-review N2: Rhino is linked, Revit takes over, then sits idle for over 30 s.
+        let mut m = LinkModel::default();
+        let begin = |session: &str, client: &str, take: bool| json!({"session": session, "seq": 0, "full": true, "source": "test", "app": client, "document": "D", "client": client, "takeOver": take, "layers": tables(), "materials": mats()});
+        send(&mut m, 1, begin("rhino-session-1", "rhino-client", false), &[]).unwrap();
+        send(&mut m, 4, json!({"session": "rhino-session-1", "seq": 1}), &[]).unwrap();
+        send(&mut m, 1, begin("revit-session-1", "revit-client", true), &[]).unwrap();
+        send(&mut m, 4, json!({"session": "revit-session-1", "seq": 1}), &[]).unwrap();
+        m.last_active = Some(Instant::now() - ACTIVE_WINDOW - Duration::from_secs(1));
+        // Rhino's next delta is told "taken" (not "resync"), and so is a full sync without takeOver.
+        assert_eq!(send(&mut m, 1, json!({"session": "rhino-session-1", "seq": 2}), &[]).unwrap_err().code, "taken");
+        let e = send(&mut m, 1, begin("rhino-session-2", "rhino-client", false), &[]).unwrap_err();
+        assert_eq!((e.status, e.code), (409, "taken"));
+        assert!(e.message.contains("revit-client"), "{}", e.message);
+        assert_eq!(m.client(), Some("revit-client"));
+        // Asked explicitly, Rhino may take it back; then Revit is the displaced one.
+        assert_eq!(send(&mut m, 1, begin("rhino-session-3", "rhino-client", true), &[]).unwrap(), Outcome::Open);
+        send(&mut m, 4, json!({"session": "rhino-session-3", "seq": 1}), &[]).unwrap();
+        m.last_active = Some(Instant::now() - ACTIVE_WINDOW - Duration::from_secs(1));
+        assert_eq!(send(&mut m, 1, begin("revit-session-2", "revit-client", false), &[]).unwrap_err().code, "taken");
+        // After the owner's bye, anyone may link again.
+        send(&mut m, 5, json!({"session": "rhino-session-3", "seq": 2}), &[]).unwrap();
+        assert_eq!(send(&mut m, 1, begin("revit-session-3", "revit-client", false), &[]).unwrap(), Outcome::Open);
     }
 
     #[test]

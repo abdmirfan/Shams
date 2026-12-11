@@ -116,6 +116,10 @@ pub struct Shared {
     pub port: u16,
     pub epoch: u64,
     pub discovery: AtomicBool,
+    /// Set as soon as the server starts stopping: from then on nothing is sent to the page, so
+    /// a frame that was half-way through when the user pressed Stop cannot announce "running"
+    /// after the stopped status (re-review N3).
+    pub stopping: AtomicBool,
     seen: Mutex<Seen>,
     notify: Box<dyn Fn(Status) + Send + Sync>,
 }
@@ -147,6 +151,9 @@ impl Shared {
     }
 
     pub fn changed(&self) {
+        if self.stopping.load(Ordering::SeqCst) {
+            return;
+        }
         (self.notify)(self.status());
     }
 }
@@ -189,6 +196,7 @@ impl Server {
             port,
             epoch,
             discovery: AtomicBool::new(false),
+            stopping: AtomicBool::new(false),
             seen: Mutex::new(Seen::default()),
             notify,
         });
@@ -283,6 +291,7 @@ impl Server {
     }
 
     fn halt(&mut self) {
+        self.shared.stopping.store(true, Ordering::SeqCst);
         if self.stop.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -395,16 +404,7 @@ fn handle(stream: TcpStream, shared: &Shared, active: &AtomicUsize, pending: &Mu
             };
             match push(shared, &body) {
                 Ok(v) => reply(&mut write, 200, v),
-                Err(e) => {
-                    // A resync or a refused take-over is part of the protocol, not a plugin fault.
-                    if !matches!(e.code, "resync" | "taken") {
-                        if let Ok(mut g) = shared.seen.lock() {
-                            g.error = Some((e.code.to_string(), e.message.clone()));
-                        }
-                        shared.changed();
-                    }
-                    fail(&mut write, e.status, e.code, &e.message);
-                }
+                Err(e) => fail(&mut write, e.status, e.code, &e.message),
             }
         }
         (_, "/v1/hello" | "/v1/push") => fail(&mut write, 405, "method", "wrong method"),
@@ -413,8 +413,21 @@ fn handle(stream: TcpStream, shared: &Shared, active: &AtomicUsize, pending: &Mu
 }
 
 /// One frame: parsed and checked off the lock, then applied under it.
+/// Shows a refused frame in Noor's panel (a resync or a refused take-over is part of the
+/// protocol, not a plugin fault).
+fn record_error(shared: &Shared, e: &LinkError) {
+    if matches!(e.code, "resync" | "taken") {
+        return;
+    }
+    if let Ok(mut g) = shared.seen.lock() {
+        g.error = Some((e.code.to_string(), e.message.clone()));
+    }
+    shared.changed();
+}
+
 pub fn push(shared: &Shared, body: &Arc<Vec<u8>>) -> Result<serde_json::Value, LinkError> {
-    let frame = protocol::parse_frame(body)?;
+    // A frame that cannot be read at all names no session: shown, as the only clue there is.
+    let frame = protocol::parse_frame(body).inspect_err(|e| record_error(shared, e))?;
     // Every index and coordinate is checked here, before the lock (a bad frame still ends
     // the plugin's transaction: it is passed on as an error).
     let records = match frame.kind {
@@ -423,12 +436,24 @@ pub fn push(shared: &Shared, body: &Arc<Vec<u8>>) -> Result<serde_json::Value, L
     };
     let (outcome, revision, seq) = {
         let mut m = shared.model.lock().map_err(|_| LinkError::new(500, "internal", "link state poisoned"))?;
+        // A refusal is shown in Noor only when it concerns the program Noor follows (its session,
+        // or a full sync that would become it), not a stranger's frame (re-review X5).
+        let ours = m.session() == Some(frame.meta.session.as_str()) || (frame.kind == protocol::Kind::Begin && frame.meta.full);
         let o = match records {
             Some(Err(e)) => m.fail(&frame, e),
             Some(Ok(r)) => m.apply_parsed(&frame, body, Some(r)),
             None => m.apply_parsed(&frame, body, None),
-        }?;
-        (o, m.revision, m.seq())
+        };
+        match o {
+            Ok(o) => (o, m.revision, m.seq()),
+            Err(e) => {
+                drop(m);
+                if ours {
+                    record_error(shared, &e);
+                }
+                return Err(e);
+            }
+        }
     };
     if let Ok(mut g) = shared.seen.lock() {
         if matches!(outcome, Outcome::Committed(_)) {
@@ -667,6 +692,44 @@ mod tests {
         assert_eq!((v["revision"].as_u64(), v["changed"].as_bool()), (Some(1), Some(true)));
         let (_, v) = full(false);
         assert_eq!((v["revision"].as_u64(), v["changed"].as_bool()), (Some(1), Some(false)));
+    }
+
+    #[test]
+    fn nothing_is_announced_after_stop() {
+        // Re-review N3: a begin frame half-way through when the user presses Stop.
+        let (srv, seen) = server();
+        let p = srv.port();
+        let begin = encode_frame(1, &json!({"session": "late-session-1", "seq": 0, "full": true, "source": "rhino"}), &[]);
+        let mut c = TcpStream::connect(("127.0.0.1", p)).unwrap();
+        let head = format!("POST /v1/push HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nX-Noor-Token: {TOKEN}\r\nContent-Length: {}\r\n\r\n", begin.len());
+        c.write_all(head.as_bytes()).unwrap();
+        c.write_all(&begin[..4]).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        srv.stop(); // what link_stop does before it sends the stopped status
+        let at_stop = seen.lock().unwrap().len();
+        c.write_all(&begin[4..]).unwrap();
+        let mut out = Vec::new();
+        let _ = c.read_to_end(&mut out);
+        std::thread::sleep(Duration::from_millis(100));
+        let late: Vec<_> = seen.lock().unwrap()[at_stop..].iter().map(|s| (s.running, s.epoch)).collect();
+        assert!(late.is_empty(), "statuses after stop: {late:?}");
+    }
+
+    #[test]
+    fn a_strangers_refused_frame_is_not_shown_as_the_linked_programs_error() {
+        // Re-review X5: Rhino holds the link; a frame from a session that is not Rhino's is refused quietly.
+        let (srv, _) = server();
+        let p = srv.port();
+        let s = "rhino-session-x5";
+        let begin = encode_frame(1, &json!({"session": s, "seq": 0, "full": true, "source": "rhino", "client": "rhino-client"}), &[]);
+        assert_eq!(post(p, TOKEN, &begin).0, 200);
+        let junk = encode_frame(2, &json!({"session": "stranger-x5", "seq": 1}), &[1, 2, 3, 4]);
+        assert_eq!(post(p, TOKEN, &junk).0, 400);
+        assert_eq!(srv.shared.status().last_error_code, None);
+        // The same junk in Rhino's own session is shown.
+        let junk = encode_frame(2, &json!({"session": s, "seq": 1}), &[1, 2, 3, 4]);
+        assert_eq!(post(p, TOKEN, &junk).0, 400);
+        assert_eq!(srv.shared.status().last_error_code.as_deref(), Some("badFrame"));
     }
 
     #[test]
