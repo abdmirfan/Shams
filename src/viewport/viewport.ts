@@ -6,6 +6,7 @@
  * Rendering is on demand: nothing is drawn until something changes.
  */
 import * as THREE from "three";
+import { DisplayChunker, type ChunkProgress } from "./chunks";
 import { toModelAxes } from "../solar/time";
 import { Navigation, type NavScheme } from "./navigation";
 import { onTheme, viewColors } from "../theme";
@@ -105,6 +106,18 @@ export class Viewport {
     this.renderer.domElement.addEventListener("auxclick", (e) => {
       if (e.button === 1 && e.detail === 2) this.fit();
     });
+    // A lost GPU context (driver reset, video memory exhausted): three.js keeps the
+    // scene; the chunks' GPU copies are rebuilt from the model on restore.
+    this.renderer.domElement.addEventListener("webglcontextlost", () => {
+      this.gpuLost = true;
+      this.onGpuState?.("lost");
+    });
+    this.renderer.domElement.addEventListener("webglcontextrestored", () => {
+      this.gpuLost = false;
+      this.chunks.reset();
+      this.invalidateShadows();
+      this.onGpuState?.("restored");
+    });
     new ResizeObserver(() => this.resize()).observe(container);
     this.resize();
     this.setBounds(new THREE.Box3(new THREE.Vector3(-10, -10, 0), new THREE.Vector3(10, 10, 6)));
@@ -114,6 +127,21 @@ export class Viewport {
 
   requestRender() {
     this.dirty = true;
+  }
+  /** Large meshes are drawn as chunks built a few per frame (chunks.ts). */
+  readonly chunks = new DisplayChunker();
+  /** GPU context lost (driver reset, out of video memory): nothing is drawn until it is restored. */
+  private gpuLost = false;
+  /** Told when the GPU context is lost or restored (the app shows a notice). */
+  onGpuState: ((s: "lost" | "restored") => void) | null = null;
+  /** Progress of the chunk builds (null when done), for a quiet notice on large models. */
+  set onDisplayProgress(f: ((p: ChunkProgress | null) => void) | null) {
+    this.chunks.onProgress = f;
+  }
+  /** Resolves when the whole model is on the GPU (exports wait for it). */
+  displayReady(): Promise<void> {
+    this.requestRender();
+    return this.chunks.whenReady();
   }
   /** Theme changed: recolour the grid and the shadow-only ground (darker, stronger shadow on a dark backdrop). */
   private applyTheme() {
@@ -138,8 +166,12 @@ export class Viewport {
 
   private loop = () => {
     requestAnimationFrame(this.loop);
-    if (!this.dirty) return;
+    if (!this.dirty || this.gpuLost) return;
     this.dirty = false;
+    // Large meshes: build this frame's chunks first (they upload in this draw); more frames until all are built.
+    const v = this.chunks.version;
+    if (this.chunks.prepare(this.scene)) this.dirty = true;
+    if (v !== this.chunks.version) this.renderer.shadowMap.needsUpdate = true; // new chunks cast shadows too
     if (this.renderOverride) this.renderOverride(this.renderer, this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
     this.onRenderHooks.forEach((f) => f());

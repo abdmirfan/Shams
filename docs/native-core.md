@@ -457,3 +457,33 @@ length must match the size the zip declares (a lying entry is refused, not
 trusted). Entries of 2 GiB and more get ZIP64 fields. Paths: written as
 save_file_atomic allows; read only for `.noor`/`.shams` files the user chose
 (fs scope, persisted), in Documents/Desktop/Downloads, or autosaves.
+
+## Large meshes on the GPU: display chunks (2 GB work, step 6)
+
+WebGL uploads each vertex attribute and each index as one GPU buffer. On
+Windows (ANGLE on Direct3D 11) one buffer may not exceed
+max(128 MB, min(25 % of video memory, 2 GB)), and uploading a few hundred MB in
+one call blocks the page. A mesh above 2 Mi triangles or 2 Mi vertices is
+therefore drawn as chunks of at most 1 Mi triangles and 1 Mi vertices (at most
+12 MB per attribute, src/viewport/chunks.ts):
+
+- The source mesh keeps its full geometry on the CPU (picking, analyses,
+  saving, exports read it); only its own upload and draw are skipped.
+- Chunks are built a few per frame (12 ms and 96 MB per frame at most), with a
+  "Preparing the view" note; exports wait until all are built.
+- Indexed sources are copied chunk by chunk in first-use vertex order; each
+  copy's arrays are dropped once on the GPU, so the extra memory is about one
+  frame's chunks plus a 4-byte-per-vertex map while a mesh is being built.
+  Non-indexed sources (edges, result meshes) are chunked as views: no copy.
+- What is drawn is unchanged byte for byte: chunks keep the triangle order,
+  vertex values, material, shadows and render order; they sort like the source
+  (same bounding sphere); a transparent double-sided source is drawn as all
+  back faces, then all front faces, as three.js does for one mesh.
+  `node test/e2e/chunks-pixels.mjs` compares every byte of the two images
+  (opaque and transparent, with shadows); `NOOR_GPU=1` runs it on the real GPU.
+- Chunks sit in a container whose traverse()/traverseVisible() visit nothing,
+  so code that walks the model never sees them. They are freed when the source
+  is hidden, removed or disposed, rebuilt when its data changes, and rebuilt
+  from the model after a lost GPU context is restored.
+- Hover and selection tints on a chunked layer copy the object's own
+  positions instead of borrowing (and so uploading) the layer's.

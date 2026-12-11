@@ -244,7 +244,21 @@ export class App implements ProjectHost {
     this.els.hint = h("div", { class: "banner view-hint", role: "status", hidden: true });
     this.els.header = h("div", { class: "result-header" });
     this.els.drop = h("div", { class: "dropzone", hidden: true });
-    this.els.view.append(this.els.viewbar, this.els.north, this.els.banner, this.els.hint, this.els.header, this.els.drop);
+    // Large models are drawn as chunks over a few frames (viewport/chunks.ts); a GPU reset redraws them.
+    this.els.displayNote = h("div", { class: "banner view-hint display-note", role: "status", hidden: true });
+    let gpuLost = false;
+    const note = (text: string | null) => {
+      this.els.displayNote.hidden = text == null;
+      this.els.displayNote.textContent = text ?? "";
+    };
+    this.vp.onDisplayProgress = (p) => {
+      if (!gpuLost) note(p ? fmt(t().bigView.preparing, { p: Math.floor((100 * p.done) / Math.max(p.total, 1)) }) : null);
+    };
+    this.vp.onGpuState = (s) => {
+      gpuLost = s === "lost";
+      note(gpuLost ? t().bigView.gpuLost : null);
+    };
+    this.els.view.append(this.els.viewbar, this.els.north, this.els.banner, this.els.hint, this.els.displayNote, this.els.header, this.els.drop);
     setTaskHost(this.els.view); // progress cards of long tasks (progress.ts)
     // The view bar grows (e.g. the context-colour dropdown in Rendered mode) and wraps on small screens:
     // when it would run into the result header, the header drops below it.
