@@ -246,7 +246,36 @@ export function periodHours(period: SkyPeriod): number[] {
  * Sun position: at the middle of each hour record, local standard time of
  * the file's time zone (gendaymtx's short formula unless options.sun = "noaa").
  */
-export function cumulativeSky(weather: SkyWeather, period: SkyPeriod, options: SkyOptions = {}): SkyMatrix {
+/** One hour of sky, as given to forEachSkyHour's callback. The arrays are reused between calls: copy what you keep. */
+export interface SkyHour {
+  /** Hour of the year, 0..8759 (record hh:00-hh+1:00, sun at hh:30 local standard time). */
+  hoy: number;
+  /** Sun altitude and azimuth (radians; azimuth clockwise from north) and unit vector (x east, y north, z up). */
+  alt: number;
+  az: number;
+  sun: [number, number, number];
+  /** Climate file values used (W/m2, missing or negative = 0). */
+  dni: number;
+  dhi: number;
+  /** Diffuse sky per patch: W/m2 on a surface facing the patch (radiance x solid angle). All zero when DHI = 0. */
+  diffuse: Float64Array;
+  /** Direct sun shared into patch centres (gendaymtx rule): W/m2 on a surface facing the patch; only `nearCount` entries set. */
+  directPatches: number[];
+  directValues: number[];
+  /** Uniform ground radiance, W/m2/sr (rho x GHI / pi). */
+  groundRadiance: number;
+}
+
+/**
+ * Walks the hours of a period with daylight (DNI + DHI > 0), building each
+ * hour's sky exactly as cumulativeSky does (cumulativeSky is the sum of these
+ * hours). Used where hourly values matter (PV with cell temperature, hourly
+ * daylight). Night hours are skipped; `onNight(hoy)` sees them if given.
+ */
+export function forEachSkyHour(
+  weather: SkyWeather, period: SkyPeriod, options: SkyOptions,
+  visit: (h: SkyHour) => void, onNight?: (hoy: number, dni: number, dhi: number) => void,
+): SkyPatches {
   const patches = skyPatches(options.density ?? 1);
   const rho = options.groundReflectance ?? 0.2;
   const n = patches.count;
@@ -257,39 +286,37 @@ export function cumulativeSky(weather: SkyWeather, period: SkyPeriod, options: S
     pSinZ[i] = Math.cos(pAlt[i]);
     pInvCosZ[i] = 1 / pCosZ[i];
   }
-  const direct = new Float64Array(n), diffuse = new Float64Array(n);
   const rel = new Float64Array(n);
-  let ground = 0, sumGhi = 0, sumDni = 0, sumDhi = 0;
+  const diffuse = new Float64Array(n);
   const { lat, lon, tz } = weather.location;
-  const hoys = periodHours(period);
   const near = [0, 0, 0, 0], nearDot = [0, 0, 0, 0];
+  const dirVals = [0, 0, 0, 0];
   const useNoaa = options.sun === "noaa";
+  const hour: SkyHour = { hoy: 0, alt: 0, az: 0, sun: [0, 0, 0], dni: 0, dhi: 0, diffuse, directPatches: [], directValues: [], groundRadiance: 0 };
 
-  for (const hoy of hoys) {
+  for (const hoy of periodHours(period)) {
     const dniRaw = weather.dni[hoy], dhiRaw = weather.dhi[hoy];
     const dni = Number.isFinite(dniRaw) && dniRaw > 0 ? dniRaw : 0;
     const dhi = Number.isFinite(dhiRaw) && dhiRaw > 0 ? dhiRaw : 0;
-    const ghiRaw = weather.ghi?.[hoy];
-    sumDni += dni;
-    sumDhi += dhi;
-    if (ghiRaw != null && Number.isFinite(ghiRaw)) sumGhi += ghiRaw;
-    if (dni + dhi <= 1e-4) continue; // night
+    if (dni + dhi <= 1e-4) { onNight?.(hoy, dni, dhi); continue; }
 
     const doy = Math.floor(hoy / 24); // 0-based
-    const hour = (hoy % 24) + 0.5;
+    const hr = (hoy % 24) + 0.5;
     let alt: number, az: number;
     if (useNoaa) {
-      const utc = Date.UTC(REF_YEAR, 0, 1) + doy * 86_400_000 + (hour - tz) * 3_600_000;
+      const utc = Date.UTC(REF_YEAR, 0, 1) + doy * 86_400_000 + (hr - tz) * 3_600_000;
       const sp = sunPosition(utc, lat, lon);
       alt = (sp.trueAltitude * Math.PI) / 180;
       az = (sp.azimuth * Math.PI) / 180;
     } else {
-      [alt, az] = shortFormulaSun(doy + 1, hour, lat, lon, tz);
+      [alt, az] = shortFormulaSun(doy + 1, hr, lat, lon, tz);
     }
     const sx = Math.cos(alt) * Math.sin(az), sy = Math.cos(alt) * Math.cos(az), sz = Math.sin(alt);
+    hour.hoy = hoy; hour.alt = alt; hour.az = az; hour.sun[0] = sx; hour.sun[1] = sy; hour.sun[2] = sz;
+    hour.dni = dni; hour.dhi = dhi;
 
     // Ground: global horizontal reflected (direct part only with the sun up).
-    ground += (rho * (dhi + (alt > 0 ? dni * Math.sin(alt) : 0))) / Math.PI;
+    hour.groundRadiance = (rho * (dhi + (alt > 0 ? dni * Math.sin(alt) : 0))) / Math.PI;
 
     // ---- diffuse sky (Perez all-weather)
     if (dhi > 0) {
@@ -314,10 +341,12 @@ export function cumulativeSky(weather: SkyWeather, period: SkyPeriod, options: S
       }
       if (norm <= 1e-9) { rel.fill(1); norm = Math.PI; }
       const k = dhi / norm;
-      for (let i = 0; i < n; i++) diffuse[i] += rel[i] * k * om[i];
-    }
+      for (let i = 0; i < n; i++) diffuse[i] = rel[i] * k * om[i];
+    } else diffuse.fill(0);
 
     // ---- direct sun shared among the 4 nearest patch centres
+    hour.directPatches.length = 0;
+    hour.directValues.length = 0;
     if (dni > 1e-4) {
       nearDot[0] = nearDot[1] = nearDot[2] = nearDot[3] = -2;
       for (let i = 0; i < n; i++) {
@@ -330,14 +359,39 @@ export function cumulativeSky(weather: SkyWeather, period: SkyPeriod, options: S
       }
       let wtot = 0;
       for (let j = 0; j < 4; j++) wtot += 1 / (1.002 - nearDot[j]);
-      for (let j = 0; j < 4; j++) direct[near[j]] += (dni * (1 / (1.002 - nearDot[j]))) / wtot;
+      for (let j = 0; j < 4; j++) {
+        dirVals[j] = (dni * (1 / (1.002 - nearDot[j]))) / wtot;
+        hour.directPatches.push(near[j]);
+        hour.directValues.push(dirVals[j]);
+      }
     }
+    visit(hour);
   }
+  return patches;
+}
+
+export function cumulativeSky(weather: SkyWeather, period: SkyPeriod, options: SkyOptions = {}): SkyMatrix {
+  const n = skyPatches(options.density ?? 1).count;
+  const direct = new Float64Array(n), diffuse = new Float64Array(n);
+  let ground = 0, sumGhi = 0, sumDni = 0, sumDhi = 0;
+  const hoys = periodHours(period);
+  for (const hoy of hoys) {
+    const dniRaw = weather.dni[hoy], dhiRaw = weather.dhi[hoy];
+    sumDni += Number.isFinite(dniRaw) && dniRaw > 0 ? dniRaw : 0;
+    sumDhi += Number.isFinite(dhiRaw) && dhiRaw > 0 ? dhiRaw : 0;
+    const ghiRaw = weather.ghi?.[hoy];
+    if (ghiRaw != null && Number.isFinite(ghiRaw)) sumGhi += ghiRaw;
+  }
+  const patches = forEachSkyHour(weather, period, options, (h) => {
+    ground += h.groundRadiance;
+    if (h.dhi > 0) for (let i = 0; i < n; i++) diffuse[i] += h.diffuse[i];
+    for (let j = 0; j < h.directPatches.length; j++) direct[h.directPatches[j]] += h.directValues[j];
+  });
   for (let i = 0; i < n; i++) { direct[i] /= 1000; diffuse[i] /= 1000; }
   return {
     patches, direct, diffuse,
+    groundReflectance: options.groundReflectance ?? 0.2,
     groundRadiance: ground / 1000,
-    groundReflectance: rho,
     period: { startHour: 0, endHour: 23, ...period },
     hours: hoys.length,
     ghi: sumGhi / 1000, dni: sumDni / 1000, dhi: sumDhi / 1000,

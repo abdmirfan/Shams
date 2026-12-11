@@ -1,0 +1,329 @@
+/**
+ * Hourly PV (and solar-collector) yield on analysis cells, with shading.
+ *
+ * WHAT IS EXACT AND WHAT IS NOT
+ * - Direct sun: one ray per cell and daylight hour towards the true sun
+ *   position (NOAA), so shadow edges are as sharp as the grid, and the beam's
+ *   incidence angle on the module is the real one (unlike the cumulative-sky
+ *   radiation map, which moves the sun into patch centres).
+ * - Diffuse sky: the hourly Perez all-weather sky on 145 or 577 patches
+ *   (sky.ts, gendaymtx-compatible), one ray per cell and patch; each visible
+ *   patch counts with its own incidence angle (cosine and reflection loss).
+ * - Ground: uniform ground radiance (albedo x GHI / pi) over the visible
+ *   ground patches. Geometry below the cell (a roof under a rack) is opaque
+ *   and reflects nothing, as in Ladybug's radiation.
+ * - Per cell and hour: effective and global plane-of-array irradiance, cell
+ *   temperature, DC power (pvmodel.ts). No approximation in time: the hourly
+ *   model is evaluated hour by hour.
+ *
+ * Layout of the inputs: `PvHours` holds everything per hour (built once per
+ * run, ~10 MB for a year at 577 patches); visibility bits come from the
+ * analysis pool (radiation.ts computeVisibility) for the sky/ground patch
+ * directions and for the hourly sun directions.
+ */
+import { radiationDirections } from "../analysis/radiation";
+import { forEachSkyHour, type SkyDensity, type SkyPatches, type SkyWeather } from "../analysis/sky";
+import { toModelAxes } from "./time";
+import { collectorHeat, iamPhysical, noctRisePerWm2, type CollectorSpec } from "./pvmodel";
+
+export interface PvHours {
+  /** Number of daylight hours kept (DNI + DHI > 0). */
+  count: number;
+  hoy: Uint16Array;
+  month: Uint8Array;
+  dni: Float32Array;
+  /** Uniform ground radiance per hour, W/m2/sr. */
+  groundRadiance: Float32Array;
+  /** Diffuse sky per patch and hour, W/m2 on a surface facing the patch: patches x count (patch-major, so the kernel streams it). */
+  diffuse: Float32Array;
+  patches: number;
+  tAir: Float32Array;
+  /** Climate-file wind speed (10 m), m/s. */
+  wind: Float32Array;
+  /** Index of the hour's sun direction in `sunDirs`, -1 when the sun is below the horizon or DNI = 0. */
+  sunIndex: Int32Array;
+  /** Sun directions (model axes, unit, xyz) of the hours with sun, in hour order. */
+  sunDirs: Float32Array;
+  sunCount: number;
+}
+
+export interface PvWeather extends SkyWeather {
+  dryBulb: ArrayLike<number>;
+  windSpeed: ArrayLike<number>;
+}
+
+const MONTH_OF_DAY: Uint8Array = (() => {
+  const md = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const out = new Uint8Array(365);
+  let d = 0;
+  md.forEach((n, m) => { for (let i = 0; i < n; i++) out[d++] = m; });
+  return out;
+})();
+
+/** Hourly inputs of a year (or a period) for the kernel. NOAA sun at hh:30 local standard time. */
+export function pvHours(weather: PvWeather, density: SkyDensity, northDeg: number, groundReflectance: number,
+  period = { startMonth: 1, startDay: 1, endMonth: 12, endDay: 31 }): { hours: PvHours; patches: SkyPatches } {
+  const rows: { hoy: number; dni: number; gr: number; diff: Float32Array; sun: [number, number, number] | null }[] = [];
+  const patches = forEachSkyHour(weather, period, { density, sun: "noaa", groundReflectance }, (h) => {
+    const sun = h.alt > 0 && h.dni > 0 ? (toModelAxes([h.sun[0], h.sun[1], h.sun[2]], northDeg) as [number, number, number]) : null;
+    rows.push({ hoy: h.hoy, dni: h.dni, gr: h.groundRadiance, diff: Float32Array.from(h.diffuse), sun });
+  });
+  const n = rows.length, P = patches.count;
+  const hours: PvHours = {
+    count: n, hoy: new Uint16Array(n), month: new Uint8Array(n), dni: new Float32Array(n), groundRadiance: new Float32Array(n),
+    diffuse: new Float32Array(n * P), patches: P, tAir: new Float32Array(n), wind: new Float32Array(n),
+    sunIndex: new Int32Array(n), sunDirs: new Float32Array(3 * n), sunCount: 0,
+  };
+  let s = 0;
+  rows.forEach((r, i) => {
+    hours.hoy[i] = r.hoy;
+    hours.month[i] = MONTH_OF_DAY[Math.floor(r.hoy / 24)];
+    hours.dni[i] = r.dni;
+    hours.groundRadiance[i] = r.gr;
+    for (let p = 0; p < P; p++) hours.diffuse[p * n + i] = r.diff[p];
+    const t = weather.dryBulb[r.hoy], w = weather.windSpeed[r.hoy];
+    hours.tAir[i] = Number.isFinite(t) ? t : 20;
+    hours.wind[i] = Number.isFinite(w) && w >= 0 ? w : 0;
+    if (r.sun) {
+      const l = Math.hypot(...r.sun) || 1;
+      hours.sunDirs[3 * s] = r.sun[0] / l; hours.sunDirs[3 * s + 1] = r.sun[1] / l; hours.sunDirs[3 * s + 2] = r.sun[2] / l;
+      hours.sunIndex[i] = s++;
+    } else hours.sunIndex[i] = -1;
+  });
+  hours.sunCount = s;
+  hours.sunDirs = hours.sunDirs.slice(0, 3 * s);
+  return { hours, patches };
+}
+
+/** Patch directions (model axes) and solid angles for the kernel: sky patches then the mirrored ground patches. */
+export interface PvDirs { count: number; vectors: Float32Array; skyCount: number; solidAngle: Float64Array }
+
+export interface PvSystemSpec {
+  /** "pv": photovoltaic; "thermal": solar collector (useful heat). */
+  mode: "pv" | "thermal";
+  efficiency: number;
+  gamma: number;
+  arIndex?: number;
+  tNoct: number;
+  /** Collector (thermal mode). */
+  collector?: CollectorSpec;
+  /** Mean fluid temperature, °C (thermal mode). */
+  tFluid?: number;
+}
+
+export interface PvCellsInput {
+  /** Oriented unit normals of the cells (the face that carries panels), xyz. */
+  normals: Float32Array;
+  /** Cell height above ground, m (wind at the array). */
+  heights: Float32Array;
+  /** kWp (pv) or m2 aperture (thermal) per cell that counts in the system total; 0 = not in the system. */
+  capacity: Float32Array;
+  /** Sky/ground visibility bits, wordsPerCell(dirs.count) words per cell, tested from the oriented face. */
+  skyBits: Uint32Array;
+  /** Sun visibility bits, wordsPerCell(hours.sunCount) words per cell. */
+  sunBits: Uint32Array;
+  /** Cells whose specific yield ends below this stay out of the system total (usable-area rule). Default 0. */
+  minSpecific?: number;
+}
+
+export interface PvCellsResult {
+  /** pv: DC kWh per kWp per year before system losses; thermal: kWh per m2 aperture. */
+  specific: Float32Array;
+  /** Plane-of-array global irradiance, kWh/m2 per year (before reflection losses). */
+  poa: Float32Array;
+  /** Monthly specific yield, 12 per cell. */
+  monthly: Float32Array;
+  /** System total per hour (sum over usable cells of capacity x specific power): kW DC (pv) or kW heat (thermal). */
+  systemHourly: Float64Array;
+  /** 1 for cells counted in the system (capacity > 0 and specific >= minSpecific). */
+  inSystem: Uint8Array;
+}
+
+/**
+ * The kernel: per cell, per hour, irradiance -> temperature -> power.
+ * Runs on a worker (pure; no geometry, only bits).
+ */
+/**
+ * Diffuse plane-of-array series shared between cells with the same panel normal and the same
+ * visible sky (e.g. the unshaded part of a roof): computed once, reused exactly. Kept by the
+ * worker across the chunks of a run (a few hundred series, ~70 KB each for a year).
+ */
+export class DiffuseCache {
+  private map = new Map<string, { g: Float64Array; e: Float64Array }>();
+  constructor(readonly maxEntries = 256) {}
+  get(k: string) {
+    const v = this.map.get(k);
+    if (v) { this.map.delete(k); this.map.set(k, v); }
+    return v;
+  }
+  set(k: string, v: { g: Float64Array; e: Float64Array }) {
+    if (this.map.size >= this.maxEntries) this.map.delete(this.map.keys().next().value as string);
+    this.map.set(k, v);
+  }
+  get size() { return this.map.size; }
+}
+
+/** IAM by table: 4096 steps in cos(theta), linear between them (max error ~2e-6 over the useful range). */
+function iamTable(arIndex: number | undefined): Float64Array {
+  const N = 4096, t = new Float64Array(N + 2);
+  for (let i = 0; i <= N; i++) t[i] = iamPhysical(i / N, arIndex);
+  t[N + 1] = t[N];
+  return t;
+}
+function iamLookup(t: Float64Array, cs: number): number {
+  const N = t.length - 2;
+  const x = cs * N, i = Math.floor(x), f = x - i;
+  return t[i] + (t[i + 1] - t[i]) * f;
+}
+
+export function pvCells(input: PvCellsInput, hours: PvHours, dirs: PvDirs, spec: PvSystemSpec, cache = new DiffuseCache()): PvCellsResult {
+  const cells = Math.floor(input.normals.length / 3);
+  const P = dirs.skyCount;
+  const Wsky = Math.ceil(dirs.count / 32), Wsun = Math.ceil(hours.sunCount / 32);
+  const H = hours.count;
+  const specific = new Float32Array(cells), poa = new Float32Array(cells), monthly = new Float32Array(12 * cells);
+  const systemHourly = new Float64Array(H);
+  const inSystem = new Uint8Array(cells);
+  let accG: Float64Array, accE: Float64Array;
+  const pow = new Float64Array(H);
+  const iamT = iamTable(spec.arIndex);
+  const diff = hours.diffuse;
+  const minSpecific = input.minSpecific ?? 0;
+  // Temperature rise per W/m2 per hour for the two wind heights.
+  const kLow = new Float64Array(H), kHigh = new Float64Array(H);
+  for (let h = 0; h < H; h++) {
+    kLow[h] = noctRisePerWm2(spec.tNoct, spec.efficiency, 0.51 * hours.wind[h]);
+    kHigh[h] = noctRisePerWm2(spec.tNoct, spec.efficiency, 0.61 * hours.wind[h]);
+  }
+  const visIdx = new Int32Array(P), visG = new Float64Array(P), visE = new Float64Array(P);
+  const dv = dirs.vectors, sd = hours.sunDirs;
+  const thermal = spec.mode === "thermal";
+  const tFluid = spec.tFluid ?? 50;
+
+  for (let c = 0; c < cells; c++) {
+    const nx = input.normals[3 * c], ny = input.normals[3 * c + 1], nz = input.normals[3 * c + 2];
+    // Visible sky patches in front of the module, with cos and cos x IAM.
+    let nv = 0, gG = 0, gE = 0;
+    const base = c * Wsky;
+    for (let j = 0; j < dirs.count; j++) {
+      if (!(input.skyBits[base + (j >>> 5)] & (1 << (j & 31)))) continue;
+      const cs = nx * dv[3 * j] + ny * dv[3 * j + 1] + nz * dv[3 * j + 2];
+      if (cs <= 0) continue;
+      const ia = iamPhysical(cs, spec.arIndex);
+      if (j < P) { visIdx[nv] = j; visG[nv] = cs; visE[nv] = cs * ia; nv++; }
+      else { const om = dirs.solidAngle[j - P]; gG += cs * om; gE += cs * om * ia; }
+    }
+    const k = input.heights[c] > 3 ? kHigh : kLow;
+    const cap = input.capacity[c];
+    const sunBase = c * Wsun;
+    // Diffuse sky + ground on the plane for every hour, streaming one patch row at a time.
+    const ck = `${nx},${ny},${nz}|${input.skyBits.subarray(base, base + Wsky).join(",")}`;
+    const hit = cache.get(ck);
+    if (hit) { accG = hit.g; accE = hit.e; }
+    else {
+      accG = new Float64Array(H); accE = new Float64Array(H);
+      const gr = hours.groundRadiance;
+      for (let h = 0; h < H; h++) { accG[h] = gG * gr[h]; accE[h] = gE * gr[h]; }
+      for (let v = 0; v < nv; v++) {
+        const row = visIdx[v] * H, wg = visG[v], we = visE[v];
+        for (let h = 0; h < H; h++) { const d = diff[row + h]; accG[h] += wg * d; accE[h] += we * d; }
+      }
+      cache.set(ck, { g: accG, e: accE });
+    }
+    let eSum = 0, poaSum = 0;
+    for (let h = 0; h < H; h++) {
+      let gGl = accG[h], gEf = accE[h];
+      const s = hours.sunIndex[h];
+      if (s >= 0 && input.sunBits[sunBase + (s >>> 5)] & (1 << (s & 31))) {
+        const cs = nx * sd[3 * s] + ny * sd[3 * s + 1] + nz * sd[3 * s + 2];
+        if (cs > 0) { const b = hours.dni[h] * cs; gGl += b; gEf += b * iamLookup(iamT, cs); }
+      }
+      let p = 0; // kW per kWp (pv) or kW per m2 (thermal)
+      if (gGl > 0) {
+        if (thermal) p = collectorHeat(spec.collector!, gGl, gEf, hours.tAir[h], tFluid) / 1000;
+        else {
+          const tc = hours.tAir[h] + k[h] * gGl;
+          p = (gEf / 1000) * (1 + spec.gamma * (tc - 25));
+          if (p < 0) p = 0;
+        }
+        eSum += p;
+        poaSum += gGl;
+        monthly[12 * c + hours.month[h]] += p;
+      }
+      pow[h] = p;
+    }
+    if (cap > 0 && eSum >= minSpecific) {
+      inSystem[c] = 1;
+      for (let h = 0; h < H; h++) if (pow[h] !== 0) systemHourly[h] += cap * pow[h];
+    }
+    specific[c] = eSum;
+    poa[c] = poaSum / 1000;
+  }
+  return { specific, poa, monthly, systemHourly, inSystem };
+}
+
+/** Kernel directions: the radiation tool's patch directions (same rays) plus the patch solid angles. */
+export function pvDirs(patches: SkyPatches, northDeg: number): PvDirs {
+  return { ...radiationDirections(patches, northDeg), solidAngle: Float64Array.from(patches.solidAngle) };
+}
+
+/**
+ * Picks each cell's panel face: the face (normal or its opposite) that sees
+ * more sky, weighted by cos x solid angle over its visible sky patches (from
+ * two-sided visibility bits). Closed buildings imported with inward normals
+ * then still get panels on the outside. Returns new oriented normals.
+ */
+export function orientToSky(normals: Float32Array, skyBits: Uint32Array, dirs: PvDirs): Float32Array {
+  const cells = Math.floor(normals.length / 3);
+  const W = Math.ceil(dirs.count / 32);
+  const out = new Float32Array(normals.length);
+  const v = dirs.vectors;
+  for (let c = 0; c < cells; c++) {
+    let nx = normals[3 * c], ny = normals[3 * c + 1], nz = normals[3 * c + 2];
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    let front = 0, back = 0;
+    for (let j = 0; j < dirs.skyCount; j++) {
+      if (!(skyBits[c * W + (j >>> 5)] & (1 << (j & 31)))) continue;
+      const d = nx * v[3 * j] + ny * v[3 * j + 1] + nz * v[3 * j + 2];
+      if (d > 0) front += d * dirs.solidAngle[j];
+      else back -= d * dirs.solidAngle[j];
+    }
+    const s = back > front ? -1 : 1;
+    out[3 * c] = s * nx; out[3 * c + 1] = s * ny; out[3 * c + 2] = s * nz;
+  }
+  return out;
+}
+
+/**
+ * Yield of unshaded planes over a tilt x azimuth grid (tilt 0..90, azimuth
+ * 0..360 clockwise from true north): the tilt-and-orientation chart and the
+ * optimum. `north` must be the run's north angle (dirs are in model axes).
+ */
+export function pvSweep(hours: PvHours, dirs: PvDirs, spec: PvSystemSpec, north: number, tiltStep = 5, azStep = 10):
+  { tilts: number[]; azimuths: number[]; specific: Float32Array; poa: Float32Array; best: { tilt: number; azimuth: number; specific: number; poa: number } } {
+  const tilts: number[] = [], azimuths: number[] = [];
+  for (let t = 0; t <= 90 + 1e-9; t += tiltStep) tilts.push(t);
+  for (let a = 0; a < 360 - 1e-9; a += azStep) azimuths.push(a);
+  const n = tilts.length * azimuths.length;
+  const normals = new Float32Array(3 * n);
+  const a0 = (north * Math.PI) / 180, ca = Math.cos(a0), sa = Math.sin(a0);
+  let k = 0;
+  for (const t of tilts) for (const a of azimuths) {
+    const tr = (t * Math.PI) / 180, ar = (a * Math.PI) / 180;
+    const x = Math.sin(tr) * Math.sin(ar), y = Math.sin(tr) * Math.cos(ar), z = Math.cos(tr);
+    normals[3 * k] = x * ca - y * sa; normals[3 * k + 1] = x * sa + y * ca; normals[3 * k + 2] = z;
+    k++;
+  }
+  const Wsky = Math.ceil(dirs.count / 32), Wsun = Math.ceil(hours.sunCount / 32);
+  const r = pvCells({
+    normals, heights: new Float32Array(n), capacity: new Float32Array(n),
+    skyBits: new Uint32Array(n * Wsky).fill(0xffffffff), sunBits: new Uint32Array(n * Wsun).fill(0xffffffff),
+  }, hours, dirs, spec);
+  let bi = 0;
+  for (let i = 1; i < n; i++) if (r.specific[i] > r.specific[bi]) bi = i;
+  return {
+    tilts, azimuths, specific: r.specific, poa: r.poa,
+    best: { tilt: tilts[Math.floor(bi / azimuths.length)], azimuth: azimuths[bi % azimuths.length], specific: r.specific[bi], poa: r.poa[bi] },
+  };
+}
