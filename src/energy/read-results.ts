@@ -8,7 +8,7 @@
  */
 import { roomFloorArea, type EnergyModel } from "./model";
 import { runningMeanOutdoor } from "./comfort-inputs";
-import type { EndUseTotal, EnergyResult, ResultStamp, RunOptions, SurfaceSummary, WindowSeries, ZoneSeries } from "./results";
+import { runPeriodDays, type EndUseTotal, type EnergyResult, type ResultStamp, type RunOptions, type SurfaceSummary, type WindowSeries, type ZoneSeries } from "./results";
 
 export interface RawSeries { key: string; name: string; units: string; source: "eso" | "mtr"; values: Float32Array }
 export interface SeriesFile { environment: string; hours: number; series: RawSeries[] }
@@ -53,14 +53,30 @@ export interface BuildInput {
 }
 
 export function buildResult({ model, options, series, stamp, envelope, err }: BuildInput): EnergyResult {
-  if (series.hours !== 8760) throw new Error(`expected 8760 hourly values, got ${series.hours}`);
-  const find = (key: string, name: string) => series.series.find((s) => s.key.toUpperCase() === key.toUpperCase() && s.name === name)?.values;
+  // A part-year run: its hours are placed at their place in the year, NaN elsewhere; totals count only the window.
+  const period = runPeriodDays(options.runPeriod);
+  const simulated = (period.last - period.first + 1) * 24;
+  if (series.hours !== simulated) throw new Error(`expected ${simulated} hourly values, got ${series.hours}`);
+  const w0 = period.windowStart * 24, w1 = period.windowEnd * 24;
+  const placed = new Map<Float32Array, Float32Array>();
+  const place = (v: Float32Array) => {
+    if (simulated === 8760) return v;
+    let out = placed.get(v);
+    if (!out) { out = new Float32Array(8760).fill(NaN); out.set(v, period.first * 24); placed.set(v, out); }
+    return out;
+  };
+  // Totals and peaks over the window only (the lead-in days are for the building's thermal state).
+  const sum = (v: Float32Array) => { let t = 0; for (let i = w0; i < w1; i++) t += v[i]; return t; };
+  const find = (key: string, name: string) => {
+    const v = series.series.find((s) => s.key.toUpperCase() === key.toUpperCase() && s.name === name)?.values;
+    return v && place(v);
+  };
   const need = (key: string, name: string) => {
     const v = find(key, name);
     if (!v) throw new Error(`EnergyPlus output missing: ${name} for ${key}`);
     return v;
   };
-  const meter = (name: string) => series.series.find((s) => s.source === "mtr" && s.name === name)?.values;
+  const meter = (name: string) => { const v = series.series.find((s) => s.source === "mtr" && s.name === name)?.values; return v && place(v); };
   const scale = (v: Float32Array, k: number) => Float32Array.from(v, (x) => x * k);
   const conditioned = options.mode !== "free-running";
   const wanted = options.hourlyRooms ? new Set(options.hourlyRooms) : null;
@@ -78,9 +94,9 @@ export function buildResult({ model, options, series, stamp, envelope, err }: Bu
       // Per room as simulated; the building totals count the zone multiplier.
       z.heatingLoad = scale(h, 1 / J_PER_KWH);
       z.coolingLoad = scale(c, 1 / J_PER_KWH);
-      for (let i = 0; i < 8760; i++) { peakH[i] += (h[i] * r.multiplier) / J_PER_KWH; peakC[i] += (c[i] * r.multiplier) / J_PER_KWH; }
+      for (let i = w0; i < w1; i++) { peakH[i] += (h[i] * r.multiplier) / J_PER_KWH; peakC[i] += (c[i] * r.multiplier) / J_PER_KWH; }
       const nh = find(r.id, "Zone Heating Setpoint Not Met Time"), nc = find(r.id, "Zone Cooling Setpoint Not Met Time");
-      for (let i = 0; i < 8760; i++) {
+      for (let i = w0; i < w1; i++) {
         if (options.availability && !options.availability[i]) continue;
         if (nh) unmetH[i] = Math.max(unmetH[i], nh[i]);
         if (nc) unmetC[i] = Math.max(unmetC[i], nc[i]);
@@ -98,7 +114,7 @@ export function buildResult({ model, options, series, stamp, envelope, err }: Bu
   }
 
   const endUses: EndUseTotal[] = [];
-  const total = (v: Float32Array | undefined) => (v ? v.reduce((s, x) => s + x, 0) / J_PER_KWH : 0);
+  const total = (v: Float32Array | undefined) => (v ? sum(v) / J_PER_KWH : 0);
   const add = (endUse: EndUseTotal["endUse"], carrier: EndUseTotal["carrier"], v: Float32Array | undefined) => { const a = total(v); if (a > 0) endUses.push({ endUse, carrier, annual: a }); };
   add("interiorLighting", "electricity", meter("InteriorLights:Electricity"));
   add("interiorEquipment", "electricity", meter("InteriorEquipment:Electricity"));
@@ -113,10 +129,10 @@ export function buildResult({ model, options, series, stamp, envelope, err }: Bu
   const dryBulb = need("Environment", "Site Outdoor Air Drybulb Temperature");
   return {
     stamp, options, conditionedArea, floorArea, zones,
-    outdoor: { dryBulb, runningMean: runningMeanOutdoor(dryBulb) },
+    outdoor: { dryBulb, runningMean: place(runningMeanOutdoor(dryBulb.subarray(period.first * 24, (period.last + 1) * 24))) },
     endUses,
     eui: annual / (conditionedArea || floorArea || 1),
-    peaks: { heating: Math.max(0, ...peakH), cooling: Math.max(0, ...peakC) },
+    peaks: { heating: peakH.reduce((m, x) => Math.max(m, x), 0), cooling: peakC.reduce((m, x) => Math.max(m, x), 0) },
     unmetHours: { heating: unmetH.reduce((s, x) => s + x, 0), cooling: unmetC.reduce((s, x) => s + x, 0) },
     envelope, windows,
     warnings: errWarnings(err),

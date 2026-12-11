@@ -1550,15 +1550,15 @@ ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 - File: `data/carbon/clf-baselines/clf-baselines.json`. It has its own `LICENSE` and `README.md` in that folder.
 - Licence: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0), https://creativecommons.org/licenses/by-sa/4.0/
-- Attribution: Data: Carbon Leadership Forum, CLF North American Material Baselines (Waldman, B., Habchi, R. and Palmeri, J.; 2025 report, 2026 Table of Values), https://carbonleadershipforum.org/clf-north-american-material-baselines/, licensed under CC BY-SA 4.0.
+- Attribution: Data: Waldman, B., Habchi, R. and Palmeri, J. (2025). 2025 CLF North American Material Baselines Report. Carbon Leadership Forum. https://doi.org/10.6084/m9.figshare.30979495.v1, licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
 - Changes made by Noor:
-  - rows without a numeric baseline GWP left out;
-  - declared unit parsed into kind and amount;
-  - kg per declared unit taken from the row's density or mass where given;
-  - GWP per kg computed from those two.
+  - values of Tables ES.1, ES.2 and ES.3 read from the report PDF's text;
+  - rows without a numeric baseline ("--" or "See …") left out;
+  - the ready-mixed concrete grids turned into one entry per region and strength;
+  - declared unit parsed into kind and amount; per-kg value computed where the declared unit is a mass.
   - Values are otherwise unmodified.
 - Scope of the licence: ShareAlike applies to this data file only. Noor's code reads it as separate data and is not covered.
-- **Current state:** the file ships with `status: "not-converted"` and no entries until it is filled from the official 2026 spreadsheet with `tools/carbon/clf-convert.mjs`.
+- **Current state:** converted, 365 entries (ES.1 156, ES.2 92, ES.3 117), each with its table and printed page. The text dump it was made from is `data/carbon/clf-baselines/source/clf-2025-pages.txt` (same licence).
 
 ### ÖKOBAUDAT (fetched on the user's machine, not redistributed)
 
@@ -1578,7 +1578,9 @@ ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ### UK DESNZ GHG conversion factors 2026 (OGL v3.0)
 
 - Contains public sector information licensed under the Open Government Licence v3.0.
-- Source: UK Government GHG Conversion Factors for Company Reporting 2026, DESNZ, methodology report, Table 5 (p. 23): diesel (100 % mineral diesel) well-to-tank, 17.5 kgCO2e/GJ (NCV).
+- Source: UK Government GHG Conversion Factors for Company Reporting 2026, DESNZ:
+  - methodology report, Table 5 (p. 23): diesel (100 % mineral diesel) well-to-tank, 17.5 kgCO2e/GJ (NCV);
+  - full set, sheets "Freighting goods" and "WTT- delivery vehs & freight": A4 defaults per tonne·km (tank-to-wheel + well-to-tank): HGV average non-refrigerated, all diesel, average laden 0.10356 + 0.02359 = 0.12715 (rows 63 / 58); freight train 0.02583 + 0.00691 = 0.03274 (rows 106 / 101); cargo ship, general cargo, average 0.01321 + 0.00300 = 0.01621 (rows 152 / 147).
 - https://www.gov.uk/government/publications/greenhouse-gas-reporting-conversion-factors-2026
 
 ### IPCC 2006 Guidelines (cited default factors)

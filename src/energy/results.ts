@@ -55,6 +55,25 @@ export interface RunOptions {
    * one per operable window). Missing = windows stay shut.
    */
   naturalVentilation?: NaturalVentilation;
+  /**
+   * Simulate only part of the year: `days` days from `startDay` (0 = 1 January, 365-day year), after
+   * `leadInDays` simulated days (default 14, cut at 1 January) so the building's mass starts from a
+   * realistic state, plus EnergyPlus's usual warm-up. Series stay 8760 long: NaN outside the simulated
+   * days (lead-in included); totals, peaks and unmet hours count only the `days` window.
+   */
+  runPeriod?: RunPeriod;
+}
+
+export interface RunPeriod { startDay: number; days: number; leadInDays?: number }
+
+/** First and last simulated day (0-based) and the window counted in totals. */
+export function runPeriodDays(p: RunPeriod | undefined): { first: number; last: number; windowStart: number; windowEnd: number } {
+  if (!p) return { first: 0, last: 364, windowStart: 0, windowEnd: 365 };
+  const lead = p.leadInDays ?? 14;
+  if (!(Number.isInteger(p.startDay) && p.startDay >= 0 && p.startDay <= 364)) throw new Error("runPeriod.startDay must be a whole day 0-364");
+  if (!(Number.isInteger(p.days) && p.days >= 1 && p.startDay + p.days <= 365)) throw new Error("runPeriod.days must be a whole number ≥ 1 that ends by 31 December");
+  if (!(Number.isInteger(lead) && lead >= 0)) throw new Error("runPeriod.leadInDays must be a whole number ≥ 0");
+  return { first: Math.max(0, p.startDay - lead), last: p.startDay + p.days - 1, windowStart: p.startDay, windowEnd: p.startDay + p.days };
 }
 
 /** When operable windows open (all conditions must hold), and how they are modelled. */
@@ -98,6 +117,7 @@ export interface EndUseTotal {
   endUse: EndUse;
   carrier: Carrier;
   /** kWh per year. */
+  /** kWh over the year, or over the run period's window (RunOptions.runPeriod). */
   annual: number;
   /** kWh per hour; present when asked for (reports: grid vs generator split). */
   hourly?: Float32Array;

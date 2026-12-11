@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildEnergyModel, DEFAULT_PROGRAMS, DEFAULT_SCHEDULES, PLACEHOLDER_GLAZING, programScheduleIds } from "../src/energy/assemble";
-import { checkModel, writeIdf } from "../src/energy/idf";
+import { checkModel, envelopeSummary, writeIdf } from "../src/energy/idf";
+import { thermalTable, writeIdfOffThread } from "../src/energy/idf-offthread";
 import type { Vec3 } from "../src/energy/model";
 import { makeRooms, type RoomSourceObject } from "../src/energy/rooms";
 import { libraryThermal } from "../src/energy/thermal";
@@ -92,6 +93,29 @@ describe("buildEnergyModel", () => {
     expect(p.office.ventilation!.scheduleId).toBe("office-outdoor-air");
     expect(s["office-outdoor-air"].days.workday.slice(0, 6)).toEqual([0, 0, 0, 0, 0, 0]);
     expect(p.apartment.ventilation!.scheduleId).toBeUndefined();
+  });
+
+  it("writes the same input off the UI thread, with the envelope and input hash", async () => {
+    const { model } = buildEnergyModel(rooms, { northDeg: 0, modelSha: "t", programId: "office" });
+    const thermal = libraryThermal();
+    const here = writeIdf({ model, options: { mode: "ideal-loads" }, thermal, site });
+    const off = await writeIdfOffThread({ model, options: { mode: "ideal-loads" }, thermal, site });
+    expect(off.idf).toBe(here.idf);
+    expect(off.envelope).toEqual(envelopeSummary(model, thermal));
+    expect(off.inputSha).toMatch(/^[0-9a-f]{64}$/);
+    const ctrl = new AbortController();
+    ctrl.abort();
+    await expect(writeIdfOffThread({ model, options: { mode: "ideal-loads" }, thermal, site }, ctrl.signal)).rejects.toThrow("Cancelled");
+  });
+
+  it("a construction that cannot be looked up fails only when it is used", async () => {
+    const { model } = buildEnergyModel(rooms, { northDeg: 0, modelSha: "t" });
+    const thermal = libraryThermal();
+    const broken = { ...thermal, opaque: (id: string) => { if (id === "floor-exposed") throw new Error("no data for exposed floor"); return thermal.opaque(id); } };
+    expect(thermalTable(model, broken).opaque["floor-exposed"]).toEqual({ error: "no data for exposed floor" });
+    await expect(writeIdfOffThread({ model, options: { mode: "ideal-loads" }, thermal: broken, site })).resolves.toBeTruthy(); // no exposed floor in this model
+    const bad = { ...thermal, opaque: (id: string) => { if (id === "wall-brick-240") throw new Error("no data for brick"); return thermal.opaque(id); } };
+    await expect(writeIdfOffThread({ model, options: { mode: "ideal-loads" }, thermal: bad, site })).rejects.toThrow("no data for brick");
   });
 
   for (const prog of DEFAULT_PROGRAMS) {
