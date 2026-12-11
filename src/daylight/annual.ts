@@ -1,0 +1,292 @@
+/**
+ * Annual daylight with Radiance daylight coefficients (stage R2).
+ *
+ * Method (the "two-phase plus direct sun" scheme used by Honeybee's annual
+ * daylight recipe and described by Subramaniam 2017, "Daylighting
+ * simulations with Radiance using matrix-based methods", LBNL):
+ *
+ *   E(s,h) = 179 · Σ_c w_c [ Σ_p DCtot(s,p,c)·Stot(p,h,c) − Σ_p DCdir(s,p,c)·Sdir(p,h,c) + SUN(s,h,c) ]
+ *
+ *   DCtot  rcontrib, all bounces (-ab N), sensor irradiance per unit radiance of each
+ *          sky patch (Reinhart MF:1 = Tregenza 145 + ground; reinhart.cal);
+ *   Stot   gendaymtx -O0 -m 1: visible sky radiance per patch and hour, sun included
+ *          (the sun shared among patch centres);
+ *   DCdir  direct sky view: rcontrib -ab 1 in the same scene with black opaque
+ *          surfaces (glass kept), Sdir = gendaymtx -d (sun in patches only): their
+ *          product is the patch-smeared direct sun, taken out ...
+ *   SUN    ... and put back exactly: rcontrib -ab 0 with one solar source per daylight
+ *          hour at the true sun position (gendaymtx -D/-M), so sharp sun patches and
+ *          direct-sun metrics (ASE) are right. rcontrib gives coefficients per unit
+ *          source radiance; each sun's is scaled by its radiance from gendaymtx -D.
+ *   w      photopic weights (0.265, 0.670, 0.065); 179 lm/W (Radiance's white efficacy).
+ *
+ * Direct sun alone (for ASE, IES LM-83: direct sunlight, no reflections) is
+ * 179 Σ_c w_c SUN(s,h,c).
+ *
+ * Hours: gendaymtx's (EPW records hh:00–hh+1:00, sun at hh:30 local standard
+ * time). Solar sources are named solar<minute of year>; hour = ⌊minute / 60⌋.
+ *
+ * Sensors run in chunks (rcontrib output for 4 000+ suns is large); each chunk
+ * is combined into hourly illuminance and handed to `onChunk`, so callers
+ * compute metrics without the whole sensors × 8760 matrix in memory.
+ */
+import { sensorText, modifierText, type RadModifier } from "./radscene";
+import { step, type RadExec, type RadExecResult } from "./run";
+
+export type AnnualQuality = "standard" | "high";
+
+/**
+ * rcontrib ambient parameters (sky coefficients, all bounces). No ambient cache in rcontrib, so -ad
+ * sets the hemisphere samples per sensor; -lw is kept well below 1/ad so deeper bounces are not cut
+ * by Russian roulette. Chosen by measurement (6 × 5 × 3 m room, Baghdad, sensor 2.5 m from a south
+ * window with the winter sun at the window edge, the worst case for the sun-patch subtraction):
+ * run-to-run spread of one hour ±12 % at -ad 8192 (both runs) → ±2 % at these values; overcast
+ * hours ±1 % either way. About 0.5 s per sensor on one core.
+ */
+export const RCONTRIB_PARAMS: Record<AnnualQuality, string[]> = {
+  standard: ["-ab", "6", "-ad", "32768", "-lw", "1e-6", "-lr", "-12", "-dt", "0", "-dc", "1", "-ds", "0.05", "-dr", "3", "-dp", "512", "-st", "0.15", "-ss", "1"],
+  high: ["-ab", "8", "-ad", "65536", "-lw", "1e-7", "-lr", "-16", "-dt", "0", "-dc", "1", "-ds", "0.02", "-dr", "4", "-dp", "1024", "-st", "0.05", "-ss", "1"],
+};
+/**
+ * Direct sky view (DCdir): one ambient bounce in a black scene, so a sensor sees only the sky patches it
+ * views directly or through glass. The sky is a glow (not a light source), so -ab 0 would give zero.
+ * DCtot·Stot − DCdir·Sdir cancels the patch-smeared sun only as well as both runs agree on the sun
+ * patch, so DCdir is sampled much more densely (cheap: one bounce, black surfaces).
+ */
+export const SKY_DIRECT_PARAMS: Record<AnnualQuality, string[]> = {
+  standard: ["-ab", "1", "-ad", "262144", "-lw", "1e-7", "-dt", "0", "-dc", "1", "-ds", "0.05", "-st", "0.15", "-ss", "1"],
+  high: ["-ab", "1", "-ad", "524288", "-lw", "1e-8", "-dt", "0", "-dc", "1", "-ds", "0.02", "-st", "0.05", "-ss", "1"],
+};
+/** Exact suns: no ambient bounces, exact direct with no jitter. */
+const SUN_PARAMS = ["-ab", "0", "-dt", "0", "-dc", "1", "-dj", "0", "-ds", "0", "-dr", "3", "-dp", "512", "-st", "0", "-lw", "1e-4"];
+
+const W = [0.265, 0.67, 0.065];
+const HOURS = 8760;
+
+const SKY_DOME = [
+  "void glow sky_glow 0 0 4 1 1 1 0",
+  "sky_glow source sky 0 0 4 0 0 1 180",
+  "sky_glow source ground 0 0 4 0 0 -1 180",
+].join("\n") + "\n";
+
+/** A Radiance matrix read as float32 (header off), checked against the expected size. */
+function floats(r: RadExecResult, name: string, expected: number): Float32Array {
+  const f = r.files.find((x) => x.name === name)?.bytes;
+  if (!f) throw new Error(`${name} was not produced`);
+  if (f.byteLength !== expected * 4) throw new Error(`${name}: ${f.byteLength} bytes, expected ${expected * 4}`);
+  // Copy into an aligned buffer (the bytes may sit at any offset of a larger buffer).
+  return new Float32Array(f.slice().buffer);
+}
+
+/** Sky matrices in hour-major layout [h][p][c], with the list of hours that have any light. */
+export interface SkyMatrices {
+  patches: number;
+  total: Float32Array;
+  direct: Float32Array;
+  /** Hours (0..8759) where total or direct is non-zero. */
+  lit: Int32Array;
+}
+
+/** gendaymtx output (row = patch, then hours, then RGB) to hour-major. */
+export function toHourMajor(m: Float32Array, patches: number): Float32Array {
+  const out = new Float32Array(m.length);
+  for (let p = 0; p < patches; p++) for (let h = 0; h < HOURS; h++) {
+    const a = 3 * (p * HOURS + h), b = 3 * (h * patches + p);
+    out[b] = m[a]; out[b + 1] = m[a + 1]; out[b + 2] = m[a + 2];
+  }
+  return out;
+}
+
+/** Hour index of each solar source from suns.mod ("solar<minute>" per line). */
+export function sunHours(mod: string): Int32Array {
+  const ids = mod.split("\n").map((l) => l.trim()).filter(Boolean);
+  return Int32Array.from(ids.map((id) => {
+    const m = /^solar(\d+)$/.exec(id);
+    if (!m) throw new Error(`unexpected sun modifier "${id}"`);
+    const h = Math.floor(Number(m[1]) / 60);
+    if (h < 0 || h >= HOURS) throw new Error(`sun ${id} outside the year`);
+    return h;
+  }));
+}
+
+/**
+ * Radiance of each solar source (RGB, W·sr⁻¹·m⁻²) in suns.mod order, from gendaymtx -D output.
+ * rcontrib reports coefficients per unit source radiance, so each sun's column is scaled by this.
+ */
+export function sunRadiance(sunsRad: string, mod: string): Float32Array {
+  const byName = new Map<string, number[]>();
+  for (const m of sunsRad.matchAll(/void\s+light\s+(solar\d+)\s+0\s+0\s+3\s+(\S+)\s+(\S+)\s+(\S+)/g)) byName.set(m[1], [+m[2], +m[3], +m[4]]);
+  const ids = mod.split("\n").map((l) => l.trim()).filter(Boolean);
+  const out = new Float32Array(ids.length * 3);
+  ids.forEach((id, k) => {
+    const v = byName.get(id);
+    if (!v || !v.every(Number.isFinite)) throw new Error(`no radiance for sun ${id}`);
+    out.set(v, 3 * k);
+  });
+  return out;
+}
+
+export interface CombineInput {
+  sensors: number;
+  sky: SkyMatrices;
+  dcTotal: Float32Array; // sensors × P × 3
+  dcDirect: Float32Array; // sensors × P × 3
+  sun: Float32Array; // sensors × K × 3, coefficients per unit sun radiance
+  sunHour: Int32Array; // K
+  sunRad: Float32Array; // K × 3, radiance of each sun
+}
+
+/**
+ * Hourly illuminance (lux) for a chunk of sensors: total and direct-sun-only, each sensors × 8760 (Float32).
+ * Uses one luminance sky per hour when a sensor's coefficients are grey (equal RGB, as for Noor's grey
+ * materials), which is exact for grey coefficients; otherwise the full RGB sum.
+ */
+export function combineHourly(c: CombineInput): { total: Float32Array; sun: Float32Array } {
+  const P = c.sky.patches, n = c.sensors, K = c.sunHour.length;
+  const total = new Float32Array(n * HOURS), sunOnly = new Float32Array(n * HOURS);
+  // Luminance skies (photopic weights) for the grey path.
+  const lumT = new Float64Array(HOURS * P), lumD = new Float64Array(HOURS * P);
+  for (let i = 0; i < HOURS * P; i++) {
+    lumT[i] = W[0] * c.sky.total[3 * i] + W[1] * c.sky.total[3 * i + 1] + W[2] * c.sky.total[3 * i + 2];
+    lumD[i] = W[0] * c.sky.direct[3 * i] + W[1] * c.sky.direct[3 * i + 1] + W[2] * c.sky.direct[3 * i + 2];
+  }
+  const greyT = new Float64Array(P), greyD = new Float64Array(P);
+  for (let s = 0; s < n; s++) {
+    const oT = s * P * 3;
+    let grey = true;
+    for (let p = 0; p < P && grey; p++) {
+      for (const dc of [c.dcTotal, c.dcDirect]) {
+        const r = dc[oT + 3 * p], g = dc[oT + 3 * p + 1], b = dc[oT + 3 * p + 2];
+        const m = Math.max(Math.abs(r), Math.abs(g), Math.abs(b));
+        if (m > 0 && (Math.abs(r - g) > 1e-5 * m || Math.abs(r - b) > 1e-5 * m)) grey = false;
+      }
+    }
+    const row = s * HOURS;
+    if (grey) {
+      for (let p = 0; p < P; p++) { greyT[p] = c.dcTotal[oT + 3 * p + 1]; greyD[p] = c.dcDirect[oT + 3 * p + 1]; }
+      for (const h of c.sky.lit) {
+        let e = 0;
+        const o = h * P;
+        for (let p = 0; p < P; p++) e += greyT[p] * lumT[o + p] - greyD[p] * lumD[o + p];
+        total[row + h] = 179 * e;
+      }
+    } else {
+      for (const h of c.sky.lit) {
+        let e = 0;
+        const o = 3 * h * P;
+        for (let p = 0; p < P; p++) for (let k = 0; k < 3; k++)
+          e += W[k] * (c.dcTotal[oT + 3 * p + k] * c.sky.total[o + 3 * p + k] - c.dcDirect[oT + 3 * p + k] * c.sky.direct[o + 3 * p + k]);
+        total[row + h] = 179 * e;
+      }
+    }
+    const oS = s * K * 3;
+    for (let k = 0; k < K; k++) {
+      const v = 179 * (W[0] * c.sun[oS + 3 * k] * c.sunRad[3 * k] + W[1] * c.sun[oS + 3 * k + 1] * c.sunRad[3 * k + 1] + W[2] * c.sun[oS + 3 * k + 2] * c.sunRad[3 * k + 2]);
+      if (v === 0) continue;
+      sunOnly[row + c.sunHour[k]] += v;
+      total[row + c.sunHour[k]] += v;
+    }
+    // Monte Carlo noise can make the difference of the two sky terms slightly negative in the dark.
+    for (const h of c.sky.lit) if (total[row + h] < 0) total[row + h] = 0;
+  }
+  return { total, sun: sunOnly };
+}
+
+export interface AnnualInput {
+  exec: RadExec;
+  jobId: string;
+  modifiers: RadModifier[];
+  scene: string[];
+  points: ArrayLike<number>;
+  normals: ArrayLike<number>;
+  northDeg: number;
+  /** EPW text of the climate (8760 records). */
+  epw: string;
+  groundReflectance?: number;
+  quality?: AnnualQuality;
+  /** Sensors per rcontrib run (default 1000). */
+  chunk?: number;
+  signal?: AbortSignal;
+  onProgress?: (stage: "sky" | "octree" | "coefficients" | "sun" | "combine", done: number, total: number) => void;
+  /** Receives each chunk's hourly illuminance (sensors × 8760, lux): total and direct sun only. */
+  onChunk: (first: number, count: number, hourly: { total: Float32Array; sun: Float32Array }) => void;
+}
+
+export interface AnnualRun {
+  commands: string[];
+  sunCount: number;
+  litHours: number;
+}
+
+export async function runAnnual(a: AnnualInput): Promise<AnnualRun> {
+  const n = a.points.length / 3;
+  if (!(n >= 1) || a.normals.length !== a.points.length) throw new Error("sensors: points and normals must be xyz triples of equal length");
+  const g = String(a.groundReflectance ?? 0.2);
+  const log: string[] = [];
+  const ctx = { exec: a.exec, jobId: a.jobId, signal: a.signal };
+  const P = 146;
+
+  // 1. Skies and suns.
+  a.onProgress?.("sky", 0, 3);
+  const gmtx = ["-h", "-of", "-O0", "-m", "1", "-g", g, g, g];
+  const st = await step(ctx, { program: "gendaymtx", args: [...gmtx, "weather.epw"], files: [{ name: "weather.epw", text: a.epw }], stdoutFile: "sky_total.smx", readBinary: ["sky_total.smx"], keep: true }, log);
+  a.onProgress?.("sky", 1, 3);
+  const sd = await step(ctx, { program: "gendaymtx", args: [...gmtx, "-d", "weather.epw"], stdoutFile: "sky_direct.smx", readBinary: ["sky_direct.smx"], keep: true }, log);
+  a.onProgress?.("sky", 2, 3);
+  const su = await step(ctx, { program: "gendaymtx", args: ["-n", "-D", "suns.rad", "-M", "suns.mod", "-O0", "weather.epw"], read: ["suns.mod", "suns.rad"], keep: true }, log);
+  a.onProgress?.("sky", 3, 3);
+  const total = toHourMajor(floats(st, "sky_total.smx", P * HOURS * 3), P);
+  const direct = toHourMajor(floats(sd, "sky_direct.smx", P * HOURS * 3), P);
+  const lit: number[] = [];
+  for (let h = 0; h < HOURS; h++) {
+    let any = false;
+    for (let i = 3 * h * P; i < 3 * (h + 1) * P && !any; i++) any = total[i] !== 0 || direct[i] !== 0;
+    if (any) lit.push(h);
+  }
+  const sky: SkyMatrices = { patches: P, total, direct, lit: Int32Array.from(lit) };
+  const sunsMod = su.files.find((f) => f.name === "suns.mod")?.text ?? "";
+  const sunHour = sunHours(sunsMod);
+  const sunRad = sunRadiance(su.files.find((f) => f.name === "suns.rad")?.text ?? "", sunsMod);
+  const K = sunHour.length;
+
+  // 2. Octrees: sky dome + scene; scene + suns.
+  a.onProgress?.("octree", 0, 3);
+  const sceneNames = a.scene.map((_, i) => `scene${i}.rad`);
+  await step(ctx, {
+    program: "oconv", args: ["skydome.rad", "materials.rad", ...sceneNames],
+    files: [{ name: "skydome.rad", text: SKY_DOME }, { name: "materials.rad", text: modifierText(a.modifiers) }, ...a.scene.map((text, i) => ({ name: sceneNames[i], text }))],
+    stdoutFile: "sky.oct", keep: true,
+  }, log);
+  await step(ctx, {
+    program: "oconv", args: ["skydome.rad", "black.rad", ...sceneNames],
+    files: [{ name: "black.rad", text: modifierText(a.modifiers, { black: true }) }], stdoutFile: "skyblack.oct", keep: true,
+  }, log);
+  await step(ctx, { program: "oconv", args: ["materials.rad", ...sceneNames, "suns.rad"], stdoutFile: "sun.oct", keep: true }, log);
+  a.onProgress?.("octree", 3, 3);
+
+  // 3. Coefficients per sensor chunk, combined at once.
+  const chunk = Math.max(1, a.chunk ?? 1000);
+  const params = RCONTRIB_PARAMS[a.quality ?? "standard"];
+  const binArgs = ["-e", "MF:1", "-f", "reinhart.cal", "-b", "rbin", "-bn", "Nrbins", "-m", "sky_glow"];
+  const pts = Array.from(a.points), nrm = Array.from(a.normals);
+  for (let first = 0; first < n; first += chunk) {
+    const count = Math.min(chunk, n - first);
+    const stdin = sensorText(pts.slice(3 * first, 3 * (first + count)), nrm.slice(3 * first, 3 * (first + count)), a.northDeg);
+    a.onProgress?.("coefficients", first, n);
+    const dt = await step(ctx, { program: "rcontrib", args: ["-I+", "-h-", "-faf", ...params, ...binArgs, "sky.oct"], stdin, stdoutFile: "dc_total.dmx", readBinary: ["dc_total.dmx"], keep: true }, log);
+    const dd = await step(ctx, { program: "rcontrib", args: ["-I+", "-h-", "-faf", ...SKY_DIRECT_PARAMS[a.quality ?? "standard"], ...binArgs, "skyblack.oct"], stdin, stdoutFile: "dc_direct.dmx", readBinary: ["dc_direct.dmx"], keep: true }, log);
+    a.onProgress?.("sun", first, n);
+    const ds = await step(ctx, { program: "rcontrib", args: ["-I+", "-h-", "-faf", ...SUN_PARAMS, "-M", "suns.mod", "sun.oct"], stdin, stdoutFile: "sun.dmx", readBinary: ["sun.dmx"], keep: true }, log);
+    a.onProgress?.("combine", first, n);
+    const hourly = combineHourly({
+      sensors: count, sky,
+      dcTotal: floats(dt, "dc_total.dmx", count * P * 3),
+      dcDirect: floats(dd, "dc_direct.dmx", count * P * 3),
+      sun: floats(ds, "sun.dmx", count * K * 3), sunHour, sunRad,
+    });
+    a.onChunk(first, count, hourly);
+  }
+  // Last step removes the job folder.
+  await step(ctx, { program: "getinfo", args: ["sky.oct"], keep: false }, log);
+  return { commands: log, sunCount: K, litHours: lit.length };
+}

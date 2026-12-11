@@ -62,16 +62,18 @@ const num = (x: number) => {
 export const modifierName = (i: number) => `m${i}`;
 
 /** The modifier definitions (small: one line per material). */
-export function modifierText(mods: RadModifier[]): string {
-  const out: string[] = ["# Noor daylight materials"];
+export function modifierText(mods: RadModifier[], opts: { black?: boolean } = {}): string {
+  // black: opaque surfaces reflect nothing (glass unchanged), for direct-only coefficients.
+  const out: string[] = [opts.black ? "# Noor daylight materials (black: direct view only)" : "# Noor daylight materials"];
   mods.forEach((m, i) => {
     if (m.kind === "glass") {
       const t = glassTransmissivity(m.transmittance ?? NaN);
       out.push(`void glass ${modifierName(i)} 0 0 3 ${num(t)} ${num(t)} ${num(t)}`);
     } else {
-      const r = m.reflectance ?? NaN;
-      if (!(r >= 0 && r <= 1)) throw new Error(`reflectance ${r} of modifier ${i} must be in [0, 1]`);
-      out.push(`void plastic ${modifierName(i)} 0 0 5 ${num(r)} ${num(r)} ${num(r)} ${num(m.specularity ?? 0)} ${num(m.roughness ?? 0)}`);
+      const r0 = m.reflectance ?? NaN;
+      if (!(r0 >= 0 && r0 <= 1)) throw new Error(`reflectance ${r0} of modifier ${i} must be in [0, 1]`);
+      const r = opts.black ? 0 : r0;
+      out.push(`void plastic ${modifierName(i)} 0 0 5 ${num(r)} ${num(r)} ${num(r)} ${num(opts.black ? 0 : m.specularity ?? 0)} ${num(m.roughness ?? 0)}`);
     }
   });
   return out.join("\n") + "\n";

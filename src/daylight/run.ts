@@ -32,13 +32,15 @@ export interface RadExecRequest {
   stdin?: string;
   stdoutFile?: string;
   read?: string[];
+  /** Binary files read back (result `bytes`). */
+  readBinary?: string[];
   keep?: boolean;
 }
 export interface RadExecResult {
   code: number | null;
   stdout: string;
   stderr: string;
-  files: { name: string; text?: string }[];
+  files: { name: string; text?: string; bytes?: Uint8Array }[];
 }
 export type RadExec = (req: RadExecRequest, opts: { signal?: AbortSignal; onProgress?: (line: string) => void }) => Promise<RadExecResult>;
 
@@ -112,7 +114,11 @@ function skyCommand(sky: DaylightSky): { program: string; args: string[] } {
   return { program: "gendaylit", args: ["-ang", String(sky.altitude), String(radianceAzimuth(sky.azimuth)), "-W", String(sky.dni), String(sky.dhi), "-g", g] };
 }
 
-async function step(input: PointInTimeInput, req: Omit<RadExecRequest, "jobId">, log: string[], onLine?: (l: string) => void): Promise<RadExecResult> {
+export async function step(input: { exec: RadExec; jobId: string; signal?: AbortSignal }, req: Omit<RadExecRequest, "jobId">, log: string[], onLine?: (l: string) => void): Promise<RadExecResult> {
+  return stepImpl(input, req, log, onLine);
+}
+
+async function stepImpl(input: { exec: RadExec; jobId: string; signal?: AbortSignal }, req: Omit<RadExecRequest, "jobId">, log: string[], onLine?: (l: string) => void): Promise<RadExecResult> {
   if (input.signal?.aborted) throw Object.assign(new Error("cancelled"), { name: "AbortError" });
   log.push([req.program, ...(req.args ?? [])].join(" ") + (req.stdoutFile ? ` > ${req.stdoutFile}` : ""));
   const r = await input.exec({ jobId: input.jobId, ...req }, { signal: input.signal, onProgress: onLine });
@@ -126,7 +132,7 @@ export async function runPointInTime(input: PointInTimeInput): Promise<PointInTi
   const log: string[] = [];
   input.onProgress?.("sky");
   const sky = skyCommand(input.sky);
-  const s = await step(input, { ...sky, keep: true }, log);
+  const s = await stepImpl(input, { ...sky, keep: true }, log);
   const skyText = s.stdout + "\n" + GLOW + "\n";
   input.onProgress?.("octree");
   const files = [
@@ -134,10 +140,10 @@ export async function runPointInTime(input: PointInTimeInput): Promise<PointInTi
     { name: "materials.rad", text: modifierText(input.modifiers) },
     ...input.scene.map((text, i) => ({ name: `scene${i}.rad`, text })),
   ];
-  await step(input, { program: "oconv", args: ["sky.rad", "materials.rad", ...input.scene.map((_, i) => `scene${i}.rad`)], files, stdoutFile: "scene.oct", keep: true }, log);
+  await stepImpl(input, { program: "oconv", args: ["sky.rad", "materials.rad", ...input.scene.map((_, i) => `scene${i}.rad`)], files, stdoutFile: "scene.oct", keep: true }, log);
   input.onProgress?.("rays");
   // rtrace reads the sensors (x y z dx dy dz) from its standard input.
-  const r = await step(input, {
+  const r = await stepImpl(input, {
     program: "rtrace", args: ["-I", "-h", "-w", ...RTRACE_PARAMS[input.quality ?? "standard"], "scene.oct"],
     stdin: sensorText(input.points, input.normals, input.northDeg), stdoutFile: "illum.txt", read: ["illum.txt"],
   }, log, (line) => input.onProgress?.("rays", line));
