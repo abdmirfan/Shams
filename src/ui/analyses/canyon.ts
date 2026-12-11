@@ -192,7 +192,7 @@ export interface CanyonSample {
   hw: number;
   /** Traced SVF at eye height. */
   svf: number;
-  /** cos(atan(2H/W)) from this sample's H and W. */
+  /** The analytic value at the same height as the traced one: cos(atan(2(H − z)/W)), z = 1.1 m. */
   svfAnalytic: number;
   /** Summer sun hours at the sample, sun-up hours, and their difference. */
   sunHours: number;
@@ -210,7 +210,7 @@ export interface CanyonMeans {
   /** Mean H over mean W. */
   hw: number;
   svf: number;
-  /** cos(atan(2H/W)) of the mean ratio. */
+  /** cos(atan(2(H − z)/W)) of the mean H and W, z = 1.1 m (as the traced value). */
   svfAnalytic: number;
   shadedHours: number;
   sunUpHours: number;
@@ -218,8 +218,13 @@ export interface CanyonMeans {
 
 const finite = (v: number) => Number.isFinite(v);
 
-/** The analytic canyon-floor SVF for H/W (Oke 1981), same as urban/svf canyonFloorSvf. */
-export const analyticSvf = (hw: number) => Math.cos(Math.atan(2 * hw));
+/**
+ * The analytic SVF on the centre line of an infinite symmetric canyon at height z above its floor:
+ * the walls rise H − z above the point, half the width away, so cos(atan(2(H − z)/W)) (1 when z ≥ H).
+ * The canyon tool traces at z = 1.1 m and compares with this at the same height (review S10); H/W
+ * stays measured from the ground, as Oke defines it.
+ */
+export const analyticSvfAt = (height: number, width: number, z = EYE_HEIGHT) => Math.cos(Math.atan((2 * Math.max(0, height - z)) / width));
 
 /** Per-sample results from a trace and the SVF and sun hours at its points. */
 export function canyonSamples(tr: CanyonTrace, svf: ArrayLike<number>, sunHours: ArrayLike<number>, sunUpHours: number): CanyonSample[] {
@@ -231,7 +236,7 @@ export function canyonSamples(tr: CanyonTrace, svf: ArrayLike<number>, sunHours:
     const hw = both ? height / width : NaN;
     return {
       index: s.index, s: s.s, x: s.x, y: s.y, width, hLeft: s.left.found ? hLeft : NaN, hRight: s.right.found ? hRight : NaN, height, hw,
-      svf: svf[i], svfAnalytic: both ? analyticSvf(hw) : NaN, sunHours: sunHours[i], shadedHours: Math.max(0, sunUpHours - sunHours[i]),
+      svf: svf[i], svfAnalytic: both ? analyticSvfAt(height, width) : NaN, sunHours: sunHours[i], shadedHours: Math.max(0, sunUpHours - sunHours[i]),
     };
   });
 }
@@ -244,7 +249,7 @@ export function canyonMeans(samples: CanyonSample[], sunUpHours: number): Canyon
   const hw = ok.length ? height / width : NaN;
   return {
     valid: ok.length, total: samples.length, width, hLeft: mean((s) => s.hLeft), hRight: mean((s) => s.hRight), height, hw,
-    svf: mean((s) => s.svf), svfAnalytic: ok.length ? analyticSvf(hw) : NaN, shadedHours: mean((s) => s.shadedHours), sunUpHours,
+    svf: mean((s) => s.svf), svfAnalytic: ok.length ? analyticSvfAt(height, width) : NaN, shadedHours: mean((s) => s.shadedHours), sunUpHours,
   };
 }
 
