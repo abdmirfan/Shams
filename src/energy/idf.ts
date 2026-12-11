@@ -97,9 +97,13 @@ export function num(x: number): string {
   return (Object.is(r, -0) ? 0 : r).toString();
 }
 
-/** EnergyPlus names: no commas or semicolons or '!', at most 100 characters. */
+/**
+ * EnergyPlus names: no commas, semicolons or '!', at most 100 characters,
+ * and nothing the engine runner reads as a path or a macro ('\\', "..", a
+ * leading '/', '~', '#' or drive letter), which it would refuse.
+ */
 export function safeName(s: string): string {
-  const clean = s.replace(/[,;!\r\n]/g, "_").trim();
+  const clean = s.replace(/[,;!\r\n\\]/g, "_").replace(/\.\.+/g, "_").trim().replace(/^[/~#]/, "_").replace(/^([A-Za-z]):/, "$1_");
   if (!clean) throw new Error("empty EnergyPlus name");
   if (clean.length > 100) throw new Error(`EnergyPlus name too long: ${clean.slice(0, 40)}…`);
   return clean;

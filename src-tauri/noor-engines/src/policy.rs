@@ -30,6 +30,13 @@ pub struct EngineDef {
     /// Checks one input file (name, contents as bytes; text formats are read
     /// byte-wise, so a file that is not UTF-8 is checked just the same).
     pub check_text: fn(&str, &[u8]) -> Result<(), String>,
+    /// Extensions a program's stdout may be saved under, besides `inputs`.
+    pub outputs: &'static [&'static str],
+    /// Checks one call as it will run: per-program options, and every file
+    /// the program will read as code-like input, wherever it came from (this
+    /// request, or an earlier step of the job). Returns the scene files an
+    /// octree is built from (Radiance oconv), for later steps.
+    pub check_call: fn(&Call) -> Result<Vec<String>, String>,
     /// Extra environment for a run: (pack folder, job folder) -> variables.
     pub env: fn(&Path, &Path) -> Vec<(String, String)>,
     /// Environment variable that points at a development copy of the engine.
@@ -41,18 +48,21 @@ pub struct EngineDef {
 
 /// Radiance (LBNL, Radiance Software License 2.0). Left out on purpose:
 /// rfluxmtx and genskyvec, which paste their arguments into shell command
-/// lines (an argument like `x;cmd` would run `cmd`).
+/// lines (an argument like `x;cmd` would run `cmd`), and getinfo, whose `-c`
+/// runs any program (Noor reads Radiance headers itself).
 pub const RADIANCE: EngineDef = EngineDef {
     id: "radiance",
     name: "Radiance",
     programs: &[
         "gendaymtx", "gendaylit", "gensky", "oconv", "rtrace", "rcontrib", "rmtxop", "dctimestep",
-        "xform", "obj2rad", "getinfo", "total", "rcalc", "vwrays", "rpict", "pcomb", "pfilt", "ra_tiff",
+        "xform", "obj2rad", "total", "rcalc", "vwrays", "rpict", "pcomb", "pfilt", "ra_tiff",
     ],
     bin_dir: "bin",
     // Scenes and materials, function files, sensor points, views, weather and matrices.
     inputs: &["rad", "mat", "sky", "obj", "cal", "pts", "inp", "vf", "epw", "wea", "mtx", "smx", "dmx", "dat", "txt", "csv"],
     check_text: radiance_text,
+    outputs: &["oct", "hdr", "pic", "tif", "tiff"],
+    check_call: radiance_call,
     env: radiance_env,
     dev_env: "NOOR_RADIANCE_DIR",
     stdout_progress: false,
@@ -71,6 +81,8 @@ pub const ENERGYPLUS: EngineDef = EngineDef {
     // weather, and Schedule:File data.
     inputs: &["idf", "epw", "csv"],
     check_text: energyplus_text,
+    outputs: &["txt", "log"],
+    check_call: energyplus_call,
     env: no_env,
     dev_env: "NOOR_ENERGYPLUS_DIR",
     stdout_progress: true,
@@ -144,8 +156,32 @@ pub fn check_args(args: &[String]) -> Result<(), String> {
         // '@file' reads more arguments from a file, which would skip these checks.
         if a.starts_with('!') { return Err(format!("Shell commands are not allowed: {a}")); }
         if a.starts_with('@') { return Err(format!("Option files are not allowed: {a}")); }
+        // An output named like a library or program (rcontrib -o x.dll) would be
+        // loaded or run by the next step from the job folder (review N7).
+        if is_blocked_name(a) { return Err(format!("Arguments may not name programs or libraries: {a}")); }
     }
     Ok(())
+}
+
+/// Names Windows would load or run: no engine reads or writes such files,
+/// so none may appear in a job folder.
+const BLOCKED_EXTS: &[&str] = &[
+    "dll", "exe", "com", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msi", "msp",
+    "scr", "cpl", "sys", "drv", "ocx", "manifest", "local", "lnk", "url", "hta", "reg", "inf", "pif", "so", "dylib",
+];
+
+pub fn is_blocked_name(name: &str) -> bool {
+    let l = name.to_ascii_lowercase();
+    let l = l.trim_end_matches(['.', ' ']);
+    l.rsplit_once('.').is_some_and(|(_, e)| BLOCKED_EXTS.contains(&e))
+}
+
+/// The file a program's stdout is saved to: a plain name with an extension
+/// the engine reads or writes.
+pub fn check_stdout_name(def: &EngineDef, name: &str) -> Result<(), String> {
+    check_file_name(name)?;
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    if def.inputs.contains(&ext.as_str()) || def.outputs.contains(&ext.as_str()) { Ok(()) } else { Err(format!("{} output cannot be saved as .{ext}: {name}", def.name)) }
 }
 
 /// A job id becomes a folder name: letters, digits, '-' and '_' only.
@@ -154,31 +190,102 @@ pub fn check_job_id(id: &str) -> Result<(), String> {
     if ok { Ok(()) } else { Err(format!("Bad job id: {id}")) }
 }
 
-/// Radiance scene formats: files `oconv`, `xform` and the ray tracers read as
-/// scenes, where a `!` anywhere a new object may start runs a shell command.
+/// Radiance scene formats, checked when written. Every file a program will
+/// read as a scene is checked again when the call runs (`radiance_call`),
+/// whatever its name: oconv reads `x.txt` as a scene just the same.
 const RADIANCE_SCENES: &[&str] = &["rad", "mat", "sky", "inp"];
 
-/// Radiance inputs:
-/// - no `!` anywhere in a scene file, comments included (readobj treats `!`
-///   after any whitespace as a command; Noor writes its scenes out in full
-///   and never needs one);
-/// - no file paths in scene files: a token with '/', '\\' or ':' or starting
-///   with '~' could make a primitive (colorpict, brightfunc, instance, mesh)
-///   open a file outside the job folder, or a network share that would
-///   receive the user's Windows password hash (review S2). Library files
-///   such as skybright.cal are found by plain name through RAYPATH.
-/// - data files (weather, points, matrices, function files) are never read
-///   as scenes, so they are only size-checked by the caller.
+/// Radiance inputs: scene files must pass the scene check (scene.rs). Data
+/// files (weather, points, matrices, function files) are not scenes; they
+/// are checked when a program would read them as one.
 fn radiance_text(name: &str, bytes: &[u8]) -> Result<(), String> {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-    if name != "stdin" && !RADIANCE_SCENES.contains(&ext.as_str()) { return Ok(()); }
-    if bytes.contains(&b'!') { return Err(format!("Shell commands are not allowed in {name}")); }
-    for tok in bytes.split(|b| b.is_ascii_whitespace() || *b == 0x0b || *b == 0x0c) {
-        if tok.iter().any(|b| matches!(b, b'/' | b'\\' | b':')) || tok.first() == Some(&b'~') {
-            return Err(format!("{name}: file paths are not allowed in scenes ({})", String::from_utf8_lossy(tok)));
-        }
+    if !RADIANCE_SCENES.contains(&ext.as_str()) { return Ok(()); }
+    crate::scene::check(name, bytes)
+}
+
+/// The job folder as the program will see it: this request's inputs, then
+/// files kept from earlier steps of the job.
+pub struct JobView<'a> {
+    pub inputs: &'a [(String, Vec<u8>)],
+    pub dir: &'a Path,
+}
+
+impl JobView<'_> {
+    fn input(&self, name: &str) -> Option<&[u8]> {
+        self.inputs.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, b)| b.as_slice())
     }
-    Ok(())
+    pub fn exists(&self, name: &str) -> bool {
+        check_file_name(name).is_ok() && (self.input(name).is_some() || self.dir.join(name).is_file())
+    }
+    /// Checks a file as a scene (streamed from disk).
+    pub fn check_scene(&self, name: &str) -> Result<(), String> {
+        if let Some(b) = self.input(name) { return crate::scene::check(name, b); }
+        let f = std::fs::File::open(self.dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
+        crate::scene::check_reader(name, std::io::BufReader::new(f))
+    }
+    pub fn sha256(&self, name: &str) -> Option<String> {
+        use sha2::Digest;
+        if let Some(b) = self.input(name) { return Some(crate::packs::hex(&sha2::Sha256::digest(b))); }
+        crate::packs::sha256_file(&self.dir.join(name)).ok()
+    }
+}
+
+/// One call, as `check_call` sees it.
+pub struct Call<'a> {
+    pub program: &'a str,
+    pub args: &'a [String],
+    pub stdin: Option<&'a [u8]>,
+    pub job: &'a JobView<'a>,
+    /// Octrees oconv made in this job: SHA-256 -> the scene files they were built from.
+    pub octrees: &'a std::collections::HashMap<String, Vec<String>>,
+}
+
+/// An octree a program will load: only one oconv made in this job. Its scene
+/// files are checked again, since an unfrozen octree re-reads them.
+fn trusted_octree(call: &Call, name: &str) -> Result<Vec<String>, String> {
+    let scenes = call.job.sha256(name).and_then(|sha| call.octrees.get(&sha).cloned())
+        .ok_or_else(|| format!("{name}: octrees must be made by oconv in the same job"))?;
+    for s in &scenes {
+        if call.job.exists(s) { call.job.check_scene(s)?; }
+    }
+    Ok(scenes)
+}
+
+/// Radiance calls. oconv and xform read every file argument (and stdin) as a
+/// scene, so each one that is in the job folder is checked as a scene; a
+/// file that is not there is found through RAYPATH in the pack's own library.
+/// `oconv -i` and the octree of rtrace/rpict/rcontrib (their last argument)
+/// must be octrees made by oconv in this job.
+fn radiance_call(call: &Call) -> Result<Vec<String>, String> {
+    let mut scenes = Vec::new();
+    match call.program {
+        "oconv" | "xform" => {
+            if let Some(s) = call.stdin { crate::scene::check("stdin", s)?; }
+            let mut i = 0;
+            while i < call.args.len() {
+                let a = &call.args[i];
+                if call.program == "oconv" && a == "-i" {
+                    let oct = call.args.get(i + 1).ok_or("oconv -i needs an octree")?;
+                    for s in trusted_octree(call, oct)? { if !scenes.contains(&s) { scenes.push(s); } }
+                    i += 2;
+                    continue;
+                }
+                if call.job.exists(a) {
+                    call.job.check_scene(a)?;
+                    if !scenes.contains(a) { scenes.push(a.clone()); }
+                }
+                i += 1;
+            }
+        }
+        "rtrace" | "rpict" | "rcontrib" => {
+            if let Some(last) = call.args.last().filter(|a| !a.starts_with('-')) {
+                trusted_octree(call, last)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(scenes)
 }
 
 fn radiance_env(pack: &Path, work: &Path) -> Vec<(String, String)> {
@@ -204,6 +311,10 @@ fn energyplus_text(name: &str, bytes: &[u8]) -> Result<(), String> {
     if !lower.ends_with(".idf") { return Ok(()); }
     // Byte-wise, so a Windows-1252 IDF is checked too; the keywords are ASCII.
     let text = String::from_utf8_lossy(bytes);
+    // EPMacro directives (##include, ##fileprefix) read other files (review N5).
+    if text.lines().flat_map(|l| l.split('\r')).any(|l| l.trim_start().starts_with("##")) {
+        return Err(format!("{name}: EPMacro directives (##) are not allowed"));
+    }
     let code: String = text.lines().flat_map(|l| l.split('\r')).map(|l| l.split('!').next().unwrap_or("")).collect::<Vec<_>>().join("\n");
     for obj in code.split(';') {
         let fields: Vec<String> = obj.split(',').map(|f| f.trim().to_ascii_lowercase()).collect();
@@ -213,7 +324,8 @@ fn energyplus_text(name: &str, bytes: &[u8]) -> Result<(), String> {
                 return Err(format!("{name}: EnergyPlus object not allowed ({f})"));
             }
             let b = f.as_bytes();
-            let drive = b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b.len() == 2 || matches!(b[2], b'\\' | b'/'));
+            // A drive letter, also drive-relative (C:x.csv).
+            let drive = b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':';
             if f.contains('\\') || f.starts_with('/') || f.starts_with('~') || f.contains("..") || drive {
                 return Err(format!("{name}: {class} names a path outside the job folder ({f})"));
             }
@@ -223,6 +335,42 @@ fn energyplus_text(name: &str, bytes: &[u8]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// EnergyPlus options Noor may pass: (short, long, takes a value). Left out:
+/// -m (EPMacro, reads other files), -r (ReadVarsESO, not in the pack: Noor
+/// reads the ESO itself), -i (another IDD), -c (conversion), and the
+/// `auxiliary` subcommands, which start other tools.
+const ENERGYPLUS_OPTIONS: &[(&str, &str, bool)] = &[
+    ("-w", "--weather", true), ("-d", "--output-directory", true), ("-p", "--output-prefix", true),
+    ("-s", "--output-suffix", true), ("-j", "--jobs", true), ("-a", "--annual", false),
+    ("-D", "--design-day", false), ("-x", "--expandobjects", false), ("-v", "--version", false),
+];
+
+fn energyplus_call(call: &Call) -> Result<Vec<String>, String> {
+    if call.program == "ExpandObjects" {
+        return if call.args.is_empty() { Ok(Vec::new()) } else { Err("ExpandObjects takes no arguments".into()) };
+    }
+    let mut inputs = 0;
+    let mut i = 0;
+    while i < call.args.len() {
+        let a = call.args[i].as_str();
+        if let Some(&(_, _, value)) = ENERGYPLUS_OPTIONS.iter().find(|(s, l, _)| a == *s || a == *l) {
+            if value {
+                let v = call.args.get(i + 1).ok_or_else(|| format!("EnergyPlus option {a} needs a value"))?;
+                if v.starts_with('-') { return Err(format!("EnergyPlus option {a} needs a value")); }
+                if matches!(a, "-w" | "--weather") && !v.to_ascii_lowercase().ends_with(".epw") { return Err(format!("Weather file must be .epw: {v}")); }
+                i += 2;
+            } else { i += 1; }
+            continue;
+        }
+        if a.starts_with('-') { return Err(format!("EnergyPlus option not allowed: {a}")); }
+        if !a.to_ascii_lowercase().ends_with(".idf") { return Err(format!("EnergyPlus input must be an .idf file: {a}")); }
+        inputs += 1;
+        i += 1;
+    }
+    if inputs > 1 { return Err("EnergyPlus takes one input file".into()); }
+    Ok(Vec::new())
 }
 
 fn no_env(_: &Path, _: &Path) -> Vec<(String, String)> { Vec::new() }
@@ -270,21 +418,77 @@ mod tests {
     #[test]
     fn radiance_text_rules() {
         let check = |n: &str, t: &[u8]| (RADIANCE.check_text)(n, t);
-        assert!(check("scene.rad", b"void plastic m\n0\n0\n5 .5 .5 .5 0 0\n# a comment\nm polygon p 0 0 9 0 0 0 1 0 0 1 1 0\n").is_ok());
-        assert!(check("scene.rad", b"void plastic m\n  !xform -t 1 0 0 x.rad\n").is_err());
-        // A command after an object on the same line, after a lone CR, in a comment, in non-UTF-8 text.
-        assert!(check("scene.rad", b"void plastic m 0 0 5 .5 .5 .5 0 0 !touch pwned").is_err());
-        assert!(check("scene.rad", b"void plastic m 0 0 5 .5 .5 .5 0 0\r!touch pwned").is_err());
-        assert!(check("scene.rad", b"# \xff\n!touch pwned\n").is_err());
-        assert!(check("stdin", b"!touch pwned").is_err());
-        // Paths in scenes: absolute, UNC, relative up, home.
-        for bad in [&b"void colorpict p 7 r g b \\\\host\\share\\x.hdr . u v 0 0"[..], b"void brightfunc f 2 x /etc/x.cal 0 0",
-                    b"void instance i 1 C:x.oct 0 0", b"void mesh m 1 ~/m.rtm 0 0", b"void mesh m 1 ../m.rtm 0 0"] {
-            assert!(check("scene.rad", bad).is_err(), "{}", String::from_utf8_lossy(bad));
-        }
-        // Library files by plain name are fine; data files are not scenes.
-        assert!(check("sky.rad", b"void brightfunc skyfunc 2 skybr skybright.cal 0 7 1 0 0 0 0 0 1").is_ok());
+        assert!(check("scene.rad", b"void plastic m\n0\n0\n5 .5 .5 .5 0 0\n# a comment: C:\\x!\nm polygon p 0 0 9 0 0 0 1 0 0 1 1 0\n").is_ok());
+        assert!(check("scene.rad", b"void plastic m\n0 0 5 .5 .5 .5 0 0\n  !xform -t 1 0 0 x.rad\n").is_err());
+        assert!(check("scene.rad", b"void brightfunc f 2 x /etc/x.cal 0 0").is_err());
+        // Data files are checked when a program reads them as a scene (radiance_call).
         assert!(check("weather.epw", b"LOCATION,Baghdad!,IRQ").is_ok());
+        assert!(check_program(&RADIANCE, "getinfo").is_err());
+    }
+
+    fn call<'a>(program: &'a str, args: &'a [String], stdin: Option<&'a [u8]>, job: &'a JobView<'a>, octrees: &'a std::collections::HashMap<String, Vec<String>>) -> Result<Vec<String>, String> {
+        (job_def(program).check_call)(&Call { program, args, stdin, job, octrees })
+    }
+
+    fn job_def(program: &str) -> &'static EngineDef { if program == "energyplus" || program == "ExpandObjects" { &ENERGYPLUS } else { &RADIANCE } }
+
+    fn strs(a: &[&str]) -> Vec<String> { a.iter().map(|s| s.to_string()).collect() }
+
+    #[test]
+    fn radiance_calls_check_what_they_read() {
+        // Review N2: oconv reads any named file as a scene, whatever its extension.
+        let inputs = vec![
+            ("x.txt".to_string(), b"!touch pwned\n".to_vec()),
+            ("sky.rad".to_string(), b"# Local solar time: 12:03\nvoid light s 0 0 3 1 1 1\n".to_vec()),
+            ("pts.pts".to_string(), b"0 0 0 0 0 1\n".to_vec()),
+        ];
+        let dir = std::env::temp_dir().join(format!("noor-call-{}", std::process::id()));
+        let job = JobView { inputs: &inputs, dir: &dir };
+        let none = std::collections::HashMap::new();
+        assert!(call("oconv", &strs(&["x.txt"]), None, &job, &none).unwrap_err().contains("shell"));
+        assert!(call("xform", &strs(&["-t", "1", "0", "0", "x.txt"]), None, &job, &none).is_err());
+        assert_eq!(call("oconv", &strs(&["-f", "sky.rad", "skybright.cal"]), None, &job, &none).unwrap(), vec!["sky.rad".to_string()]);
+        assert!(call("oconv", &[], Some(b"!touch pwned"), &job, &none).is_err());
+        // Other programs' stdin is data (an EPW piped to gendaymtx, headers fed back).
+        assert!(call("gendaymtx", &strs(&["-m", "1"]), Some(b"DATA PERIODS,1,1,Data,Sunday, 1/ 1,12/31\nCAPDATE= 2026:12:11"), &job, &none).is_ok());
+        // Octrees: only ones oconv made in this job.
+        let oct = vec![("scene.oct".to_string(), b"#?RADIANCE\nFORMAT=Radiance_octree\n\n..".to_vec())];
+        let job2 = JobView { inputs: &oct, dir: &dir };
+        assert!(call("rtrace", &strs(&["-ab", "2", "scene.oct"]), None, &job2, &none).unwrap_err().contains("octrees"));
+        assert!(call("oconv", &strs(&["-i", "scene.oct", "sky.rad"]), None, &job2, &none).is_err());
+        let mut made = std::collections::HashMap::new();
+        made.insert(job2.sha256("scene.oct").unwrap(), vec!["sky.rad".to_string()]);
+        assert!(call("rtrace", &strs(&["-ab", "2", "scene.oct"]), None, &job2, &made).is_ok());
+        assert!(call("rtrace", &strs(&["-defaults"]), None, &job2, &none).is_ok());
+        // The scenes behind an octree are checked again (unfrozen octrees re-read them).
+        let both = vec![oct[0].clone(), ("sky.rad".to_string(), b"!touch pwned".to_vec())];
+        let job3 = JobView { inputs: &both, dir: &dir };
+        assert!(call("rcontrib", &strs(&["scene.oct"]), None, &job3, &made).is_err());
+    }
+
+    #[test]
+    fn energyplus_arguments_are_listed() {
+        let dir = std::env::temp_dir();
+        let job = JobView { inputs: &[], dir: &dir };
+        let none = std::collections::HashMap::new();
+        assert!(call("energyplus", &strs(&["-w", "in.epw", "-d", "out", "-a", "-x", "in.idf"]), None, &job, &none).is_ok());
+        assert!(call("energyplus", &strs(&["--weather", "in.epw", "--jobs", "2", "in.idf"]), None, &job, &none).is_ok());
+        for bad in [&["-m", "in.idf"][..], &["-r", "in.idf"], &["-i", "my.idd", "in.idf"], &["-c", "in.idf"], &["auxiliary", "eplaunch"],
+                    &["-w", "x.csv", "in.idf"], &["-w"], &["a.idf", "b.idf"], &["--weather=in.epw", "in.idf"]] {
+            assert!(call("energyplus", &strs(bad), None, &job, &none).is_err(), "{bad:?}");
+        }
+        assert!(call("ExpandObjects", &[], None, &job, &none).is_ok());
+        assert!(call("ExpandObjects", &strs(&["x"]), None, &job, &none).is_err());
+    }
+
+    #[test]
+    fn outputs_may_not_be_programs() {
+        assert!(check_args(&strs(&["-o", "vcruntime140.dll"])).is_err());
+        assert!(check_args(&strs(&["-o", "rtrace.exe.local"])).is_err());
+        assert!(check_args(&strs(&["-o", "out_%d.dat"])).is_ok());
+        assert!(check_stdout_name(&RADIANCE, "scene.oct").is_ok() && check_stdout_name(&RADIANCE, "sky.rad").is_ok());
+        assert!(check_stdout_name(&RADIANCE, "vcruntime140.dll").is_err());
+        assert!(check_stdout_name(&RADIANCE, "x.bin").is_err());
     }
 
     #[test]
@@ -304,6 +508,11 @@ mod tests {
                     b"Construction:WindowDataFile, w, \\\\host\\w.dat;", b"Table:IndependentVariable, t, Linear, Constant, 0, 1, , , d:/x.csv;"] {
             assert!(check("in.idf", bad).is_err(), "{}", String::from_utf8_lossy(bad));
         }
+        // EPMacro directives and drive-relative file names (review N5).
+        assert!(check("in.idf", b"Version,25.2;\n##include /etc/passwd\n").is_err());
+        assert!(check("in.idf", b"##fileprefix //evil/share/\n").is_err());
+        assert!(check("in.idf", b"Schedule:File, s, Any, C:x.csv, 1, 0;").is_err());
+        assert!(check("in.idf", b"Schedule:Compact, s, Fraction, Through: 12/31, For: Weekdays SummerDesignDay, Until: 07:00, 0;").is_ok());
         // Weather and schedule data are not parsed as IDF.
         assert!(check("in.epw", b"PythonPlugin:Instance").is_ok());
     }

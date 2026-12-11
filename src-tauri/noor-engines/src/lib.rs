@@ -20,6 +20,7 @@ pub mod policy;
 pub mod process;
 pub mod root;
 pub mod runner;
+pub mod scene;
 pub mod scheduler;
 pub mod sys;
 

@@ -104,6 +104,11 @@ describe("IDF writer", () => {
     expect(num(1234567.1234567)).toBe("1234567.123457");
     expect(() => num(NaN)).toThrow();
     expect(safeName("a,b;c!d")).toBe("a_b_c_d");
+    expect(safeName("Bedroom\\2")).toBe("Bedroom_2");
+    expect(safeName("Room 1..3")).toBe("Room 1_3");
+    expect(safeName("##x")).toBe("_#x");
+    expect(safeName("C:x")).toBe("C_x");
+    expect(safeName("/etc")).toBe("_etc");
     expect(() => safeName("  ")).toThrow();
   });
 

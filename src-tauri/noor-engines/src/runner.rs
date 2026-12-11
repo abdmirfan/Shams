@@ -131,6 +131,12 @@ pub struct Runner {
     pub cache: Cache,
     cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
     active: Mutex<HashSet<String>>,
+    /// Jobs whose folder was kept for a next step.
+    kept: Mutex<HashSet<String>>,
+    /// Octrees oconv made per job: job id -> (SHA-256 -> scene files).
+    octrees: Mutex<HashMap<String, HashMap<String, Vec<String>>>>,
+    /// Set while the engine folder is being switched: no new runs start.
+    closed: AtomicBool,
 }
 
 const DEFAULT_DEMAND: Demand = Demand { threads: 1, mem_mb: 512, exclusive: false };
@@ -147,7 +153,7 @@ impl Runner {
     /// `secret`: the per-user cache secret (see cache.rs), kept by the app.
     pub fn new(root: PathBuf, bundled: HashMap<String, Vec<PathBuf>>, scheduler: Arc<Scheduler>, secret: [u8; 32]) -> Runner {
         let cache = Cache { dir: root.join("cache"), max_bytes: CACHE_BYTES, secret };
-        Runner { root, bundled, scheduler, cache, cancels: Mutex::default(), active: Mutex::default() }
+        Runner { root, bundled, scheduler, cache, cancels: Mutex::default(), active: Mutex::default(), kept: Mutex::default(), octrees: Mutex::default(), closed: AtomicBool::new(false) }
     }
 
     pub fn jobs_dir(&self) -> PathBuf { self.root.join("jobs") }
@@ -157,11 +163,28 @@ impl Runner {
     pub fn housekeeping(&self, max_age: std::time::Duration) {
         crate::root::prune_jobs(&self.root, max_age, &self.active_jobs());
         packs::clean_temp(&self.root, std::time::Duration::from_secs(3600));
+        for def in policy::ENGINES {
+            packs::clean_old_copies(def, &self.root, self.bundled.get(def.id).map(Vec::as_slice).unwrap_or(&[]));
+        }
     }
 
-    fn pack(&self, def: &EngineDef, version: Option<&str>) -> Result<Pack, String> {
+    /// Stops new runs so the engine folder can be switched: refused while a
+    /// run is going on or a job keeps files for its next step. `reopen` undoes it.
+    pub fn close(&self) -> Result<(), String> {
+        let active = self.active.lock().map_err(|_| "poisoned")?;
+        if !active.is_empty() { return Err("Engine runs are in progress; wait for them to finish or cancel them first.".into()); }
+        let kept = self.kept.lock().map_err(|_| "poisoned")?.len();
+        if kept > 0 { return Err(format!("{kept} analysis job(s) keep files in the engine folder for a next step; let them finish or cancel them first.")); }
+        self.closed.store(true, Ordering::SeqCst);
+        drop(active);
+        Ok(())
+    }
+
+    pub fn reopen(&self) { self.closed.store(false, Ordering::SeqCst); }
+
+    fn pack(&self, def: &EngineDef, version: Option<&str>, cancel: Option<&AtomicBool>) -> Result<Pack, String> {
         let bundled = self.bundled.get(def.id).cloned().unwrap_or_default();
-        let pack = packs::locate(def, &self.root, &bundled, version)?;
+        let pack = packs::locate(def, &self.root, &bundled, version, cancel)?;
         packs::verify_cached(def, &pack)?;
         Ok(pack)
     }
@@ -171,7 +194,7 @@ impl Runner {
             Ok(d) => d,
             Err(e) => return EngineInfo { engine: engine.into(), name: engine.into(), available: false, error: Some(e), pack: None },
         };
-        match self.pack(def, None) {
+        match self.pack(def, None, None) {
             Ok(p) => EngineInfo { engine: def.id.into(), name: def.name.into(), available: true, error: None, pack: Some(p) },
             Err(e) => EngineInfo { engine: def.id.into(), name: def.name.into(), available: false, error: Some(e), pack: None },
         }
@@ -202,8 +225,14 @@ impl Runner {
         if active.contains(job_id) { return Err("job is running".into()); }
         let dir = self.jobs_dir().join(job_id);
         if dir.exists() { std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?; }
+        self.forget(job_id);
         drop(active);
         Ok(())
+    }
+
+    fn forget(&self, job_id: &str) {
+        if let Ok(mut k) = self.kept.lock() { k.remove(job_id); }
+        if let Ok(mut o) = self.octrees.lock() { o.remove(job_id); }
     }
 
     /// Job folders of jobs running now (kept out of pruning).
@@ -226,11 +255,10 @@ impl Runner {
             inputs.push((f.name.clone(), bytes));
         }
         policy::check_unique_names(inputs.iter().map(|f| f.0.as_str()))?;
-        if let Some(s) = &req.stdin { (def.check_text)("stdin", s.as_bytes())?; }
         for f in req.read.iter().chain(&req.read_binary) { policy::check_file_name(f)?; }
         policy::check_unique_names(req.read.iter().chain(&req.read_binary).map(String::as_str))?;
         if let Some(f) = &req.stdout_file {
-            policy::check_file_name(f)?;
+            policy::check_stdout_name(def, f)?;
             if inputs.iter().any(|i| i.0.eq_ignore_ascii_case(f)) { return Err(format!("{f} is both an input and the stdout file")); }
         }
 
@@ -238,13 +266,19 @@ impl Runner {
         let cancel = self.cancels.lock().map_err(|_| "job table poisoned")?.entry(req.job_id.clone()).or_insert_with(|| Arc::new(AtomicBool::new(false))).clone();
         {
             let mut a = self.active.lock().map_err(|_| "poisoned")?;
+            if self.closed.load(Ordering::SeqCst) { return Err("The engine folder is being changed; try again in a moment.".into()); }
             if !a.insert(req.job_id.clone()) { return Err(format!("Job {} is already running", req.job_id)); }
         }
         let work = self.jobs_dir().join(&req.job_id);
         let out = self.run_registered(def, &req, inputs, &cancel, &work, on_event);
         // The folder goes before the job leaves the active table: a new run of the same
         // job id cannot start while its files are being deleted.
-        if !req.keep { let _ = std::fs::remove_dir_all(&work); }
+        if req.keep && work.exists() {
+            if let Ok(mut k) = self.kept.lock() { k.insert(req.job_id.clone()); }
+        } else {
+            let _ = std::fs::remove_dir_all(&work);
+            self.forget(&req.job_id);
+        }
         if let Ok(mut j) = self.cancels.lock() { j.remove(&req.job_id); }
         if let Ok(mut a) = self.active.lock() { a.remove(&req.job_id); }
         out
@@ -283,9 +317,21 @@ impl Runner {
     fn run_registered(&self, def: &EngineDef, req: &JobRequest, inputs: Vec<(String, Vec<u8>)>, cancel: &Arc<AtomicBool>, work: &Path, on_event: OnEvent) -> Result<JobResult, String> {
         let cancelled = || Err::<JobResult, String>("cancelled".into());
         if cancel.load(Ordering::SeqCst) { return cancelled(); }
-        let pack = self.pack(def, req.version.as_deref())?;
+        // Everything the program will read as code-like input, from this request or kept from earlier steps.
+        let octrees = self.octrees.lock().map_err(|_| "poisoned")?.get(&req.job_id).cloned().unwrap_or_default();
+        let view = policy::JobView { inputs: &inputs, dir: work };
+        let scenes = (def.check_call)(&policy::Call { program: &req.program, args: &req.args, stdin: req.stdin.as_deref().map(str::as_bytes), job: &view, octrees: &octrees })?;
+        let pack = self.pack(def, req.version.as_deref(), Some(cancel))?;
         let stamp = Stamp { engine: def.id.into(), version: pack.version.clone(), sha256: pack.sha256.clone() };
         let t0 = Instant::now();
+        // An octree this step makes can be loaded by later steps of the job.
+        let record_octree = |work: &Path| {
+            if req.program != "oconv" || !req.keep { return; }
+            let Some(name) = &req.stdout_file else { return };
+            if let (Ok(sha), Ok(mut o)) = (packs::sha256_file(&work.join(name)), self.octrees.lock()) {
+                o.entry(req.job_id.clone()).or_default().insert(sha, scenes.clone());
+            }
+        };
 
         let key = self.cache_key(def, req, &pack, &inputs, work);
         if let Some(hit) = key.as_ref().and_then(|k| self.cache.get(k)) {
@@ -294,6 +340,7 @@ impl Runner {
                 std::fs::create_dir_all(work).map_err(|e| format!("Cannot create {}: {e}", work.display()))?;
                 for (n, b) in &inputs { std::fs::write(work.join(n), b).map_err(|e| e.to_string())?; }
                 for (n, p) in &hit.kept { std::fs::copy(p, work.join(n)).map_err(|e| format!("Cannot restore {n}: {e}"))?; }
+                record_octree(work);
             }
             return Ok(JobResult {
                 code: Some(0),
@@ -313,6 +360,9 @@ impl Runner {
         std::fs::create_dir_all(work).map_err(|e| format!("Cannot create {}: {e}", work.display()))?;
         for (n, b) in &inputs { std::fs::write(work.join(n), b).map_err(|e| format!("Cannot write {n}: {e}"))?; }
         let before = if key.is_some() && req.keep { packs::snapshot(work) } else { Vec::new() };
+        // The program and the libraries beside it, hashed now and held open
+        // (on Windows, nobody can replace them) until the run ends.
+        let _held = packs::hold_program(def, &pack, &req.program)?;
         on_event(Event::Started);
         let ev = on_event.clone();
         let spec = RunSpec {
@@ -325,6 +375,8 @@ impl Runner {
             stdout_lines: def.stdout_progress,
         };
         let out = process::run(spec, cancel.clone(), move |l| ev(Event::Line(l.to_string())))?;
+        drop(_held);
+        sweep(work)?;
         if out.cancelled { return cancelled(); }
         if out.code != Some(0) {
             let tail: Vec<&str> = out.stderr.lines().rev().take(12).collect();
@@ -354,6 +406,7 @@ impl Runner {
             } else { Some(Vec::new()) };
             if let Some(kept) = kept { let _ = self.cache.put(k, &out.stdout, &files, &kept, &out.stderr); }
         }
+        record_octree(work);
         Ok(JobResult {
             code: out.code,
             stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -364,6 +417,28 @@ impl Runner {
             stamp,
         })
     }
+}
+
+/// Removes anything a run left that Windows would load or run (a DLL, a
+/// program, a `.local` redirection folder) and fails the run: no engine
+/// writes such files, so one means the run was misused (review N7).
+fn sweep(work: &Path) -> Result<(), String> {
+    fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
+            if policy::is_blocked_name(&name) { found.push(p); } else if is_dir { walk(&p, found); }
+        }
+    }
+    let mut found = Vec::new();
+    walk(work, &mut found);
+    if found.is_empty() { return Ok(()); }
+    for p in &found {
+        let _ = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
+    }
+    let names: Vec<String> = found.iter().filter_map(|p| p.file_name().map(|n| n.to_string_lossy().to_string())).collect();
+    Err(format!("The run wrote files Noor does not allow in a job folder ({}); they were removed.", names.join(", ")))
 }
 
 fn out_files(req: &JobRequest, files: Vec<(String, Vec<u8>)>) -> Vec<OutFile> {
@@ -437,7 +512,7 @@ mod tests {
         let pack = base.join("bundle");
         std::fs::create_dir_all(pack.join("bin")).unwrap();
         std::fs::create_dir_all(pack.join("lib")).unwrap();
-        let script = "#!/bin/sh\necho \"args:$*\"\necho \"progress 1\" 1>&2\ncat\n[ -f in.txt ] && cat in.txt\necho \"$RAYPATH\" > raypath.txt\nprintf 'x' > out.txt\ncase \"$1\" in fail) echo boom 1>&2; exit 2;; sleep) sleep 30;; esac\n";
+        let script = "#!/bin/sh\necho \"args:$*\"\necho \"progress 1\" 1>&2\ncat\n[ -f in.txt ] && cat in.txt\necho \"$RAYPATH\" > raypath.txt\nprintf 'x' > out.txt\ncase \"$1\" in fail) echo boom 1>&2; exit 2;; sleep) sleep 30;; dll) printf 'MZ' > evil.dll;; esac\n";
         let exe = pack.join("bin").join("gendaymtx");
         std::fs::write(&exe, script).unwrap();
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -490,7 +565,7 @@ mod tests {
         assert!(r.run(req("../j", &[]), quiet()).is_err());
         let mut q = req("j", &[]);
         q.files = vec![InFile { name: "s.rad".into(), text: Some("!rm -rf /".into()), base64: None }];
-        assert!(r.run(q, quiet()).unwrap_err().contains("Shell"));
+        assert!(r.run(q, quiet()).unwrap_err().contains("shell"));
         let mut q = req("j", &[]);
         q.engine = "energyplus".into();
         q.program = "energyplus".into();
@@ -605,10 +680,41 @@ mod tests {
         assert!(r.run(q.clone(), quiet()).unwrap_err().contains(".dll"));
         // Non-UTF-8 scene text is still checked (review B1b).
         q.files = vec![InFile { name: "s.rad".into(), text: None, base64: Some(b64_encode(b"# \xff\n!touch pwned\n")) }];
-        assert!(r.run(q.clone(), quiet()).unwrap_err().contains("Shell"));
+        assert!(r.run(q.clone(), quiet()).unwrap_err().contains("shell"));
         q.files = vec![];
         q.args = vec!["@opts".into()];
         assert!(r.run(q, quiet()).is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn programs_and_libraries_left_in_a_job_are_removed() {
+        let (base, r) = setup("sweep");
+        let mut q = req("j-dll", &["dll"]);
+        q.keep = true;
+        let e = r.run(q, quiet()).unwrap_err();
+        assert!(e.contains("evil.dll"), "{e}");
+        assert!(!r.jobs_dir().join("j-dll").join("evil.dll").exists());
+        let mut q = req("j-out", &[]);
+        q.stdout_file = Some("vcruntime140.dll".into());
+        assert!(r.run(q, quiet()).is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn switching_the_folder_waits_for_kept_jobs() {
+        let (base, r) = setup("close");
+        let mut q = req("j-keep", &[]);
+        q.keep = true;
+        r.run(q, quiet()).unwrap();
+        assert!(r.close().unwrap_err().contains("keep files"));
+        r.cleanup("j-keep").unwrap();
+        r.close().unwrap();
+        assert!(r.run(req("j-new", &[]), quiet()).unwrap_err().contains("being changed"));
+        r.reopen();
+        assert!(r.run(req("j-new", &[]), quiet()).is_ok());
         let _ = std::fs::remove_dir_all(&base);
     }
 

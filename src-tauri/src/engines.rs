@@ -111,30 +111,34 @@ pub fn engine_status(state: tauri::State<'_, EngineState>) -> Status {
 }
 
 /// Sets the folder for engine runs (Settings), or goes back to the default
-/// with `null`. The folder must be ASCII-only, short and without spaces; it is
-/// created and tested first. Refused while engine runs are going on. Returns
-/// the folder now in use.
+/// with `null`. The folder must be a full local path (no network share, not a
+/// drive's root), ASCII-only, short and without spaces; it is created and
+/// tested first. Refused while engine runs are going on or a job keeps files
+/// for its next step: the current runner stops taking runs first, so nothing
+/// can start on the old folder during the switch. Returns the folder now in use.
 #[tauri::command]
 pub async fn engine_set_root(state: tauri::State<'_, EngineState>, path: Option<String>) -> Result<String, String> {
-    if let Ok(r) = state.runner() {
-        if !r.active_jobs().is_empty() { return Err("Engine runs are in progress; wait for them to finish or cancel them first.".into()); }
-    }
     let chosen = path.map(|p| PathBuf::from(p.trim())).filter(|p| !p.as_os_str().is_empty());
-    if let Some(c) = &chosen {
-        if !root::is_safe_path(c) {
-            return Err(format!("Choose a folder whose path has only English letters, digits, '-', '_' or '.', no spaces, and at most {} characters (for example D:\\NoorWork).", root::MAX_ROOT_LEN));
-        }
-    }
+    if let Some(c) = &chosen { root::check_chosen(c)?; }
+    let old = state.runner().ok();
+    if let Some(r) = &old { r.close()?; }
     let app = state.app.clone();
     let c2 = chosen.clone();
-    let runner = tauri::async_runtime::spawn_blocking(move || start(&app, c2)).await.map_err(|e| e.to_string())??;
+    let started = tauri::async_runtime::spawn_blocking(move || start(&app, c2)).await.map_err(|e| e.to_string()).and_then(|r| r);
+    let runner = match started {
+        Ok(r) => r,
+        Err(e) => { if let Some(r) = &old { r.reopen(); } return Err(e); }
+    };
     if let Some(d) = data_dir(&state.app) {
         let f = d.join(ROOT_SETTING);
         let saved = match &chosen {
             Some(c) => std::fs::create_dir_all(&d).and_then(|_| std::fs::write(&f, c.to_string_lossy().as_bytes())),
             None => std::fs::remove_file(&f).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }),
         };
-        saved.map_err(|e| format!("The folder works but the setting could not be saved: {e}"))?;
+        if let Err(e) = saved {
+            if let Some(r) = &old { r.reopen(); }
+            return Err(format!("The folder works but the setting could not be saved: {e}"));
+        }
     }
     let shown = runner.root.display().to_string();
     *state.runner.write().map_err(|_| "engine state poisoned")? = Ok(runner);

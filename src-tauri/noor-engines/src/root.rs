@@ -52,6 +52,22 @@ pub fn drive_of(p: &Path) -> Option<PathBuf> {
     }
 }
 
+/// A folder the user typed in Settings: an absolute path on a local drive
+/// (`X:\...`, or `/...` on Linux and macOS), not a drive's root, not a
+/// network share (Windows would send the user's password hash to it), and
+/// ASCII-safe (`is_safe_path`).
+pub fn check_chosen(p: &Path) -> Result<(), String> {
+    let s = p.to_str().unwrap_or("");
+    let b = s.as_bytes();
+    let windows_abs = b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
+    let unix_abs = cfg!(unix) && s.starts_with('/') && !s.starts_with("//") && s.trim_end_matches('/').len() > 1;
+    let ok = is_safe_path(p) && (windows_abs || unix_abs) && !s.split(['\\', '/']).any(|c| c == "..")
+        && s.trim_end_matches(['\\', '/']).len() > 2;
+    if ok { Ok(()) } else {
+        Err(format!("Choose a folder on this computer (for example D:\\NoorWork): a full path, not a drive's root or a network folder, with only English letters, digits, '-', '_' or '.', no spaces, and at most {MAX_ROOT_LEN} characters."))
+    }
+}
+
 /// A short ASCII tag for the user account (8 hex digits of a hash of the
 /// user name), for the per-user folder under ProgramData.
 pub fn user_tag() -> String {
@@ -84,8 +100,12 @@ pub fn probe(root: &Path) -> Result<(), String> {
     if !is_safe_path(root) {
         return Err(format!("not an ASCII-only short path: {}", root.display()));
     }
+    std::fs::create_dir_all(root).map_err(|e| format!("cannot create {}: {e}", root.display()))?;
+    // Another account's folder (made in advance on a shared drive) is not used.
+    crate::sys::private_dir(root, false)?;
     for sub in ["jobs", "cache", "packs"] {
         std::fs::create_dir_all(root.join(sub)).map_err(|e| format!("cannot create {}: {e}", root.join(sub).display()))?;
+        crate::sys::private_dir(&root.join(sub), true)?;
     }
     let test = root.join("jobs").join(format!("probe-{}.tmp", std::process::id()));
     let data = b"noor engine root probe";
@@ -140,6 +160,10 @@ mod tests {
         assert!(!is_safe_path(Path::new("C:\\Users\\محمد\\AppData\\Local\\Temp\\noor")));
         assert!(!is_safe_path(Path::new("C:\\Users\\Ali Hassan\\Temp")));
         assert!(!is_safe_path(Path::new("C:\\Users\\Zoë\\Temp")));
+        assert!(check_chosen(Path::new("D:\\NoorWork")).is_ok());
+        for bad in ["work", "C:", "C:\\", "C:x", "\\\\evil\\s", "//evil/s", "D:\\a\\..\\b", "D:\\Noor Work"] {
+            assert!(check_chosen(Path::new(bad)).is_err(), "{bad}");
+        }
         assert!(!is_safe_path(Path::new(&"a".repeat(MAX_ROOT_LEN + 1))));
         assert!(!is_safe_path(Path::new("")));
     }

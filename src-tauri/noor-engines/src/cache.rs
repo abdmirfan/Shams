@@ -81,11 +81,21 @@ impl Cache {
         hex(&Sha256::new().chain_update(self.secret).chain_update(inner).finalize())
     }
 
+    /// Authenticates an entry's meta.json for its key: the root may be shared,
+    /// and the hashes in meta.json are what every stored file is checked
+    /// against, so a rewritten entry (files and meta together) must not pass.
+    fn mac(&self, key: &str, meta: &[u8]) -> String {
+        let inner = Sha256::new().chain_update(self.secret).chain_update(key.as_bytes()).chain_update(meta).finalize();
+        hex(&Sha256::new().chain_update(self.secret).chain_update(inner).finalize())
+    }
+
     pub fn get(&self, key: &str) -> Option<Hit> {
         if !ok_key(key) { return None; }
         let d = self.entry_dir(key);
-        let meta: Meta = serde_json::from_slice(&std::fs::read(d.join("meta.json")).ok()?).ok()?;
+        let raw = std::fs::read(d.join("meta.json")).ok()?;
         let bad = || { let _ = std::fs::remove_dir_all(&d); None };
+        if std::fs::read(d.join("meta.mac")).ok().as_deref() != Some(self.mac(key, &raw).as_bytes()) { return bad(); }
+        let Ok(meta) = serde_json::from_slice::<Meta>(&raw) else { return bad() };
         let Some(stdout) = read_checked(&d.join("stdout"), &meta.stdout) else { return bad() };
         let mut files = Vec::new();
         for (i, m) in meta.files.iter().enumerate() {
@@ -126,7 +136,9 @@ impl Cache {
             }
             let meta = Meta { stdout: meta_of("stdout", stdout), files: fm, kept: km, stderr: stderr.into() };
             // meta.json last: an entry without it is incomplete and ignored.
-            write_synced(&tmp.join("meta.json"), &serde_json::to_vec(&meta).unwrap()).map_err(io)?;
+            let raw = serde_json::to_vec(&meta).unwrap();
+            write_synced(&tmp.join("meta.mac"), self.mac(key, &raw).as_bytes()).map_err(io)?;
+            write_synced(&tmp.join("meta.json"), &raw).map_err(io)?;
             std::fs::write(tmp.join("used"), b"").map_err(io)
         };
         if let Err(err) = write() { let _ = std::fs::remove_dir_all(&tmp); return Err(err); }
@@ -235,6 +247,15 @@ mod tests {
         std::fs::write(c.entry_dir(&k).join("f0"), [0u8; 3]).unwrap();
         assert!(c.get(&k).is_none());
         assert!(!c.entry_dir(&k).exists());
+        // Rewritten together (file and meta.json, as someone with access to a shared root could): refused (review N6).
+        c.put(&k, b"", &[("a.txt".into(), b"aaa".to_vec())], &[], "").unwrap();
+        let d = c.entry_dir(&k);
+        std::fs::write(d.join("f0"), b"bad").unwrap();
+        let meta = String::from_utf8(std::fs::read(d.join("meta.json")).unwrap()).unwrap();
+        let forged = meta.replace(&hex(&Sha256::digest(b"aaa")), &hex(&Sha256::digest(b"bad")));
+        assert_ne!(meta, forged);
+        std::fs::write(d.join("meta.json"), forged).unwrap();
+        assert!(c.get(&k).is_none());
         let _ = std::fs::remove_dir_all(&c.dir);
     }
 }
