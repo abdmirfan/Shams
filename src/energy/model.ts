@@ -72,6 +72,8 @@ export interface EnergyRoom {
   constructionSetId: string;
   /** Heated/cooled (true) or free-running (false) in an HVAC run. */
   conditioned: boolean;
+  /** The real system serving this room in run mode "hvac" (EnergyModel.hvacSystems); null/absent = none. */
+  hvacSystemId?: string | null;
   /** Counts for occupied-hours metrics, LEED "regularly occupied", TM52/59 (reports thread). */
   regularlyOccupied: boolean;
   /** Identical rooms simulated once and counted n times (EnergyPlus zone multiplier). */
@@ -146,6 +148,11 @@ export interface Program {
   infiltration: ({ perExteriorArea: number; perExteriorWallArea?: undefined } | { perExteriorWallArea: number; perExteriorArea?: undefined }) & { scheduleId: string } | null;
   /** Outdoor air, m³/s per person + per m² floor (ASHRAE 62.1 style) + air changes per hour (dwellings), summed. */
   ventilation: { perPerson: number; perArea: number; ach?: number; scheduleId?: string } | null;
+  /**
+   * A plain ventilation fan bringing in outdoor air (e.g. night flushing), m³/s per m² of floor, by schedule.
+   * Independent of the heating/cooling system: it runs in free-running runs too. No fan heat, no heat recovery.
+   */
+  ventilationFan?: { m3sPerArea: number; scheduleId: string } | null;
   setpoint: { heatingScheduleId: string; coolingScheduleId: string; humidifyingRh?: number; dehumidifyingRh?: number } | null;
   /** Where the values come from (cited on the Methods page). */
   source: string;
@@ -168,6 +175,43 @@ export interface ConstructionSet {
   door: string;
 }
 
+/**
+ * Ductless split unit, heat pump type (Iraq's most common system): one indoor unit per room with a DX cooling
+ * coil, a DX heating coil and a supply fan (EnergyPlus ZoneHVAC:PackagedTerminalHeatPump). Efficiencies are
+ * EnergyPlus "gross rated" COPs: compressor and outdoor fan only, the indoor fan counted separately.
+ * Performance curves: docs/energy-hvac.md (split unit); they are fitted up to 46.1 °C outdoor air.
+ */
+export interface SplitHeatPump {
+  id: string;
+  names: { en: string; ar: string };
+  template: "split-heat-pump";
+  /** Gross rated cooling COP (W/W) at AHRI conditions (35 °C outdoor, 26.7/19.4 °C indoor). */
+  coolingCop: number;
+  /** Gross rated heating COP (W/W) at 8.3 °C outdoor. */
+  heatingCop: number;
+  /** Electric backup heater in the unit, used when the heat pump alone cannot meet the load. */
+  backupHeat: boolean;
+  /**
+   * Indoor fan: "cycling" runs only with the compressor; "continuous" is always on while the system is available;
+   * "outdoorAir" is continuous while the program asks for outdoor air (its ventilation schedule is above 0),
+   * so the air is delivered, and cycling otherwise (Honeybee's PTHP does the same with occupancy).
+   */
+  fan: "cycling" | "continuous" | "outdoorAir";
+  /**
+   * true: the unit has an outdoor-air duct (as a packaged terminal unit) and brings in the zone's design outdoor
+   * air whenever its fan runs. false (ductless wall splits): the program's outdoor air enters separately, on its
+   * own schedule, as unconditioned ventilation air (windows, trickle vents, extract fans).
+   */
+  outdoorAir: boolean;
+  /**
+   * Outdoor dry-bulb (°C) up to which the cooling performance curves are used; above it EnergyPlus holds them.
+   * Default 55 (checked against measurements, src/energy/hvac/split.ts); 46.1 = the curves' fitted range (Honeybee).
+   */
+  coolingCurveMaxOutdoorC?: number;
+}
+
+export type HvacSystem = SplitHeatPump;
+
 export interface EnergyModel {
   schema: 1;
   /** Degrees CCW from +Y to true north (Noor convention). */
@@ -178,6 +222,8 @@ export interface EnergyModel {
   schedules: Schedule[];
   constructionSets: ConstructionSet[];
   calendar: Calendar;
+  /** Real heating/cooling systems for run mode "hvac" (docs/energy-hvac.md). */
+  hvacSystems?: HvacSystem[];
   /** Inputs this model was built from, for the result stamp. */
   source: { modelSha: string; materialsLibrary: string };
 }

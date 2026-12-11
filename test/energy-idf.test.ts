@@ -97,6 +97,77 @@ describe("IDF writer", () => {
     }
   });
 
+  it("hvac mode: a split unit (heat pump) per conditioned room, sized from the design days", () => {
+    const avail = new Uint8Array(8760).fill(1);
+    const designDays = designConditions(baghdad);
+    const split = { id: "split", names: { en: "Split unit", ar: "سبلت" }, template: "split-heat-pump" as const, coolingCop: 3, heatingCop: 3.3, backupHeat: true, fan: "outdoorAir" as const, outdoorAir: true };
+    const model = () => { const m = fixture(); m.hvacSystems = [split]; m.rooms[0].hvacSystemId = "split"; return m; };
+    expect(() => writeIdf({ model: model(), options: { mode: "hvac" }, thermal: stubThermal, site })).toThrow(/design days/);
+    const bare = fixture();
+    expect(() => writeIdf({ model: bare, options: { mode: "hvac" }, thermal: stubThermal, site, designDays })).toThrow(/have no system: /);
+    const wrong = model(); wrong.rooms[0].hvacSystemId = "nope";
+    expect(checkModel(wrong)).toEqual([expect.stringMatching(/system nope not found/)]);
+    const out = writeIdf({ model: model(), options: { mode: "hvac", availability: avail }, thermal: stubThermal, site, designDays });
+    const objs = objects(out.idf);
+    const of = (c: string) => objs.filter((o) => o[0] === c);
+    expect(of("ZoneHVAC:IdealLoadsAirSystem")).toHaveLength(0);
+    const unit = of("ZoneHVAC:PackagedTerminalHeatPump");
+    expect(unit.map((o) => o[1])).toEqual(["room-a_split_unit"]);
+    expect(unit[0][2]).toBe("HVAC_Availability");
+    expect(unit[0].slice(3, 5)).toEqual(["room-a_exhaust", "room-a_supply"]);
+    expect(of("Coil:Cooling:DX:SingleSpeed")[0][5]).toBe("3");
+    expect(of("Coil:Heating:DX:SingleSpeed")[0][4]).toBe("3.3");
+    expect(of("ZoneHVAC:EquipmentConnections")[0].slice(3, 5)).toEqual(["room-a_supply", "room-a_exhaust"]);
+    expect(of("OutdoorAir:NodeList")[0][1]).toBe("room-a_oa_inlet");
+    expect(of("Sizing:Zone").map((o) => o[1])).toEqual(["room-a"]);
+    expect(of("Output:Meter").map((o) => o[1])).toEqual(expect.arrayContaining(["Heating:Electricity", "Cooling:Electricity", "Fans:Electricity"]));
+    expect(of("Output:Meter").map((o) => o[1])).not.toContain("DistrictCooling:Facility");
+    if (process.env.NOOR_EP_OUT) {
+      const dir = join(process.env.NOOR_EP_OUT, "hvac");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "in.idf"), out.idf);
+      for (const f of out.files) writeFileSync(join(dir, f.name), f.text);
+      // Honeybee comparison variant (validation/honeybee-hvac): fixed ground, as Honeybee has no Kiva.
+      const hb = model(); hb.hvacSystems![0].coolingCurveMaxOutdoorC = 46.1; // Honeybee keeps the curves' fitted range
+      const fixed = writeIdf({ model: hb, options: { mode: "hvac" }, thermal: stubThermal, site, designDays, ground: "fixed" });
+      mkdirSync(join(dir, "fixed"), { recursive: true });
+      writeFileSync(join(dir, "fixed", "in.idf"), fixed.idf + "\nOutput:Variable,*,Schedule Value,Hourly;\n");
+      for (const f of fixed.files) writeFileSync(join(dir, "fixed", f.name), f.text);
+    }
+  });
+
+  it("hvac mode: ductless units, fan modes, backup heater, curve range and notes", () => {
+    const designDays = designConditions(baghdad);
+    const base = { id: "s", names: { en: "Split", ar: "سبلت" }, template: "split-heat-pump" as const, coolingCop: 3.82, heatingCop: 3.86, backupHeat: false, fan: "cycling" as const, outdoorAir: false };
+    const run = (sys: Partial<typeof base> & { coolingCurveMaxOutdoorC?: number; fan?: "cycling" | "continuous" | "outdoorAir" }) => {
+      const m = fixture(); m.hvacSystems = [{ ...base, ...sys }]; m.rooms[0].hvacSystemId = "s";
+      const out = writeIdf({ model: m, options: { mode: "hvac" }, thermal: stubThermal, site, designDays });
+      const objs = objects(out.idf);
+      return { out, of: (c: string) => objs.filter((o) => o[0] === c) };
+    };
+    // Ductless (default): no outdoor air through the unit; the program's air enters separately on its own schedule.
+    const d = run({});
+    const unit = d.of("ZoneHVAC:PackagedTerminalHeatPump")[0];
+    expect(unit.slice(11, 14)).toEqual(["0", "0", "0"]);
+    expect(unit[27]).toBe("Always_Off"); // fan cycles with the compressor
+    expect(d.of("ZoneVentilation:DesignFlowRate").map((o) => [o[1], o[3], o[4]])).toEqual([["room-a_outdoor_air_person", "occ", "Flow/Person"], ["room-a_outdoor_air_area", "occ", "Flow/Area"]]);
+    expect(d.of("Sizing:Zone")[0][10]).toBe(""); // no outdoor air on the unit's sizing
+    const backup = d.of("Coil:Heating:Electric")[0];
+    expect([backup[2], backup[4]]).toEqual(["Always_Off", "0"]);
+    expect(d.of("Curve:Biquadratic").find((o) => o[1].endsWith("clg_cap_ft"))!.slice(-1)).toEqual(["55"]);
+    expect(d.out.notes.join(" ")).toMatch(/extrapolated from 46.1 °C .* to 55 °C/);
+    expect(d.of("Output:Meter").map((o) => o[1])).toContain("Electricity:HVAC");
+    // Ducted with outdoor air: fan continuous while the program asks for outdoor air; no separate ventilation objects.
+    const o = run({ outdoorAir: true, fan: "outdoorAir", backupHeat: true, coolingCurveMaxOutdoorC: 46.1 });
+    expect(o.of("ZoneHVAC:PackagedTerminalHeatPump")[0][27]).toBe("occ");
+    expect(o.of("ZoneVentilation:DesignFlowRate")).toHaveLength(0);
+    expect(o.of("Coil:Heating:Electric")[0].slice(4, 5)).toEqual(["Autosize"]);
+    expect(o.of("Curve:Biquadratic").find((x) => x[1].endsWith("clg_eir_ft"))!.slice(-1)).toEqual(["46.1"]);
+    expect(o.out.notes.join(" ")).not.toMatch(/extrapolated/);
+    expect(run({ fan: "continuous" }).of("ZoneHVAC:PackagedTerminalHeatPump")[0][27]).toBe("Always_On");
+    expect(run({ fan: "outdoorAir" }).of("ZoneHVAC:PackagedTerminalHeatPump")[0][27]).toBe("Always_Off"); // ductless: nothing to deliver
+  });
+
   it("free-running has no thermostat or HVAC", () => {
     const out = writeIdf({ model: fixture(), options: { mode: "free-running" }, thermal: stubThermal, site });
     expect(out.idf).not.toMatch(/IdealLoads|Thermostat/);
@@ -237,6 +308,36 @@ describe("EnergyPlus results", () => {
     expect(res.floorArea).toBeCloseTo(60, 10);
     expect(res.warnings).toEqual(["Warning: GetHTSurfaceData: x (detail)"]);
     expect(errWarnings("")).toEqual([]);
+  });
+
+  it("hvac mode: delivered heat from the split units, electricity by end use", async () => {
+    const { decodeSeries, buildResult } = await import("../src/energy/read-results");
+    const m = fixture();
+    m.hvacSystems = [{ id: "split", names: { en: "Split", ar: "سبلت" }, template: "split-heat-pump", coolingCop: 3, heatingCop: 3.3, backupHeat: true, fan: "outdoorAir", outdoorAir: true }];
+    m.rooms[0].hvacSystemId = "split";
+    const names: [string, string][] = [["Environment", "Site Outdoor Air Drybulb Temperature"]];
+    for (const r of m.rooms) for (const n of ["Zone Mean Air Temperature", "Zone Operative Temperature", "Zone Air Relative Humidity"]) names.push([r.id.toUpperCase(), n]);
+    names.push(["ROOM-A_SPLIT_UNIT", "Zone Packaged Terminal Heat Pump Total Cooling Energy"], ["ROOM-A_SPLIT_UNIT", "Zone Packaged Terminal Heat Pump Total Heating Energy"]);
+    // kWh per hour on each meter: cooling 0.5, fans 0.1, heating 0.
+    const meters: [string, number][] = [["Cooling:Electricity", 0.5], ["Fans:Electricity", 0.1], ["Heating:Electricity", 0], ["Electricity:HVAC", 0.6]];
+    const n = 8760, count = names.length + meters.length;
+    const header = new TextEncoder().encode(JSON.stringify({ environment: "YEAR", hours: n, series: [...names.map(([key, name]) => ({ key, name, units: "J", source: "eso" })), ...meters.map(([name]) => ({ key: "", name, units: "J", source: "mtr" }))] }));
+    const pad = (4 - ((12 + header.length) % 4)) % 4;
+    const bytes = new Uint8Array(12 + header.length + pad + count * n * 4);
+    bytes.set(new TextEncoder().encode("NOORSER1"));
+    new DataView(bytes.buffer).setUint32(8, header.length + pad, true);
+    bytes.set(header, 12);
+    bytes.fill(32, 12 + header.length, 12 + header.length + pad);
+    const data = new Float32Array(bytes.buffer, 12 + header.length + pad);
+    for (let s = 0; s < count; s++) {
+      const v = s === names.length - 2 ? 3.6e6 : s === names.length - 1 ? 0 : s >= names.length ? meters[s - names.length][1] * 3.6e6 : 20;
+      data.fill(v, s * n, (s + 1) * n);
+    }
+    const res = buildResult({ model: m, options: { mode: "hvac" }, series: decodeSeries(bytes), stamp: {} as never, envelope: [], err: "" });
+    expect(res.zones[0].coolingLoad![100]).toBeCloseTo(1, 6);
+    expect(res.peaks.cooling).toBeCloseTo(1, 6);
+    expect(res.peaks.hvacElectricity).toBeCloseTo(0.6, 6);
+    expect(res.endUses.filter((e) => ["heating", "cooling", "fans"].includes(e.endUse)).map((e) => [e.endUse, e.carrier, Math.round(e.annual)])).toEqual([["cooling", "electricity", 4380], ["fans", "electricity", 876]]);
   });
 
   it("part-year runs: RunPeriod with lead-in, series placed in the year, totals over the window", async () => {

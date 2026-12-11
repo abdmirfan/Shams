@@ -61,6 +61,16 @@ export function text(d: DrawCtx, s: string, x: number, y: number, o: TextOpts = 
   g.textAlign = o.align ?? "left";
   g.textBaseline = o.baseline ?? "alphabetic";
   g.direction = !o.ltr && d.rtl ? "rtl" : "ltr";
+  if (d.transparent && !d.c.dark) {
+    // Transparent export: a thin light halo keeps labels outside the cards (compass letters,
+    // axis and ring labels) readable on a dark board; on a light board it does not show.
+    g.save();
+    g.strokeStyle = "rgba(255,255,255,0.85)";
+    g.lineWidth = Math.max(2, (o.size ?? 12) * 0.3);
+    g.lineJoin = "round";
+    g.strokeText(s, x, y);
+    g.restore();
+  }
   g.fillText(s, x, y);
 }
 

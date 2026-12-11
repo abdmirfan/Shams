@@ -25,12 +25,26 @@ describe("BESTEST cases (Standard 140 Section 7)", () => {
       expect(checkModel(model)).toEqual([]);
       const room = model.rooms[0];
       expect(roomVolume(room)).toBeCloseTo(129.6, 4);
-      const glass = room.faces.flatMap((f) => f.apertures).reduce((s, a) => s + polygonArea(a.polygon), 0);
-      expect(glass).toBeCloseTo(12, 4);
-      const faces = (t: string) => room.faces.filter((f) => f.type === t).reduce((s, f) => s + polygonArea(f.polygon), 0);
-      expect(faces("floor")).toBeCloseTo(48, 4);
-      expect(faces("roof")).toBeCloseTo(48, 4);
-      expect(faces("wall")).toBeCloseTo(75.6, 4);
+      const glassOf = (r: typeof room) => r.faces.flatMap((f) => f.apertures).reduce((s, a) => s + polygonArea(a.polygon), 0);
+      const faces = (r: typeof room, t: string) => r.faces.filter((f) => f.type === t).reduce((s, f) => s + polygonArea(f.polygon), 0);
+      expect(faces(room, "floor")).toBeCloseTo(48, 4);
+      expect(faces(room, "roof")).toBeCloseTo(48, 4);
+      expect(faces(room, "wall")).toBeCloseTo(75.6, 4);
+      if (c.sunspace) {
+        // Back zone without windows; the sunspace (8 x 2 x 2.7 m) has the glass and shares the 21.6 m² common wall.
+        expect(model.rooms).toHaveLength(2);
+        const sun = model.rooms[1];
+        expect(glassOf(room)).toBe(0);
+        expect(roomVolume(sun)).toBeCloseTo(43.2, 4);
+        expect(glassOf(sun)).toBeCloseTo(12, 4);
+        expect(faces(sun, "wall")).toBeCloseTo(54, 4);
+        expect(sun.conditioned).toBe(false);
+        const common = room.faces.filter((f) => f.boundary.kind === "surface");
+        expect(common.reduce((s, f) => s + polygonArea(f.polygon), 0)).toBeCloseTo(21.6, 4);
+      } else {
+        expect(model.rooms).toHaveLength(1);
+        expect(glassOf(room)).toBeCloseTo(12, 4);
+      }
       const shadeArea = model.shades.reduce((s, x) => s + polygonArea(x.polygon), 0);
       expect(shadeArea).toBeCloseTo(c.shading === "southOverhang" ? 8 : c.shading === "eastWest" ? 2 * (3 + 2 * 2.7) : 0, 4);
       const out = writeIdf({ model, options: { mode: c.heat ? "ideal-loads" : "free-running" }, thermal, site: SITE, terrain: "Country" });

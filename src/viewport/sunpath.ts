@@ -23,6 +23,8 @@ export class SunPath {
   private sunMesh: THREE.Mesh;
   private sunHalo: THREE.Sprite;
   private radius = 10;
+  /** Last sun position set, so a rebuild at another radius puts the sun back on the dome. */
+  private sun: { altitude: number; azimuth: number } | null = null;
   private content = new THREE.Group();
 
   constructor(private opts: SunPathOptions) {
@@ -105,6 +107,7 @@ export class SunPath {
 
     this.sunMesh.scale.setScalar(R * 0.03);
     this.sunHalo.scale.setScalar(R * 0.16);
+    if (this.sun) this.setSun(this.sun.altitude, this.sun.azimuth);
   }
 
   /** Turn the dome so true north matches the site's north angle (CCW from +Y). */
@@ -114,6 +117,7 @@ export class SunPath {
 
   /** Place the sun (true-north axes). Hidden when below the horizon. */
   setSun(altitude: number, azimuth: number) {
+    this.sun = { altitude, azimuth };
     const up = altitude > 0;
     this.sunMesh.visible = up;
     this.sunHalo.visible = up;

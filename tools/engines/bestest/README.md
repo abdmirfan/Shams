@@ -72,7 +72,7 @@ Before release, check `reference.json` against the standard's own spreadsheet.
 ## Result (EnergyPlus 25.2, 2026-12-11)
 
 **Acceptance limits**
-- 35 of the 36 annual heating and cooling loads are inside the acceptance limits.
+- 41 of the 42 annual heating and cooling loads are inside the acceptance limits (21 cases with heating or cooling; every case of the 600 and 900 series now runs; the in-depth diagnostic cases 195-440 and 800-810 are not built).
 - 900 cooling is outside: 2.757 MWh against the limits of 2.35-2.60. It is also above all six programs (2.27-2.71) and 10.8 % above EnergyPlus's own result.
 - EnergyPlus reports 0 severe errors in every case. The 4 warnings per case are psychrometric warnings on Denver's dry, low-pressure air; they appear in the free-floating cases too.
 
@@ -80,12 +80,12 @@ Before release, check `reference.json` against the standard's own spreadsheet.
 
 | Quantity | Inside the programs' range | Noor - EnergyPlus |
 |---|---|---|
-| Annual heating | 15 of 18 | -5 % to -14 %; -23 % and -27 % in 995/980 (loads under 1 MWh) |
-| Annual cooling | 6 of 18 | +1 % to +13 % |
-| Peak heating | 17 of 18 | -0.3 % to -10 % |
-| Peak cooling | 9 of 18 | -1 % to +23 % (shaded high-mass 910 highest) |
-| Free-floating maximum | 1 of 4 | +1.9 to +7.3 °C |
-| Free-floating minimum and mean | 7 of 8 | within 1.7 °C |
+| Annual heating | 17 of 21 | -5 % to -14 %; -23 % and -27 % in 995/980 (loads under 1 MWh) |
+| Annual cooling | 6 of 21 | +1 % to +13 % (650 +4.5 %, 950 +11.9 %, 960 +10.2 %) |
+| Peak heating | 20 of 21 | -0.3 % to -10 % |
+| Peak cooling | 10 of 21 | -1 % to +23 % (shaded high-mass 910 highest) |
+| Free-floating maximum | 1 of 6 | +1.0 to +7.3 °C |
+| Free-floating minimum and mean | 7 of 10 | within 1.7 °C |
 
 The setback cases now match: with the morning ramp, peak heating is 4.54 kW in 640 (EnergyPlus 4.56) and 3.00 kW in 940 (EnergyPlus 3.14).
 
@@ -107,9 +107,9 @@ The setback cases now match: with the morning ramp, peak heating is 4.54 kW in 6
 - In the BESTEST box, "City" cuts the wind at the walls about 3×. It raises cooling by up to 10 % compared with "Country" (open site, used here), and moves cooling out of the limits in 4 cases.
 - Terrain must be a site setting the user can see.
 
-**Cases not run yet**
-- 650/950: night ventilation fan. Noor has no plain scheduled ventilation fan yet.
-- 960: sunspace (two zones).
+**Night ventilation (650, 950 and their free-floating versions)** run with Noor's ventilation fan (`Program.ventilationFan`, EnergyPlus ZoneVentilation:DesignFlowRate, intake, no fan heat): 1409 m³/h from 18:00 to 07:00 (1700 standard m³/h after the same altitude adjustment as the infiltration; Modelica Buildings Case650, 2022 revision), heating off, cooling to 27 °C from 07:00 to 18:00 only. Both annual cooling loads are inside the limits, with the same warm bias as the other cases.
+
+**Sunspace (960)** is two rooms made by `makeRooms` from two touching boxes: the 600 back zone (no windows, 200 W, 20/27 °C) and an unconditioned 8 × 2 × 2.7 m sunspace south of it (900 walls and floor, 600 roof, the two south windows, no gains). The 21.6 m² common wall (200 mm concrete, k 0.51) is matched as an inter-zone surface pair; each zone has its own program, construction set and 0.414 ACH. Back-zone heating is 2.451 MWh (limits 2.00-3.40, EnergyPlus 2.689) and cooling 0.999 MWh (0.62-1.81, EnergyPlus 0.907): both in limits, with the same warm bias.
 
 ## Results: Noor (simple glazing) against the reference
 
@@ -140,6 +140,11 @@ The setback cases now match: with the morning ramp, peak heating is 4.54 kW in 6
 | 640 | peakHeat kW | 4.543 |  |  | 4.039-4.658 | yes | 4.559 | -0.016 (-0.3 %) |
 | 640 | peakCool kW | 6.520 |  |  | 5.365-6.429 | no | 6.297 | +0.223 (+3.5 %) |
 | 640 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 650 | heat MWh | 0.000 | 0.00-0.00 | yes | 0.000-0.000 | yes | 0.000 | +0.00 |
+| 650 | cool MWh | 5.031 | 3.46-5.88 | yes | 4.186-4.945 | no | 4.817 | +0.214 (+4.5 %) |
+| 650 | peakHeat kW | 0.000 |  |  | 0.000-0.000 | yes | 0.000 | +0.00 |
+| 650 | peakCool kW | 6.310 |  |  | 5.045-6.290 | no | 6.138 | +0.172 (+2.8 %) |
+| 650 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
 | 660 | heat MWh | 3.514 | 2.68-4.82 | yes | 3.574-3.821 | no | 3.707 | -0.193 (-5.2 %) |
 | 660 | cool MWh | 3.424 | 1.91-4.33 | yes | 2.966-3.340 | no | 3.232 | +0.192 (+5.9 %) |
 | 660 | peakHeat kW | 2.705 |  |  | 2.620-2.955 | yes | 2.831 | -0.126 (-4.4 %) |
@@ -190,6 +195,16 @@ The setback cases now match: with the morning ramp, peak heating is 4.54 kW in 6
 | 940 | peakHeat kW | 3.002 |  |  | 3.052-3.882 | no | 3.143 | -0.141 (-4.5 %) |
 | 940 | peakCool kW | 3.460 |  |  | 2.556-3.376 | no | 3.040 | +0.420 (+13.8 %) |
 | 940 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 950 | heat MWh | 0.000 | 0.00-0.00 | yes | 0.000-0.000 | yes | 0.000 | +0.00 |
+| 950 | cool MWh | 0.791 | 0.43-1.52 | yes | 0.586-0.707 | no | 0.707 | +0.084 (+11.9 %) |
+| 950 | peakHeat kW | 0.000 |  |  | 0.000-0.000 | yes | 0.000 | +0.00 |
+| 950 | peakCool kW | 2.533 |  |  | 2.054-2.388 | no | 2.388 | +0.145 (+6.1 %) |
+| 950 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 960 | heat MWh | 2.451 | 2.00-3.40 | yes | 2.522-2.860 | no | 2.689 | -0.238 (-8.8 %) |
+| 960 | cool MWh | 0.999 | 0.62-1.81 | yes | 0.789-0.950 | no | 0.907 | +0.092 (+10.2 %) |
+| 960 | peakHeat kW | 2.129 |  |  | 2.085-2.300 | yes | 2.259 | -0.130 (-5.8 %) |
+| 960 | peakCool kW | 1.469 |  |  | 1.338-1.480 | yes | 1.480 | -0.011 (-0.8 %) |
+| 960 | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
 | 980 | heat MWh | 0.300 | -0.61-1.28 | yes | 0.246-0.720 | yes | 0.411 | -0.111 (-26.9 %) |
 | 980 | cool MWh | 4.188 | 3.52-4.49 | yes | 3.501-3.995 | no | 3.712 | +0.476 (+12.8 %) |
 | 980 | peakHeat kW | 1.388 |  |  | 1.254-1.693 | yes | 1.538 | -0.150 (-9.8 %) |
@@ -209,6 +224,9 @@ The setback cases now match: with the morning ramp, peak heating is 4.54 kW in 6
 | 600FF | maxT °C | 68.955 |  |  | 62.400-68.400 | no | 63.800 | +5.16 |
 | 600FF | meanT °C | 26.011 |  |  | 24.300-26.100 | yes |  |  |
 | 600FF | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 650FF | minT °C | -16.649 |  |  | -17.800--16.700 | no | -17.100 | +0.45 |
+| 650FF | maxT °C | 67.201 |  |  | 61.100-66.800 | no | 62.500 | +4.70 |
+| 650FF | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
 | 680FF | minT °C | -6.428 |  |  | -8.100--5.700 | yes | -7.100 | +0.67 |
 | 680FF | maxT °C | 77.363 |  |  | 69.800-78.500 | yes | 70.100 | +7.26 |
 | 680FF | meanT °C | 33.154 |  |  | 30.200-33.300 | yes |  |  |
@@ -217,10 +235,15 @@ The setback cases now match: with the morning ramp, peak heating is 4.54 kW in 6
 | 900FF | maxT °C | 46.214 |  |  | 43.300-46.000 | no | 44.300 | +1.91 |
 | 900FF | meanT °C | 26.108 |  |  | 24.500-25.700 | no |  |  |
 | 900FF | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+| 950FF | minT °C | -12.289 |  |  | -13.400--12.500 | no | -12.800 | +0.51 |
+| 950FF | maxT °C | 37.685 |  |  | 36.100-37.100 | no | 36.700 | +0.99 |
+| 950FF | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
 | 980FF | minT °C | 11.590 |  |  | 7.300-12.500 | yes | 9.900 | +1.69 |
 | 980FF | maxT °C | 53.006 |  |  | 48.500-52.800 | no | 49.600 | +3.41 |
 | 980FF | meanT °C | 33.182 |  |  | 30.500-33.300 | yes |  |  |
 | 980FF | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
+
+Failures (outside the acceptance limits, severe errors or no results; detailed-glazing variants not counted): 1
 
 ## Detailed glazing layers (600, 660, 670 with WindowMaterial:Glazing instead of simple glazing)
 
@@ -241,4 +264,3 @@ The setback cases now match: with the morning ramp, peak heating is 4.54 kW in 6
 | 670-detailed | peakHeat kW | 3.726 |  |  | 3.655-4.221 | yes | 3.854 | -0.128 (-3.3 %) |
 | 670-detailed | peakCool kW | 6.939 |  |  | 5.839-6.925 | no | 6.806 | +0.133 (+2.0 %) |
 | 670-detailed | EnergyPlus warnings / severe | 4 / 0 | | | | yes | | |
-Failures (outside the acceptance limits, severe errors or no results; detailed-glazing variants not counted): 1

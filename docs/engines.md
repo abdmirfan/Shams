@@ -210,10 +210,14 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
 - Programs can now set lighting radiant/visible fractions and ventilation air changes per hour (dwellings: 0.35 ACH).
 - Checked: the four programs on a 3-room test model in the Baghdad 2026.2b climate, EnergyPlus 25.2, 0 severe errors, 0 warnings (before and after the review fixes).
 
+## Real systems (E2)
+
+Plan and progress: `docs/energy-hvac.md`. Run mode `"hvac"` writes each room's system from `EnergyModel.hvacSystems` (first: the split unit, `src/energy/hvac/split.ts`) and needs design days.
+
 ## BESTEST (ASHRAE Standard 140, Section 7)
 
 `tools/engines/bestest/` builds the standard's cases 600-995 through Noor's own pipeline: `makeRooms`, then `EnergyModel`, then `writeIdf`. It runs them in EnergyPlus and compares the results with the acceptance limits and the reference programs. The run command, sources and the full results table are in its README.md.
-- Result on 2026-12-11 (after the Opus review): 35 of 36 annual loads are inside the acceptance limits, with 0 severe errors. Case 900 cooling fails: 2.757 MWh against 2.35-2.60 (EnergyPlus's own run: 2.489). Inside convection is the likely cause (the adaptive algorithm gives 2.54); not changed, so Noor is not tuned to the test.
+- Result on 2026-12-11 (after the Opus review): 41 of 42 annual loads are inside the acceptance limits (650/950 night-ventilation cases added with `Program.ventilationFan`; 960 sunspace as two rooms with a matched concrete common wall: heat 2.451, cool 0.999 MWh, both in limits), with 0 severe errors. Case 900 cooling fails: 2.757 MWh against 2.35-2.60 (EnergyPlus's own run: 2.489). Inside convection is the likely cause (the adaptive algorithm gives 2.54); not changed, so Noor is not tuned to the test.
 - Compared with EnergyPlus's own Standard 140 result:
   - heating is 5-14 % lower (23-27 % in 980/995, small loads);
   - cooling is 1-13 % higher; with detailed glazing layers only 1.6-2.7 %, so most of the gap is the simple-glazing model.
@@ -223,7 +227,8 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
   - `radiantFraction` on equipment;
   - sub-hourly day schedules;
   - the `terrain` option on `writeIdf`. The default stays "City"; terrain moved BESTEST cooling by up to 10 %, so the app should let the user set it.
-- Not run yet: 650/950 (needs a scheduled ventilation fan) and 960 (sunspace).
+- `Program.ventilationFan {m3sPerArea, scheduleId}`: a plain outdoor-air fan (ZoneVentilation:DesignFlowRate, intake, no fan heat), runs in free-running mode too; for night flushing.
+- In-depth diagnostic cases (195-440, 800-810) are not built.
 
 ## Tests
 
