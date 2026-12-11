@@ -12,8 +12,8 @@
 import { ERA5_CITATION, ERA5_CREDIT } from "../export/credits";
 import { otherReleaseNotes, weatherElevationLimit, weatherMethod } from "./methods-weather";
 
-export type SectionId = "model" | "materials" | "sun" | "sunHours" | "radiation" | "windrose" | "psychro" | "monthly" | "comfort" | "weather";
-export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "sunHours", "radiation", "windrose", "psychro", "monthly", "comfort", "weather"];
+export type SectionId = "model" | "materials" | "sun" | "sunHours" | "radiation" | "windrose" | "psychro" | "monthly" | "comfort" | "weather" | "future";
+export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "sunHours", "radiation", "windrose", "psychro", "monthly", "comfort", "weather", "future"];
 
 export interface Validation {
   /** Four column titles: what, against what, cases, largest difference. */
@@ -69,6 +69,16 @@ export const SOURCES: Record<string, string> = {
   boe07: "Boé, J., Terray, L., Habets, F., Martin, E. (2007). Statistical and dynamical downscaling of the Seine basin climate for hydro-meteorological studies. International Journal of Climatology 27(12).",
   isdlite: "NOAA National Centers for Environmental Information (n.d.). Integrated Surface Database, ISD-Lite (hourly), via NOAA Open Data Dissemination. Not original NOAA data after correction; no endorsement implied.",
   wmo40: "WMO (1995). Resolution 40 (Cg-XII): WMO policy and practice for the exchange of meteorological and related data and products; WMO (2021) Unified Data Policy, Resolution 1 (Cg-Ext(2021)).",
+  eyring16: "Eyring, V., Bony, S., Meehl, G.A., Senior, C.A., Stevens, B., Stouffer, R.J., Taylor, K.E. (2016). Overview of the Coupled Model Intercomparison Project Phase 6 (CMIP6) experimental design and organization. Geoscientific Model Development 9, 1937-1958. doi:10.5194/gmd-9-1937-2016",
+  oneill16: "O'Neill, B.C. et al. (2016). The Scenario Model Intercomparison Project (ScenarioMIP) for CMIP6. Geoscientific Model Development 9, 3461-3482. doi:10.5194/gmd-9-3461-2016",
+  cmip6data: "CMIP6 model output of the models listed in CMIP6-CREDITS.txt (CC BY 4.0 / CC0 1.0), each cited by its CMIP6 Citation Service DOI (10.22033/ESGF/CMIP6.n), via the Pangeo/Google Cloud mirror of ESGF. We acknowledge the World Climate Research Programme, which, through its Working Group on Coupled Modelling, coordinated and promoted CMIP6. We thank the climate modeling groups for producing and making available their model output, the Earth System Grid Federation (ESGF) for archiving the data and providing access, and the multiple funding agencies who support CMIP6 and ESGF.",
+  belcher05: "Belcher, S.E., Hacker, J.N., Powell, D.S. (2005). Constructing design weather data for future climates. Building Services Engineering Research and Technology 26(1), 49-61.",
+  epwshiftr: "Jia, H., Chong, A. et al. epwshiftr: Create future EnergyPlus Weather files using CMIP6 data (R package; legacy Belcher profile read for the per-field choices, commit 9daaca1; no code is used).",
+  ccwwg: "Jentsch, M.F., Bahaj, A.S., James, P.A.B. (2022). Climate change world weather file generator (CCWorldWeatherGen), manual version 1.9. University of Southampton.",
+  meehl20: "Meehl, G.A. et al. (2020). Context for interpreting equilibrium climate sensitivity and transient climate response from the CMIP6 Earth system models. Science Advances 6, eaba1981 (Table 2).",
+  ar6ch7sm: "Forster, P. et al. (2021). The Earth's Energy Budget, Climate Feedbacks, and Climate Sensitivity, Supplementary Material, Table 7.SM.5. In: Climate Change 2021: The Physical Science Basis (IPCC AR6 WGI).",
+  hausfather22: "Hausfather, Z., Marvel, K., Schmidt, G.A., Nielsen-Gammon, J.W., Zelinka, M. (2022). Climate simulations: recognize the 'hot model' problem. Nature 605, 26-29.",
+  clark78: "Clark, G., Allen, C. (1978). The estimation of atmospheric radiation for clear and cloudy skies. Proc. 2nd National Passive Solar Conference (AS/ISES), 675-678.",
   erbs82: "Erbs, D.G., Klein, S.A., Duffie, J.A. (1982). Estimation of the diffuse radiation fraction for hourly, daily and monthly-average global radiation. Solar Energy 28(4).",
   engerer2: "Bright, J.M., Engerer, N.A. (2019). Engerer2: global re-parameterisation, update, and validation of an irradiance separation model at different temporal resolutions. Journal of Renewable and Sustainable Energy 11(3).",
   dirint: "Perez, R., Ineichen, P., Maxwell, E., Seals, R., Zelenka, A. (1992). Dynamic global-to-direct irradiance conversion models. ASHRAE Transactions 98(1).",
@@ -310,6 +320,24 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           "Reference stations (NOAA ISD numbers): Baghdad International Airport 406500, Basrah International 406890, Mosul 406080, Erbil International 406356, Sulaymaniyah 406230, Duhok 406060, Kirkuk 406210, Al Khalis 406380 (for Baqubah), Ramadi 406450, Tikrit 406330, Hillah 406570, Karbala 406560, Najaf 406700, Diwaniyah 406720, Kut 406640, Amarah 406800, Nasiriyah 406760, Samawah 406740. Most report every 3 hours; Baghdad, Basra, Erbil, Najaf and Sulaymaniyah every hour.",
         ],
       },
+      {
+        id: "future",
+        title: "Future climate (CMIP6 morphing)",
+        method:
+          "The Future climate panel turns the site's typical year into a future weather file by morphing (Belcher et al. 2005). For each calendar month it takes the change between today (2011–2025, the ERA5 typical-year window) and the 2050s (2041–2070) or the 2080s (2071–2100) under SSP2-4.5 or SSP5-8.5 from CMIP6 climate models. It takes one run per model, interpolates to the city (bilinear, weighted by each grid point's land fraction where the model publishes it) and gives each model equal weight. Dry-bulb temperature is shifted by the mean change and its daily range stretched by the change of the daily maximum minus minimum. Relative humidity, pressure and total cloud cover are shifted. Solar radiation and wind speed are scaled by the models' ratios, and the hourly diffuse fraction is kept. The dew point is recomputed from the new temperature and the base hour's humidity shifted by the models' change (ASHRAE 2017 psychrometrics). Opaque cloud keeps its share of total cloud, and the sky's long-wave radiation follows the new temperature, dew point and cloud (Clark and Allen 1978). The default model set keeps only models whose transient climate response (TCR) is in the IPCC AR6 likely range, 1.4–2.2 K (Hausfather et al. 2022). TCR comes from IPCC AR6 Table 7.SM.5, or from Meehl et al. (2020) Table 2 where AR6 has none. That leaves 12 of the 24 licensed models.",
+        sources: ["belcher05", "eyring16", "oneill16", "cmip6data", "ar6ch7sm", "meehl20", "hausfather22", "epwshiftr", "ccwwg", "ashrae1", "clark78"],
+        limits: [
+          "Morphing keeps today's weather sequence. Extremes change only as much as the monthly mean and the daily range; how often and how long hot spells occur stays as today. No urban heat island is added.",
+          "The change is relative to today (2011–2025), not to pre-industrial times. A 15-year baseline adds sampling noise of about 0.25 K per model and month, about 0.1 K in the 12-model mean.",
+          "The models disagree. The panel shows the range of the individual models under the mean temperature change and the hottest-month change.",
+          "The screen is on TCR, not on equilibrium climate sensitivity. Some screened models have an ECS above the AR6 likely range.",
+          "Global, direct and diffuse radiation are scaled together, so the diffuse fraction of each hour stays as today. CCWorldWeatherGen recomputes diffuse radiation instead (Boland-Ridley-Lauret).",
+          "Total cloud cover is shifted in whole tenths. The rounding is carried from hour to hour so the monthly mean moves by the models' full change; clear hours can gain cloud.",
+          "The change of sea-level pressure is applied to station pressure. This is fine for changes of a few hundred Pa.",
+          "Basra and other coastal cities: grid points over the sea are given less weight by land fraction. Two models publish no land fraction and use plain bilinear interpolation.",
+          "A future file is a projection, not a forecast.",
+        ],
+      },
     ],
     planned: {
       title: "Planned analyses",
@@ -548,6 +576,24 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           "التصحيح بالمحطات (مُعدّ، وغير مستخدم في الملفات المدمجة). يصف ERA5 خلية بطول نحو [[30 km]] لا نقطة، فتتوزع قيمه الساعية بشكل مختلف عن قيم المحطة (انظر المقارنة أعلاه). وتستطيع أدوات نور تصحيح درجة الحرارة والرطوبة النسبية بمطابقة التوزيعات الكمّية (quantile mapping): لكل شهر ولكل ساعة من اليوم يُطابَق توزيع ERA5 عند نقطة شبكة المحطة مع التوزيع المقيس في المحطة ([[2011–2025]])، مع جمع [[15]] يوماً على جانبي الشهر والساعات المجاورة، وتنعيم التصحيح عبر الساعات والأشهر المتجاورة. وخارج المدى المقيس يبقى تصحيح الطرف كما هو (Boé وآخرون [[2007]])، فلا تُخترع أرقام قياسية جديدة. وتبقى الرطوبة النسبية بين [[1]] و[[100 %]]، وتُعاد حساب نقطة الندى فلا يمكن أن تتجاوز درجة الحرارة. ويُطبَّق التصحيح على كل ساعة من السنوات الخمس عشرة قبل اختيار السنة النموذجية، فتكون الأشهر النموذجية نموذجية للمناخ المصحَّح. ويُتحقق منه بحجب مجموعات من السنوات ومقارنة النتيجة بأرصادها المحجوبة.",
           "لماذا لم يُفعَّل: تصل الأرصاد الساعية للمحطات العراقية عبر NOAA مع إشعار قرار المنظمة العالمية للأرصاد الجوية رقم [[40]]، الذي لا يسمح بإعادة توزيعها لأغراض تجارية، ولم نجد ترخيصاً مفتوحاً من الهيئة العامة للأنواء الجوية والرصد الزلزالي العراقية. وإلى أن يُحصل على إذن مكتوب (أو يُقصر التصحيح على الأرصاد «الأساسية» كل ست ساعات بحسب المنظمة) تبقى الملفات المدمجة ERA5 كما هو. وسيحمل أي إصدار مصحَّح اسماً خاصاً به (مثل [[2026.2c]])، وتحتفظ المشاريع المنشأة بالإصدار [[2026.2]] به.",
           "المحطات المرجعية (أرقام NOAA ISD): مطار بغداد الدولي [[406500]]، مطار البصرة الدولي [[406890]]، الموصل [[406080]]، مطار أربيل الدولي [[406356]]، السليمانية [[406230]]، دهوك [[406060]]، كركوك [[406210]]، الخالص [[406380]] (لبعقوبة)، الرمادي [[406450]]، تكريت [[406330]]، الحلة [[406570]]، كربلاء [[406560]]، النجف [[406700]]، الديوانية [[406720]]، الكوت [[406640]]، العمارة [[406800]]، الناصرية [[406760]]، السماوة [[406740]]. ترصد أغلبها كل [[3]] ساعات، وترصد بغداد والبصرة وأربيل والنجف والسليمانية كل ساعة.",
+        ],
+      },
+      {
+        id: "future",
+        title: "المناخ المستقبلي (تحويل CMIP6)",
+        method:
+          "تحوّل لوحة المناخ المستقبلي السنة النموذجية للموقع إلى ملف طقس مستقبلي بطريقة التحويل (morphing) لـ [[Belcher et al. 2005]]. لكل شهر تقويمي يؤخذ التغيّر بين اليوم ([[2011–2025]]، نافذة السنة النموذجية في ERA5) وخمسينيات القرن ([[2041–2070]]) أو ثمانينياته ([[2071–2100]]) في السيناريو [[SSP2-4.5]] أو [[SSP5-8.5]] من نماذج المناخ CMIP6. يؤخذ تشغيل واحد لكل نموذج، ويُستكمل إلى المدينة (استكمال ثنائي الخطية موزون بنسبة اليابسة في كل نقطة شبكة حيث ينشرها النموذج)، وتُعطى النماذج أوزاناً متساوية. تُزاح درجة حرارة الهواء بمتوسط التغيّر ويُمدَّد مداها اليومي بتغيّر الفرق بين العظمى والصغرى اليوميتين. وتُزاح الرطوبة النسبية والضغط والغطاء الغيمي الكلي. ويُضرب الإشعاع الشمسي وسرعة الرياح بنسب النماذج، مع إبقاء نسبة الإشعاع المنتشر في كل ساعة. ويُعاد حساب نقطة الندى من درجة الحرارة والرطوبة الجديدتين (سايكرومترية [[ASHRAE 2017]]). ويحتفظ الغيم المعتم بنسبته من الغيم الكلي، ويتبع إشعاع السماء الطويل الموجة درجة الحرارة ونقطة الندى والغيم الجديدة ([[Clark & Allen 1978]]). مجموعة النماذج الافتراضية تُبقي النماذج التي تقع استجابتها المناخية العابرة (TCR) ضمن المدى المرجّح في تقرير IPCC AR6، [[1.4–2.2 K]] ([[Hausfather et al. 2022]]). وتؤخذ قيم TCR من الجدول [[7.SM.5]] في AR6، أو من الجدول 2 في [[Meehl et al. 2020]] حيث لا قيمة في AR6. فيبقى [[12]] نموذجاً من [[24]] نموذجاً مرخّصاً.",
+        sources: ["belcher05", "eyring16", "oneill16", "cmip6data", "ar6ch7sm", "meehl20", "hausfather22", "epwshiftr", "ccwwg", "ashrae1", "clark78"],
+        limits: [
+          "يحافظ التحويل على تسلسل الطقس الحالي. تتغيّر القيم القصوى بقدر تغيّر المتوسط الشهري والمدى اليومي فقط، ويبقى تكرار موجات الحر ومدتها كما هما اليوم. لا تُضاف جزيرة حرارة حضرية.",
+          "التغيّر نسبةً إلى اليوم ([[2011–2025]]) لا إلى ما قبل العصر الصناعي. يضيف خط أساس من [[15]] سنة ضجيجاً إحصائياً بنحو [[0.25 K]] لكل نموذج وشهر، ونحو [[0.1 K]] في متوسط النماذج الاثني عشر.",
+          "النماذج تختلف فيما بينها. تعرض اللوحة مدى النماذج المنفردة تحت تغيّر متوسط درجة الحرارة وتغيّر أشد الشهور حرّاً.",
+          "الانتقاء بالاستجابة العابرة لا بحساسية المناخ التوازنية (ECS). لبعض النماذج المنتقاة حساسية توازنية فوق المدى المرجّح في AR6.",
+          "يُضرب الإشعاع الكلي والمباشر والمنتشر معاً، فتبقى نسبة المنتشر في كل ساعة كما هي اليوم. أما CCWorldWeatherGen فيعيد حساب الإشعاع المنتشر (Boland-Ridley-Lauret).",
+          "يُزاح الغطاء الغيمي الكلي بأعشار كاملة. ويُرحَّل خطأ التقريب من ساعة إلى أخرى ليتحرك المتوسط الشهري بكامل تغيّر النماذج، وقد يظهر غيم في ساعات صافية.",
+          "يُطبَّق تغيّر الضغط عند مستوى سطح البحر على ضغط المحطة، وهذا مقبول لتغيّرات من بضع مئات من الباسكال.",
+          "البصرة والمدن الساحلية الأخرى: تُعطى نقاط الشبكة البحرية وزناً أقل بحسب نسبة اليابسة. نموذجان لا ينشران نسبة اليابسة فيُستكمَلان استكمالاً ثنائي الخطية عادياً.",
+          "الملف المستقبلي إسقاط وليس تنبؤاً.",
         ],
       },
     ],

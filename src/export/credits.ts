@@ -11,3 +11,13 @@ export const ERA5_CREDIT =
   "Contains modified Copernicus Climate Change Service information 2026. Typical year selected (ISO 15927-4), months joined with 6-hour blends and direct normal irradiance derived by Noor (the full list of changes of each release is in its EPW header and on the Methods page); neither the European Commission nor ECMWF is responsible for any use of this information.";
 
 export const ERA5_CITATION = "Hersbach et al., ERA5 hourly data on single levels, DOI 10.24381/cds.adbb2d47.";
+
+/**
+ * CMIP6 credit for exports that include future-climate results or files (CC BY 4.0, with the
+ * CMIP6 Terms of Use acknowledgement). The full per-model list with data-citation DOIs is
+ * data/future/CMIP6-CREDITS.txt (also in src/architect/future/credits.ts, CMIP6_CREDITS.text).
+ */
+export const CMIP6_CREDIT =
+  "Future climate: contains CMIP6 model output (the CMIP6 multi-model ensemble; Eyring et al. 2016, doi:10.5194/gmd-9-1937-2016; ScenarioMIP, O'Neill et al. 2016, doi:10.5194/gmd-9-3461-2016), licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/; GISS-E2-1-G: CC0 1.0). Changed by Noor: monthly change factors applied to the ERA5 typical year by morphing (Belcher et al. 2005). Model institutions and data citations: Noor Methods page and CMIP6-CREDITS.txt.";
+export const CMIP6_ACKNOWLEDGEMENT =
+  "We acknowledge the World Climate Research Programme, which, through its Working Group on Coupled Modelling, coordinated and promoted CMIP6. We thank the climate modeling groups for producing and making available their model output, the Earth System Grid Federation (ESGF) for archiving the data and providing access, and the multiple funding agencies who support CMIP6 and ESGF.";

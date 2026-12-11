@@ -1,0 +1,425 @@
+{
+ "deltaSha256": "8ff578916a25cc2bf4b407b5d2ae7b2032215cd6199853976a6add537133bc30",
+ "cv": {
+  "repo": "https://github.com/WCRP-CMIP/CMIP6_CVs",
+  "commit": "78a465a7dabb01e357928ea223bc5da871a6e6dc",
+  "files": [
+   "https://raw.githubusercontent.com/WCRP-CMIP/CMIP6_CVs/78a465a7dabb01e357928ea223bc5da871a6e6dc/CMIP6_source_id.json",
+   "https://raw.githubusercontent.com/WCRP-CMIP/CMIP6_CVs/78a465a7dabb01e357928ea223bc5da871a6e6dc/CMIP6_institution_id.json",
+   "https://raw.githubusercontent.com/WCRP-CMIP/CMIP6_CVs/78a465a7dabb01e357928ea223bc5da871a6e6dc/docs/CMIP6_source_id_citation.html"
+  ]
+ },
+ "licenceUrls": {
+  "CC BY 4.0": "https://creativecommons.org/licenses/by/4.0/",
+  "CC0 1.0": "https://creativecommons.org/publicdomain/zero/1.0/"
+ },
+ "acknowledgement": "We acknowledge the World Climate Research Programme, which, through its Working Group on Coupled Modelling, coordinated and promoted CMIP6. We thank the climate modeling groups for producing and making available their model output, the Earth System Grid Federation (ESGF) for archiving the data and providing access, and the multiple funding agencies who support CMIP6 and ESGF.",
+ "references": [
+  {
+   "key": "Eyring2016",
+   "text": "Eyring, V., Bony, S., Meehl, G. A., Senior, C. A., Stevens, B., Stouffer, R. J., and Taylor, K. E. (2016). Overview of the Coupled Model Intercomparison Project Phase 6 (CMIP6) experimental design and organization. Geoscientific Model Development 9, 1937-1958.",
+   "doi": "10.5194/gmd-9-1937-2016"
+  },
+  {
+   "key": "ONeill2016",
+   "text": "O'Neill, B. C., Tebaldi, C., van Vuuren, D. P., Eyring, V., Friedlingstein, P., Hurtt, G., Knutti, R., Kriegler, E., Lamarque, J.-F., Lowe, J., Meehl, G. A., Moss, R., Riahi, K., and Sanderson, B. M. (2016). The Scenario Model Intercomparison Project (ScenarioMIP) for CMIP6. Geoscientific Model Development 9, 3461-3482.",
+   "doi": "10.5194/gmd-9-3461-2016"
+  }
+ ],
+ "models": {
+  "ACCESS-CM2": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "CSIRO-ARCCSS"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.2281"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.2285"
+    }
+   ]
+  },
+  "CNRM-CM6-1": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "CNRM-CERFACS"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.1375"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.1384"
+    }
+   ]
+  },
+  "CNRM-CM6-1-HR": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "CNRM-CERFACS"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.1385"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.1388"
+    }
+   ]
+  },
+  "CNRM-ESM2-1": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "CNRM-CERFACS"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.1391"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.1395"
+    }
+   ]
+  },
+  "CanESM5": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "CCCma"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.1303"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.1317"
+    }
+   ]
+  },
+  "CanESM5-CanOE": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "CCCma"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.10205"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.10207"
+    }
+   ]
+  },
+  "EC-Earth3": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "EC-Earth-Consortium"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.181"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.251"
+    }
+   ]
+  },
+  "EC-Earth3-Veg": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "EC-Earth-Consortium"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.642"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.727"
+    }
+   ]
+  },
+  "EC-Earth3-Veg-LR": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "EC-Earth-Consortium"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.643"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.728"
+    }
+   ]
+  },
+  "FGOALS-g3": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "CAS"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.1783"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.2056"
+    }
+   ]
+  },
+  "FIO-ESM-2-0": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "FIO-QLNM"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.9047"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.9051"
+    }
+   ]
+  },
+  "GFDL-CM4": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "NOAA-GFDL"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.1402"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.9242"
+    }
+   ]
+  },
+  "GFDL-ESM4": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "NOAA-GFDL"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.1407"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.1414"
+    }
+   ]
+  },
+  "GISS-E2-1-G": {
+   "licence": "CC0 1.0",
+   "institutions": [
+    "NASA-GISS"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.1400"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.2074"
+    }
+   ]
+  },
+  "HadGEM3-GC31-LL": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "MOHC",
+    "NERC"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.419"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.10845"
+    }
+   ]
+  },
+  "INM-CM4-8": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "INM"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.1422"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.12321"
+    }
+   ]
+  },
+  "INM-CM5-0": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "INM"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.1423"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.12322"
+    }
+   ]
+  },
+  "IPSL-CM6A-LR": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "IPSL"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.1534"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.1532"
+    }
+   ]
+  },
+  "KACE-1-0-G": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "NIMS-KMA"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.2241"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.2242"
+    }
+   ]
+  },
+  "MIROC6": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "MIROC"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.881"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.898"
+    }
+   ]
+  },
+  "MPI-ESM1-2-HR": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "MPI-M",
+    "DWD",
+    "DKRZ"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.741"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.2450"
+    }
+   ]
+  },
+  "MPI-ESM1-2-LR": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "MPI-M",
+    "AWI",
+    "DKRZ",
+    "DWD"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.742"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.793"
+    }
+   ]
+  },
+  "MRI-ESM2-0": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "MRI"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.621"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.638"
+    }
+   ]
+  },
+  "UKESM1-0-LL": {
+   "licence": "CC BY 4.0",
+   "institutions": [
+    "MOHC",
+    "NERC",
+    "NIMS-KMA",
+    "NIWA"
+   ],
+   "citations": [
+    {
+     "activity": "CMIP",
+     "doi": "10.22033/ESGF/CMIP6.1569"
+    },
+    {
+     "activity": "ScenarioMIP",
+     "doi": "10.22033/ESGF/CMIP6.1567"
+    }
+   ]
+  }
+ },
+ "text": "CMIP6 climate-model data in Noor's Future climate panel\n\nNoor's future weather files contain data derived from CMIP6 model output (the CMIP6 multi-model ensemble; Eyring et al. 2016). Changes by Noor: monthly change factors (2041-2070 and 2071-2100 against 2011-2025; SSP2-4.5 and SSP5-8.5) interpolated to the cities, averaged over the models, and applied to Noor's ERA5 typical years by morphing (Belcher, Hacker and Powell 2005). The CMIP6 data producers are not responsible for these changes or for any use of the result.\n\nLicences (CMIP6 controlled vocabulary, which supersedes the files' own 'license' attributes): CC BY 4.0, https://creativecommons.org/licenses/by/4.0/ ; models licensed CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/ , are marked.\n\nAcknowledgement (CMIP6 Terms of Use): We acknowledge the World Climate Research Programme, which, through its Working Group on Coupled Modelling, coordinated and promoted CMIP6. We thank the climate modeling groups for producing and making available their model output, the Earth System Grid Federation (ESGF) for archiving the data and providing access, and the multiple funding agencies who support CMIP6 and ESGF.\n\nReferences:\n  Eyring, V., Bony, S., Meehl, G. A., Senior, C. A., Stevens, B., Stouffer, R. J., and Taylor, K. E. (2016). Overview of the Coupled Model Intercomparison Project Phase 6 (CMIP6) experimental design and organization. Geoscientific Model Development 9, 1937-1958. https://doi.org/10.5194/gmd-9-1937-2016\n  O'Neill, B. C., Tebaldi, C., van Vuuren, D. P., Eyring, V., Friedlingstein, P., Hurtt, G., Knutti, R., Kriegler, E., Lamarque, J.-F., Lowe, J., Meehl, G. A., Moss, R., Riahi, K., and Sanderson, B. M. (2016). The Scenario Model Intercomparison Project (ScenarioMIP) for CMIP6. Geoscientific Model Development 9, 3461-3482. https://doi.org/10.5194/gmd-9-3461-2016\n\nModels, institutions and data citations (CMIP6 Citation Service, via WCRP-CMIP/CMIP6_CVs commit 78a465a7dabb01e357928ea223bc5da871a6e6dc):\n- ACCESS-CM2 [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f1. CSIRO-ARCCSS (CSIRO (Commonwealth Scientific and Industrial Research Organisation, Aspendale, Victoria 3195, Australia), ARCCSS (Australian Research Council Centre of Excellence for Climate System Science). Mailing address: CSIRO, c/o Simon J. Marsland, 107-121 Station Street, Aspendale, Victoria 3195, Australia)\n    Dix, Martin et al. (2019). CSIRO-ARCCSS ACCESS-CM2 model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.2281\n    Dix, Martin et al. (2019). CSIRO-ARCCSS ACCESS-CM2 model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.2285\n- CNRM-CM6-1 [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f2. CNRM-CERFACS (CNRM (Centre National de Recherches Meteorologiques, Toulouse 31057, France), CERFACS (Centre Europeen de Recherche et de Formation Avancee en Calcul Scientifique, Toulouse 31057, France))\n    Voldoire, Aurore (2018). CNRM-CERFACS CNRM-CM6-1 model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1375\n    Voldoire, Aurore (2019). CNRM-CERFACS CNRM-CM6-1 model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1384\n- CNRM-CM6-1-HR [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f2. CNRM-CERFACS (CNRM (Centre National de Recherches Meteorologiques, Toulouse 31057, France), CERFACS (Centre Europeen de Recherche et de Formation Avancee en Calcul Scientifique, Toulouse 31057, France))\n    Voldoire, Aurore (2019). CNRM-CERFACS CNRM-CM6-1-HR model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1385\n    Voldoire, Aurore (2019). CNRM-CERFACS CNRM-CM6-1-HR model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1388\n- CNRM-ESM2-1 [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f2. CNRM-CERFACS (CNRM (Centre National de Recherches Meteorologiques, Toulouse 31057, France), CERFACS (Centre Europeen de Recherche et de Formation Avancee en Calcul Scientifique, Toulouse 31057, France))\n    Seferian, Roland (2018). CNRM-CERFACS CNRM-ESM2-1 model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1391\n    Seferian, Roland (2019). CNRM-CERFACS CNRM-ESM2-1 model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1395\n- CanESM5 [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f1. CCCma (Canadian Centre for Climate Modelling and Analysis, Environment and Climate Change Canada, Victoria, BC V8P 5C2, Canada)\n    Swart, Neil Cameron et al. (2019). CCCma CanESM5 model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1303\n    Swart, Neil Cameron et al. (2019). CCCma CanESM5 model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1317\n- CanESM5-CanOE [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p2f1. CCCma (Canadian Centre for Climate Modelling and Analysis, Environment and Climate Change Canada, Victoria, BC V8P 5C2, Canada)\n    Swart, Neil Cameron et al. (2019). CCCma CanESM5-CanOE model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.10205\n    Swart, Neil Cameron et al. (2019). CCCma CanESM5-CanOE model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.10207\n- EC-Earth3 [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r4i1p1f1. EC-Earth-Consortium (AEMET, Spain; BSC, Spain; CNR-ISAC, Italy; DMI, Denmark; ENEA, Italy; FMI, Finland; Geomar, Germany; ICHEC, Ireland; ICTP, Italy; IDL, Portugal; IMAU, The Netherlands; IPMA, Portugal; KIT, Karlsruhe, Germany; KNMI, The Netherlands; Lund University, Sweden; Met Eireann, Ireland; NLeSC, The Netherlands; NTNU, Norway; Oxford University, UK; surfSARA, The Netherlands; SMHI, Sweden; Stockholm University, Sweden; Unite ASTR, Belgium; University College Dublin, Ireland; University of Bergen, Norway; University of Copenhagen, Denmark; University of Helsinki, Finland; University of Santiago de Compostela, Spain; Uppsala University, Sweden; Utrecht University, The Netherlands; Vrije Universiteit Amsterdam, the Netherlands; Wageningen University, The Netherlands. Mailing address: EC-Earth consortium, Rossby Center, Swedish Meteorological and Hydrological Institute/SMHI, SE-601 76 Norrkoping, Sweden)\n    EC-Earth Consortium (EC-Earth) (2019). EC-Earth-Consortium EC-Earth3 model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.181\n    EC-Earth Consortium (EC-Earth) (2019). EC-Earth-Consortium EC-Earth3 model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.251\n- EC-Earth3-Veg [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r4i1p1f1. EC-Earth-Consortium (AEMET, Spain; BSC, Spain; CNR-ISAC, Italy; DMI, Denmark; ENEA, Italy; FMI, Finland; Geomar, Germany; ICHEC, Ireland; ICTP, Italy; IDL, Portugal; IMAU, The Netherlands; IPMA, Portugal; KIT, Karlsruhe, Germany; KNMI, The Netherlands; Lund University, Sweden; Met Eireann, Ireland; NLeSC, The Netherlands; NTNU, Norway; Oxford University, UK; surfSARA, The Netherlands; SMHI, Sweden; Stockholm University, Sweden; Unite ASTR, Belgium; University College Dublin, Ireland; University of Bergen, Norway; University of Copenhagen, Denmark; University of Helsinki, Finland; University of Santiago de Compostela, Spain; Uppsala University, Sweden; Utrecht University, The Netherlands; Vrije Universiteit Amsterdam, the Netherlands; Wageningen University, The Netherlands. Mailing address: EC-Earth consortium, Rossby Center, Swedish Meteorological and Hydrological Institute/SMHI, SE-601 76 Norrkoping, Sweden)\n    EC-Earth Consortium (EC-Earth) (2019). EC-Earth-Consortium EC-Earth3-Veg model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.642\n    EC-Earth Consortium (EC-Earth) (2019). EC-Earth-Consortium EC-Earth3-Veg model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.727\n- EC-Earth3-Veg-LR [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f1. EC-Earth-Consortium (AEMET, Spain; BSC, Spain; CNR-ISAC, Italy; DMI, Denmark; ENEA, Italy; FMI, Finland; Geomar, Germany; ICHEC, Ireland; ICTP, Italy; IDL, Portugal; IMAU, The Netherlands; IPMA, Portugal; KIT, Karlsruhe, Germany; KNMI, The Netherlands; Lund University, Sweden; Met Eireann, Ireland; NLeSC, The Netherlands; NTNU, Norway; Oxford University, UK; surfSARA, The Netherlands; SMHI, Sweden; Stockholm University, Sweden; Unite ASTR, Belgium; University College Dublin, Ireland; University of Bergen, Norway; University of Copenhagen, Denmark; University of Helsinki, Finland; University of Santiago de Compostela, Spain; Uppsala University, Sweden; Utrecht University, The Netherlands; Vrije Universiteit Amsterdam, the Netherlands; Wageningen University, The Netherlands. Mailing address: EC-Earth consortium, Rossby Center, Swedish Meteorological and Hydrological Institute/SMHI, SE-601 76 Norrkoping, Sweden)\n    EC-Earth Consortium (EC-Earth) (2020). EC-Earth-Consortium EC-Earth3-Veg-LR model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.643\n    EC-Earth Consortium (EC-Earth) (2020). EC-Earth-Consortium EC-Earth3-Veg-LR model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.728\n- FGOALS-g3 [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f1. CAS (Chinese Academy of Sciences, Beijing 100029, China)\n    Li, Lijuan (2019). CAS FGOALS-g3 model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1783\n    Li, Lijuan (2019). CAS FGOALS-g3 model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.2056\n- FIO-ESM-2-0 [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f1. FIO-QLNM (FIO (First Institute of Oceanography, Ministry of Natural Resources, Qingdao 266061, China), QNLM (Qingdao National Laboratory for Marine Science and Technology, Qingdao 266237, China))\n    Song, Zhenya et al. (2019). FIO-QLNM FIO-ESM2.0 model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.9047\n    Song, Zhenya et al. (2019). FIO-QLNM FIO-ESM2.0 model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.9051\n- GFDL-CM4 [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f1. NOAA-GFDL (National Oceanic and Atmospheric Administration, Geophysical Fluid Dynamics Laboratory, Princeton, NJ 08540, USA)\n    Guo, Huan et al. (2018). NOAA-GFDL GFDL-CM4 model output. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1402\n    Guo, Huan et al. (2018). NOAA-GFDL GFDL-CM4 model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.9242\n- GFDL-ESM4 [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f1. NOAA-GFDL (National Oceanic and Atmospheric Administration, Geophysical Fluid Dynamics Laboratory, Princeton, NJ 08540, USA)\n    Krasting, John P. et al. (2018). NOAA-GFDL GFDL-ESM4 model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1407\n    John, Jasmin G et al. (2018). NOAA-GFDL GFDL-ESM4 model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1414\n- GISS-E2-1-G [CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/], run r1i1p3f1. NASA-GISS (Goddard Institute for Space Studies, New York, NY 10025, USA)\n    NASA Goddard Institute for Space Studies (NASA/GISS) (2018). NASA-GISS GISS-E2.1G model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1400\n    NASA Goddard Institute for Space Studies (NASA/GISS) (2020). NASA-GISS GISS-E2.1G model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.2074\n- HadGEM3-GC31-LL [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f3. MOHC (Met Office Hadley Centre, Fitzroy Road, Exeter, Devon, EX1 3PB, UK); NERC (Natural Environment Research Council, STFC-RAL, Harwell, Oxford, OX11 0QX, UK)\n    Ridley, Jeff et al. (2018). MOHC HadGEM3-GC31-LL model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.419\n    Good, Peter (2019). MOHC HadGEM3-GC31-LL model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.10845\n- INM-CM4-8 [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f1. INM (Institute for Numerical Mathematics, Russian Academy of Science, Moscow 119991, Russia)\n    Volodin, Evgeny et al. (2019). INM INM-CM4-8 model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1422\n    Volodin, Evgeny et al. (2019). INM INM-CM4-8 model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.12321\n- INM-CM5-0 [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f1. INM (Institute for Numerical Mathematics, Russian Academy of Science, Moscow 119991, Russia)\n    Volodin, Evgeny et al. (2019). INM INM-CM5-0 model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1423\n    Volodin, Evgeny et al. (2019). INM INM-CM5-0 model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.12322\n- IPSL-CM6A-LR [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f1. IPSL (Institut Pierre Simon Laplace, Paris 75252, France)\n    Boucher, Olivier et al. (2018). IPSL IPSL-CM6A-LR model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1534\n    Boucher, Olivier et al. (2019). IPSL IPSL-CM6A-LR model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1532\n- KACE-1-0-G [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f1. NIMS-KMA (National Institute of Meteorological Sciences/Korea Meteorological Administration, Climate Research Division, Seoho-bukro 33, Seogwipo-si, Jejudo 63568, Republic of Korea)\n    Byun, Young-Hwa et al. (2019). NIMS-KMA KACE1.0-G model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.2241\n    Byun, Young-Hwa et al. (2019). NIMS-KMA KACE1.0-G model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.2242\n- MIROC6 [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f1. MIROC (JAMSTEC (Japan Agency for Marine-Earth Science and Technology, Kanagawa 236-0001, Japan), AORI (Atmosphere and Ocean Research Institute, The University of Tokyo, Chiba 277-8564, Japan), NIES (National Institute for Environmental Studies, Ibaraki 305-8506, Japan), and R-CCS (RIKEN Center for Computational Science, Hyogo 650-0047, Japan))\n    Tatebe, Hiroaki; Watanabe, Masahiro (2018). MIROC MIROC6 model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.881\n    Shiogama, Hideo et al. (2019). MIROC MIROC6 model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.898\n- MPI-ESM1-2-HR [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f1. MPI-M (Max Planck Institute for Meteorology, Hamburg 20146, Germany); DWD (Deutscher Wetterdienst, Offenbach am Main 63067, Germany); DKRZ (Deutsches Klimarechenzentrum, Hamburg 20146, Germany)\n    Jungclaus, Johann et al. (2019). MPI-M MPIESM1.2-HR model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.741\n    Schupfner, Martin et al. (2019). DKRZ MPI-ESM1.2-HR model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.2450\n- MPI-ESM1-2-LR [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f1. MPI-M (Max Planck Institute for Meteorology, Hamburg 20146, Germany); AWI (Alfred Wegener Institute, Helmholtz Centre for Polar and Marine Research, Am Handelshafen 12, 27570 Bremerhaven, Germany); DKRZ (Deutsches Klimarechenzentrum, Hamburg 20146, Germany); DWD (Deutscher Wetterdienst, Offenbach am Main 63067, Germany)\n    Wieners, Karl-Hermann et al. (2019). MPI-M MPIESM1.2-LR model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.742\n    Wieners, Karl-Hermann et al. (2019). MPI-M MPIESM1.2-LR model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.793\n- MRI-ESM2-0 [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f1. MRI (Meteorological Research Institute, Tsukuba, Ibaraki 305-0052, Japan)\n    Yukimoto, Seiji et al. (2019). MRI MRI-ESM2.0 model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.621\n    Yukimoto, Seiji et al. (2019). MRI MRI-ESM2.0 model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.638\n- UKESM1-0-LL [CC BY 4.0, https://creativecommons.org/licenses/by/4.0/], run r1i1p1f2. MOHC (Met Office Hadley Centre, Fitzroy Road, Exeter, Devon, EX1 3PB, UK); NERC (Natural Environment Research Council, STFC-RAL, Harwell, Oxford, OX11 0QX, UK); NIMS-KMA (National Institute of Meteorological Sciences/Korea Meteorological Administration, Climate Research Division, Seoho-bukro 33, Seogwipo-si, Jejudo 63568, Republic of Korea); NIWA (National Institute of Water and Atmospheric Research, Hataitai, Wellington 6021, New Zealand)\n    Tang, Yongming et al. (2019). MOHC UKESM1.0-LL model output prepared for CMIP6 CMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1569\n    Good, Peter et al. (2019). MOHC UKESM1.0-LL model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation. https://doi.org/10.22033/ESGF/CMIP6.1567\n"
+}

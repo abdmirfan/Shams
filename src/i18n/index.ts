@@ -3,7 +3,12 @@ import { en, type Strings } from "./en";
 
 export type Lang = "en" | "ar";
 const tables: Record<Lang, Strings> = { en, ar };
-let current: Lang = (localStorage.getItem("shams.lang") as Lang) || "en";
+/** Saved language; "en" when storage is missing (workers, plain-node tests) or holds an unknown value. */
+function savedLang(): Lang {
+  const v = typeof localStorage === "undefined" ? null : localStorage.getItem("shams.lang");
+  return v === "ar" || v === "en" ? v : "en";
+}
+let current: Lang = savedLang();
 const listeners = new Set<() => void>();
 
 export const t = (): Strings => tables[current];
