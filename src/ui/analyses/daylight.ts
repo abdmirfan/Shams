@@ -5,7 +5,8 @@
  *
  * Steps of a run (src/daylight/*):
  * 1. Sensors: the floor grid (upward faces of the chosen analysis layers, built in an analysis worker),
- *    lifted to the work plane, facing up.
+ *    lifted to the work plane, facing up. Cells open to the sky (roofs, terraces) and cells with less
+ *    than 2 m clear above them (sills, wall tops) get no sensor (screen.ts); the open ones can be kept.
  * 2. Scene: every triangle with a Radiance modifier from its library material (plastic with visible
  *    reflectance, glass with visible transmittance), written as text in slices that yield to the event
  *    loop (model.ts).
@@ -19,7 +20,7 @@
  */
 import * as THREE from "three";
 import {
-  analysisPool, isColorSetName, niceRange, paletteFor, USER_COLORSETS, type AnalysisGrid, type ColorSetName, type Legend, type SunHoursPool,
+  analysisPool, filterGrid, isColorSetName, niceRange, paletteFor, USER_COLORSETS, type AnalysisGrid, type ColorSetName, type Legend, type SunHoursPool,
 } from "../../analysis";
 import { collectMeshInputs, drawGeometry } from "../../analysis/prepare";
 import { loadBuiltinClimate, type ClimateSource } from "../../climate/builtin";
@@ -30,7 +31,8 @@ import { LIBRARY_VERSION } from "../../materials/library";
 import { getRadianceExec } from "../../daylight/exec";
 import { DEFAULT_METRICS, LM83_OCCUPANCY, type PointMetrics } from "../../daylight/metrics";
 import type { ThinGlassReport } from "../../daylight/glass";
-import { buildRadModel, floorSensors, type DefaultedMaterial } from "../../daylight/model";
+import { buildRadModel, type DefaultedMaterial } from "../../daylight/model";
+import type { FloorScreen } from "../../daylight/screen";
 import { poolReducer } from "../../daylight/pool-reducer";
 import { RTRACE_PARAMS, type RadQuality } from "../../daylight/run";
 import { RCONTRIB_PARAMS } from "../../daylight/annual";
@@ -44,7 +46,7 @@ import { methodsLink } from "../methods";
 import type { TaskHandle } from "../progress";
 import type { ResultExport } from "../results";
 import type { AnalysisHost, AnalysisModule, AnalysisPanel } from "./index";
-import { abortErr, drawLegend, fnum, int, num, numberEl, oneOf, rnd, row, saveCsv, selectEl, Slicer, toggle } from "./urbancommon";
+import { abortErr, bool, drawLegend, fnum, int, num, numberEl, oneOf, rnd, row, saveCsv, selectEl, Slicer, toggle } from "./urbancommon";
 
 // ------------------------------------------------------------------ settings
 
@@ -55,6 +57,8 @@ const SKIES: PointSkyKind[] = ["clear", "intermediate", "overcast", "epw"];
 const QUALITIES: RadQuality[] = ["standard", "high"];
 /** Sensors a run may have, by quality (the annual run costs about half a second of one core per sensor). */
 export const MAX_SENSORS: Record<RadQuality, number> = { standard: 20000, high: 10000 };
+/** Floor cells the screen may look at, as a multiple of MAX_SENSORS (roofs and terraces are left out after it). */
+export const SCREEN_FACTOR = 3;
 /** Floor cells: normals at most about 25 degrees from vertical. */
 export const FLOOR_MIN_NZ = 0.9;
 
@@ -62,6 +66,8 @@ export interface DaylightSettings {
   mode: DaylightMode;
   /** Layers whose upward faces are the floor; null = every analysis layer. */
   layers: string[] | null;
+  /** Keep the floor cells open to the sky (courtyards, terraces); by default they get no sensor. */
+  keepOpen: boolean;
   /** Work plane above the floor face, m. */
   height: number;
   /** Sensor spacing, m. */
@@ -82,7 +88,7 @@ export interface DaylightSettings {
 
 export function defaultDaylightSettings(): DaylightSettings {
   return {
-    mode: "df", layers: null, height: 0.75, cellSize: 0.5, quality: "standard", ground: 0.2,
+    mode: "df", layers: null, keepOpen: false, height: 0.75, cellSize: 0.5, quality: "standard", ground: 0.2,
     sky: "clear", month: 3, day: 21, hour: 12, occStart: LM83_OCCUPANCY.start, occEnd: LM83_OCCUPANCY.end, metric: "da",
   };
 }
@@ -99,6 +105,7 @@ export function cleanDaylightSettings(raw: unknown): DaylightSettings {
   return {
     mode: oneOf(o.mode, MODES, d.mode),
     layers: layers && layers.length ? layers : null,
+    keepOpen: bool(o.keepOpen, d.keepOpen),
     height: num(o.height, 0, 20, d.height),
     cellSize: num(o.cellSize, 0.1, 50, d.cellSize),
     quality: oneOf(o.quality, QUALITIES, d.quality),
@@ -181,6 +188,8 @@ interface Result {
   triangles: number;
   /** Thin glass solids written as one pane; glass that may still be crossed twice. */
   glass: ThinGlassReport;
+  /** Floor cells left out (open to the sky, too little headroom); null when every cell was a sensor. */
+  screen: FloorScreen | null;
   size: number;
   coarsened: boolean;
   seconds: number;
@@ -354,6 +363,8 @@ export class DaylightPanel implements AnalysisPanel {
       lines.push(u.mode === "df" ? `Summary: mean DF ${fnum(r.stats.mean, 2)} %, ${fnum(100 * r.stats.share, 1)} % of the floor at or above ${DF_TARGET} %` : `Summary: mean ${fnum(r.stats.mean, 0)} lx, ${fnum(100 * r.stats.share, 1)} % of the floor at or above ${LUX_TARGET} lx`);
     }
     if (r.defaulted.length) lines.push(`Generic defaults used for: ${r.defaulted.map((d) => `${d.id} (${d.property})`).join(", ")}`);
+    const f = r.screen;
+    if (f) lines.push(`Floor cells screened (one upward ray each): ${fnum(f.open)} open to the sky (${fnum(f.openArea, 1)} m2) ${f.openKept ? "kept on request" : "left out"}; ${fnum(f.low)} with less than ${fnum(f.headroom, 1)} m clear above them (${fnum(f.lowArea, 1)} m2) left out`);
     const g = r.glass;
     lines.push(`Glass: ${fnum(g.solids)} glass solids written as one pane each (${fnum(g.dropped)} triangles, ${fnum(g.droppedArea, 1)} m2 left out); glass possibly crossed twice ${fnum(g.ambiguousArea, 1)} m2; separate glass layers 0.1-0.3 m apart ${fnum(g.layeredArea, 1)} m2`);
     lines.push("Coordinates: metres, Noor model axes");
@@ -410,6 +421,7 @@ export class DaylightPanel implements AnalysisPanel {
         this.after();
       }, busy));
     }
+    out.push(toggle(T.keepOpen, s.keepOpen, (on) => { s.keepOpen = on; this.after(); }, busy), h("p", { class: "muted small" }, T.screenHint));
     return out;
   }
 
@@ -484,6 +496,7 @@ export class DaylightPanel implements AnalysisPanel {
     if (r.defaulted.length) {
       out.push(h("p", { class: "warn small" }, fmt(T.defaulted, { m: r.defaulted.map((d) => `${d.name[lang()]} (${d.property === "vt" ? T.propVt : T.propRefl} ${fnum(d.value, 2)})`).join(", ") })));
     }
+    out.push(...this.screenEls(r));
     out.push(h("p", { class: "muted small" }, fmt(T.sceneInfo, { n: fnum(r.triangles) })));
     if (r.glass.solids) out.push(h("p", { class: "muted small" }, fmt(T.glassSolids, { n: fnum(r.glass.solids) })));
     if (r.glass.ambiguousArea >= 0.01) out.push(h("p", { class: "warn small", role: "alert" }, fmt(T.glassAmbiguous, { a: fnum(r.glass.ambiguousArea, 1) })));
@@ -509,6 +522,20 @@ export class DaylightPanel implements AnalysisPanel {
     return out;
   }
 
+  /** What the screen left out (or kept on purpose). */
+  private screenEls(r: Result): HTMLElement[] {
+    const T = t().daylight;
+    const f = r.screen;
+    if (!f) return [];
+    const out: HTMLElement[] = [];
+    if (f.open) out.push(h("p", { class: "muted small" }, fmt(f.openKept ? T.screenOpenKept : T.screenOpen, { n: fnum(f.open), a: fnum(f.openArea, 1) })));
+    if (f.low) out.push(h("p", { class: "muted small" }, fmt(T.screenLow, { n: fnum(f.low), a: fnum(f.lowArea, 1), h: fnum(f.headroom, 1) })));
+    // Most of the floor left out: say what that usually means (a massing model has no rooms inside).
+    const total = f.kept + f.low + (f.openKept ? 0 : f.open), covered = f.kept - (f.openKept ? f.open : 0);
+    if (covered < 0.25 * total) out.push(h("p", { class: "warn small" }, fmt(T.screenFew, { n: fnum(covered), t: fnum(total) })));
+    return out;
+  }
+
   // ---------------------------------------------------------------- run
 
   private setStage(stage: string, progress: number | null) {
@@ -526,8 +553,9 @@ export class DaylightPanel implements AnalysisPanel {
   private engineStage(mode: DaylightMode, stage: StudyStage, done: number, total: number) {
     const T = t().daylight;
     const base = 0.2, span = 0.78;
+    if (stage === "screen") { this.setStage(T.stageScreen, base); return; }
     if (mode !== "annual") {
-      const f = { sky: 0, octree: 0.15, rays: 0.3 }[stage as "sky" | "octree" | "rays"] ?? 0;
+      const f = { sky: 0.05, octree: 0.15, rays: 0.3 }[stage as "sky" | "octree" | "rays"] ?? 0;
       this.setStage({ sky: T.stageSky, octree: T.stageOctree, rays: T.stageRays }[stage as "sky" | "octree" | "rays"] ?? stage, base + span * f);
       return;
     }
@@ -558,7 +586,7 @@ export class DaylightPanel implements AnalysisPanel {
     this.task = this.host.startTask(T.task, { onCancel: () => ctrl.abort() });
     this.task.update(T.stageGrid, null);
     const slicer = new Slicer();
-    let reducer: ReturnType<typeof poolReducer> | null = null;
+    let reducer = null as ReturnType<typeof poolReducer> | null;
     const pool = (this.pool ??= analysisPool());
     try {
       const t0 = Date.now();
@@ -574,17 +602,18 @@ export class DaylightPanel implements AnalysisPanel {
       }).map((m) => ({ ...m, blocker: false, analysis: true }));
       if (!meshes.length) throw new Error(flags.length ? T.noFloorLayers : T.noLayers);
       const prep = await pool.prepare({ meshes, cellSize: s.cellSize, ground: false, minNormalZ: FLOOR_MIN_NZ }, { signal: ctrl.signal, onStage: () => this.setStage(T.stageGrid, 0.04) });
-      const grid = prep.grids[0];
-      if (!grid || grid.count === 0) throw new Error(T.noFloor);
+      const cells = prep.grids[0];
+      if (!cells || cells.count === 0) throw new Error(T.noFloor);
+      // Sensor cap: on the cells the screen looks at (a multiple of the cap), then on the sensors it keeps.
       const max = MAX_SENSORS[s.quality];
-      if (grid.count > max) {
-        const need = Math.ceil(100 * s.cellSize * Math.sqrt(grid.count / max)) / 100;
-        throw new Error(fmt(T.tooMany, { n: fnum(grid.count), max: fnum(max), q: T.qualityNames[s.quality], s: len(need) }));
-      }
+      const tooMany = (n: number, cap: number, text = T.tooMany) => {
+        const need = Math.ceil(100 * s.cellSize * Math.sqrt(n / cap)) / 100;
+        return new Error(fmt(text, { n: fnum(n), max: fnum(cap), q: T.qualityNames[s.quality], s: len(need) }));
+      };
+      if (cells.count > SCREEN_FACTOR * max) throw tooMany(cells.count, SCREEN_FACTOR * max, T.tooManyCells);
       // The cells' source index counts the chosen meshes only; the common export names layers from the full list.
       const chosenAt = flags.map((c, i) => (c ? i : -1)).filter((i) => i >= 0);
-      for (let c = 0; c < grid.source.length; c++) grid.source[c] = chosenAt[grid.source[c]] ?? grid.source[c];
-      const { points, normals } = floorSensors(grid.centroids, grid.count, s.height);
+      for (let c = 0; c < cells.source.length; c++) cells.source[c] = chosenAt[cells.source[c]] ?? cells.source[c];
 
       // 2. The Radiance scene, in slices.
       this.setStage(T.stageScene, 0.06);
@@ -612,21 +641,30 @@ export class DaylightPanel implements AnalysisPanel {
       if (s.mode === "annual") {
         if (!climate?.text) throw new Error(T.noWeather);
         skyLabel = T.annualSkyLabel;
-        reducer = poolReducer(pool, { sensors: grid.count, occupancy: { start: s.occStart, end: s.occEnd }, metrics: DEFAULT_METRICS, signal: ctrl.signal });
       }
+      const makeReducer = (sensors: number) => (reducer = poolReducer(pool, { sensors, occupancy: { start: s.occStart, end: s.occEnd }, metrics: DEFAULT_METRICS, signal: ctrl.signal }));
 
       // 4. Radiance.
       this.setStage(T.stageSky, 0.2);
       const out = await runStudy({
-        exec, jobId: newJobId(), model: radModel, points, normals, northDeg: north, mode: s.mode, quality: s.quality, ground: s.ground,
-        sky, epwText: climate?.text, reducer: reducer ?? undefined, signal: ctrl.signal,
+        exec, jobId: newJobId(), model: radModel, cells: cells.centroids, count: cells.count, areas: cells.areas, height: s.height,
+        screen: { keepOpen: s.keepOpen },
+        onScreen: (f) => {
+          if (f.kept === 0) throw new Error(fmt(T.noRoomFloor, { o: fnum(f.open), l: fnum(f.low), h: fnum(f.headroom, 1) }));
+          if (f.kept > max) throw tooMany(f.kept, max);
+        },
+        northDeg: north, mode: s.mode, quality: s.quality, ground: s.ground,
+        sky, epwText: climate?.text, reducer: s.mode === "annual" ? makeReducer : undefined, signal: ctrl.signal,
         onStage: (stage, done, total) => this.engineStage(s.mode, stage, done, total),
       });
       if (ctrl.signal.aborted) throw abortErr();
+      // The map, the summary and the CSV are the sensors' cells only.
+      const grid = out.screen ? filterGrid(cells, Array.from(out.screen.keep, Boolean)) : cells;
+      const points = out.points;
 
       const result: Result = {
         grids: [grid], used: s, out, points, areas: grid.areas, stats: null, annual: null,
-        defaulted: radModel.defaulted, triangles: radModel.triangles, glass: radModel.glass, size: grid.size, coarsened: grid.coarsened,
+        defaulted: radModel.defaulted, triangles: radModel.triangles, glass: radModel.glass, screen: out.screen, size: grid.size, coarsened: grid.coarsened,
         seconds: (Date.now() - t0) / 1000, skyLabel, climateLabel: climate?.label ?? null, sun,
         shown: [], legend: { min: 0, max: 1, ticks: [0, 1], palette: this.colorSet },
       };

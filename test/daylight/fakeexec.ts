@@ -11,6 +11,8 @@ export interface FakeExecOptions {
   suns?: number;
   /** Illuminance factor per sensor: RGB value of rtrace is a + b * x. */
   rtrace?: (x: number, y: number, z: number) => number;
+  /** Floor screen (rtrace -oL): distance from the ray start to the first surface above it; Infinity = sky. Default 3 m everywhere. */
+  ceiling?: (x: number, y: number, z: number) => number;
   /** Delay per request (ms), to let cancel and progress be exercised. */
   delayMs?: number;
   /** Coefficient of every sky patch in rcontrib's answer (default 100: about 1 960 lx in the daylight hours). */
@@ -19,7 +21,7 @@ export interface FakeExecOptions {
   failOn?: string;
   /** Called with every request before it is answered (tests use it to disturb a run). */
   onCall?: (req: RadExecRequest) => void;
-  /** Serialises every request to JSON on the calling thread, as the desktop IPC does, and records the largest. */
+  /** Serialises every request to JSON on the calling thread and answers in a later task, as the desktop IPC does; records the largest request. */
   ipc?: boolean;
 }
 
@@ -73,6 +75,8 @@ export function fakeRadExec(o: FakeExecOptions = {}): FakeExec {
       exec.maxJson = Math.max(exec.maxJson, n);
     }
     exec.folders.add(req.jobId);
+    // The desktop IPC answers in a later task (an event), never in the same microtask run.
+    if (o.ipc) await new Promise((r) => setTimeout(r, 0));
     try { return await answer(req, opts); } finally { if (!req.keep) exec.folders.delete(req.jobId); }
   }) as FakeExec;
   const answer = async (req: RadExecRequest, opts: { signal?: AbortSignal }): Promise<RadExecResult> => {
@@ -87,6 +91,11 @@ export function fakeRadExec(o: FakeExecOptions = {}): FakeExec {
       case "gensky": case "gendaylit": return ok({ stdout: "# fake sky\n", files: [] });
       case "oconv": return ok();
       case "rtrace": {
+        if ((req.args ?? []).includes("-oL")) {
+          const c = o.ceiling ?? (() => 3);
+          const text = sensors().map((p) => { const d = c(p[0], p[1], p[2]); return Number.isFinite(d) ? String(d) : "1.000000e+10"; }).join("\n") + "\n";
+          return ok({ files: [{ name: req.stdoutFile ?? "floor.txt", text }] });
+        }
         const f = o.rtrace ?? (() => 0.03);
         const text = sensors().map((p) => { const v = f(p[0], p[1], p[2]); return `${v} ${v} ${v}`; }).join("\n") + "\n";
         return ok({ files: [{ name: "illum.txt", text }] });

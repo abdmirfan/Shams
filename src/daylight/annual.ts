@@ -225,6 +225,8 @@ export interface AnnualInput {
   jobId: string;
   modifiers: RadModifier[];
   scene: string[];
+  /** The scene's files when they are already in the job folder (writeScene); the scene is not written again. */
+  sceneFiles?: string[];
   points: ArrayLike<number>;
   normals: ArrayLike<number>;
   northDeg: number;
@@ -320,7 +322,7 @@ async function annual(a: AnnualInput, n: number): Promise<AnnualRun> {
 
   // 2. Octrees: sky dome + scene; scene + suns. The scene goes into the job folder one piece per request.
   a.onProgress?.("octree", 0, 3);
-  const sceneNames = await writeScene(ctx, a.scene);
+  const sceneNames = a.sceneFiles ?? await writeScene(ctx, a.scene);
   await step(ctx, {
     program: "oconv", args: ["skydome.rad", "materials.rad", ...sceneNames],
     files: [{ name: "skydome.rad", text: SKY_DOME }, { name: "materials.rad", text: modifierText(a.modifiers) }],

@@ -93,6 +93,8 @@ export interface PointInTimeInput {
   modifiers: RadModifier[];
   /** Scene text pieces from sceneChunks (already in the north-up frame). */
   scene: string[];
+  /** The scene's files when they are already in the job folder (writeScene); the scene is not written again. */
+  sceneFiles?: string[];
   /** Sensor points and normals, model axes. */
   points: ArrayLike<number>;
   normals: ArrayLike<number>;
@@ -177,7 +179,7 @@ async function pointInTime(input: PointInTimeInput, n: number): Promise<PointInT
   const s = await stepImpl(input, { ...sky, keep: true }, log);
   const skyText = s.stdout + "\n" + GLOW + "\n";
   input.onProgress?.("octree");
-  const sceneNames = await writeScene(input, input.scene);
+  const sceneNames = input.sceneFiles ?? await writeScene(input, input.scene);
   const files = [{ name: "sky.rad", text: skyText }, { name: "materials.rad", text: modifierText(input.modifiers) }];
   await stepImpl(input, { program: "oconv", args: ["sky.rad", "materials.rad", ...sceneNames], files, stdoutFile: "scene.oct", keep: true }, log);
   input.onProgress?.("rays");

@@ -2,7 +2,8 @@
  * Longest main-thread block of a full annual run on 20 000 sensors. Real worker threads (the analysis
  * worker bundled for Node) do the heavy work as in the app; the Radiance runner is fake and returns
  * synthetic matrices of the real size (146 sky patches x 20 000 sensors, all suns) and serialises every
- * request to JSON as the desktop IPC does (requests.test.ts bounds their size). The block is the
+ * request to JSON and answers it in a later task, as the desktop IPC does (requests.test.ts bounds
+ * their size). The block is the
  * longest gap of a 4 ms timer on the test's main thread during the run, which includes the fake
  * runner's own synthetic-data work, so it is an upper bound on the panel's share.
  */
