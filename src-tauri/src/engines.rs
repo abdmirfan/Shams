@@ -122,7 +122,9 @@ pub fn engine_status(state: tauri::State<'_, EngineState>) -> Status {
 /// is in use. Returns the folder now in use.
 #[tauri::command]
 pub async fn engine_set_root(state: tauri::State<'_, EngineState>, path: Option<String>) -> Result<String, String> {
-    let chosen = path.map(|p| PathBuf::from(p.trim())).filter(|p| !p.as_os_str().is_empty());
+    // Trailing separators go (L-7: "D:\\x\\link\\" might be opened through the link); "/" stays as it is, to be refused.
+    let chosen = path.map(|p| { let t = p.trim(); let u = t.trim_end_matches(['\\', '/']); PathBuf::from(if u.is_empty() { t } else { u }) })
+        .filter(|p| !p.as_os_str().is_empty());
     if let Some(c) = &chosen { root::check_chosen(c)?; }
     use std::sync::atomic::Ordering;
     if state.switching.swap(true, Ordering::SeqCst) { return Err("The engine folder is already being changed.".into()); }

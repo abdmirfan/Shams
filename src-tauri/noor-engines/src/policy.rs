@@ -156,7 +156,8 @@ const EXPRESSION_PROGRAMS: &[&str] = &["rcalc", "rcontrib", "pcomb"];
 /// unknown option before a `-e` makes its value no expression (C-4, N-3),
 /// which is then checked as a file name.
 fn arity(program: &str, opt: &str) -> Option<usize> {
-    if !opt.starts_with('-') || opt.len() < 2 { return Some(0); } // a positional word
+    // A plain word (or "-") ends the options for rcalc; an -e after it is a file name (L-6).
+    if !opt.starts_with('-') || opt.len() < 2 { return None; }
     Some(match (program, opt) {
         ("pcomb", "-x" | "-y" | "-f" | "-e" | "-s") => 1,
         ("pcomb", "-c") => 3,
@@ -656,6 +657,7 @@ mod tests {
         assert!(check_args("rcontrib", &strs(&["-e", "a\"b"])).is_err());
         assert!(check_args("rtrace", &strs(&["$HOME"])).is_err());
         assert!(check_args("rcalc", &strs(&["-e", "$1=$1/179"])).is_ok());
+        assert!(check_args("rcalc", &strs(&["d.txt", "-e", "MF:1"])).is_err());
         // The daylight module's real rcontrib call (src/daylight/annual.ts) stays allowed.
         assert!(check_args("rcontrib", &strs(&["-I+", "-h-", "-faf", "-ab", "6", "-ad", "32768", "-lw", "1e-6", "-lr", "-12", "-dt", "0", "-dc", "1", "-ds", "0.05", "-dr", "3",
             "-dp", "512", "-st", "0.15", "-ss", "1", "-e", "MF:1", "-f", "reinhart.cal", "-b", "rbin", "-bn", "Nrbins", "-m", "sky_glow", "sky.oct"])).is_ok());
