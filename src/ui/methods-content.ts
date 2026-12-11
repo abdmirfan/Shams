@@ -13,8 +13,8 @@ import { ERA5_CITATION, ERA5_CREDIT } from "../export/credits";
 import { TREE_PRESETS } from "../urban/trees";
 import { otherReleaseNotes, weatherElevationLimit, weatherMethod } from "./methods-weather";
 
-export type SectionId = "model" | "materials" | "sun" | "sunHours" | "radiation" | "pv" | "sky" | "solarAccess" | "trees" | "daylight" | "windrose" | "psychro" | "monthly" | "comfort" | "weather";
-export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "sunHours", "radiation", "pv", "sky", "solarAccess", "trees", "daylight", "windrose", "psychro", "monthly", "comfort", "weather"];
+export type SectionId = "model" | "materials" | "sun" | "sunHours" | "radiation" | "pv" | "sky" | "solarAccess" | "trees" | "groundTemp" | "daylight" | "windrose" | "psychro" | "monthly" | "comfort" | "weather";
+export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "sunHours", "radiation", "pv", "sky", "solarAccess", "trees", "groundTemp", "daylight", "windrose", "psychro", "monthly", "comfort", "weather"];
 
 export interface Validation {
   /** Four column titles: what, against what, cases, largest difference. */
@@ -44,6 +44,11 @@ export interface MethodsContent {
 
 /** Citations stay in their original language and Latin script in both languages. */
 export const SOURCES: Record<string, string> = {
+  eplus242: "U.S. Department of Energy (2024). EnergyPlus Version 24.2 Engineering Reference: Outside Surface Heat Balance (DOE-2 and TARP convection, Walton natural convection, MoWiTT forced convection, surface roughness multipliers), Local Wind Speed Calculations (terrain exponents and boundary-layer thickness) and Conduction Finite Difference Solution Algorithm. Also used as the reference program for the validation (EnergyPlus 24.2.0, BSD-3).",
+  walton83: "Walton, G.N. (1983). Thermal Analysis Research Program reference manual. NBSIR 83-2655, National Bureau of Standards (natural convection on tilted surfaces; the constants as quoted by the EnergyPlus Engineering Reference).",
+  yazdanian94: "Yazdanian, M., Klems, J.H. (1994). Measurement of the exterior convective film coefficient for windows in low-rise buildings. ASHRAE Transactions 100(1), 1087-1096 (MoWiTT: windward a = 3.26, b = 0.89).",
+  asce05: "ASCE-EWRI (2005). The ASCE Standardized Reference Evapotranspiration Equation. American Society of Civil Engineers (surface resistance of a short irrigated grass: 50 s/m by day, 200 s/m at night, hourly time step).",
+  allen98: "Allen, R.G., Pereira, L.S., Raes, D., Smith, M. (1998). Crop evapotranspiration: guidelines for computing crop water requirements. FAO Irrigation and Drainage Paper 56 (saturation vapour pressure, eq. 11; psychrometric relations).",
   ifc4: "buildingSMART International (2018). Industry Foundation Classes IFC4 ADD2 TC1 (ISO 16739-1:2018): IfcWindow, IfcCurtainWall, IfcPlate, IfcFurnishingElement, IfcDistributionElement.",
   hbmod: "Ladybug Tools (n.d.). honeybee-radiance modifier library, generic exterior window (read for the default value only; no code is used).",
   noaa: "NOAA Global Monitoring Laboratory (n.d.). Solar Calculation Details. gml.noaa.gov/grad/solcalc/calcdetails.html",
@@ -339,6 +344,33 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           "لم تُقارَن بقياسات الظل أو الإشعاع تحت الأشجار في العراق.",
         ],
         extra: TREE_PRESETS.map((p) => `[[τ ${p.tree.tauLeaf}]] · ${p.names.ar}: ${p.tauBasis === "literature" ? "من الأدبيات" : "مفترضة"}.`),
+      },
+      {
+        id: "groundTemp",
+        title: "Ground temperature (U4): surface temperature of paving, soil, grass and water",
+        method:
+          "Each ground cell is a column of ground [[2 m]] deep, solved in one dimension (heat flows only up and down) by implicit finite volumes: nodes [[4 mm]] apart at the surface and at every change of material, growing by [[×1.25]] downwards (about [[36]] nodes), a time step of [[5 min]] and two linearised passes per step. The bottom is held at the annual mean air temperature of the climate file. The model starts [[10]] days (you can change it) before the day shown, from a straight line between the first air temperature and the bottom, and runs through the file's real weather; only the last day is shown. The air temperature is interpolated linearly inside each hour (the file's values are at the end of each hour); the other weather values hold for the whole hour. The surface balance is α·G + ε·[F_sky·L_sky + (1 − F_sky)·σ·Ta⁴] − ε·σ·Ts⁴ − h_c·(Ts − Ta) − λE = conduction into the ground, with α the material's solar absorptance (1 − albedo), ε its emissivity, L_sky the file's horizontal infrared radiation, Ta the air temperature and σ the Stefan-Boltzmann constant. G is the sun and sky that reach the cell: the direct normal radiation times the cosine of the sun's angle for every hour the sun is visible from the cell, plus the diffuse sky of the Perez model split into [[145]] Tregenza patches, each visible patch counted with its cosine; both pass through tree crowns at the crown's transmittance τ (the leafless τ in leaf-off months). F_sky is the cell's cosine-weighted sky view (crowns counted by their τ); the rest of the view (buildings, trees) is taken to radiate at air temperature. Convection is DOE-2 as in EnergyPlus: h_c = h_n + R_f·(√(h_n² + (a·V^b)²) − h_n), with Walton's natural convection for an upward surface, h_n = 9.482·|ΔT|^⅓/(7.283 − 1) when the surface is warmer than the air and 1.810·|ΔT|^⅓/(1.382 + 1) when cooler, MoWiTT's windward a = [[3.26]], b = [[0.89]], and the roughness multiplier R_f of the material (Walton's six classes). V is the wind of the file (at [[10 m]] over open country) brought to [[1.1 m]] over the site's terrain with the EnergyPlus power law, V = V₁₀·(270/10)^0.14·(1.1/δ)^α, α and δ [[0.22]] and [[370 m]] for suburbs ([[0.14]], [[270 m]] open; [[0.33]], [[460 m]] city centre). Evaporation λE is used for grass and water only: λE = ρ·c_p·(e_s(Ts) − e_a)/(γ·(r_a + r_s)), with r_a = ρ·c_p/h_c, e_s from the Tetens formula of FAO-56, e_a from the air's relative humidity, and r_s [[50 s/m]] by day and [[200 s/m]] at night for an irrigated lawn (ASCE-EWRI 2005), [[0]] for water. Water is a single well-mixed layer [[0.5 m]] deep. Build-ups (assumed, typical): asphalt [[100 mm]]; concrete or light paving [[50 mm]] on a [[30 mm]] sand bed; dry soil and sand [[300 mm]]; grass on moist soil to the surface; every build-up on moist silty clay (λ [[1.5 W/m·K]], ρ [[1800 kg/m³]], c [[1670 J/kg·K]]) to [[2 m]]. Thermal properties, absorptance, emissivity and roughness come from the material library. Cells are of two kinds. The model's own ground surfaces: analysis surfaces that face up within [[30°]] and lie within [[0.3 m]] of the ground (paving or lawn slabs, pools), each cell on its own material. And the ground grid around them at the model's lowest point (cells inside building footprints left out), on the open-ground material you choose, or on the material of a context surface (or one wound face-down) lying on it within [[0.3 m]], the highest when several do; a ground cell under an upward analysis surface is left out, because that surface's own cell stands for it. Cells that see no sky at all, such as a floor slab inside a building, are left out. A material that is not one of the ground build-ups is laid [[50 mm]] thick on the moist soil, and one with no thermal values in the library is replaced by dry soil, as the results say. Cells with the same material, sun, sky and trees share one solution.",
+        sources: ["eplus242", "walton83", "yazdanian94", "asce05", "allen98", "perez93", "tregenza87", "noaa"],
+        limits: [
+          "One dimension per cell: no heat flows sideways, so the edge of a shadow is sharp in the ground temperature too, and a cell does not warm its neighbour.",
+          "Walls and trees around a cell are taken to radiate at air temperature. In a narrow street the sunlit walls are hotter than the air, so the ground there is somewhat cooler in the model than in reality, mostly at night; sunlight reflected by the walls onto the ground is not counted either.",
+          "One wind speed for the whole site, from the climate file, reduced to [[1.1 m]] by the terrain; the shelter of buildings and trees is not modelled, so a closed courtyard loses heat by convection as fast as an open square.",
+          "Grass is an irrigated lawn that never runs short of water; dry or dormant grass behaves like dry soil, so pick that instead. Water is a still pool, well mixed, with no pump, inflow or shade from its edges; evaporation uses the same convection coefficient as the dry ground.",
+          "The build-ups and the [[2 m]] depth with a fixed bottom temperature are assumptions. The ground grid is flat at the model's lowest point: it does not follow a terrain model, and raised plazas or roofs are not ground cells.",
+          "The EnergyPlus Engineering Reference prints Walton's constant as 7.283 for outside surfaces and 7.238 for inside ones; Noor uses 7.283. The two give the same convection to within [[1 %]] of its natural part; the hourly coefficient matched EnergyPlus's own output equally well with either.",
+          "Not compared with measured surface temperatures in Iraq.",
+        ],
+        validation: {
+          head: ["What was compared", "Against", "Cases", "Largest difference"],
+          rows: [
+            ["Asphalt [[100 mm]] on soil, open, Baghdad 11 to 31 July, same climate file and properties", "EnergyPlus 24.2.0 (conduction finite difference, DOE-2 convection, suburbs), outside face temperature", "[[504]] hours", "RMSE [[0.21 °C]], mean [[−0.10 °C]]; daily peaks within [[0.46 °C]] (test limits [[1.5 °C]] and [[2 °C]])"],
+            ["Deep soil under a daily sine of sunshine with a fixed convection coefficient", "closed-form periodic solution (hour means)", "[[24]] hours", "[[0.053 °C]] on an amplitude of [[11.5 °C]]"],
+            ["Energy balance over a day: gains at the surface against heat conducted into the ground and stored", "the same run's fluxes", "[[1]] day", "[[0.3 %]]"],
+            ["Time step [[5 min]] against [[1 min]]; [[36]] nodes against [[109]]", "the finer run", "a hot July day", "[[0.10 °C]]; [[0.03 °C]]"],
+            ["An open cell run through the analysis pipeline (rays, sky, workers)", "the same model fed with independently summed sun and sky", "[[24]] hours", "[[0.00 °C]]"],
+          ],
+          note: "Baghdad, 21 July (air [[32.6]] to [[45.3 °C]]), open cells: aged asphalt [[31]] to [[72 °C]], concrete paving [[30]] to [[66 °C]], light paving [[29]] to [[54 °C]], dry soil [[27]] to [[71 °C]], irrigated grass [[24]] to [[39 °C]], a pool [[28]] to [[33 °C]]. A wall's afternoon shade lowered the asphalt at 15:00 from [[61]] to [[47 °C]], and a dense crown lowered the daily peak from [[71]] to [[42 °C]].",
+        },
       },
       {
         id: "daylight",
@@ -692,6 +724,33 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
             ["سياج ظل على موقع مربع، شمس الشتاء", "ارتفاع السياج + [[d tan α]] إلى الحدود الشمالية والشرقية والغربية", "[[100]] خلية", "[[0.0005 م]] (حد الاختبار)"],
           ],
           note: "هذه اختبارات للشيفرة مقابل هندسة يدوية وقيم تحليلية. ولم تُقارَن المغلَّفات بعدُ مع مغلَّف شمسي من برنامج آخر على موقع حقيقي.",
+        },
+      },
+      {
+        id: "groundTemp",
+        title: "حرارة الأرض (U4): حرارة سطح الرصف والتربة والعشب والماء",
+        method:
+          "كل خلية أرض عمود من الأرض بعمق [[2 م]] يُحلّ في بُعد واحد (الحرارة تنتقل صعوداً ونزولاً فقط) بطريقة الحجوم المحددة الضمنية: عُقد تبعد [[4 مم]] عند السطح وعند كل تغيّر في المادة وتزداد بنسبة [[×1.25]] نحو الأسفل (نحو [[36]] عقدة)، وخطوة زمنية [[5 دقائق]] مع تمريرتين خطّيتين في كل خطوة. ويُثبَّت القاع عند المتوسط السنوي لحرارة الهواء في ملف المناخ. ويبدأ النموذج قبل اليوم المعروض بـ [[10]] أيام (يمكنك تغييرها) من خط مستقيم بين أول حرارة للهواء والقاع، ويجري عبر الطقس الفعلي للملف؛ ولا يُعرض إلا اليوم الأخير. وتُستكمَل حرارة الهواء خطّياً داخل كل ساعة (قيم الملف في نهاية كل ساعة)؛ وتبقى قيم الطقس الأخرى ثابتة طوال الساعة. وموازنة السطح هي α·G + ε·[F_sky·L_sky + (1 − F_sky)·σ·Ta⁴] − ε·σ·Ts⁴ − h_c·(Ts − Ta) − λE = التوصيل إلى الأرض، حيث α امتصاصية المادة الشمسية (1 − الألبيدو) وε انبعاثيتها وL_sky الإشعاع تحت الأحمر الأفقي في الملف وTa حرارة الهواء وσ ثابت ستيفان-بولتزمان. وG هو الشمس والسماء الواصلتان إلى الخلية: الإشعاع المباشر العمودي مضروباً في جيب تمام زاوية الشمس لكل ساعة تُرى فيها الشمس من الخلية، مضافاً إليه السماء المنتشرة بنموذج Perez مقسّمة إلى [[145]] رقعة Tregenza، تُحسب كل رقعة مرئية بجيب تمامها؛ ويمرّ كلاهما عبر تيجان الأشجار بنفاذية التاج τ (وτ العارية في أشهر التساقط). وF_sky معامل رؤية السماء للخلية موزوناً بجيب التمام (والتيجان محسوبة بـ τ)؛ ويُعدّ باقي المنظر (المباني والأشجار) مشعّاً بحرارة الهواء. والحمل الحراري بطريقة DOE-2 كما في EnergyPlus: h_c = h_n + R_f·(√(h_n² + (a·V^b)²) − h_n)، مع الحمل الطبيعي لـ Walton لسطح متجه إلى الأعلى، h_n = 9.482·|ΔT|^⅓/(7.283 − 1) حين يكون السطح أسخن من الهواء و1.810·|ΔT|^⅓/(1.382 + 1) حين يكون أبرد، وقيم MoWiTT لجهة الرياح a = [[3.26]] وb = [[0.89]]، ومعامل الخشونة R_f للمادة (فئات Walton الست). وV رياح الملف (على [[10 م]] فوق أرض مفتوحة) منقولة إلى [[1.1 م]] فوق تضاريس الموقع بقانون القوى في EnergyPlus، V = V₁₀·(270/10)^0.14·(1.1/δ)^α، وα وδ هما [[0.22]] و[[370 م]] للضواحي ([[0.14]] و[[270 م]] للأرض المفتوحة؛ [[0.33]] و[[460 م]] لمركز المدينة). ويُستعمل التبخر λE للعشب والماء فقط: λE = ρ·c_p·(e_s(Ts) − e_a)/(γ·(r_a + r_s))، حيث r_a = ρ·c_p/h_c وe_s من صيغة Tetens في FAO-56 وe_a من الرطوبة النسبية للهواء، وr_s يساوي [[50 ث/م]] نهاراً و[[200 ث/م]] ليلاً للعشب المروي (ASCE-EWRI 2005) و[[0]] للماء. والماء طبقة واحدة تامة الخلط بعمق [[0.5 م]]. وطبقات الأرض (مفترضة، نموذجية): إسفلت [[100 مم]]؛ رصف خرساني أو فاتح [[50 مم]] على فرشة رمل [[30 مم]]؛ تربة جافة ورمل [[300 مم]]؛ عشب على تربة رطبة حتى السطح؛ وكل ذلك فوق طين غريني رطب (λ [[1.5 واط/م·ك]]، ρ [[1800 كغ/م³]]، c [[1670 جول/كغ·ك]]) حتى [[2 م]]. وتؤخذ الخصائص الحرارية والامتصاصية والانبعاثية والخشونة من مكتبة المواد. والخلايا نوعان. أسطح الأرض في النموذج نفسه: أسطح التحليل المتجهة إلى الأعلى بميل لا يزيد على [[30°]] وعلى ارتفاع لا يزيد على [[0.3 م]] فوق الأرض (بلاطات رصف أو عشب، أحواض)، وكل خلية على مادتها. وشبكة الأرض حولها عند أخفض نقطة في النموذج (وتُستبعد الخلايا داخل مساقط المباني)، على مادة الأرض المكشوفة التي تختارها، أو على مادة سطح سياق (أو سطح وجهه إلى الأسفل) يقع عليها ضمن [[0.3 م]]، والأعلى إن تعدّدت؛ وتُستبعد خلية الأرض الواقعة تحت سطح تحليل متجه إلى الأعلى لأن خلية ذلك السطح تمثّلها. وتُستبعد الخلايا التي لا ترى السماء إطلاقاً، كبلاطة أرضية داخل مبنى. والمادة التي ليست من طبقات الأرض توضع بسمك [[50 مم]] على التربة الرطبة، وما لا قيم حرارية له في المكتبة يُستبدل بتربة جافة كما تذكر النتائج. والخلايا المتشابهة في المادة والشمس والسماء والأشجار تتشارك حلاً واحداً.",
+        sources: ["eplus242", "walton83", "yazdanian94", "asce05", "allen98", "perez93", "tregenza87", "noaa"],
+        limits: [
+          "بُعد واحد لكل خلية: لا تنتقل الحرارة جانبياً، لذا تكون حافة الظل حادة في حرارة الأرض أيضاً، ولا تدفّئ الخلية جارتها.",
+          "تُعدّ الجدران والأشجار حول الخلية مشعّة بحرارة الهواء. وفي الشارع الضيق تكون الجدران المشمسة أسخن من الهواء، فتكون الأرض هناك في النموذج أبرد قليلاً منها في الواقع، ولا سيما ليلاً؛ ولا يُحسب أيضاً ضوء الشمس المنعكس عن الجدران على الأرض.",
+          "سرعة رياح واحدة للموقع كله، من ملف المناخ، مخفّضة إلى [[1.1 م]] بحسب التضاريس؛ ولا يُنمذج احتماء المكان بالمباني والأشجار، فيفقد الفناء المغلق حرارته بالحمل بالسرعة نفسها التي تفقدها ساحة مفتوحة.",
+          "العشب مرجة مروية لا ينقصها الماء أبداً؛ والعشب الجاف أو الساكن يسلك سلوك التربة الجافة فاختر تلك بدلاً منه. والماء حوض ساكن تام الخلط بلا مضخة ولا تدفق ولا ظل من حوافه؛ ويستعمل التبخر معامل الحمل نفسه للأرض الجافة.",
+          "طبقات الأرض وعمق [[2 م]] بحرارة قاع ثابتة افتراضات. وشبكة الأرض مستوية عند أخفض نقطة في النموذج: لا تتبع نموذج تضاريس، والساحات المرتفعة والسطوح ليست خلايا أرض.",
+          "يطبع المرجع الهندسي لـ EnergyPlus ثابت Walton بقيمة 7.283 للأسطح الخارجية و7.238 للداخلية؛ ويستعمل نور 7.283. والقيمتان تعطيان الحمل نفسه بفارق أقل من [[1 %]] من جزئه الطبيعي؛ وطابق المعامل الساعي ناتج EnergyPlus نفسه بالقدر ذاته بأيٍّ منهما.",
+          "لم تُقارَن بحرارة أسطح مقاسة في العراق.",
+        ],
+        validation: {
+          head: ["ما قورن", "مقابل", "الحالات", "أكبر فرق"],
+          rows: [
+            ["إسفلت [[100 مم]] على تربة، مكشوف، بغداد من 11 إلى 31 تموز، بملف المناخ والخصائص نفسها", "EnergyPlus 24.2.0 (الفروق المحددة للتوصيل، حمل DOE-2، ضواحٍ)، حرارة الوجه الخارجي", "[[504]] ساعة", "جذر متوسط مربع الخطأ [[0.21 °م]]، والمتوسط [[−0.10 °م]]؛ والقمم اليومية ضمن [[0.46 °م]] (حدود الاختبار [[1.5 °م]] و[[2 °م]])"],
+            ["تربة عميقة تحت شمس يومية جيبية مع معامل حمل ثابت", "الحل الدوري المغلق (متوسطات ساعية)", "[[24]] ساعة", "[[0.053 °م]] على سعة [[11.5 °م]]"],
+            ["موازنة الطاقة خلال يوم: المكاسب عند السطح مقابل الحرارة الموصولة إلى الأرض والمخزونة", "تدفقات التشغيل نفسه", "يوم [[1]]", "[[0.3 %]]"],
+            ["خطوة [[5 دقائق]] مقابل [[1 دقيقة]]؛ [[36]] عقدة مقابل [[109]]", "التشغيل الأدق", "يوم حار من تموز", "[[0.10 °م]]؛ [[0.03 °م]]"],
+            ["خلية مكشوفة عبر خط التحليل كاملاً (الأشعة، السماء، العمليات الخلفية)", "النموذج نفسه مغذّى بشمس وسماء مجموعتين بشكل مستقل", "[[24]] ساعة", "[[0.00 °م]]"],
+          ],
+          note: "بغداد، 21 تموز (الهواء من [[32.6]] إلى [[45.3 °م]])، خلايا مكشوفة: إسفلت قديم من [[31]] إلى [[72 °م]]، رصف خرساني من [[30]] إلى [[66 °م]]، رصف فاتح من [[29]] إلى [[54 °م]]، تربة جافة من [[27]] إلى [[71 °م]]، عشب مروي من [[24]] إلى [[39 °م]]، حوض ماء من [[28]] إلى [[33 °م]]. وخفّض ظل جدار بعد الظهر الإسفلت عند الساعة 15:00 من [[61]] إلى [[47 °م]]، وخفّض تاج كثيف القمة اليومية من [[71]] إلى [[42 °م]].",
         },
       },
       {

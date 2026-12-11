@@ -139,11 +139,16 @@ export async function runGroundTemperature(a: GroundRunInput): Promise<GroundRun
       return { args, transfer: [args.points.buffer, args.normals.buffer, args.skyBits.buffer, args.sunBits.buffer, args.profile.buffer] };
     });
   }
-  const parts = await a.pool.mapChunks<GroundCellsResult>(
-    { fn: "groundSetup", args: { key, setup, trees: a.trees?.length ? a.trees : null } }, "groundChunk", chunks,
-    { signal: a.signal, onProgress: (f) => a.onProgress?.("model", f) },
-  );
-  await a.pool.callAll("groundRelease", {});
+  let parts: GroundCellsResult[];
+  try {
+    parts = await a.pool.mapChunks<GroundCellsResult>(
+      { fn: "groundSetup", args: { key, setup, trees: a.trees?.length ? a.trees : null } }, "groundChunk", chunks,
+      { signal: a.signal, onProgress: (f) => a.onProgress?.("model", f) },
+    );
+  } finally {
+    // Free the workers' copy of the setup also when the run fails or is cancelled.
+    await a.pool.callAll("groundRelease", {}).catch(() => undefined);
+  }
   const surface = new Float32Array(n * 24), skyView = new Float32Array(n), absorbed = new Float32Array(n);
   let o = 0, runs = 0;
   for (const p of parts) {

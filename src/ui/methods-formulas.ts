@@ -1035,6 +1035,90 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
     ],
   },
 
+  // ===================================================================== groundTemp (src/urban/groundtemp.ts, groundcells.ts, groundrun.ts)
+  groundTemp: {
+    groups: [
+      {
+        en: "Sun and sky on the cell", ar: "الشمس والسماء على الخلية",
+        eqs: [
+          {
+            en: "Shortwave reaching the cell in hour h", ar: "الإشعاع القصير الموجة الواصل إلى الخلية في الساعة h",
+            tex: r`G_h = \sum_{p=1}^{145} V_p\,\tau_p\,D_{h,p}\,\max(\mathbf{n}\cdot\mathbf{s}_p,0) \;+\; V_{\odot}\,\tau_{\odot}\,I_{\mathrm{dn},h}\,\max(\mathbf{n}\cdot\mathbf{s}_{\odot},0)`,
+            where: [
+              s(r`D_{h,p}`, "diffuse irradiance of Tregenza patch p in hour h, normal to the patch (Perez sky)", "الإشعاع المنتشر لرقعة Tregenza رقم p في الساعة h، عمودياً على الرقعة (سماء Perez)", "W/m²"),
+              s(r`I_{\mathrm{dn},h}`, "direct normal irradiance of the hour", "الإشعاع المباشر العمودي للساعة", "W/m²"),
+              s(r`V_p,\,V_{\odot}`, "1 if the ray from the cell (0.1 m above it) reaches the patch centre or the sun, 0 if the model blocks it", "[[1]] إذا وصل الشعاع من الخلية (على [[0.1 م]] فوقها) إلى مركز الرقعة أو الشمس، و[[0]] إذا حجبه النموذج", "–"),
+              s(r`\tau_p,\,\tau_{\odot}`, "product of the transmittances of the tree crowns on the ray (leafless value in leaf-off months; 1 with no tree)", "حاصل ضرب نفاذيات تيجان الأشجار على الشعاع (قيمة التاج العاري في أشهر التساقط؛ [[1]] بلا أشجار)", "–"),
+            ],
+          },
+          {
+            en: "Sky view of the cell", ar: "رؤية السماء للخلية",
+            tex: r`F_{\mathrm{sky}} = \frac{\sum_p V_p\,\tau_p\,\max(\mathbf{n}\cdot\mathbf{s}_p,0)\,\Omega_p}{\sum_p \max(s_{p,z},0)\,\Omega_p}`,
+            where: [s(r`\Omega_p`, "solid angle of patch p", "الزاوية المجسمة للرقعة p", "sr")],
+            noteEn: "τ of the day shown is used for the whole run.", noteAr: "تُستعمل τ اليوم المعروض للتشغيل كله.",
+          },
+        ],
+      },
+      {
+        en: "Surface energy balance", ar: "موازنة الطاقة عند السطح",
+        eqs: [
+          {
+            en: "Net heat into the surface", ar: "صافي الحرارة الداخلة إلى السطح",
+            tex: r`q(T_s) = \alpha G + \varepsilon\left[F_{\mathrm{sky}} L_{\mathrm{sky}} + (1-F_{\mathrm{sky}})\,\sigma T_a^{4}\right] - \varepsilon\sigma T_s^{4} - h_c\,(T_s - T_a) - \lambda E`,
+            where: [
+              s(r`\alpha,\,\varepsilon`, "solar absorptance and thermal emissivity of the surface material", "الامتصاصية الشمسية والانبعاثية الحرارية لمادة السطح", "–"),
+              s(r`L_{\mathrm{sky}}`, "horizontal infrared radiation from the sky (climate file)", "الإشعاع تحت الأحمر الأفقي من السماء (ملف المناخ)", "W/m²"),
+              s(r`T_a,\,T_s`, "air and surface temperature (K in the σT⁴ terms); T_a interpolated linearly inside the hour", "حرارة الهواء والسطح (بالكلفن في حدود σT⁴)؛ وT_a مستكمَلة خطّياً داخل الساعة", "°C"),
+              s(r`\sigma`, "Stefan-Boltzmann constant, 5.670374419 × 10⁻⁸", "ثابت ستيفان-بولتزمان [[5.670374419 × 10⁻⁸]]", "W/m²K⁴"),
+            ],
+          },
+          {
+            en: "Convection (DOE-2, as EnergyPlus)", ar: "الحمل الحراري (DOE-2، كما في EnergyPlus)",
+            tex: r`h_n = \begin{cases} \dfrac{9.482\,|\Delta T|^{1/3}}{7.283 - 1} & T_s > T_a \\[1ex] \dfrac{1.810\,|\Delta T|^{1/3}}{1.382 + 1} & T_s < T_a \end{cases} \qquad h_c = h_n + R_f\left(\sqrt{h_n^{2} + \left(3.26\,V^{0.89}\right)^{2}} - h_n\right)`,
+            where: [
+              s(r`\Delta T`, "air minus surface temperature", "حرارة الهواء ناقص حرارة السطح", "K"),
+              s(r`R_f`, "roughness multiplier of the material: 2.17, 1.67, 1.52, 1.13, 1.11 or 1.00 (very rough to very smooth)", "معامل خشونة المادة: [[2.17]] أو [[1.67]] أو [[1.52]] أو [[1.13]] أو [[1.11]] أو [[1.00]] (من الخشن جداً إلى الأملس جداً)", "–"),
+            ],
+          },
+          {
+            en: "Wind at 1.1 m", ar: "الرياح على ارتفاع 1.1 م",
+            tex: r`V = V_{10}\left(\frac{270}{10}\right)^{0.14}\left(\frac{1.1}{\delta}\right)^{\alpha_t}`,
+            where: [
+              s(r`V_{10}`, "wind speed of the climate file (10 m, open country)", "سرعة الرياح في ملف المناخ (على [[10 م]]، أرض مفتوحة)", "m/s"),
+              s(r`\alpha_t,\,\delta`, "terrain exponent and boundary-layer thickness: 0.14, 270 m open; 0.22, 370 m suburbs; 0.33, 460 m city centre", "أس التضاريس وسُمك الطبقة الحدية: [[0.14]] و[[270 م]] مفتوحة؛ [[0.22]] و[[370 م]] ضواحٍ؛ [[0.33]] و[[460 م]] مركز مدينة", "–, m"),
+            ],
+          },
+          {
+            en: "Evaporation (grass and water)", ar: "التبخر (العشب والماء)",
+            tex: r`\lambda E = \frac{\rho_a c_p\,\big(e_s(T_s) - e_a\big)}{\gamma\,(r_a + r_s)}, \quad r_a = \frac{\rho_a c_p}{h_c}, \quad e_s(T) = 610.8\,\exp\!\frac{17.27\,T}{T + 237.3}, \quad \gamma = \frac{c_p\,p}{0.622 \cdot 2.45\times10^{6}}`,
+            where: [
+              s(r`\rho_a`, "air density p / (287.05 T_a)", "كثافة الهواء [[p / (287.05 T_a)]]", "kg/m³"),
+              s(r`c_p`, "specific heat of air, 1005", "الحرارة النوعية للهواء [[1005]]", "J/kg·K"),
+              s(r`e_a`, "vapour pressure of the air, e_s(T_a) × RH / 100", "ضغط بخار الهواء [[e_s(T_a) × RH / 100]]", "Pa"),
+              s(r`r_s`, "surface resistance: grass 50 by day, 200 at night; water 0; dry surfaces have no evaporation", "مقاومة السطح: العشب [[50]] نهاراً و[[200]] ليلاً؛ الماء [[0]]؛ والأسطح الجافة بلا تبخر", "s/m"),
+            ],
+          },
+        ],
+      },
+      {
+        en: "Heat flow in the ground", ar: "انتقال الحرارة في الأرض",
+        eqs: [
+          {
+            en: "Implicit finite volumes", ar: "الحجوم المحددة الضمنية",
+            tex: r`\frac{C_i}{\Delta t}\left(T_i^{\,k+1} - T_i^{\,k}\right) = K_{i-1}\left(T_{i-1}^{\,k+1} - T_i^{\,k+1}\right) + K_{i}\left(T_{i+1}^{\,k+1} - T_i^{\,k+1}\right) + [i = 0]\left(q(T^{*}) + q'(T^{*})\,(T_0^{\,k+1} - T^{*})\right)`,
+            where: [
+              s(r`C_i`, "heat capacity of node i: half of ρ c Δz of each interval beside it", "السعة الحرارية للعقدة i: نصف [[ρ c Δz]] لكل فترة مجاورة لها", "J/m²K"),
+              s(r`K_i`, "conductance k / Δz of the interval between nodes i and i + 1 (k = 1000 inside water: well mixed)", "الموصلية [[k / Δz]] للفترة بين العقدتين i وi + 1 ([[k = 1000]] داخل الماء: تام الخلط)", "W/m²K"),
+              s(r`\Delta t`, "time step, 300", "الخطوة الزمنية [[300]]", "s"),
+              s(r`T^{*}`, "the surface temperature the flux is linearised about: the old value, then the first pass's result (two passes per step)", "حرارة السطح التي يُخطَّط التدفق حولها: القيمة السابقة ثم ناتج التمريرة الأولى (تمريرتان في كل خطوة)", "°C"),
+            ],
+            noteEn: "Node 0 is the surface; the last node, 2 m down, is held at the annual mean air temperature. Spacing 4 mm at the surface and at each change of material, ×1.25 per node; solved with the tridiagonal (Thomas) algorithm. The value shown for an hour is the mean of its 12 steps.",
+            noteAr: "العقدة 0 هي السطح؛ والعقدة الأخيرة على عمق 2 م تُثبَّت عند المتوسط السنوي لحرارة الهواء. التباعد 4 مم عند السطح وعند كل تغيّر في المادة، ويزداد ×1.25 لكل عقدة؛ ويُحلّ بخوارزمية المصفوفة ثلاثية الأقطار (توماس). والقيمة المعروضة لساعة هي متوسط خطواتها الاثنتي عشرة.",
+          },
+        ],
+      },
+    ],
+  },
   // ===================================================================== daylight (src/daylight/*.ts)
   daylight: {
     groups: [

@@ -36,7 +36,7 @@ describe("registry and settings", () => {
     const m = ANALYSES.find((a) => a.id === "solarAccess");
     expect(m?.tab).toBe("urban");
     expect(m?.title()).toBe("Solar access");
-    expect(ANALYSES.map((a) => a.id)).toEqual(["pv", "daylight", "sky", "solarAccess", "trees"]);
+    expect(ANALYSES.map((a) => a.id)).toEqual(["pv", "daylight", "sky", "solarAccess", "trees", "groundTemp"]);
   });
 
   it("defaults follow the brief", () => {
