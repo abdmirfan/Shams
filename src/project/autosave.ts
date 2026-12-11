@@ -4,7 +4,7 @@
  * written as `<name>.autosave.noor` (a recovery copy; never over the user's file).
  * Nothing is written when nothing changed. At most 10 autosaves are kept (the storage prunes).
  */
-import type { ProjectStorage, RecentEntry } from "./storage";
+import type { ProjectBody, ProjectStorage, RecentEntry } from "./storage";
 
 export const AUTOSAVE_INTERVAL_MS = 2 * 60_000;
 export const AUTOSAVE_DEBOUNCE_MS = 5_000;
@@ -13,7 +13,8 @@ const RUNNING_KEY = "shams.running";
 export interface AutosaveSnapshot {
   /** Used for the file name. */
   name: string;
-  bytes: Uint8Array;
+  /** The file: bytes, or a write the native core does (desktop app). */
+  bytes: ProjectBody;
   meta: Omit<RecentEntry, "id" | "autosave" | "path">;
 }
 

@@ -80,6 +80,17 @@ empty body and the header `noor-blob`. `src/native/core.ts` `callCore` does
 all of this. A 5M-triangle import result (~200 MB) is then about 1.5 s of
 transfer, versus ~10 s in one piece.
 
+A kept result is held **once** (2 GB work, step 3): an import's arrays go
+into a `wire::Container` as they are (head bytes plus the arrays at their
+offsets), never copied into one NCB1 buffer, and `core_blob_read` serves the
+bytes from them. The page reads forward (header, then each array in order), so
+each read frees every array that ends before its offset: the core's copy
+shrinks while the page's grows. Bytes read are identical to
+`Writer::try_finish` (wire.rs tests, and the CLI's `import-path`, which reads
+its result back the same way). Measured on 5M boxes: kept 465 MB with a
+465 MB result (was 930 MB at encode), peak while reading 473 MB, 19 MB left
+before the free.
+
 UI thread (review B2): a model file is never read whole on the UI thread. `callCore` takes a
 `Blob` (the `File`) and reads it with `file.slice()` one piece at a time straight into
 `core_blob_write`; the pieces it sent are also kept as small Blobs for saving the project
@@ -420,3 +431,29 @@ Algorithm ports (our own code, written from reading the MIT sources):
 three-mesh-bvh build (MIT, Garrett Johnson), three.js `EdgesGeometry`,
 `OBJLoader`, `STLLoader`, `Ray.intersectTriangle` (MIT, three.js authors). Listed
 in `THIRD_PARTY_NOTICES.md`. No Ladybug Tools code.
+
+## Project files written and read by the core (2 GB work, step 5)
+
+In the desktop app with the core on, a `.noor` project whose model is in the
+model cache (opened from disk, or unpacked from a project) is written by the
+core: `project_write` (src-tauri/src/projectio.rs, noor-core projectfile.rs)
+gets the small entries (project.json, thumbnail) as arrays and the model and
+companions as cache file names, deflates them from the cache straight into a
+temporary file next to the target and renames it over the target
+(savefile.rs `write_atomic_with`). Opening (`project_read`) inflates the model
+and companions straight into the model cache, hashed on the way, and answers
+with the small entries plus cache references; the importer then reads the
+model by its cache name (`core_import_path {cached, name}`). The model never
+passes through the page in either direction. Models held as Blobs (browser,
+formats imported in the page) still use the zip worker (format.ts).
+
+The layout is the one format.ts writes (same entry names and order; the
+interop test test/project-native.test.ts opens each writer's files with the
+other reader). Model deflate level: 3 for Save, 1 for autosaves (241 MB OBJ:
+level 6 5.6 s / 50 MB, level 3 1.6 s / 53 MB, level 1 1.0 s / 82 MB; reading
+back 1.1 s). Limits on reading: 1000 entries, model 4 GiB, companions 256 MB,
+other entries 64 MB, names relative without `..`, and every entry's inflated
+length must match the size the zip declares (a lying entry is refused, not
+trusted). Entries of 2 GiB and more get ZIP64 fields. Paths: written as
+save_file_atomic allows; read only for `.noor`/`.shams` files the user chose
+(fs scope, persisted), in Documents/Desktop/Downloads, or autosaves.

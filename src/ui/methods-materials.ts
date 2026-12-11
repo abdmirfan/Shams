@@ -6,12 +6,14 @@
  */
 import { lang } from "../i18n";
 import { builtinMaterials, CONSTRUCTIONS, constructionU, formatValue, LIBRARY_VERSION, MATERIAL_SOURCES } from "../materials/library";
+import { energyRoughness, ROUGHNESS_MULTIPLIER } from "../materials/energy";
 import { categoryLabel, CATEGORY_ORDER, PROPERTY_ORDER, propLabel, statusLabel } from "../materials/strings";
+import { AIR_GAP } from "../materials/uvalue";
 import { h } from "./dom";
 
 const L = {
-  en: { list: "Library {v}: every material", constr: "Typical constructions (ISO 6946)", u: "U value", layers: "Layers, outside first", unsourced: "not found in a primary source", srcList: "Sources of the material library" },
-  ar: { list: "المكتبة {v}: كل المواد", constr: "تراكيب نموذجية (ISO 6946)", u: "قيمة U", layers: "الطبقات من الخارج", unsourced: "لم تُوجد في مصدر أولي", srcList: "مصادر مكتبة المواد" },
+  en: { list: "Library {v}: every material", constr: "Typical constructions (ISO 6946)", u: "U value", layers: "Layers, outside first", unsourced: "not found in a primary source", srcList: "Sources of the material library", rough: "Surface roughness for energy (EnergyPlus class)", interior: "room on both faces: Rsi on both sides", ground: "on the ground: layers and Rsi only, the ground itself per ISO 13370", air: "air layer (ISO 6946 Table 8)" },
+  ar: { list: "المكتبة {v}: كل المواد", constr: "تراكيب نموذجية (ISO 6946)", u: "قيمة U", layers: "الطبقات من الخارج", unsourced: "لم تُوجد في مصدر أولي", srcList: "مصادر مكتبة المواد", rough: "خشونة السطح لحساب الطاقة (صنف EnergyPlus)", interior: "غرفة على الوجهين: مقاومة سطحية داخلية على الجانبين", ground: "على التربة: الطبقات والمقاومة الداخلية فقط، والتربة حسب ISO 13370", air: "طبقة هواء (ISO 6946 جدول 8)" },
 };
 
 export function materialSourceItems(): HTMLElement[] {
@@ -39,6 +41,12 @@ export function materialsMethodsExtra(): HTMLElement[] {
           h("td", {}, statusLabel(p.status)),
           h("td", { dir: "ltr" }, p.sources.map((s) => `[${s.id}] ${s.where}`).join("; "), p.note ? h("div", { class: "small m-note" }, p.note) : null)));
       }
+      const r = energyRoughness(m.id);
+      rows.push(h("tr", {},
+        h("td", {}, T.rough),
+        h("td", { dir: "ltr" }, `${r.value} (Rf ${ROUGHNESS_MULTIPLIER[r.value].rf.toFixed(2)})`),
+        h("td", {}, statusLabel(r.status)),
+        h("td", { dir: "ltr" }, r.sources.map((s) => `[${s.id}] ${s.where}`).join("; "), r.note ? h("div", { class: "small m-note" }, r.note) : null)));
       const missing = (m.unsourced ?? []).filter((k) => !m.props[k]);
       out.push(h("details", { class: "m-material" },
         h("summary", {}, name(m.names), h("span", { class: "muted small", dir: "ltr" }, ` · ${m.id}`)),
@@ -52,8 +60,9 @@ export function materialsMethodsExtra(): HTMLElement[] {
   for (const c of CONSTRUCTIONS) {
     const u = constructionU(c);
     out.push(h("p", { class: "small" },
-      h("b", {}, name(c.names)), ` · ${T.u} `, h("bdi", { dir: "ltr" }, `${u.uValue.toFixed(2)} W/m²K`), ` · ${T.layers}: `,
-      h("bdi", { dir: "ltr" }, c.layers.map((l) => `${l.material} ${Math.round(l.thickness * 1000)} mm${l.bridge ? ` (+${Math.round(l.bridge.fraction * 100)} % ${l.bridge.material})` : ""}`).join(" | ")),
+      h("b", {}, name(c.names)), ` · ${T.u} `, h("bdi", { dir: "ltr" }, `${u.uValue.toFixed(2)} W/m²K`),
+      c.exposure === "interior" || c.exposure === "ground" ? ` (${T[c.exposure]})` : "", ` · ${T.layers}: `,
+      h("bdi", { dir: "ltr" }, c.layers.map((l) => `${l.material === AIR_GAP ? T.air : l.material} ${Math.round(l.thickness * 1000)} mm${l.bridge ? ` (+${Math.round(l.bridge.fraction * 100)} % ${l.bridge.material})` : ""}`).join(" | ")),
       h("br", {}), h("span", { class: "muted" }, c.note)));
   }
   return out;

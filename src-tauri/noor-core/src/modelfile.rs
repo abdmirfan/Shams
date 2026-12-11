@@ -113,8 +113,16 @@ fn hex(d: &[u8]) -> String {
 /// Before copying, the drive must keep `DISK_RESERVE` free after the copy;
 /// otherwise `DiskFull` at once instead of after writing gigabytes.
 pub fn copy_into_cache(src: &Path, dir: &Path, progress: &Progress) -> Result<Cached, CopyError> {
-    let mut input = File::open(src).map_err(|e| CopyError::Io(format!("open: {e}")))?;
+    let input = File::open(src).map_err(|e| CopyError::Io(format!("open: {e}")))?;
     let size = input.metadata().map_err(|e| CopyError::Io(format!("open: {e}")))?.len();
+    let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("");
+    cache_from_reader(input, size, u64::MAX, ext, dir, progress)
+}
+
+/// `copy_into_cache` from any reader (an entry of a project file): `size` is
+/// the expected length (disk check and progress), `max` the most bytes taken:
+/// a reader that gives more fails (a zip entry that lies about its size).
+pub fn cache_from_reader(mut input: impl Read, size: u64, max: u64, ext: &str, dir: &Path, progress: &Progress) -> Result<Cached, CopyError> {
     let needed = size + DISK_RESERVE;
     fs::create_dir_all(dir).map_err(|e| io("cache folder", e, needed))?;
     if free_disk_bytes(dir).is_some_and(|free| free < needed) {
@@ -135,18 +143,19 @@ pub fn copy_into_cache(src: &Path, dir: &Path, progress: &Progress) -> Result<Ca
             if n == 0 {
                 break;
             }
+            done += n as u64;
+            if done > max {
+                return Err(CopyError::Io(format!("more than {max} bytes")));
+            }
             h.update(&buf[..n]);
             out.write_all(&buf[..n]).map_err(|e| io("cache write", e, needed))?;
-            done += n as u64;
             progress.set_done(done);
         }
         out.sync_all().map_err(|e| io("cache write", e, needed))?;
         drop(out);
         let sha = hex(&h.finalize());
-        let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("");
         let path = dir.join(cache_name(&sha, ext));
         if path.exists() && fs::metadata(&path).map(|m| m.len()).ok() == Some(done) {
-            // Same bytes already cached (named by their hash): keep that copy, marked as just used.
             let _ = fs::remove_file(&tmp);
             touch(&path);
         } else {

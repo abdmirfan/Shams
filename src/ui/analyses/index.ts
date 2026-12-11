@@ -1,0 +1,68 @@
+/**
+ * Registry of analysis panels added in V2 (daylight, PV, urban, comfort maps,
+ * and the energy and report panels of the other build threads).
+ *
+ * app.ts (and later the ribbon) reads ANALYSES once and shows one entry per
+ * module under its tab, so a new analysis is added here and never by editing
+ * app.ts. A module's settings are saved in the project under
+ * ProjectState.analyses[module.id] (getSettings / applySettings).
+ *
+ * Ownership: this file belongs to the V2 analyses thread. Other threads add
+ * their modules by appending one import + one entry (announced merge).
+ */
+import type * as THREE from "three";
+import type { Site } from "../../site";
+import type { Viewport } from "../../viewport/viewport";
+import type { startTask } from "../progress";
+import type { ResultExport } from "../results";
+import type { HostServices } from "./services";
+
+export type AnalysisTab = "sun" | "climate" | "daylight" | "energy" | "urban" | "comfort" | "reports";
+
+/** What a panel may use from the app. Everything is read through functions so it is always current. */
+export interface AnalysisHost {
+  viewport: Viewport;
+  /** Root of the imported model (analysis + context layers), or null before import. */
+  model(): THREE.Object3D | null;
+  /** The site, its north angle (degrees counter-clockwise from +Y) and the climate release in use. */
+  site(): { site: Site; north: number; release?: string | null };
+  /** Starts a progress task (bottom bar, Cancel). */
+  startTask: typeof startTask;
+  /** Asks the app to redraw this panel (after the panel's state changed). */
+  rerenderPanel(): void;
+  /** Asks for a viewport frame. */
+  requestRender(): void;
+  /** Marks the project as changed (autosave, title star). */
+  markDirty(): void;
+  /** Optional app services (climate, glass pick, preview, file save...): ./services.ts, owned by the main build. */
+  services: HostServices;
+}
+
+export interface AnalysisPanel {
+  /** Draws the side panel into `el` (called again on every rerenderPanel). */
+  render(el: HTMLElement): void;
+  /** The panel is shown (true) or another tool took the screen (false): show or hide results and legend, keep them. */
+  setActive?(on: boolean): void;
+  /** Free GPU objects, listeners and workers. */
+  dispose(): void;
+  /** Data for Export (map sheet, PNG, CSV) when a result is on screen. */
+  exportData?(): ResultExport | null;
+  /** The model, its roles, materials or the site changed: results are stale. */
+  onModelChange?(): void;
+  /** Settings to save in the project (plain JSON). */
+  getSettings?(): unknown;
+  /** Settings read from a project (may come from an older version: validate). */
+  applySettings?(s: unknown): void;
+}
+
+export interface AnalysisModule {
+  /** Stable id, also the key in ProjectState.analyses. */
+  id: string;
+  tab: AnalysisTab;
+  /** Name in the current UI language. */
+  title(): string;
+  create(host: AnalysisHost): AnalysisPanel;
+}
+
+/** All V2 analysis panels, in display order within each tab. */
+export const ANALYSES: AnalysisModule[] = [];

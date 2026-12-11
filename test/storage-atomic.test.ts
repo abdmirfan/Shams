@@ -90,6 +90,18 @@ describe("atomic project save (R1)", () => {
     expect(dec(n.disk.get("D:\\Jobs\\tower.noor"))).toBe("old");
   });
 
+  it("a native body is written by the core at the chosen path, never uploaded", async () => {
+    const n = fakeNative();
+    const writes: [string, string][] = [];
+    const body = { native: true as const, write: async (kind: "project" | "appdata", path: string) => void writes.push([kind, path]) };
+    const res = await storage(n).save(async () => body, "tower", opts);
+    expect(res).toMatchObject({ path: "D:\\Jobs\\tower.noor" });
+    expect(writes).toEqual([["project", "D:\\Jobs\\tower.noor"]]);
+    expect(n.calls).toEqual([]);
+    await storage(n).writeAutosave("House", body, { name: "House", city: "Baghdad", modified: "2026-12-08T10:00:00Z" });
+    expect(writes[1]).toEqual(["appdata", "autosave/House.autosave.noor"]);
+  });
+
   it("a name typed without the extension gets .noor", async () => {
     const n = fakeNative();
     await storage(n, "D:\\Jobs\\house").save(async () => enc("p"), "x", opts);

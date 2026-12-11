@@ -3,6 +3,10 @@
 //!   noor-core-cli run <in.ncb> <out.ncb>     one ops.rs job (meta.op), for the TS oracle tests
 //!   noor-core-cli import-path <model> <out.ncb> [cache-dir] [companion...]
 //!                                            a model file on disk through the model cache (task 2)
+//!   noor-core-cli project-write <out.noor> <entry>=<file>[@0] ...
+//!                                            a .noor file from files (@N = deflate level, @0 stored), as the app saves one
+//!   noor-core-cli project-read <in.noor> <cache-dir>
+//!                                            unpacks a .noor as the app opens one; prints the entries as JSON
 //!   noor-core-cli bench [city|hospital] [triangles] [cells]
 //!                                            BVH build + ray timings on the test/perf models
 //!
@@ -42,7 +46,28 @@ fn main() {
             let name = model.file_name().and_then(|f| f.to_str()).unwrap_or("model").to_string();
             match noor_core::import::run_path(&model, &name, &comps, serde_json::json!({}), &cache, &Progress::new()) {
                 Ok(out) => {
-                    std::fs::write(&args[3], out).unwrap_or_else(|e| die(&format!("write {}: {e}", args[3])));
+                    // Read back as the app's page does (core_blob_read: forward, in
+                    // 8 MB pieces, each array freed once passed), so the file also
+                    // checks that path; the result is never one buffer here either.
+                    let mut out = out;
+                    let trace = std::env::var("NOOR_CORE_MEMTRACE").is_ok();
+                    if trace {
+                        eprintln!("memtrace kept: live {} MB, result {} MB", noor_core::mem::live_bytes() >> 20, out.len() >> 20);
+                        noor_core::mem::reset_peak();
+                    }
+                    let file = std::fs::File::create(&args[3]).unwrap_or_else(|e| die(&format!("write {}: {e}", args[3])));
+                    let mut w = std::io::BufWriter::new(file);
+                    let mut o = 0;
+                    while o < out.len() {
+                        out.release_before(o);
+                        let piece = out.read(o, 8 << 20).unwrap_or_else(|e| die(&e));
+                        std::io::Write::write_all(&mut w, &piece).unwrap_or_else(|e| die(&format!("write {}: {e}", args[3])));
+                        o += piece.len();
+                    }
+                    std::io::Write::flush(&mut w).unwrap_or_else(|e| die(&format!("write {}: {e}", args[3])));
+                    if trace {
+                        eprintln!("memtrace read: peak {} MB, live {} MB", noor_core::mem::peak_bytes() >> 20, noor_core::mem::live_bytes() >> 20);
+                    }
                     eprintln!("peakRssMB {:.0}", rss_mb());
                 }
                 Err(e) => {
@@ -50,6 +75,32 @@ fn main() {
                     die(&e)
                 }
             }
+        }
+        Some("project-write") if args.len() >= 3 => {
+            let mut entries = Vec::new();
+            for a in &args[3..] {
+                let (name, rest) = a.split_once('=').unwrap_or_else(|| die("entry=file expected"));
+                // "@N" picks the deflate level (0 stores); 6 otherwise.
+                let (file, level) = match rest.rsplit_once('@').and_then(|(f, l)| l.parse::<u32>().ok().map(|l| (f, l))) {
+                    Some((f, l)) => (f, l),
+                    None => (rest, 6),
+                };
+                entries.push(noor_core::projectfile::Entry { path: name.to_string(), level, source: noor_core::projectfile::Source::File(file.into()) });
+            }
+            let f = std::fs::File::create(&args[2]).unwrap_or_else(|e| die(&format!("write {}: {e}", args[2])));
+            noor_core::projectfile::write(std::io::BufWriter::new(f), &entries, &Progress::new()).unwrap_or_else(|e| die(&e.to_string()));
+        }
+        Some("project-read") if args.len() >= 4 => {
+            let f = std::fs::File::open(&args[2]).unwrap_or_else(|e| die(&format!("read {}: {e}", args[2])));
+            let got = noor_core::projectfile::read(std::io::BufReader::new(f), std::path::Path::new(&args[3]), &Progress::new()).unwrap_or_else(|e| die(&e.to_string()));
+            let list: Vec<serde_json::Value> = got
+                .into_iter()
+                .map(|(name, g)| match g {
+                    noor_core::projectfile::Got::Bytes(b) => serde_json::json!({ "path": name, "bytes": b }),
+                    noor_core::projectfile::Got::Cached(c) => serde_json::json!({ "path": name, "cached": c.path, "sha256": c.sha256, "size": c.size }),
+                })
+                .collect();
+            println!("{}", serde_json::Value::Array(list));
         }
         Some("bench") => bench(args.get(2).map(|s| s.as_str()).unwrap_or("city"), args.get(3).and_then(|s| s.parse().ok()), args.get(4).and_then(|s| s.parse().ok())),
         _ => die("usage: noor-core-cli run <in.ncb> <out.ncb> | bench [city|hospital] [triangles] [cells]"),

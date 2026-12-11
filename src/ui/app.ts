@@ -30,13 +30,15 @@ import { guideButtonLabel, showGuide } from "./guide";
 import { SunHoursTool } from "./sunhours";
 import { RadiationTool } from "./radiation";
 import { sunHoursExport, type ResultExport } from "./results";
+import { AnalysisPanels, isAnalysisRail, railId, TAB_ICONS, type AnalysisRailId } from "./analyses/panels";
+import { makeServices } from "./analyses/services";
 import { ClimateTool } from "./climate";
 import { ExportTool } from "./export";
 import { classifyGpu, shortGpuName } from "./gpu";
 import type { BlobFile, ProjectState, RadiationSettings, SunHoursSettings } from "../project/format";
 import { ProjectController, type KeptModel, type PreparedModel, type ProjectHost } from "./project";
 import { setTaskHost, startTask } from "./progress";
-import { diskFile, toBlob, type DiskFile } from "../native/modelcache";
+import { diskFile, isCached, toBlob, type DiskFile, type ModelBytes } from "../native/modelcache";
 import { isTauri } from "../project/storage";
 import { FORMATS } from "../import/pipeline";
 import type { ProgressPhase } from "../import/types";
@@ -44,7 +46,7 @@ import type { ProgressPhase } from "../import/types";
 /** Files opened together with a model: .mtl for .obj colours, .bin and textures for .gltf. */
 const COMPANION_EXTS = ["mtl", "bin", "png", "jpg", "jpeg", "webp", "tga", "bmp"];
 const COMPANION = new RegExp(`\\.(${COMPANION_EXTS.join("|")})$`, "i");
-const isDisk = (f: File | DiskFile): f is DiskFile => typeof (f as DiskFile).path === "string" && !(f instanceof File);
+const isDisk = (f: File | DiskFile): f is DiskFile => !(f instanceof File) && ("path" in f || "cached" in f);
 
 type RailId = "model" | "site" | "sun" | "sunHours" | "radiation" | "daylight" | "climate" | "ventilation" | "export";
 const RAIL: { id: RailId; icon: string; ready: boolean }[] = [
@@ -63,7 +65,7 @@ interface State {
   site: Site;
   north: number;
   moment: Moment;
-  rail: RailId;
+  rail: RailId | AnalysisRailId;
   showSunPath: boolean;
   showShadows: boolean;
   playing: boolean;
@@ -112,7 +114,9 @@ export class App implements ProjectHost {
   /** Panel settings of a fresh start: a project saved before settings were stored (or a new project) gets these, not the last project's. */
   private defaultSettings!: { sun: SunHoursSettings; rad: RadiationSettings };
   /** Which analysis's results are on screen (and exported): the last of Sun Hours / Radiation opened. */
-  private activeResult: "sunHours" | "radiation" = "sunHours";
+  private activeResult: "sunHours" | "radiation" | AnalysisRailId = "sunHours";
+  /** V2 analysis panels (src/ui/analyses), made on first open. */
+  private analyses!: AnalysisPanels;
   private assign!: AssignTool;
   /** What the next import reads (IFC furniture and services); remembered, and saved in projects. */
   private parseOpts: ParseOptions = { ifcIncludeServices: localStorage.getItem("shams.ifcServices") === "1" };
@@ -207,6 +211,29 @@ export class App implements ProjectHost {
       climate: () => this.climate,
       rerenderPanel: () => { if (this.s.rail === "export" || this.s.rail === "climate") this.renderPanel(); },
     });
+    this.analyses = new AnalysisPanels({
+      viewport: this.vp,
+      model: () => this.s.model?.root ?? null,
+      site: () => ({ site: this.s.site, north: this.s.north, release: this.climateRelease() }),
+      startTask,
+      rerenderPanel: () => { if (isAnalysisRail(this.s.rail)) { this.renderPanel(); this.renderHeader(); } },
+      requestRender: () => this.vp.requestRender(),
+      // The project's poll notices the change through getProjectState (analyses settings).
+      markDirty: () => this.vp.requestRender(),
+      services: makeServices({
+        vp: this.vp,
+        model: () => this.s.model?.root ?? null,
+        siteId: () => this.s.site.id,
+        release: () => this.climateRelease(),
+        hint: (text) => {
+          this.els.hint.hidden = text == null;
+          this.els.hint.textContent = text ?? "";
+        },
+        pickHint: () => t().services.pickGlass,
+        notGlass: () => t().services.notGlass,
+        saveTitle: () => t().services.saveTitle,
+      }),
+    });
     this.gpu = this.vp.gpuName();
 
     // Overlays inside the viewport.
@@ -214,9 +241,10 @@ export class App implements ProjectHost {
     this.els.north = h("div", { class: "north-arrow", title: "N" });
     this.els.north.innerHTML = `<svg viewBox="0 0 40 40" width="40" height="40"><circle cx="20" cy="20" r="18" class="na-ring"/><path d="M20 5 L26 24 L20 20 L14 24 Z" class="na-ink"/><text x="20" y="35" text-anchor="middle" font-size="9" font-weight="700" class="na-ink">N</text></svg>`;
     this.els.banner = h("div", { class: "banner", hidden: true });
+    this.els.hint = h("div", { class: "banner view-hint", role: "status", hidden: true });
     this.els.header = h("div", { class: "result-header" });
     this.els.drop = h("div", { class: "dropzone", hidden: true });
-    this.els.view.append(this.els.viewbar, this.els.north, this.els.banner, this.els.header, this.els.drop);
+    this.els.view.append(this.els.viewbar, this.els.north, this.els.banner, this.els.hint, this.els.header, this.els.drop);
     setTaskHost(this.els.view); // progress cards of long tasks (progress.ts)
     // The view bar grows (e.g. the context-colour dropdown in Rendered mode) and wraps on small screens:
     // when it would run into the result header, the header drops below it.
@@ -334,7 +362,12 @@ export class App implements ProjectHost {
     const T = t();
     const el = this.els.rail;
     clear(el);
+    const items: { id: RailId | AnalysisRailId; icon: string; ready: boolean; label: string }[] = [];
     for (const r of RAIL) {
+      if (r.id === "export") for (const m of this.analyses.modules) items.push({ id: railId(m.id), icon: TAB_ICONS[m.tab], ready: true, label: m.title() });
+      items.push({ ...r, label: T.rail[r.id] });
+    }
+    for (const r of items) {
       el.append(
         h(
           "button",
@@ -342,15 +375,15 @@ export class App implements ProjectHost {
             class: `rail-btn${this.s.rail === r.id ? " active" : ""}${r.ready ? "" : " later"}`,
             onclick: () => {
               this.s.rail = r.id;
-              if (r.id === "sunHours" || r.id === "radiation") this.showResultsOf(r.id);
+              if (r.id === "sunHours" || r.id === "radiation" || isAnalysisRail(r.id)) this.showResultsOf(r.id);
               this.renderRail();
               this.renderPanel();
               this.renderHeader();
             },
-            title: T.rail[r.id],
+            title: r.label,
           },
           h("span", { class: "rail-icon" }, r.icon),
-          h("span", { class: "rail-label" }, T.rail[r.id]),
+          h("span", { class: "rail-label" }, r.label),
         ),
       );
     }
@@ -416,20 +449,26 @@ export class App implements ProjectHost {
     // Sun Hours and Radiation results are for their own period, not the time bar's moment.
     const resultLabel = this.s.rail === "sunHours" ? this.sunHours?.resultLabel : this.s.rail === "radiation" ? this.radiation?.resultLabel : null;
     if (resultLabel) {
-      this.els.header.append(h("b", {}, T.rail[this.s.rail]), ` · ${name} · ${resultLabel}`);
+      this.els.header.append(h("b", {}, this.railTitle()), ` · ${name} · ${resultLabel}`);
       return;
     }
     this.els.header.append(
-      h("b", {}, T.rail[this.s.rail]),
+      h("b", {}, this.railTitle()),
       ` · ${name} · ${m.day} ${T.months[m.month - 1]} · ${this.fmtTime(m.minutes / 60)}${this.s.timeOpts.base === "solar" ? ` (${T.time.solar})` : ""}`,
     );
+  }
+
+  /** Name of the open rail item in the current language. */
+  private railTitle(): string {
+    const r = this.s.rail;
+    return isAnalysisRail(r) ? this.analyses.module(r)?.title() ?? r : t().rail[r];
   }
 
   private renderPanel() {
     const el = this.els.panel;
     clear(el);
     const T = t();
-    el.append(h("h2", {}, T.rail[this.s.rail]));
+    el.append(h("h2", {}, this.railTitle()));
     this.climate?.setActive(this.s.rail === "climate");
     if (this.s.rail !== "model") this.assign?.setActive(false); // clicking assigns roles only while the Model panel is open
     if (this.s.rail === "model") this.panelModel(el);
@@ -442,6 +481,7 @@ export class App implements ProjectHost {
       this.exporter.renderChartPanel(el);
     }
     else if (this.s.rail === "export") this.exporter.renderPanel(el);
+    else if (isAnalysisRail(this.s.rail)) this.analyses.render(this.s.rail, el);
     else el.append(h("p", { class: "muted" }, T.comingSoon));
   }
 
@@ -639,6 +679,7 @@ export class App implements ProjectHost {
         // so choosing that city again gets the project's release back (climateRelease()).
         this.sunHours.reset(); // results were for the old city
         this.radiation.reset(); // and for its climate file
+        this.analyses.modelChanged();
         this.climate.reset(); // charts load the new city's climate file
         this.rebuildSunPath();
         this.updateSun();
@@ -652,6 +693,7 @@ export class App implements ProjectHost {
         this.s.north = v;
         this.sunHours.reset(); // results were for the old north angle
         this.radiation.reset();
+        this.analyses.modelChanged();
         localStorage.setItem("shams.north", String(v));
         this.sunPath.setNorth(v);
         this.updateSun();
@@ -1052,21 +1094,25 @@ export class App implements ProjectHost {
   }
 
   /** Show one analysis's results and legend, hide the other's (they would overlap on the same surfaces). */
-  private showResultsOf(kind: "sunHours" | "radiation") {
+  private showResultsOf(kind: "sunHours" | "radiation" | AnalysisRailId) {
     this.activeResult = kind;
     this.sunHours.setSuppressed(kind !== "sunHours");
     this.radiation.setSuppressed(kind !== "radiation");
+    // An analysis panel's results stay on screen (for Export, Site...) until another result tool takes over.
+    this.analyses.show(kind);
   }
 
   /** The results on screen, for Export (null if that analysis has none). */
   private activeResults(): ResultExport | null {
     const size = (m: number) => `${lenNum(m)} ${displayUnit()}`;
+    if (isAnalysisRail(this.activeResult)) return this.analyses.exportData();
     return this.activeResult === "radiation" ? this.radiation.exportData(size) : sunHoursExport(this.sunHours.exportData, size);
   }
 
   private afterModelChange() {
     this.sunHours?.reset();
     this.radiation?.reset();
+    this.analyses?.modelChanged();
     // The workers' copies of the old shadow geometry (hundreds of MB each at millions of
     // triangles) and the kept draw grids go now, not at the next run (review S3).
     void releaseAnalysisPool();
@@ -1078,6 +1124,7 @@ export class App implements ProjectHost {
         // Results were computed for the old split; never leave them on a context layer.
         this.sunHours?.reset();
         this.radiation?.reset();
+        this.analyses?.modelChanged();
         this.renderHeader();
         this.display.refresh();
         this.vp.invalidateShadows();
@@ -1126,6 +1173,7 @@ export class App implements ProjectHost {
       ...(this.radiation ? { radiationSettings: this.radiation.getSettings() } : {}),
       ...(this.sunHours ? { sunHoursSettings: this.sunHours.getSettings() } : {}),
       ...(rep?.options && Object.keys(rep.options).length ? { importOptions: { ...rep.options } } : {}),
+      ...(this.analyses?.settings() ? { analyses: this.analyses.settings() } : {}),
     };
   }
 
@@ -1164,6 +1212,7 @@ export class App implements ProjectHost {
     // Older project files have no panel settings: they open with the defaults, not with the previous project's.
     this.radiation?.applySettings(p.radiationSettings ?? this.defaultSettings.rad);
     this.sunHours?.applySettings(p.sunHoursSettings ?? this.defaultSettings.sun);
+    this.analyses?.apply(p.analyses);
     this.radiation?.reset();
     this.rebuildSunPath();
     this.updateSun();
@@ -1191,6 +1240,7 @@ export class App implements ProjectHost {
     void releaseAnalysisPool(); // the closed model's geometry leaves the workers
     this.sunHours?.applySettings(this.defaultSettings.sun);
     this.radiation?.applySettings(this.defaultSettings.rad);
+    this.analyses?.apply(undefined);
     s.north = 0;
     localStorage.setItem("shams.north", "0");
     s.moment = todayNoon(s.site.tz);
@@ -1213,8 +1263,10 @@ export class App implements ProjectHost {
   }
 
   /** Imports a project's model without touching the scene (ProjectHost; see importStaged). */
-  prepareModel(name: string, data: Blob | Uint8Array, companions: BlobFile[] = [], parse?: ParseOptions): Promise<PreparedModel> {
-    return this.importStaged(new File([data as BlobPart], name), companions.map((c) => new File([c.data as BlobPart], c.name)), parse ?? this.parseOpts);
+  prepareModel(name: string, data: ModelBytes | Uint8Array, companions: { name: string; data: ModelBytes | Uint8Array }[] = [], parse?: ParseOptions): Promise<PreparedModel> {
+    // A project opened by the core: the model and companions are cache files the importer reads by path.
+    const file = (n: string, d: ModelBytes | Uint8Array): File | DiskFile => (isCached(d) ? { cached: d, name: n } : new File([d as BlobPart], n));
+    return this.importStaged(file(name, data), companions.map((c) => file(c.name, c.data)), parse ?? this.parseOpts);
   }
 
   /** 512 x 320 PNG of the viewport: renders one frame and copies it in the same frame. */

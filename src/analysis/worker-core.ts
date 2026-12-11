@@ -8,6 +8,8 @@ import type { ContextCopy, FromWorker, JobMessage, ToWorker, VisibilityJobMessag
 import { computeVisibility, integrateRadiation } from "./radiation";
 import { drawGrid, gridBuffers, gridDrawArrays, prepareAnalysis, type DrawArrays, type DrawGrid } from "./prepare";
 import { cumulativeSky, type SkyOptions, type SkyPeriod, type SkyWeather } from "./sky";
+import { DiffuseCache, orientToSky, pvCells, pvDirs, pvHours, pvSweep, type PvDirs, type PvHours, type PvSystemSpec, type PvWeather } from "../solar/pvgrid";
+import { skyExposure } from "../urban/svf";
 import { computeSunHours, emptyOccluder, packOccluder, type PackedOccluder } from "./sunhours";
 
 export type Post = (msg: FromWorker, transfer?: Transferable[]) => void;
@@ -32,6 +34,8 @@ function copyDrawGrid(g: DrawGrid): DrawGrid {
  */
 /** Grids of the last drawn result (one worker per pool slot, so one entry is enough). */
 let drawCache: { key: number; grids: DrawGrid[] } | null = null;
+/** Hourly tables of the current PV run (pvSetup), reused by its pvChunk calls. */
+let pvCache: { key: number; hours: PvHours; dirs: PvDirs; spec: PvSystemSpec; diffuse: DiffuseCache } | null = null;
 
 export const CALLS: Record<string, (args: any) => unknown> = {
   /** Cumulative sky of a period (sky.ts): ~90-200 ms for a year. */
@@ -43,6 +47,43 @@ export const CALLS: Record<string, (args: any) => unknown> = {
     const grids = drawCache.grids;
     return grids.map((g, i) => gridDrawArrays(g, a.values[i], a.smooth));
   },
+  /** PV run setup: builds the hourly sky/sun/weather tables once per worker (~0.2 s for a year). */
+  pvSetup: (a: { key: number; weather: PvWeather; density: 1 | 2; north: number; albedo: number; spec: PvSystemSpec }) => {
+    if (pvCache?.key !== a.key) {
+      const { hours, patches } = pvHours(a.weather, a.density, a.north, a.albedo);
+      pvCache = { key: a.key, hours, dirs: pvDirs(patches, a.north), spec: a.spec, diffuse: new DiffuseCache() };
+    }
+    // Sun directions for the run's sun-visibility rays (a copy: the cache keeps its own).
+    return { sunDirs: pvCache.hours.sunDirs.slice(), sunCount: pvCache.hours.sunCount, hours: pvCache.hours.count };
+  },
+  /** PV yield of one chunk of cells (solar/pvgrid.ts pvCells) with the tables of pvSetup. */
+  pvChunk: (a: { key: number; normals: Float32Array; heights: Float32Array; capacity: Float32Array; skyBits: Uint32Array; sunBits: Uint32Array }) => {
+    if (!pvCache || pvCache.key !== a.key) throw new Error("pvChunk: run tables not in this worker");
+    return pvCells(a, pvCache.hours, pvCache.dirs, pvCache.spec, pvCache.diffuse);
+  },
+  /** Panel face of each cell of a chunk (pvgrid.ts orientToSky), with the tables of pvSetup. */
+  pvOrient: (a: { key: number; normals: Float32Array; skyBits: Uint32Array }) => {
+    if (!pvCache || pvCache.key !== a.key) throw new Error("pvOrient: run tables not in this worker");
+    return orientToSky(a.normals, a.skyBits, pvCache.dirs);
+  },
+  /** Sky + ground patch directions of the run (model axes). */
+  pvDirections: (a: { key: number }) => {
+    if (!pvCache || pvCache.key !== a.key) throw new Error("pvDirections: run tables not in this worker");
+    return pvCache.dirs.vectors.slice();
+  },
+  /** Hour of year and month of each hour the run kept. */
+  pvHourIndex: (a: { key: number }) => {
+    if (!pvCache || pvCache.key !== a.key) throw new Error("pvHourIndex: run tables not in this worker");
+    return { hoy: pvCache.hours.hoy.slice(), month: pvCache.hours.month.slice() };
+  },
+  /** Unshaded tilt x azimuth sweep and optimum (pvgrid.ts pvSweep). */
+  pvSweep: (a: { key: number; north: number; tiltStep?: number; azStep?: number }) => {
+    if (!pvCache || pvCache.key !== a.key) throw new Error("pvSweep: run tables not in this worker");
+    return pvSweep(pvCache.hours, pvCache.dirs, pvCache.spec, a.north, a.tiltStep, a.azStep);
+  },
+  /** Sky exposure per cell (urban/svf.ts). */
+  skyExposure: (a: { bits: Uint32Array; normals: Float32Array; dirs: { count: number; vectors: Float32Array }; twoSided: boolean }) =>
+    skyExposure(a.bits, a.normals, a.dirs, a.twoSided),
   /** Radiation per cell from visibility bits (radiation.ts), times `scale`. */
   integrate: (a: { bits: Uint32Array[]; normals: Float32Array[]; twoSided: boolean[]; dirs: { count: number; vectors: Float32Array }; vals: Float64Array; scale: number }) =>
     a.bits.map((b, i) => {
