@@ -575,7 +575,7 @@ export function writeIdf(input: IdfInput): IdfOutput {
   const hvac = options.mode === "hvac";
   if (hvac && !input.designDays) throw new Error("Run mode hvac needs design days (IdfInput.designDays): real equipment is sized from them.");
   // Systems that serve a conditioned room (only these are written and noted).
-  const usedSystems = hvac ? (model.hvacSystems ?? []).filter((h) => model.rooms.some((r) => r.conditioned && r.hvacSystemId === h.id)) : [];
+  const usedSystems = hvac ? (model.hvacSystems ?? []).filter((h) => model.rooms.some((r) => r.conditioned && r.hvacSystemId === h.id && model.programs.find((p) => p.id === r.programId)?.setpoint)) : [];
   if (hvac) {
     const splits = usedSystems.filter((h) => h.template === "split-heat-pump");
     if (splits.length) {
@@ -585,7 +585,9 @@ export function writeIdf(input: IdfInput): IdfOutput {
       if (input.designDays && input.designDays.cooling.dryBulb > maxC) notes.push(`The cooling design day (${input.designDays.cooling.dryBulb} °C) is above ${maxC} °C: units are sized with the curves held at their limit.`);
     }
     if (usedSystems.some((h) => h.template === "evaporative-cooler")) {
-      notes.push("Evaporative coolers blow outdoor air through wet pads; they cannot reach the cooling setpoint on hot humid hours, which then count as unmet. The program's outdoor air is added separately, also while the cooler runs.");
+      notes.push("Evaporative coolers blow outdoor air through wet pads and cannot cool below the outdoor wet-bulb: on hot afternoons (dry or humid) the room stays above the cooling setpoint and those hours count as unmet. They run whenever the room is above its cooling setpoint, in any month. The program's outdoor air is added separately, also while the cooler runs.");
+      if (usedSystems.some((h) => h.template === "evaporative-cooler" && h.shutOffRh == null)) notes.push("Evaporative coolers keep running however humid the room gets (no humidity shut-off is set): check the room humidity results, especially in humid places such as Basra.");
+      if (usedSystems.some((h) => h.template === "evaporative-cooler" && h.heater === "none")) notes.push("Rooms with an evaporative cooler and no heater have no heating: every hour below the heating setpoint counts as unmet.");
     }
     const missing = model.rooms.filter((r) => r.conditioned && !r.hvacSystemId).map((r) => r.name);
     if (missing.length) throw new Error(`Run mode hvac: these conditioned rooms have no system: ${missing.join(", ")}.`);

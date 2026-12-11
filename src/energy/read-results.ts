@@ -167,7 +167,8 @@ export function buildResult({ model, options, series, stamp, envelope, err }: Bu
     for (let i = w0; i < w1; i++) m = Math.max(m, e[i] / J_PER_KWH);
     return { hvacElectricity: m };
   };
-  // Evaporative coolers' water (m³ per hour on the meter), over the window.
+  // Evaporative coolers' water (m³ per hour on the meter), over the window. The Cooling:Water meter holds every
+  // water-using cooling component; today only the coolers use water (a later system that does must split it out).
   const waterMeter = options.mode === "hvac" ? meter("Cooling:Water") : undefined;
   let water: EnergyResult["water"];
   if (waterMeter) { let t = 0; for (let i = w0; i < w1; i++) t += waterMeter[i]; water = { evaporativeCoolers: t }; }

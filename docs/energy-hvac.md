@@ -45,7 +45,7 @@ follow after these, in the same pattern.
 
 ## Shared parts (built once, before system 1)
 
-- **`HvacSystem` in `model.ts`**: `{ id, template, zones: roomId[], efficiency?: {...}, outdoorAir?: "zone" | "doas", heatRecovery?, economiser?, fuel?: Carrier, availabilityScheduleId? }`. A room points to one system; unconditioned rooms point to none. Defaults per program (apartment -> split, classroom -> evaporative cooler + heater, office -> VRF + DOAS, retail -> PSZ-AC); the user changes them per room.
+- **`HvacSystem` in `model.ts`**: `{ id, template, zones: roomId[], efficiency?: {...}, outdoorAir?: "zone" | "doas", heatRecovery?, economiser?, fuel?: Carrier, availabilityScheduleId? }`. A room points to one system; unconditioned rooms point to none. Planned defaults per program were apartment -> split, classroom -> evaporative cooler + heater, office -> VRF + DOAS, retail -> PSZ-AC; for now every conditioned room defaults to the split unit until the later systems exist, and the user changes them per room.
 - **Sizing**: EnergyPlus autosizing from design days (`design-days.ts`, ASHRAE percentiles of the climate file), sizing factors 1.25 heating / 1.15 cooling as now. Users may fix capacities (kW) per system. Undersized equipment shows as unmet hours, not hidden.
 - **Power cuts**: the existing `availability` (Uint8Array 8760, 1 = grid on) becomes the system availability schedule, so the power-cut report runs with real equipment. A generator option (capacity kW, which systems it covers) comes in the same step, with fuel use reported.
 - **Equipment data**: `src/energy/hvac/equipment-data.ts`, generated from openstudio-standards v0.7.1 (90.1-2019 minimum efficiencies, DOE prototype curves). An Iraqi "typical installed" efficiency set (older split units) as the default for existing buildings; its values must come from cited Iraqi or regional sources (not yet found); the 90.1 set for "new to standard".
@@ -103,6 +103,8 @@ room-humidity shut-off. Results: total (enthalpy) cooling per room, heater heat,
 - 4 default programs in Baghdad: 0 warnings, 0 severe. Same building, split vs cooler (cooling + fans electricity):
   about 8.1-8.9 MWh vs 0.85-1.2 MWh, with 1500-2600 occupied hours above the cooling setpoint for the cooler (a cooler cannot
   reach 24-26 °C on hot afternoons: hottest hour 50.8 °C outdoor -> 32.1 °C supply).
+- Review (`reviews/review-evaporative-cooler.md`): no blockers; run notes now cover dry and humid afternoons, all-year
+  thermostat operation, missing humidity shut-off (Basra rooms reach 91-93 % RH) and heater-less rooms.
 - Open: pump power for Iraqi coolers (EnergyPlus's 90 W per m³/s gives 150 W for a 6000 m³/h unit, likely high; no cited
   figure); fan power of real Iraqi units; the program's outdoor air is still added separately while the cooler runs (small
   next to 30 ACH).

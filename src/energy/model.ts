@@ -218,7 +218,7 @@ export interface EvaporativeCooler {
   id: string;
   names: { en: string; ar: string };
   template: "evaporative-cooler";
-  /** Saturation effectiveness of the wet pad, 0-1: (Tdb,out - Tsupply) / (Tdb,out - Twb,out). */
+  /** Saturation effectiveness of the wet pad, 0-1: (Tdb,in - Tsupply) / (Tdb,in - Twb,in) at the pad inlet (outdoor air plus fan heat). */
   effectiveness: number;
   /** Supply airflow in air changes per hour of the room's volume (20-40 recommended in hot, dry climates). */
   airChangesPerHour: number;

@@ -56,14 +56,14 @@ export const DEFAULT_HVAC_SYSTEMS: HvacSystem[] = [{
 }, {
   // Sources for these values: src/energy/hvac/evaporative.ts.
   id: "evaporative-wood-wool",
-  names: { en: "Evaporative air cooler, wood-wool pads (70 %), 30 air changes/h, electric heater in winter", ar: "مبردة هواء بحشوة خشبية (كفاءة 70٪)، 30 تبديلة هواء/ساعة، مدفأة كهربائية شتاءً" },
+  names: { en: "Evaporative air cooler, wood-wool pads (70 %), 30 air changes/h, electric heater in winter", ar: "مبردة هواء بحشوة خشبية (كفاءة 70٪)، 30 تغييراً للهواء في الساعة، مدفأة كهربائية شتاءً" },
   template: "evaporative-cooler",
   effectiveness: 0.7,
   airChangesPerHour: 30,
   heater: "electric",
 }, {
   id: "evaporative-honeycomb",
-  names: { en: "Evaporative air cooler, honeycomb pads (80 %), 30 air changes/h, electric heater in winter", ar: "مبردة هواء بحشوة خلايا (كفاءة 80٪)، 30 تبديلة هواء/ساعة، مدفأة كهربائية شتاءً" },
+  names: { en: "Evaporative air cooler, honeycomb pads (80 %), 30 air changes/h, electric heater in winter", ar: "مبردة هواء بحشوة خلايا (كفاءة 80٪)، 30 تغييراً للهواء في الساعة، مدفأة كهربائية شتاءً" },
   template: "evaporative-cooler",
   effectiveness: 0.8,
   airChangesPerHour: 30,

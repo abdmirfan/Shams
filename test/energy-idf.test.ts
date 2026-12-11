@@ -382,6 +382,45 @@ describe("EnergyPlus results", () => {
     expect(res.endUses.filter((e) => ["heating", "cooling", "fans"].includes(e.endUse)).map((e) => [e.endUse, e.carrier, Math.round(e.annual)])).toEqual([["cooling", "electricity", 4380], ["fans", "electricity", 876]]);
   });
 
+  it("hvac mode: split and cooler in one model; unused or setpoint-less coolers write nothing", async () => {
+    const { buildResult } = await import("../src/energy/read-results");
+    const designDays = designConditions(baghdad);
+    const split = { id: "s", names: { en: "Split", ar: "سبلت" }, template: "split-heat-pump" as const, coolingCop: 3.82, heatingCop: 3.86, backupHeat: false, fan: "cycling" as const, outdoorAir: false };
+    const cooler = { id: "e", names: { en: "Cooler", ar: "مبردة" }, template: "evaporative-cooler" as const, effectiveness: 0.7, airChangesPerHour: 30, heater: "none" as const };
+    const m = fixture(); m.rooms[1].conditioned = true;
+    m.hvacSystems = [split, cooler, { ...cooler, id: "spare" }];
+    m.rooms[0].hvacSystemId = "s"; m.rooms[1].hvacSystemId = "e";
+    const out = writeIdf({ model: m, options: { mode: "hvac" }, thermal: stubThermal, site, designDays });
+    const objs = objects(out.idf), of = (c: string) => objs.filter((o) => o[0] === c);
+    expect(of("ZoneHVAC:PackagedTerminalHeatPump").map((o) => o[1])).toEqual(["room-a_split_unit"]);
+    expect(of("ZoneHVAC:EvaporativeCoolerUnit").map((o) => o[1])).toEqual(["room-b_evaporative_cooler"]); // "spare" is not written
+    expect(of("OutdoorAir:NodeList")[0].slice(1)).toEqual(["room-a_oa_inlet", "room-b_oa_inlet"]);
+    expect(out.notes.join(" ")).toMatch(/Split-unit.*Evaporative coolers.*humidity.*no heater/s);
+    // Results: each room reads its own system; the cooler room has zero heating, NaN outside a run period.
+    const runPeriod = { startDay: 181, days: 10 }, hours = 24 * 24;
+    const v = (x: number) => new Float32Array(hours).fill(x);
+    const series = [{ key: "Environment", name: "Site Outdoor Air Drybulb Temperature", units: "C", source: "eso", values: v(40) }];
+    for (const r of m.rooms) for (const n of ["Zone Mean Air Temperature", "Zone Operative Temperature", "Zone Air Relative Humidity"]) series.push({ key: r.id, name: n, units: "C", source: "eso", values: v(28) });
+    series.push({ key: "ROOM-A_SPLIT_UNIT", name: "Zone Packaged Terminal Heat Pump Total Cooling Energy", units: "J", source: "eso", values: v(3.6e6) });
+    series.push({ key: "ROOM-A_SPLIT_UNIT", name: "Zone Packaged Terminal Heat Pump Total Heating Energy", units: "J", source: "eso", values: v(0) });
+    series.push({ key: "ROOM-B_EVAPORATIVE_COOLER", name: "Zone Evaporative Cooler Unit Total Cooling Energy", units: "J", source: "eso", values: v(1.8e6) });
+    series.push({ key: "", name: "Cooling:Water", units: "m3", source: "mtr", values: v(0.01) });
+    const res = buildResult({ model: m, options: { mode: "hvac", runPeriod }, series: { environment: "RUN PERIOD 1", hours, series } as never, stamp: {} as never, envelope: [], err: "" });
+    const [a, b] = res.zones;
+    expect(a.coolingLoad![182 * 24]).toBeCloseTo(1, 6);
+    expect(b.coolingLoad![182 * 24]).toBeCloseTo(0.5, 6);
+    expect(b.heatingLoad![182 * 24]).toBe(0);
+    expect(b.heatingLoad![100]).toBeNaN();
+    expect(res.water!.evaporativeCoolers).toBeCloseTo(2.4, 4); // 10 days x 24 h x 0.01, lead-in not counted
+    // A missing cooler series leaves the room without loads instead of inventing zeros.
+    const partial = buildResult({ model: m, options: { mode: "hvac", runPeriod }, series: { environment: "RUN PERIOD 1", hours, series: series.filter((x) => x.key !== "ROOM-B_EVAPORATIVE_COOLER") } as never, stamp: {} as never, envelope: [], err: "" });
+    expect(partial.zones[1].coolingLoad).toBeUndefined();
+    // A cooler room whose program has no setpoints is left free-running: no cooler, no water meter.
+    const fr = fixture(); fr.hvacSystems = [cooler]; fr.rooms[0].hvacSystemId = "e"; delete fr.programs[0].setpoint;
+    const fo = writeIdf({ model: fr, options: { mode: "hvac" }, thermal: stubThermal, site, designDays });
+    expect(fo.idf).not.toMatch(/EvaporativeCoolerUnit|Cooling:Water/);
+  });
+
   it("hvac mode: evaporative cooler results (total cooling, heater, water)", async () => {
     const { buildResult } = await import("../src/energy/read-results");
     const m = fixture();
