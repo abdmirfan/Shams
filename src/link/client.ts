@@ -10,9 +10,13 @@ import type { Units } from "../import/types";
 /** What Noor's link server reports (src-tauri/src/link/server.rs Status). */
 export interface LinkStatus {
   running: boolean;
+  /** Different for every start of the link: revisions start again at 0 with a new epoch. */
+  epoch: number;
   port: number;
   token: string;
   code: string;
+  /** The discovery file was written (plugins find Noor without the code). */
+  discovery: boolean;
   connected: boolean;
   receiving: boolean;
   revision: number;
@@ -27,12 +31,14 @@ export interface LinkStatus {
   trueNorth?: [number, number];
   lastUpdate: number;
   lastSeen: number;
+  /** English detail of the last refused frame (for the log), and its code: badFrame, version, tooBig, internal. */
   lastError: string | null;
+  lastErrorCode: string | null;
 }
 
 export const STOPPED: LinkStatus = {
-  running: false, port: 0, token: "", code: "", connected: false, receiving: false, revision: 0, objects: 0, triangles: 0, bytes: 0, layers: 0,
-  source: "", app: "", document: "", units: "", lastUpdate: 0, lastSeen: 0, lastError: null,
+  running: false, epoch: 0, port: 0, token: "", code: "", discovery: false, connected: false, receiving: false, revision: 0, objects: 0, triangles: 0, bytes: 0, layers: 0,
+  source: "", app: "", document: "", units: "", lastUpdate: 0, lastSeen: 0, lastError: null, lastErrorCode: null,
 };
 
 /** Same piece size as the native core's transfers (docs/native-core.md section 2). */

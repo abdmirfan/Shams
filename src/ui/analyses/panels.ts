@@ -62,6 +62,12 @@ export class AnalysisPanels {
     return this.shown ? this.panels.get(this.shown)?.exportData?.() ?? null : null;
   }
 
+  /** Some panel's run is in progress. */
+  running(): boolean {
+    for (const p of this.panels.values()) if (p.isRunning?.()) return true;
+    return false;
+  }
+
   /** The model, roles, materials or site changed. */
   modelChanged() {
     for (const p of this.panels.values()) p.onModelChange?.();

@@ -6,6 +6,7 @@
  */
 import { fmt, lang, t } from "../i18n";
 import { h } from "../ui/dom";
+import type { LinkStatus } from "./client";
 import type { LinkController } from "./controller";
 
 const SOURCE: Record<string, string> = { rhino: "Rhino", revit: "Revit", test: "Test" };
@@ -18,6 +19,14 @@ function copy(text: string, btn: HTMLButtonElement) {
   const T = t().link;
   const done = () => { btn.textContent = T.copied; setTimeout(() => (btn.textContent = T.copy), 1500); };
   if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, () => {});
+}
+
+/** The last frame Noor refused, in the UI language (by its code; the server's English message is for the log). */
+export function pluginErrorText(s: LinkStatus): string | null {
+  if (!s.lastErrorCode && !s.lastError) return null;
+  const T = t().link;
+  const text = s.lastErrorCode === "badFrame" ? T.errBadFrame : s.lastErrorCode === "version" ? T.errVersion : s.lastErrorCode === "tooBig" ? T.errTooBig : T.errOther;
+  return fmt(text, { app: s.app || SOURCE[s.source] || s.source });
 }
 
 export function linkSection(c: LinkController): HTMLElement {
@@ -47,10 +56,21 @@ export function linkSection(c: LinkController): HTMLElement {
       s.lastUpdate ? ` · ${fmt(T.lastUpdate, { time: clock(s.lastUpdate) })}` : ""));
   }
   if (c.updateWaiting && !c.loading) {
-    el.append(h("div", { class: "hint-card" },
-      h("p", { class: "small" }, c.paused ? T.paused : c.following ? T.updateWaiting : T.otherModel),
-      h("button", { class: "btn", onclick: () => c.loadNow() }, c.following ? T.updateNow : T.loadLinked)));
+    // While an analysis runs the model on screen is not replaced: no button until it is done.
+    if (c.analysisRunning) el.append(h("div", { class: "hint-card" }, h("p", { class: "small" }, T.heldAnalysis)));
+    else {
+      const why = c.paused ? T.paused
+        : !c.following ? T.otherModel
+        : c.held === "large" ? fmt(T.heldLarge, { triangles: s.triangles.toLocaleString() })
+        : T.updateWaiting;
+      el.append(h("div", { class: "hint-card" },
+        h("p", { class: "small" }, why),
+        h("button", { class: "btn", onclick: () => c.loadNow() }, c.following ? T.updateNow : T.loadLinked)));
+    }
   }
+  el.append(h("label", { class: "toggle" },
+    h("input", { type: "checkbox", checked: c.auto, onchange: (e: Event) => c.setAuto((e.target as HTMLInputElement).checked) }),
+    T.auto));
   const north = c.sourceNorth;
   if (north !== null && c.following) {
     const same = Math.abs(((c.northNow() - north + 540) % 360) - 180) < 0.01;
@@ -59,10 +79,15 @@ export function linkSection(c: LinkController): HTMLElement {
   }
   if (c.lastCarry?.dropped) el.append(h("p", { class: "muted small" }, fmt(T.dropped, { n: c.lastCarry.dropped })));
   if (c.error) el.append(h("p", { class: "error small" }, c.error));
-  else if (s.lastError) el.append(h("p", { class: "warn small" }, fmt(T.pluginError, { msg: s.lastError })));
+  else {
+    const text = pluginErrorText(s);
+    // The server's message is English: in the tooltip, for the log.
+    if (text) el.append(h("p", { class: "warn small", title: s.lastError ?? "" }, text));
+  }
   // The code to paste into a plugin that cannot find Noor by itself.
   const btn = h("button", { class: "btn small-btn" }, T.copy) as HTMLButtonElement;
   btn.addEventListener("click", () => copy(s.code, btn));
+  if (!s.discovery) el.append(h("p", { class: "warn small" }, T.noDiscovery));
   el.append(
     h("p", { class: "muted small" }, T.codeHint),
     h("div", { class: "link-code-row" }, h("code", { class: "link-code", dir: "ltr" }, s.code), btn),

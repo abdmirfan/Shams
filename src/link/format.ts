@@ -182,6 +182,11 @@ export function readLinkSnapshot(bytes: Uint8Array, collector: PartCollector, re
     // Views into the file when aligned (the parts are copied once, when the collector bakes them).
     const position = aligned ? new Float32Array(bytes.buffer, bytes.byteOffset + pos, 3 * vc) : new Float32Array(bytes.slice(pos, idx).buffer);
     const index = aligned ? new Uint32Array(bytes.buffer, bytes.byteOffset + idx, 3 * tc) : new Uint32Array(bytes.slice(idx, end).buffer);
+    // Same bound as the server (protocol.rs MAX_LOCAL): a crafted file opened from disk must not put NaN into the BVH.
+    for (let k = 0; k < position.length; k++) {
+      const v = position[k];
+      if (!(Math.abs(v) <= 1e7)) throw bad("vertex coordinate is not finite or too far from the object origin");
+    }
     for (let k = 0; k < index.length; k++) if (index[k] >= vc) throw bad("triangle index out of range");
     const matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, origin[0], origin[1], origin[2], 1];
     let t = 0;

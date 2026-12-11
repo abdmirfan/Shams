@@ -50,6 +50,8 @@ export interface AnalysisPanel {
   getSettings?(): unknown;
   /** Settings read from a project (may come from an older version: validate). */
   applySettings?(s: unknown): void;
+  /** A run is in progress on the model on screen (the live link waits for it before replacing the model). */
+  isRunning?(): boolean;
 }
 
 export interface AnalysisModule {

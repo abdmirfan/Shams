@@ -163,6 +163,10 @@ describe(".noorlink snapshot through the import pipeline", () => {
     expect(await fail(idx)).toMatch(/index out of range/);
     expect(await fail(writeLinkSnapshot(HEADER, [{ id: "a", layer: 5, origin: [0, 0, 0], ...box() }]))).toMatch(/layer/);
     expect(await fail(writeLinkSnapshot(HEADER, [{ id: "a", layer: 0, origin: [NaN, 0, 0], ...box() }]))).toMatch(/origin/);
+    const nan = box(); nan.positions[4] = NaN;
+    expect(await fail(writeLinkSnapshot(HEADER, [{ id: "a", layer: 0, origin: [0, 0, 0], ...nan }]))).toMatch(/vertex coordinate/);
+    const far = box(); far.positions[0] = 2e7;
+    expect(await fail(writeLinkSnapshot(HEADER, [{ id: "a", layer: 0, origin: [0, 0, 0], ...far }]))).toMatch(/vertex coordinate/);
     expect(await fail(writeLinkSnapshot(HEADER, [{ id: "a", layer: 0, origin: [0, 0, 0], ...box(), groups: [[0, 5]] }]))).toMatch(/add up/);
     const len = good.slice(); const dv = new DataView(len.buffer); const at = 16 + ((dv.getUint32(12, true) + 3) & ~3);
     dv.setUint32(at, dv.getUint32(at, true) + 4, true);
@@ -258,27 +262,40 @@ describe("controller", () => {
     const { LinkController } = await import("../src/link/controller");
     const { STOPPED } = await import("../src/link/client");
     let revision = 0;
+    let epoch = 1;
     const loads: number[] = [];
+    const opts: { carry: boolean; keepView: boolean }[] = [];
     let current: { root: THREE.Object3D; report: any } | null = null;
     let release: (() => void) | null = null;
+    let analysis = false;
     const host = {
-      importLinked: vi.fn(async (file: File) => {
+      importLinked: vi.fn(async (file: File, o: { carry: unknown; keepView: boolean }): Promise<{ ok: boolean; cancelled?: boolean; held?: boolean; error?: string }> => {
         loads.push(Number(file.name.match(/r(\d+)/)![1]));
+        opts.push({ carry: !!o.carry, keepView: o.keepView });
         await new Promise<void>((r) => (release = r));
-        current = { root: new THREE.Group(), report: { format: "noorlink", fileName: "Villa (Rhino link).noorlink" } };
+        current = { root: new THREE.Group(), report: { format: "noorlink", fileName: file.name } };
         return { ok: true };
       }),
-      busy: () => false, model: () => current, north: () => 0, setNorth: vi.fn(), changed: () => {},
+      busy: () => false, analysisRunning: () => analysis, model: () => current, north: () => 0, setNorth: vi.fn(), changed: () => {},
     };
     const source: SnapshotSource = {
       open: async () => ({ id: "s", revision, length: 4, name: `r${revision}.noorlink` }),
       read: async () => new ArrayBuffer(4), close: async () => {},
     };
     const c = new LinkController(host, source, false);
-    const status = (rev: number) => { revision = rev; c.onStatus({ ...STOPPED, running: true, revision: rev, trueNorth: [-1, 0] }); };
+    const status = (rev: number, more: Partial<typeof STOPPED> = {}) => {
+      revision = rev;
+      c.onStatus({ ...STOPPED, running: true, epoch, source: "rhino", revision: rev, trueNorth: [-1, 0], ...more });
+    };
     const settle = async () => { await vi.advanceTimersByTimeAsync(1000); };
     const finish = async () => { release?.(); release = null; await settle(); };
-    return { c, host, loads, status, settle, finish, setCurrent: (m: typeof current) => (current = m) };
+    /** "Stop live link" then "Start live link": a stopped status, then a new epoch from revision 0. */
+    const restart = () => { c.onStatus({ ...STOPPED }); epoch++; status(0); };
+    return {
+      c, host, loads, opts, status, settle, finish, restart, STOPPED,
+      setCurrent: (m: typeof current) => (current = m),
+      setAnalysis: (on: boolean) => (analysis = on),
+    };
   }
 
   it("loads the first revision, merges revisions that arrive during a load, follows after", async () => {
@@ -332,6 +349,144 @@ describe("controller", () => {
       expect(c.paused).toBe(false);
     } finally {
       vi.useRealTimers();
+    }
+  });
+  it("after Stop and Start (a new epoch) it follows the new run's revisions from 1 (review B2)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { c, loads, opts, status, settle, finish, restart } = await setup();
+      for (let r = 1; r <= 5; r++) { status(r); await settle(); await finish(); }
+      restart();
+      for (let r = 1; r <= 3; r++) { status(r); await settle(); await finish(); }
+      expect(loads).toEqual([1, 2, 3, 4, 5, 1, 2, 3]);
+      // Same document across the restart: settings and view kept.
+      expect(opts.at(-3)).toEqual({ carry: true, keepView: true });
+      expect(c.updateWaiting).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a pause from a load cancelled by Stop does not carry into the next start", async () => {
+    vi.useFakeTimers();
+    try {
+      const { c, host, loads, status, settle, finish, restart } = await setup();
+      status(1); await settle(); await finish();
+      host.importLinked.mockImplementationOnce(async () => ({ ok: false, cancelled: true }));
+      status(2); await settle();
+      expect(c.paused).toBe(true);
+      restart();
+      expect(c.paused).toBe(false);
+      status(1); await settle(); await finish();
+      expect(loads.at(-1)).toBe(1);
+      expect(c.following).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never replaces the model while an analysis runs; offers Update now when it is done (review S3)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { c, host, loads, status, settle, finish, setAnalysis } = await setup();
+      status(1); await settle(); await finish();
+      setAnalysis(true);
+      status(2); await settle();
+      expect(loads).toEqual([1]);
+      expect(c.held).toBe("analysis");
+      expect(c.analysisRunning).toBe(true);
+      expect(c.updateWaiting).toBe(true);
+      c.loadNow(); await settle(); // the button is not shown meanwhile; even if called, it waits
+      expect(loads).toEqual([1]);
+      setAnalysis(false);
+      await settle();
+      expect(loads).toEqual([1]); // not by itself when the analysis ends: the panel offers Update now
+      c.loadNow(); await settle();
+      expect(loads).toEqual([1, 2]);
+      await finish();
+      // An analysis started while the update was read: the host keeps the old model.
+      host.importLinked.mockImplementationOnce(async () => ({ ok: false, held: true }));
+      status(3); await settle();
+      expect(c.held).toBe("analysis");
+      expect(c.updateWaiting).toBe(true);
+      expect(c.error).toBeNull();
+      c.loadNow(); await settle(); await finish();
+      expect(loads.at(-1)).toBe(3);
+      expect(c.updateWaiting).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits for Update now with Update automatically off, and for large models; a first load is not held (review S3, S4)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { c, loads, status, settle, finish } = await setup();
+      const { AUTO_MAX_TRIANGLES } = await import("../src/link/controller");
+      const big = { triangles: AUTO_MAX_TRIANGLES + 1 };
+      status(1, big); await settle(); await finish(); // nothing open: loads
+      expect(loads).toEqual([1]);
+      status(2, big); await settle();
+      expect(loads).toEqual([1]);
+      expect(c.held).toBe("large");
+      c.loadNow(); await settle(); await finish();
+      expect(loads).toEqual([1, 2]);
+      c.setAuto(false);
+      status(3); await settle();
+      expect(c.held).toBe("manual");
+      expect(loads).toEqual([1, 2]);
+      c.setAuto(true); await settle(); await finish();
+      expect(loads).toEqual([1, 2, 3]);
+      expect(c.held).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps settings and the view by what was loaded, not by the file name (Save As in the CAD program)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { c, opts, status, settle, finish, setCurrent } = await setup();
+      status(1); await settle(); await finish();
+      status(2); await settle(); await finish(); // r1.noorlink -> r2.noorlink: a different name
+      expect(opts).toEqual([{ carry: false, keepView: false }, { carry: true, keepView: true }]);
+      setCurrent({ root: new THREE.Group(), report: { format: "noorlink", fileName: "r2.noorlink" } }); // a file opened from disk
+      status(3); await settle();
+      c.loadNow(); await settle(); await finish();
+      expect(opts.at(-1)).toEqual({ carry: false, keepView: false });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("start errors and refused frames are shown in the UI language, not the server's English (review S7)", async () => {
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem() {}, removeItem() {} });
+    vi.doMock("@tauri-apps/api/core", () => ({ invoke: async () => { throw new Error("noFreePort: no free port for the live link (47960..47969)"); } }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { LinkController } = await import("../src/link/controller");
+      const { STOPPED } = await import("../src/link/client");
+      const { pluginErrorText } = await import("../src/link/ui");
+      const { en } = await import("../src/i18n/en");
+      const { ar } = await import("../src/i18n/ar");
+      const host = { importLinked: vi.fn(), busy: () => false, model: () => null, north: () => 0, setNorth() {}, changed() {} };
+      const c = new LinkController(host, undefined, false);
+      await c.start();
+      expect(c.error).toBe(en.link.noFreePort);
+      const s = { ...STOPPED, running: true, app: "Rhino 8", lastError: "object 9f: 5000 material runs", lastErrorCode: "badFrame" };
+      expect(pluginErrorText(s)).toBe(en.link.errBadFrame.replace("{app}", "Rhino 8"));
+      expect(pluginErrorText({ ...s, lastErrorCode: "tooBig" })).toContain("1.5 GB");
+      expect(pluginErrorText({ ...s, lastErrorCode: "internal" })).toBe("Noor could not use the last update from Rhino 8.");
+      expect(pluginErrorText({ ...s, lastError: null, lastErrorCode: null })).toBeNull();
+      // The Arabic table has every one of these, with the same placeholders, and none says the plugin always resends.
+      for (const k of ["errBadFrame", "errVersion", "errTooBig", "errOther", "noFreePort", "startFailed", "noDiscovery", "heldAnalysis", "heldLarge", "auto"] as const) {
+        expect(ar.link[k].length).toBeGreaterThan(5);
+        expect(ar.link[k].match(/\{\w+\}/g)?.sort()).toEqual(en.link[k].match(/\{\w+\}/g)?.sort());
+      }
+      expect(ar.link.counts).toBe("العناصر: {objects} · المثلثات: {triangles}");
+    } finally {
+      vi.doUnmock("@tauri-apps/api/core");
+      vi.restoreAllMocks();
     }
   });
 });

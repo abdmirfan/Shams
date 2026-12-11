@@ -1270,18 +1270,26 @@ export class App implements ProjectHost {
     return this.s.error;
   }
 
+  /** Sun hours, radiation or an analysis panel is running. */
+  private analysisRunning(): boolean {
+    return !!this.sunHours?.isRunning || !!this.radiation?.isRunning || !!this.analyses?.running();
+  }
+
   /** What the live link needs from the app (src/link/controller.ts). */
   private linkHost(): LinkHost {
     return {
       importLinked: async (file, o) => {
         const display = this.link?.status.units || undefined;
         const r = await this.importStaged(file, [], this.parseOpts, { quiet: true, carry: o.carry, keepView: o.keepView, displayUnit: display });
+        // An analysis started while the update was read: keep its model; the update waits (review S3).
+        if (r.ok && this.analysisRunning()) return { ok: false, held: true };
         if (r.ok) r.commit();
         this.renderPanel();
         this.renderHeader();
         return r.ok ? { ok: true } : { ok: false, cancelled: r.cancelled, error: r.error };
       },
       busy: () => !!this.s.busy || this.importAbort !== null,
+      analysisRunning: () => this.analysisRunning(),
       model: () => this.s.model,
       north: () => this.s.north,
       setNorth: (v) => { this.setNorth(v); this.renderPanel(); },
