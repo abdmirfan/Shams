@@ -63,6 +63,8 @@ export function sizeMessage(T: AStrings, out: SizeOutcome, kind: DeviceKind, fra
     let text = kind === "eggcrate" ? fill(T.sizedEgg, { depth: mIso(T, d.depth, 3), fin: mIso(T, d.depth * d.finRatio, 3) })
       : out.needExt ? fill(T.sizedExt, { depth: mIso(T, d.depth, 3), left: mIso(T, d.extLeft, 3), right: mIso(T, d.extRight, 3) })
       : fill(T.sized, { depth: mIso(T, d.depth, 3) });
+    // Louvres are sized with their frame (review A6.4): say so, so the depth is not read as blades alone.
+    if (kind === "louvresH" || kind === "louvresV") text += " " + fill(kind === "louvresH" ? T.sizedFrameH : T.sizedFrameV, { depth: mIso(T, d.depth, 3) });
     if (out.large) text += " " + T.sizedLarge;
     return { text, warn: out.large === true };
   }

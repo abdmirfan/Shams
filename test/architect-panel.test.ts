@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AR, EN } from "../src/architect/shading/strings";
 import {
   DEVICE_KINDS, cloneSettings, defaultSettings, deviceSpecs, elementsOf, frameOf, normalizeSettings, sizeDevice, benefitQuad, trueFacing, type DeviceKind,
@@ -319,5 +319,50 @@ describe("review fixes: strings, bounds, messages", () => {
       expect(/[a-z]{3}/i.test(ar), ar).toBe(false);
       expect(localError(m, false)).toBe(m);
     }
+  });
+});
+
+describe("Size it in the panel (review A5, A6.2, A6.4)", () => {
+  const setup = async () => {
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+    const { ShadingDesignerPanel } = await import("../src/architect/shading/panel");
+    const panel = new ShadingDesignerPanel({
+      site: () => ({ ...BAGHDAD, northDeg: 0 }),
+      climate: async () => ({ dni: new Float32Array(8760), dryBulb: new Float32Array(8760), label: "test" }),
+    });
+    const s = defaultSettings();
+    s.devices.kind = "louvresH";
+    panel.applySettings(s);
+    const btn = { disabled: false, textContent: "" };
+    return { panel: panel as any, btn };
+  };
+  it("applies the sized depth when nothing was edited; the message names the frame and follows the language", async () => {
+    const { panel, btn } = await setup();
+    await panel.sizeIt(btn);
+    const depth = panel.getSettings().devices.depth;
+    expect(depth).toBeGreaterThan(0.3);
+    expect(depth).toBeLessThan(0.4);
+    const en = panel.sizeNote(EN).text, ar = panel.sizeNote(AR).text;
+    expect(en).toContain("Sized");
+    expect(en).toContain("side members as deep as the blades");
+    expect(ar).toContain("تم الحساب");
+    expect(ar).toContain("قائمان جانبيان");
+    expect(ar).not.toMatch(/Sized|blades/);
+    panel.dispose();
+    vi.unstubAllGlobals();
+  });
+  it("an edit typed while sizing runs is kept; the sized value is not applied and the user is told", async () => {
+    const { panel, btn } = await setup();
+    const before = panel.getSettings().devices.depth;
+    const job = panel.sizeIt(btn);
+    panel.s.devices.count = 7; // typed while "Calculating..." shows
+    await job;
+    const now = panel.getSettings().devices;
+    expect(now.count).toBe(7);
+    expect(now.depth).toBe(before);
+    expect(panel.sizeNote(EN).text).toBe(EN.sizeDiscarded);
+    expect(panel.sizeNote(AR).text).toBe(AR.sizeDiscarded);
+    panel.dispose();
+    vi.unstubAllGlobals();
   });
 });

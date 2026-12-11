@@ -19,7 +19,7 @@
 import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
 import { astr, fill } from "../i18n";
-import { localError } from "./strings";
+import { AR, localError, type AStrings } from "./strings";
 import { iso, pctIso, periodText, sizeMessage, whenText } from "./messages";
 import { windowFromTriangles, type Vec3 } from "./frame";
 import type { CutoffCheck } from "./period";
@@ -76,7 +76,8 @@ export class ShadingDesignerPanel {
   private readonly updater = new ComputeClient();
   private readonly sizer = new ComputeClient();
   private climateP: ReturnType<ShadingDeps["climate"]> | null = null;
-  private sizeNote: { text: string; warn: boolean } | null = null;
+  /** The last "Size it" message, rebuilt in the current language each time it is shown (review A6.2). */
+  private sizeNote: ((T: AStrings) => { text: string; warn: boolean }) | null = null;
   private pickNote: string | null = null;
   private exportNote: { text: string; err: boolean } | null = null;
 
@@ -260,6 +261,8 @@ export class ShadingDesignerPanel {
       case "louvresH":
       case "louvresV":
         out.push(this.num(T.bladeDepth, () => d.depth, (v) => (d.depth = v), { min: 0.01 }));
+        // The frame changes the result, so it is explained here and not only under Advanced (review A6.4).
+        out.push(h("p", { class: "muted small" }, T.louvreFrame));
         break;
       case "screen":
         out.push(this.num(T.standoff, () => d.standoff, (v) => (d.standoff = v), { min: 0.01 }));
@@ -291,28 +294,37 @@ export class ShadingDesignerPanel {
   private showSizeNote() {
     if (!this.sizeMsgEl) return;
     clear(this.sizeMsgEl);
-    this.sizeMsgEl.className = this.sizeNote?.warn ? "warn" : "muted small";
-    if (this.sizeNote) this.sizeMsgEl.textContent = this.sizeNote.text;
+    const note = this.sizeNote?.(astr());
+    this.sizeMsgEl.className = note?.warn ? "warn" : "muted small";
+    if (note) this.sizeMsgEl.textContent = note.text;
   }
 
   private async sizeIt(btn: HTMLButtonElement) {
     const T = astr();
-    if (!isSizable(this.s.devices.kind)) { this.sizeNote = { text: T.nothingToSize, warn: false }; this.showSizeNote(); return; }
+    if (!isSizable(this.s.devices.kind)) { this.sizeNote = (L) => ({ text: L.nothingToSize, warn: false }); this.showSizeNote(); return; }
     btn.disabled = true;
     btn.textContent = T.working;
     const asked = cloneSettings(this.s);
+    const askedJson = JSON.stringify(asked);
     try {
       const out = await this.sizer.run({ op: "size", settings: asked, base: this.deps.site() });
       if (this.disposed) return;
-      // Not met: keep the user's design instead of jumping to the largest size tried.
-      if (out.result?.met) {
-        this.s = out.settings;
-        this.deps.onEdit?.();
+      // Edited while sizing ran (review A5): the result belongs to the old design. Keep the
+      // user's edits and say the sized value was not applied.
+      if (JSON.stringify(this.s) !== askedJson) {
+        this.sizeNote = (L) => ({ text: L.sizeDiscarded, warn: true });
+      } else {
+        // Not met: keep the user's design instead of jumping to the largest size tried.
+        if (out.result?.met) {
+          this.s = out.settings;
+          this.deps.onEdit?.();
+        }
+        const frame = frameOf(asked);
+        this.sizeNote = (L) => sizeMessage(L, out, asked.devices.kind, frame, asked.periods.cutoff.timeBase);
       }
-      this.sizeNote = sizeMessage(T, out, asked.devices.kind, frameOf(asked), asked.periods.cutoff.timeBase);
     } catch (e) {
       if (e instanceof CancelledError || this.disposed) return;
-      this.sizeNote = { text: e instanceof RangeError ? fill(T.invalid, { msg: localError(e.message, lang() === "ar") }) : String(e), warn: true };
+      this.sizeNote = (L) => ({ text: e instanceof RangeError ? fill(L.invalid, { msg: localError(e.message, L === AR) }) : String(e), warn: true });
     }
     const note = this.sizeNote;
     this.build();
@@ -337,7 +349,6 @@ export class ShadingDesignerPanel {
       n(T.standoff, "standoff", { min: 0 });
       n(T.tilt, "tilt", { step: 5, min: -80, max: 80 });
       n(T.ext, k === "louvresH" ? "extLeft" : "extAbove", { min: 0 });
-      out.push(h("p", { class: "muted small" }, T.louvreFrame));
     }
     if (k === "screen") { n(T.extAbove, "extAbove", { min: 0 }); n(T.extBelow, "extBelow", { min: 0 }); n(T.extSides, "extLeft", { min: 0 }); }
     n(T.thickness, "thickness", { min: 0, step: 0.01 });
