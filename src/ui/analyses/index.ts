@@ -21,6 +21,7 @@ import type { HostServices } from "./services";
 import { skyModule } from "./sky";
 import { solarAccessModule } from "./solaraccess";
 import { groundTempModule } from "./groundtemp";
+import { comfortMapModule } from "./comfortmap";
 import { treesModule } from "./trees";
 
 export type AnalysisTab = "sun" | "climate" | "daylight" | "energy" | "urban" | "comfort" | "reports";
@@ -76,4 +77,4 @@ export interface AnalysisModule {
 }
 
 /** All V2 analysis panels, in display order within each tab. */
-export const ANALYSES: AnalysisModule[] = [pvModule, daylightModule, skyModule, solarAccessModule, treesModule, groundTempModule];
+export const ANALYSES: AnalysisModule[] = [pvModule, daylightModule, skyModule, solarAccessModule, treesModule, groundTempModule, comfortMapModule];

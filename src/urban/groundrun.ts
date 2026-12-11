@@ -51,6 +51,11 @@ export interface GroundRunInput {
   groundZ?: number;
   /** Albedo of the open ground, for the sunlight it reflects onto walls (EnergyPlus convention, default 0.2). */
   groundAlbedo?: number;
+  /**
+   * Also run one open cell of this profile: flat, the whole sky and the sun in view, no trees (the
+   * open-ground reference of outdoor comfort). Its 24 hours come back as `open`.
+   */
+  openProfile?: number;
   signal?: AbortSignal;
   onProgress?: (stage: "sky" | "sun" | "model", fraction: number) => void;
 }
@@ -64,6 +69,8 @@ export interface GroundRunResult extends Omit<GroundCellsResult, "runs"> {
   bottomT: number;
   runs: number;
   rayOffset: number;
+  /** The open cell's surface temperature and irradiance (openProfile). */
+  open?: { surface: Float32Array; irradiance: Float32Array };
 }
 
 const finite = (v: number, d: number) => (Number.isFinite(v) ? v : d);
@@ -169,6 +176,17 @@ export async function runGroundTemperature(a: GroundRunInput): Promise<GroundRun
       return { args, transfer: [args.points.buffer, args.normals.buffer, args.skyBits.buffer, args.sunBits.buffer, args.profile.buffer] };
     });
   }
+  if (a.openProfile !== undefined) {
+    // Far from everything (no tree on its rays), every sky patch and sun bit set: nothing traced.
+    const prof = a.openProfile;
+    chunks.push(() => {
+      const args = {
+        key, points: Float32Array.of(1e6, 1e6, a.groundZ ?? 0), normals: Float32Array.of(0, 0, 1),
+        skyBits: new Uint32Array(Wp).fill(0xffffffff), sunBits: new Uint32Array(Ws).fill(0xffffffff), profile: Uint8Array.of(prof),
+      };
+      return { args, transfer: [args.points.buffer, args.normals.buffer, args.skyBits.buffer, args.sunBits.buffer, args.profile.buffer] };
+    });
+  }
   let parts: GroundCellsResult[];
   try {
     parts = await a.pool.mapChunks<GroundCellsResult>(
@@ -179,6 +197,11 @@ export async function runGroundTemperature(a: GroundRunInput): Promise<GroundRun
     // Free the workers' copy of the setup also when the run fails or is cancelled.
     await a.pool.callAll("groundRelease", {}).catch(() => undefined);
   }
+  let open: GroundRunResult["open"];
+  if (a.openProfile !== undefined) {
+    const p = parts.pop()!;
+    open = { surface: p.surface, irradiance: p.irradiance };
+  }
   const surface = new Float32Array(n * 24), irradiance = new Float32Array(n * 24), skyView = new Float32Array(n), absorbed = new Float32Array(n);
   let o = 0, runs = 0;
   for (const p of parts) {
@@ -186,5 +209,6 @@ export async function runGroundTemperature(a: GroundRunInput): Promise<GroundRun
     o += p.skyView.length; runs += p.runs;
   }
   const air = Float32Array.from({ length: 24 }, (_, i) => tAir[24 * spin + i]);
-  return { surface, irradiance, skyView, absorbed, hours: 24, air, bottomT, runs, rayOffset: offset };
+  if (open) runs += 1;
+  return { surface, irradiance, skyView, absorbed, hours: 24, air, bottomT, runs, rayOffset: offset, open };
 }

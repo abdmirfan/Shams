@@ -16,6 +16,7 @@ import { splitSkyByLeaf } from "../urban/treesky";
 import { groundCells, type GroundChunk, type GroundSetup } from "../urban/groundcells";
 import { mrtCells, mrtTables, type MrtChunk, type MrtSetup, type MrtTables } from "../urban/mrt";
 import { makeClosestHit, type ClosestHit } from "../urban/mrtrays";
+import { nearestTriangles } from "../urban/cellmaterial";
 import { reduceChunk, reduceSetup, type ReduceSetup, type ReduceState } from "../daylight/reduce";
 import type { ChunkCoefficients } from "../daylight/annual";
 import { computeSunHours, emptyOccluder, packOccluder, type PackedOccluder } from "./sunhours";
@@ -105,6 +106,8 @@ export const CALLS: Record<string, (args: any, ctx: CallContext) => unknown> = {
     return mrtCells(m.setup, m.tables, a, m.hit!, m.trees);
   },
   mrtRelease: () => { mrtCache = null; return true; },
+  /** The triangle each cell lies on (urban/cellmaterial.ts); the positions arrive moved, not copied. */
+  nearestTriangles: (a: { positions: Float32Array; points: Float32Array; maxDist: number }) => nearestTriangles(a.positions, a.points, a.maxDist),
   /** The period's sky split into leaf-on and leaf-off months, for trees (urban/treesky.ts). */
   skySplit: (a: { weather: SkyWeather; period: SkyPeriod; options: SkyOptions; leafOff: Uint8Array }) => splitSkyByLeaf(a.weather, a.period, a.options, a.leafOff),
   /** Cumulative sky of a period (sky.ts): ~90-200 ms for a year. */

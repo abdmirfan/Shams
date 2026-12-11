@@ -53,8 +53,9 @@ export interface MrtRunResult {
 
 let mrtKey = 1;
 
-export async function runMeanRadiant(a: MrtRunInput): Promise<MrtRunResult> {
-  const n = a.persons.length / 3, H = 24;
+/** The worker setup of a day: sky patches, sun, sky infrared and air of its 24 hours, and the 290 directions. */
+export function mrtSetupFor(a: Pick<MrtRunInput, "field" | "open" | "weather" | "north" | "month" | "day" | "groundZ" | "leafOff">): MrtSetup {
+  const H = 24;
   const w = a.weather;
   const doy = dayOfYear({ month: a.month, day: a.day });
   const tAir = new Float32Array(H), ir = new Float32Array(H);
@@ -77,15 +78,19 @@ export async function runMeanRadiant(a: MrtRunInput): Promise<MrtRunResult> {
         sunV.push(v[0], v[1], v[2]); sunH.push(h); dniL.push(hr.dni);
       }
     });
-  const dirs = radiationDirections(patches, a.north);
   const omega = new Float64Array(2 * P);
   omega.set(patches.solidAngle); omega.set(patches.solidAngle, P);
-  const leafOff = new Uint8Array(H).fill(a.leafOff ? a.leafOff[a.month - 1] : 0);
-  const setup: MrtSetup = {
+  return {
     field: a.field, open: a.open, groundZ: a.groundZ, hours: H,
-    dirs: dirs.vectors, omega, patches: P, diffuse, ir, tAir,
-    sunVectors: Float32Array.from(sunV), sunHour: Int32Array.from(sunH), dni: Float32Array.from(dniL), leafOff,
+    dirs: radiationDirections(patches, a.north).vectors, omega, patches: P, diffuse, ir, tAir,
+    sunVectors: Float32Array.from(sunV), sunHour: Int32Array.from(sunH), dni: Float32Array.from(dniL),
+    leafOff: new Uint8Array(H).fill(a.leafOff ? a.leafOff[a.month - 1] : 0),
   };
+}
+
+export async function runMeanRadiant(a: MrtRunInput): Promise<MrtRunResult> {
+  const n = a.persons.length / 3, H = 24;
+  const setup = mrtSetupFor(a);
   const key = mrtKey++;
   // ~290 closest-hit rays per person: chunks of 256 persons keep progress and cancel responsive.
   const size = 256;
@@ -112,5 +117,5 @@ export async function runMeanRadiant(a: MrtRunInput): Promise<MrtRunResult> {
     tmrt.set(p.tmrt, o * H); skyView.set(p.skyView, o);
     o += p.skyView.length; unmatched += p.unmatched; rays += p.rays;
   }
-  return { tmrt, skyView, air: tAir, unmatchedShare: rays ? unmatched / rays : 0 };
+  return { tmrt, skyView, air: setup.tAir, unmatchedShare: rays ? unmatched / rays : 0 };
 }

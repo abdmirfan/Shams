@@ -496,58 +496,8 @@ export class GroundTempPanel implements AnalysisPanel {
         { meshes: s.useModel ? meshes : meshes.map((m) => ({ ...m, analysis: false })), cellSize: s.cellSize || this.autoCell(), ground: true, minNormalZ: cosTilt },
         { signal: ctrl.signal, onStage: (st) => this.setStage(stageLabel[st], null) },
       );
-      const groundAll = prep.grids.find((g) => g.kind === "ground");
-      const groundZ = groundAll?.count ? groundAll.centroids[2] : await modelMinZ(model, new Slicer(), ctrl.signal);
-      const top = groundZ + GROUND_MAX_ABOVE + 1e-3;
-      // (1) Model ground surfaces: upward cells no higher than the limit (roofs and terraces drop out).
-      let lowSurf: AnalysisGrid | null = null;
-      const surfAll = prep.grids.find((g) => g.kind === "surface");
-      if (s.useModel && surfAll) {
-        const keep = Array.from({ length: surfAll.count }, (_, c) => surfAll.centroids[3 * c + 2] <= top);
-        const g = filterGrid(surfAll, keep);
-        if (g.count) lowSurf = g;
-      }
-      // Ground materials: the low, upward-facing triangles of the model, analysis and context.
-      this.setStage(T.stageMaterials, 0.08);
-      const ids = [s.openGround];
-      const slotOf = new Map<string, number>();
-      const slot = (id: string) => {
-        let k = slotOf.get(id);
-        if (k === undefined) { k = ids.indexOf(id); if (k < 0) { if (ids.length >= 255) k = 0; else { k = ids.length; ids.push(id); } } slotOf.set(id, k); }
-        return k;
-      };
-      let ground = groundAll && groundAll.count ? groundAll : null;
-      let groundProf = ground ? new Uint8Array(ground.count) : null;
-      let surfProf = lowSurf ? new Uint8Array(lowSurf.count) : null;
-      if (s.useModel) {
-        const between = async () => { await tick(); if (ctrl.signal.aborted) throw abortErr(); };
-        const tris = await materialTrianglesWhere(model, between, lowUpwardFilter(groundZ, GROUND_MAX_ABOVE, GROUND_MAX_TILT));
-        const gt = { positions: tris.positions, material: tris.material, palette: tris.palette, role: tris.role, count: tris.count };
-        if (lowSurf && surfProf) {
-          // Each surface cell on its own face (the highest within 2 cm of the cell).
-          const own = groundCellTriangles(lowSurf.centroids, gt, 0.02);
-          for (let c = 0; c < own.length; c++) surfProf[c] = own[c] >= 0 ? slot(tris.palette[tris.material[own[c]]]) : 0;
-        }
-        if (ground && groundProf) {
-          const under = groundCellTriangles(ground.centroids, gt, GROUND_MAX_ABOVE + 0.05);
-          const keep = new Array<boolean>(ground.count);
-          for (let c = 0; c < ground.count; c++) {
-            const tIdx = under[c];
-            // An upward analysis face here has its own surface cell (above): leave the ground cell out.
-            keep[c] = !(tIdx >= 0 && lowSurf && tris.role[tIdx] === 0 && facesUp(gt, tIdx));
-            groundProf[c] = tIdx >= 0 ? slot(tris.palette[tris.material[tIdx]]) : 0;
-          }
-          if (keep.some((k) => !k)) {
-            const g = filterGrid(ground, keep);
-            groundProf = groundProf.filter((_, c) => keep[c]);
-            ground = g.count ? g : null;
-            if (!ground) groundProf = null;
-          }
-        }
-      }
-      const grids: AnalysisGrid[] = [], profs: Uint8Array[] = [];
-      if (lowSurf && surfProf) { grids.push(lowSurf); profs.push(surfProf); }
-      if (ground && groundProf) { grids.push(ground); profs.push(groundProf); }
+      const set = await groundCellSet(model, prep.grids, s, ctrl.signal, () => this.setStage(T.stageMaterials, 0.08));
+      const { grids, profs, ids, groundZ } = set;
       const n = grids.reduce((k, g) => k + g.count, 0);
       if (!n) throw new Error(T.noGround);
       const offsets: number[] = [];
@@ -565,7 +515,7 @@ export class GroundTempPanel implements AnalysisPanel {
       const res = await runGroundTemperature({
         pool, cells: { points, normals, profile: profileOf }, profiles: resolved.map((p) => p.profile),
         weather: { location: e.location, dryBulb: e.dryBulb, rh: e.rh, pressure: e.pressure, windSpeed: e.windSpeed, horIR: e.horIR, dni: e.dni, dhi: e.dhi, ghi: e.ghi },
-        north, month: s.month, day: s.day, spinupDays: s.spinupDays, terrain: s.terrain,
+        north, month: s.month, day: s.day, spinupDays: s.spinupDays, terrain: s.terrain, groundZ,
         trees: treeList.length ? treeList : undefined, leafOff: leafOffMask(), signal: ctrl.signal,
         onProgress: (st, f) => {
           if (st === "sky") this.setStage(T.stageSky, 0.1 + 0.3 * f);
@@ -696,4 +646,81 @@ function* groundRows(r: Result): Generator<Cell[]> {
       yield row;
     }
   }
+}
+
+// ------------------------------------------------------------------ ground cells (shared with outdoor comfort)
+
+export interface GroundCellSetResult {
+  /** The model's ground surfaces (if any) then the ground grid; one profile slot per cell. */
+  grids: AnalysisGrid[];
+  profs: Uint8Array[];
+  /** Material id per profile slot; slot 0 is the open ground. */
+  ids: string[];
+  groundZ: number;
+  /** Surface cells that are not ground surfaces (walls, roofs, soffits), or null. */
+  rest: AnalysisGrid | null;
+}
+
+/**
+ * Ground cells from a prepare: (1) the model's ground surfaces, upward analysis cells (within
+ * GROUND_MAX_TILT) lying within GROUND_MAX_ABOVE of the ground, each on its own material; (2) the
+ * ground grid, on the open-ground material or the material of a surface lying on it; a ground cell
+ * under a model ground surface is left out. The other surface cells come back as `rest`.
+ */
+export async function groundCellSet(model: THREE.Object3D, prepGrids: AnalysisGrid[], s: { openGround: string; useModel: boolean },
+  signal: AbortSignal, onMaterials: () => void): Promise<GroundCellSetResult> {
+  const cosTilt = Math.cos((GROUND_MAX_TILT * Math.PI) / 180);
+  const groundAll = prepGrids.find((g) => g.kind === "ground");
+  const groundZ = groundAll?.count ? groundAll.centroids[2] : await modelMinZ(model, new Slicer(), signal);
+  const top = groundZ + GROUND_MAX_ABOVE + 1e-3;
+  // (1) Model ground surfaces: upward cells no higher than the limit (roofs and terraces drop out).
+  let lowSurf: AnalysisGrid | null = null, rest: AnalysisGrid | null = null;
+  const surfAll = prepGrids.find((g) => g.kind === "surface");
+  if (surfAll) {
+    const low = Array.from({ length: surfAll.count }, (_, c) => s.useModel && surfAll.centroids[3 * c + 2] <= top && surfAll.normals[3 * c + 2] >= cosTilt - 1e-6);
+    if (low.some((k) => k)) lowSurf = filterGrid(surfAll, low);
+    if (low.some((k) => !k)) rest = low.every((k) => !k) ? surfAll : filterGrid(surfAll, low.map((k) => !k));
+  }
+  // Ground materials: the low, upward-facing triangles of the model, analysis and context.
+  onMaterials();
+  const ids = [s.openGround];
+  const slotOf = new Map<string, number>();
+  const slot = (id: string) => {
+    let k = slotOf.get(id);
+    if (k === undefined) { k = ids.indexOf(id); if (k < 0) { if (ids.length >= 255) k = 0; else { k = ids.length; ids.push(id); } } slotOf.set(id, k); }
+    return k;
+  };
+  let ground = groundAll && groundAll.count ? groundAll : null;
+  let groundProf = ground ? new Uint8Array(ground.count) : null;
+  const surfProf = lowSurf ? new Uint8Array(lowSurf.count) : null;
+  if (s.useModel) {
+    const between = async () => { await tick(); if (signal.aborted) throw abortErr(); };
+    const tris = await materialTrianglesWhere(model, between, lowUpwardFilter(groundZ, GROUND_MAX_ABOVE, GROUND_MAX_TILT));
+    const gt = { positions: tris.positions, material: tris.material, palette: tris.palette, role: tris.role, count: tris.count };
+    if (lowSurf && surfProf) {
+      // Each surface cell on its own face (the highest within 2 cm of the cell).
+      const own = groundCellTriangles(lowSurf.centroids, gt, 0.02);
+      for (let c = 0; c < own.length; c++) surfProf[c] = own[c] >= 0 ? slot(tris.palette[tris.material[own[c]]]) : 0;
+    }
+    if (ground && groundProf) {
+      const under = groundCellTriangles(ground.centroids, gt, GROUND_MAX_ABOVE + 0.05);
+      const keep = new Array<boolean>(ground.count);
+      for (let c = 0; c < ground.count; c++) {
+        const tIdx = under[c];
+        // An upward analysis face here has its own surface cell (above): leave the ground cell out.
+        keep[c] = !(tIdx >= 0 && lowSurf && tris.role[tIdx] === 0 && facesUp(gt, tIdx));
+        groundProf[c] = tIdx >= 0 ? slot(tris.palette[tris.material[tIdx]]) : 0;
+      }
+      if (keep.some((k) => !k)) {
+        const g = filterGrid(ground, keep);
+        groundProf = groundProf.filter((_, c) => keep[c]);
+        ground = g.count ? g : null;
+        if (!ground) groundProf = null;
+      }
+    }
+  }
+  const grids: AnalysisGrid[] = [], profs: Uint8Array[] = [];
+  if (lowSurf && surfProf) { grids.push(lowSurf); profs.push(surfProf); }
+  if (ground && groundProf) { grids.push(ground); profs.push(groundProf); }
+  return { grids, profs, ids, groundZ, rest };
 }

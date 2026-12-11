@@ -1,0 +1,658 @@
+/**
+ * Outdoor comfort panel (urban track U1): how hot it feels at 1.1 m over the site on one day, as
+ * UTCI, with the mean radiant temperature of a standing person from the sun, the sky and the
+ * surface temperatures of the ground, walls, roofs and glass around it (src/urban/comfortrun.ts).
+ *
+ * Persons stand on the ground cells of the ground-temperature panel (U4): the model's ground
+ * surfaces and the ground grid, inside buildings left out. Every other surface cell of the model
+ * (context too) is a wall, roof or soffit cell with its construction from the material library.
+ */
+import * as THREE from "three";
+import { analysisPool, filterGrid, isColorSetName, niceRange, paletteFor, USER_COLORSETS, type AnalysisGrid, type ColorSetName, type Legend, type SunHoursPool } from "../../analysis";
+import { STACKED_FACES } from "../../analysis/context";
+import { collectMeshInputs, drawGeometry } from "../../analysis/prepare";
+import { loadBuiltinClimate } from "../../climate/builtin";
+import { UTCI_CATEGORY_BOUNDS, UTCI_CATEGORY_COUNT, utciCategory } from "../../climate/utci";
+import type { Cell } from "../../export/csv";
+import { fmt, t } from "../../i18n";
+import { getMaterial } from "../../materials/library";
+import { materialTrianglesWhere } from "../../materials/scene";
+import { BUILDING_SPINUP_DAYS, PERSON_HEIGHT, runComfort, type ComfortCells, type ComfortRunResult } from "../../urban/comfortrun";
+import { lowUpwardFilter } from "../../urban/groundmaterial";
+import { buildingProfile, GROUND_MATERIAL_IDS, groundProfile, type BuildingSurfaceKind } from "../../urban/groundprofiles";
+import { GROUND_SPINUP_DAYS } from "../../urban/groundrun";
+import { leafOffMask, onTreesChanged, trees } from "../../urban/treestore";
+import { resultMaterial } from "../../viewport/resultmaterial";
+import { h } from "../dom";
+import { methodsLink } from "../methods";
+import type { TaskHandle } from "../progress";
+import type { ResultExport } from "../results";
+import { GROUND_MAX_ABOVE, GROUND_MAX_TILT, groundCellSet, materialName } from "./groundtemp";
+import type { AnalysisHost, AnalysisModule, AnalysisPanel } from "./index";
+import { abortErr, drawLegend, fnum, int, num, oneOf, rnd, row, saveCsv, selectEl, tick, tickLabels, numberEl } from "./urbancommon";
+
+// ------------------------------------------------------------------ settings
+
+/** UTCI at an hour, daily maximum UTCI, hours of strong heat stress, UTCI minus the open reference, T_mrt at an hour, daily maximum T_mrt. */
+export type ComfortShow = "utci" | "utciMax" | "heatHours" | "vsOpen" | "mrt" | "mrtMax";
+export type ComfortTerrain = "open" | "suburbs" | "city";
+const SHOWS: ComfortShow[] = ["utci", "utciMax", "heatHours", "vsOpen", "mrt", "mrtMax"];
+const TERRAINS: ComfortTerrain[] = ["open", "suburbs", "city"];
+const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+/** Strong heat stress and above (Bröde et al. 2012; Błażejczyk et al. 2013). */
+export const STRONG_HEAT = 38;
+/** A surface facing up (down) within 45° is a roof (soffit); otherwise a wall. */
+const ROOF_COS = Math.SQRT1_2;
+
+export interface ComfortSettings {
+  month: number;
+  day: number;
+  show: ComfortShow;
+  /** Hour 0–23 (the mean of hh:00 to hh+1:00). */
+  hour: number;
+  openGround: string;
+  /** Indoor air behind walls, roofs and glass °C. */
+  indoorT: number;
+  spinupDays: number;
+  terrain: ComfortTerrain;
+  /** Cell size m; 0 = automatic. */
+  cellSize: number;
+}
+
+export function defaultComfortSettings(): ComfortSettings {
+  return { month: 7, day: 21, show: "utci", hour: 14, openGround: "ground-soil-dry", indoorT: 25, spinupDays: GROUND_SPINUP_DAYS, terrain: "suburbs", cellSize: 0 };
+}
+
+export function cleanComfortSettings(raw: unknown): ComfortSettings {
+  const d = defaultComfortSettings();
+  if (!raw || typeof raw !== "object") return d;
+  const o = raw as Record<string, unknown>;
+  const month = int(o.month, 1, 12, d.month);
+  return {
+    month,
+    day: int(o.day, 1, MONTH_DAYS[month - 1], Math.min(d.day, MONTH_DAYS[month - 1])),
+    show: oneOf(o.show, SHOWS, d.show),
+    hour: int(o.hour, 0, 23, d.hour),
+    openGround: oneOf(o.openGround, GROUND_MATERIAL_IDS, d.openGround),
+    indoorT: num(o.indoorT, 10, 40, d.indoorT),
+    spinupDays: int(o.spinupDays, 3, 60, d.spinupDays),
+    terrain: oneOf(o.terrain, TERRAINS, d.terrain),
+    cellSize: num(o.cellSize, 0, 1000, 0),
+  };
+}
+
+// ------------------------------------------------------------------ result helpers
+
+/** Map value per person for a display choice (NaN where UTCI is outside its range). */
+export function comfortValues(r: Pick<ComfortRunResult, "utci" | "tmrt" | "invalid" | "open">, n: number, show: ComfortShow, hour: number): Float32Array {
+  const out = new Float32Array(n);
+  for (let p = 0; p < n; p++) {
+    const o = 24 * p;
+    const u = (k: number) => (r.invalid[o + k] === 2 ? NaN : r.utci[o + k]);
+    switch (show) {
+      case "utci": out[p] = u(hour); break;
+      case "vsOpen": out[p] = u(hour) - (r.open.invalid[hour] === 2 ? NaN : r.open.utci[hour]); break;
+      case "mrt": out[p] = r.tmrt[o + hour]; break;
+      case "heatHours": { let c = 0; for (let k = 0; k < 24; k++) if (u(k) >= STRONG_HEAT) c++; out[p] = c; break; }
+      case "utciMax": { let m = -Infinity; for (let k = 0; k < 24; k++) { const v = u(k); if (v > m) m = v; } out[p] = Number.isFinite(m) ? m : NaN; break; }
+      case "mrtMax": { let m = -Infinity; for (let k = 0; k < 24; k++) m = Math.max(m, r.tmrt[o + k]); out[p] = m; break; }
+    }
+  }
+  return out;
+}
+
+/** Area share per UTCI stress category (0 extreme cold … 9 extreme heat) of the values given; NaN left out. */
+export function categoryShares(values: Float32Array, areas: Float32Array): number[] {
+  const acc = new Array<number>(UTCI_CATEGORY_COUNT).fill(0);
+  let total = 0;
+  for (let i = 0; i < values.length; i++) {
+    const c = utciCategory(values[i]);
+    if (c < 0) continue;
+    acc[c] += areas[i]; total += areas[i];
+  }
+  return acc.map((a) => (total > 0 ? a / total : 0));
+}
+
+export const COMFORT_COLUMNS = ["cell", "x_m", "y_m", "z_m", "area_m2", "ground", "sky_view",
+  ...Array.from({ length: 24 }, (_, h) => `utci_${String(h).padStart(2, "0")}_c`), ...Array.from({ length: 24 }, (_, h) => `tmrt_${String(h).padStart(2, "0")}_c`)];
+
+// ------------------------------------------------------------------ the module
+
+export const comfortMapModule: AnalysisModule = {
+  id: "outdoorComfort",
+  tab: "urban",
+  title: () => t().outdoorComfort.title,
+  create: (host) => new ComfortMapPanel(host),
+};
+
+interface Result {
+  /** Ground grids with persons only (indoor cells dropped); persons numbered in this order. */
+  grids: AnalysisGrid[];
+  offsets: number[];
+  areas: Float32Array;
+  /** Ground material slot per person, and the ids. */
+  profileOf: Uint8Array;
+  ids: string[];
+  run: ComfortRunResult;
+  persons: number;
+  buildingCells: number;
+  buildingDefaulted: string[];
+  used: ComfortSettings;
+  climateLabel: string;
+  trees: number;
+  seconds: number;
+  values: Float32Array;
+  size: number;
+  coarsened: boolean;
+  legend: Legend & { ticks: number[] };
+}
+
+export class ComfortMapPanel implements AnalysisPanel {
+  private s: ComfortSettings = defaultComfortSettings();
+  private result: Result | null = null;
+  private running: AbortController | null = null;
+  private task: TaskHandle | null = null;
+  private stage = "";
+  private progress = 0;
+  private error: string | null = null;
+  private message: { ok: boolean; text: string } | null = null;
+  private active = true;
+  private showResults = true;
+  private advancedOpen = false;
+  private smooth = localStorage.getItem("shams.smoothResults") !== "0";
+  private colorSet: ColorSetName = (() => {
+    const c = localStorage.getItem("shams.comfortColours");
+    return c && isColorSetName(c) ? c : paletteFor("comfortMap");
+  })();
+  private resultsRoot = new THREE.Group();
+  private legendEl: HTMLElement;
+  private pool: SunHoursPool | null = null;
+  private drawToken = 0;
+  private saving = false;
+  private offTrees: () => void;
+
+  constructor(private host: AnalysisHost) {
+    this.resultsRoot.name = "outdoor-comfort-results";
+    this.resultsRoot.userData.directDraw = true;
+    host.viewport.scene.add(this.resultsRoot);
+    this.legendEl = h("div", { class: "legend", hidden: true });
+    host.viewport.container.parentElement?.append(this.legendEl);
+    this.offTrees = onTreesChanged(() => {
+      if (!this.running && !this.result) return;
+      this.running?.abort();
+      this.clearResults();
+      this.host.rerenderPanel();
+    });
+  }
+
+  // ---------------------------------------------------------------- AnalysisPanel
+
+  isRunning(): boolean { return this.running !== null; }
+  getSettings(): ComfortSettings { return { ...this.s }; }
+  applySettings(raw: unknown) { this.s = cleanComfortSettings(raw); }
+  onModelChange() { this.running?.abort(); this.clearResults(); }
+  setActive(on: boolean) { this.active = on; this.applyVisibility(); this.host.requestRender(); }
+
+  dispose() {
+    this.offTrees();
+    this.running?.abort();
+    this.drawToken++;
+    this.disposeMeshes();
+    this.host.viewport.scene.remove(this.resultsRoot);
+    this.legendEl.remove();
+    this.task?.done();
+    this.task = null;
+    this.result = null;
+  }
+
+  exportData(): ResultExport | null {
+    const r = this.result;
+    if (!r) return null;
+    const T = t().outdoorComfort, S = T.sheet;
+    let min = Infinity, max = -Infinity, sum = 0, area = 0;
+    for (let c = 0; c < r.values.length; c++) {
+      const v = r.values[c];
+      if (!Number.isFinite(v)) continue;
+      if (v < min) min = v; if (v > max) max = v;
+      sum += v * r.areas[c]; area += r.areas[c];
+    }
+    if (!Number.isFinite(min)) { min = 0; max = 0; }
+    const unit = r.used.show === "heatHours" ? "h" : "°C";
+    return {
+      kind: "outdoorComfort",
+      grids: r.grids, values: this.perGrid(r), legend: r.legend,
+      stats: { min, max, mean: area ? sum / area : 0, groundMean: area ? sum / area : 0, cells: r.persons, size: r.size, coarsened: r.coarsened },
+      label: this.resultLabel(r), period: this.dateLabel(r.used), root: this.resultsRoot, shown: this.showResults && this.active,
+      legendTitle: T.legendNames[r.used.show], unit, decimals: r.used.show === "heatHours" ? 0 : 1, climateUsed: true,
+      sunFormula: "noaa", colourSet: r.legend.palette ?? "original", rayOffset: 0.1,
+      fileWord: T.fileWord,
+      sheet: {
+        title: S.title, map: S.map, stats: T.legendNames[r.used.show], unitsValue: fmt(S.unitsValue, { u: "{u}", v: unit }),
+        method: fmt(S.method, { d: this.dateLabel(r.used), c: `${fnum(r.size, 2)} m` }),
+      },
+      csv: {
+        title: `outdoor comfort, ${this.resultLabel(r)}, one row per person point (${PERSON_HEIGHT} m above the ground cell)`,
+        columns: ["kind", "layer", "x_m", "y_m", "z_m", "nx", "ny", "nz", "area_m2", r.used.show],
+        digits: 2,
+        comments: this.csvComments(r),
+        normals: "Normals: of the ground cell under each person",
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------- helpers
+
+  private perGrid(r: Result): Float32Array[] {
+    return r.grids.map((g, i) => r.values.slice(r.offsets[i], r.offsets[i] + g.count));
+  }
+
+  private dateLabel(s: ComfortSettings): string { return `${s.day} ${t().months[s.month - 1]}`; }
+
+  private hourLabel(hh: number): string { return `${String(hh).padStart(2, "0")}:00–${String(hh + 1).padStart(2, "0")}:00`; }
+
+  private resultLabel(r: Result): string {
+    const T = t().outdoorComfort;
+    const atHour = r.used.show === "utci" || r.used.show === "mrt" || r.used.show === "vsOpen";
+    return `${this.dateLabel(r.used)} · ${T.showNames[r.used.show]}${atHour ? ` · ${this.hourLabel(r.used.hour)}` : ""}`;
+  }
+
+  private csvComments(r: Result): string[] {
+    const air = r.run.air;
+    let aMin = Infinity, aMax = -Infinity;
+    for (const v of air) { if (v < aMin) aMin = v; if (v > aMax) aMax = v; }
+    return [
+      `Climate file: ${r.climateLabel}; day ${r.used.day}/${r.used.month}; air ${fnum(aMin, 1)} to ${fnum(aMax, 1)} C; UTCI with the file's 10 m wind (calm hours at 0.5 m/s) and humidity`,
+      `Standing person at ${PERSON_HEIGHT} m: six directions, absorptance 0.70, emissivity 0.95, weights 0.22 sides and 0.06 up and down; 290 directions traced per person`,
+      `Ground: open ground ${r.used.openGround}, ${r.used.spinupDays} days of the file's weather first; walls, roofs and glass: ${r.buildingCells} cells, ${BUILDING_SPINUP_DAYS} days first, indoor air ${fnum(r.used.indoorT, 1)} C${r.buildingDefaulted.length ? `; default construction for: ${r.buildingDefaulted.join(", ")}` : ""}`,
+      `Surfaces seen without a cell (taken at air temperature): ${fnum(100 * r.run.unmatchedShare, 1)} % of rays; trees: ${r.trees || "none"}`,
+    ];
+  }
+
+  private autoCell(): number {
+    const rad = this.host.viewport.sceneRadius;
+    const raw = Math.min(Math.max(rad / 60, 0.5), 4);
+    return Math.max(0.5, Math.round(raw * 2) / 2);
+  }
+
+  private after = () => { this.host.markDirty(); this.host.rerenderPanel(); };
+
+  private setShow(show: ComfortShow, hour: number) {
+    this.s.show = show;
+    this.s.hour = hour;
+    const r = this.result;
+    if (r) {
+      r.used = { ...r.used, show, hour };
+      r.values = comfortValues(r.run, r.persons, show, hour);
+      r.legend = this.legendFor(r.values, show);
+      this.redraw();
+    }
+    this.after();
+  }
+
+  private legendFor(values: Float32Array, show: ComfortShow): Legend & { ticks: number[] } {
+    if (show === "heatHours") return { min: 0, max: 24, ticks: [0, 4, 8, 12, 16, 20, 24], palette: "harm" };
+    let mn = Infinity, mx = -Infinity;
+    for (const v of values) { if (!Number.isFinite(v)) continue; if (v < mn) mn = v; if (v > mx) mx = v; }
+    if (!Number.isFinite(mn)) { mn = 0; mx = 1; }
+    if (show === "vsOpen") {
+      // Symmetric about 0: cooler than the open ground blue, hotter red.
+      const a = Math.max(1, Math.abs(mn), Math.abs(mx));
+      const nr = niceRange(-a, a, 7);
+      const m = Math.max(Math.abs(nr.min), Math.abs(nr.max));
+      return { min: -m, max: m, ticks: nr.ticks, palette: "shade_benefit_harm" };
+    }
+    if (mx - mn < 1) { mn -= 0.5; mx += 0.5; }
+    const nr = niceRange(mn, mx, 7);
+    return { min: nr.min, max: nr.max, ticks: nr.ticks, palette: this.colorSet };
+  }
+
+  // ---------------------------------------------------------------- panel
+
+  render(el: HTMLElement) {
+    const T = t().outdoorComfort;
+    if (!this.host.model()) {
+      el.append(h("p", { class: "muted" }, T.needModel));
+      return;
+    }
+    const busy = !!this.running;
+    const s = this.s;
+    const months = t().months.map((m, i) => [i + 1, m] as [number, string]);
+    const days = Array.from({ length: MONTH_DAYS[s.month - 1] }, (_, i) => [i + 1, String(i + 1)] as [number, string]);
+    const grounds = GROUND_MATERIAL_IDS.map((id) => [id, materialName(id)] as [string, string]);
+    el.append(
+      h("p", { class: "muted small" }, T.intro),
+      h("h4", {}, T.day),
+      h("label", { class: "field" }, T.month, selectEl(busy, s.month, months, (v) => { s.month = v; s.day = Math.min(s.day, MONTH_DAYS[v - 1]); }, this.after)),
+      h("label", { class: "field" }, T.dayOfMonth, selectEl(busy, s.day, days, (v) => (s.day = v), this.after)),
+      h("label", { class: "field" }, T.openGround, selectEl(busy, s.openGround, grounds, (v) => (s.openGround = v), this.after)),
+      h("p", { class: "muted small" }, T.materialsHint),
+      this.advanced(busy), methodsLink("outdoorComfort"),
+    );
+    if (busy) el.append(...this.busyEls());
+    else el.append(h("button", { class: "btn primary wide", onclick: () => void this.run() }, this.result ? T.rerun : T.run));
+    if (this.error) el.append(h("p", { class: "error" }, this.error));
+    if (this.result) el.append(...this.resultsEl(this.result, busy));
+    if (this.message) el.append(h("p", { class: this.message.ok ? "export-done" : "error" }, h("bdi", {}, this.message.text)));
+  }
+
+  private busyEls(): HTMLElement[] {
+    return [
+      h("p", { class: "muted small pv-stage", role: "status" }, this.stage),
+      h("div", { class: "progress" }, h("div", { class: "bar", style: `width:${Math.round(this.progress * 100)}%` })),
+      h("button", { class: "btn wide", onclick: () => this.running?.abort() }, t().outdoorComfort.cancel),
+    ];
+  }
+
+  private advanced(busy: boolean): HTMLElement {
+    const T = t().outdoorComfort;
+    const s = this.s;
+    const d = h("details", { class: "pv-advanced" }, h("summary", {}, T.advanced));
+    d.open = this.advancedOpen;
+    d.addEventListener("toggle", () => { this.advancedOpen = d.open; });
+    d.append(
+      h("label", { class: "field" }, T.indoor, numberEl(busy, s.indoorT, { min: 10, max: 40, step: 0.5 }, (v) => (s.indoorT = Math.min(40, Math.max(10, v ?? 25))), this.after)),
+      h("p", { class: "muted small" }, T.indoorHint),
+      h("label", { class: "field" }, T.spinup, numberEl(busy, s.spinupDays, { min: 3, max: 60, step: 1 }, (v) => (s.spinupDays = Math.round(Math.min(60, Math.max(3, v ?? GROUND_SPINUP_DAYS)))), this.after)),
+      h("label", { class: "field" }, T.terrain, selectEl(busy, s.terrain, TERRAINS.map((k) => [k, T.terrainNames[k]] as [ComfortTerrain, string]), (v) => (s.terrain = v), this.after)),
+      h("label", { class: "field" }, T.cell, numberEl(busy, s.cellSize || null, { min: 0, max: 1000, step: 0.5, placeholder: `${T.auto} (${fnum(this.autoCell(), 1)})` }, (v) => (s.cellSize = v ?? 0), this.after)),
+    );
+    return d;
+  }
+
+  private resultsEl(r: Result, busy: boolean): HTMLElement[] {
+    const T = t().outdoorComfort;
+    const out: HTMLElement[] = [h("h3", {}, T.results), h("p", { class: "muted small" }, this.resultLabel(r))];
+    const showChoices = SHOWS.map((k) => [k, T.showNames[k]] as [ComfortShow, string]);
+    out.push(h("label", { class: "field" }, T.show, selectEl(busy, r.used.show, showChoices, (v) => this.setShow(v, r.used.hour), () => undefined)));
+    const hourly = r.used.show === "utci" || r.used.show === "mrt" || r.used.show === "vsOpen";
+    if (hourly) {
+      const hours = Array.from({ length: 24 }, (_, k) => [k, this.hourLabel(k)] as [number, string]);
+      out.push(h("label", { class: "field" }, T.hour, selectEl(busy, r.used.hour, hours, (v) => this.setShow(r.used.show, v), () => undefined)));
+    }
+    const hh = r.used.hour, run = r.run;
+    // Stress categories of the hour shown (UTCI at that hour, whatever the map shows).
+    const utciAt = comfortValues(run, r.persons, "utci", hh);
+    const shares = categoryShares(utciAt, r.areas);
+    const names = T.categories;
+    const body = shares.map((sh, c) => (sh > 0 ? h("tr", {}, h("th", {}, names[c]), h("td", {}, h("bdi", { dir: "ltr" }, `${fnum(100 * sh, 1)} %`))) : null)).filter((x) => x !== null).reverse() as HTMLElement[];
+    out.push(h("p", { class: "muted small" }, fmt(T.categoriesAt, { h: this.hourLabel(hh) })), h("table", { class: "kv sky-stats" }, ...body));
+    let uSum = 0, aSum = 0, cooler = 0;
+    for (let p = 0; p < r.persons; p++) {
+      const v = utciAt[p];
+      if (!Number.isFinite(v)) continue;
+      uSum += v * r.areas[p]; aSum += r.areas[p];
+      cooler += (run.open.utci[hh] - v) * r.areas[p];
+    }
+    let aMin = Infinity, aMax = -Infinity;
+    for (const v of run.air) { if (v < aMin) aMin = v; if (v > aMax) aMax = v; }
+    let calm = 0, bad = 0;
+    for (const v of run.invalid) { if (v === 1) calm++; else if (v === 2) bad++; }
+    out.push(h("table", { class: "kv" },
+      row(fmt(T.meanUtci, { h: this.hourLabel(hh) }), `${fnum(aSum ? uSum / aSum : NaN, 1)} °C`),
+      row(T.openUtci, `${fnum(run.open.utci[hh], 1)} °C · ${T.categories[utciCategory(run.open.utci[hh])] ?? "–"}`),
+      row(T.coolerBy, `${fnum(aSum ? cooler / aSum : NaN, 1)} °C`),
+      row(T.openMrt, `${fnum(run.open.tmrt[hh], 1)} °C`),
+      row(T.air, `${fnum(run.air[hh], 1)} °C · ${fmt(T.airValue, { min: fnum(aMin, 1), max: fnum(aMax, 1) })}`),
+      row(T.wind, `${fnum(run.wind[hh], 1)} m/s · ${fnum(run.rh[hh], 0)} %`),
+      row(T.persons, `${fnum(r.persons)} · ${fnum(r.size, 2)} m`),
+      row(T.surfaces, fnum(r.buildingCells)),
+      row(T.time, `${fnum(r.seconds, 1)} s`)));
+    if (calm) out.push(h("p", { class: "muted small" }, fmt(T.calmNote, { p: fnum((100 * calm) / run.invalid.length, 0) })));
+    if (bad) out.push(h("p", { class: "warn" }, fmt(T.outOfRange, { p: fnum((100 * bad) / run.invalid.length, 1) })));
+    if (run.unmatchedShare > 0.05) out.push(h("p", { class: "warn" }, fmt(T.unmatched, { p: fnum(100 * run.unmatchedShare, 0) })));
+    if (r.buildingDefaulted.length) out.push(h("p", { class: "muted small" }, fmt(T.defaulted, { list: r.buildingDefaulted.map(materialName).join(", ") })));
+    if (r.trees) out.push(h("p", { class: "muted small" }, fmt(T.treesNote, { n: fnum(r.trees) })));
+    if (r.coarsened) out.push(h("p", { class: "warn" }, fmt(t().sky.coarsened, { s: `${fnum(r.size, 2)} m` })));
+    out.push(h("p", { class: "muted small" }, T.windNote));
+    const sel = (value: string, choices: [string, string][], f: (v: string) => void) =>
+      h("select", { class: "rad-select", onchange: (e: Event) => f((e.target as HTMLSelectElement).value) }, ...choices.map(([v, l]) => h("option", { value: v, selected: v === value }, l)));
+    out.push(
+      h("label", { class: "toggle" }, h("input", { type: "checkbox", checked: this.showResults, onchange: (e: Event) => { this.showResults = (e.target as HTMLInputElement).checked; this.applyVisibility(); this.host.requestRender(); } }), T.show3d),
+    );
+    if (r.used.show !== "heatHours" && r.used.show !== "vsOpen") {
+      out.push(h("label", { class: "field" }, T.colours,
+        sel(r.legend.palette ?? "original", USER_COLORSETS.map((n) => [n, t().pv.colourNames[n as keyof ReturnType<typeof t>["pv"]["colourNames"]] ?? n] as [string, string]), (c) => {
+          if (isColorSetName(c)) { this.colorSet = c; localStorage.setItem("shams.comfortColours", c); r.legend.palette = c; this.redraw(); this.host.rerenderPanel(); }
+        })));
+    }
+    out.push(h("button", { class: "btn wide", disabled: busy || this.saving, onclick: () => void this.downloadCsv() }, T.downloadCsv));
+    return out;
+  }
+
+  // ---------------------------------------------------------------- run
+
+  private setStage(stage: string, progress: number | null) {
+    this.stage = stage;
+    this.task?.update(stage, progress);
+    if (progress == null) return;
+    this.progress = progress;
+    const bar = document.querySelector(".panel .progress .bar") as HTMLElement | null;
+    if (bar) bar.style.width = `${Math.round(progress * 100)}%`;
+    const st = document.querySelector(".panel .pv-stage");
+    if (st) st.textContent = stage;
+  }
+
+  async run() {
+    const model = this.host.model();
+    if (!model || this.running) return;
+    const T = t().outdoorComfort, TT = t().tasks;
+    const s = this.getSettings();
+    const ctrl = new AbortController();
+    this.running = ctrl;
+    this.error = null;
+    this.message = null;
+    this.stage = T.stageClimate;
+    this.progress = 0;
+    this.host.rerenderPanel();
+    this.task = this.host.startTask(T.task, { onCancel: () => ctrl.abort() });
+    this.task.update(T.stageClimate, null);
+    const t0 = Date.now();
+    try {
+      const { site, north, release } = this.host.site();
+      const climate = await loadBuiltinClimate(site.id, release ?? undefined);
+      if (ctrl.signal.aborted) throw abortErr();
+      const pool = (this.pool ??= analysisPool());
+      // Every surface, context included, gets cells (persons see them all); glass is a surface
+      // here too (opaque to longwave, at its own temperature).
+      const meshes = collectMeshInputs(model).map((m) => ({ ...m, analysis: true, blocker: true }));
+      if (!meshes.length) throw new Error(T.noGeometry);
+      this.setStage(T.stageGrid, 0.02);
+      const stageLabel = { blockers: TT.stageBlockers, grid: TT.stageGrid, ground: T.stageGrid };
+      const size = s.cellSize || this.autoCell();
+      const prep = await pool.prepare({ meshes, cellSize: size, ground: true }, { signal: ctrl.signal, onStage: (st) => this.setStage(stageLabel[st], null) });
+      const set = await groundCellSet(model, prep.grids, { openGround: s.openGround, useModel: true }, ctrl.signal, () => this.setStage(T.stageMaterials, 0.05));
+      const ng = set.grids.reduce((k, g) => k + g.count, 0);
+      if (!ng) throw new Error(T.noGround);
+      const gPoints = new Float32Array(3 * ng), gNormals = new Float32Array(3 * ng), gAreas = new Float32Array(ng), gProf = new Uint8Array(ng), gOffsets: number[] = [];
+      let at = 0;
+      set.grids.forEach((g, i) => {
+        gOffsets.push(at);
+        gPoints.set(g.centroids, 3 * at); gNormals.set(g.normals, 3 * at); gAreas.set(g.areas, at); gProf.set(set.profs[i], at);
+        at += g.count;
+      });
+      const ground: ComfortCells = { points: gPoints, normals: gNormals, profile: gProf, profiles: set.ids.map((id) => groundProfile(id).profile) };
+      // Walls, roofs, soffits and glass: the material of the face each cell lies on.
+      const { cells: building, defaulted } = await this.buildingCells(model, pool, set.rest, set.groundZ, s.indoorT, ctrl.signal);
+      const treeList = trees();
+      const e = climate.data;
+      const run = await runComfort({
+        pool, ground, openProfile: 0, building, cellSize: Math.min(...prep.grids.map((g) => g.size)),
+        weather: { location: e.location, dryBulb: e.dryBulb, rh: e.rh, pressure: e.pressure, windSpeed: e.windSpeed, windDir: e.windDir, horIR: e.horIR, dni: e.dni, dhi: e.dhi, ghi: e.ghi },
+        north, month: s.month, day: s.day, groundZ: set.groundZ, spinupDays: s.spinupDays, terrain: s.terrain,
+        trees: treeList.length ? treeList : undefined, leafOff: leafOffMask(), maxAbs: prep.maxAbs, signal: ctrl.signal,
+        onProgress: (st, f) => {
+          if (st === "ground") this.setStage(T.stageGround, 0.1 + 0.35 * f);
+          else if (st === "building") this.setStage(T.stageWalls, 0.45 + 0.25 * f);
+          else this.setStage(T.stageMrt, 0.7 + 0.28 * f);
+        },
+      });
+      if (ctrl.signal.aborted) throw abortErr();
+      // The displayed grids: ground cells with a person (cells indoors dropped).
+      const hasPerson = new Uint8Array(ng);
+      for (const c of run.personCell) hasPerson[c] = 1;
+      const grids: AnalysisGrid[] = [], offsets: number[] = [];
+      let k = 0;
+      set.grids.forEach((g, gi) => {
+        const keep = Array.from({ length: g.count }, (_, j) => hasPerson[gOffsets[gi] + j] === 1);
+        const kg = keep.every(Boolean) ? g : filterGrid(g, keep);
+        if (!kg.count) return;
+        grids.push(kg); offsets.push(k); k += kg.count;
+      });
+      const persons = run.personCell.length;
+      const areas = Float32Array.from(run.personCell, (c) => gAreas[c]);
+      const profileOf = Uint8Array.from(run.personCell, (c) => gProf[c]);
+      const values = comfortValues(run, persons, s.show, s.hour);
+      this.result = {
+        grids, offsets, areas, profileOf, ids: set.ids, run, persons, buildingCells: building?.profile.length ?? 0, buildingDefaulted: defaulted,
+        used: s, climateLabel: climate.label, trees: treeList.length, seconds: (Date.now() - t0) / 1000,
+        values, size: Math.min(...grids.map((g) => g.size)), coarsened: prep.grids.some((g) => g.coarsened),
+        legend: this.legendFor(values, s.show),
+      };
+      this.setStage(TT.stageColours, null);
+      await this.draw(ctrl.signal);
+    } catch (err) {
+      this.fail(err);
+    } finally {
+      this.task?.done();
+      this.task = null;
+      this.running = null;
+      this.host.rerenderPanel();
+    }
+  }
+
+  /** Profiles of the non-ground surface cells, from the material of the face each lies on (a worker finds it). */
+  private async buildingCells(model: THREE.Object3D, pool: SunHoursPool, rest: AnalysisGrid | null, groundZ: number, indoorT: number, signal: AbortSignal): Promise<{ cells: ComfortCells | null; defaulted: string[] }> {
+    if (!rest || !rest.count) return { cells: null, defaulted: [] };
+    const between = async () => { await tick(); if (signal.aborted) throw abortErr(); };
+    const isGround = lowUpwardFilter(groundZ, GROUND_MAX_ABOVE, GROUND_MAX_TILT);
+    const tris = await materialTrianglesWhere(model, between, (c) => !isGround(c));
+    const material = tris.material, palette = tris.palette;
+    const points = rest.centroids.slice();
+    const tri = tris.count
+      ? await pool.call<Int32Array>("nearestTriangles", { positions: tris.positions, points, maxDist: 0.05 }, { signal, transfer: [tris.positions.buffer, points.buffer] })
+      : new Int32Array(rest.count).fill(-1);
+    const keyOf = new Map<string, number>(), profiles: ComfortCells["profiles"] = [], defaulted = new Set<string>();
+    const profile = new Uint8Array(rest.count);
+    for (let c = 0; c < rest.count; c++) {
+      const nz = rest.normals[3 * c + 2];
+      const kind: BuildingSurfaceKind = nz >= ROOF_COS ? "roof" : nz <= -ROOF_COS ? "soffit" : "wall";
+      const id = tri[c] >= 0 ? palette[material[tri[c]]] : "";
+      const key = `${id}|${kind}`;
+      let slot = keyOf.get(key);
+      if (slot === undefined) {
+        if (profiles.length >= 255) slot = 0;
+        else {
+          const bp = buildingProfile(id, kind, indoorT);
+          slot = profiles.length; profiles.push(bp.profile); keyOf.set(key, slot);
+          if (!getMaterial(id) || bp.defaulted.some((d) => !d.endsWith(": optics"))) defaulted.add(id || "—");
+        }
+      }
+      profile[c] = slot;
+    }
+    return { cells: { points: rest.centroids, normals: rest.normals, profile, profiles }, defaulted: [...defaulted] };
+  }
+
+  private fail(err: unknown) {
+    if ((err as Error)?.name === "AbortError") return;
+    const msg = (err as Error)?.message ?? String(err);
+    this.error = msg === STACKED_FACES ? t().radiation.stackedFaces : /infrared/i.test(msg) ? t().outdoorComfort.noIR : msg;
+  }
+
+  // ---------------------------------------------------------------- drawing
+
+  private clearResults() {
+    this.result = null;
+    this.message = null;
+    this.drawToken++;
+    this.disposeMeshes();
+    this.legendEl.hidden = true;
+    this.host.requestRender();
+  }
+
+  private disposeMeshes() {
+    this.resultsRoot.traverse((o) => {
+      (o as THREE.Mesh).geometry?.dispose();
+      ((o as THREE.Mesh).material as THREE.Material | undefined)?.dispose?.();
+    });
+    this.resultsRoot.clear();
+  }
+
+  private applyVisibility() {
+    this.resultsRoot.visible = this.showResults && this.active;
+    this.legendEl.hidden = !this.result || !this.showResults || !this.active;
+  }
+
+  private redraw() {
+    this.draw().catch((e) => {
+      if ((e as Error)?.name === "AbortError") return;
+      this.error = (e as Error)?.message ?? String(e);
+      this.host.rerenderPanel();
+    });
+  }
+
+  private async draw(signal?: AbortSignal) {
+    const r = this.result;
+    if (!r) return;
+    const pool = (this.pool ??= analysisPool());
+    const token = ++this.drawToken;
+    const arrays = await pool.draw(r.grids, this.perGrid(r), this.smooth, { signal });
+    if (token !== this.drawToken || r !== this.result) return;
+    this.disposeMeshes();
+    for (const a of arrays) {
+      const mesh = new THREE.Mesh(drawGeometry(a), resultMaterial(r.legend));
+      mesh.userData.noAO = true;
+      this.resultsRoot.add(mesh);
+    }
+    this.applyVisibility();
+    this.renderLegend();
+    this.host.requestRender();
+  }
+
+  private renderLegend() {
+    const r = this.result;
+    if (!r) { this.legendEl.hidden = true; return; }
+    const T = t().outdoorComfort;
+    drawLegend(this.legendEl, { title: T.legendNames[r.used.show], sub: this.resultLabel(r), palette: r.legend.palette ?? "original", ticks: tickLabels(r.legend.ticks) });
+    this.legendEl.hidden = !this.showResults || !this.active;
+  }
+
+  // ---------------------------------------------------------------- CSV
+
+  private async downloadCsv() {
+    const r = this.result;
+    if (!r || this.saving) return;
+    const T = t().outdoorComfort;
+    this.saving = true;
+    this.host.rerenderPanel();
+    try {
+      const { site, north } = this.host.site();
+      const label = await saveCsv(T.fileCells, T.saveTitle, [
+        `Noor - outdoor comfort, one row per person point (${PERSON_HEIGHT} m above a ground cell); hour HH is the mean of HH:00 to HH+1:00 local standard time`,
+        `Site: ${site.name.en}, north angle ${north} deg`,
+        ...this.csvComments(r),
+        `UTCI stress categories (upper bounds, C): ${UTCI_CATEGORY_BOUNDS.join(", ")}; empty UTCI: outside the polynomial's range`,
+        "Coordinates: metres, Noor model axes, of the ground cell; sky_view: open share of the upper hemisphere (trees as transmittance)",
+      ], COMFORT_COLUMNS, comfortRows(r));
+      if (label) this.message = { ok: true, text: fmt(T.saved, { f: label }) };
+    } catch (e) {
+      this.message = { ok: false, text: fmt(T.saveFailed, { e: (e as Error)?.message ?? String(e) }) };
+    } finally {
+      this.saving = false;
+      this.host.rerenderPanel();
+    }
+  }
+}
+
+function* comfortRows(r: Result): Generator<Cell[]> {
+  const run = r.run;
+  for (let gi = 0; gi < r.grids.length; gi++) {
+    const g = r.grids[gi], o = r.offsets[gi];
+    for (let j = 0; j < g.count; j++) {
+      const p = o + j;
+      const row: Cell[] = [g.kind === "surface" ? "model" : "open", rnd(g.centroids[3 * j], 3), rnd(g.centroids[3 * j + 1], 3), rnd(g.centroids[3 * j + 2], 3), rnd(r.areas[p], 4), r.ids[r.profileOf[p]], rnd(run.skyView[p], 4)];
+      for (let k = 0; k < 24; k++) row.push(run.invalid[24 * p + k] === 2 ? "" : rnd(run.utci[24 * p + k], 2));
+      for (let k = 0; k < 24; k++) row.push(rnd(run.tmrt[24 * p + k], 2));
+      yield row;
+    }
+  }
+}
