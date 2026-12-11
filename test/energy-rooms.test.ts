@@ -3,7 +3,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeIdf } from "../src/energy/idf";
 import { fixture, stubThermal } from "./energy-fixture";
-import { makeRooms, type RoomSourceObject } from "../src/energy/rooms";
+import { convexPieces, holeFree, makeRooms, type RoomSourceObject } from "../src/energy/rooms";
+import { checkModel } from "../src/energy/idf";
 import { areaVector, polygonArea, roomVolume, type EnergyRoom, type Vec3 } from "../src/energy/model";
 
 /** A box as 12 triangles (outward), optionally with some triangles flipped. */
@@ -229,6 +230,158 @@ describe("makeRooms", () => {
   });
 });
 
+/** A flat polygon object (fan triangles). */
+function poly(id: string, pts: Vec3[], kind: RoomSourceObject["kind"] = "glass"): RoomSourceObject {
+  const P: Vec3[] = [];
+  for (let i = 1; i + 1 < pts.length; i++) P.push(pts[0], pts[i], pts[i + 1]);
+  return { id, name: id, layer: "G", positions: new Float32Array(P.flat()), index: Uint32Array.from({ length: P.length }, (_, i) => i), kind };
+}
+const area2 = (p: { x: number; y: number }[]) => Math.abs(p.reduce((s, q, i) => { const r = p[(i + 1) % p.length]; return s + q.x * r.y - r.x * q.y; }, 0) / 2);
+const modelOf = (r: ReturnType<typeof makeRooms>) => ({ ...fixture(), rooms: r.rooms, shades: r.shades });
+const allApertures = (r: ReturnType<typeof makeRooms>) => r.rooms.flatMap((x) => x.faces.flatMap((f) => f.apertures.map((a) => ({ f, a }))));
+
+describe("makeRooms review cases (reviews/review-rooms-e1.md)", () => {
+  it("B1: windows have 3 or 4 corners (a hexagonal pane, a window across a gable's slope)", () => {
+    const hex: Vec3[] = Array.from({ length: 6 }, (_, k) => [2 + 0.8 * Math.cos((k * Math.PI) / 3), -0.1, 1.5 + 0.8 * Math.sin((k * Math.PI) / 3)] as Vec3).reverse();
+    const r = makeRooms({ objects: [box("a", [0, 0, 0], [4, 5, 3]), poly("hex", hex)], northDeg: 0 }, { programId: "p", constructionSetId: "c" });
+    const wins = allApertures(r);
+    expect(wins.length).toBeGreaterThan(1);
+    expect(wins.every(({ a }) => a.polygon.length <= 4)).toBe(true);
+    expect(wins.reduce((t, { a }) => t + polygonArea(a.polygon), 0)).toBeCloseTo((3 * Math.sqrt(3) / 2) * 0.64, 3);
+    expect(checkModel(modelOf(r))).toEqual([]);
+  });
+
+  it("B2: a glass box straddling the wall gives one window, nothing on floor, roof or side walls", () => {
+    for (const g of [box("gb", [1, -0.05, 0.05], [3, 0.05, 2.95], "glass"), box("corner", [-0.05, -0.05, 0.5], [2, 0.05, 2.5], "glass")]) {
+      const r = makeRooms({ objects: [box("a", [0, 0, 0], [4, 5, 3]), g], northDeg: 0 });
+      const wins = allApertures(r);
+      expect(wins.map(({ f }) => f.type)).toEqual(["wall"]);
+      expect(wins[0].a.polygon.every((q) => Math.abs(q[1]) < 1e-9)).toBe(true);
+    }
+  });
+
+  it("B3: pinch polygons keep their area; a wall touched by two rooms meeting at a point stays whole", () => {
+    const pinch = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 2, y: 2 }, { x: 1, y: 2 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
+    expect(convexPieces(pinch).reduce((t, c) => t + area2(c), 0)).toBeCloseTo(2, 9);
+    // Fuzz: unions of random rectangles, as the review's P7.
+    let seed = 1;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let n = 0; n < 1500; n++) {
+      const rects = Array.from({ length: 2 + Math.floor(rnd() * 5) }, () => {
+        const x = Math.round(rnd() * 40) / 10, y = Math.round(rnd() * 40) / 10, w = 0.1 + Math.round(rnd() * 20) / 10, h = 0.1 + Math.round(rnd() * 20) / 10;
+        return [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+      });
+      for (const p of holeFree(rects)) {
+        const pieces = convexPieces(p);
+        expect(Math.abs(pieces.reduce((t, c) => t + area2(c), 0) - area2(p))).toBeLessThan(1e-6);
+      }
+    }
+    const r = makeRooms({ objects: [box("big", [0, 0, 0], [4, 10, 6]), box("s1", [4, 2, 1], [6, 5, 3]), box("s2", [4, 5, 3], [6, 8, 5])], northDeg: 0 });
+    const big = r.rooms[0];
+    const east = big.faces.filter((f) => f.polygon.every((q) => Math.abs(q[0] - 4) < 1e-9));
+    expect(east.reduce((t, f) => t + polygonArea(f.polygon), 0)).toBeCloseTo(60, 4);
+    expect(roomVolume(big)).toBeCloseTo(240, 3);
+  });
+
+  it("S1: ids are unique without case across rooms, faces, windows and shades", () => {
+    const r = makeRooms({
+      objects: [
+        { ...box("Walls#part0", [0, 0, 0], [4, 5, 3]) }, { ...box("walls#part0", [10, 0, 0], [14, 5, 3]) },
+        box("x", [20, 0, 0], [24, 5, 3]), box("x-f1", [30, 0, 0], [34, 5, 3]),
+        box("ctx.1", [0, 20, 0], [5, 25, 5], "context"), box("ctx_1", [10, 20, 0], [15, 25, 5], "context"),
+      ],
+      northDeg: 0,
+    }, { programId: "p", constructionSetId: "c" });
+    expect(checkModel(modelOf(r))).toEqual([]);
+  });
+
+  it("S2/S3: shells that touch are two rooms; crossing rooms and a room inside a room are reported", () => {
+    const a = box("a", [0, 0, 0], [4, 5, 3]), b = box("b", [-2, 1, 1], [0, 3, 2]);
+    const both: RoomSourceObject = { ...a, id: "two", name: "two", positions: new Float32Array([...a.positions, ...b.positions]), index: Uint32Array.from({ length: (a.positions.length + b.positions.length) / 3 }, (_, i) => i) };
+    const t = makeRooms({ objects: [both], northDeg: 0 });
+    expect(t.issues.map((i) => i.code)).not.toContain("hollow");
+    expect(t.rooms).toHaveLength(2);
+    expect(makeRooms({ objects: [box("a", [0, 0, 0], [4, 4, 3]), box("b", [2, 1, 0.5], [6, 3, 2.5])], northDeg: 0 }).issues.map((i) => i.code)).toContain("overlap");
+    expect(makeRooms({ objects: [box("a", [0, 0, 0], [10, 10, 3]), box("b", [2, 2, 1], [4, 4, 2])], northDeg: 0 }).issues.map((i) => i.code)).toContain("overlap");
+    // Touching rooms are not overlapping.
+    expect(makeRooms({ objects: [box("a", [0, 0, 0], [4, 4, 3]), box("b", [4, 0, 0], [8, 4, 3]), box("c", [0, 0, 3], [4, 4, 6])], northDeg: 0 }).issues).toEqual([]);
+  });
+
+  it("S4: rooms a few mm out of line share the whole wall, with no slivers", () => {
+    const r = makeRooms({ objects: [box("a", [0, 0, 0], [4, 5, 3]), box("b", [4, 0.006, 0], [8, 5.006, 3])], northDeg: 0 });
+    const walls = r.rooms.flatMap((x) => x.faces.filter((f) => f.polygon.every((q) => Math.abs(q[0] - 4) < 1e-9)));
+    expect(walls.map((f) => f.boundary.kind)).toEqual(["surface", "surface"]);
+    for (const x of r.rooms) for (const f of x.faces) {
+      const p = f.polygon;
+      for (let i = 0; i < p.length; i++) expect(Math.hypot(...p[i].map((v, k) => v - p[(i + 1) % p.length][k]))).toBeGreaterThan(0.01);
+    }
+  });
+
+  it("S5: an L-shaped shade becomes convex pieces with the same area", () => {
+    // One L-shaped shade object, as two triangulated rectangles (4 x 1 m and 1 x 0.5 m).
+    const a = quad("La", [[0, -1.5, 2.7], [4, -1.5, 2.7], [4, -0.5, 2.7], [0, -0.5, 2.7]], "shade"), b = quad("Lb", [[0, -0.5, 2.7], [1, -0.5, 2.7], [1, 0, 2.7], [0, 0, 2.7]], "shade");
+    const L: RoomSourceObject = { ...a, id: "L", name: "L", positions: new Float32Array([...a.positions, ...b.positions]), index: Uint32Array.from({ length: 12 }, (_, i) => i) };
+    const r = makeRooms({ objects: [box("a", [0, 0, 0], [4, 5, 3]), L], northDeg: 0 });
+    expect(r.shades.length).toBeGreaterThan(1);
+    expect(r.shades.reduce((t, x) => t + polygonArea(x.polygon), 0)).toBeCloseTo(4.5, 6);
+    for (const x of r.shades) {
+      const n = areaVector(x.polygon);
+      // convex: every corner turns the same way as the polygon
+      for (let i = 0; i < x.polygon.length; i++) {
+        const a = x.polygon[i], b = x.polygon[(i + 1) % x.polygon.length], c = x.polygon[(i + 2) % x.polygon.length];
+        const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
+        const cr = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        expect(cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2]).toBeGreaterThanOrEqual(-1e-9);
+      }
+    }
+  });
+
+  it("S6/S7: big inputs stay fast (open 20k-triangle soup; 1,000 rooms with 1,000 glass boxes)", () => {
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const P: number[] = [];
+    for (let i = 0; i < 20000; i++) { const x = rnd() * 50, y = rnd() * 50, z = rnd() * 50; P.push(x, y, z, x + 0.3, y, z, x, y + 0.3, z + 0.1); }
+    const soup: RoomSourceObject = { id: "soup", name: "soup", layer: "L", positions: new Float32Array(P), index: Uint32Array.from({ length: P.length / 3 }, (_, i) => i), kind: "room" };
+    let t = performance.now();
+    expect(makeRooms({ objects: [soup], northDeg: 0 }).issues.map((i) => i.code)).toEqual(["not-closed"]);
+    expect(performance.now() - t).toBeLessThan(3000);
+    const objs: RoomSourceObject[] = [];
+    for (let f = 0; f < 10; f++) for (let k = 0; k < 100; k++) {
+      objs.push(box(`r${f}_${k}`, [k * 4, 0, f * 3], [k * 4 + 4, 6, f * 3 + 3]));
+      objs.push(box(`g${f}_${k}`, [k * 4 + 1, -0.05, f * 3 + 1], [k * 4 + 3, -0.04, f * 3 + 2.5], "glass"));
+    }
+    t = performance.now();
+    const r = makeRooms({ objects: objs, northDeg: 0 });
+    expect(performance.now() - t).toBeLessThan(6000);
+    expect(r.issues).toEqual([]);
+    expect(allApertures(r)).toHaveLength(1000);
+  });
+
+  it("S8: a floor near the ground that faces outdoors is reported; an explicit ground level fixes it", () => {
+    const objs = [box("basement", [0, 0, -3], [4, 4, 0]), box("shop", [10, 0, 0], [14, 4, 3])];
+    expect(makeRooms({ objects: objs, northDeg: 0 }).issues.map((i) => i.code)).toEqual(["check-ground"]);
+    const r = makeRooms({ objects: objs, northDeg: 0 }, { groundZ: 0 });
+    expect(r.issues).toEqual([]);
+    expect(r.rooms[1].faces.find((f) => f.type === "floor")!.boundary.kind).toBe("ground");
+  });
+
+  it("N8: a sloped interface is a ceiling on one side and a floor on the other", () => {
+    // Two wedge rooms sharing a 55° sloped face.
+    const P1: Vec3[] = [], P2: Vec3[] = [];
+    const t = (P: Vec3[], a: Vec3, b: Vec3, c: Vec3) => P.push(a, b, c);
+    const h = 4 * Math.tan((55 * Math.PI) / 180);
+    // lower wedge: under the slope z = x * tan55 ... from x 0..4, y 0..3; upper: box above the slope to z = h
+    const A: Vec3 = [0, 0, 0], B: Vec3 = [4, 0, 0], C: Vec3 = [4, 3, 0], D: Vec3 = [0, 3, 0], E: Vec3 = [4, 0, h], F: Vec3 = [4, 3, h], G: Vec3 = [0, 0, h], H: Vec3 = [0, 3, h];
+    t(P1, A, D, C); t(P1, A, C, B); t(P1, B, C, F); t(P1, B, F, E); t(P1, A, B, E); t(P1, D, F, C); t(P1, A, E, F); t(P1, A, F, D);
+    t(P2, A, F, E); t(P2, A, D, F); t(P2, G, E, F); t(P2, G, F, H); t(P2, A, E, G); t(P2, D, H, F); t(P2, A, G, H); t(P2, A, H, D);
+    const o = (id: string, P: Vec3[]): RoomSourceObject => ({ id, name: id, layer: "L", positions: new Float32Array(P.flat()), index: Uint32Array.from({ length: P.length }, (_, i) => i), kind: "room" });
+    const r = makeRooms({ objects: [o("lo", P1), o("hi", P2)], northDeg: 0 });
+    expect(r.issues).toEqual([]);
+    const pair = r.rooms.flatMap((x) => x.faces.filter((f) => f.boundary.kind === "surface")).map((f) => f.type).sort();
+    expect(pair).toEqual(["floor", "roof"]);
+  });
+});
+
 // Opt-in: NOOR_EP_OUT=/dir writes an IDF of generated rooms for a real EnergyPlus run
 // (split walls, a wall with a room in its middle, stacked rooms, windows).
 describe.skipIf(!process.env.NOOR_EP_OUT)("makeRooms -> EnergyPlus input", () => {
@@ -258,13 +411,13 @@ describe("room input from the imported scene", () => {
   const scene = async () => {
     const { importObj } = await import("../src/import/importer");
     const { prepareAssignable } = await import("../src/import/objectroles");
-    // The import reads this file as Z-up (z is height) and puts the lowest point at z = 0.
+    // Wide, low rooms so the import's up-axis guess (units.ts detectUpAxis: facing areas) is clearly Z-up.
     const boxObj = (name: string, x0: number, x1: number, base: number, mat: string, y0 = 0, y1 = 4, z1 = 3, z0 = 0) => {
       const v = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
       const f = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
       return `o ${name}\n` + v.map((p) => `v ${p.join(" ")}`).join("\n") + `\nusemtl ${mat}\n` + f.map((t) => `f ${t.map((k) => k + base + 1).join(" ")}`).join("\n") + "\n";
     };
-    const obj = "mtllib m.mtl\n" + boxObj("RoomA", 0, 5, 0, "Wall") + boxObj("RoomB", 5, 10, 8, "Wall") + boxObj("Pane", 1, 3, 16, "Glazing", -0.06, -0.05, 2.5, 0.5);
+    const obj = "mtllib m.mtl\n" + boxObj("RoomA", 0, 10, 0, "Wall", 0, 10) + boxObj("RoomB", 10, 20, 8, "Wall", 0, 10) + boxObj("Pane", 1, 3, 16, "Glazing", -0.06, -0.05, 2.5, 0.5);
     const m = importObj(obj, "rooms.obj", "newmtl Wall\nKd 0.8 0.8 0.8\nnewmtl Glazing\nKd 0.5 0.7 0.9\nd 1\n");
     prepareAssignable(m.root);
     return m.root;
@@ -279,7 +432,7 @@ describe("room input from the imported scene", () => {
     expect(transfer).toHaveLength(6);
     const res = await makeRoomsOffThread(input, {}, undefined, transfer);
     expect(res.issues).toEqual([]);
-    expect(res.rooms.map((r) => +roomVolume(r).toFixed(3))).toEqual([60, 60]);
+    expect(res.rooms.map((r) => +roomVolume(r).toFixed(3))).toEqual([300, 300]);
     expect(res.rooms[0].faces.filter((f) => f.boundary.kind === "surface")).toHaveLength(1);
     expect(res.rooms.flatMap((r) => r.faces.flatMap((f) => f.apertures)).map((a) => +polygonArea(a.polygon).toFixed(3))).toEqual([4]);
   });

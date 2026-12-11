@@ -128,32 +128,45 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
 ## Rooms from the model (E1)
 
 `makeRooms(input, opts)` in `src/energy/rooms.ts` turns the imported objects into the energy model's rooms, windows and shades.
-It uses plain data and no THREE, and runs in a worker. A model of 1,200 box rooms takes about 0.7 s in Node.
+- Plain data, run in a worker: `rooms-client.ts` `makeRoomsOffThread`.
+- Input from the scene: `room-input.ts` `collectRoomInput`.
+- `room-store.ts` `RoomStore` is the one shared source of rooms (host service `services.rooms`), so the EnergyPlus run, cross-ventilation and reports all see the same rooms and ids.
 
-- Input:
-  - each object comes as metres-world `positions` and `index`, with a `kind`: room, glass, shade, context or ignore, from click-to-assign and the glass class;
-  - `ifcClass` is optional.
-- Rooms:
-  - a room object's vertices are welded (1 mm) and its T-junctions split;
-  - it must then be closed, two faces per edge, and orientable, or it is refused with an EN/AR issue (not-closed, non-manifold, mixed-normals, hollow, too-detailed, tiny);
-  - each closed shell is one room, oriented outward;
-  - coplanar, edge-connected triangles within 1° become one face;
-  - face type comes from tilt: under 60° from up is a roof, over 130° is a floor, otherwise a wall.
-- Adjacency:
-  - opposite-facing faces of different rooms within 1 cm are intersected, so each shared part becomes a pair of `surface` faces, the same polygon reversed;
-  - the rest stays outdoors, and floors at the lowest floor height count as ground;
-  - same-facing overlaps are reported as overlapping rooms;
-  - this matches Honeybee's `intersect_adjacency` and `solve_adjacency` exactly on a 7-room test with split walls, a room in the middle of a wall, stacked rooms and an L arrangement. Honeybee is used as a check only.
-- EnergyPlus rules:
-  - surfaces have no holes, so a face with a hole is cut through each hole;
-  - outdoor faces are split into convex pieces, by ear clipping plus Hertel-Mehlhorn, because EnergyPlus shading needs convex sunlit surfaces;
-  - the generated test building runs in EnergyPlus 25.2 with no warnings, and its zone volumes are exact.
-- Windows:
-  - each glass region goes onto the nearest parallel room face within 0.5 m and is clipped to it, so glass in a wall's thickness and a glass box both give one window;
-  - glass on a face between two rooms is left out, with an issue;
-  - windows covering more than 99 % of a face are shrunk to 99 %;
-  - windows are operable by default, but curtain walls and skylights are not; `openFraction` is 0.5.
-- 2D clipping uses clipper2-ts (BSL-1.0) at 0.1 mm. Each corner of the original model keeps its exact coordinates.
+**Input.** Each object comes with metres-world `positions` and `index` and a kind: room, glass, shade, context or ignore. Coordinates are expected near the origin, as the import recentres models.
+
+**Rooms**
+- Vertices are welded (1 mm) and T-junctions split; a vertex grid keeps this fast on big meshes.
+- Each closed, orientable shell becomes one room, oriented outward. Shells that only touch are separate rooms; a shell inside another one is "hollow".
+- Coplanar triangles within 1° become one face.
+- Face type comes from tilt: under 60° from up is a roof, over 130° a floor, otherwise a wall.
+- Refused objects get EN/AR issues.
+
+**Adjacency**
+- Opposite-facing faces of different rooms within 1 cm are intersected in 2D. The other face's corners are first snapped onto this face's corners within 1 cm, so rooms a few mm out of line share the whole wall, with no slivers.
+- Each shared part becomes a pair of `surface` faces, the same polygon reversed, typed from one side (a ceiling always meets a floor).
+- Pieces narrower than 1 cm are dropped.
+- Overlapping rooms are reported, found by sample points just inside one room lying inside another.
+- Floors at the lowest floor height are ground. If an outdoor floor sits level with the top of a lower room, a `check-ground` issue asks the user to set the ground level (basements, split levels).
+- Validation: identical to Honeybee's `intersect_adjacency` and `solve_adjacency` on a 7-room test.
+
+**EnergyPlus rules**
+- Surfaces have no holes: a hole is cut through.
+- Outdoor faces and shades are split into convex pieces (Hertel-Mehlhorn). Polygons that touch themselves fall back to exact horizontal slabs, and the total area is checked so it is always kept.
+- Windows are rectangles or triangles, never other 4-sided shapes: EnergyPlus would move those to an "equivalent rectangle".
+- The review's scenarios all run in EnergyPlus 25.2 with 0 warnings and 0 severe errors: hexagonal window, straddling glass box, windows touching edges, 150-sided cylinder, rooms meeting at a point, 6 mm offset, 5 mm gap, L-shaped shade.
+
+**Windows**
+- Each pane region (regions smaller than 10 % of the object's largest are its edges) goes onto the nearest parallel wall or roof within 0.5 m and is clipped to it. Never floors or ground faces.
+- Glass between two rooms is left out, with an issue.
+- Glazing over 99 % of a face is shrunk to 99 %.
+- Windows are operable except curtain walls and skylights; `openFraction` is 0.5.
+
+**Speed**
+- 1,200 rooms: about 0.7 s.
+- 1,000 rooms with 1,000 glass boxes: well under the 6 s test limit (host grid).
+- An open 20k-triangle soup is refused in under 3 s.
+
+2D clipping uses clipper2-ts (BSL-1.0) at 0.1 mm. Each corner of the original model keeps its exact coordinates.
 
 ## Tests
 

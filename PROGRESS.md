@@ -207,30 +207,14 @@ Shared material system (docs/ladybug-parity.md sections 11-12). Library version 
 - Plugins: `plugins/rhino` (command `NoorLink`, compiles against RhinoCommon 8), `plugins/revit` (ribbon tab Noor; build on the laptop against `D:\Revit 2027`, manifest `NoorLink.addin` is the one file on C:), shared C# in `plugins/shared`, checks in `plugins/tests`.
 - Open: laptop tests of both plugins (docs/live-link.md section 13), Revit true-north sign check (section 8.2), Grasshopper later.
 
-## Engines thread: rooms from geometry, E1 (branch `claude/project-thread-9imgcm`, PAUSED 2026-12-11 05:10 Baghdad)
+## Engines thread: rooms from geometry, E1 (branch `claude/project-thread-9imgcm`)
 
-- Done and pushed:
-  - `makeRooms` (`src/energy/rooms.ts`), with the scene input (`room-input.ts`), the worker and client, and `RoomStore` (`room-store.ts`), the shared rooms for every analysis;
-  - `docs/engines.md`, "Rooms from the model";
-  - PR 3 (engine job fork), which is waiting on Irfan's merge OK.
-- WIP commit at pause: fixes for the Opus review (`reviews/review-rooms-e1.md` in project files):
-  - B1 windows split to at most 4 corners;
-  - B2 no glass on floors or ground, and a glass box's edge faces are ignored;
-  - B3 pinch vertices in `convexPieces`, with an area guard;
-  - S1 one case-insensitive id registry;
-  - S2 the hollow test uses a point inside the shell;
-  - S3 overlap detection by volume;
-  - S4 in-plane snapping within the gap and sliver removal;
-  - S5 convex shades;
-  - S6 T-junction grid;
-  - S7 grid for glass hosts;
-  - S8 a `check-ground` issue;
-  - N1 centroid plane distance, N2 snap lists, N5 an issue per object, N8 matching ceiling and floor types.
-- Left to do on resume:
-  1. `test/energy-rooms.test.ts`, test "collects rooms and glass in world metres": it FAILS. The OBJ up-axis is auto-detected, so the test pane ends up flat on the floor and is now correctly refused. Make the test geometry's up axis unambiguous, or set it.
-  2. Add tests: windows have at most 4 vertices, area is kept, `checkModel` passes on the output, and one per review item.
-  3. Rerun the reviewer's EnergyPlus scenarios (`reviews/review-rooms-e1-repro/zz-review-rooms-ep.test.ts`, SCEN=hex|straddle|touch|cyl|diamond|sliver|gap5|lshade) and the Honeybee comparison (`validation/honeybee-e1/rooms/`).
-  4. Opus re-review of the fixes.
+- Done:
+  - `makeRooms`, scene input, worker and client, `RoomStore`;
+  - all review fixes (`reviews/review-rooms-e1.md` in project files), with tests;
+  - the reviewer's EnergyPlus scenarios run clean;
+  - Honeybee comparison identical.
+- Next: Opus re-review of the fixes (`reviews/rereview-rooms-e1.md`), then a PR to main on Irfan's OK. The main thread wires the UI (room role, issues list, `services.rooms`).
 
 ## Known gaps / next steps
 - Tauri CSP: `script-src` has `'unsafe-eval'` because rhino3dm's embind glue builds functions with `new Function` (review B1); `'wasm-unsafe-eval'` is for all wasm (rhino3dm, web-ifc, Draco, meshopt). web-ifc runs single-threaded (no SharedArrayBuffer, no workers, no blob:); the Draco decoder starts its own blob: workers, already covered by `worker-src 'self' blob:`.

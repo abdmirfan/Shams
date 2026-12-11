@@ -505,17 +505,42 @@ function triangulate(p: PathD): [number, number, number][] {
  */
 export function convexPieces(p: PathD): PathD[] {
   if (isConvex(p)) return [p];
-  // A ring that touches itself at a vertex (Clipper can output these) is two simple rings.
+  const whole = areaD(p);
+  const adds = (pieces: PathD[]) => Math.abs(pieces.reduce((t, q) => t + areaD(q), 0) - whole) <= 1e-9 + 1e-7 * Math.abs(whole);
+  // A ring that touches itself at a vertex (Clipper can output these) is two simple rings when both turn the same way.
   for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) {
     if (Math.abs(p[i].x - p[j].x) < 1e-9 && Math.abs(p[i].y - p[j].y) < 1e-9) {
       const a = p.slice(i, j), b = [...p.slice(j), ...p.slice(0, i)];
-      return [a, b].filter((r) => r.length >= 3 && areaD(r) > 0).flatMap(convexPieces);
+      if (a.length >= 3 && b.length >= 3 && areaD(a) > 0 && areaD(b) > 0) {
+        const pieces = [a, b].flatMap(convexPieces);
+        if (adds(pieces)) return pieces;
+      }
+      return slabs(p);
     }
   }
   const pieces = hertelMehlhorn(p);
-  // Never lose area silently: if the decomposition does not add up, keep the polygon whole.
-  const sum = pieces.reduce((t, q) => t + areaD(q), 0);
-  return Math.abs(sum - areaD(p)) <= 1e-9 + 1e-7 * Math.abs(areaD(p)) ? pieces : [p];
+  // Never lose area: if the decomposition does not add up, cut into slabs instead.
+  return adds(pieces) ? pieces : slabs(p);
+}
+
+/**
+ * Convex pieces by horizontal slabs between successive corner heights: no corner lies inside a
+ * slab, so each piece is a trapezoid. More pieces than Hertel-Mehlhorn, but exact for any outline.
+ */
+function slabs(p: PathD): PathD[] {
+  const ys = [...new Set(p.map((q) => q.y))].sort((a, b) => a - b);
+  let x0 = Infinity, x1 = -Infinity;
+  for (const q of p) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); }
+  const out: PathD[] = [];
+  for (let k = 0; k + 1 < ys.length; k++) {
+    const rect: PathD = [{ x: x0 - 1, y: ys[k] }, { x: x1 + 1, y: ys[k] }, { x: x1 + 1, y: ys[k + 1] }, { x: x0 - 1, y: ys[k + 1] }];
+    for (let q of intersectD([p], [rect], FillRule.NonZero, PREC)) {
+      q = trimCollinearD(q, PREC);
+      if (areaD(q) < 0) q = [...q].reverse();
+      if (q.length >= 3 && areaD(q) > 1e-12) out.push(q);
+    }
+  }
+  return out;
 }
 
 function hertelMehlhorn(p: PathD): PathD[] {
@@ -581,13 +606,23 @@ function isSliver(p: PathD, w: number): boolean {
   return per > 0 && (2 * Math.abs(areaD(p))) / per < w;
 }
 
-/** Splits a convex polygon into pieces of at most 4 corners (EnergyPlus windows have 3 or 4). */
-function upToFour(p: PathD): PathD[] {
-  if (p.length <= 4) return [p];
+/**
+ * Splits a convex polygon into EnergyPlus window shapes: rectangles stay whole, anything else
+ * becomes triangles (EnergyPlus takes 3 or 4 corners, and replaces a 4-cornered window that is
+ * not a rectangle by an "equivalent" rectangle, which moves it; triangles are kept as drawn).
+ */
+function windowPieces(p: PathD): PathD[] {
+  if (p.length === 3) return [p];
+  if (p.length === 4) {
+    const square = p.every((q, i) => {
+      const a = p[(i + 3) % 4], b = p[(i + 1) % 4];
+      const u = { x: a.x - q.x, y: a.y - q.y }, v = { x: b.x - q.x, y: b.y - q.y };
+      return Math.abs(u.x * v.x + u.y * v.y) <= 1e-6 * Math.hypot(u.x, u.y) * Math.hypot(v.x, v.y);
+    });
+    if (square) return [p];
+  }
   const out: PathD[] = [];
-  let i = 1;
-  for (; i + 2 < p.length; i += 2) out.push([p[0], p[i], p[i + 1], p[i + 2]]);
-  if (i + 1 < p.length) out.push([p[0], p[i], p[i + 1]]);
+  for (let i = 1; i + 1 < p.length; i++) out.push([p[0], p[i], p[i + 1]]);
   return out;
 }
 
@@ -792,8 +827,15 @@ export function makeRooms(input: RoomInput, opts: RoomOptions = {}): RoomResult 
   });
 
   // Floors near the ground that face outdoors: maybe a basement set the ground level too low.
+  // A level floor open to outside air at the height where lower rooms end (a basement's top, a split level) is
+  // most likely on the ground: say so, since the ground is taken at the lowest floor.
   if (groundZ != null && Number.isFinite(groundZ)) {
-    const low = rooms.find((r) => r.faces.some((f) => f.type === "floor" && f.boundary.kind === "outdoors" && Math.max(...f.polygon.map((q) => q[2])) < groundZ! + 1.5));
+    const level = (f: EnergyFace) => { const z = f.polygon.map((q) => q[2]); return Math.max(...z) - Math.min(...z) <= gap ? z[0] : null; };
+    const tops = rooms.flatMap((r) => r.faces.filter((f) => f.type === "roof").map(level)).filter((z): z is number => z != null);
+    const low = rooms.find((r) => r.faces.some((f) => {
+      const z = f.type === "floor" && f.boundary.kind === "outdoors" ? level(f) : null;
+      return z != null && z > groundZ! + gap && tops.some((t) => Math.abs(t - z) <= gap);
+    }));
     if (low) issue(issues, rawRooms[rooms.indexOf(low)].source, "check-ground", low.name);
   }
 
@@ -900,8 +942,8 @@ function placeGlass(objects: RoomSourceObject[], rooms: EnergyRoom[], o: { weldM
         const c = centroid2(poly);
         poly = poly.map((q) => ({ x: c.x + (q.x - c.x) * shrink, y: c.y + (q.y - c.y) * shrink }));
       }
-      // EnergyPlus windows are convex with 3 or 4 corners.
-      for (const piece of convexPieces(poly).flatMap(upToFour)) {
+      // EnergyPlus windows: rectangles or triangles.
+      for (const piece of convexPieces(poly).flatMap(windowPieces)) {
         const id = o.claim(`${h.face.id}-w${++k}`);
         const skylight = h.face.type === "roof";
         const ap: EnergyAperture = {
