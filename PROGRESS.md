@@ -207,6 +207,12 @@ Shared material system (docs/ladybug-parity.md sections 11-12). Library version 
 - Plugins: `plugins/rhino` (command `NoorLink`, compiles against RhinoCommon 8), `plugins/revit` (ribbon tab Noor; build on the laptop against `D:\Revit 2027`, manifest `NoorLink.addin` is the one file on C:), shared C# in `plugins/shared`, checks in `plugins/tests`.
 - Open: laptop tests of both plugins (docs/live-link.md section 13), Revit true-north sign check (section 8.2), Grasshopper later.
 
+## V2 analyses thread (branch `claude/project-thread-zbgygl`, paused 2026-12-11 05:10 UTC on Irfan's request)
+- Done and pushed: PV + SHW, sky view, U5 VSC/envelopes, trees U3, U4 ground temperature, U1 outdoor comfort (UTCI, PET, MRT, surface temps), daylight on runEngine, LM-83 blinds, natural ventilation.
+- Natural ventilation (`src/ventilation/`, panel `src/ui/analyses/ventilation.ts`, docs/cross-ventilation.md): checked against EnergyPlus 24.2 AirflowNetwork hour-end states (within 1.2 %). Panel needs `services.rooms` = the app's RoomStore (engines branch `src/energy/room-store.ts`); main build wires it. Shared files touched: worker-core CALLS (ventSetup/ventChunk/ventRelease), results.ts ResultKind "crossVent".
+- WIP, not merged: MRT rays on the native closestHits (worktree branch `claude/mrt-native`, local only; patch in project files `wip/mrt-native-wip.patch`). Unreviewed; results reported bit-identical to the TS path; speed not yet measured.
+- Next on resume: review/merge MRT native, parallel daylight chunks (forkEngineJob, engines PR 3), per-room daylight, U1 stage 6 periods, then U14, U17, U21. Remind Irfan of research part 2 before U13/A2/A3.
+
 ## Known gaps / next steps
 - Tauri CSP: `script-src` has `'unsafe-eval'` because rhino3dm's embind glue builds functions with `new Function` (review B1); `'wasm-unsafe-eval'` is for all wasm (rhino3dm, web-ifc, Draco, meshopt). web-ifc runs single-threaded (no SharedArrayBuffer, no workers, no blob:); the Draco decoder starts its own blob: workers, already covered by `worker-src 'self' blob:`.
 - Windows build paused until Irfan says go; development and testing run in the cloud with a headless browser. Sun-hours validation against Ladybug is still to do on Windows.
