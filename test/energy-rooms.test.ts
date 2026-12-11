@@ -258,12 +258,13 @@ describe("room input from the imported scene", () => {
   const scene = async () => {
     const { importObj } = await import("../src/import/importer");
     const { prepareAssignable } = await import("../src/import/objectroles");
-    const boxObj = (name: string, x0: number, x1: number, base: number, mat: string, y0 = 0, y1 = 4, z1 = 3) => {
-      const v = [[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
+    // The import reads this file as Z-up (z is height) and puts the lowest point at z = 0.
+    const boxObj = (name: string, x0: number, x1: number, base: number, mat: string, y0 = 0, y1 = 4, z1 = 3, z0 = 0) => {
+      const v = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
       const f = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
       return `o ${name}\n` + v.map((p) => `v ${p.join(" ")}`).join("\n") + `\nusemtl ${mat}\n` + f.map((t) => `f ${t.map((k) => k + base + 1).join(" ")}`).join("\n") + "\n";
     };
-    const obj = "mtllib m.mtl\n" + boxObj("RoomA", 0, 5, 0, "Wall") + boxObj("RoomB", 5, 10, 8, "Wall") + boxObj("Pane", 1, 3, 16, "Glazing", -0.06, -0.05, 2);
+    const obj = "mtllib m.mtl\n" + boxObj("RoomA", 0, 5, 0, "Wall") + boxObj("RoomB", 5, 10, 8, "Wall") + boxObj("Pane", 1, 3, 16, "Glazing", -0.06, -0.05, 2.5, 0.5);
     const m = importObj(obj, "rooms.obj", "newmtl Wall\nKd 0.8 0.8 0.8\nnewmtl Glazing\nKd 0.5 0.7 0.9\nd 1\n");
     prepareAssignable(m.root);
     return m.root;

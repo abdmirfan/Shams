@@ -76,7 +76,7 @@ export interface RoomOptions {
 
 export type RoomIssueCode =
   | "not-closed" | "non-manifold" | "mixed-normals" | "hollow" | "too-detailed" | "tiny"
-  | "overlap" | "interior-glass" | "glass-off-room" | "window-shrunk" | "overlapping-glass";
+  | "overlap" | "interior-glass" | "glass-off-room" | "window-shrunk" | "overlapping-glass" | "check-ground";
 
 export interface RoomIssue {
   objectId: string;
@@ -153,6 +153,8 @@ const MSG: Record<RoomIssueCode, (a: string) => [string, string]> = {
     `"${n}" ليس على جدار أو سقف أي غرفة (ضمن مسافة النافذة)، لذا تُرك.`],
   "window-shrunk": (n) => [`The windows of "${n}" cover a whole wall or roof, so they were made slightly smaller (to 99 % of it): EnergyPlus needs some wall around a window.`,
     `نوافذ "${n}" تغطّي جداراً أو سقفاً كاملاً، فصُغّرت قليلاً (إلى ٩٩٪ منه): يحتاج EnergyPlus إلى جزء من الجدار حول النافذة.`],
+  "check-ground": (n) => [`Some floors near the ground (for example in "${n}") were treated as open to outside air, because the ground is taken at the lowest floor. If the lowest rooms are a basement or the site slopes, set the ground level.`,
+    `بعض الأرضيات القريبة من الأرض (مثلاً في "${n}") عوملت كأنها معرّضة للهواء الخارجي، لأن مستوى الأرض يؤخذ عند أوطأ أرضية. إذا كانت أوطأ الغرف سرداباً أو كان الموقع منحدراً، فحدّد مستوى الأرض.`],
   "overlapping-glass": (n) => [`Glass objects overlap on the same wall ("${n}"); the overlap was counted once.`,
     `أجسام زجاجية متداخلة على الجدار نفسه ("${n}")؛ حُسب التداخل مرة واحدة.`],
 };
@@ -211,9 +213,26 @@ export function splitTJunctions(m: Mesh, tol: number): void {
   for (let iter = 0; iter < 8; iter++) {
     const count = new Map<string, number>();
     for (const [a, b, c] of m.t) for (const k of [ekey(a, b), ekey(b, c), ekey(c, a)]) count.set(k, (count.get(k) ?? 0) + 1);
-    const used = new Set<number>();
-    for (const tri of m.t) for (const i of tri) used.add(i);
-    const usedList = [...used];
+    // Candidates: only vertices on open edges can be T-junctions of open edges.
+    const open: [number, number][] = [];
+    for (const [k, n] of count) if (n === 1) { const [a, b] = k.split(",").map(Number); open.push([a, b]); }
+    if (!open.length) return;
+    // A mesh that is mostly boundary is not a closed volume with a few T-junctions: leave it to the closure check.
+    if (count.size > 3000 && open.length > 0.3 * count.size) return;
+    const cand = [...new Set(open.flat())];
+    // Uniform grid over the candidates, cell = median open-edge length (at least the tolerance).
+    const lens = open.map(([a, b]) => len(sub(m.v[a], m.v[b]))).sort((x, y) => x - y);
+    const cell = Math.max(tol, lens[lens.length >> 1]);
+    const grid = new Map<string, number[]>();
+    const ci = (x: number) => Math.floor(x / cell);
+    for (const w of cand) { const p = m.v[w]; const k = `${ci(p[0])},${ci(p[1])},${ci(p[2])}`; const l = grid.get(k); if (l) l.push(w); else grid.set(k, [w]); }
+    const near = (a: Vec3, b: Vec3): number[] => {
+      const lo = [0, 1, 2].map((k) => ci(Math.min(a[k], b[k]) - tol)), hi = [0, 1, 2].map((k) => ci(Math.max(a[k], b[k]) + tol));
+      if ((hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1) > 4096) return cand;
+      const out: number[] = [];
+      for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) out.push(...(grid.get(`${x},${y},${z}`) ?? []));
+      return out;
+    };
     let changed = false;
     const out: [number, number, number][] = [];
     for (const tri of m.t) {
@@ -224,7 +243,7 @@ export function splitTJunctions(m: Mesh, tol: number): void {
         const ab = sub(m.v[b], m.v[a]);
         const l2 = dot(ab, ab);
         const on: { i: number; s: number }[] = [];
-        for (const w of usedList) {
+        for (const w of near(m.v[a], m.v[b])) {
           if (w === a || w === b) continue;
           const s = dot(sub(m.v[w], m.v[a]), ab) / l2;
           if (s <= 1e-9 || s >= 1 - 1e-9) continue;
@@ -284,6 +303,29 @@ function shellVolume(m: Mesh, s: Shell): number {
   let vol = 0;
   for (const [a, b, c] of s.tris) vol += dot(m.v[a], cross(m.v[b], m.v[c])) / 6;
   return vol;
+}
+
+/** A point strictly inside a closed outward shell: the centroid of its largest triangle, moved inward by `depth`. */
+function interiorPoint(m: Mesh, s: Shell, depth: number): Vec3 {
+  let best = s.tris[0], area = -1;
+  for (const t of s.tris) { const a = len(cross(sub(m.v[t[1]], m.v[t[0]]), sub(m.v[t[2]], m.v[t[0]]))); if (a > area) { area = a; best = t; } }
+  const n = unit(cross(sub(m.v[best[1]], m.v[best[0]]), sub(m.v[best[2]], m.v[best[0]])));
+  const c = scale(add(add(m.v[best[0]], m.v[best[1]]), m.v[best[2]]), 1 / 3);
+  return sub(c, scale(n, depth));
+}
+
+/**
+ * Sample points just inside a shell: on every triangle, its centroid and three points near its
+ * corners, each moved `depth` inward along the triangle's normal (for the overlap check).
+ */
+function innerSamples(m: Mesh, s: Shell, depth: number): Vec3[] {
+  const out: Vec3[] = [];
+  const W = [[1 / 3, 1 / 3, 1 / 3], [0.8, 0.1, 0.1], [0.1, 0.8, 0.1], [0.1, 0.1, 0.8]];
+  for (const [a, b, c] of s.tris) {
+    const n = unit(cross(sub(m.v[b], m.v[a]), sub(m.v[c], m.v[a])));
+    for (const [wa, wb, wc] of W) out.push(sub(add(add(scale(m.v[a], wa), scale(m.v[b], wb)), scale(m.v[c], wc)), scale(n, depth)));
+  }
+  return out;
 }
 
 /** Is point p inside the closed shell (ray parity along a slightly tilted direction)? */
@@ -463,6 +505,20 @@ function triangulate(p: PathD): [number, number, number][] {
  */
 export function convexPieces(p: PathD): PathD[] {
   if (isConvex(p)) return [p];
+  // A ring that touches itself at a vertex (Clipper can output these) is two simple rings.
+  for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) {
+    if (Math.abs(p[i].x - p[j].x) < 1e-9 && Math.abs(p[i].y - p[j].y) < 1e-9) {
+      const a = p.slice(i, j), b = [...p.slice(j), ...p.slice(0, i)];
+      return [a, b].filter((r) => r.length >= 3 && areaD(r) > 0).flatMap(convexPieces);
+    }
+  }
+  const pieces = hertelMehlhorn(p);
+  // Never lose area silently: if the decomposition does not add up, keep the polygon whole.
+  const sum = pieces.reduce((t, q) => t + areaD(q), 0);
+  return Math.abs(sum - areaD(p)) <= 1e-9 + 1e-7 * Math.abs(areaD(p)) ? pieces : [p];
+}
+
+function hertelMehlhorn(p: PathD): PathD[] {
   let parts: number[][] = triangulate(p).map((t) => [...t]);
   let merged = true;
   while (merged) {
@@ -494,30 +550,94 @@ export function convexPieces(p: PathD): PathD[] {
 
 interface RoomFace { region: Region; room: number }
 
-interface Piece { poly: Vec3[]; boundary: { kind: "outdoors" | "ground" } | { kind: "surface"; room: number; partner: number } }
+interface Piece { poly: Vec3[]; type: FaceType; boundary: { kind: "outdoors" | "ground" } | { kind: "surface"; room: number; partner: number } }
 
 const faceType = (n: Vec3): FaceType => {
   const tilt = (Math.acos(Math.max(-1, Math.min(1, n[2]))) * 180) / Math.PI;
   return tilt < 60 ? "roof" : tilt > 130 ? "floor" : "wall";
 };
+/** The other side of a shared face: a ceiling seen from above is the floor of the room over it. */
+const otherSide = (t: FaceType): FaceType => (t === "roof" ? "floor" : t === "floor" ? "roof" : t);
 
-const safeId = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 60) || "room";
+const safeId = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 60) || "x";
 
 /** Maps paths from frame a to frame b (through 3D; the offset between parallel planes is dropped). */
 const mapPaths = (p: PathsD, a: Frame, b: Frame): PathsD => p.map((q) => q.map((pt) => to2(b, to3(a, pt))));
 
+/** Moves points onto target points closer than `tol` (in-plane snapping of touching faces). */
+function snapPaths(p: PathsD, targets: PathsD, tol: number): PathsD {
+  const t = targets.flat();
+  return p.map((q) => q.map((pt) => {
+    let best = pt, d = tol;
+    for (const c of t) { const e = Math.hypot(c.x - pt.x, c.y - pt.y); if (e <= d) { d = e; best = c; } }
+    return best;
+  }));
+}
+
+/** Narrower than `w` on average (2 × area / perimeter): a clipping sliver, not a surface. */
+function isSliver(p: PathD, w: number): boolean {
+  let per = 0;
+  for (let i = 0; i < p.length; i++) per += Math.hypot(p[(i + 1) % p.length].x - p[i].x, p[(i + 1) % p.length].y - p[i].y);
+  return per > 0 && (2 * Math.abs(areaD(p))) / per < w;
+}
+
+/** Splits a convex polygon into pieces of at most 4 corners (EnergyPlus windows have 3 or 4). */
+function upToFour(p: PathD): PathD[] {
+  if (p.length <= 4) return [p];
+  const out: PathD[] = [];
+  let i = 1;
+  for (; i + 2 < p.length; i += 2) out.push([p[0], p[i], p[i + 1], p[i + 2]]);
+  if (i + 1 < p.length) out.push([p[0], p[i], p[i + 1]]);
+  return out;
+}
+
+/** Unique ids, compared without case (EnergyPlus names are case-insensitive; idf.ts checkModel). */
+function idRegistry() {
+  const used = new Set<string>();
+  return (base: string) => {
+    let id = base, k = 2;
+    while (used.has(id.toLowerCase())) id = `${base}-${k++}`;
+    used.add(id.toLowerCase());
+    return id;
+  };
+}
+
+/** Uniform grid of boxes for neighbour queries (glass on faces, room pairs). */
+function boxGrid<T>(items: { box: Box; item: T }[], cell: number) {
+  const grid = new Map<string, T[]>();
+  const c = (x: number) => Math.floor(x / cell);
+  for (const { box, item } of items) {
+    for (let x = c(box.min[0]); x <= c(box.max[0]); x++) for (let y = c(box.min[1]); y <= c(box.max[1]); y++) for (let z = c(box.min[2]); z <= c(box.max[2]); z++) {
+      const k = `${x},${y},${z}`;
+      const l = grid.get(k);
+      if (l) l.push(item); else grid.set(k, [item]);
+    }
+  }
+  return (box: Box, pad: number): T[] => {
+    const out = new Set<T>();
+    for (let x = c(box.min[0] - pad); x <= c(box.max[0] + pad); x++) for (let y = c(box.min[1] - pad); y <= c(box.max[1] + pad); y++) for (let z = c(box.min[2] - pad); z <= c(box.max[2] + pad); z++) {
+      for (const t of grid.get(`${x},${y},${z}`) ?? []) out.add(t);
+    }
+    return [...out];
+  };
+}
+
+/**
+ * Makes rooms from the input objects (see the top of this file). Expects
+ * coordinates near the origin, as the import leaves them (it recentres
+ * models): plane and volume sums lose precision far away (about 100 km).
+ */
 export function makeRooms(input: RoomInput, opts: RoomOptions = {}): RoomResult {
   const weldM = opts.weldM ?? 0.001;
   const gap = opts.maxGapM ?? 0.01;
   const cosTol = Math.cos(((opts.angleTolDeg ?? 1) * Math.PI) / 180);
   const windowGap = opts.windowGapM ?? 0.5;
   const issues: RoomIssue[] = [];
+  const claim = idRegistry();
 
   // 1-3: closed shells -> rooms -> planar regions.
-  interface RawRoom { id: string; name: string; source: string; faces: RoomFace[] }
+  interface RawRoom { id: string; name: string; source: string; faces: RoomFace[]; m: Mesh; shell: Shell; box: Box }
   const rawRooms: RawRoom[] = [];
-  const ids = new Set<string>();
-  const uniqueId = (base: string) => { let id = base, k = 2; while (ids.has(id)) id = `${base}-${k++}`; ids.add(id); return id; };
   const allFaces: RoomFace[] = [];
   for (const o of input.objects) {
     if (o.kind !== "room") continue;
@@ -528,21 +648,48 @@ export function makeRooms(input: RoomInput, opts: RoomOptions = {}): RoomResult 
     const sc = closedShells(m);
     if ("error" in sc) { issue(issues, o.id, sc.error, label); continue; }
     const shells = sc.shells;
-    if (shells.length > 1 && shells.some((a) => shells.some((b) => a !== b && insideShell(m, a, m.v[b.tris[0][0]])))) { issue(issues, o.id, "hollow", label); continue; }
+    // Hollow: a point strictly inside one shell lies inside another (shells that only touch are two rooms).
+    if (shells.length > 1 && shells.some((a) => shells.some((b) => a !== b && insideShell(m, a, interiorPoint(m, b, Math.max(weldM, 1e-3)))))) { issue(issues, o.id, "hollow", label); continue; }
     shells.forEach((s, k) => {
       if (shellVolume(m, s) < 0.1) { issue(issues, o.id, "tiny", label); return; }
       const room = rawRooms.length;
-      const r: RawRoom = { id: uniqueId("r-" + safeId(o.id) + (shells.length > 1 ? `-${k + 1}` : "")), name: shells.length > 1 ? `${label} (${k + 1})` : label, source: o.id, faces: [] };
+      const r: RawRoom = {
+        id: claim("r-" + safeId(o.id) + (shells.length > 1 ? `-${k + 1}` : "")), name: shells.length > 1 ? `${label} (${k + 1})` : label, source: o.id,
+        faces: [], m, shell: s, box: boxOf(s.tris.flat().map((i) => m.v[i])),
+      };
       for (const g of regions(m, s.tris, cosTol, gap, false)) { const f = { region: g, room }; r.faces.push(f); allFaces.push(f); }
       rawRooms.push(r);
     });
+  }
+
+  // Overlapping rooms: sample points just inside one room that lie inside another.
+  const overlapped = new Set<string>();
+  const reportOverlap = (a: RawRoom, b: RawRoom) => {
+    const [p, q] = [a, b].sort((x, y) => (x.id < y.id ? -1 : 1));
+    const key = `${p.id}|${q.id}`;
+    if (!overlapped.has(key)) { overlapped.add(key); issue(issues, p.source, "overlap", `${p.name}, ${q.name}`); }
+  };
+  {
+    const roomsNear = boxGrid(rawRooms.map((r, i) => ({ box: r.box, item: i })), 10);
+    for (let i = 0; i < rawRooms.length; i++) {
+      const A = rawRooms[i];
+      for (const j of roomsNear(A.box, 0)) {
+        if (j <= i) continue;
+        const B = rawRooms[j];
+        // Boxes must overlap by more than the gap on every axis (touching rooms do not).
+        if (![0, 1, 2].every((k) => Math.min(A.box.max[k], B.box.max[k]) - Math.max(A.box.min[k], B.box.min[k]) > 2 * gap)) continue;
+        const inside = (P: RawRoom, Q: RawRoom) => innerSamples(P.m, P.shell, 2 * gap).some((pt) =>
+          pt.every((x, k) => x > Q.box.min[k] && x < Q.box.max[k]) && insideShell(Q.m, Q.shell, pt));
+        if (inside(B, A) || inside(A, B)) reportOverlap(A, B);
+      }
+    }
   }
 
   // 4: faces that touch faces of other rooms (sweep on x, then plane tests).
   const order = allFaces.map((_, i) => i).sort((a, b) => allFaces[a].region.box.min[0] - allFaces[b].region.box.min[0]);
   const partners = allFaces.map(() => [] as number[]);
   const shared = new Map<string, Vec3[][]>(); // "i,j" (i < j) -> pieces in 3D, oriented as face i
-  const overlapped = new Set<string>();
+  const planeDist = (A: Region, B: Region) => Math.abs(dot(A.f.n, B.f.o) - A.f.d);
   for (let x = 0; x < order.length; x++) {
     const i = order[x], A = allFaces[i];
     for (let y = x + 1; y < order.length; y++) {
@@ -550,21 +697,16 @@ export function makeRooms(input: RoomInput, opts: RoomOptions = {}): RoomResult 
       if (B.region.box.min[0] > A.region.box.max[0] + gap) break;
       if (A.room === B.room || !boxesTouch(A.region.box, B.region.box, gap)) continue;
       const c = dot(A.region.f.n, B.region.f.n);
-      const opposite = c <= -cosTol && Math.abs(A.region.f.d + B.region.f.d) <= gap;
-      const same = c >= cosTol && Math.abs(A.region.f.d - B.region.f.d) <= gap;
-      if (!opposite && !same) continue;
-      const common = intersectD(A.region.paths, mapPaths(B.region.paths, B.region.f, A.region.f), FillRule.NonZero, PREC);
-      if (Math.abs(pathsArea(common)) < MIN_AREA) continue;
-      if (same) {
-        const [a, b] = [rawRooms[A.room], rawRooms[B.room]].sort((p, q) => (p.id < q.id ? -1 : 1));
-        const key = `${a.id}|${b.id}`;
-        if (!overlapped.has(key)) { overlapped.add(key); issue(issues, a.source, "overlap", `${a.name}, ${b.name}`); }
-        continue;
-      }
+      if (Math.abs(c) < cosTol || planeDist(A.region, B.region) > gap || planeDist(B.region, A.region) > gap) continue;
       const [lo, hi] = i < j ? [i, j] : [j, i];
-      const F = allFaces[lo].region.f;
-      const inLo = lo === i ? common : mapPaths(common, A.region.f, F);
-      shared.set(`${lo},${hi}`, holeFree(inLo).map((p) => p.map((q) => to3(F, q))));
+      const L = allFaces[lo].region, H = allFaces[hi].region;
+      // In the lower face's frame, with the other face's corners snapped onto its corners within the gap.
+      const common = intersectD(L.paths, snapPaths(mapPaths(H.paths, H.f, L.f), L.paths, gap), FillRule.NonZero, PREC);
+      if (Math.abs(pathsArea(common)) < MIN_AREA) continue;
+      if (c > 0) { reportOverlap(rawRooms[A.room], rawRooms[B.room]); continue; } // same-facing: the rooms overlap
+      const pieces3 = holeFree(common).filter((p) => !isSliver(p, gap)).map((p) => p.map((q) => to3(L.f, q)));
+      if (!pieces3.length) continue;
+      shared.set(`${lo},${hi}`, pieces3);
       partners[i].push(j);
       partners[j].push(i);
     }
@@ -583,47 +725,53 @@ export function makeRooms(input: RoomInput, opts: RoomOptions = {}): RoomResult 
   const pieces: Piece[][] = allFaces.map(() => []);
   allFaces.forEach((A, i) => {
     const F = A.region.f;
+    const own = faceType(F.n);
     for (const j of partners[i]) {
       const [lo, hi] = i < j ? [i, j] : [j, i];
-      for (const p of shared.get(`${lo},${hi}`)!) pieces[i].push({ poly: i === lo ? p : [...p].reverse(), boundary: { kind: "surface", room: allFaces[j].room, partner: j } });
+      // Both sides take their type from the lower face, so a ceiling always meets a floor.
+      const loType = faceType(allFaces[lo].region.f.n);
+      for (const p of shared.get(`${lo},${hi}`)!) pieces[i].push({ poly: i === lo ? p : [...p].reverse(), type: i === lo ? loType : otherSide(loType), boundary: { kind: "surface", room: allFaces[j].room, partner: j } });
     }
-    const others = partners[i].flatMap((j) => mapPaths(allFaces[j].region.paths, allFaces[j].region.f, F));
+    const others = partners[i].flatMap((j) => snapPaths(mapPaths(allFaces[j].region.paths, allFaces[j].region.f, F), A.region.paths, gap));
     const rest = others.length ? differenceD(A.region.paths, others, FillRule.NonZero, PREC) : A.region.paths;
     // Outdoor pieces cast and receive sun: convex only (EnergyPlus shading). Ground floors stay whole.
     const ground = onGround(A);
-    for (const p of holeFree(rest)) for (const c of ground ? [p] : convexPieces(p)) pieces[i].push({ poly: c.map((q) => to3(F, q)), boundary: { kind: ground ? "ground" : "outdoors" } });
+    for (const p of holeFree(rest)) {
+      if (isSliver(p, gap)) continue;
+      for (const c of ground ? [p] : convexPieces(p)) pieces[i].push({ poly: c.map((q) => to3(F, q)), type: own, boundary: { kind: ground ? "ground" : "outdoors" } });
+    }
   });
 
   // Snap: one vertex for points that came out of different clip calls at the same place.
-  const snap = new Map<string, Vec3>();
+  const SNAP = 5e-4;
+  const snap = new Map<string, Vec3[]>();
   const snapped = (p: Vec3): Vec3 => {
-    const k = (x: number) => Math.round(x / 5e-4);
+    const k = (x: number) => Math.round(x / SNAP);
     const cx = k(p[0]), cy = k(p[1]), cz = k(p[2]);
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
-      const q = snap.get(`${cx + dx},${cy + dy},${cz + dz}`);
-      if (q && len(sub(q, p)) <= 5e-4) return q;
+      for (const q of snap.get(`${cx + dx},${cy + dy},${cz + dz}`) ?? []) if (len(sub(q, p)) <= SNAP) return q;
     }
-    snap.set(`${cx},${cy},${cz}`, p);
+    const key = `${cx},${cy},${cz}`;
+    const l = snap.get(key);
+    if (l) l.push(p); else snap.set(key, [p]);
     return p;
   };
-
   // The model's own corners win over clipped copies of them (Clipper rounds to 0.1 mm in each face's frame).
   for (const A of allFaces) for (const p of A.region.pts) snapped(p);
 
-  // EnergyRoom objects; face ids by (face, piece).
-  const faceId = (i: number, k: number) => `${rawRooms[allFaces[i].room].id}-f${i}${pieces[i].length > 1 ? `-${k + 1}` : ""}`;
+  // EnergyRoom objects.
   const rooms: EnergyRoom[] = rawRooms.map((r) => ({
     id: r.id, name: r.name, faces: [], programId: opts.programId ?? "default", constructionSetId: opts.constructionSetId ?? "default",
     conditioned: true, regularlyOccupied: true, multiplier: 1, sourceObjectIds: [r.source],
   }));
+  const faceCount = rooms.map(() => 0);
   const byPiece = new Map<string, EnergyFace>();
   allFaces.forEach((A, i) => {
     pieces[i].forEach((p, k) => {
       const poly = p.poly.map(snapped).filter((q, n, a) => q !== a[(n + 1) % a.length]);
       if (poly.length < 3) return;
-      const n = A.region.f.n;
-      const id = faceId(i, k);
-      const face: EnergyFace = { id, name: id, type: faceType(n), polygon: poly, boundary: p.boundary.kind === "ground" ? { kind: "ground" } : { kind: "outdoors", sun: true, wind: true }, constructionId: null, apertures: [], doors: [] };
+      const id = claim(`${rooms[A.room].id}-f${++faceCount[A.room]}`);
+      const face: EnergyFace = { id, name: id, type: p.type, polygon: poly, boundary: p.boundary.kind === "ground" ? { kind: "ground" } : { kind: "outdoors", sun: true, wind: true }, constructionId: null, apertures: [], doors: [] };
       rooms[A.room].faces.push(face);
       byPiece.set(`${i},${k}`, face);
     });
@@ -643,10 +791,16 @@ export function makeRooms(input: RoomInput, opts: RoomOptions = {}): RoomResult 
     });
   });
 
-  // Windows.
-  placeGlass(input.objects.filter((o) => o.kind === "glass"), rooms, { weldM, gap, cosTol, windowGap, glazingId: opts.glazingId ?? "generic-window" }, issues);
+  // Floors near the ground that face outdoors: maybe a basement set the ground level too low.
+  if (groundZ != null && Number.isFinite(groundZ)) {
+    const low = rooms.find((r) => r.faces.some((f) => f.type === "floor" && f.boundary.kind === "outdoors" && Math.max(...f.polygon.map((q) => q[2])) < groundZ! + 1.5));
+    if (low) issue(issues, rawRooms[rooms.indexOf(low)].source, "check-ground", low.name);
+  }
 
-  // Shades.
+  // Windows.
+  placeGlass(input.objects.filter((o) => o.kind === "glass"), rooms, { weldM, gap, cosTol, windowGap, glazingId: opts.glazingId ?? "generic-window", claim }, issues);
+
+  // Shades: convex pieces, like outdoor faces (they cast shadows).
   const shades: EnergyShade[] = [];
   for (const o of input.objects) {
     if (o.kind !== "shade" && o.kind !== "context") continue;
@@ -654,8 +808,11 @@ export function makeRooms(input: RoomInput, opts: RoomOptions = {}): RoomResult 
     let n = 0;
     for (const g of regions(m, m.t, cosTol, gap, true)) {
       for (const p of holeFree(g.paths)) {
-        const id = `s-${safeId(o.id)}-${++n}`;
-        shades.push({ id, name: `${o.name || o.id} ${n}`, polygon: p.map((q) => to3(g.f, q)), kind: o.kind === "shade" ? "attached" : "context" });
+        if (isSliver(p, gap)) continue;
+        for (const c of convexPieces(p)) {
+          const id = claim(`s-${safeId(o.id)}-${++n}`);
+          shades.push({ id, name: `${o.name || o.id} ${n}`, polygon: c.map((q) => to3(g.f, q)), kind: o.kind === "shade" ? "attached" : "context" });
+        }
       }
     }
   }
@@ -665,32 +822,42 @@ export function makeRooms(input: RoomInput, opts: RoomOptions = {}): RoomResult 
 
 // ---------------------------------------------------------------- glass -> apertures
 
-function placeGlass(objects: RoomSourceObject[], rooms: EnergyRoom[], o: { weldM: number; gap: number; cosTol: number; windowGap: number; glazingId: string }, issues: RoomIssue[]) {
+/** Glass regions smaller than this share of the object's largest one are its edges (a glass box's sides), not panes. */
+const PANE_SHARE = 0.1;
+
+function placeGlass(objects: RoomSourceObject[], rooms: EnergyRoom[], o: { weldM: number; gap: number; cosTol: number; windowGap: number; glazingId: string; claim: (s: string) => string }, issues: RoomIssue[]) {
   interface Host { face: EnergyFace; room: EnergyRoom; f: Frame; paths: PathsD; box: Box; taken: PathsD; parts: { paths: PathsD; obj: RoomSourceObject }[] }
   const hosts: Host[] = [];
   for (const room of rooms) for (const face of room.faces) {
+    // Windows go in walls and roofs: never in floors or faces on the ground (EnergyPlus refuses windows in a foundation).
+    if (face.type === "floor" || face.boundary.kind === "ground") continue;
     const n = unitNormalOf(face.polygon);
     const f = frameOf(n, face.polygon[0]);
     hosts.push({ face, room, f, paths: [face.polygon.map((p) => to2(f, p))], box: boxOf(face.polygon), taken: [], parts: [] });
   }
+  const near = boxGrid(hosts.map((h) => ({ box: h.box, item: h })), 4);
   for (const obj of objects) {
     const label = obj.name || obj.id;
     const m = weld(obj.positions, obj.index, o.weldM);
     let placed = false, interior = false;
-    for (const g of regions(m, m.t, o.cosTol, o.gap, true)) {
+    const regs = regions(m, m.t, o.cosTol, o.gap, true);
+    const areas = regs.map((g) => Math.abs(pathsArea(g.paths)));
+    const biggest = Math.max(0, ...areas);
+    regs.forEach((g, gi) => {
+      if (areas[gi] < PANE_SHARE * biggest) return;
       // Candidate faces: parallel, within the window distance, overlapping in the plane.
       const cands: { h: Host; dist: number; part: PathsD }[] = [];
-      for (const h of hosts) {
+      for (const h of near(g.box, o.windowGap)) {
         if (!boxesTouch(g.box, h.box, o.windowGap)) continue;
         const c = dot(g.f.n, h.f.n);
         if (Math.abs(c) < o.cosTol) continue;
-        const dist = Math.abs(g.f.d - Math.sign(c) * h.f.d);
+        const dist = Math.abs(dot(h.f.n, g.f.o) - h.f.d);
         if (dist > o.windowGap) continue;
         const part = intersectD(h.paths, mapPaths(g.paths, g.f, h.f), FillRule.NonZero, PREC);
         if (Math.abs(pathsArea(part)) < MIN_AREA) continue;
         cands.push({ h, dist, part });
       }
-      if (!cands.length) continue;
+      if (!cands.length) return;
       // Only the nearest plane: glass in a wall's thickness projects onto that wall, not onto one behind it.
       const best = Math.min(...cands.map((c) => c.dist));
       for (const c of cands) {
@@ -699,7 +866,7 @@ function placeGlass(objects: RoomSourceObject[], rooms: EnergyRoom[], o: { weldM
         if (c.h.face.boundary.kind === "surface") { interior = true; continue; }
         c.h.parts.push({ paths: c.part, obj });
       }
-    }
+    });
     if (interior) issue(issues, obj.id, "interior-glass", label);
     if (!placed) issue(issues, obj.id, "glass-off-room", label);
   }
@@ -719,24 +886,30 @@ function placeGlass(objects: RoomSourceObject[], rooms: EnergyRoom[], o: { weldM
         mine = rest;
       }
       h.taken = unionD([...h.taken, ...mine], FillRule.NonZero, PREC);
-      for (const p of holeFree(mine)) wins.push({ poly: p, obj });
+      for (const p of holeFree(mine)) if (!isSliver(p, o.gap)) wins.push({ poly: p, obj });
     }
     const glazed = wins.reduce((s, w) => s + areaD(w.poly), 0);
     let shrink = 1;
-    if (glazed > MAX_GLAZED * faceArea) { shrink = Math.sqrt((MAX_GLAZED * faceArea) / glazed); issue(issues, wins[0].obj.id, "window-shrunk", h.room.name); }
+    if (glazed > MAX_GLAZED * faceArea) {
+      shrink = Math.sqrt((MAX_GLAZED * faceArea) / glazed);
+      for (const obj of new Set(wins.map((w) => w.obj))) issue(issues, obj.id, "window-shrunk", h.room.name);
+    }
     for (const w of wins) {
       let poly = w.poly;
       if (shrink < 1) {
         const c = centroid2(poly);
         poly = poly.map((q) => ({ x: c.x + (q.x - c.x) * shrink, y: c.y + (q.y - c.y) * shrink }));
       }
-      const id = `${h.face.id}-w${++k}`;
-      const skylight = h.face.type === "roof";
-      const ap: EnergyAperture = {
-        id, name: `${w.obj.name || w.obj.id} ${k}`, polygon: poly.map((q) => to3(h.f, q)), glazingId: o.glazingId,
-        operable: !skylight && !/curtainwall/i.test(w.obj.ifcClass ?? ""), openFraction: 0.5,
-      };
-      h.face.apertures.push(ap);
+      // EnergyPlus windows are convex with 3 or 4 corners.
+      for (const piece of convexPieces(poly).flatMap(upToFour)) {
+        const id = o.claim(`${h.face.id}-w${++k}`);
+        const skylight = h.face.type === "roof";
+        const ap: EnergyAperture = {
+          id, name: `${w.obj.name || w.obj.id} ${k}`, polygon: piece.map((q) => to3(h.f, q)), glazingId: o.glazingId,
+          operable: !skylight && !/curtainwall/i.test(w.obj.ifcClass ?? ""), openFraction: 0.5,
+        };
+        h.face.apertures.push(ap);
+      }
     }
   }
 }
