@@ -97,7 +97,7 @@ export function toHourMajor(m: Float32Array, patches: number): Float32Array {
   return out;
 }
 
-/** Hour index of each solar source from suns.mod ("solar<minute>" per line). */
+/** Hour index of each solar source from suns.txt ("solar<minute>" per line). */
 export function sunHours(mod: string): Int32Array {
   const ids = mod.split("\n").map((l) => l.trim()).filter(Boolean);
   return Int32Array.from(ids.map((id) => {
@@ -110,7 +110,7 @@ export function sunHours(mod: string): Int32Array {
 }
 
 /**
- * Radiance of each solar source (RGB, W·sr⁻¹·m⁻²) in suns.mod order, from gendaymtx -D output.
+ * Radiance of each solar source (RGB, W·sr⁻¹·m⁻²) in suns.txt order, from gendaymtx -D output.
  * rcontrib reports coefficients per unit source radiance, so each sun's column is scaled by this.
  */
 export function sunRadiance(sunsRad: string, mod: string): Float32Array {
@@ -233,7 +233,7 @@ export async function runAnnual(a: AnnualInput): Promise<AnnualRun> {
   a.onProgress?.("sky", 1, 3);
   const sd = await step(ctx, { program: "gendaymtx", args: [...gmtx, "-d", "weather.epw"], stdoutFile: "sky_direct.smx", readBinary: ["sky_direct.smx"], keep: true }, log);
   a.onProgress?.("sky", 2, 3);
-  const su = await step(ctx, { program: "gendaymtx", args: ["-n", "-D", "suns.rad", "-M", "suns.mod", "-O0", "weather.epw"], read: ["suns.mod", "suns.rad"], keep: true }, log);
+  const su = await step(ctx, { program: "gendaymtx", args: ["-n", "-D", "suns.rad", "-M", "suns.txt", "-O0", "weather.epw"], read: ["suns.txt", "suns.rad"], keep: true }, log);
   a.onProgress?.("sky", 3, 3);
   const total = toHourMajor(floats(st, "sky_total.smx", P * HOURS * 3), P);
   const direct = toHourMajor(floats(sd, "sky_direct.smx", P * HOURS * 3), P);
@@ -244,7 +244,7 @@ export async function runAnnual(a: AnnualInput): Promise<AnnualRun> {
     if (any) lit.push(h);
   }
   const sky: SkyMatrices = { patches: P, total, direct, lit: Int32Array.from(lit) };
-  const sunsMod = su.files.find((f) => f.name === "suns.mod")?.text ?? "";
+  const sunsMod = su.files.find((f) => f.name === "suns.txt")?.text ?? "";
   const sunHour = sunHours(sunsMod);
   const sunRad = sunRadiance(su.files.find((f) => f.name === "suns.rad")?.text ?? "", sunsMod);
   const K = sunHour.length;
@@ -276,7 +276,8 @@ export async function runAnnual(a: AnnualInput): Promise<AnnualRun> {
     const dt = await step(ctx, { program: "rcontrib", args: ["-I+", "-h-", "-faf", ...params, ...binArgs, "sky.oct"], stdin, stdoutFile: "dc_total.dmx", readBinary: ["dc_total.dmx"], keep: true }, log);
     const dd = await step(ctx, { program: "rcontrib", args: ["-I+", "-h-", "-faf", ...SKY_DIRECT_PARAMS[a.quality ?? "standard"], ...binArgs, "skyblack.oct"], stdin, stdoutFile: "dc_direct.dmx", readBinary: ["dc_direct.dmx"], keep: true }, log);
     a.onProgress?.("sun", first, n);
-    const ds = await step(ctx, { program: "rcontrib", args: ["-I+", "-h-", "-faf", ...SUN_PARAMS, "-M", "suns.mod", "sun.oct"], stdin, stdoutFile: "sun.dmx", readBinary: ["sun.dmx"], keep: true }, log);
+    // The last step of the last chunk removes the job folder.
+    const ds = await step(ctx, { program: "rcontrib", args: ["-I+", "-h-", "-faf", ...SUN_PARAMS, "-M", "suns.txt", "sun.oct"], stdin, stdoutFile: "sun.dmx", readBinary: ["sun.dmx"], keep: first + count < n }, log);
     a.onProgress?.("combine", first, n);
     const hourly = combineHourly({
       sensors: count, sky,
@@ -286,7 +287,5 @@ export async function runAnnual(a: AnnualInput): Promise<AnnualRun> {
     });
     a.onChunk(first, count, hourly);
   }
-  // Last step removes the job folder.
-  await step(ctx, { program: "getinfo", args: ["sky.oct"], keep: false }, log);
   return { commands: log, sunCount: K, litHours: lit.length };
 }
