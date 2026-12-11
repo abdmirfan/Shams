@@ -15,9 +15,10 @@
  *
  * Directions: N points of a Fibonacci (golden-angle) lattice on the upper
  * hemisphere with equal solid angle 2 pi / N each (z uniform in (0, 1)), so
- * the integrals are plain sums. With N = 2048 the analytic canyon values are
- * reproduced within 0.004 for H/W 0.25-4 (test/urban/svf.test.ts); the patch error of a
- * 145/577-patch sky would be several times larger at canyon edges.
+ * the integrals are plain sums. With N = 2048 the quadrature error for the
+ * analytic canyon floor (H/W 0.25-4) is at most 0.006 at any north angle (worst
+ * 0.0053, H/W 2, north 37.5 deg); a 145-patch (Tregenza) sky would give up to
+ * 0.041 and a 577-patch (Reinhart) sky up to 0.015 (test/urban/svf.test.ts).
  * Rays are cast with the shared visibility code (radiation.ts), two-sided as
  * the radiation map (a free-standing wall reports its brighter face).
  */
