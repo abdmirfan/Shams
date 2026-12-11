@@ -31,7 +31,7 @@
  * compute metrics without the whole sensors × 8760 matrix in memory.
  */
 import { sensorText, modifierText, type RadModifier } from "./radscene";
-import { step, type RadExec, type RadExecResult } from "./run";
+import { cleanupJob, step, type RadExec, type RadExecResult } from "./run";
 
 export type AnnualQuality = "standard" | "high";
 
@@ -255,6 +255,15 @@ export interface AnnualRun {
 export async function runAnnual(a: AnnualInput): Promise<AnnualRun> {
   const n = a.points.length / 3;
   if (!(n >= 1) || a.normals.length !== a.points.length) throw new Error("sensors: points and normals must be xyz triples of equal length");
+  // The job folder holds 30 MB of sky matrices, three octrees and the scene: removed however the run ends.
+  try {
+    return await annual(a, n);
+  } finally {
+    await cleanupJob(a.exec, a.jobId);
+  }
+}
+
+async function annual(a: AnnualInput, n: number): Promise<AnnualRun> {
   const g = String(a.groundReflectance ?? 0.2);
   const log: string[] = [];
   const ctx = { exec: a.exec, jobId: a.jobId, signal: a.signal };

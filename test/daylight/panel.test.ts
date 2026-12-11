@@ -246,11 +246,23 @@ describe("daylight factor", () => {
     panel.dispose();
   }, 60_000);
 
-  it("a failing Radiance program shows its message", async () => {
-    setRadianceExec(fakeRadExec({ failOn: "rtrace" }));
+  it("a failing Radiance program shows its message, and its job folder is removed", async () => {
+    const fake = fakeRadExec({ failOn: "rtrace" });
+    setRadianceExec(fake);
     const { panel, p } = panelFor(roomModel().root);
     await panel.run();
     expect(p.error).toMatch(/rtrace failed \(1\): rtrace: fake failure/);
+    expect(fake.cleaned).toEqual([fake.calls[0].jobId]);
+    expect(fake.folders.size).toBe(0);
+    for (const prog of ["gendaymtx", "rcontrib"]) {
+      const f = fakeRadExec({ failOn: prog });
+      setRadianceExec(f);
+      panel.applySettings({ ...dl.defaultDaylightSettings(), mode: "annual" });
+      await panel.run();
+      expect(p.error).toMatch(new RegExp(`${prog} failed`));
+      expect(f.cleaned).toHaveLength(1);
+      expect(f.folders.size).toBe(0);
+    }
     panel.dispose();
   }, 60_000);
 
@@ -337,6 +349,10 @@ describe("annual metrics", () => {
     // The calls: skies, three octrees, three rcontrib per chunk.
     expect(fake.calls.filter((c) => c.program === "gendaymtx")).toHaveLength(3);
     expect(fake.calls.filter((c) => c.program === "rcontrib")).toHaveLength(3);
+    // One job, its folder removed at the end.
+    expect(new Set(fake.calls.map((c) => c.jobId)).size).toBe(1);
+    expect(fake.cleaned).toEqual([fake.calls[0].jobId]);
+    expect(fake.folders.size).toBe(0);
     // The map switches metric; the legend follows.
     const el = render(panel);
     expect(el.text()).toContain(en.daylight.metricNames.da);
@@ -372,8 +388,9 @@ describe("annual metrics", () => {
     void h;
   }, 120_000);
 
-  it("a cancel stops the run quietly and leaves no result", async () => {
-    setRadianceExec(fakeRadExec({ delayMs: 30 }));
+  it("a cancel stops the run quietly, leaves no result and no job folder", async () => {
+    const fake = fakeRadExec({ delayMs: 30 });
+    setRadianceExec(fake);
     const { h, panel, p } = panelFor(roomModel().root);
     panel.applySettings({ ...dl.defaultDaylightSettings(), mode: "annual" });
     const run = panel.run();
@@ -385,6 +402,10 @@ describe("annual metrics", () => {
     expect(p.result).toBeNull();
     expect(p.running).toBeNull();
     expect(h.tasks).toEqual([en.daylight.task]);
+    expect(fake.calls.length).toBeGreaterThan(1);
+    expect(fake.calls.at(-1)!.keep).toBe(true); // cancelled before the last step, which would have removed the folder
+    expect(fake.cleaned).toEqual([fake.calls[0].jobId]);
+    expect(fake.folders.size).toBe(0);
     panel.dispose();
   }, 60_000);
 });

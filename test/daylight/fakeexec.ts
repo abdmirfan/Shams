@@ -41,7 +41,15 @@ function skyMatrix(v: number): Float32Array {
 
 const bytes = (a: Float32Array) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
 
-export function fakeRadExec(o: FakeExecOptions = {}): RadExec & { calls: RadExecRequest[] } {
+export type FakeExec = RadExec & {
+  calls: RadExecRequest[];
+  /** Job ids passed to cleanup, in order. */
+  cleaned: string[];
+  /** Job folders that exist now (made by a request, removed by keep: false or cleanup), as the engine runner keeps them. */
+  folders: Set<string>;
+};
+
+export function fakeRadExec(o: FakeExecOptions = {}): FakeExec {
   const suns = o.suns ?? 120;
   // Suns on hours 7..17 of evenly spread days.
   const minutes: number[] = [];
@@ -50,6 +58,10 @@ export function fakeRadExec(o: FakeExecOptions = {}): RadExec & { calls: RadExec
   const sunsRad = minutes.map((m) => `void light solar${m} 0 0 3 1000 1000 1000\nsolar${m} source sun${m} 0 0 4 0 0 1 0.533`).join("\n") + "\n";
   const exec = (async (req: RadExecRequest, opts: { signal?: AbortSignal }): Promise<RadExecResult> => {
     exec.calls.push(req);
+    exec.folders.add(req.jobId);
+    try { return await answer(req, opts); } finally { if (!req.keep) exec.folders.delete(req.jobId); }
+  }) as FakeExec;
+  const answer = async (req: RadExecRequest, opts: { signal?: AbortSignal }): Promise<RadExecResult> => {
     if (opts.signal?.aborted) throw Object.assign(new Error("cancelled"), { name: "AbortError" });
     if (o.delayMs) await new Promise((r) => setTimeout(r, o.delayMs));
     if (opts.signal?.aborted) throw Object.assign(new Error("cancelled"), { name: "AbortError" });
@@ -80,7 +92,10 @@ export function fakeRadExec(o: FakeExecOptions = {}): RadExec & { calls: RadExec
       }
     }
     return { code: 127, stdout: "", stderr: `fake: unknown program ${req.program}`, files: [] };
-  }) as RadExec & { calls: RadExecRequest[] };
+  };
   exec.calls = [];
+  exec.cleaned = [];
+  exec.folders = new Set();
+  exec.cleanup = async (jobId: string) => { exec.cleaned.push(jobId); exec.folders.delete(jobId); };
   return exec;
 }

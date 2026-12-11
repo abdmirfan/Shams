@@ -42,7 +42,24 @@ export interface RadExecResult {
   stderr: string;
   files: { name: string; text?: string; bytes?: Uint8Array }[];
 }
-export type RadExec = (req: RadExecRequest, opts: { signal?: AbortSignal; onProgress?: (line: string) => void }) => Promise<RadExecResult>;
+/**
+ * The engine runner: runs one request in the job's folder. Every job folder is removed by `cleanup`
+ * when its study ends, finished, failed or cancelled (runPointInTime and runAnnual call it in a
+ * `finally`), so a cancelled annual run leaves no sky matrices, octrees or scene text behind.
+ */
+export interface RadExec {
+  (req: RadExecRequest, opts: { signal?: AbortSignal; onProgress?: (line: string) => void }): Promise<RadExecResult>;
+  /**
+   * Removes the job's folder and everything in it, whatever `keep` said. Resolves when the folder is gone
+   * or never existed; called after the job's last request has settled (a cancelled program first ends).
+   */
+  cleanup(jobId: string): Promise<void>;
+}
+
+/** Removes the job folder, never throwing (a failed cleanup must not hide the run's own error). */
+export async function cleanupJob(exec: RadExec, jobId: string): Promise<void> {
+  try { await exec.cleanup(jobId); } catch { /* the folder stays; nothing else to do here */ }
+}
 
 export type RadQuality = "standard" | "high";
 
@@ -129,6 +146,14 @@ async function stepImpl(input: { exec: RadExec; jobId: string; signal?: AbortSig
 export async function runPointInTime(input: PointInTimeInput): Promise<PointInTimeResult> {
   const n = input.points.length / 3;
   if (!(n >= 1) || input.normals.length !== input.points.length) throw new Error("sensors: points and normals must be xyz triples of equal length");
+  try {
+    return await pointInTime(input, n);
+  } finally {
+    await cleanupJob(input.exec, input.jobId);
+  }
+}
+
+async function pointInTime(input: PointInTimeInput, n: number): Promise<PointInTimeResult> {
   const log: string[] = [];
   input.onProgress?.("sky");
   const sky = skyCommand(input.sky);
