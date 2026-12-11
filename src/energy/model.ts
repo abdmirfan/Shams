@@ -37,7 +37,7 @@ export interface EnergyAperture {
   /** Glazing material id in the material library (src/materials). */
   glazingId: string;
   operable: boolean;
-  /** Fraction of the aperture area that opens when operable (EnergyPlus natural ventilation). */
+  /** Fraction of the aperture area that opens when operable (EnergyPlus natural ventilation); default 0.5. */
   openFraction?: number;
 }
 

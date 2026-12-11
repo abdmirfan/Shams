@@ -50,7 +50,36 @@ export interface RunOptions {
   availability?: Uint8Array;
   /** Rooms (ids) to report hourly series for; default all. */
   hourlyRooms?: string[];
+  /**
+   * Opening operable windows (EnergyPlus ZoneVentilation:WindandStackOpenArea,
+   * one per operable window). Missing = windows stay shut.
+   */
+  naturalVentilation?: NaturalVentilation;
 }
+
+/** When operable windows open (all conditions must hold), and how they are modelled. */
+export interface NaturalVentilation {
+  /** Open only when the room is at least this warm, °C. */
+  minIndoorC: number;
+  /** ...and at most this warm, °C (100 = no limit). */
+  maxIndoorC: number;
+  /** Open only when outdoors is between these, °C. */
+  minOutdoorC: number;
+  maxOutdoorC: number;
+  /** Open only when indoors is warmer than outdoors by at least this, K (-100 = no limit). */
+  deltaC: number;
+  /** Hourly schedule id (fraction open, 0-1); missing = always allowed. */
+  scheduleId?: string;
+  /** Discharge coefficient of the openings; missing = EnergyPlus's own (0.40 + 0.0045 |ΔT|). */
+  dischargeCoefficient?: number;
+}
+
+/**
+ * Noor's default: windows open when the room is above 22 °C and outdoors is
+ * between 15 and 28 °C and cooler than the room (ASHRAE 55 adaptive-comfort
+ * range of a Baghdad spring/autumn; users change it per project).
+ */
+export const DEFAULT_NATURAL_VENTILATION: NaturalVentilation = { minIndoorC: 22, maxIndoorC: 100, minOutdoorC: 15, maxOutdoorC: 28, deltaC: 0 };
 
 export interface ZoneSeries {
   roomId: string;

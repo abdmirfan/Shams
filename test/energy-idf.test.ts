@@ -11,6 +11,7 @@ import { designConditions } from "../src/energy/design-days";
 import { parseEpw } from "../src/climate/epw";
 import { readFileSync } from "node:fs";
 import { libraryThermal } from "../src/energy/thermal";
+import { DEFAULT_NATURAL_VENTILATION } from "../src/energy/results";
 
 const baghdad = parseEpw(readFileSync(new URL("../data/epw/2026.2b/IRQ_Baghdad_ERA5-Shams_2026.2b.epw", import.meta.url), "utf8"));
 
@@ -88,6 +89,11 @@ describe("IDF writer", () => {
       mkdirSync(join(dir, "free"), { recursive: true });
       writeFileSync(join(dir, "free", "in.idf"), free.idf);
       for (const f of free.files) writeFileSync(join(dir, "free", f.name), f.text);
+      // Natural ventilation check against Honeybee (validation/honeybee-e1): fixed ground, Cd 0.45.
+      const nv = writeIdf({ model: fixture(), options: { mode: "free-running", naturalVentilation: { ...DEFAULT_NATURAL_VENTILATION, dischargeCoefficient: 0.45 } }, thermal: stubThermal, site, ground: "fixed" });
+      mkdirSync(join(dir, "nv"), { recursive: true });
+      writeFileSync(join(dir, "nv", "in.idf"), nv.idf);
+      for (const f of nv.files) writeFileSync(join(dir, "nv", f.name), f.text);
     }
   });
 
@@ -95,6 +101,29 @@ describe("IDF writer", () => {
     const out = writeIdf({ model: fixture(), options: { mode: "free-running" }, thermal: stubThermal, site });
     expect(out.idf).not.toMatch(/IdealLoads|Thermostat/);
     expect(out.files.map((f) => f.name)).toEqual(["sch-equip.csv"]);
+  });
+
+  it("opens operable windows for natural ventilation when asked", () => {
+    const shut = writeIdf({ model: fixture(), options: { mode: "free-running" }, thermal: stubThermal, site });
+    expect(shut.idf).not.toMatch(/ZoneVentilation/);
+    const nv = { ...DEFAULT_NATURAL_VENTILATION };
+    const out = writeIdf({ model: fixture(), options: { mode: "free-running", naturalVentilation: nv }, thermal: stubThermal, site });
+    const v = objects(out.idf).filter((o) => o[0] === "ZoneVentilation:WindandStackOpenArea");
+    expect(v.length).toBe(1);
+    const [, name, zone, area, sched, cw, angle, dh, cd, tin] = v[0];
+    expect([name, zone, sched]).toEqual(["room-a-win1_opening", "room-a", ""]);
+    expect(Number(area)).toBeCloseTo(4.5 * 0.5, 6); // default half the window opens
+    expect(cw).toBe("0"); // one opening: stack only
+    expect(Number(angle)).toBeCloseTo(180, 6); // faces south
+    expect(Number(dh)).toBeCloseTo(1.5 / 18, 6); // CIBSE single-sided stack, see idf.ts
+    expect(cd).toBe("autocalculate");
+    expect(Number(tin)).toBe(22);
+    // A second opening on another side makes it cross ventilation: wind counts.
+    const m = fixture();
+    const a = m.rooms.find((r) => r.id === "room-a")!;
+    a.faces.find((f) => f.name === "north")!.apertures.push({ id: "room-a-win2", name: "w2", glazingId: "dbl", operable: true, polygon: [[4, 6, 1], [1, 6, 1], [1, 6, 2], [4, 6, 2]] });
+    const both = objects(writeIdf({ model: m, options: { mode: "free-running", naturalVentilation: nv }, thermal: stubThermal, site }).idf).filter((o) => o[0] === "ZoneVentilation:WindandStackOpenArea");
+    expect(both.map((o) => o[5])).toEqual(["autocalculate", "autocalculate"]);
   });
 
   it("models ground floors with Kiva by default, fixed ground on request", () => {

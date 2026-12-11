@@ -478,6 +478,36 @@ export function writeIdf(input: IdfInput): IdfOutput {
     if (prog.infiltration) w.obj("ZoneInfiltration:DesignFlowRate", [`${zone}_infiltration`, zone, useSchedule(prog.infiltration.scheduleId), "Flow/ExteriorArea", null, null, prog.infiltration.perExteriorArea, null, 1, 0, 0, 0]);
   }
 
+  // ------------------------------------------------ natural ventilation
+  const nv = options.naturalVentilation;
+  if (nv) {
+    const sched = useSchedule(nv.scheduleId) ?? null;
+    for (const room of model.rooms) {
+      const zone = safeName(room.id);
+      const openings = room.faces.filter((f) => f.boundary.kind === "outdoors").flatMap((f) => f.apertures.filter((a) => a.operable));
+      // Wind drives flow through a room only with openings on two sides (cross ventilation):
+      // then EnergyPlus works out Cw from the wind angle; single-sided rooms get stack flow only.
+      const az = openings.filter((a) => tiltDeg(a.polygon) > 60).map((a) => azimuthDeg(a.polygon, model.northDeg));
+      // Two openings at least 90° apart (angular distance of their azimuths).
+      const cross = az.some((x, i) => az.some((y, j) => j > i && Math.abs(((x - y + 540) % 360) - 180) >= 90));
+      for (const a of openings) {
+        const zs = a.polygon.map((v) => v[2]);
+        // Stack flow through one opening (CIBSE AM10 single-sided: Q = Cd·(A/3)·√(g·H·ΔT/T)).
+        // EnergyPlus computes Q = Cd·A·√(2·g·ΔH·ΔT/T) with the whole area, so the same flow
+        // needs ΔH = H/18. (Using the full window height H, as Honeybee does by default,
+        // gives about 4.2 times that flow.)
+        const height = (Math.max(...zs) - Math.min(...zs)) / 18;
+        const area = polygonArea(a.polygon) * (a.openFraction ?? 0.5);
+        if (area <= 0) continue;
+        w.obj("ZoneVentilation:WindandStackOpenArea", [
+          `${safeName(a.id)}_opening`, zone, area, sched, cross ? "autocalculate" : 0,
+          azimuthDeg(a.polygon, model.northDeg), height, nv.dischargeCoefficient ?? "autocalculate",
+          nv.minIndoorC, null, nv.maxIndoorC, null, nv.deltaC, null, nv.minOutdoorC, null, nv.maxOutdoorC, null, 40,
+        ]);
+      }
+    }
+  }
+
   // ------------------------------------------------ HVAC
   const oaNodes: string[] = [];
   if (conditioned && options.mode === "hvac") throw new Error("HVAC systems are a later stage; use ideal-loads or free-running");
