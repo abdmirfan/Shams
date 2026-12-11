@@ -97,8 +97,12 @@ export function buildResult({ model, options, series, stamp, envelope, err }: Bu
   const unmetH = new Float32Array(8760), unmetC = new Float32Array(8760);
   for (const r of model.rooms) {
     const z: ZoneSeries = { roomId: r.id, airTemp: need(r.id, "Zone Mean Air Temperature"), operativeTemp: need(r.id, "Zone Operative Temperature"), relativeHumidity: need(r.id, "Zone Air Relative Humidity") };
-    const h = conditioned ? find(`${r.id}_ideal_loads`, "Zone Ideal Loads Zone Total Heating Energy") : undefined;
-    const c = conditioned ? find(`${r.id}_ideal_loads`, "Zone Ideal Loads Zone Total Cooling Energy") : undefined;
+    // Heat delivered to the room: by the ideal system, or by the room's real unit (run mode "hvac").
+    const [key, vh, vc] = options.mode === "hvac"
+      ? [`${r.id}_split_unit`, "Zone Packaged Terminal Heat Pump Total Heating Energy", "Zone Packaged Terminal Heat Pump Total Cooling Energy"]
+      : [`${r.id}_ideal_loads`, "Zone Ideal Loads Zone Total Heating Energy", "Zone Ideal Loads Zone Total Cooling Energy"];
+    const h = conditioned ? find(key, vh) : undefined;
+    const c = conditioned ? find(key, vc) : undefined;
     if (h && c) {
       // Per room as simulated; the building totals count the zone multiplier.
       z.heatingLoad = scale(h, 1 / J_PER_KWH);
@@ -128,7 +132,12 @@ export function buildResult({ model, options, series, stamp, envelope, err }: Bu
   const add = (endUse: EndUseTotal["endUse"], carrier: EndUseTotal["carrier"], v: Float32Array | undefined) => { const a = total(v); if (a > 0) endUses.push({ endUse, carrier, annual: a }); };
   add("interiorLighting", "electricity", meter("InteriorLights:Electricity"));
   add("interiorEquipment", "electricity", meter("InteriorEquipment:Electricity"));
-  if (conditioned) {
+  if (options.mode === "hvac") {
+    // Real systems: electricity bought for heating, cooling and fans.
+    add("heating", "electricity", meter("Heating:Electricity"));
+    add("cooling", "electricity", meter("Cooling:Electricity"));
+    add("fans", "electricity", meter("Fans:Electricity"));
+  } else if (conditioned) {
     // Ideal loads report delivered heat on the district meters: loads, not fuel.
     add("heating", "districtHeating", meter("DistrictHeatingWater:Facility"));
     add("cooling", "districtCooling", meter("DistrictCooling:Facility"));

@@ -12,7 +12,7 @@
  * Plain data in, plain data out: the input rooms are not changed.
  */
 import { LIBRARY_VERSION } from "../materials/data";
-import { IRAQ_CALENDAR, type Calendar, type ConstructionSet, type EnergyModel, type EnergyRoom, type EnergyShade, type Program, type Schedule } from "./model";
+import { IRAQ_CALENDAR, type Calendar, type ConstructionSet, type EnergyModel, type EnergyRoom, type EnergyShade, type HvacSystem, type Program, type Schedule } from "./model";
 import { DEFAULT_PROGRAMS, DEFAULT_SCHEDULES } from "./programs-data";
 
 export { DEFAULT_PROGRAMS, DEFAULT_SCHEDULES };
@@ -34,6 +34,26 @@ export const DEFAULT_CONSTRUCTION_SETS: ConstructionSet[] = [{
   door: "door-timber",
 }];
 
+/**
+ * Default real system (run mode "hvac"): a split unit at the ASHRAE 90.1-2019 minimum efficiency for a
+ * 12,000 Btu/h (3.5 kW) packaged terminal heat pump, Table 6.8.1-4: EER = 14.0 - 0.300 x 12 = 10.4 and
+ * COP(heating) = 3.7 - 0.052 x 12 = 3.08, converted to EnergyPlus gross COPs without the indoor fan with
+ * 90.1-2013 Appendix G's equations (COP = 7.84e-8 EER Q + 0.338 EER; COP = 1.48e-7 COPh Q + 1.062 COPh,
+ * Q in Btu/h): 3.52 cooling, 3.27 heating. Older units installed in Iraq are likely less efficient; no
+ * cited Iraqi figures yet (docs/energy-hvac.md).
+ */
+export const DEFAULT_HVAC_SYSTEMS: HvacSystem[] = [{
+  id: "split-901-2019",
+  names: { en: "Split unit (ASHRAE 90.1-2019 minimum efficiency)", ar: "سبلت (أدنى كفاءة وفق ASHRAE 90.1-2019)" },
+  template: "split-heat-pump",
+  coolingCop: 3.52,
+  heatingCop: 3.27,
+  backupHeat: true,
+  fan: "outdoorAir",
+  outdoorAir: true,
+}];
+export const DEFAULT_HVAC_SYSTEM_ID = "split-901-2019";
+
 export const DEFAULT_PROGRAM_ID = "apartment";
 export const DEFAULT_CONSTRUCTION_SET_ID = "iraq-typical";
 
@@ -52,6 +72,10 @@ export interface BuildEnergyOptions {
   schedules?: Schedule[];
   constructionSets?: ConstructionSet[];
   calendar?: Calendar;
+  /** Real system for every conditioned room (run mode "hvac"; default the 90.1-2019 split unit), unless `roomHvac` names one. */
+  hvacSystemId?: string;
+  roomHvac?: Record<string, string>;
+  hvacSystems?: HvacSystem[];
 }
 
 export interface BuiltEnergyModel {
@@ -80,6 +104,7 @@ export function buildEnergyModel(input: { rooms: readonly EnergyRoom[]; shades: 
   const programs = byId(DEFAULT_PROGRAMS, opts.programs);
   const schedules = byId(DEFAULT_SCHEDULES, opts.schedules);
   const sets = byId(DEFAULT_CONSTRUCTION_SETS, opts.constructionSets);
+  const systems = byId(DEFAULT_HVAC_SYSTEMS, opts.hvacSystems);
   const notes: string[] = [];
   const rooms: EnergyRoom[] = structuredClone(input.rooms as EnergyRoom[]);
   let replaced = 0;
@@ -89,6 +114,8 @@ export function buildEnergyModel(input: { rooms: readonly EnergyRoom[]; shades: 
     r.programId = opts.roomPrograms?.[r.id] ?? own(r.programId) ?? opts.programId ?? DEFAULT_PROGRAM_ID;
     r.constructionSetId = opts.roomConstructionSets?.[r.id] ?? own(r.constructionSetId) ?? opts.constructionSetId ?? DEFAULT_CONSTRUCTION_SET_ID;
     if (!programs.has(r.programId)) throw new Error(`Room ${r.name}: there is no program "${r.programId}".`);
+    r.hvacSystemId = r.conditioned ? opts.roomHvac?.[r.id] ?? r.hvacSystemId ?? opts.hvacSystemId ?? DEFAULT_HVAC_SYSTEM_ID : null;
+    if (r.hvacSystemId && !systems.has(r.hvacSystemId)) throw new Error(`Room ${r.name}: there is no system "${r.hvacSystemId}".`);
     const set = sets.get(r.constructionSetId);
     if (!set) throw new Error(`Room ${r.name}: there is no construction set "${r.constructionSetId}".`);
     for (const f of r.faces) for (const a of f.apertures) {
@@ -103,7 +130,7 @@ export function buildEnergyModel(input: { rooms: readonly EnergyRoom[]; shades: 
     }
   }
   const ids = new Set(rooms.map((r) => r.id));
-  const unknown = [...Object.keys(opts.roomPrograms ?? {}), ...Object.keys(opts.roomConstructionSets ?? {})].filter((id) => !ids.has(id));
+  const unknown = [...Object.keys(opts.roomPrograms ?? {}), ...Object.keys(opts.roomConstructionSets ?? {}), ...Object.keys(opts.roomHvac ?? {})].filter((id) => !ids.has(id));
   if (unknown.length) notes.push(`Settings for rooms that no longer exist were ignored: ${[...new Set(unknown)].join(", ")}.`);
   if (replaced) notes.push(`${replaced} window(s) or glass door(s) with unidentified glass use the construction set's glazing.`);
 
@@ -126,6 +153,7 @@ export function buildEnergyModel(input: { rooms: readonly EnergyRoom[]; shades: 
       schedules: structuredClone(usedSchedules),
       constructionSets: structuredClone(usedSets),
       calendar: structuredClone(opts.calendar ?? IRAQ_CALENDAR),
+      hvacSystems: structuredClone([...new Set(rooms.map((r) => r.hvacSystemId).filter((x): x is string => !!x))].map((id) => systems.get(id)!)),
       source: { modelSha: opts.modelSha, materialsLibrary: LIBRARY_VERSION },
     },
     notes,

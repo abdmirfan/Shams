@@ -170,7 +170,7 @@ export interface EnergyResult {
   eui: number;
   /** Peak hourly loads, kW (ideal-loads / hvac). */
   peaks: { heating: number; cooling: number };
-  /** Hours a room was above its cooling or below its heating setpoint while the system was meant to run. */
+  /** Hours a room was more than 1.11 K (2 °F, ASHRAE 90.1 Appendix G) above its cooling or below its heating setpoint while the system was meant to run. */
   unmetHours: { heating: number; cooling: number };
   envelope: SurfaceSummary[];
   windows: WindowSeries[];

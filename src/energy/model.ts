@@ -72,6 +72,8 @@ export interface EnergyRoom {
   constructionSetId: string;
   /** Heated/cooled (true) or free-running (false) in an HVAC run. */
   conditioned: boolean;
+  /** The real system serving this room in run mode "hvac" (EnergyModel.hvacSystems); null/absent = none. */
+  hvacSystemId?: string | null;
   /** Counts for occupied-hours metrics, LEED "regularly occupied", TM52/59 (reports thread). */
   regularlyOccupied: boolean;
   /** Identical rooms simulated once and counted n times (EnergyPlus zone multiplier). */
@@ -173,6 +175,34 @@ export interface ConstructionSet {
   door: string;
 }
 
+/**
+ * Ductless split unit, heat pump type (Iraq's most common system): one indoor unit per room with a DX cooling
+ * coil, a DX heating coil and a supply fan (EnergyPlus ZoneHVAC:PackagedTerminalHeatPump). Efficiencies are
+ * EnergyPlus "gross rated" COPs: compressor and outdoor fan only, the indoor fan counted separately.
+ * Performance curves: docs/energy-hvac.md (split unit); they are fitted up to 46.1 °C outdoor air.
+ */
+export interface SplitHeatPump {
+  id: string;
+  names: { en: string; ar: string };
+  template: "split-heat-pump";
+  /** Gross rated cooling COP (W/W) at AHRI conditions (35 °C outdoor, 26.7/19.4 °C indoor). */
+  coolingCop: number;
+  /** Gross rated heating COP (W/W) at 8.3 °C outdoor. */
+  heatingCop: number;
+  /** Electric backup heater in the unit, used when the heat pump alone cannot meet the load. */
+  backupHeat: boolean;
+  /**
+   * Indoor fan: "cycling" runs only with the compressor; "continuous" is always on while the system is available;
+   * "outdoorAir" is continuous while the program asks for outdoor air (its ventilation schedule is above 0),
+   * so the air is delivered, and cycling otherwise (Honeybee's PTHP does the same with occupancy).
+   */
+  fan: "cycling" | "continuous" | "outdoorAir";
+  /** Bring the program's outdoor air in through the unit (true), or rely on infiltration and windows (false). */
+  outdoorAir: boolean;
+}
+
+export type HvacSystem = SplitHeatPump;
+
 export interface EnergyModel {
   schema: 1;
   /** Degrees CCW from +Y to true north (Noor convention). */
@@ -183,6 +213,8 @@ export interface EnergyModel {
   schedules: Schedule[];
   constructionSets: ConstructionSet[];
   calendar: Calendar;
+  /** Real heating/cooling systems for run mode "hvac" (docs/energy-hvac.md). */
+  hvacSystems?: HvacSystem[];
   /** Inputs this model was built from, for the result stamp. */
   source: { modelSha: string; materialsLibrary: string };
 }

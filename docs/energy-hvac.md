@@ -1,6 +1,6 @@
 # E2 plan: real HVAC systems, airflow and PV
 
-Status: plan (2026-12-11). Owner: engines thread. Builds on E1 (rooms, `buildEnergyModel`, `writeIdf`,
+Status: plan (2026-12-11); system 1 (split unit) built, see "Progress" at the end. Owner: engines thread. Builds on E1 (rooms, `buildEnergyModel`, `writeIdf`,
 ideal loads, BESTEST 41 of 42 in limits). Stage E2 in `docs/ladybug-parity.md` section 10b.
 
 ## Goal
@@ -69,3 +69,15 @@ follow after these, in the same pattern.
 ## Not in E2
 
 Design-day sizing reports and 90.1 baseline models (E3), parametric runs (E3), OpenStudio measures (E3).
+
+## Progress
+
+**System 1, split unit (heat pump): built.** `src/energy/hvac/split.ts`; `EnergyModel.hvacSystems`, `EnergyRoom.hvacSystemId`;
+`writeIdf` mode `"hvac"` (needs design days; refuses conditioned rooms without a system); results read delivered heat per
+room and electricity for heating, cooling and fans. `buildEnergyModel` gives conditioned rooms the default
+`split-901-2019` (90.1-2019 minimum for a 3.5 kW PTHP: gross COP 3.52 cooling, 3.27 heating) unless told otherwise.
+- Fan modes: cycling, continuous, or "outdoorAir" (continuous while the program's outdoor-air schedule is on, as Honeybee does with occupancy).
+- Zone sizing for real systems: 13.9 °C / 50 °C supply air (DOE prototypes, Honeybee). Unmet hours now use the 1.11 K tolerance (90.1 Appendix G) in every conditioned run.
+- Honeybee check (project files `validation/honeybee-hvac/RESULTS.md`): with equal sizes every annual total matches to 0.01 %. Autosized sizes differ only because the Honeybee twin replays Noor's schedules as Schedule:File, which puts the design days on weekend setbacks.
+- 4 default programs in Baghdad: 0 severe errors.
+- **Open:** the DOE cooling curves stop at 46.1 °C; the Baghdad typical year has 108 hours above (to 50.9 °C), held at 46.1 °C performance. High-ambient (T3) curves needed before peak and power-cut results with split units are final.
