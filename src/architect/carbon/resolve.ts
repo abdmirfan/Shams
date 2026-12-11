@@ -81,6 +81,10 @@ export function resolveFactor(materialId: string, choice: MaterialChoice | undef
     case "auto": {
       if (!map) return { status: "none", reason: "unmapped" };
       if (map.noData) return { status: "none", reason: "noData" };
+      // The mapping's chosen CLF row (see mapping.ts for why each was chosen), else an unambiguous match.
+      const def = map.clfDefault ? clfEntry(map.clfDefault, clf) : undefined;
+      const defFactor = def ? clfFactor(def, clf) : null;
+      if (defFactor) return { status: "ok", factor: defFactor };
       const usable = clfMatches(map.clf, clf).map((e) => clfFactor(e, clf)).filter((f): f is CarbonFactor => !!f);
       // Only an unambiguous CLF row is used automatically; several rows → the user picks one.
       return usable.length === 1 ? { status: "ok", factor: usable[0] } : { status: "none", reason: "noClf" };

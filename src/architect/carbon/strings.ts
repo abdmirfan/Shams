@@ -50,6 +50,7 @@ export interface KStrings {
   userNeeds: { value: string; source: string };
   userHint: string;
   clfEmpty: string;
+  clfSuggested: string;
   clfRows: string;
   oekoSearch: string;
   oekoSearchBtn: string;
@@ -80,6 +81,7 @@ export interface KStrings {
   distance: string;
   tkmFactor: string;
   tkmSource: string;
+  useDesnz: string;
   addLeg: string;
   a4Off: string;
   opTitle: string;
@@ -173,6 +175,7 @@ export const EN: KStrings = {
   userNeeds: { value: "enter a value above zero", source: "name its source" },
   userHint: "Your value covers A1-A3 only: C1-C4 and D stay empty (–) for this material.",
   clfEmpty: "The bundled CLF file holds no values in this build (the spreadsheet could not be converted yet).",
+  clfSuggested: "Suggested for this material",
   clfRows: "CLF row",
   oekoSearch: "Search ÖKOBAUDAT generic datasets",
   oekoSearchBtn: "Search",
@@ -202,14 +205,15 @@ export const EN: KStrings = {
     perArea: "value per m² of product: the layer thickness is not taken into account",
   },
   transportTitle: "Transport to site (A4)",
-  transportHint: "A4 = mass × distance × factor per tonne·km. Noor ships no transport factor in this build: enter one from the UK DESNZ 2026 conversion factors (sheet “Freighting goods”, kgCO2e per tonne·km) and name it.",
+  transportHint: "A4 = mass × distance × factor per tonne·km. Enter the distance of each leg. Each mode starts with the UK DESNZ 2026 factor including fuel production (well-to-tank): lorry 0.12715, rail 0.03274, sea 0.01621 kgCO2e per tonne·km. You can type your own factor and name its source.",
   mode: "Mode",
   modes: { road: "Road (lorry)", rail: "Rail", sea: "Sea" },
   distance: "Distance (km)",
   tkmFactor: "kgCO2e per tonne·km",
   tkmSource: "Factor source",
+  useDesnz: "Use DESNZ 2026 factor",
   addLeg: "Add leg",
-  a4Off: "A4 not counted (no transport factor entered).",
+  a4Off: "A4 not counted (no transport leg with a distance and a factor).",
   opTitle: "Operational carbon (electricity)",
   annualKwh: "Electricity use (kWh per year)",
   annualKwhHint: "Enter the building's annual electricity until the energy simulation provides it.",
@@ -301,6 +305,7 @@ export const AR: KStrings = {
   userNeeds: { value: "أدخل قيمة أكبر من الصفر", source: "اذكر مصدرها" },
   userHint: "قيمتك تغطي A1-A3 فقط: تبقى C1-C4 وD فارغة (–) لهذه المادة.",
   clfEmpty: "ملف CLF المرفق لا يحوي قيماً في هذا الإصدار (لم يُحوَّل الجدول بعد).",
+  clfSuggested: "المقترح لهذه المادة",
   clfRows: "صف CLF",
   oekoSearch: "البحث في مجموعات ÖKOBAUDAT العامة",
   oekoSearchBtn: "بحث",
@@ -330,14 +335,15 @@ export const AR: KStrings = {
     perArea: "قيمة لكل م² من المنتج: لا يُحسب سمك الطبقة",
   },
   transportTitle: "النقل إلى الموقع (A4)",
-  transportHint: "A4 = الكتلة × المسافة × المعامل لكل طن·كم. لا يرفق نور معامل نقل في هذا الإصدار: أدخله من معاملات التحويل البريطانية DESNZ 2026 (ورقة «Freighting goods»، كغم مكافئ CO2 لكل طن·كم) واذكر مصدره.",
+  transportHint: "A4 = الكتلة × المسافة × المعامل لكل طن·كم. أدخل مسافة كل مرحلة. تبدأ كل وسيلة بمعامل DESNZ 2026 البريطاني شاملاً إنتاج الوقود (من البئر إلى الخزان): شاحنة \u20660.12715\u2069، سكك حديد \u20660.03274\u2069، بحر \u20660.01621\u2069 كغم مكافئ CO2 لكل طن·كم. يمكنك كتابة معاملك الخاص وذكر مصدره.",
   mode: "الوسيلة",
   modes: { road: "طريق (شاحنة)", rail: "سكك حديد", sea: "بحر" },
   distance: "المسافة (كم)",
   tkmFactor: "كغم مكافئ CO2 لكل طن·كم",
   tkmSource: "مصدر المعامل",
+  useDesnz: "استخدم معامل DESNZ 2026",
   addLeg: "إضافة مرحلة",
-  a4Off: "A4 غير محسوب (لم يُدخل معامل نقل).",
+  a4Off: "A4 غير محسوب (لا توجد مرحلة نقل لها مسافة ومعامل).",
   opTitle: "الكربون التشغيلي (الكهرباء)",
   annualKwh: "استهلاك الكهرباء (كيلوواط·ساعة سنوياً)",
   annualKwhHint: "أدخل الكهرباء السنوية للمبنى إلى أن توفّرها محاكاة الطاقة.",

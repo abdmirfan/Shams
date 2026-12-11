@@ -1,0 +1,1381 @@
+# CLF PDF dump: sha256 89a0f3056d499b57d3420801372bd5d91069ec888577a2690d2dbf71884919c2, 205 pages, bytes 18432039
+=== page 8 ===
+x=45.4:Summary of Baseline Values
+x=45.4:Tables ES.1 (all categories besides ready-mixed concrete), ES.2 (USA ready-mixed concrete), and ES.3
+x=45.4:(Canada ready-mixed concrete) summarize this report’s baseline GWP values, methods, and data sources.
+x=45.4:The following notes apply to all three summary tables.
+x=63.4:● | x=81.3:Life cycle scope: | x=155.0:Baseline GWP values represent the product stage (life cycle modules A1–A3)
+x=81.3:unless otherwise stated. For categories where the EPDs report information on additional life
+x=81.3:cycle stages, this report includes that information in the category results.
+x=63.3:● | x=81.3:Geography: | x=134.7:Baseline GWP values aim to represent North American manufacturing (unless a
+x=81.3:more granular region is noted).
+x=63.3:● | x=81.3:Baseline methods: | x=164.8:The summary tables provide the general method related to the type of data
+x=81.3:source used to set the baseline value.
+x=99.3:○ | x=117.3:“Industry” means the CLF baseline value is based on one or more industry-wide data
+x=117.3:points, typically an industry-average EPD.
+x=99.3:○ | x=117.3:“Product” means the CLF baseline value is based on a collection of product EPD (i.e.,
+x=117.3:manufacturer-specific EPD) data points.
+x=99.3:○ | x=117.3:“--” means no baseline value provided due to no sufficiently representative data source.
+x=99.3:○ | x=117.3:Additional notes on data sources and calculations are provided under “Data source and
+x=117.3:notes.”
+x=63.3:● | x=81.3:Parent category baselines | x=197.9:refer to those that cover multiple “child” product types. See “Similar
+x=81.3:product types and parent vs. child baselines” in Section 2.2 for guidance.
+x=63.3:● | x=81.3:Precision: | x=127.4:The baseline GWP values generally use three significant digits. Where CLF performed a
+x=81.3:calculation to establish a baseline GWP value, these values use two or three significant digits.
+x=45.3:See the | x=78.4:Category results | x=153.0:for more details, including product type descriptions, PCR information, and
+x=45.3:calculation details.
+x=45.4:Table ES.1. CLF baseline values, data sources, and methods. | x=281.1:For ready-mixed concrete, see | x=394.5:Table ES.2 | x=436.9:(USA) and | x=475.1:Table ES.3 | x=517.5:(Canada.)
+x=170.2:Baseline GWP
+x=178.7:(kg CO | x=203.3:2e / | x=235.8:Declared
+x=47.2:Product Type | x=170.9:declared unit) | x=245.3:unit | x=282.7:Method | x=323.6:Data source and notes
+x=47.2:Cement and concrete
+x=47.2:Portland cement, USA | x=190.5:919 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Portland cement industry-average EPD (PCA, 2023c)
+x=47.2:Blended hydraulic cement, USA | x=190.5:739 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Blended hydraulic cement industry-average EPD (PCA,
+x=323.6:2023a)
+x=47.2:Portland-limestone cement, | x=190.5:844 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Portland-limestone cement industry-average EPD (PCA,
+x=47.2:USA | x=323.6:2023d)
+x=47.2:Hydraulic cement, USA | x=190.5:873 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Cement industry-average EPDs (PCA, 2023a; PCA, 2023c;
+x=47.2:(portland, portland-limestone, | x=323.6:PCA, 2023d). Production-weighted average of cement type
+x=47.2:and blended hydraulic | x=323.6:values. Weighting based on USGS production volume data
+x=47.2:cements) | x=323.6:(National Minerals Information Center, 2024). Parent
+x=323.6:category baseline.
+x=45.4:7 | x=56.0:2025 CLF North American Material Baselines | x=226.2:| Carbon Leadership Forum
+=== page 9 ===
+x=170.2:Baseline GWP
+x=178.7:(kg CO | x=203.3:2e / | x=235.8:Declared
+x=47.2:Product Type | x=170.9:declared unit) | x=245.3:unit | x=282.7:Method | x=323.6:Data source and notes
+x=47.2:GU cement, Western Canada | x=190.5:796 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Canadian cement industry-average EPD (CAC, 2023)
+x=47.2:GU cement, Central Canada | x=190.5:854 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Canadian cement industry-average EPD (CAC, 2023)
+x=47.2:GU cement, Eastern Canada | x=190.5:898 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Canadian cement industry-average EPD (CAC, 2023)
+x=47.2:GUL cement, Western Canada | x=190.5:732 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Canadian cement industry-average EPD (CAC, 2023)
+x=47.2:GUL cement, Central Canada | x=190.5:798 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Canadian cement industry-average EPD (CAC, 2023)
+x=47.2:GUL cement, Eastern Canada | x=190.5:864 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Canadian cement industry-average EPD (CAC, 2023)
+x=47.2:Masonry cement | x=190.5:587 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Masonry cement industry-average EPD (PCA, 2023b)
+x=47.2:Slag cement | x=190.5:147 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Slag cement industry-average EPD (Slag Cement
+x=323.6:Association, 2021)
+x=47.2:Ready-mixed concrete | x=170.2:See | x=185.1:Table ES.2 | x=226.0:(USA) and | x=263.8:Table ES.3 | x=304.7:(Canada) for ready-mixed concrete baselines.
+x=258.8:3
+x=47.2:Shotcrete, U.S. Pacific | x=190.5:375 | x=245.1:1 m | x=285.8:Product | x=323.6:Collection of shotcrete product EPDs — unweighted average.
+x=47.2:Southwest, 4000 psi
+x=258.8:3
+x=47.2:Shotcrete, U.S. Pacific | x=190.5:439 | x=245.1:1 m | x=285.8:Product | x=323.6:Collection of shotcrete product EPDs — unweighted average.
+x=47.2:Southwest, 5000 psi
+x=258.8:3
+x=47.2:Shotcrete, U.S. Pacific | x=190.5:442 | x=245.1:1 m | x=285.8:Product | x=323.6:Collection of shotcrete product EPDs — unweighted average.
+x=47.2:Southwest, 6000 psi
+x=258.8:3
+x=47.2:Shotcrete, U.S. Pacific | x=190.5:362 | x=245.1:1 m | x=285.8:Product | x=323.6:Collection of shotcrete product EPDs — unweighted average.
+x=47.2:Northwest, 4000 psi
+x=258.8:3
+x=47.2:Shotcrete, U.S. Pacific | x=190.5:411 | x=245.1:1 m | x=285.8:Product | x=323.6:Collection of shotcrete product EPDs — unweighted average.
+x=47.2:Northwest, 5000 psi
+x=258.8:3
+x=47.2:Shotcrete, U.S. Pacific | x=190.5:402 | x=245.1:1 m | x=285.8:Product | x=323.6:Collection of shotcrete product EPDs — unweighted average.
+x=47.2:Northwest, 6000 psi
+x=258.8:3
+x=47.2:Shotcrete, British Columbia, 35 | x=190.5:300 | x=245.1:1 m | x=285.8:Product | x=323.6:Collection of shotcrete product EPDs — unweighted average.
+x=47.2:MPa
+x=258.8:3
+x=47.2:Shotcrete, British Columbia, 40 | x=190.5:313 | x=245.1:1 m | x=285.8:Product | x=323.6:Collection of shotcrete product EPDs — unweighted average.
+x=47.2:MPa
+x=258.8:3
+x=47.2:Shotcrete, British Columbia, 45 | x=190.5:337 | x=245.1:1 m | x=285.8:Product | x=323.6:Collection of shotcrete product EPDs — unweighted average.
+x=47.2:MPa
+x=258.8:3
+x=47.2:Flowable fill | x=194.4:- | x=197.2:- | x=245.1:1 m | x=298.1:- | x=300.9:- | x=323.6:No sufficiently representative data source of North American
+x=323.6:production
+x=258.8:3
+x=47.2:Cement grout | x=194.4:- | x=197.2:- | x=245.1:1 m | x=298.1:- | x=300.9:- | x=323.6:No sufficiently representative data source of North American
+x=323.6:production
+x=47.2:Masonry
+x=258.8:3
+x=47.2:CMU, USA, normal weight, | x=190.5:208 | x=245.1:1 m | x=285.2:Industry | x=323.6:USA CMU industry-average EPD (CMHA, 2024)
+x=47.2:f'm=2000psi
+x=258.8:3
+x=47.2:CMU, USA, normal weight, | x=190.5:232 | x=245.1:1 m | x=285.2:Industry | x=323.6:USA CMU industry-average EPD (CMHA, 2024)
+x=47.2:f'm=2500psi
+x=258.8:3
+x=47.2:CMU, USA, normal weight, | x=190.5:241 | x=245.1:1 m | x=285.2:Industry | x=323.6:USA CMU industry-average EPD (CMHA, 2024)
+x=47.2:f'm=3000psi
+x=45.4:8 | x=56.0:2025 CLF North American Material Baselines | x=226.2:| Carbon Leadership Forum
+=== page 10 ===
+x=170.2:Baseline GWP
+x=178.7:(kg CO | x=203.3:2e / | x=235.8:Declared
+x=47.2:Product Type | x=170.9:declared unit) | x=245.3:unit | x=282.7:Method | x=323.6:Data source and notes
+x=258.8:3
+x=47.2:CMU, USA, medium weight, | x=190.5:360 | x=245.1:1 m | x=285.2:Industry | x=323.6:USA CMU industry-average EPD (CMHA, 2024)
+x=47.2:manufactured aggregate
+x=258.8:3
+x=47.2:CMU, USA, medium weight, | x=190.5:244 | x=245.1:1 m | x=285.2:Industry | x=323.6:USA CMU industry-average EPD (CMHA, 2024)
+x=47.2:natural aggregate and
+x=47.2:industrial byproducts
+x=258.8:3
+x=47.2:CMU, USA, medium weight | x=190.5:300 | x=245.1:1 m | x=285.2:Industry | x=323.6:USA CMU industry-average EPD (CMHA, 2024). Unweighted
+x=323.6:average of medium-weight subtype values. Parent category
+x=323.6:baseline.
+x=258.8:3
+x=47.2:CMU, USA, lightweight, | x=190.5:395 | x=245.1:1 m | x=285.2:Industry | x=323.6:USA CMU industry-average EPD (CMHA, 2024)
+x=47.2:manufactured aggregate
+x=258.8:3
+x=47.2:CMU, USA, lightweight, natural | x=190.5:286 | x=245.1:1 m | x=285.2:Industry | x=323.6:USA CMU industry-average EPD (CMHA, 2024)
+x=47.2:aggregate and industrial
+x=47.2:byproducts
+x=258.8:3
+x=47.2:CMU, USA, lightweight | x=190.5:340 | x=245.1:1 m | x=285.2:Industry | x=323.6:USA CMU industry-average EPD (CMHA, 2024). Unweighted
+x=323.6:average of lightweight subtype values. Parent category
+x=323.6:baseline.
+x=258.8:3
+x=47.2:CMU, Eastern Canada, normal | x=190.5:200 | x=245.1:1 m | x=285.2:Industry | x=323.6:Canada CMU industry-average EPD (CCMPA, 2022).
+x=47.2:weight (all cement types) | x=323.6:Unweighted average of "GU SCM" and "GUL SCM" subtypes.
+x=323.6:Parent category baseline.
+x=258.8:3
+x=47.2:CMU, Eastern Canada, normal | x=190.5:205 | x=245.1:1 m | x=285.2:Industry | x=323.6:Canada CMU industry-average EPD (CCMPA, 2022)
+x=47.2:weight, GU SCM
+x=258.8:3
+x=47.2:CMU, Eastern Canada, normal | x=190.5:191 | x=245.1:1 m | x=285.2:Industry | x=323.6:Canada CMU industry-average EPD (CCMPA, 2022)
+x=47.2:weight, GUL SCM
+x=258.8:3
+x=47.2:CMU, Eastern Canada, | x=190.5:170 | x=245.1:1 m | x=285.2:Industry | x=323.6:Canada CMU industry-average EPD (CCMPA, 2022).
+x=47.2:lightweight (all cement types) | x=323.6:Unweighted average of "GU SCM" and "GUL SCM" subtypes.
+x=323.6:Parent category baseline.
+x=258.8:3
+x=47.2:CMU, Eastern Canada, | x=190.5:177 | x=245.1:1 m | x=285.2:Industry | x=323.6:Canada CMU industry-average EPD (CCMPA, 2022)
+x=47.2:lightweight, GU SCM
+x=258.8:3
+x=47.2:CMU, Eastern Canada, | x=190.5:164 | x=245.1:1 m | x=285.2:Industry | x=323.6:Canada CMU industry-average EPD (CCMPA, 2022)
+x=47.2:lightweight, GUL SCM
+x=258.8:3
+x=47.2:CMU, Western Canada, normal | x=190.5:240 | x=245.1:1 m | x=285.2:Industry | x=323.6:Canada CMU industry-average EPD (CCMPA, 2022).
+x=47.2:weight (all cement types) | x=323.6:Unweighted average of "GU SCM" and "GUL SCM" subtypes.
+x=323.6:Parent category baseline.
+x=258.8:3
+x=47.2:CMU, Western Canada, normal | x=190.5:252 | x=245.1:1 m | x=285.2:Industry | x=323.6:Canada CMU industry-average EPD (CCMPA, 2022)
+x=47.2:weight, GU SCM
+x=258.8:3
+x=47.2:CMU, Western Canada, normal | x=190.5:232 | x=245.1:1 m | x=285.2:Industry | x=323.6:Canada CMU industry-average EPD (CCMPA, 2022)
+x=47.2:weight, GUL SCM
+x=258.8:3
+x=47.2:CMU, Western Canada, | x=190.5:210 | x=245.1:1 m | x=285.2:Industry | x=323.6:Canada CMU industry-average EPD (CCMPA, 2022).
+x=47.2:lightweight (all cement types) | x=323.6:Unweighted average of "GU SCM" and "GUL SCM" subtypes.
+x=323.6:Parent category baseline.
+x=258.8:3
+x=47.2:CMU, Western Canada, | x=190.5:214 | x=245.1:1 m | x=285.2:Industry | x=323.6:Canada CMU industry-average EPD (CCMPA, 2022)
+x=47.2:lightweight, GU SCM
+x=258.8:3
+x=47.2:CMU, Western Canada, | x=190.5:198 | x=245.1:1 m | x=285.2:Industry | x=323.6:Canada CMU industry-average EPD (CCMPA, 2022)
+x=47.2:lightweight, GUL SCM
+x=45.4:9 | x=56.0:2025 CLF North American Material Baselines | x=226.2:| Carbon Leadership Forum
+=== page 11 ===
+x=170.2:Baseline GWP
+x=178.7:(kg CO | x=203.3:2e / | x=235.8:Declared
+x=47.2:Product Type | x=170.9:declared unit) | x=245.3:unit | x=282.7:Method | x=323.6:Data source and notes
+x=258.8:3
+x=47.2:Clay brick | x=190.5:503 | x=245.1:1 m | x=285.2:Industry | x=323.6:Clay brick industry-average EPD (Brick Industry Association,
+x=323.6:2020)
+x=47.2:Steel
+x=47.2:Rebar, unfabricated | x=190.5:753 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Rebar industry-average EPD (CRSI, 2022). CLF converted
+x=323.6:from the industry EPD's fabricated result to unfabricated
+x=323.6:GWP.
+x=47.2:Rebar, fabricated | x=190.5:854 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Rebar industry-average EPD (CRSI, 2022)
+x=47.2:Hot-rolled sections, | x=190.5:901 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Hot-rolled structural steel sections industry-average LCA
+x=47.2:unfabricated | x=323.6:report (JBE, 2025)
+x=47.2:Hot-rolled sections, fabricated | x=187.1:1,080 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Hot-rolled structural steel sections industry-average LCA
+x=323.6:report (JBE, 2025)
+x=47.2:Steel plate, unfabricated | x=187.1:1,480 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Steel plate industry-average EPD (AISC, 2021b). CLF
+x=323.6:converted from the industry EPD's fabricated result to
+x=323.6:unfabricated GWP.
+x=47.2:Steel plate, fabricated | x=187.1:1,730 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Steel plate industry-average EPD (STI, 2021)
+x=47.2:HSS, unfabricated | x=187.1:1,710 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:HSS industry-average EPD (STI, 2021)
+x=47.2:HSS, fabricated | x=187.1:1,990 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Fabricated HSS industry-average EPD (AISC, 2021a)
+x=47.2:Cold-formed steel framing | x=187.1:2,440 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Cold-formed steel framing industry-average EPD (SFIA, 2021)
+x=47.2:Steel deck | x=187.1:2,330 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Steel deck industry-average EPD (SDI, 2022)
+x=47.2:Open-web steel joist | x=187.1:1,430 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:OWSJ industry-average EPD (SJI, 2022)
+x=47.2:Aluminum
+x=47.2:Aluminum extrusions, mill | x=184.9:10,300 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Aluminum extrusions industry-average EPD (AEC, 2022a)
+x=47.2:finish
+x=47.2:Aluminum extrusions, | x=184.9:10,800 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Aluminum extrusions industry-average EPD (AEC, 2022a)
+x=47.2:anodized
+x=47.2:Aluminum extrusions, painted | x=184.9:11,700 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Aluminum extrusions industry-average EPD (AEC, 2022a)
+x=47.2:Aluminum extrusions, | x=184.9:11,800 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Thermally improved aluminum extrusions industry-average
+x=47.2:thermally improved, anodized | x=323.6:EPD (AEC, 2022b)
+x=47.2:Aluminum extrusions, | x=184.9:12,700 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Thermally improved aluminum extrusions industry-average
+x=47.2:thermally improved, painted | x=323.6:EPD (AEC, 2022b)
+x=47.2:Aluminum sheet | x=187.1:3,820 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Aluminum sheet industry-average EPD (AA, 2022)
+x=47.2:Wood
+x=258.8:3
+x=47.2:Softwood Lumber | x=189.4:63.1 | x=245.1:1 m | x=285.2:Industry | x=323.6:North American softwood lumber industry-average EPD
+x=323.6:(AWC & CWC, 2020e)
+x=258.8:3
+x=47.2:Softwood lumber, | x=189.4:71.4 | x=245.1:1 m | x=285.2:Industry | x=323.6:U.S. Inland Northwest softwood lumber industry-average
+x=47.2:U.S. Inland Northwest | x=323.6:EPD (AWC 2024a)
+x=258.8:3
+x=47.2:Softwood lumber, | x=189.4:90.4 | x=245.1:1 m | x=285.2:Industry | x=323.6:U.S. Southern softwood lumber industry-average EPD (AWC
+x=47.2:U.S. Southern | x=323.6:2024c)
+x=45.4:10 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 12 ===
+x=170.2:Baseline GWP
+x=178.7:(kg CO | x=203.3:2e / | x=235.8:Declared
+x=47.2:Product Type | x=170.9:declared unit) | x=245.3:unit | x=282.7:Method | x=323.6:Data source and notes
+x=258.8:3
+x=47.2:Softwood lumber, | x=189.4:73.8 | x=245.1:1 m | x=285.2:Industry | x=323.6:U.S. Pacific Coast softwood lumber industry-average EPD
+x=47.2:U.S. Pacific Coast | x=323.6:(AWC 2024b)
+x=258.8:3
+x=47.2:Softwood lumber, | x=189.4:45.9 | x=245.1:1 m | x=285.2:Industry | x=323.6:British Columbia softwood lumber industry-average EPD
+x=47.2:British Columbia | x=323.6:(Forestry Innovation Investment, 2023b)
+x=258.8:3
+x=47.2:Redwood Lumber | x=189.4:38.0 | x=245.1:1 m | x=285.2:Industry | x=323.6:Redwood lumber industry-average EPD (AWC, 2020)
+x=258.8:3
+x=47.2:Laminated strand lumber (LSL) | x=190.5:275 | x=245.1:1 m | x=285.2:Industry | x=323.6:LSL industry-average EPD (AWC & CWC, 2021)
+x=258.8:3
+x=47.2:Laminated veneer lumber (LVL) | x=190.5:361 | x=245.1:1 m | x=285.2:Industry | x=323.6:LVL industry-average EPD (AWC & CWC, 2020c)
+x=258.8:3
+x=47.2:Oriented strand lumber (OSL) | x=194.4:- | x=197.2:- | x=245.1:1 m | x=298.1:- | x=300.9:- | x=323.6:No sufficiently representative data source of North American
+x=323.6:production
+x=258.8:3
+x=47.2:Parallel strand lumber (PSL) | x=194.4:- | x=197.2:- | x=245.1:1 m | x=298.1:- | x=300.9:- | x=323.6:No sufficiently representative data source of North American
+x=323.6:production
+x=258.8:3
+x=47.2:Cross laminated timber (CLT) | x=190.5:134 | x=245.1:1 m | x=285.8:Product | x=323.6:Collection of North America CLT product EPDs, unweighted
+x=323.6:average.
+x=258.8:3
+x=47.2:CLT, British Columbia | x=190.5:101 | x=245.1:1 m | x=285.2:Industry | x=323.6:BC CLT industry-average EPD (Forestry Innovation
+x=323.6:Investment, 2023c)
+x=258.8:3
+x=47.2:CLT, Eastern Canada | x=192.7:96 | x=245.1:1 m | x=285.8:Product | x=323.6:Collection of regional CLT product EPDs (Nordic Structures;
+x=323.6:2023; Element5 LP - Modern Timber Buildings, 2022),
+x=323.6:unweighted average.
+x=258.8:3
+x=47.2:CLT, Southern US | x=190.5:147 | x=245.1:1 m | x=285.8:Product | x=323.6:Collection of regional CLT product EPDs (Mercer Mass
+x=323.6:Timber, 2025a; SmartLam North America, 2021a),
+x=323.6:unweighted average.
+x=258.8:3
+x=47.2:CLT, Western US | x=190.5:156 | x=245.1:1 m | x=285.8:Product | x=323.6:Collection of regional CLT product EPDs (Mercer Mass
+x=323.6:Timber, 2025b; SmartLam North America, 2021b; Vaagen
+x=323.6:Timbers, 2021), unweighted average.
+x=258.8:3
+x=47.2:Mass ply panel (MPP) | x=190.5:259 | x=245.1:1 m | x=285.8:Product | x=323.6:MPP product EPD (Freres Lumber Company, 2020)
+x=258.8:3
+x=47.2:Dowel Laminated Timber (DLT) | x=190.5:121 | x=245.1:1 m | x=285.8:Product | x=323.6:DLT product EPD (StructureCraft, 2020)
+x=258.8:3
+x=47.2:Glue laminated timber (GLT) | x=190.5:137 | x=245.1:1 m | x=285.2:Industry | x=323.6:North America GLT industry-average EPD (AWC & CWC,
+x=323.6:2020b)
+x=258.8:3
+x=47.2:GLT, British Columbia | x=190.5:103 | x=245.1:1 m | x=285.2:Industry | x=323.6:BC GLT industry-average EPD (Forestry Innovation
+x=323.6:Investment, 2023d)
+x=258.8:3
+x=47.2:Nail Laminated Timber (NLT) | x=194.4:- | x=197.2:- | x=245.1:1 m | x=298.1:- | x=300.9:- | x=323.6:No sufficiently representative data source of North American
+x=323.6:production
+x=258.8:3
+x=47.2:Softwood plywood | x=190.5:219 | x=245.1:1 m | x=285.2:Industry | x=323.6:Softwood plywood industry-average EPD (AWC & CWC,
+x=323.6:2020a)
+x=258.8:3
+x=47.2:Softwood plywood, British | x=190.5:132 | x=245.1:1 m | x=285.2:Industry | x=323.6:BC softwood plywood industry-average EPD (Forestry
+x=47.2:Columbia | x=323.6:Innovation Investment, 2023a)
+x=258.8:3
+x=47.2:Oriented strandboard (OSB) | x=190.5:243 | x=245.1:1 m | x=285.2:Industry | x=323.6:OSB industry-average EPD (AWC & CWC, 2020d)
+x=258.8:3
+x=47.2:Wood sheathing (includes | x=190.5:231 | x=245.1:1 m | x=285.2:Industry | x=323.6:Softwood plywood and OSB industry-average EPDs (AWC &
+x=47.2:plywood and OSB) | x=323.6:CWC, 2020a; 2020d). Baseline = unweighted average of
+x=323.6:industry EPD values for OSB and plywood. Parent category
+x=323.6:baseline.
+x=47.2:Wood I-joist, 300mm | x=189.4:1.97 | x=246.6:1 m | x=285.2:Industry | x=323.6:Wood I-joist industry-average EPD (AWC & CWC, 2020f). See
+x=47.2:( | x=49.9:≅ | x=56.6:11-7/8") | x=323.6:Category Results for option to scale GWP for other joist sizes.
+x=45.4:11 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 13 ===
+x=170.2:Baseline GWP
+x=178.7:(kg CO | x=203.3:2e / | x=235.8:Declared
+x=47.2:Product Type | x=170.9:declared unit) | x=245.3:unit | x=282.7:Method | x=323.6:Data source and notes
+x=47.2:Insulation
+x=245.2:2
+x=47.2:Expanded polystyrene (EPS) | x=189.4:2.53 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.2:Industry | x=323.6:EPS industry-average EPD (EPS-IA, 2023). See EPD to scale
+x=47.2:Type I | x=323.6:results for other EPS types.
+x=245.2:2
+x=47.2:Fiberglass board | x=189.4:5.02 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.2:Industry | x=323.6:Fiberglass board industry-average EPD (NAIMA, 2023c)
+x=245.2:2
+x=47.2:Heavy density mineral wool | x=189.4:6.82 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.2:Industry | x=323.6:Heavy density mineral wool board industry-average EPD
+x=47.2:board | x=323.6:(NAIMA, 2023e)
+x=245.2:2
+x=47.2:Polyiso, aluminum foil facer | x=189.4:4.10 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.2:Industry | x=323.6:Polyiso wall insulation boards industry-average EPD (PIMA,
+x=323.6:2020b)
+x=245.2:2
+x=47.2:Polyiso, GRF facer | x=189.4:2.11 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.2:Industry | x=323.6:Polyiso roof insulation boards industry-average EPD (PIMA,
+x=323.6:2020a)
+x=245.2:2
+x=47.2:Polyiso, CGF facer | x=189.4:2.95 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.2:Industry | x=323.6:Polyiso roof insulation boards industry-average EPD (PIMA,
+x=323.6:2020a)
+x=245.2:2
+x=47.2:Polyiso, wall | x=191.6:3.5 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.2:Industry | x=323.6:Polyiso wall and roof insulation boards industry-average
+x=323.6:EPDs (PIMA, 2020a; 2020b). Baseline = unweighted average
+x=323.6:of industry EPD values for aluminum-foil-faced and CGF
+x=323.6:polyiso boards. Parent category baseline.
+x=245.2:2
+x=47.2:Polyiso, roof | x=191.6:2.5 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.2:Industry | x=323.6:Polyiso roof insulation boards industry-average EPD (PIMA,
+x=323.6:2020a). Baseline = unweighted average of industry EPD
+x=323.6:values for GRF and CGF polyiso boards. Parent category
+x=323.6:baseline.
+x=245.2:2
+x=47.2:Extruded polystyrene (XPS) | x=191.6:8.9 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.8:Product | x=323.6:XPS product EPD (Owens Corning, 2024). Includes modules
+x=47.2:board, | x=73.8:≤25 | x=89.0:psi | x=323.6:A1–A3, B1, and C4 to account for blowing agent emissions.
+x=245.2:2
+x=47.2:Extruded polystyrene (XPS) | x=189.4:10.9 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.8:Product | x=323.6:XPS product EPD (Owens Corning, 2024). Includes modules
+x=47.2:board, 40 psi | x=323.6:A1–A3, B1, and C4 to account for blowing agent emissions.
+x=245.2:2
+x=47.2:Extruded polystyrene (XPS) | x=189.4:14.1 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.8:Product | x=323.6:XPS product EPD (Owens Corning, 2024). Includes modules
+x=47.2:board, 60 psi | x=323.6:A1–A3, B1, and C4 to account for blowing agent emissions.
+x=245.2:2
+x=47.2:Extruded polystyrene (XPS) | x=189.4:20.1 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.8:Product | x=323.6:XPS product EPD (Owens Corning, 2024). Includes modules
+x=47.2:board, 100 psi | x=323.6:A1–A3, B1, and C4 to account for blowing agent emissions.
+x=245.2:2
+x=47.2:Graphite polystyrene | x=194.4:- | x=197.2:- | x=231.5:1 m | x=248.2:@RSI-1 | x=298.1:- | x=300.9:- | x=323.6:No sufficiently representative data source of North American
+x=323.6:production
+x=245.2:2
+x=47.2:Fiberglass blanket | x=189.4:1.06 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.2:Industry | x=323.6:Fiberglass batt (faced) industry-average EPD (NAIMA, 2023a)
+x=245.2:2
+x=47.2:Mineral wool blanket | x=189.4:2.68 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.2:Industry | x=323.6:Mineral wool light-density board industry-average EPD
+x=323.6:(NAIMA, 2023f)
+x=245.2:2
+x=47.2:Blanket insulation (general) | x=191.6:1.9 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.2:Industry | x=323.6:Fiberglass batt (faced) and mineral wool light-density board
+x=323.6:industry-average EPDs (NAIMA, 2023a; NAIMA, 2023f).
+x=323.6:Unweighted average. Parent category baseline.
+x=245.2:2
+x=47.2:Closed-cell spray polyurethane | x=189.4:2.63 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.2:Industry | x=323.6:Medium density SPF, HFO industry-average EPD (SPFA,
+x=47.2:foam, medium density | x=323.6:2024a). Includes modules A1–A3 and A5 to account for
+x=323.6:blowing agent emissions during installation.
+x=245.2:2
+x=47.2:Closed-cell spray polyurethane | x=189.4:3.87 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.2:Industry | x=323.6:Roofing SPF, HFO industry-average EPD (SPFA, 2024c).
+x=47.2:foam, roofing | x=323.6:Includes modules A1–A3 and A5 to account for blowing
+x=323.6:agent emissions during installation.
+x=245.2:2
+x=47.2:Open-cell spray polyurethane | x=189.4:1.17 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.2:Industry | x=323.6:Open-cell SPF industry-average EPD (SPFA, 2024b)
+x=47.2:foam
+x=245.2:2
+x=47.2:Mineral wool loose fill | x=189.4:1.89 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.2:Industry | x=323.6:Loose-fill mineral wool industry-average EPD (NAIMA, 2023g)
+x=45.4:12 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 14 ===
+x=170.2:Baseline GWP
+x=178.7:(kg CO | x=203.3:2e / | x=235.8:Declared
+x=47.2:Product Type | x=170.9:declared unit) | x=245.3:unit | x=282.7:Method | x=323.6:Data source and notes
+x=245.2:2
+x=47.2:Fiberglass loose fill | x=187.1:0.988 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.2:Industry | x=323.6:Loose-fill fiberglass industry-average EPD (NAIMA, 2023d)
+x=245.2:2
+x=47.2:Cellulose loose fill | x=187.1:0.487 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.2:Industry | x=323.6:Loose-fill cellulose industry-average EPD (CIMA, 2019)
+x=245.2:2
+x=47.2:Loose-fill insulation (all types) | x=191.6:1.1 | x=231.5:1 m | x=248.2:@RSI-1 | x=285.2:Industry | x=323.6:Loose-fill mineral wool, fiberglass, and cellulose industry-
+x=323.6:average EPDs (NAIMA, 2023g; NAIMA, 2023d; CIMA, 2019).
+x=323.6:Unweighted average. Parent category baseline.
+x=47.2:Fire and smoke protection
+x=47.2:Spray-applied fireproofing, | x=190.5:388 | x=230.8:1 metric ton | x=285.8:Product | x=323.6:Collection of applied fireproofing product EPDs, unweighted
+x=47.2:standard density | x=323.6:average.
+x=47.2:Spray-applied fireproofing, | x=190.5:749 | x=230.8:1 metric ton | x=285.8:Product | x=323.6:Collection of applied fireproofing product EPDs, unweighted
+x=47.2:medium density | x=323.6:average.
+x=47.2:Spray-applied fireproofing, | x=190.5:902 | x=230.8:1 metric ton | x=285.8:Product | x=323.6:Collection of applied fireproofing product EPDs, unweighted
+x=47.2:high density | x=323.6:average.
+x=47.2:Cladding and roofing
+x=263.3:2
+x=47.2:Roll-formed metal panel - steel | x=187.1:1,530 | x=240.6:100 m | x=285.2:Industry | x=323.6:Roll-formed metal panel industry-average EPD (MCA, 2020c)
+x=263.3:2
+x=47.2:Roll-formed metal panel - | x=187.1:1,860 | x=240.6:100 m | x=285.2:Industry | x=323.6:Roll-formed metal panel industry-average EPD (MCA, 2020c)
+x=47.2:aluminum
+x=263.3:2
+x=47.2:Roll-formed metal panel (all) | x=187.1:1,700 | x=240.6:100 m | x=285.2:Industry | x=323.6:Roll-formed metal panel industry-average EPD (MCA, 2020c),
+x=323.6:unweighted average of metal types. Parent category
+x=323.6:baseline.
+x=263.3:2
+x=47.2:MCM panel, aluminum | x=187.1:2,800 | x=240.6:100 m | x=285.2:Industry | x=323.6:MCM panel industry-average EPD (MCA, 2020b)
+x=263.3:2
+x=47.2:Insulated metal panel (IMP), | x=184.9:10,700 | x=240.6:100 m | x=285.2:Industry | x=323.6:IMP industry-average EPD (MCA, 2020a)
+x=47.2:2" thick
+x=263.3:2
+x=47.2:Insulated metal panel (IMP), | x=184.9:19,100 | x=240.6:100 m | x=285.2:Industry | x=323.6:IMP industry-average EPD (MCA, 2020a) and personal
+x=47.2:4" thick | x=323.6:communication with MCA.
+x=263.3:2
+x=47.2:Insulated metal panel (IMP), | x=184.9:27,400 | x=240.6:100 m | x=285.2:Industry | x=323.6:IMP industry-average EPD (MCA, 2020a) and personal
+x=47.2:6" thick | x=323.6:communication with MCA.
+x=263.3:2
+x=47.2:Insulated metal panel (IMP), | x=186.3:[user- | x=240.6:100 m | x=285.2:Industry | x=323.6:IMP industry-average EPD (MCA, 2020a) and personal
+x=47.2:user-defined thickness | x=176.2:calculated] | x=323.6:communication with MCA. Calculate baseline (b) for any
+x=323.6:thickness in inches (t) as: b = 4184 + 2332(t), rounded to
+x=323.6:three significant digits.
+x=258.8:2
+x=47.2:Built-up asphalt roofing (BUR), | x=189.4:2.57 | x=245.1:1 m | x=285.2:Industry | x=323.6:Industry-average EPD (ARMA, 2023d)
+x=47.2:Hot Asphalt
+x=258.8:2
+x=47.2:BUR, Fastened Base, 2 Ply Felts | x=189.4:3.06 | x=245.1:1 m | x=285.2:Industry | x=323.6:Industry-average EPD (ARMA, 2023e)
+x=47.2:and Cap in Hot Asphalt
+x=258.8:2
+x=47.2:SBS-modified bitumen roofing | x=189.4:5.81 | x=245.1:1 m | x=285.2:Industry | x=323.6:Industry-average EPD (ARMA, 2023g)
+x=47.2:membrane, installation: cold
+x=47.2:adhesive
+x=258.8:2
+x=47.2:SBS-modified bitumen roofing | x=189.4:5.81 | x=245.1:1 m | x=285.2:Industry | x=323.6:Industry-average EPD (ARMA, 2023h)
+x=47.2:membrane, installation: hot
+x=47.2:asphalt
+x=258.8:2
+x=47.2:SBS-modified bitumen roofing | x=189.4:5.54 | x=245.1:1 m | x=285.2:Industry | x=323.6:Industry-average EPD (ARMA, 2023i)
+x=47.2:membrane, installation: hybrid
+x=47.2:self-adhered SBS base sheet
+x=47.2:and torch-applied SBS cap
+x=45.4:13 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 15 ===
+x=170.2:Baseline GWP
+x=178.7:(kg CO | x=203.3:2e / | x=235.8:Declared
+x=47.2:Product Type | x=170.9:declared unit) | x=245.3:unit | x=282.7:Method | x=323.6:Data source and notes
+x=258.8:2
+x=47.2:SBS-modified bitumen roofing | x=189.4:5.20 | x=245.1:1 m | x=285.2:Industry | x=323.6:Industry-average EPD (ARMA, 2023j)
+x=47.2:membrane, installation: self-
+x=47.2:adhered
+x=258.8:2
+x=47.2:SBS-modified bitumen roofing | x=189.4:5.85 | x=245.1:1 m | x=285.2:Industry | x=323.6:Industry-average EPD (ARMA, 2023k)
+x=47.2:membrane, installation: torch
+x=47.2:applied
+x=258.8:2
+x=47.2:SBS-modified bitumen roofing | x=189.4:5.64 | x=245.1:1 m | x=285.2:Industry | x=323.6:Collection of SBS-modified bitumen industry-average EPDs
+x=47.2:membrane | x=323.6:(ARMA, 2023g; 2023h; 2023i; 2023j; 2023k), unweighted
+x=323.6:average. Parent category baseline.
+x=258.8:2
+x=47.2:APP-modified bitumen roofing | x=189.4:9.22 | x=245.1:1 m | x=285.2:Industry | x=323.6:Industry-average EPD (ARMA, 2023b)
+x=47.2:membrane, installation: cold
+x=47.2:adhesive
+x=258.8:2
+x=47.2:APP-modified bitumen roofing | x=189.4:9.01 | x=245.1:1 m | x=285.2:Industry | x=323.6:Industry-average EPD (ARMA, 2023c)
+x=47.2:membrane, installation: torch
+x=47.2:applied:
+x=258.8:2
+x=47.2:APP-modified bitumen roofing | x=189.4:9.12 | x=245.1:1 m | x=285.2:Industry | x=323.6:Collection of APP-modified bitumen roof membrane
+x=47.2:membrane | x=323.6:industry-average EPDs (ARMA, 2023b; 2023c), unweighted
+x=323.6:average. Parent category baseline.
+x=258.8:2
+x=47.2:SBS/APP-modified bitumen | x=189.4:5.13 | x=245.1:1 m | x=285.2:Industry | x=323.6:Industry-average EPD (ARMA, 2023f)
+x=47.2:roofing membrane, hybrid self-
+x=47.2:adhered SBS base sheet and
+x=47.2:torch-applied APP
+x=258.8:2
+x=47.2:Single ply PVC membrane | x=191.6:4.2 | x=245.1:1 m | x=285.2:Industry | x=323.6:PVC single-ply roofing industry-average EPD (CFFA, 2020)
+x=47.2:roofing, 40 mils
+x=258.8:2
+x=47.2:Single ply PVC membrane | x=191.6:5.2 | x=245.1:1 m | x=285.2:Industry | x=323.6:PVC single-ply roofing industry-average EPD (CFFA, 2020)
+x=47.2:roofing, 48 mils
+x=258.8:2
+x=47.2:Single ply PVC membrane | x=191.6:6.3 | x=245.1:1 m | x=285.2:Industry | x=323.6:PVC single-ply roofing industry-average EPD (CFFA, 2020)
+x=47.2:roofing, 60 mils
+x=258.8:2
+x=47.2:Single ply PVC membrane | x=191.6:8.3 | x=245.1:1 m | x=285.2:Industry | x=323.6:PVC single-ply roofing industry-average EPD (CFFA, 2020)
+x=47.2:roofing, 80 mils
+x=258.8:2
+x=47.2:TPO membrane roofing, 45 mil | x=189.4:3.32 | x=245.1:1 m | x=285.2:Industry | x=323.6:TPO single-ply roofing industry-average EPD (SPRI, 2023)
+x=258.8:2
+x=47.2:TPO membrane roofing, 60 mil | x=189.4:4.29 | x=245.1:1 m | x=285.2:Industry | x=323.6:TPO single-ply roofing industry-average EPD (SPRI, 2023)
+x=258.8:2
+x=47.2:TPO membrane roofing, 80 mil | x=189.4:6.05 | x=245.1:1 m | x=285.2:Industry | x=323.6:TPO single-ply roofing industry-average EPD (SPRI, 2023)
+x=258.8:2
+x=47.2:EPDM membrane roofing, | x=189.4:5.42 | x=245.1:1 m | x=285.2:Industry | x=323.6:Reinforced EPDM membrane industry-average EPD (SPRI,
+x=47.2:reinforced, 45 mil | x=323.6:2022b)
+x=258.8:2
+x=47.2:EPDM membrane roofing, | x=189.4:7.10 | x=245.1:1 m | x=285.2:Industry | x=323.6:Reinforced EPDM membrane industry-average EPD (SPRI,
+x=47.2:reinforced, 60 mil | x=323.6:2022b)
+x=258.8:2
+x=47.2:EPDM membrane roofing, | x=189.4:8.86 | x=245.1:1 m | x=285.2:Industry | x=323.6:Reinforced EPDM membrane industry-average EPD (SPRI,
+x=47.2:reinforced, 75 mil | x=323.6:2022b)
+x=258.8:2
+x=47.2:EPDM membrane roofing, non- | x=189.4:4.73 | x=245.1:1 m | x=285.2:Industry | x=323.6:Non-reinforced EPDM membrane industry average EPD
+x=47.2:reinforced, 45 mil | x=323.6:(SPRI, 2022a)
+x=258.8:2
+x=47.2:EPDM membrane roofing, non- | x=189.4:6.14 | x=245.1:1 m | x=285.2:Industry | x=323.6:Non-reinforced EPDM membrane industry average EPD
+x=47.2:reinforced, 60 mil | x=323.6:(SPRI, 2022a)
+x=258.8:2
+x=47.2:EPDM membrane roofing, non- | x=189.4:9.56 | x=245.1:1 m | x=285.2:Industry | x=323.6:Non-reinforced EPDM membrane industry average EPD
+x=47.2:reinforced, 90 mil | x=323.6:(SPRI, 2022a)
+x=45.4:14 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 16 ===
+x=170.2:Baseline GWP
+x=178.7:(kg CO | x=203.3:2e / | x=235.8:Declared
+x=47.2:Product Type | x=170.9:declared unit) | x=245.3:unit | x=282.7:Method | x=323.6:Data source and notes
+x=258.8:2
+x=47.2:Asphalt shingles | x=189.4:3.61 | x=245.1:1 m | x=285.2:Industry | x=323.6:Asphalt shingle industry-average EPD (ARMA, 2023a)
+x=47.2:Openings
+x=47.2:Flat glass | x=187.1:1,430 | x=230.8:1 metric ton | x=285.2:Industry | x=323.6:Flat glass industry-average EPD (NGA, 2019)
+x=258.8:2
+x=47.2:Processed glass panes | x=194.4:- | x=197.2:- | x=245.1:1 m | x=298.1:- | x=300.9:- | x=323.6:No sufficiently representative data source of North American
+x=323.6:production
+x=258.8:2
+x=47.2:IGU | x=194.4:- | x=197.2:- | x=245.1:1 m | x=298.1:- | x=300.9:- | x=323.6:No sufficiently representative data source of North American
+x=323.6:production
+x=258.8:2
+x=47.2:Curtain wall | x=194.4:- | x=197.2:- | x=245.1:1 m | x=298.1:- | x=300.9:- | x=323.6:No sufficiently representative data source of North American
+x=323.6:production
+x=47.2:Finishes
+x=264.6:2
+x=47.2:Gypsum board, 1/2 in | x=190.5:207 | x=239.3:1000 ft | x=285.2:Industry | x=323.6:Gypsum board industry-average LCA report (ASMI, 2020)
+x=264.6:2
+x=47.2:Gypsum board, 5/8 in | x=190.5:277 | x=239.3:1000 ft | x=285.2:Industry | x=323.6:Gypsum board industry-average EPD (GA, 2020)
+x=264.6:2
+x=47.2:Glass-mat gypsum board, | x=190.5:437 | x=239.3:1000 ft | x=285.2:Industry | x=323.6:Glass-mat gypsum board industry-average EPD (GA, 2021)
+x=47.2:1/2 in
+x=264.6:2
+x=47.2:Glass-mat gypsum board, | x=190.5:504 | x=239.3:1000 ft | x=285.2:Industry | x=323.6:Glass-mat gypsum board industry-average EPD (GA, 2021)
+x=47.2:5/8 in
+x=257.9:2
+x=47.2:Acoustic ceiling tile, NRC < 0.75 | x=189.4:0.45 | x=246.0:1 ft | x=285.8:Product | x=323.6:Collection of ACT product EPDs — unweighted average.
+x=257.9:2
+x=47.2:Acoustic ceiling tile, 0.75 | x=141.0:≤ | x=147.2:NRC | x=191.6:2.1 | x=246.0:1 ft | x=285.8:Product | x=323.6:Collection of ACT product EPDs — unweighted average.
+x=47.2:≤ | x=53.5:0.90
+x=257.9:2
+x=47.2:Acoustic ceiling tile, NRC > 0.90 | x=191.6:2.8 | x=246.0:1 ft | x=285.8:Product | x=323.6:Collection of ACT product EPDs — unweighted average.
+x=258.8:2
+x=47.2:Ceramic tile | x=189.4:14.1 | x=245.1:1 m | x=285.2:Industry | x=323.6:Ceramic tile industry-average EPD (TNCA, 2020)
+x=258.8:2
+x=47.2:Homogeneous vinyl flooring | x=189.4:7.48 | x=245.1:1 m | x=285.2:Industry | x=323.6:Homogeneous vinyl flooring industry-average EPD (RFCI,
+x=323.6:2024a)
+x=258.8:2
+x=47.2:Heterogeneous vinyl flooring | x=189.4:5.87 | x=245.1:1 m | x=285.2:Industry | x=323.6:Heterogeneous vinyl flooring industry-average EPD (RFCI,
+x=323.6:2024b)
+x=258.8:2
+x=47.2:Rubber flooring, | x=110.1:≅ | x=116.8:3.2 mm | x=189.4:10.8 | x=245.1:1 m | x=285.2:Industry | x=323.6:Rubber Flooring industry-average EPD (RFCI, 2024e)
+x=258.8:2
+x=47.2:Luxury vinyl tile (LVT), glue | x=189.4:9.78 | x=245.1:1 m | x=285.2:Industry | x=323.6:Glue-down luxury vinyl tile (LVT) industry-average EPD
+x=47.2:down | x=323.6:(RFCI, 2024c)
+x=258.8:2
+x=47.2:Luxury vinyl tile (LVT), loose lay | x=189.4:11.6 | x=245.1:1 m | x=285.2:Industry | x=323.6:Loose-lay luxury vinyl tile (LVT) industry-average EPD (RFCI,
+x=323.6:2024d)
+x=258.8:2
+x=47.2:Rigid core flooring, SPC | x=189.4:8.24 | x=245.1:1 m | x=285.2:Industry | x=323.6:SPC rigid core flooring industry-average EPD (RFCI, 2024f)
+x=258.8:2
+x=47.2:Rigid core flooring, WPC | x=194.4:- | x=197.2:- | x=245.1:1 m | x=298.1:- | x=300.9:- | x=323.6:No sufficiently representative data source for North
+x=323.6:American production
+x=258.8:2
+x=47.2:Solid vinyl tile (SVT) | x=194.4:- | x=197.2:- | x=245.1:1 m | x=298.1:- | x=300.9:- | x=323.6:No sufficiently representative data source for North
+x=323.6:American production
+x=258.8:2
+x=47.2:Vinyl composition tile (VCT) | x=189.4:4.63 | x=245.1:1 m | x=285.2:Industry | x=323.6:VCT industry-average EPD (RFCI, 2024i)
+x=258.8:2
+x=47.2:Carpet | x=194.4:- | x=197.2:- | x=245.1:1 m | x=298.1:- | x=300.9:- | x=323.6:No sufficiently representative data source for North
+x=323.6:American production
+x=47.2:Asphalt
+x=47.2:Asphalt mixtures | x=170.2:See | x=185.1:Asphalt Mixtures | x=249.2:category results.
+x=45.4:15 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 17 ===
+x=451.9:3
+x=45.4:Table ES.2. CLF baseline values for USA ready-mixed concrete. | x=293.5:All values are A1–A3 in units of kg CO | x=430.3:2 | x=433.3:e / m | x=454.9:. Aligning with the
+x=45.3:industry benchmark report, product types are organized by region, compressive strength (in psi), and weight classification. (“LW” refers
+x=45.3:to lightweight mixes. All others are normal-weight mixes.)
+x=135.1:2500 | x=171.0:3000 | x=207.0:4000 | x=242.9:5000 | x=278.8:6000 | x=314.8:8000 | x=350.7:9000 | x=384.3:10000 | x=420.2:12000 | x=458.8:3000 | x=492.3:4000 | x=526.1:5000
+x=138.8:psi | x=174.7:psi | x=210.7:psi | x=246.6:psi | x=282.5:psi | x=318.5:psi | x=354.4:psi | x=390.4:psi | x=426.3:psi | x=455.6:psi LW | x=489.1:psi LW | x=522.9:psi LW
+x=47.4:Pacific Southwest | x=137.9:257 | x=173.8:279 | x=209.8:323 | x=245.7:378 | x=281.6:401 | x=317.6:456 | x=353.5:437 | x=389.5:471 | x=429.3:- | x=432.1:- | x=461.6:500 | x=495.1:546 | x=528.9:594
+x=47.4:Pacific Northwest | x=137.9:235 | x=173.8:261 | x=209.8:316 | x=245.7:386 | x=281.6:408 | x=317.6:487 | x=353.5:378 | x=389.5:470 | x=429.3:- | x=432.1:- | x=461.6:518 | x=495.1:575 | x=528.9:632
+x=47.4:Rocky Mountains | x=137.9:232 | x=173.8:255 | x=209.8:301 | x=245.7:358 | x=281.6:379 | x=317.6:440 | x=357.4:- | x=360.2:- | x=389.5:387 | x=429.3:- | x=432.1:- | x=461.6:484 | x=495.1:532 | x=528.9:580
+x=47.4:South Central | x=137.9:226 | x=173.8:245 | x=209.8:286 | x=245.7:336 | x=281.6:356 | x=317.6:409 | x=357.4:- | x=360.2:- | x=393.4:- | x=396.2:- | x=429.3:- | x=432.1:- | x=461.6:468 | x=495.1:510 | x=528.9:555
+x=47.4:North Central | x=137.9:241 | x=173.8:264 | x=209.8:312 | x=245.7:372 | x=281.6:394 | x=317.6:460 | x=357.4:- | x=360.2:- | x=393.4:- | x=396.2:- | x=429.3:- | x=432.1:- | x=461.6:487 | x=495.1:537 | x=528.9:591
+x=47.4:Southeastern | x=137.9:247 | x=173.8:268 | x=209.8:309 | x=245.7:360 | x=281.6:382 | x=317.6:435 | x=353.5:534 | x=389.5:609 | x=425.4:593 | x=461.6:478 | x=495.1:521 | x=528.9:562
+x=47.4:Great Lakes | x=137.9:232 | x=173.8:255 | x=209.8:303 | x=245.7:363 | x=281.6:383 | x=317.6:452 | x=357.4:- | x=360.2:- | x=393.4:- | x=396.2:- | x=429.3:- | x=432.1:- | x=461.6:499 | x=495.1:551 | x=528.9:603
+x=47.4:Eastern | x=137.9:240 | x=173.8:264 | x=209.8:314 | x=245.7:378 | x=281.6:399 | x=317.6:472 | x=353.5:410 | x=389.5:429 | x=425.4:353 | x=461.6:517 | x=495.1:573 | x=528.9:628
+x=47.4:National | x=137.9:240 | x=173.8:262 | x=209.8:308 | x=245.7:365 | x=281.6:385 | x=317.6:446 | x=357.4:- | x=360.2:- | x=393.4:- | x=396.2:- | x=429.3:- | x=432.1:- | x=461.6:492 | x=495.1:540 | x=528.9:588
+x=45.4:Methods, data sources, and notes:
+x=45.4:2500–8000 psi mixes
+x=63.4: | x=81.3:Baseline method: industry
+x=63.3: | x=81.3:Data source: Ready-mix concrete industry benchmark report (ASMI, 2022)
+x=45.3:9000–12,000 psi mixes
+x=63.3: | x=81.3:Baseline method: product
+x=63.3: | x=81.3:Data source and note: Baseline values are the unweighted average of the collection of applicable product EPDs, by strength
+x=81.3:and region.
+x=45.3:All values rounded to three significant digits (nearest whole number).
+x=45.4:16 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 18 ===
+x=473.2:3
+x=45.4:Table ES.3. CLF baseline values for Canadian ready-mixed concrete. | x=314.7:All values are A1–A3 in units of kg CO | x=451.5:2 | x=454.5:e / m | x=476.2:. Aligning with the
+x=45.3:industry-average EPDs, product types are organized by region, compressive strength (in MPa), and those with and without air-entraining
+x=45.3:admixtures (AEAs).
+x=188.3:15 | x=218.2:20 | x=248.1:25 | x=278.0:30 | x=307.9:32 | x=337.8:35 | x=367.7:40 | x=397.6:45 | x=427.5:50 | x=457.4:55 | x=487.3:60 | x=517.2:70 | x=547.1:80
+x=184.6:MPa | x=214.5:MPa | x=244.4:MPa | x=274.3:MPa | x=304.2:MPa | x=334.1:MPa | x=364.0:MPa | x=393.9:MPa | x=423.8:MPa | x=453.7:MPa | x=483.6:MPa | x=513.5:MPa | x=543.4:MPa
+x=47.6:British Columbia | x=119.0:with AEAs | x=190.3:- | x=193.1:- | x=216.3:194 | x=246.2:231 | x=276.1:270 | x=306.0:285 | x=335.9:311 | x=365.8:344 | x=395.7:356 | x=425.6:345 | x=455.5:402 | x=485.4:422 | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=119.0:without AEAs | x=186.4:179 | x=216.3:195 | x=246.2:220 | x=276.1:259 | x=306.0:272 | x=335.9:294 | x=365.8:329 | x=395.7:335 | x=425.6:359 | x=455.5:377 | x=485.4:400 | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=47.6:Alberta | x=119.0:with AEAs | x=190.3:- | x=193.1:- | x=216.3:273 | x=246.2:318 | x=276.1:369 | x=306.0:397 | x=335.9:410 | x=365.8:427 | x=395.7:465 | x=425.6:488 | x=455.5:466 | x=489.3:- | x=492.1:- | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=119.0:without AEAs | x=190.3:- | x=193.1:- | x=216.3:261 | x=246.2:306 | x=276.1:334 | x=306.0:314 | x=335.9:328 | x=365.8:418 | x=399.6:- | x=402.4:- | x=425.6:447 | x=459.4:- | x=462.2:- | x=489.3:- | x=492.1:- | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=47.6:Saskatchewan | x=119.0:with AEAs | x=190.3:- | x=193.1:- | x=220.2:- | x=223.0:- | x=246.2:313 | x=276.1:346 | x=306.0:380 | x=335.9:417 | x=365.8:442 | x=395.7:474 | x=429.5:- | x=432.3:- | x=459.4:- | x=462.2:- | x=489.3:- | x=492.1:- | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=119.0:without AEAs | x=190.3:- | x=193.1:- | x=220.2:- | x=223.0:- | x=246.2:296 | x=276.1:317 | x=306.0:338 | x=335.9:358 | x=365.8:414 | x=395.7:458 | x=429.5:- | x=432.3:- | x=459.4:- | x=462.2:- | x=489.3:- | x=492.1:- | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=47.6:Manitoba | x=119.0:with AEAs | x=190.3:- | x=193.1:- | x=216.3:204 | x=246.2:230 | x=276.1:253 | x=306.0:277 | x=335.9:298 | x=365.8:309 | x=395.7:362 | x=425.6:396 | x=459.4:- | x=462.2:- | x=489.3:- | x=492.1:- | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=119.0:without AEAs | x=190.3:- | x=193.1:- | x=216.3:202 | x=246.2:223 | x=276.1:246 | x=309.9:- | x=312.7:- | x=335.9:268 | x=365.8:290 | x=395.7:333 | x=425.6:367 | x=459.4:- | x=462.2:- | x=489.3:- | x=492.1:- | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=47.6:Ontario | x=119.0:with AEAs | x=190.3:- | x=193.1:- | x=216.3:227 | x=246.2:261 | x=276.1:293 | x=306.0:326 | x=335.9:334 | x=365.8:362 | x=395.7:379 | x=425.6:457 | x=459.4:- | x=462.2:- | x=489.3:- | x=492.1:- | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=119.0:without AEAs | x=190.3:- | x=193.1:- | x=216.3:220 | x=246.2:254 | x=276.1:264 | x=306.0:264 | x=335.9:295 | x=365.8:326 | x=395.7:350 | x=425.6:336 | x=455.5:355 | x=485.4:361 | x=515.3:354 | x=549.1:- | x=551.9:-
+x=47.6:Quebec | x=119.0:with AEAs | x=190.3:- | x=193.1:- | x=216.3:278 | x=246.2:299 | x=276.1:343 | x=306.0:363 | x=335.9:393 | x=365.8:397 | x=395.7:414 | x=425.6:411 | x=459.4:- | x=462.2:- | x=485.4:445 | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=119.0:without AEAs | x=190.3:- | x=193.1:- | x=216.3:264 | x=246.2:287 | x=276.1:307 | x=309.9:- | x=312.7:- | x=335.9:345 | x=365.8:364 | x=395.7:381 | x=425.6:404 | x=459.4:- | x=462.2:- | x=485.4:425 | x=519.2:- | x=522.0:- | x=545.2:486
+x=47.6:Atlantic | x=119.0:with AEAs | x=190.3:- | x=193.1:- | x=216.3:344 | x=246.2:361 | x=276.1:394 | x=306.0:439 | x=335.9:447 | x=365.8:474 | x=395.7:529 | x=425.6:551 | x=459.4:- | x=462.2:- | x=489.3:- | x=492.1:- | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=119.0:without AEAs | x=190.3:- | x=193.1:- | x=216.3:337 | x=246.2:354 | x=276.1:379 | x=309.9:- | x=312.7:- | x=335.9:422 | x=365.8:449 | x=395.7:502 | x=425.6:536 | x=459.4:- | x=462.2:- | x=485.4:580 | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=45.4:Baseline method: | x=116.5:industry
+x=45.4:Data sources and notes: | x=141.7:Canadian industry-average ready-mixed concrete EPDs (Concrete BC, 2022; Concrete Alberta, 2022; Concrete
+x=45.4:Saskatchewan, 2022; Concrete Manitoba, 2022; Concrete Ontario, 2022; Association Béton Québec, 2022; Atlantic Concrete Association;
+x=45.4:2022). All values rounded to three significant digits (nearest whole number).
+x=45.4:17 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 36 ===
+x=45.4:Figure 3.1.3. Count of product EPD plant locations by state/province.
+x=45.4:The blended hydraulic cement datapoints in Figure 3.1.2 and Table 3.1.1 exclude the PLC EPDs that are
+x=45.4:already accounted for in the PLC dataset.
+x=45.4:CLF’s data QA intensity for this category was medium. See Appendix B for more information.
+x=45.4:CLF Baseline GWP values, methods, and data sources
+x=45.4:Table 3.1.2. Cement baselines per metric ton.
+x=462.9:Baseline method;
+x=165.9:Baseline | x=462.9:Representativeness
+x=165.9:GWP | x=462.9:assessment
+x=49.5:Product type | x=165.9:(kg CO | x=190.6:2e) | x=219.9:Data source and notes | x=462.9:approach*
+x=49.5:Portland cement | x=182.6:919 | x=219.9:Portland cement industry-average EPD (PCA, 2023c) | x=462.9:Industry (single)
+x=49.5:Blended hydraulic cement | x=182.6:739 | x=219.9:Blended hydraulic cement industry-average EPD (PCA, 2023a) | x=462.9:Industry (single)
+x=49.5:Portland-limestone cement | x=182.6:844 | x=219.9:Portland-limestone cement industry-average EPD (PCA, 2023d) | x=462.9:Industry (single)
+x=49.5:Hydraulic cement (portland, | x=182.6:873 | x=219.9:Cement industry-average EPDs (PCA, 2023a; PCA, 2023c; PCA, | x=462.9:Industry (multi | x=518.7:-
+x=49.5:portland-limestone, and | x=219.9:2023d). Baseline = production-weighted average of the | x=463.0:weighted)
+x=49.5:blended hydraulic cements) | x=219.9:industry-average GWP values for portland cement (41% of
+x=219.9:total production volume), portland-limestone cement (57%),
+x=219.9:and blended hydraulic cement (2%). Production volume data
+x=219.9:from National Minerals Information Center (2024). Parent
+x=219.9:category baseline.
+x=49.5:GU cement, Western Canada | x=182.6:796 | x=219.9:Canadian cement industry-average EPD (CAC, 2023) | x=462.9:Industry (single)
+x=49.5:GU cement, Central Canada | x=182.6:854 | x=219.9:Canadian cement industry-average EPD (CAC, 2023) | x=462.9:Industry (single)
+x=49.5:GU cement, Eastern Canada | x=182.6:898 | x=219.9:Canadian cement industry-average EPD (CAC, 2023) | x=462.9:Industry (single)
+x=49.5:GUL cement, Western | x=182.6:732 | x=219.9:Canadian cement industry-average EPD (CAC, 2023) | x=462.9:Industry (single)
+x=49.5:Canada
+x=45.4:35 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 50 ===
+x=45.4:CLF Baseline GWP values, methods, and data sources
+x=314.1:3
+x=45.4:Table 3.1.6. USA ready-mixed concrete baseline values in kg CO | x=295.5:2 | x=298.7:e/m | x=317.3:, A1–A3.
+x=135.6:2500 | x=171.5:3000 | x=207.5:4000 | x=243.4:5000 | x=279.3:6000 | x=315.3:8000 | x=351.2:9000 | x=384.8:10000 | x=420.7:12000 | x=459.3:3000 | x=492.8:4000 | x=526.6:5000
+x=139.3:psi | x=175.2:psi | x=211.2:psi | x=247.1:psi | x=283.0:psi | x=319.0:psi | x=354.9:psi | x=390.9:psi | x=426.8:psi | x=456.1:psi LW | x=489.6:psi LW | x=523.4:psi LW
+x=47.9:Pacific Southwest | x=138.4:257 | x=174.3:279 | x=210.3:323 | x=246.2:378 | x=282.1:401 | x=318.1:456 | x=354.0:437 | x=390.0:471 | x=429.8:- | x=432.6:- | x=462.1:500 | x=495.6:546 | x=529.4:594
+x=47.9:Pacific Northwest | x=138.4:235 | x=174.3:261 | x=210.3:316 | x=246.2:386 | x=282.1:408 | x=318.1:487 | x=354.0:378 | x=390.0:470 | x=429.8:- | x=432.6:- | x=462.1:518 | x=495.6:575 | x=529.4:632
+x=47.9:Rocky Mountains | x=138.4:232 | x=174.3:255 | x=210.3:301 | x=246.2:358 | x=282.1:379 | x=318.1:440 | x=357.9:- | x=360.7:- | x=390.0:387 | x=429.8:- | x=432.6:- | x=462.1:484 | x=495.6:532 | x=529.4:580
+x=47.9:South Central | x=138.4:226 | x=174.3:245 | x=210.3:286 | x=246.2:336 | x=282.1:356 | x=318.1:409 | x=357.9:- | x=360.7:- | x=393.9:- | x=396.7:- | x=429.8:- | x=432.6:- | x=462.1:468 | x=495.6:510 | x=529.4:555
+x=47.9:North Central | x=138.4:241 | x=174.3:264 | x=210.3:312 | x=246.2:372 | x=282.1:394 | x=318.1:460 | x=357.9:- | x=360.7:- | x=393.9:- | x=396.7:- | x=429.8:- | x=432.6:- | x=462.1:487 | x=495.6:537 | x=529.4:591
+x=47.9:Southeastern | x=138.4:247 | x=174.3:268 | x=210.3:309 | x=246.2:360 | x=282.1:382 | x=318.1:435 | x=354.0:534 | x=390.0:609 | x=425.9:593 | x=462.1:478 | x=495.6:521 | x=529.4:562
+x=47.9:Great Lakes | x=138.4:232 | x=174.3:255 | x=210.3:303 | x=246.2:363 | x=282.1:383 | x=318.1:452 | x=357.9:- | x=360.7:- | x=393.9:- | x=396.7:- | x=429.8:- | x=432.6:- | x=462.1:499 | x=495.6:551 | x=529.4:603
+x=47.9:Eastern | x=138.4:240 | x=174.3:264 | x=210.3:314 | x=246.2:378 | x=282.1:399 | x=318.1:472 | x=354.0:410 | x=390.0:429 | x=425.9:353 | x=462.1:517 | x=495.6:573 | x=529.4:628
+x=47.9:National | x=138.4:240 | x=174.3:262 | x=210.3:308 | x=246.2:365 | x=282.1:385 | x=318.1:446 | x=357.9:- | x=360.7:- | x=393.9:- | x=396.7:- | x=429.8:- | x=432.6:- | x=462.1:492 | x=495.6:540 | x=529.4:588
+x=45.4:U.S. | x=63.5:ready-mixed concrete 2500–8000 psi, including lightweight mixes
+x=63.4:● | x=81.3:Data source: | x=132.8:Ready mix industry-average benchmark report, an appendix to the industry-wide LCA report (Athena
+x=81.3:Sustainable Materials Institute, 2022). The benchmark report provides U.S. national and regional benchmarks for discrete
+x=261.7:9
+x=81.3:compressive strengths of ready-mixed concrete. | x=266.5:It is based on benchmark mix designs informed by primary data from
+x=81.4:manufacturers. (Table 3.1.7 provides the number of plants in CLF’s and NRMCA’s datasets per region.)
+x=63.4:● | x=81.4:Method | x=111.6:: Industry (single). See Section 2.4 for baseline methods and data source representativeness approaches.
+x=63.4:● | x=81.4:Representativeness assessment approach: | x=252.1:Industry data. This industry-wide benchmark report is based on production-
+x=81.4:weighted data and reflects the weighted average mix of plant types and sizes developed via the NRMCA plant survey. CLF used
+x=81.4:the NRMCA benchmark report, rather than the industry-average EPD (NRMCA, 2022), as a data source for setting baseline
+x=81.4:values due to the following reasons.
+x=99.4:○ | x=117.4:The benchmark report uses discrete strengths, while the EPD uses strength ranges. Linking environmental impacts
+x=117.4:to discrete compressive strengths (rather than ranges) allows users to estimate and compare the impacts of ready-
+x=117.4:mixed concrete more accurately.
+x=99.4:○ | x=117.4:The benchmark report provides both national and regional results, while the EPD is national only. Because ready-
+x=117.4:mixed concrete is sourced from local batch plants and the variation in local ingredient availability affects GWP, data
+x=117.4:that reflects regional differences in mix designs is important.
+x=99.4:○ | x=117.4:The benchmark report uses one average mix (and provides one corresponding set of LCA results) per strength-region
+x=117.4:combination, while the EPD has eight different mixes based on different SCM content (and eight corresponding sets
+x=45.4:9
+x=50.1:A statistical addendum to the ready-mix industry-wide LCA report includes regionalized benchmarking separated by
+x=45.4:life cycle stage and accounts for regional cement data (Salazar et al., 2024) | x=323.8:.
+x=45.4:49 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 52 ===
+x=63.4:● | x=81.3:Note on industry-wide data: | x=194.5:CLF prefers to use published industry-wide data sources for setting baseline values and
+x=81.3:acknowledges the limitations of using a collection of product EPDs. However, given the current lack of published industry-
+x=81.3:wide data for high-strength concrete mixes, product EPD data was the best available source. If NRMCA or another organization
+x=81.3:publishes production-weighted industry-average embodied carbon impacts for high-strength concrete mixes in the future, it
+x=81.3:may be appropriate to use those values rather than these CLF baseline values.
+x=45.3:Table 3.1.7. Number of plants in CLF’s high-strength ready mix dataset and NRMCA’s dataset (ASMI, 2022).
+x=174.4:Pacific | x=225.0:Pacific | x=276.7:Rocky | x=327.7:South | x=378.6:North | x=480.3:Great
+x=166.3:Southwest | x=217.2:Northwest | x=267.9:Mountains | x=324.8:Central | x=375.5:Central | x=420.5:Southeast | x=479.9:Lakes | x=526.8:Eastern
+x=50.9:Number of manufacturers
+x=185.4:7 | x=236.0:6 | x=286.7:2 | x=337.3:7 | x=387.9:2 | x=438.5:5 | x=489.2:3 | x=537.6:16
+x=50.9:in CLF dataset
+x=50.9:Number of plants in CLF
+x=183.2:33 | x=233.8:15 | x=286.7:5 | x=335.1:19 | x=387.9:2 | x=436.3:72 | x=489.2:4 | x=537.6:52
+x=50.9:dataset
+x=50.9:Number of plants in
+x=183.2:51 | x=233.8:32 | x=284.4:22 | x=335.1:91 | x=385.7:28 | x=434.1:131 | x=486.9:69 | x=537.6:65
+x=50.9:NRMCA dataset
+x=50.9:% of plants in CLF dataset
+x=179.5:65% | x=230.1:47% | x=280.7:23% | x=331.3:21% | x=384.2:7% | x=432.6:55% | x=485.5:6% | x=533.8:80%
+x=50.9:vs. NRMCA dataset
+x=327.7:3
+x=45.4:Table 3.1.8. Canada ready-mixed concrete baseline values in kg CO | x=309.1:2 | x=312.3:e/m | x=330.9:, A1–A3.
+x=188.3:15 | x=218.2:20 | x=248.1:25 | x=278.0:30 | x=307.9:32 | x=337.8:35 | x=367.7:40 | x=397.6:45 | x=427.5:50 | x=457.4:55 | x=487.3:60 | x=517.2:70 | x=547.1:80
+x=184.6:MPa | x=214.5:MPa | x=244.4:MPa | x=274.3:MPa | x=304.2:MPa | x=334.1:MPa | x=364.0:MPa | x=393.9:MPa | x=423.8:MPa | x=453.7:MPa | x=483.6:MPa | x=513.5:MPa | x=543.4:MPa
+x=47.6:British Columbia | x=119.0:with AEAs | x=190.3:- | x=193.1:- | x=216.3:194 | x=246.2:231 | x=276.1:270 | x=306.0:285 | x=335.9:311 | x=365.8:344 | x=395.7:356 | x=425.6:345 | x=455.5:402 | x=485.4:422 | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=119.0:without AEAs | x=186.4:179 | x=216.3:195 | x=246.2:220 | x=276.1:259 | x=306.0:272 | x=335.9:294 | x=365.8:329 | x=395.7:335 | x=425.6:359 | x=455.5:377 | x=485.4:400 | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=47.6:Alberta | x=119.0:with AEAs | x=190.3:- | x=193.1:- | x=216.3:273 | x=246.2:318 | x=276.1:369 | x=306.0:397 | x=335.9:410 | x=365.8:427 | x=395.7:465 | x=425.6:488 | x=455.5:466 | x=489.3:- | x=492.1:- | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=119.0:without AEAs | x=190.3:- | x=193.1:- | x=216.3:261 | x=246.2:306 | x=276.1:334 | x=306.0:314 | x=335.9:328 | x=365.8:418 | x=399.6:- | x=402.4:- | x=425.6:447 | x=459.4:- | x=462.2:- | x=489.3:- | x=492.1:- | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=47.6:Saskatchewan | x=119.0:with AEAs | x=190.3:- | x=193.1:- | x=220.2:- | x=223.0:- | x=246.2:313 | x=276.1:346 | x=306.0:380 | x=335.9:417 | x=365.8:442 | x=395.7:474 | x=429.5:- | x=432.3:- | x=459.4:- | x=462.2:- | x=489.3:- | x=492.1:- | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=119.0:without AEAs | x=190.3:- | x=193.1:- | x=220.2:- | x=223.0:- | x=246.2:296 | x=276.1:317 | x=306.0:338 | x=335.9:358 | x=365.8:414 | x=395.7:458 | x=429.5:- | x=432.3:- | x=459.4:- | x=462.2:- | x=489.3:- | x=492.1:- | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=47.6:Manitoba | x=119.0:with AEAs | x=190.3:- | x=193.1:- | x=216.3:204 | x=246.2:230 | x=276.1:253 | x=306.0:277 | x=335.9:298 | x=365.8:309 | x=395.7:362 | x=425.6:396 | x=459.4:- | x=462.2:- | x=489.3:- | x=492.1:- | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=119.0:without AEAs | x=190.3:- | x=193.1:- | x=216.3:202 | x=246.2:223 | x=276.1:246 | x=309.9:- | x=312.7:- | x=335.9:268 | x=365.8:290 | x=395.7:333 | x=425.6:367 | x=459.4:- | x=462.2:- | x=489.3:- | x=492.1:- | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=47.6:Ontario | x=119.0:with AEAs | x=190.3:- | x=193.1:- | x=216.3:227 | x=246.2:261 | x=276.1:293 | x=306.0:326 | x=335.9:334 | x=365.8:362 | x=395.7:379 | x=425.6:457 | x=459.4:- | x=462.2:- | x=489.3:- | x=492.1:- | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=119.0:without AEAs | x=190.3:- | x=193.1:- | x=216.3:220 | x=246.2:254 | x=276.1:264 | x=306.0:264 | x=335.9:295 | x=365.8:326 | x=395.7:350 | x=425.6:336 | x=455.5:355 | x=485.4:361 | x=515.3:354 | x=549.1:- | x=551.9:-
+x=47.6:Quebec | x=119.0:with AEAs | x=190.3:- | x=193.1:- | x=216.3:278 | x=246.2:299 | x=276.1:343 | x=306.0:363 | x=335.9:393 | x=365.8:397 | x=395.7:414 | x=425.6:411 | x=459.4:- | x=462.2:- | x=485.4:445 | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=119.0:without AEAs | x=190.3:- | x=193.1:- | x=216.3:264 | x=246.2:287 | x=276.1:307 | x=309.9:- | x=312.7:- | x=335.9:345 | x=365.8:364 | x=395.7:381 | x=425.6:404 | x=459.4:- | x=462.2:- | x=485.4:425 | x=519.2:- | x=522.0:- | x=545.2:486
+x=47.6:Atlantic | x=119.0:with AEAs | x=190.3:- | x=193.1:- | x=216.3:344 | x=246.2:361 | x=276.1:394 | x=306.0:439 | x=335.9:447 | x=365.8:474 | x=395.7:529 | x=425.6:551 | x=459.4:- | x=462.2:- | x=489.3:- | x=492.1:- | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=119.0:without AEAs | x=190.3:- | x=193.1:- | x=216.3:337 | x=246.2:354 | x=276.1:379 | x=309.9:- | x=312.7:- | x=335.9:422 | x=365.8:449 | x=395.7:502 | x=425.6:536 | x=459.4:- | x=462.2:- | x=485.4:580 | x=519.2:- | x=522.0:- | x=549.1:- | x=551.9:-
+x=45.4:Canada ready-mixed concrete
+x=63.4:● | x=81.3:Data sources: | x=136.8:Canadian industry-average ready-mixed concrete EPDs (Concrete BC, 2022; Concrete Alberta, 2022; Concrete
+x=81.3:Saskatchewan, 2022; Concrete Manitoba, 2022; Concrete Ontario, 2022; Association Béton Québec, 2022; Atlantic Concrete
+x=81.3:Association; 2022).
+x=81.3:The EPDs cover 28-day compressive strength mixes ranging from 15 MPa - 80 MPa, with and without AEAs. The samples
+x=45.4:51 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 67 ===
+x=45.4:CLF Baseline GWP values, methods, and data sources
+x=199.9:3
+x=45.4:Table 3.2.2. USA CMU baselines per 1 m | x=203.1:.
+x=462.9:Baseline method;
+x=201.9:Baseline | x=462.9:Representativeness
+x=201.9:GWP | x=462.9:assessment
+x=49.5:Product type | x=201.9:(kg CO | x=226.6:2e) | x=246.9:Data source and notes | x=462.9:approach*
+x=49.5:CMU, USA, normal weight, | x=214.1:208 | x=246.9:USA CMU industry-average EPD (CMHA, 2024) | x=462.9:Industry (single)
+x=96.9:a
+x=49.5:f'm=2000psi
+x=49.5:CMU, USA, normal weight, | x=214.1:232 | x=246.9:USA CMU industry-average EPD (CMHA, 2024) | x=462.9:Industry (single)
+x=96.9:b
+x=49.5:f'm=2500psi
+x=49.5:CMU, USA, normal weight, | x=214.1:241 | x=246.9:USA CMU industry-average EPD (CMHA, 2024) | x=462.9:Industry (single)
+x=96.9:c
+x=49.5:f'm=3000psi
+x=49.5:CMU, USA, medium weight, | x=214.1:360 | x=246.9:USA CMU industry-average EPD (CMHA, 2024) | x=462.9:Industry (single)
+x=144.4:d
+x=49.5:manufactured aggregate
+x=49.5:CMU, USA, medium weight, natural | x=214.1:244 | x=246.9:USA CMU industry-average EPD (CMHA, 2024) | x=462.9:Industry (single)
+x=187.9:e
+x=49.5:aggregate and industrial byproducts
+x=49.5:CMU, USA, medium weight | x=214.1:300 | x=246.9:USA CMU industry-average EPD (CMHA, 2024). | x=462.9:Industry (multi | x=518.7:-
+x=246.9:Unweighted average of medium-weight subtype | x=463.0:unweighted)
+x=380.0:h
+x=246.9:values. Parent category baseline.**
+x=49.5:CMU, USA, lightweight, manufactured | x=214.1:395 | x=246.9:USA CMU industry-average EPD (CMHA, 2024) | x=462.9:Industry (single)
+x=89.0:f
+x=49.5:aggregate
+x=49.5:CMU, USA, lightweight, natural | x=214.1:286 | x=246.9:USA CMU industry-average EPD (CMHA, 2024) | x=462.9:Industry (single)
+x=187.9:g
+x=49.5:aggregate and industrial byproducts
+x=49.5:CMU, USA, lightweight | x=214.1:340 | x=246.9:USA CMU industry-average EPD (CMHA, 2024). | x=462.9:Industry (multi | x=518.7:-
+x=246.9:Unweighted average of lightweight subtype values. | x=463.0:unweighted)
+x=351.8:h
+x=246.9:Parent category baseline.**
+x=45.4:*See Section 2.4 for baseline methods and data source representativeness approaches. Where the baseline method = “industry
+x=45.4:(single),” “industry (multi-weighted),” or “industry (multi-unweighted),” CLF used the “industry data” representativeness assessment
+x=45.4:approach (not listed here in the table).
+x=45.4:a
+x=49.6:Corresponds to CMHA industry-average EPD product type “NW1” (CMHA, 2024)
+x=45.4:b
+x=49.9:Corresponds to CMHA industry-average EPD product type “NW2” (CMHA, 2024)
+x=45.4:c
+x=49.3:Corresponds to CMHA industry-average EPD product type “NW3” (CMHA, 2024)
+x=45.4:d
+x=49.9:Corresponds to CMHA industry-average EPD product type “MW-M” (CMHA, 2024)
+x=45.4:e
+x=50.1:Corresponds to CMHA industry-average EPD product type “MW-N” (CMHA, 2024)
+x=45.4:f
+x=48.9:Corresponds to CMHA industry-average EPD product type “LW-M” (CMHA, 2024)
+x=45.4:g
+x=50.2:Corresponds to CMHA industry-average EPD product type “LW-N” (CMHA, 2024)
+x=45.4:h
+x=50.4:To appropriately apply baselines for medium- and lightweight CMU in a particular U.S. location, CLF recommends that users
+x=45.3:determine the locally available aggregate type(s). Where only one aggregate type is available (lightweight manufactured aggregates | x=539.9:or
+x=45.3:natural and/or industrial byproduct aggregates), CLF recommends using the corresponding aggregate-type-specific CMU baseline.
+x=45.3:Where both aggregate types are available (lightweight manufactured aggregates | x=348.3:and | x=364.5:natural and/or industrial byproduct aggregates),
+x=45.3:recommends using the (aggregate-agnostic) parent category baseline. See “Similar product types and parent vs. child baselines” in
+x=45.3:Section 2.2 for additional guidance.
+x=45.4:66 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 68 ===
+x=45.4:Industry EPD representativeness information. | x=229.6:USA CMU industry-average EPD (CMHA, 2024). The EPD uses data from 35
+x=45.4:manufacturing plants located in the USA. CLF does not know the total number of U.S. plants, but it is likely several hundred. A 2021 U.S.
+x=45.4:Department of Commerce publication reported 690 block and brick manufacturing locations (Under-Secretary for Economic Affairs,
+x=45.4:2021).
+x=213.6:3
+x=45.4:Table 3.2.3. Canada CMU baselines per 1 m | x=216.7:.
+x=462.9:Baseline method;
+x=201.9:Baseline | x=462.9:Representativeness
+x=201.9:GWP | x=462.9:assessment
+x=49.5:Product type | x=201.9:(kg CO | x=226.6:2e) | x=246.9:Data source and notes | x=462.9:approach*
+x=49.5:CMU, Eastern Canada, normal weight | x=214.1:200 | x=246.9:Canada CMU industry-average EPD (CCMPA, 2022). | x=462.9:Industry (multi | x=518.7:-
+x=49.5:(all cement types) | x=246.9:Unweighted average of "GU SCM" and "GUL SCM" | x=463.0:unweighted)
+x=246.9:subtypes. Parent category baseline.
+x=49.5:CMU, Eastern Canada, normal weight, | x=214.1:205 | x=246.9:Canada CMU industry-average EPD (CCMPA, 2022) | x=462.9:Industry (single)
+x=49.5:GU SCM
+x=49.5:CMU, Eastern Canada, normal weight, | x=214.1:191 | x=246.9:Canada CMU industry-average EPD (CCMPA, 2022) | x=462.9:Industry (single)
+x=49.5:GUL SCM
+x=49.5:CMU, Eastern Canada, lightweight (all | x=214.1:170 | x=246.9:Canada CMU industry-average EPD (CCMPA, 2022). | x=462.9:Industry (multi | x=518.7:-
+x=49.5:cement types) | x=246.9:Unweighted average of "GU SCM" and "GUL SCM" | x=463.0:unweighted)
+x=380.7:a
+x=246.9:subtypes. Parent category baseline.
+x=49.5:CMU, Eastern Canada, lightweight, GU | x=214.1:177 | x=246.9:Canada CMU industry-average EPD (CCMPA, 2022) | x=462.9:Industry (single)
+x=49.5:SCM
+x=49.5:CMU, Eastern Canada, lightweight, | x=214.1:164 | x=246.9:Canada CMU industry-average EPD (CCMPA, 2022) | x=462.9:Industry (single)
+x=49.5:GUL SCM
+x=49.5:CMU, Western Canada, normal weight | x=214.1:240 | x=246.9:Canada CMU industry-average EPD (CCMPA, 2022). | x=462.9:Industry (multi | x=518.7:-
+x=49.5:(all cement types) | x=246.9:Unweighted average of "GU SCM" and "GUL SCM" | x=463.0:unweighted)
+x=246.9:subtypes. Parent category baseline.
+x=49.5:CMU, Western Canada, normal weight, | x=214.1:252 | x=246.9:Canada CMU industry-average EPD (CCMPA, 2022) | x=462.9:Industry (single)
+x=49.5:GU SCM
+x=49.5:CMU, Western Canada, normal weight, | x=214.1:232 | x=246.9:Canada CMU industry-average EPD (CCMPA, 2022) | x=462.9:Industry (single)
+x=49.5:GUL SCM
+x=49.5:CMU, Western Canada, lightweight (all | x=214.1:210 | x=246.9:Canada CMU industry-average EPD (CCMPA, 2022). | x=462.9:Industry (multi | x=518.7:-
+x=49.5:cement types) | x=246.9:Unweighted average of "GU SCM" and "GUL SCM" | x=463.0:unweighted)
+x=246.9:subtypes. Parent category baseline.
+x=49.5:CMU, Western Canada, lightweight, GU | x=214.1:214 | x=246.9:Canada CMU industry-average EPD (CCMPA, 2022) | x=462.9:Industry (single)
+x=49.5:SCM
+x=49.5:CMU, Western Canada, lightweight, | x=214.1:198 | x=246.9:Canada CMU industry-average EPD (CCMPA, 2022) | x=462.9:Industry (single)
+x=49.5:GUL SCM
+x=45.4:*See Section 2.4 for baseline methods and data source representativeness approaches. Where the baseline method = “industry
+x=45.4:(single),” “industry (multi-weighted),” or “industry (multi-unweighted), CLF used the “industry data” representativeness assessment
+x=45.4:approach (not listed here in the table).
+x=45.4:a
+x=49.6:To appropriately apply baselines for CMU in a particular location in Canada, CLF recommends that users determine the available
+x=45.4:cement type(s) in that location. Where CMU with only one cement type (GU or GUL) is available, CLF recommends using the cement-
+x=45.4:specific CMU baseline. Where both GU and GUL are available, CLF recommends using the combined parent category baseline. See
+x=45.4:“Similar product types and parent vs. child baselines” in Section 2.2 for additional guidance.
+x=45.4:67 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 70 ===
+x=45.4:ASTM/NSF extended this PCR’s validity to June 2025.
+x=45.4:EPD data availability and distribution
+x=45.4:CLF’s EPD dataset includes one industry-average EPD and several product EPD data points. All of the
+x=45.4:product EPD data points are from one EPD document (i.e., PDF) covering multiple different products from
+x=45.4:one manufacturer’s facility in Utah, USA. The available digitized EPD data were reported in a different
+x=45.4:declared unit compared to that of the original EPD and PCR, and did not appear to be converted in a clear
+x=45.4:or consistent manner. Therefore, CLF did not have reliable product EPD data for brick and does not
+x=45.4:include here the charts and data for brick that appear for other categories in this report.
+x=45.4:CLF Baseline GWP values, methods, and data sources
+x=184.6:3
+x=45.4:Table 3.2.4. Brick baselines per 1 m | x=187.7:.
+x=462.9:Baseline method;
+x=201.9:Baseline | x=462.9:Representativeness
+x=201.9:GWP | x=462.9:assessment
+x=49.5:Product type | x=201.9:(kg CO | x=226.6:2e) | x=246.9:Data source and notes | x=462.9:approach*
+x=49.5:Clay brick | x=214.1:503 | x=246.9:Clay brick industry-average EPD (Brick Industry | x=462.9:Industry (single);
+x=246.9:Association, 2020) | x=462.9:industry data
+x=45.4:*See Section 2.4 for baseline methods and data source representativeness approaches.
+x=45.4:Industry EPD representativeness information. | x=229.6:Clay brick industry-average EPD (Brick Industry Association, 2020). “The LCI is
+x=45.4:assembled with data shared by 13 brick producers through a survey of 2018 operations. The study represents 31% of 2018 U.S. brick
+x=45.4:production and 48% of 2018 Canadian brick production. Overall, the study captures 32% of 2018 brick production across the U.S. and
+x=45.4:Canada.” The EPD is based on data from three different clay brick production technologies: stiff mud (83% of production used in the
+x=45.4:EPD), soft mud (5%), and stiff and soft mud (13%). “About 90% of brick in the U.S. and 100% in Canada are produced by the stiff-mud
+x=45.4:process…making this EPD representative of the technologies used in these countries” (BIA, 2020).
+x=45.4:69 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 76 ===
+x=45.4:CLF Baseline GWP values, methods, and data sources
+x=45.4:Table 3.3.2. Rebar baselines per 1 metric ton.
+x=462.9:Baseline method;
+x=201.9:Baseline | x=462.9:Representativeness
+x=201.9:GWP | x=462.9:assessment
+x=49.5:Product type | x=201.9:(kg CO | x=226.6:2e) | x=246.9:Data source and notes | x=462.9:approach*
+x=49.5:Rebar, unfabricated | x=214.1:753 | x=246.9:Rebar industry-average EPD (CRSI, 2022). CLF | x=462.9:Industry (single);
+x=246.9:converted from the industry EPD's fabricated result to | x=462.9:industry data
+x=317.1:a
+x=246.9:unfabricated GWP.
+x=49.5:Rebar, fabricated | x=214.1:854 | x=246.9:Rebar industry-average EPD (CRSI, 2022) | x=462.9:Industry (single);
+x=462.9:industry data
+x=45.4:*See Section 2.4 for baseline methods and data source representativeness approaches.
+x=45.4:a
+x=49.6:Calculation note: unfabricated baseline value converted from fabricated industry EPD result using Equation 2 and the following values:
+x=63.4: | x=81.4:GWP | x=98.4:FabA1 | x=115.4:= 778 kg CO | x=158.8:2 | x=161.8:e (CRSI, 2022)
+x=173.8:20
+x=63.3: | x=81.3:1 + W = 1.033 metric tons
+x=45.4:Industry EPD representativeness information. | x=229.6:Rebar industry-average EPD (CRSI, 2022). This industry EPD is based on data from 19
+x=45.4:steel mills (five companies) and 17 fabrication facilities (10 companies) in the US, including a mix of geographic locations in all four
+x=45.4:continental US time zones. The proportion of total North American production is not disclosed. The EPD provides the range of
+x=45.4:fabrication facility GWP results, including the minimum, maximum, mean, and median facility GWP across all facilities in their study.
+x=45.4:Structural Steel
+x=45.4:Category description
+x=45.4:Structural steel is a broad family of carbon steel product types for structural uses, specified by ASTM
+x=45.4:standards for building construction. CLF includes the following product types of structural steel in this
+x=45.4:report, with differentiation between unfabricated and fabricated versions for each:
+x=63.4:● | x=81.3:Hot-rolled structural sections: | x=216.7:a family of W-, S-, C-, and MC- shapes and angles, “produced at a
+x=81.3:mill whose primary output is heavy structural sections intended for subsequent fabrication and
+x=81.3:installation in buildings, bridges, and other structural applications” (John Beath Environmental,
+x=81.3:2025).
+x=99.3:○ | x=117.3:Separate baselines for unfabricated and fabricated. Unfabricated hot-rolled sections are
+x=117.3:mill products per the PCR system boundary designations.
+x=99.3:○ | x=117.3:Per AISC’s definition (JBE, 2025), this product type excludes the following hot-rolled
+x=117.3:shapes: H-piles, sheet pile, railroad rail, crane rail, products originating from a “bar mill,”
+x=117.3:such as rebar, MBQ, rod, and wire; “junior” sections, such as those under 8 inches in
+x=117.3:depth; and miscellaneous M-shapes.
+x=63.3:● | x=81.3:Steel plate: | x=133.8:a family of flat steel products commonly produced through hot rolling and with
+x=81.3:multiple layers compressed together, generally thicker than 6 mm or ¼”.
+x=99.3:○ | x=117.3:Separate baselines for unfabricated and fabricated. Unfabricated steel plate is a mill
+x=117.3:product.
+x=45.4:20
+x=54.9:CRSI provided this industry-average value for rebar (A. Trygestad, personal communication, 2022).
+x=45.4:75 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 81 ===
+x=45.4:CLF baseline values, methods, and data sources
+x=45.4:Table 3.3.4. Structural steel baselines per 1 metric ton.
+x=462.9:Baseline method;
+x=201.9:Baseline | x=462.9:Representativeness
+x=201.9:GWP | x=462.9:assessment
+x=49.5:Product type | x=201.9:(kg CO | x=226.6:2e) | x=246.9:Data source and notes | x=462.9:approach*
+x=49.5:Hot-rolled sections, unfabricated | x=214.1:901 | x=246.9:Hot-rolled structural steel sections industry-average | x=462.9:Industry (single)
+x=246.9:LCA report (JBE, 2025)
+x=49.5:Hot-rolled sections, fabricated | x=210.8:1,080 | x=246.9:Hot-rolled structural steel sections industry-average | x=462.9:Industry (single)
+x=246.9:LCA report (JBE, 2025)
+x=49.5:Steel plate, unfabricated | x=210.8:1,480 | x=246.9:Steel plate industry-average EPD (AISC, 2021b). CLF | x=462.9:Industry (single)
+x=246.9:converted from the industry EPD's fabricated result to
+x=318.9:a
+x=246.9:unfabricated GWP.
+x=49.5:Steel plate, fabricated | x=210.8:1,730 | x=246.9:Steel plate industry-average EPD (STI, 2021) | x=462.9:Industry (single)
+x=49.5:HSS, unfabricated | x=210.8:1,710 | x=246.9:HSS industry-average EPD (STI, 2021) | x=462.9:Industry (single)
+x=49.5:HSS, fabricated | x=210.8:1,990 | x=246.9:Fabricated HSS industry-average EPD (AISC, 2021a) | x=462.9:Industry (single)
+x=45.4:*See Section 2.4 for baseline methods and data source representativeness approaches. Where the baseline method = “industry
+x=45.4:(single),” “industry (multi-weighted),” or “industry (multi-unweighted),” CLF used the “industry data” representativeness assessment
+x=45.4:approach (not listed here in the table).
+x=45.4:a
+x=49.6:Calculation note: unfabricated baseline value converted from fabricated industry EPD result using Equation 2 and the following values:
+x=63.4: | x=81.4:GWP | x=99.1:FabA1 | x=116.1:= 1,590 kg CO | x=166.2:2 | x=169.2:e (AISC, 2021c)
+x=63.4: | x=81.4:1 + W = 1.077 metric tons (AISC et al., 2024)
+x=45.4:Industry EPD representativeness information
+x=63.4: | x=81.4:Hot-rolled structural steel sections industry-average LCA report (JBE, 2025). AISC commissioned this industry-average
+x=81.4:background LCA report for the purpose of supporting an updated industry-average EPD for hot-rolled structural steel
+x=81.4:sections. The study is based on data from “100% of hot-rolled structural steel sections production in the US, as well as 80
+x=81.4:fabricator facilities dispersed throughout the US.” It provides summary statistics regarding the range of impacts by facility.
+x=81.4:Although the report has not yet undergone external review at the time of this writing, it provides information related to all of
+x=81.4:ISO 21930’s criteria for average EPDs. It is US-focused, but CLF deems this as sufficiently representative given that the US is
+x=81.4:the dominant producer of North American steel (Statista, 2025).
+x=63.4: | x=81.4:Steel plate industry-average EPD (AISC, 2021b). This industry-average EPD is based on three (out of four total) major US
+x=81.4:producers, which constitute approximately 70-80% of North American steel plate production (including for construction and
+x=170.4:23
+x=81.4:non-construction | x=148.6:uses).
+x=63.4: | x=81.3:HSS industry-average EPD (STI, 2021) and Fabricated HSS industry-average EPD (AISC, 2021a). The two industry-average EPDs
+x=81.3:for HSS (unfabricated and fabricated) are based on eight (out of approximately 10-12 total) North American manufacturers,
+x=381.3:24
+x=81.3:which together constitute approximately 60-65% of North American | x=337.0:production.
+x=45.4:Additional notes and guidance
+x=45.4:Canada structural steel manufacturing. | x=221.0:The cited industry-average EPDs aim to represent North
+x=45.4:American steel. The Canadian Institute of Steel Construction published Canada-specific industry-average
+x=45.4:23
+x=53.1:AISC provided the estimate of industry representation (J. Cross & M. Puchtel, personal communication, 2022).
+x=45.4:24
+x=53.1:AISC provided the estimate of industry representation (J. Cross & M. Puchtel, personal communication, 2021).
+x=45.4:80 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 83 ===
+x=45.4:Figure 3.3.16. Count of product EPD plant locations by state/province.
+x=45.4:CLF’s data QA intensity for this category was high. See Appendix B for more information.
+x=45.4:CLF Baseline GWP values, methods, and data sources
+x=45.4:Table 3.3.6. Cold-formed framing baseline per 1 metric ton.
+x=462.9:Baseline method;
+x=201.9:Baseline | x=462.9:Representativeness
+x=201.9:GWP | x=462.9:assessment
+x=49.5:Product type | x=201.9:(kg CO | x=226.6:2e) | x=246.9:Data source and notes | x=462.9:approach*
+x=49.5:Cold-formed steel framing | x=210.8:2,440 | x=246.9:Cold-formed steel framing industry-average EPD (SFIA, | x=462.9:Industry (single)
+x=246.9:2021)
+x=45.4:*See Section 2.4 for baseline methods and data source representativeness approaches.
+x=45.4:Industry EPD representativeness information. | x=229.6:Steel framing industry-average EPD (SFIA, 2021). This industry EPD is based on a
+x=45.4:production-weighted average of data from ten North American cold-formed steel framing manufacturing companies, with one
+x=45.4:manufacturing facility for each company. The proportion of total North American production used as primary data in the EPD is not
+x=45.4:disclosed. The EPD provides a range of facility GWP results in their dataset, including the minimum, maximum, mean, and median
+x=45.4:facility GWP across all facilities in their study.
+x=45.4:Steel Deck
+x=45.4:Category description
+x=45.4:Steel deck products are panels with a repeating pattern of parallel ribs that serve as the form and/or
+x=45.4:positive reinforcement for concrete floor and roof slabs, or as the primary supporting surface for roofing
+x=45.4:materials (SDI, 2022).
+x=63.4:● | x=81.3:Steel deck: | x=132.0:ribbed panels — galvanized or uncoated (to which paint can be later applied).
+x=81.3:Typical steel decking panels are 38 - 76 mm (1-½” - 3”) in depth and manufactured from 22 - 16
+x=45.4:82 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 85 ===
+x=45.4:Figure 3.3.19. Count of product EPD plant locations by state/province.
+x=45.4:In addition to EC3, CLF also collected EPD data from AISC, which maintains a list of current steel deck
+x=69.1:25
+x=45.4:EPDs.
+x=45.4:CLF’s data QA intensity for this category was medium. See Appendix B for more information.
+x=45.4:CLF Baseline GWP values, methods, and data sources
+x=45.4:Table 3.3.8. Steel deck baseline per 1 metric ton.
+x=462.9:Baseline method;
+x=201.9:Baseline | x=462.9:Representativeness
+x=201.9:GWP | x=462.9:assessment
+x=49.5:Product type | x=201.9:(kg CO | x=226.6:2e) | x=246.9:Data source and notes | x=462.9:approach*
+x=49.5:Steel deck | x=210.8:2,330 | x=246.9:Steel deck industry-average EPD (SDI, 2022) | x=462.9:Industry (single);
+x=462.9:industry data
+x=45.4:*See Section 2.4 for baseline methods and data source representativeness approaches.
+x=45.4:Industry EPD representativeness information. | x=229.6:This industry EPD is based on a production-weighted average of data from 18 North
+x=45.4:American steel deck manufacturing companies in the United States and based on steel produced in North America. The proportion of
+x=45.4:total North American production is not disclosed. The EPD provides a range of facility GWP results in their dataset, including the
+x=45.4:minimum, maximum, mean, and median facility GWP across all facilities in their study.
+x=45.4:Additional notes and guidance
+x=45.4:Canada manufacturing data. | x=173.4:The cited industry-average EPD aims to represent North American steel.
+x=45.4:The Canadian Institute of Steel Construction published a Canada-specific industry-average EPD for cold-
+x=45.4:formed steel panels (CISC, 2025). Such a data source may be appropriate for developing a steel deck
+x=45.4:baseline value specific to Canadian production.
+x=45.4:25
+x=53.1:AISC’s EPD list: | x=110.7:aisc.org/epds | x=161.4:. CLF’s dataset excludes three Canadian steel deck EPDs listed on AISC’s website that
+x=45.3:use an atypical PCR.
+x=45.4:84 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 91 ===
+x=45.4:Figure 3.4.3 | x=92.2:. Count of product EPD plant locations by state/province.
+x=45.4:CLF’s data QA intensity for this category was low. See Appendix B for more information.
+x=45.4:CLF Baseline GWP values, methods, and data sources
+x=45.4:Table 3.4.2. Aluminum extrusion baselines per 1 metric ton.
+x=462.9:Baseline method;
+x=201.9:Baseline | x=462.9:Representativeness
+x=201.9:GWP | x=462.9:assessment
+x=49.5:Product type | x=201.9:(kg CO | x=226.6:2e) | x=246.9:Data source and notes | x=462.9:approach*
+x=49.5:Aluminum extrusions, mill finish | x=208.5:10,300 | x=246.9:Aluminum extrusions industry-average EPD (AEC, | x=462.9:Industry (single)
+x=246.9:2022a)
+x=49.5:Aluminum extrusions, anodized | x=208.5:10,800 | x=246.9:Aluminum extrusions industry-average EPD (AEC, | x=462.9:Industry (single)
+x=246.9:2022a)
+x=49.5:Aluminum extrusions, painted | x=208.5:11,700 | x=246.9:Aluminum extrusions industry-average EPD (AEC, | x=462.9:Industry (single)
+x=246.9:2022a)
+x=49.5:Aluminum extrusions, thermally | x=208.5:11,800 | x=246.9:Thermally improved aluminum extrusions industry- | x=462.9:Industry (single)
+x=49.5:improved, anodized | x=246.9:average EPD (AEC, 2022b)
+x=49.5:Aluminum extrusions, thermally | x=208.5:12,700 | x=246.9:Thermally improved aluminum extrusions industry- | x=462.9:Industry (single)
+x=49.5:improved, painted | x=246.9:average EPD (AEC, 2022b)
+x=45.4:*See Section 2.4 for baseline methods and data source representativeness approaches. Where the baseline method = “industry
+x=45.4:(single),” “industry (multi-weighted),” or “industry (multi-unweighted),” CLF used the “industry data” representativeness assessment
+x=45.4:approach (not listed here in the table).
+x=45.4:Industry EPD representativeness information. | x=229.6:Aluminum extrusions industry-average EPD (AEC, 2022b) and thermally improved
+x=45.4:aluminum extrusions industry-average EPD (AEC, 2022b). “The information in this document is based on information supplied by 8 AEC
+x=45.4:member companies in the U.S. and Canada. The data comes from 31 separate production facilities, with a total of nearly 100 extrusion
+x=45.4:presses ranging in size from 6" to 18"circle size, 10 anodizing facilities, 10 paint facilities (liquid and powder), 6 thermal management
+x=45.4:90 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 93 ===
+x=45.4:CLF Baseline GWP values, methods, and data sources
+x=45.4:Table 3.4.3. Aluminum sheet baseline per 1 metric ton.
+x=462.9:Baseline method;
+x=201.9:Baseline | x=462.9:Representativeness
+x=201.9:GWP | x=462.9:assessment
+x=49.5:Product type | x=201.9:(kg CO | x=226.6:2e) | x=246.9:Data source and notes | x=462.9:approach*
+x=49.5:Aluminum sheet | x=210.8:3,820 | x=246.9:Aluminum sheet industry-average EPD (AA, 2022) | x=462.9:Industry (single)
+x=45.4:*See Section 2.4 for baseline methods and data source representativeness approaches. Where the baseline method = “industry
+x=45.4:(single),” “industry (multi-weighted),” or “industry (multi-unweighted),” CLF used the “industry data” representativeness assessment
+x=45.4:approach (not listed here in the table).
+x=45.4:Industry EPD representativeness information. | x=229.6:Aluminum sheet industry-average EPD (AA, 2022a). “This EPD covers the production of
+x=45.4:aluminum plates and sheets, excluding aluminum foil. The results represent an average across all aluminum sheets and plates
+x=45.4:manufactured in North America (United States and Canada). Averages are obtained through aggregating production-weighted data
+x=45.4:from the participating companies…Data were collected for sheet aluminum produced by various AA members throughout North
+x=45.4:America.”
+x=45.4:92 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 97 ===
+x=45.4:CLF Baseline GWP values, methods, and data sources
+x=216.4:3
+x=45.4:Table 3.5.2. Sawn lumber baselines per 1 m | x=219.6:.
+x=462.9:Baseline method;
+x=201.9:Baseline | x=462.9:Representativeness
+x=201.9:GWP | x=462.9:assessment
+x=49.5:Product type | x=201.9:(kg CO | x=226.6:2e) | x=246.9:Data source and notes | x=462.9:approach*
+x=117.1:a
+x=49.5:Softwood Lumber | x=213.0:63.1 | x=246.9:North American softwood lumber industry-average EPD | x=462.9:Industry (single)
+x=246.9:(AWC & CWC, 2020e)
+x=49.5:Softwood lumber, U.S. Inland | x=213.0:71.4 | x=246.9:U.S. Inland Northwest softwood lumber industry- | x=462.9:Industry (single)
+x=49.5:Northwest | x=246.9:average EPD (AWC 2024a)
+x=49.5:Softwood lumber, U.S. Southern | x=213.0:90.4 | x=246.9:U.S. Southern softwood lumber industry-average EPD | x=462.9:Industry (single)
+x=246.9:(AWC 2024c)
+x=49.5:Softwood lumber, U.S. Pacific Coast | x=213.0:73.8 | x=246.9:U.S. Pacific Coast softwood lumber industry-average | x=462.9:Industry (single)
+x=246.9:EPD (AWC 2024b)
+x=49.5:Softwood lumber, British Columbia | x=213.0:45.9 | x=246.9:British Columbia softwood lumber industry-average | x=462.9:Industry (single)
+x=246.9:EPD (Forestry Innovation Investment, 2023b)
+x=49.5:Redwood Lumber | x=213.0:38.0 | x=246.9:Redwood lumber industry-average EPD (AWC, 2020) | x=462.9:Industry (single)
+x=45.4:*See Section 2.4 for baseline methods and data source representativeness approaches. Where the baseline method = “industry
+x=45.4:(single),” “industry (multi-weighted),” or “industry (multi-unweighted),” CLF used the “industry data” representativeness assessment
+x=45.4:approach (not listed here in the table).
+x=45.4:a
+x=50.2:User note: | x=92.9:The North American industry-average baseline is appropriate to use for comparisons when softwood lumber from all
+x=45.4:regions is available to the project, and appropriate to use as a data source when more specific sourcing information is not available.
+x=45.4:Industry EPD representativeness information.
+x=63.4: | x=81.3:North American softwood lumber industry-average EPD (AWC & CWC, 2020e). This EPD is based on softwood lumber
+x=81.3:production in Canada and the four regions in the US. It is based on data from 51 mills, with 23 of them located in Canada and
+x=81.3:28 located in the United States. These mills used for primary data from each region constitute 4–13% of the total regional
+x=81.3:production volume, depending on the region.
+x=63.3: | x=81.3:U.S. Inland Northwest softwood lumber industry-average EPD (AWC, 2024a). This industry-average EPD is based on softwood
+x=81.3:lumber production in eastern Oregon, eastern Washington, Idaho, and Montana. The Inland Northwest region constitutes 9%
+x=81.3:of total U.S. softwood lumber production capacity. The EPD’s participating facilities constitute over 44% of the regional
+x=81.3:capacity.
+x=63.3: | x=81.3:U.S. Southern softwood lumber industry-average EPD (AWC, 2024c). This industry-average EPD is based on softwood lumber
+x=81.3:production in the 13 states of Tennessee, Texas, Florida, Louisiana, North Carolina, Kentucky, Arkansas, Virginia, Oklahoma,
+x=81.3:Mississippi, Georgia, South Carolina, and Alabama. The Southern region constitutes 56% of total U.S. softwood lumber
+x=81.3:production capacity. The EPD’s participating facilities constitute 53% of the regional capacity.
+x=63.3: | x=81.3:U.S. Pacific Coast softwood lumber industry-average EPD (AWC, 2024b). This industry-average EPD is based on softwood
+x=81.3:lumber production, primarily in western Oregon and eastern Washington, split along the Cascade Mountain crest, and
+x=81.3:California. The Pacific Coast region constitutes 29% of total U.S. softwood lumber production capacity. The EPD’s
+x=81.3:participating facilities constitute 54% of the regional capacity.
+x=63.3: | x=81.3:British Columbia softwood lumber industry-average EPD (Forest Innovation Investment, 2023b). This industry-average EPD is
+x=81.3:based on softwood lumber production primary data from 13 active mills in 2020. The facilities used constitute more than 50%
+x=81.3:of the total lumber production in British Columbia.
+x=45.4:96 | x=60.2:2025 CLF North American Material Baselines | x=230.4:| Carbon Leadership Forum
+=== page 103 ===
+x=45.4:Figure 3.5.9. Count of product EPD plant locations by state/province. | x=319.2:There is an additional CLT EPD (excluded
+x=45.4:from the final dataset due to its use of a different PCR) for a facility in Illinois.
+x=45.4:CLF’s data QA intensity for CLT was high. CLF reviewed each current CLT product EPD and engaged with
+x=45.4:industry experts for input. CLF’s data QA intensity in this category for product types other than CLT was
+x=45.4:low. See Appendix B for more information.
+x=45.4:CLF Baseline GWP values, methods, and data sources
+x=212.3:3
+x=45.4:Table 3.5.6. Mass timber baselines per 1 m | x=215.5:.
+x=165.9:Baseline | x=440.4:Baseline method;
+x=165.9:GWP | x=440.4:Representativeness
+x=49.5:Product type | x=165.9:(kg CO | x=190.6:2e) | x=224.4:Data source and notes | x=440.4:assessment approach*
+x=49.5:Cross laminated timber | x=184.9:134 | x=224.4:Collection of North America CLT product EPDs, | x=440.4:Product (unweighted);
+x=506.4:a
+x=49.5:(CLT) | x=224.4:unweighted average. | x=440.4:sampling fraction
+x=49.5:CLT, British Columbia | x=184.9:101 | x=224.4:BC CLT industry-average EPD (Forestry Innovation | x=440.4:Industry (single)
+x=224.4:Investment, 2023c)
+x=49.5:CLT, Eastern Canada | x=187.1:96 | x=224.4:Collection of regional CLT product EPDs (Nordic | x=440.4:Product (unweighted);
+x=506.4:b
+x=224.4:Structures; 2023; Element5 LP - Modern Timber | x=440.4:sampling fraction
+x=224.4:Buildings, 2022), unweighted average.
+x=49.5:CLT, Southern US | x=184.9:147 | x=224.4:Collection of regional CLT product EPDs (Mercer Mass | x=440.4:Product (unweighted);
+x=506.4:c
+x=224.4:Timber, 2025a; SmartLam North America, 2021a), | x=440.4:sampling fraction
+x=224.4:unweighted average.
+x=49.5:CLT, Western US | x=184.9:156 | x=224.4:Collection of regional CLT product EPDs (Mercer Mass | x=440.4:Product (unweighted);
+x=506.4:d
+x=224.4:Timber, 2025b; SmartLam North America, 2021b; | x=440.4:sampling fraction
+x=224.4:Vaagen Timbers, 2021), unweighted average.
+x=49.5:Mass ply panel (MPP) | x=184.9:259 | x=224.4:MPP product EPD (Freres Lumber Company, 2020) | x=440.4:Product (weighted);
+x=506.4:e
+x=440.4:sampling fraction
+x=45.4:102 | x=64.4:2025 CLF North American Material Baselines | x=234.6:| Carbon Leadership Forum
+=== page 117 ===
+x=45.4:CLF Baseline GWP values, methods, and data sources
+x=229.8:2
+x=45.4:Table 3.6.2. Board insulation baselines per 1 m | x=234.7:@ RSI-1.
+x=462.9:Baseline method;
+x=188.4:Baseline | x=462.9:Representativeness
+x=188.4:GWP | x=462.9:assessment
+x=49.5:Product type | x=188.4:(kg CO | x=213.1:2e) | x=233.4:Data source and notes | x=462.9:approach*
+x=49.5:Expanded polystyrene (EPS) Type I | x=199.5:2.53 | x=233.4:EPS industry-average EPD (EPS-IA, 2023). See EPD to scale | x=462.9:Industry (single)
+x=233.4:results for other EPS types.
+x=49.5:Fiberglass board | x=199.5:5.02 | x=233.4:Fiberglass board industry-average EPD (NAIMA, 2023c) | x=462.9:Industry (single)
+x=177.6:a
+x=49.5:Heavy density mineral wool board | x=199.5:6.82 | x=233.4:Heavy density mineral wool board industry-average EPD | x=462.9:Industry (single)
+x=233.4:(NAIMA, 2023e)
+x=49.5:Polyiso, aluminum foil facer | x=199.5:4.10 | x=233.4:Polyiso wall insulation boards industry-average EPD (PIMA, | x=462.9:Industry (single)
+x=233.4:2020b)
+x=49.5:Polyiso, GRF facer | x=199.5:2.11 | x=233.4:Polyiso roof insulation boards industry-average EPD (PIMA, | x=462.9:Industry (single)
+x=233.4:2020a)
+x=49.5:Polyiso, CGF facer | x=199.5:2.95 | x=233.4:Polyiso roof insulation boards industry-average EPD (PIMA, | x=462.9:Industry (single)
+x=233.4:2020a)
+x=49.5:Polyiso, wall | x=201.8:3.5 | x=233.4:Polyiso wall and roof insulation boards industry-average | x=462.9:Industry (multi | x=518.7:-
+x=233.4:EPDs (PIMA, 2020a; 2020b). Baseline = unweighted average | x=463.0:unweighted)
+x=233.4:of industry EPD values for aluminum-foil-faced and CGF
+x=233.4:polyiso boards. Parent category baseline.**
+x=49.5:Polyiso, roof | x=201.8:2.5 | x=233.4:Polyiso roof insulation boards industry-average EPD (PIMA, | x=462.9:Industry (multi | x=518.7:-
+x=233.4:2020a). Baseline = unweighted average of industry EPD | x=463.0:unweighted)
+x=233.4:values for GRF and CGF polyiso boards. Parent category
+x=233.4:baseline.**
+x=49.5:Extruded polystyrene (XPS) board, | x=201.8:8.9 | x=233.4:XPS product EPD (Owens Corning, 2024). Includes modules | x=462.9:Product (unweighted);
+x=528.9:b
+x=49.5:≤25 | x=64.7:psi | x=233.4:A1–A3, B1, and C4 to account for blowing agent emissions. | x=462.9:sampling fraction
+x=49.5:Extruded polystyrene (XPS) board, | x=199.5:10.9 | x=233.4:XPS product EPD (Owens Corning, 2024). Includes modules | x=462.9:Product (unweighted);
+x=528.9:b
+x=49.5:40 psi | x=233.4:A1–A3, B1, and C4 to account for blowing agent emissions. | x=462.9:sampling fraction
+x=49.5:Extruded polystyrene (XPS) board, | x=199.5:14.1 | x=233.4:XPS product EPD (Owens Corning, 2024). Includes modules | x=462.9:Product (unweighted);
+x=528.9:b
+x=49.5:60 psi | x=233.4:A1–A3, B1, and C4 to account for blowing agent emissions. | x=462.9:sampling fraction
+x=49.5:Extruded polystyrene (XPS) board, | x=199.5:20.1 | x=233.4:XPS product EPD (Owens Corning, 2024). Includes modules | x=462.9:Product (unweighted);
+x=528.9:b
+x=49.5:100 psi | x=233.4:A1–A3, B1, and C4 to account for blowing agent emissions. | x=462.9:sampling fraction
+x=49.5:Graphite polystyrene (GPS) | x=204.6:- | x=207.3:- | x=233.4:No sufficiently representative data source of North | x=462.9:None
+x=233.4:American production
+x=45.4:*See Section 2.4 for baseline methods and data source representativeness approaches. Where the baseline method = “industry
+x=45.4:(single),” “industry (multi-weighted),” or “industry (multi-unweighted),” CLF used the “industry data” representativeness assessment
+x=45.4:approach (not listed here in the table).
+x=45.4:**See “Similar product types and parent vs. child baselines” in Section 2.2.
+x=45.4:a
+x=49.6:User note: | x=92.3:Mineral wool board and blanket insulation GWP varies considerably with product density. For applications requiring a high-
+x=45.4:density product, it may be appropriate to adjust the baseline value. Future baselines may account for that variation more accurately
+x=45.4:than the current approach, which follows the NAIMA EPDs and simply separates all mineral wool board and blanket products into two
+x=45.4:“buckets” — those with a density less than 4.4 pcf and those with a density greater than 4.4 pcf.
+x=45.4:116 | x=64.4:2025 CLF North American Material Baselines | x=234.6:| Carbon Leadership Forum
+=== page 121 ===
+x=45.4:CLF Baseline GWP values, methods, and data sources
+x=236.8:2
+x=45.4:Table 3.6.4. Blanket insulation baselines per 1 m | x=241.8:@ RSI-1.
+x=467.4:Baseline method;
+x=201.9:Baseline | x=467.4:Representativeness
+x=201.9:GWP | x=467.4:assessment
+x=49.5:Product type | x=201.9:(kg CO | x=226.6:2e) | x=246.9:Data source and notes | x=467.4:approach*
+x=118.1:a
+x=49.5:Fiberglass blanket | x=213.0:1.06 | x=246.9:Fiberglass batt (faced) industry-average EPD (NAIMA, | x=467.4:Industry (single)
+x=246.9:2023a)
+x=128.4:b
+x=49.5:Mineral wool blanket | x=213.0:2.68 | x=246.9:Mineral wool light-density board industry-average EPD | x=467.4:Industry (single)
+x=246.9:(NAIMA, 2023f)
+x=49.5:Blanket insulation (general) | x=215.3:1.9 | x=246.9:Fiberglass batt (faced) and mineral wool light-density | x=467.4:Industry (multi | x=523.2:-
+x=246.9:board industry-average EPDs (NAIMA, 2023a; NAIMA, | x=467.5:unweighted)
+x=246.9:2023f). Unweighted average. Parent category baseline.**
+x=45.4:*See Section 2.4 for baseline methods and data source representativeness approaches. Where the baseline method = “industry
+x=45.4:(single),” “industry (multi-weighted),” or “industry (multi-unweighted),” CLF used the “industry data” representativeness assessment
+x=45.4:approach (not listed here in the table).
+x=45.4:**See “Similar product types and parent vs. child baselines” in Section 2.2.
+x=45.4:a
+x=50.2:In the future, CLF may provide separate baseline values for faced vs. unfaced fiberglass blankets. The provided value is based on the
+x=45.4:industry-average EPD for faced fiberglass batts; the industry-average EPD’s reported GWP for unfaced fiberglass (NAIMA, 2023b) is less
+x=45.4:than 5% different from that of the faced version.
+x=45.4:b
+x=50.5:Mineral wool blanket insulation GWP varies considerably with product density. Future baselines may account for that variation more
+x=45.3:accurately. The current approach, following the NAIMA EPDs, simply separates all mineral wool board and blanket products into two
+x=45.3:“buckets” — those with a density less than 4.4 pcf and those with a density greater than 4.4 pcf.
+x=45.3:Industry EPD representativeness information.
+x=63.3: | x=81.3:Fiberglass batt (faced) industry-average EPD (NAIMA, 2023a). The EPD lists four participating manufacturers. NAIMA covers all
+x=81.3:North American fiberglass insulation manufacturers.
+x=63.3: | x=81.3:Mineral wool light density board industry-average EPD (NAIMA, 2023f). NAIMA covers all North American mineral wool
+x=81.3:insulation manufacturers. The EPD lists three participating manufacturers.
+x=45.4:Foamed-in-Place Insulation
+x=45.4:Category description
+x=45.4:Foamed-in-place insulations are spray polyurethane foam (SPF) products that are made at the time of
+x=45.4:installation by combining two chemical components. When combined, these components react and
+x=45.4:expand quickly into foam at the point of application. They provide thermal insulation and air sealing to
+x=45.4:the building envelope — in framing cavities (such as between studs or rafters), continuously (such as over
+x=45.4:roof decks), or to fill specific gaps between elements (such as between window frames and wall framing).
+x=45.4:Primary types of foamed-in-place insulation, based on functional performance and as differentiated in
+x=45.4:the industry EPDs (SPFA, 2024a; SPFA, 2024b; SPFA, 2024c), include the following:
+x=63.4:● | x=81.3:Medium density closed-cell SPF | x=221.8:(ccSPF) (referred to simply as “closed-cell SPF” in the industry
+x=81.3:EPDs). This closed-cell foam is typically used in stud cavities or for air-sealing and can provide
+x=81.3:continuous insulation.
+x=45.4:120 | x=64.4:2025 CLF North American Material Baselines | x=234.6:| Carbon Leadership Forum
+=== page 146 ===
+x=45.4:CLF Baseline GWP values, methods, and data sources
+x=45.4:Table 3.9.2. Flat glass baseline per metric ton.
+x=462.9:Baseline method;
+x=201.9:Baseline | x=462.9:Representativeness
+x=201.9:GWP | x=462.9:assessment
+x=49.5:Product type | x=201.9:(kg CO | x=226.6:2e) | x=246.9:Data source and notes | x=462.9:approach*
+x=49.5:Flat glass | x=210.8:1,430 | x=246.9:Flat glass industry-average EPD (NGA, 2019) | x=462.9:Industry (single)
+x=45.4:*See Section 2.4 for baseline methods and data source representativeness approaches. Where the baseline method = “industry
+x=45.4:(single),” “industry (multi-weighted),” or “industry (multi-unweighted),” CLF used the “industry data” representativeness assessment
+x=45.4:approach (not listed here in the table).
+x=45.4:Industry EPD representativeness information. | x=229.6:Flat glass industry-average EPD (NGA, 2019). This industry EPD is based on flat glass
+x=45.4:produced by four NGA member companies, out of six total companies manufacturing flat glass in North America (NGA, 2025). The EPD
+x=45.4:expired at the end of 2024 and is based on the previous PCR for flat glass. Therefore, CLF has diminished confidence in its
+x=45.4:representativeness of the present-day industry. If NGA publishes a new industry-average EPD for flat glass, CLF recommends using the
+x=45.4:new industry EPD’s result in place of this baseline value.
+x=45.4:Additional notes and guidance
+x=45.4:Most flat glass EPDs do not report results by glass pane thickness. One manufacturer has separate EPDs
+x=45.4:for 3mm, 4mm, 6mm, and 12 mm-thick flat glass panes. The difference between the smallest GWP value
+x=45.4:(the 12mm product) and the largest GWP value (the 3mm product) is approximately 3%. Given this
+x=45.4:relatively small range, CLF deems it appropriate not to differentiate flat glass products by thickness when
+x=45.4:setting baseline values.
+x=45.4:Processed Glass
+x=45.4:Category description
+x=45.4:Processed glass describes flat glass that has undergone one or more of the following processing steps:
+x=45.4:coating, laminating, heat treatment, mechanical or chemical processing, or assembling multiple panes to
+x=45.4:form an insulated glazing unit (UL Environment, 2016). These treatments perform a wide range of
+x=45.4:functions and may be specified to improve the safety, fire rating, energy performance, aesthetics, or other
+x=45.4:features of the glass product. Some common examples of processed glass used in building applications
+x=45.4:include low-e glazing, tempered glass, and laminated glass, used in windows, doors, curtain walls,
+x=45.4:storefronts, and guardrails.
+x=45.4:CLF identifies two categories within the broader category of processed glass:
+x=63.4:● | x=81.3:Processed glass panes: | x=184.1:single panes that have undergone any of the processing steps listed
+x=81.3:above
+x=63.3:● | x=81.3:Insulated glazing unit (IGU): | x=206.9:factory-assembled units of two or more glass panes
+x=45.3:Insulated glass units (also called | x=182.0:insulating glass units | x=270.1:or | x=280.9:IGUs | x=299.5:) are typically used in a building’s exterior
+x=45.3:envelope. IGUs may be used in windows, doors, and glass walls. The IGU’s glass panes are separated by
+x=45.3:spacers and sealed to trap a layer of inert gas between the panes. This airspace slows heat transfer across
+x=45.3:the unit, making the assembly more energy efficient. The IGU includes the glass panes, spacer(s),
+x=45.4:145 | x=64.4:2025 CLF North American Material Baselines | x=234.6:| Carbon Leadership Forum
+=== page 154 ===
+x=45.4:Figure 3.10.3. Count of product EPD plant locations by state/province.
+x=45.4:CLF’s data QA intensity for this category was low. See Appendix B for more information. CLF did not
+x=45.4:confirm which EPDs for ½” gypsum board covered lightweight vs. normal-weight panels.
+x=45.4:CLF Baseline GWP values, methods, and data sources
+x=239.6:2 | x=274.1:2
+x=45.4:Table 3.10.2. Gypsum board baselines per 1000 ft | x=244.5:(92.9 m | x=277.3:).
+x=462.9:Baseline method;
+x=183.9:Baseline | x=462.9:Representativeness
+x=183.9:GWP | x=462.9:assessment
+x=49.5:Product type | x=183.9:(kg CO | x=208.6:2e) | x=233.4:Data source and notes | x=462.9:approach*
+x=49.5:Gypsum board, 1/2 in | x=198.4:207 | x=233.4:Gypsum board industry-average LCA report (ASMI, 2020) | x=462.9:Industry (single)
+x=49.5:Gypsum board, 5/8 in | x=198.4:277 | x=233.4:Gypsum board industry-average EPD (GA, 2020) | x=462.9:Industry (single)
+x=45.4:*See Section 2.4 for baseline methods and data source representativeness approaches. Where the baseline method = “industry
+x=45.4:(single),” “industry (multi-weighted),” or “industry (multi-unweighted),” CLF used the “industry data” representativeness assessment
+x=45.4:approach (not listed here in the table).
+x=45.4:Industry EPD representativeness information. | x=229.6:Gypsum board industry-average LCA report (Athena Sustainable Materials Institute,
+x=45.4:2020) and industry-average EPD (Gypsum Association (GA), 2020). In developing their industry EPD, the Gypsum Association (GA)
+x=45.4:commissioned this background LCA report that provides additional information on the study’s methods. The LCA report includes an
+x=45.4:assessment of ½” lightweight gypsum board that is not included in the industry EPD.
+x=45.4:GA member companies and their affiliates produce over 90% of the gypsum board consumed in the USA and Canada. Each member
+x=45.4:company participated in the study by providing data for at least one of their plants. 17 of 51 total gypsum board manufacturing plants
+x=45.4:were selected to represent the industry, based on representation by company, plant size, and geography. The study aims to represent
+x=45.4:USA manufacturing only. The EPD and LCA report do not disclose the percentage of North American production covered in the dataset.
+x=45.4:Additional notes and guidance
+x=45.4:Biogenic carbon: | x=121.3:Some gypsum board product EPDs account for biogenic carbon uptake and emissions
+x=45.4:in their GWP results. In such cases, the A1–A3 GWP result includes a “credit” (i.e., net negative GWP
+x=45.4:emission) for the uptake of biogenic carbon from the atmosphere by bio-based ingredients. Because this
+x=45.4:153 | x=64.4:2025 CLF North American Material Baselines | x=234.6:| Carbon Leadership Forum
+=== page 163 ===
+x=45.4:CLF Baseline GWP values, methods, and data sources
+x=212.3:2
+x=45.4:Table 3.10.8. Ceramic tile baseline per 1 m | x=215.4:.
+x=462.9:Baseline method;
+x=201.9:Baseline | x=462.9:Representativeness
+x=201.9:GWP | x=462.9:assessment
+x=49.5:Product type | x=201.9:(kg CO | x=226.6:2e) | x=246.9:Data source and notes | x=462.9:approach*
+x=49.5:Ceramic tile | x=213.0:14.1 | x=246.9:Ceramic tile industry-average EPD (TNCA, 2020) | x=462.9:Industry (single)
+x=45.4:*See Section 2.4 for baseline methods and data source representativeness approaches. Where the baseline method = “industry
+x=45.4:(single),” “industry (multi-weighted),” or “industry (multi-unweighted),” CLF used the “industry data” representativeness assessment
+x=45.4:approach (not listed here in the table).
+x=45.4:Industry EPD representativeness information. | x=229.6:Ceramic tile industry-average EPD (TNCA, 2020). This industry-average EPD is based on
+x=45.4:a weighted average of facility-level production data collected from TCNA members. The data is estimated to represent at least 85% of
+x=45.4:tile produced in the United States, Canada, and Mexico.
+x=45.4:Resilient Flooring
+x=45.4:Category description
+x=45.4:Resilient flooring is defined as a non-textile floor that characteristically bounces back from repeated
+x=45.4:traffic or compression. These flooring types are commonly used in commercial buildings that require
+x=45.4:durable floor finishes, such as education and healthcare buildings. Resilient flooring products are
+x=45.4:available in both roll and tile form and come in a wide range of colors, shapes, and sizes.
+x=45.4:CLF identifies the following resilient flooring product types for this report, aligning with the industry EPDs.
+x=63.4:● | x=81.3:Vinyl flooring: composed of polyvinyl chloride (PVC), pigments, plasticizers, fillers, extenders, and
+x=81.3:stabilizers with a vinyl or non-vinyl wear layer (RFCI, 2024a; RFCI, 2024b).
+x=99.3:ż | x=117.3:Homogeneous: cross-section has a uniform structure and composition
+x=99.3:ż | x=117.3:Heterogeneous: multi-layered, with a print layer, reinforcement layer, backing layer, and
+x=117.3:a high-performance finish.
+x=63.3:● | x=81.3:Luxury vinyl tile (LVT): a multi-layer flooring product with a high-performance finish, print layer
+x=81.3:(with digitized images of wood or stone, for example), backing layer, and other layers that vary by
+x=81.3:product (RFCI, 2024c; RFCI, 2024d).
+x=99.3:ż | x=117.3:Glue down: also referred to as LVT “dryback” flooring; materials include PVC, pigments,
+x=117.3:plasticizers, fillers, extenders, and stabilizers
+x=99.3:ż | x=117.3:Loose lay: also referred to as luxury vinyl plank (LVP); materials include PVC, pigments,
+x=117.3:plasticizers, fillers, extenders, and stabilizers
+x=63.3:● | x=81.3:Rubber sheet and tile: a vulcanized type of flooring that is composed of both synthetic and
+x=81.3:natural rubber, additives, and colorants. Flooring may either be homogeneous or heterogeneous;
+x=81.3:the industry EPD captures both types (RFCI, 2024e).
+x=63.3:● | x=81.3:Rigid core flooring:
+x=99.3:ż | x=117.3:Stone plastic/polymer composite (SPC): a type of LVT multi-layer flooring with a rigid
+x=117.3:SPC core sandwiched between a vinyl wear layer, print layer, and an optional acoustical
+x=45.4:162 | x=64.4:2025 CLF North American Material Baselines | x=234.6:| Carbon Leadership Forum
+=== page 177 ===
+x=63.4:3. | x=81.3:CLF added the A1, A2, and A3 GWP values to arrive at total A1–A3 baseline values, provided in
+x=134.1:49
+x=81.3:Table | x=106.8:3.11.2.
+x=45.4:Table 3.11.2. CLF baseline values for asphalt mixtures by functional category and location using the generic
+x=45.4:mix route. | x=88.3:All values are A1–A3 GWP in kg CO | x=214.7:2 | x=217.6:e / metric ton. Source: Miller et al. (2025).
+x=121.6:Typical sub-surface mix, | x=231.1:Typical surface mix, | x=322.2:Typical sub-surface mix, | x=428.7:Typical surface mix,
+x=66.6:State or
+x=131.5:unmodified binder, | x=232.4:unmodified binder, | x=337.3:modified binder, | x=435.1:modified binder,
+x=53.8:climate region
+x=137.1:NMAS > 12.5 mm | x=238.0:NMAS | x=262.8:≤ | x=269.3:12.5 mm | x=337.7:NMAS > 12.5 mm | x=435.6:NMAS | x=460.4:≤ | x=466.9:12.5 mm
+x=77.8:AL | x=162.0:60.8 | x=260.7:65.96 | x=362.6:69.8 | x=458.3:74.72
+x=77.5:AR | x=159.8:59.23 | x=260.7:64.39 | x=360.4:68.23 | x=458.3:73.15
+x=77.5:CA | x=159.8:51.38 | x=260.7:56.54 | x=360.4:60.38 | x=460.5:65.3
+x=76.9:CO | x=159.8:55.55 | x=260.7:60.71 | x=360.4:64.55 | x=458.3:69.47
+x=77.5:CT | x=159.8:50.14 | x=262.9:55.3 | x=360.4:59.14 | x=458.3:64.06
+x=78.1:FL | x=157.5:107.13 | x=258.4:112.29 | x=358.2:116.13 | x=456.0:121.05
+x=78.4:HI | x=157.5:138.91 | x=258.4:144.07 | x=358.2:147.91 | x=456.0:152.83
+x=79.1:IL | x=162.0:49.7 | x=260.7:54.86 | x=362.6:58.7 | x=458.3:63.62
+x=78.4:IN | x=159.8:55.63 | x=260.7:60.79 | x=360.4:64.63 | x=458.3:69.55
+x=77.7:KY | x=159.8:54.48 | x=260.7:59.64 | x=360.4:63.48 | x=460.5:68.4
+x=77.8:LA | x=159.8:92.22 | x=260.7:97.38 | x=358.2:101.22 | x=456.0:106.14
+x=76.8:MA | x=159.8:53.93 | x=260.7:59.09 | x=360.4:62.93 | x=458.3:67.85
+x=76.4:MD | x=159.8:53.62 | x=260.7:58.78 | x=360.4:62.62 | x=458.3:67.54
+x=78.0:MI | x=159.8:55.93 | x=260.7:61.09 | x=360.4:64.93 | x=458.3:69.85
+x=76.3:MN | x=159.8:53.43 | x=260.7:58.59 | x=360.4:62.43 | x=458.3:67.35
+x=77.0:NC | x=159.8:53.99 | x=260.7:59.15 | x=360.4:62.99 | x=458.3:67.91
+x=76.8:ND | x=159.8:61.82 | x=260.7:66.98 | x=360.4:70.82 | x=458.3:75.74
+x=77.4:NY | x=159.8:54.16 | x=260.7:59.32 | x=360.4:63.16 | x=458.3:68.08
+x=76.6:OH | x=159.8:55.29 | x=260.7:60.45 | x=360.4:64.29 | x=458.3:69.21
+x=76.9:OR | x=159.8:50.97 | x=260.7:56.13 | x=360.4:59.97 | x=458.3:64.89
+x=77.5:PA | x=162.0:57.7 | x=260.7:62.86 | x=362.6:66.7 | x=458.3:71.62
+x=77.5:SC | x=159.8:54.52 | x=260.7:59.68 | x=360.4:63.52 | x=458.3:68.44
+x=77.2:TN | x=159.8:56.91 | x=260.7:62.07 | x=360.4:65.91 | x=458.3:70.83
+x=77.8:TX | x=159.8:60.19 | x=260.7:65.35 | x=360.4:69.19 | x=458.3:74.11
+x=77.2:UT | x=159.8:54.67 | x=260.7:59.83 | x=360.4:63.67 | x=458.3:68.59
+x=76.5:WA | x=159.8:48.72 | x=260.7:53.88 | x=360.4:57.72 | x=458.3:62.64
+x=77.8:WI | x=159.8:49.99 | x=260.7:55.15 | x=360.4:58.99 | x=458.3:63.91
+x=62.8:Dry Freeze | x=159.8:55.03 | x=260.7:60.19 | x=360.4:64.03 | x=458.3:68.95
+x=56.5:Dry No Freeze | x=159.8:53.59 | x=260.7:58.75 | x=360.4:62.59 | x=458.3:67.51
+x=61.9:Wet Freeze | x=159.8:54.63 | x=260.7:59.79 | x=360.4:63.63 | x=458.3:68.55
+x=55.6:Wet No Freeze | x=159.8:69.85 | x=260.7:75.01 | x=360.4:78.85 | x=458.3:83.77
+x=45.4:49
+x=53.1:These values align with the Federal Highway Administration’s Low-Carbon Transportation Materials Grants
+x=45.3:program thresholds for asphalt (FHWA, 2025) (As of this writing, this FHWA publication from January 2025 is no longer
+x=45.3:available online.)
+x=45.4:176 | x=64.4:2025 CLF North American Material Baselines | x=234.6:| Carbon Leadership Forum
