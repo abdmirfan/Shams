@@ -16,6 +16,8 @@ import type { Viewport } from "../../viewport/viewport";
 import type { startTask } from "../progress";
 import type { ResultExport } from "../results";
 import { pvModule } from "./pv";
+import { skyModule } from "./sky";
+import { solarAccessModule } from "./solaraccess";
 
 export type AnalysisTab = "sun" | "climate" | "daylight" | "energy" | "urban" | "comfort" | "reports";
 
@@ -63,4 +65,4 @@ export interface AnalysisModule {
 }
 
 /** All V2 analysis panels, in display order within each tab. */
-export const ANALYSES: AnalysisModule[] = [pvModule];
+export const ANALYSES: AnalysisModule[] = [pvModule, skyModule, solarAccessModule];

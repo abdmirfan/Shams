@@ -956,6 +956,133 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
       },
     ],
   },
+
+  // ===================================================================== sky (src/urban/svf.ts)
+  sky: {
+    groups: [
+      {
+        en: "Sky directions", ar: "اتجاهات السماء",
+        eqs: [
+          {
+            en: "Equal-solid-angle hemisphere", ar: "نصف كرة متساوي الزاوية المجسمة",
+            tex: r`z_i = \frac{i + 0.5}{N}, \qquad \phi_i = i\,\pi\,(3 - \sqrt{5}), \qquad \mathbf{s}_i = \big(\sqrt{1 - z_i^{2}}\,\sin\phi_i,\; \sqrt{1 - z_i^{2}}\,\cos\phi_i,\; z_i\big), \qquad \Delta\Omega = \frac{2\pi}{N}`,
+            where: [
+              s(r`N`, "number of sky directions (2048; 1024 or 4096 in Advanced)", "عدد اتجاهات السماء ([[2048]]؛ و[[1024]] أو [[4096]] في متقدم)", "–"),
+              s(r`\mathbf{s}_i`, "unit vector of direction i, z up (rotated by the north angle); i = 0, …, N − 1", "متجه الوحدة للاتجاه i، المحور z إلى الأعلى (يُدار بزاوية الشمال)؛ [[i = 0, …, N − 1]]", "–"),
+              s(r`\Delta\Omega`, "solid angle each direction stands for: the same for all, because z is uniform in (0, 1)", "الزاوية المجسمة التي يمثلها كل اتجاه: واحدة للكل لأن [[z]] منتظم في [[(0, 1)]]", "sr"),
+            ],
+          },
+        ],
+      },
+      {
+        en: "Sky view factor and sky exposure", ar: "معامل رؤية السماء وانكشاف السماء",
+        eqs: [
+          {
+            en: "Sky view factor of a cell", ar: "معامل رؤية السماء لخلية",
+            tex: r`\mathrm{SVF} = \frac{1}{\pi}\int_{\text{sky}} \cos\theta\, d\omega \;\approx\; \frac{2}{N}\sum_{i=1}^{N} V_i \max(\mathbf{n}\cdot\mathbf{s}_i,\, 0)`,
+            where: [
+              s(r`V_i`, "1 if the ray from the cell in direction i reaches the sky, 0 if the model blocks it (ray starts 0.1 m off the surface)", "[[1]] إذا وصل الشعاع من الخلية في الاتجاه i إلى السماء، و[[0]] إذا حجبه النموذج (يبدأ الشعاع على بعد [[0.1 م]] من السطح)", "–"),
+              s(r`\mathbf{n}`, "unit normal of the face used: the face that sees more sky for a surface cell, the upper side for a ground cell", "متجه العمود للوجه المستعمل: الوجه الذي يرى سماءً أكثر لخلية السطح، والجهة العلوية لخلية الأرض", "–"),
+            ],
+            noteEn: "An open horizontal cell gives 1 and an open vertical wall 0.5. Ground cells are lifted by the ground height (1.1 m by default) before the rays are cast.",
+            noteAr: "تعطي الخلية الأفقية المفتوحة [[1]] والجدار الرأسي المفتوح [[0.5]]. وتُرفع خلايا الأرض بارتفاع الأرض ([[1.1 م]] افتراضياً) قبل إطلاق الأشعة.",
+          },
+          {
+            en: "Sky exposure of a cell", ar: "انكشاف السماء لخلية",
+            tex: r`E = \frac{1}{N}\sum_{i=1}^{N} V_i\,[\mathbf{n}\cdot\mathbf{s}_i > 0]`,
+            where: [s(r`E`, "visible solid angle of the sky in front of the face, as a share of the hemisphere's 2π", "الزاوية المجسمة المرئية من السماء أمام الوجه كنسبة من [[2π]] نصف الكرة", "–")],
+            noteEn: "No cosine weighting: for a canyon of H/W = 0.5 it is 0.50 where SVF is 0.71.",
+            noteAr: "بلا وزن بجيب التمام: لشارع [[H/W = 0.5]] تساوي [[0.50]] بينما SVF [[0.71]].",
+          },
+        ],
+      },
+      {
+        en: "Street canyon", ar: "الشارع",
+        eqs: [
+          {
+            en: "Analytic canyon floor", ar: "أرضية الشارع التحليلية",
+            tex: r`\mathrm{SVF}_{\text{canyon}} = \cos\!\big(\arctan(2H/W)\big) = \frac{1}{\sqrt{1 + 4\,(H/W)^{2}}}`,
+            where: [
+              s(r`H, W`, "wall height and street width: means over the samples with a wall on both sides", "ارتفاع الجدار وعرض الشارع: متوسطان على العينات ذات الجدار على الجانبين", "m"),
+            ],
+            noteEn: "Oke (1981): the centre of the floor of an infinitely long canyon with walls of equal height. Shown next to the traced SVF.",
+            noteAr: "Oke (1981): مركز أرضية شارع طويل بلا نهاية جداراه بالارتفاع نفسه. ويُعرض إلى جانب SVF المتتبَّع.",
+          },
+          {
+            en: "Wall top found by the ray", ar: "أعلى الجدار من الشعاع",
+            tex: r`H = z_0 + d\,\sin\gamma^{*} - z_{\text{ground}}`,
+            where: [
+              s(r`\gamma^{*}`, "highest elevation angle at which the ray still hits the facing obstruction (steps of 5°, then ten halvings)", "أعلى زاوية ارتفاع ما زال الشعاع عندها يصيب العائق المقابل (خطوات [[5°]] ثم عشرة تنصيفات)", "°"),
+              s(r`d, z_0`, "distance of that hit and the sample height (ground + 1.1 m)", "مسافة تلك الإصابة وارتفاع العينة (الأرض + [[1.1 م]])", "m"),
+            ],
+          },
+        ],
+      },
+    ],
+  },
+
+  // ===================================================================== solarAccess (src/urban/envelope.ts)
+  solarAccess: {
+    groups: [
+      {
+        en: "Vertical sky component", ar: "مركّبة السماء الرأسية",
+        eqs: [
+          {
+            en: "CIE standard overcast sky", ar: "سماء CIE الملبّدة القياسية",
+            tex: r`L(\gamma) = L_z\,\frac{1 + 2\sin\gamma}{3}, \qquad E_h = L_z\,\frac{2\pi}{3}\int_0^{\pi/2}(1 + 2\sin\gamma)\sin\gamma\cos\gamma\,d\gamma = \frac{7\pi}{9}\,L_z`,
+            where: [
+              s(r`\gamma`, "altitude of a sky point above the horizon", "ارتفاع نقطة من السماء فوق الأفق", "°"),
+              s(r`L_z, E_h`, "zenith luminance, and the illuminance an unobstructed horizontal plane gets from the whole sky", "سطوعية السمت، والإضاءة التي يتلقاها مستوى أفقي غير محجوب من السماء كلها", "cd/m², lx"),
+            ],
+          },
+          {
+            en: "Vertical sky component of a cell", ar: "مركّبة السماء الرأسية لخلية",
+            tex: r`\mathrm{VSC} = \frac{18}{7N}\sum_{i=1}^{N} V_i\,\frac{1 + 2 z_i}{3}\,\max(\mathbf{n}\cdot\mathbf{s}_i,\, 0)`,
+            where: [
+              s(r`z_i`, "sin γ of direction i: the z component of the sky direction", "[[sin γ]] للاتجاه i: المركّبة z لاتجاه السماء", "–"),
+              s(r`\mathbf{n}`, "unit normal of the cell; only the side it faces counts (one-sided)", "متجه العمود للخلية؛ وتُحتسب الجهة التي يواجهها فقط (وجه واحد)", "–"),
+            ],
+            noteEn: "This is the sum of L(γ) cos θ ΔΩ divided by E_h, with ΔΩ = 2π/N. An open vertical window gives (π/6 + 4/9) · 9/(7π) = 0.3962, an open roof light 1.",
+            noteAr: "هذا مجموع [[L(γ) cos θ ΔΩ]] مقسوماً على [[E_h]] مع [[ΔΩ = 2π/N]]. وتعطي النافذة الرأسية المفتوحة [[(π/6 + 4/9) · 9/(7π) = 0.3962]] وفتحة السقف المفتوحة [[1]].",
+          },
+        ],
+      },
+      {
+        en: "Solar envelope", ar: "المغلَّف الشمسي",
+        eqs: [
+          {
+            en: "Rights envelope (upper bound)", ar: "مغلَّف الحقوق (الحد الأعلى)",
+            tex: r`h_R(p) = \min_{k}\ \min_{q \in P,\ q = p - d\,\mathbf{u}_k,\ d > 0} \big(q_z + d\,\tan\alpha_k\big)`,
+            where: [
+              s(r`p`, "a lattice point of the site", "نقطة من شبكة الموقع", "m"),
+              s(r`\alpha_k, \mathbf{u}_k`, "altitude of sun position k and the horizontal unit vector towards it", "ارتفاع موضع الشمس k والمتجه الأفقي للوحدة نحوه", "°, –"),
+              s(r`P`, "protected surfaces: the triangles of the context buildings", "الأسطح المحمية: مثلثات مباني السياق", "–"),
+              s(r`q, d`, "a protected point on the half-line from p away from the sun, and its horizontal distance from p", "نقطة محمية على نصف المستقيم من p بعيداً عن الشمس، وبعدها الأفقي عن p", "m"),
+            ],
+            noteEn: "A mass of height h at p shades q when h > q_z + d tan α. Along the part of a triangle the half-line crosses, q_z + d tan α is linear, so its smallest value is at one end of that part.",
+            noteAr: "تظلّل كتلة ارتفاعها h عند p النقطة q حين [[h > q_z + d tan α]]. وعلى الجزء الذي يقطعه نصف المستقيم من المثلث تكون [[q_z + d tan α]] خطية، فأصغر قيمة عند أحد طرفي ذلك الجزء.",
+          },
+          {
+            en: "Collection envelope (lower bound)", ar: "مغلَّف الاستقبال (الحد الأدنى)",
+            tex: r`h_C(p) = \max_{k}\ \max_{q \in O,\ q = p + d\,\mathbf{u}_k,\ d > 0} \big(q_z - d\,\tan\alpha_k\big)`,
+            where: [s(r`O`, "obstacles: the triangles of the context buildings", "العوائق: مثلثات مباني السياق", "–")],
+            noteEn: "The lowest height at p from which the sun is seen over every obstacle point in its direction.",
+            noteAr: "أخفض ارتفاع عند p ترى منه الشمس فوق كل نقطة عائق في اتجاهها.",
+          },
+          {
+            en: "Heights and volume", ar: "الارتفاعات والحجم",
+            tex: r`h_i = \min\!\big(h_{\max},\ \max(0,\ h_R(p_i) - z_0)\big), \qquad V = \Delta^{2}\sum_i h_i`,
+            where: [
+              s(r`z_0, h_{\max}`, "base height and height cap", "ارتفاع القاعدة وحد الارتفاع", "m"),
+              s(r`\Delta`, "lattice spacing; V is the buildable volume (rights)", "تباعد الشبكة؛ و[[V]] الحجم القابل للبناء (الحقوق)", "m"),
+            ],
+            noteEn: "Where no protected surface limits a point, its height is the cap. Every protected surface is protected at every sun position, even where it is already shaded or faces away from the sun.",
+            noteAr: "حيث لا يحدّ نقطةً سطح محمي يكون ارتفاعها حد الارتفاع. وكل سطح محمي محمي عند كل موضع شمس، حتى حيث هو مظلل أصلاً أو معرض عن الشمس.",
+          },
+        ],
+      },
+    ],
+  },
 };
 
 /** Every TeX string of the page, display equations and symbols (for the MathML generator and the test). */

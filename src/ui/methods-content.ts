@@ -12,8 +12,8 @@
 import { ERA5_CITATION, ERA5_CREDIT } from "../export/credits";
 import { otherReleaseNotes, weatherElevationLimit, weatherMethod } from "./methods-weather";
 
-export type SectionId = "model" | "materials" | "sun" | "sunHours" | "radiation" | "pv" | "windrose" | "psychro" | "monthly" | "comfort" | "weather";
-export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "sunHours", "radiation", "pv", "windrose", "psychro", "monthly", "comfort", "weather"];
+export type SectionId = "model" | "materials" | "sun" | "sunHours" | "radiation" | "pv" | "sky" | "solarAccess" | "windrose" | "psychro" | "monthly" | "comfort" | "weather";
+export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "sunHours", "radiation", "pv", "sky", "solarAccess", "windrose", "psychro", "monthly", "comfort", "weather"];
 
 export interface Validation {
   /** Four column titles: what, against what, cases, largest difference. */
@@ -64,6 +64,12 @@ export const SOURCES: Record<string, string> = {
   givoni92: "Givoni, B. (1992). Comfort, climate analysis and building design guidelines. Energy and Buildings 18(1).",
   lamberts: "Lamberts, R., Dutra, L., Pereira, F. (2014). Eficiência Energética na Arquitetura, 3rd ed.",
   era5: ERA5_CITATION,
+  oke81: "Oke, T.R. (1981). Canyon geometry and the nocturnal urban heat island: comparison of scale model and field observations. Journal of Climatology 1(3).",
+  johnson84: "Johnson, G.T., Watson, I.D. (1984). The determination of view-factors in urban canyons. Journal of Climate and Applied Meteorology 23(2).",
+  bre209: "Littlefair, P. (2022). Site layout planning for daylight and sunlight: a guide to good practice (BR 209), 3rd ed., Appendix A. BRE.",
+  moon42: "Moon, P., Spencer, D.E. (1942). Illumination from a non-uniform sky. Illuminating Engineering 37(10); CIE S 011/E:2003 (ISO 15469:2004), Spatial distribution of daylight: CIE standard general sky (standard overcast sky).",
+  knowles81: "Knowles, R.L. (1981). Sun Rhythm Form. MIT Press.",
+  capeluto01: "Capeluto, I.G., Shaviv, E. (2001). On the use of 'solar volume' for determining the urban fabric. Solar Energy 70(3).",
   dobos14: "Dobos, A.P. (2014). PVWatts Version 5 Manual. NREL/TP-6A20-62641. National Renewable Energy Laboratory (PVWatts: DC model, loss list, inverter curve, module types and the ±10 % uncertainty of a typical year).",
   gilman18: "Gilman, P., Dobos, A., DiOrio, N., Freeman, J., Janzou, S., Ryberg, D. (2018). SAM Photovoltaic Model Technical Reference Update. NREL/TP-6A20-67399 (NOCT cell temperature model, section 10.6).",
   desoto06: "De Soto, W., Klein, S.A., Beckman, W.A. (2006). Improvement and validation of a model for photovoltaic array performance. Solar Energy 80(1).",
@@ -227,6 +233,55 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
             ["Glazed flat-plate collector, useful heat at [[50 °C]]", "pvlib's irradiance with the same collector curve", "planes with tilt up to [[60°]]", "within [[3 %]]"],
           ],
           note: "Planes: tilts 0, 20, 33, 45 and 90° facing south, 90° facing east, west and north, 30° facing south-east and 60° facing south-west. The sky-diffuse difference is the difference of the models, not an error: Noor uses the Perez 1993 all-weather sky patch by patch (as Radiance and Ladybug do), while PVWatts and pvlib use the Perez 1990 transposition. It shows most on vertical walls when they see little sun, where diffuse light is most of what they get. The shaded case (several cells, a tower casting shade, racks, flipped normals) is checked against Noor's own unshaded kernel in the test suite, not against another program. Not yet compared with a measured PV plant in Iraq.",
+        },
+      },
+      {
+        id: "sky",
+        title: "Sky view: sky view factor, sky exposure and the street canyon",
+        method:
+          "The sky view factor (SVF) of a surface is the share of the radiation leaving it that reaches the sky: (1/π) times the integral of cos θ over the visible sky, θ measured from the surface's normal (Oke 1981; Johnson & Watson 1984). An open horizontal cell has [[1]], an open vertical wall [[0.5]] (it sees half the sky; the rest is ground). It is the number used for longwave exchange, mean radiant temperature and night cooling. Noor evaluates it with [[2048]] directions (or [[1024]] or [[4096]]) of a golden-angle (Fibonacci) lattice on the upper hemisphere, each standing for the same solid angle [[2π/N]], so the integral is a plain sum; each ray is blocked by any surface of the model. A surface cell uses the face that sees more sky; ground cells use their upper side, by default at pedestrian height [[1.1 m]] (or [[0 m]]). Sky exposure (Advanced) is the plain share of the sky dome that is visible, without the cosine: for a canyon of H/W [[0.5]] it is [[0.50]] where the SVF is [[0.71]]. With [[2048]] rays the analytic canyon values are reproduced within [[0.004]] for H/W [[0.25]] to [[4]]. The street canyon tool takes two clicked ground points on a street's centre line, samples it about every [[2 m]] at [[1.1 m]], and at each sample casts a horizontal ray to each side to find the wall, then raises the ray in [[5°]] steps until it stops hitting the facing obstruction and halves the last step ten times to find the wall top. It reports the street width W, the wall heights H, H/W, the street's orientation from true north (using the project's north angle), the traced SVF next to the analytic cos(atan(2H/W)), and the summer shaded hours: the hours of 21 July, [[10:00]] to [[17:00]] (every 15 minutes), with the sun above the horizon minus the hours the sample point is in the sun.",
+        sources: ["oke81", "johnson84", "noaa"],
+        limits: [
+          "Walls are found with rays from the sample point: a gap, a gate, an arcade or a tree trunk in the model is a wall where the ray hits it. A building behind a gap is not taken for the wall (only hits within [[4 m]] of the wall's distance count), so a deep pitched roof is measured up to [[4 m]] behind the eave.",
+          "A street side with no wall within [[100 m]] has no W and no H/W; the averages use only samples with a wall on both sides, and the result says how many. H/W is the mean height over the mean width.",
+          "The canyon formula cos(atan(2H/W)) is for the centre of the floor of an infinitely long, symmetric canyon with the same wall height on both sides. The traced value is at [[1.1 m]] and sees the real street, so it differs where the street is short, open at the ends or not symmetric.",
+          "The ground is the lowest point of the model; a street on a slope or a model on a raised plot needs its heights read with that in mind.",
+          "SVF is a geometric sky share, not a radiation or a temperature. Surface cells count the sky on the side their normal faces most; imported meshes with flipped normals can be read from the wrong face.",
+          "Shaded hours are for one day (21 July) at the sample points, with the sun position of the NOAA formula in Iraqi standard time; they say nothing about a whole summer or about cloud and dust.",
+        ],
+        validation: {
+          head: ["What was compared", "Against", "Cases", "Largest difference"],
+          rows: [
+            ["SVF at the floor centre of an infinite street canyon, H/W [[0.25]] to [[4]]", "cos(atan(2H/W)) (Oke 1981)", "[[5]] canyons", "within [[0.004]] (test limit [[0.01]])"],
+            ["Sky exposure, canyon H/W [[0.5]]", "(π − 2 atan(2H/W)) / π = [[0.50]]", "[[1]]", "within [[0.01]] (test limit)"],
+            ["Open horizontal cell, open vertical wall", "[[1]] and [[0.5]]", "[[2]]", "within [[0.0005]] and [[0.005]] (test limits)"],
+          ],
+          note: "These are tests of the code against analytic values. SVF has not been compared with Ladybug's or another program's SVF on a real model yet.",
+        },
+      },
+      {
+        id: "solarAccess",
+        title: "Solar access: vertical sky component and solar envelope",
+        method:
+          "Vertical sky component (VSC, BRE 209): the illuminance a window plane receives directly from a CIE standard overcast sky, as a share of what an unobstructed horizontal plane gets from the whole sky. The overcast sky's luminance rises with altitude γ as L(γ) = Lz (1 + 2 sin γ) / 3 (Moon & Spencer 1942; CIE), so the unobstructed horizontal illuminance is (7/9) π Lz. Noor sums the visible directions of the same equal-solid-angle hemisphere as the sky view factor, each weighted by (1 + 2 sin γ)/3 and by the cosine of its angle to the cell's normal. An open vertical window then gets [[39.6 %]], the figure BRE 209 quotes, and an open roof light [[100 %]]. Cells face outwards: a cell counts the sky on the side of its normal. The map runs [[0]] to [[40 %]] with the BRE guideline [[27 %]] marked; the summary gives the share of window cells at or above it, and \"Vertical faces only\" keeps cells with |nz| ≤ [[0.3]]. Solar envelope (Knowles 1981; Capeluto & Shaviv 2001): you draw the site's boundary on the ground; Noor places a lattice over it (spacing [[1 m]], made coarser when the site would need more than [[250,000]] points). The rights envelope is the tallest volume that casts no shadow on the protected surfaces at any of the chosen sun positions; the collection envelope is the lowest volume from which the sun is seen over the obstacles at every one of them. For a point p and a sun with altitude α, a mass of height h at p shades every point q on the horizontal half-line running from p away from the sun that lies below the sun ray, so h ≤ qz + d tan α for every protected q on that half-line, d being its distance from p; the envelope is the minimum over all q and all suns. Along the part of a triangle that the half-line crosses the bound is linear, so its smallest value is at an end of that part: the result is exact for the given triangles and sun positions, with no rays and no sampling of the protected surfaces. Protected surfaces are the context buildings (role Context) for rights and obstacles are the context buildings for collection. Presets: winter sun for neighbours, [[21 Dec 09:00–15:00]] (default), and year-round sun, [[21 Dec]] and [[21 Jun]] [[09:00–15:00]], every [[15 min]] with the sun above the horizon; a custom date range and hours is in Advanced. Heights are above the base height (default [[0]]) and capped at the height cap (default [[30 m]]). The summary gives the buildable volume (the rights envelope), its highest and mean height, the points where no protected surface limits the height (so the cap sets it), conflicts where the collection height exceeds the rights height, and the sun position (date and local time) that sets the height at the highest limited point or at a point you pick.",
+        sources: ["bre209", "moon42", "knowles81", "capeluto01", "noaa"],
+        limits: [
+          "Conservative by design: a protected surface is protected at every listed sun position, even when existing buildings already shade it, or when it faces away from the sun (imported normals are not reliable enough to decide that). The envelope can therefore be lower than strictly necessary, never higher.",
+          "The envelope has no legal standing: it is a design aid. Local rules, setbacks and the neighbours' real rights are not in it. Every triangle of every context building is protected, roofs and the ground-floor wall included, so a low neighbour with a large roof limits the site more than its windows alone would.",
+          "The rights envelope of a site with no context building is the height cap everywhere; the collection envelope with no obstacle is [[0]].",
+          "VSC is a sky-light measure on one overcast sky. It ignores reflections from the ground and buildings, glazing, and sunlight; it is not a daylight factor. Cells must face outwards; a window cell inside a building reports [[0]].",
+          "VSC is evaluated at the cell centre, which for a coarse grid can be a wall piece wider than a window.",
+          "The lattice is a plan grid: a thin spike of the envelope narrower than the spacing can be missed. The memory the workers need grows with the number of sun positions times the neighbouring triangles; a long custom period on a large context can be refused.",
+        ],
+        validation: {
+          head: ["What was compared", "Against", "Cases", "Largest difference"],
+          rows: [
+            ["VSC of an open vertical window and an open roof light", "[[39.6 %]] and [[100 %]] (BRE 209)", "[[2]]", "within [[0.5]] percentage points (test limit)"],
+            ["VSC behind a long obstruction at [[25°]]", "numerical integration of the same overcast-sky formula", "[[1]]", "within [[0.5]] percentage points (test limit)"],
+            ["Rights envelope below a protected line, one sun and several suns, raised and sloped protected surfaces", "hand-computed heights", "[[5]] scenes", "[[0.01 m]] (test limit)"],
+            ["Collection envelope behind a wall", "H − d tan α", "[[1]]", "[[0.000001 m]]"],
+          ],
+          note: "These are tests of the code against hand geometry and analytic values. The envelopes have not been compared with another program's solar envelope on a real site yet.",
         },
       },
       {
@@ -497,6 +552,55 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
             ["مجمّع مسطح مزجّج، الحرارة المفيدة عند [[50 °م]]", "إشعاع pvlib مع منحنى المجمّع نفسه", "مستويات ميلها حتى [[60°]]", "ضمن [[3 %]]"],
           ],
           note: "المستويات: ميل [[0]] و[[20]] و[[33]] و[[45]] و[[90°]] نحو الجنوب، و[[90°]] نحو الشرق والغرب والشمال، و[[30°]] نحو الجنوب الشرقي و[[60°]] نحو الجنوب الغربي. فرق السماء المنتشرة هو فرق النماذج لا خطأ: يستعمل نور سماء بيريز 1993 لكل الأحوال الجوية رقعةً رقعة (كما Radiance وLadybug)، بينما تستعمل PVWatts وpvlib تحويل بيريز 1990. ويظهر أكثر على الجدران الرأسية حين ترى شمساً قليلة، فيكون الضوء المنتشر معظم ما تناله. أما الحالات المظلَّلة (عدة خلايا، برج يلقي ظلاً، حوامل، أعمدة مقلوبة) فتُقارَن في الاختبارات بنواة نور غير المظلَّلة نفسها لا ببرنامج آخر. ولم تُجرَ بعدُ مقارنة بمحطة كهروضوئية مقيسة في العراق.",
+        },
+      },
+      {
+        id: "sky",
+        title: "رؤية السماء: معامل رؤية السماء وانكشاف السماء والشارع",
+        method:
+          "معامل رؤية السماء (SVF) لسطح هو نسبة الإشعاع المغادر له التي تصل إلى السماء: [[1/π]] في تكامل [[cos θ]] على السماء المرئية، وθ تُقاس من عمودي السطح (Oke 1981؛ Johnson وWatson 1984). تساوي الخلية الأفقية المفتوحة [[1]]، والجدار الرأسي المفتوح [[0.5]] (يرى نصف السماء والباقي أرض). وهو الرقم المستعمل في التبادل الإشعاعي طويل الموجة ودرجة الحرارة الإشعاعية المتوسطة والتبريد الليلي. يحسبه نور بـ[[2048]] اتجاهاً (أو [[1024]] أو [[4096]]) من شبكة الزاوية الذهبية (فيبوناتشي) على نصف الكرة العلوي، يمثل كل منها الزاوية المجسمة نفسها [[2π/N]]، فيصير التكامل مجموعاً بسيطاً؛ ويحجب كل شعاع أي سطح في النموذج. تستعمل خلية السطح الوجه الذي يرى سماءً أكثر، وخلايا الأرض وجهها العلوي، وافتراضياً على ارتفاع المشاة [[1.1 م]] (أو [[0 م]]). أما انكشاف السماء (متقدم) فهو النسبة الصرفة المرئية من قبة السماء دون جيب التمام: لشارع نسبته H/W [[0.5]] يساوي [[0.50]] بينما SVF [[0.71]]. وبـ[[2048]] شعاعاً تُستعاد القيم التحليلية للشارع ضمن [[0.004]] لنسب H/W من [[0.25]] إلى [[4]]. تأخذ أداة الشارع نقطتين تنقر عليهما على الأرض على المحور الأوسط للشارع، وتأخذ عينة كل نحو [[2 م]] على ارتفاع [[1.1 م]]، وفي كل عينة تطلق شعاعاً أفقياً إلى كل جانب لإيجاد الجدار، ثم ترفع الشعاع بخطوات [[5°]] حتى يتوقف عن إصابة العائق المقابل، وتنصّف الخطوة الأخيرة عشر مرات لإيجاد أعلى الجدار. وتعرض عرض الشارع W وارتفاع الجدران H والنسبة H/W واتجاه الشارع من الشمال الحقيقي (بزاوية الشمال في المشروع) ومعامل رؤية السماء المتتبَّع إلى جانب القيمة التحليلية cos(atan(2H/W)) وساعات الظل الصيفية: ساعات 21 تموز من [[10:00]] إلى [[17:00]] (كل 15 دقيقة) التي تكون فيها الشمس فوق الأفق ناقص الساعات التي تكون فيها نقطة العينة في الشمس.",
+        sources: ["oke81", "johnson84", "noaa"],
+        limits: [
+          "تُوجد الجدران بأشعة من نقطة العينة: فالفتحة أو البوابة أو الرواق أو جذع الشجرة في النموذج جدار حيث يصيبه الشعاع. ولا يؤخذ مبنى خلف فتحة على أنه الجدار (تُحتسب فقط الإصابات ضمن [[4 م]] من مسافة الجدار)، فيُقاس السقف المائل العميق حتى [[4 م]] خلف الحافة.",
+          "الجانب الذي لا جدار فيه ضمن [[100 م]] لا W له ولا H/W؛ وتستعمل المتوسطات العينات ذات الجدار على الجانبين فقط، وتذكر النتيجة عددها. والنسبة H/W هي متوسط الارتفاع على متوسط العرض.",
+          "الصيغة cos(atan(2H/W)) لمركز أرضية شارع طويل بلا نهاية ومتناظر بارتفاع الجدارين نفسه. أما القيمة المتتبَّعة فعند [[1.1 م]] وترى الشارع الحقيقي، فتختلف حيث يكون الشارع قصيراً أو مفتوح الطرفين أو غير متناظر.",
+          "الأرض هي أخفض نقطة في النموذج؛ فالشارع على منحدر أو النموذج على قطعة مرتفعة يُقرأ بحذر.",
+          "معامل رؤية السماء نسبة هندسية للسماء لا إشعاع ولا درجة حرارة. وتحسب خلية السطح السماء على الجهة التي يواجهها عمودها أكثر؛ وقد تُقرأ الشبكات المستوردة ذات الأعمدة المقلوبة من الوجه الخطأ.",
+          "ساعات الظل ليوم واحد (21 تموز) عند نقاط العينات، بموضع الشمس من صيغة NOAA بالتوقيت القياسي العراقي؛ ولا تدل على صيف كامل ولا على الغيوم والغبار.",
+        ],
+        validation: {
+          head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],
+          rows: [
+            ["SVF عند مركز أرضية شارع لا نهائي، H/W من [[0.25]] إلى [[4]]", "cos(atan(2H/W)) (Oke 1981)", "[[5]] شوارع", "ضمن [[0.004]] (حد الاختبار [[0.01]])"],
+            ["انكشاف السماء، شارع H/W [[0.5]]", "(π − 2 atan(2H/W)) / π = [[0.50]]", "[[1]]", "ضمن [[0.01]] (حد الاختبار)"],
+            ["خلية أفقية مفتوحة وجدار رأسي مفتوح", "[[1]] و[[0.5]]", "[[2]]", "ضمن [[0.0005]] و[[0.005]] (حدود الاختبار)"],
+          ],
+          note: "هذه اختبارات للشيفرة مقابل قيم تحليلية. ولم يُقارَن SVF بعدُ مع SVF في Ladybug أو برنامج آخر على نموذج حقيقي.",
+        },
+      },
+      {
+        id: "solarAccess",
+        title: "الوصول إلى الشمس: مركّبة السماء الرأسية والمغلَّف الشمسي",
+        method:
+          "مركّبة السماء الرأسية (VSC، BRE 209): الإضاءة التي يتلقاها مستوى نافذة مباشرة من سماء CIE القياسية الملبّدة بالغيوم، كنسبة من الإضاءة التي يتلقاها مستوى أفقي غير محجوب من السماء كلها. تزداد سطوعية السماء الملبّدة مع الارتفاع γ بحسب [[L(γ) = Lz (1 + 2 sin γ) / 3]] (Moon وSpencer 1942؛ CIE)، فتكون الإضاءة الأفقية غير المحجوبة [[(7/9) π Lz]]. يجمع نور الاتجاهات المرئية من نصف الكرة متساوي الزاوية المجسمة نفسه المستعمل في معامل رؤية السماء، موزونة كل منها بـ[[(1 + 2 sin γ)/3]] وبجيب تمام زاويتها مع عمودي الخلية. فتحصل النافذة الرأسية المفتوحة على [[39.6 %]]، وهو الرقم الذي يذكره BRE 209، وفتحة السقف المفتوحة على [[100 %]]. وتواجه الخلايا الخارج: فالخلية تحسب السماء على جهة عمودها. تمتد الخريطة من [[0]] إلى [[40 %]] مع علامة الحد الإرشادي [[27 %]]؛ ويعطي الملخص نسبة خلايا النوافذ عنده أو فوقه؛ و«الأوجه الرأسية فقط» تُبقي الخلايا ذات [[|nz| ≤ 0.3]]. المغلَّف الشمسي (Knowles 1981؛ Capeluto وShaviv 2001): ترسم حدود الموقع على الأرض؛ فيضع نور عليها شبكة نقاط (تباعد [[1 م]]، ويُكبَّر إذا احتاج الموقع أكثر من [[250,000]] نقطة). مغلَّف الحقوق هو أعلى حجم لا يلقي ظلاً على الأسطح المحمية عند أي موضع شمس مختار؛ ومغلَّف الاستقبال هو أخفض حجم ترى منه الشمس فوق العوائق عند كل مواضعها. لنقطة p وشمس بارتفاع α، تظلّل كتلة بارتفاع h عند p كل نقطة q على نصف المستقيم الأفقي الخارج من p بعيداً عن الشمس وتقع تحت شعاع الشمس، فيكون [[h ≤ qz + d tan α]] لكل q محمية على نصف المستقيم، وd بعدها عن p؛ والمغلَّف هو الأدنى على كل q وكل شمس. وعلى الجزء الذي يقطعه نصف المستقيم من المثلث يكون الحد خطياً، فأصغر قيمة عند طرف من أطراف ذلك الجزء: فالنتيجة دقيقة للمثلثات ومواضع الشمس المعطاة، بلا أشعة ولا عينات على الأسطح المحمية. الأسطح المحمية هي مباني السياق (دور «سياق») للحقوق، والعوائق هي مباني السياق للاستقبال. الإعدادات المسبقة: شمس الشتاء للجيران [[21 كانون الأول 09:00–15:00]] (الافتراضي)، وشمس السنة كلها [[21 كانون الأول]] و[[21 حزيران]] [[09:00–15:00]]، كل [[15 دقيقة]] والشمس فوق الأفق؛ وفي «متقدم» مدى تواريخ وساعات مخصص. الارتفاعات فوق ارتفاع القاعدة (الافتراضي [[0]]) وتُقطع عند حد الارتفاع (الافتراضي [[30 م]]). يعطي الملخص الحجم القابل للبناء (مغلَّف الحقوق) وأعلى ارتفاع ومتوسطه والنقاط التي لا يحدّها سطح محمي (فيحدّها حد الارتفاع) والتعارضات حيث يتجاوز ارتفاع الاستقبال ارتفاع الحقوق، وموضع الشمس (التاريخ والوقت المحلي) الذي يحدد الارتفاع عند أعلى نقطة محدودة أو عند نقطة تختارها.",
+        sources: ["bre209", "moon42", "knowles81", "capeluto01", "noaa"],
+        limits: [
+          "تحفظي عن قصد: السطح المحمي محمي عند كل موضع شمس مدرج، حتى لو ظلّلته مبانٍ قائمة أصلاً أو كان معرضاً عن الشمس (فأعمدة الأسطح المستوردة غير موثوقة بما يكفي للحكم). فقد يكون المغلَّف أخفض مما يلزم، ولا يكون أعلى أبداً.",
+          "ليس للمغلَّف صفة قانونية: إنه أداة تصميم. فلا تدخل فيه الأنظمة المحلية ولا الارتدادات ولا حقوق الجيران الفعلية. وكل مثلث من كل مبنى سياق محمي، بما في ذلك الأسقف والجدار الأرضي، فجار منخفض ذو سقف واسع يقيّد الموقع أكثر مما تفعل نوافذه وحدها.",
+          "مغلَّف الحقوق لموقع بلا مبنى سياق يساوي حد الارتفاع في كل مكان؛ ومغلَّف الاستقبال بلا عوائق يساوي [[0]].",
+          "VSC مقياس لضوء السماء تحت سماء ملبّدة واحدة. فلا يشمل الانعكاس عن الأرض والمباني ولا التزجيج ولا أشعة الشمس؛ وهو ليس معامل ضوء النهار. ويجب أن تواجه الخلايا الخارج؛ وخلية النافذة داخل مبنى تعطي [[0]].",
+          "تُقيَّم VSC عند مركز الخلية، وقد تكون في شبكة خشنة قطعة جدار أعرض من النافذة.",
+          "الشبكة مسقط أفقي: وقد تفوتها قمة رفيعة في المغلَّف أضيق من التباعد. وتنمو الذاكرة التي تحتاجها عمليات الحساب مع عدد مواضع الشمس مضروباً في مثلثات الجيران، فقد تُرفض فترة مخصصة طويلة على سياق كبير.",
+        ],
+        validation: {
+          head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],
+          rows: [
+            ["VSC لنافذة رأسية مفتوحة وفتحة سقف مفتوحة", "[[39.6 %]] و[[100 %]] (BRE 209)", "[[2]]", "ضمن [[0.5]] نقطة مئوية (حد الاختبار)"],
+            ["VSC خلف عائق طويل بزاوية [[25°]]", "تكامل عددي لصيغة السماء الملبّدة نفسها", "[[1]]", "ضمن [[0.5]] نقطة مئوية (حد الاختبار)"],
+            ["مغلَّف الحقوق تحت خط محمي، شمس واحدة وعدة شموس، وأسطح محمية مرفوعة ومائلة", "ارتفاعات محسوبة يدوياً", "[[5]] مشاهد", "[[0.01 م]] (حد الاختبار)"],
+            ["مغلَّف الاستقبال خلف جدار", "H − d tan α", "[[1]]", "[[0.000001 م]]"],
+          ],
+          note: "هذه اختبارات للشيفرة مقابل هندسة يدوية وقيم تحليلية. ولم تُقارَن المغلَّفات بعدُ مع مغلَّف شمسي من برنامج آخر على موقع حقيقي.",
         },
       },
       {
