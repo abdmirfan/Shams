@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SunHoursPool, type WorkerLike } from "../../src/analysis/pool";
 import { createWorkerHandler } from "../../src/analysis/worker-core";
 import type { FromWorker, ToWorker } from "../../src/analysis/protocol";
@@ -178,5 +178,37 @@ describe("PV runs on scenes", () => {
       expect(rackCoverage(30, 33.3, 270)).toBeCloseTo(rackCoverage(30, 33.3, 90), 6);
       expect(rackCoverage(0, 33.3, 180)).toBe(1);
     });
+  });
+
+  describe("run options", () => {
+    it("face-down panel faces (undersides, soffits) and walls drop out of a 'roofs' run; the tables are released after it", async () => {
+      const pool = new SunHoursPool({ workers: 2, createWorker: () => new FakeWorker() });
+      const release = vi.spyOn(pool, "callAll");
+      const { grids } = await pool.prepare({ meshes: collectMeshInputs(sceneRoot()), cellSize: 2, ground: false });
+      const r = await runPv({ pool, grids, weather, north: 0, density: 1, albedo: 0.2, mode: "pv", module: "standard", mounting: "roofMount", losses: noLoss, panelFilter: "roofs" });
+      pool.dispose();
+      expect(release).toHaveBeenCalledWith("pvRelease", {});
+      expect(r.excluded).toBeGreaterThan(0);
+      let roof = 0, other = 0;
+      grids.forEach((g, gi) => { for (let c = 0; c < g.count; c++) { const z = g.centroids[3 * c + 2]; if (Number.isFinite(r.specific[gi][c])) { if (Math.abs(z - 6) < 1e-3) roof++; else other++; } } });
+      expect(roof).toBeGreaterThan(0);
+      expect(other).toBe(0);
+    }, 60_000);
+    it("dust lowers the heat of a collector by more than its share (it acts on the optical term only)", async () => {
+      const base = { mode: "thermal" as const, collectorType: "glazedFlatPlate" as const };
+      const clean = await run(sceneRoot(), { ...base, losses: { ...noLoss, soiling: 0 }, panelFilter: "roofs" });
+      const dusty = await run(sceneRoot(), { ...base, losses: { ...noLoss, soiling: 13.6 }, panelFilter: "roofs" });
+      const ratio = dusty.r.system.annual / clean.r.system.annual;
+      expect(ratio).toBeLessThan(1 - 0.136);
+      expect(ratio).toBeGreaterThan(0.6);
+    }, 60_000);
+    it("the unshaded sweep still runs when the workers are recreated after the setup (it goes through mapChunks)", async () => {
+      const pool = new SunHoursPool({ workers: 2, createWorker: () => new FakeWorker() });
+      const { grids } = await pool.prepare({ meshes: collectMeshInputs(sceneRoot()), cellSize: 2, ground: false });
+      const spy = vi.spyOn(pool, "call");
+      await runPv({ pool, grids, weather, north: 0, density: 1, albedo: 0.2, mode: "pv", module: "standard", mounting: "roofMount", losses: noLoss });
+      pool.dispose();
+      expect(spy.mock.calls.map((c) => c[0])).toEqual(["pvSetup"]); // only the first setup; every later step re-runs it
+    }, 60_000);
   });
 });
