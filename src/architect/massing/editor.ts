@@ -431,14 +431,15 @@ export class MassEditor {
 }
 
 /**
- * Keys reach the editor only from the 3D view or the page: not while typing in a field, nor on a
- * button (Delete there must not delete the block), nor inside a dialog.
+ * Keys reach the editor from the 3D view, the page and buttons (focus stays on a view or list
+ * button after a click, and Delete must still delete the selected block: laptop round 3), but
+ * not while typing in a field, nor inside a dialog.
  */
 export function keyForEditor(e: { target: EventTarget | null }): boolean {
   const t = e.target as HTMLElement | null;
   if (!t || typeof t.closest !== "function") return true;
   if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable) return false;
-  return !t.closest("[aria-modal='true'], button, [role=dialog]");
+  return !t.closest("[aria-modal='true'], [role=dialog]");
 }
 
 /** Plain box (8 corners) for edge lines. */

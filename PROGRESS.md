@@ -240,6 +240,28 @@ Main build state at the pause (main 10f8ad6):
   src/export/pdf.ts, "Import cancelled" line not re-translated on a language switch, ribbon UI,
   face-level glass, full-app audit, native IFC/3DM for 2 GB, live-link manual tests. No installer.
 
+## LAST STEP BEFORE BUILD 2 IS FINISHED: "forgotten updates" audit (Irfan 2026-12-11 21:44 Baghdad)
+Do this after every other V2 task and before the Build 2 installer. Check that everything added in
+V2 reached the docs, the Methods page, the translations and the tests:
+- Methods entries: window-AC curve correction (EIR-fFF normalised; Honeybee's window AC ~13 % worse
+  than its EER), evaporative cooler method (ResearchSpecial pad, 100 % OA, water meter), split-unit
+  cooling curves extended to 55 °C (ORNL high-ambient tests), natural ventilation (AM10 stack H/18).
+- Site terrain setting in the UI: EnergyPlus terrain is hard-coded City; City vs Country moves
+  cooling ~10 %. Needs a project setting + Methods line.
+- Uncited values: typical older Iraqi split-unit efficiency, evaporative-cooler pump and fan power
+  (90 W/(m³/s) likely high), ductless fan power, size-dependent efficiency.
+- Evaporative cooler humidity cut-off: only a warning now; decide and document the behaviour.
+- Arabic labels and Arabic failure texts on every new panel (power-cut failures are English in the
+  Arabic UI today); "Import cancelled" line not re-translated on a language switch.
+- docs/ladybug-parity.md up to date with everything V2 added.
+- The person-sized room rule (closed shells under 1.8 m high or 1.5 m² floor become shading
+  objects, issue "not-a-room") in Methods and docs/engines.md.
+- Exports: table-shaped ResultExport (power-cut, overheating), multi-page PDF in src/export/pdf.ts
+  (booklet pages are images only today).
+- BESTEST case 900 cooling (2.76 vs 2.35-2.60 MWh) fixed properly before calling the energy path
+  validated; Methods entries for every E2 HVAC system.
+- Anything else added in V2 and not carried into docs, Methods, translations, notices or tests.
+
 ## Known gaps / next steps
 - Tauri CSP: `script-src` has `'unsafe-eval'` because rhino3dm's embind glue builds functions with `new Function` (review B1); `'wasm-unsafe-eval'` is for all wasm (rhino3dm, web-ifc, Draco, meshopt). web-ifc runs single-threaded (no SharedArrayBuffer, no workers, no blob:); the Draco decoder starts its own blob: workers, already covered by `worker-src 'self' blob:`.
 - Windows build paused until Irfan says go; development and testing run in the cloud with a headless browser. Sun-hours validation against Ladybug is still to do on Windows.
