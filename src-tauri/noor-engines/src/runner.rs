@@ -70,6 +70,10 @@ pub struct JobRequest {
     pub demand: Option<Demand>,
     /// A specific engine version (re-running an old project, technical-risks E6).
     pub version: Option<String>,
+    /// Post-processing after a successful run. "eso" (EnergyPlus): the hourly
+    /// results in eplusout.eso/.mtr become `noor-series.bin` (eso.rs), which
+    /// can then be read back with `read_binary`.
+    pub post: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -137,7 +141,12 @@ pub struct Runner {
     octrees: Mutex<HashMap<String, HashMap<String, Vec<String>>>>,
     /// Set while the engine folder is being switched: no new runs start.
     closed: AtomicBool,
+    /// Files written in parts before a run (write_part), per job: checked at every run of the job.
+    staged: Mutex<HashMap<String, HashSet<String>>>,
 }
+
+/// Largest piece `read_part` returns at once.
+pub const MAX_READ_PART: u64 = 256 << 20;
 
 const DEFAULT_DEMAND: Demand = Demand { threads: 1, mem_mb: 512, exclusive: false };
 pub const CACHE_BYTES: u64 = 4 << 30;
@@ -153,7 +162,7 @@ impl Runner {
     /// `secret`: the per-user cache secret (see cache.rs), kept by the app.
     pub fn new(root: PathBuf, bundled: HashMap<String, Vec<PathBuf>>, scheduler: Arc<Scheduler>, secret: [u8; 32]) -> Runner {
         let cache = Cache { dir: root.join("cache"), max_bytes: CACHE_BYTES, secret };
-        Runner { root, bundled, scheduler, cache, cancels: Mutex::default(), active: Mutex::default(), kept: Mutex::default(), octrees: Mutex::default(), closed: AtomicBool::new(false) }
+        Runner { root, bundled, scheduler, cache, cancels: Mutex::default(), active: Mutex::default(), kept: Mutex::default(), octrees: Mutex::default(), closed: AtomicBool::new(false), staged: Mutex::default() }
     }
 
     pub fn jobs_dir(&self) -> PathBuf { self.root.join("jobs") }
@@ -233,6 +242,65 @@ impl Runner {
     fn forget(&self, job_id: &str) {
         if let Ok(mut k) = self.kept.lock() { k.remove(job_id); }
         if let Ok(mut o) = self.octrees.lock() { o.remove(job_id); }
+        if let Ok(mut s) = self.staged.lock() { s.remove(job_id); }
+    }
+
+    /// Writes part of an input file into a job's folder before its run, for
+    /// inputs too big for one request (a scene of a 2 GB model). `offset` 0
+    /// starts the file; every later part must start where the file ends. The
+    /// file is checked like any input, at every run of the job; until the job
+    /// is cleaned up it counts as kept. Not while the job is running.
+    pub fn write_part(&self, engine: &str, job_id: &str, name: &str, offset: u64, bytes: &[u8]) -> Result<u64, String> {
+        use std::io::{Seek, Write};
+        let def = policy::engine(engine)?;
+        policy::check_job_id(job_id)?;
+        policy::check_input_name(def, name)?;
+        let active = self.active.lock().map_err(|_| "poisoned")?;
+        if self.closed.load(Ordering::SeqCst) { return Err("The engine folder is being changed; try again in a moment.".into()); }
+        if active.contains(job_id) { return Err(format!("Job {job_id} is running")); }
+        let work = self.jobs_dir().join(job_id);
+        std::fs::create_dir_all(&work).map_err(|e| format!("Cannot create {}: {e}", work.display()))?;
+        let path = work.join(name);
+        let mut f = if offset == 0 {
+            std::fs::File::create(&path)
+        } else {
+            std::fs::OpenOptions::new().write(true).open(&path)
+        }.map_err(|e| format!("Cannot write {name}: {e}"))?;
+        let len = f.metadata().map_err(|e| e.to_string())?.len();
+        if len != offset { return Err(format!("{name}: part starts at {offset} but the file has {len} bytes")); }
+        f.seek(std::io::SeekFrom::Start(offset)).and_then(|_| f.write_all(bytes)).map_err(|e| format!("Cannot write {name}: {e}"))?;
+        if let Ok(mut s) = self.staged.lock() { s.entry(job_id.to_string()).or_default().insert(name.to_string()); }
+        if let Ok(mut k) = self.kept.lock() { k.insert(job_id.to_string()); }
+        drop(active);
+        Ok(offset + bytes.len() as u64)
+    }
+
+    /// Reads part of a file a kept job left in its folder (outputs too big to
+    /// send back in one result). Not while the job is running.
+    pub fn read_part(&self, job_id: &str, name: &str, offset: u64, len: u64) -> Result<Vec<u8>, String> {
+        use std::io::{Read, Seek};
+        policy::check_job_id(job_id)?;
+        policy::check_file_name(name)?;
+        if len > MAX_READ_PART { return Err(format!("Read at most {} MB at a time", MAX_READ_PART >> 20)); }
+        let active = self.active.lock().map_err(|_| "poisoned")?;
+        if active.contains(job_id) { return Err(format!("Job {job_id} is running")); }
+        let path = self.jobs_dir().join(job_id).join(name);
+        let m = std::fs::symlink_metadata(&path).map_err(|e| format!("Cannot read {name}: {e}"))?;
+        if !m.is_file() { return Err(format!("Cannot read {name}: not a file")); }
+        let mut f = std::fs::File::open(&path).map_err(|e| format!("Cannot read {name}: {e}"))?;
+        let n = len.min(m.len().saturating_sub(offset));
+        let mut buf = vec![0u8; n as usize];
+        f.seek(std::io::SeekFrom::Start(offset)).and_then(|_| f.read_exact(&mut buf)).map_err(|e| format!("Cannot read {name}: {e}"))?;
+        drop(active);
+        Ok(buf)
+    }
+
+    /// Size of a file a kept job left in its folder.
+    pub fn file_size(&self, job_id: &str, name: &str) -> Result<u64, String> {
+        policy::check_job_id(job_id)?;
+        policy::check_file_name(name)?;
+        let m = std::fs::symlink_metadata(self.jobs_dir().join(job_id).join(name)).map_err(|e| format!("Cannot read {name}: {e}"))?;
+        if m.is_file() { Ok(m.len()) } else { Err(format!("Cannot read {name}: not a file")) }
     }
 
     /// Job folders of jobs running now (kept out of pruning).
@@ -242,7 +310,7 @@ impl Runner {
         let def = policy::engine(&req.engine)?;
         policy::check_job_id(&req.job_id)?;
         policy::check_program(def, &req.program)?;
-        policy::check_args(&req.args)?;
+        policy::check_args(&req.program, &req.args)?;
         let mut inputs: Vec<(String, Vec<u8>)> = Vec::with_capacity(req.files.len());
         for f in &req.files {
             policy::check_input_name(def, &f.name)?;
@@ -257,6 +325,11 @@ impl Runner {
         policy::check_unique_names(inputs.iter().map(|f| f.0.as_str()))?;
         for f in req.read.iter().chain(&req.read_binary) { policy::check_file_name(f)?; }
         policy::check_unique_names(req.read.iter().chain(&req.read_binary).map(String::as_str))?;
+        match req.post.as_deref() {
+            None => {}
+            Some("eso") if def.id == "energyplus" && req.program == "energyplus" => {}
+            Some(p) => return Err(format!("Unknown post-processing for {} {}: {p}", def.name, req.program)),
+        }
         if let Some(f) = &req.stdout_file {
             policy::check_stdout_name(def, f)?;
             if inputs.iter().any(|i| i.0.eq_ignore_ascii_case(f)) { return Err(format!("{f} is both an input and the stdout file")); }
@@ -310,7 +383,7 @@ impl Runner {
         k.part("stdoutFile", req.stdout_file.as_deref().unwrap_or("").as_bytes());
         for r in &req.read { k.part("read", r.as_bytes()); }
         for r in &req.read_binary { k.part("readBinary", r.as_bytes()); }
-        k.part("keep", &[req.keep as u8]);
+        k.part("keep", &[req.keep as u8]).part("post", req.post.as_deref().unwrap_or("").as_bytes());
         Some(self.cache.seal(&k.finish()))
     }
 
@@ -318,6 +391,11 @@ impl Runner {
         let cancelled = || Err::<JobResult, String>("cancelled".into());
         if cancel.load(Ordering::SeqCst) { return cancelled(); }
         // Everything the program will read as code-like input, from this request or kept from earlier steps.
+        let staged: Vec<String> = self.staged.lock().map_err(|_| "poisoned")?.get(&req.job_id).map(|s| s.iter().cloned().collect()).unwrap_or_default();
+        for name in staged.iter().filter(|n| !inputs.iter().any(|i| i.0.eq_ignore_ascii_case(n))) {
+            let p = work.join(name);
+            if p.is_file() { (def.check_path)(name, &p)?; }
+        }
         let octrees = self.octrees.lock().map_err(|_| "poisoned")?.get(&req.job_id).cloned().unwrap_or_default();
         let view = policy::JobView { inputs: &inputs, dir: work };
         let scenes = (def.check_call)(&policy::Call { program: &req.program, args: &req.args, stdin: req.stdin.as_deref().map(str::as_bytes), job: &view, octrees: &octrees })?;
@@ -382,6 +460,9 @@ impl Runner {
             let tail: Vec<&str> = out.stderr.lines().rev().take(12).collect();
             let tail: Vec<&str> = tail.into_iter().rev().collect();
             return Err(format!("{} failed (exit {:?}): {}", req.program, out.code, tail.join("\n")));
+        }
+        if req.post.as_deref() == Some("eso") {
+            crate::eso::write_series(work).map_err(|e| format!("Reading the EnergyPlus results failed: {e}"))?;
         }
         let mut files = Vec::new();
         let mut total = 0u64;
@@ -715,6 +796,47 @@ mod tests {
         assert!(r.run(req("j-new", &[]), quiet()).unwrap_err().contains("being changed"));
         r.reopen();
         assert!(r.run(req("j-new", &[]), quiet()).is_ok());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn big_inputs_in_parts_are_checked_and_outputs_read_in_parts() {
+        let (base, r) = setup("parts");
+        // A scene sent in two parts: the second hides a command; refused at the run.
+        assert_eq!(r.write_part("radiance", "j-p", "s.rad", 0, b"void plastic m 0 0 5 .5 .5 .5 0 0\n").unwrap(), 34);
+        assert!(r.write_part("radiance", "j-p", "s.rad", 10, b"x").unwrap_err().contains("starts at 10"));
+        r.write_part("radiance", "j-p", "s.rad", 34, b"!touch pwned\n").unwrap();
+        assert!(r.close().is_err(), "a staged job counts as kept");
+        assert!(r.write_part("radiance", "j-p", "x.dll", 0, b"MZ").is_err());
+        // The failing run had keep: false, so it removed the folder and its parts.
+        assert!(r.run(req("j-p", &[]), quiet()).unwrap_err().contains("shell"));
+        assert!(!r.jobs_dir().join("j-p").exists());
+        // A good file in parts, the run keeps the folder, and the output is read back in parts.
+        r.write_part("radiance", "j-p", "s.rad", 0, b"void plastic m 0 0 5 .5 .5 .5 0 0\n").unwrap();
+        r.write_part("radiance", "j-p", "in.txt", 0, b"hello ").unwrap();
+        r.write_part("radiance", "j-p", "in.txt", 6, b"world").unwrap();
+        let mut q = req("j-p", &[]);
+        q.keep = true;
+        q.stdout_file = Some("o.txt".into());
+        r.run(q, quiet()).unwrap();
+        let size = r.file_size("j-p", "o.txt").unwrap();
+        let all = r.read_part("j-p", "o.txt", 0, size).unwrap();
+        assert!(String::from_utf8_lossy(&all).ends_with("hello world"), "{}", String::from_utf8_lossy(&all));
+        assert_eq!(r.read_part("j-p", "o.txt", size - 5, 100).unwrap(), b"world");
+        assert!(r.read_part("j-p", "../x", 0, 1).is_err());
+        r.cleanup("j-p").unwrap();
+        r.close().unwrap();
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn post_processing_is_per_engine() {
+        let (base, r) = setup("post");
+        let mut q = req("j-post", &[]);
+        q.post = Some("eso".into());
+        assert!(r.run(q, quiet()).unwrap_err().contains("post-processing"));
         let _ = std::fs::remove_dir_all(&base);
     }
 

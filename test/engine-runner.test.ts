@@ -9,8 +9,10 @@ let listener: ((e: { payload: any }) => void) | null = null;
 vi.mock("../src/project/storage", () => ({ isTauri: () => true }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async (_: string, f: any) => { listener = f; return () => { listener = null; }; } }));
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: (cmd: string, args: any) => {
-    calls.push({ cmd, args });
+  invoke: (cmd: string, args: any, options?: any) => {
+    calls.push({ cmd, args, options } as any);
+    if (cmd === "engine_file_size") return Promise.resolve(5);
+    if (cmd === "engine_read") return Promise.resolve(new Uint8Array([1, 2, 3, 4, 5]).slice(args.offset, args.offset + args.length).buffer);
     if (cmd === "engine_run") return new Promise((res, rej) => { runResolve = res; runReject = rej; });
     return Promise.resolve(true);
   },
@@ -100,5 +102,15 @@ describe("setEngineRoot", () => {
     await setEngineRoot("D:\\Shams\\jobs");
     await setEngineRoot(null);
     expect(calls.map((c) => [c.cmd, c.args])).toEqual([["engine_set_root", { path: "D:\\Shams\\jobs" }], ["engine_set_root", { path: null }]]);
+  });
+
+  it("writes and reads big files in raw parts", async () => {
+    const { writeEngineFile, readEngineFile, ENGINE_PART } = await import("../src/engines/runner");
+    const data = new Uint8Array(ENGINE_PART + 3).fill(7);
+    await writeEngineFile("radiance", "big", "scene.rad", data);
+    const writes = calls.filter((c) => c.cmd === "engine_write") as any[];
+    expect(writes.map((w) => [w.options.headers["noor-offset"], w.args.byteLength])).toEqual([["0", ENGINE_PART], [String(ENGINE_PART), 3]]);
+    expect(writes[0].options.headers["noor-name"]).toBe("scene.rad");
+    expect(Array.from(await readEngineFile("big", "o.dmx"))).toEqual([1, 2, 3, 4, 5]);
   });
 });

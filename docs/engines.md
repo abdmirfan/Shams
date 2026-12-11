@@ -92,7 +92,7 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
 ## Safety rules (technical-risk E9)
 
 - Only whitelisted programs run. Radiance leaves out rfluxmtx and genskyvec, which paste arguments into shell lines, and getinfo, whose `-c` runs any program. EnergyPlus runs `energyplus` and `ExpandObjects` only.
-- Arguments may not contain paths: nothing absolute, no drive letters, no `..`, no `~`. No `!command` arguments, no `@file` option files, and nothing named like a program or library (`.dll`, `.exe`, `.local`, ...), since an engine could write such a file (`rcontrib -o x.dll`) for the next step to load.
+- Arguments may not contain paths: nothing absolute, no drive letters, no `..`, no `~`. No `!command` arguments, no `@file` option files, and nothing named like a program or library (`.dll`, `.exe`, `.local`, ...), since an engine could write such a file (`rcontrib -o x.dll`) for the next step to load. One exception: the value right after `-e` of rcalc, rcontrib and pcomb is a calcomp expression (`-e MF:1` for Reinhart sky bins, `-e '$1=$1/179'`), where `:` and `/` are operators; `\`, a leading `!` or `~` and `..` are still refused there. Not rtrace or rpict, whose `-e` names an error file.
 - EnergyPlus options are a fixed list: `-w` (an `.epw`), `-d`, `-p`, `-s`, `-j`, `-a`, `-D`, `-x`, `-v`, and one `.idf`. Refused: `-m` (EPMacro, which reads other files), `-r` (ReadVarsESO; Noor reads the ESO itself), `-i`, `-c` and the `auxiliary` tools. `ExpandObjects` takes no arguments.
 - File names are plain ASCII names (letters, digits, `.`, `_`, `-`), not starting or ending with a dot, never a Windows device name (`CON`, `NUL`, `COM1`, …), and no two that differ only in case.
 - Inputs the page writes must have an extension the engine reads (Radiance scenes, materials, function files, points, views, weather, matrices; EnergyPlus `.idf`, `.epw`, `.csv`). A program's stdout may also be saved as an octree or picture (Radiance) or `.txt`/`.log`. After every run, anything Windows would load or run is removed from the job folder and the run fails.
@@ -103,8 +103,16 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
   - `instance` and `mesh` are refused (they load other files); a scene that breaks the grammar is refused.
 - Every call is checked as it will run, whatever the files' names and wherever they came from (this request or an earlier step): `oconv` and `xform` check each file argument in the job folder and stdin as a scene (oconv reads `x.txt` as a scene just the same). `oconv -i` and the octree of `rtrace`, `rpict` and `rcontrib` must be one oconv made in this job (known by its SHA-256), and the scenes it was built from are checked again (an unfrozen octree re-reads them). Other programs' stdin is data (an EPW piped to gendaymtx, a Radiance header).
 - EnergyPlus `.idf`: no `PythonPlugin:*` or `ExternalInterface*` objects, no EPMacro lines (`##include`, `##fileprefix`); no field with `\`, a leading `/` or `~`, a drive letter (also `C:x.csv`) or `..`; in objects that open files (`Schedule:File`, `Schedule:File:Shading`, `Construction:WindowDataFile`, `Table:IndependentVariable`, `Table:Lookup`) file names are plain names. The IDF writer's `safeName` removes these from user names first.
-- Files read back are capped at 256 MB each and 512 MB per run.
+- Files read back with a run are capped at 256 MB each and 512 MB per run (they travel as base64). Bigger files go through the raw binary commands below.
 - Noor writes every engine input itself. A user-supplied IDF or scene is parsed and rewritten, never passed through.
+
+## Big files and post-processing
+
+- `writeEngineFile(engine, jobId, name, data)` (`engine_write`, raw binary body, 16 MB parts) writes an input into a job folder before its run: a scene of a 2 GB model never becomes one string. Each part must start where the file ends. The file is checked like any other input (scenes streamed through `scene.rs`, IDF read whole) at every run of the job; until `engineCleanup` or a run with `keep: false` removes the folder, the job counts as kept.
+- `readEngineFile(jobId, name)` (`engine_file_size`, `engine_read`, raw binary response) reads a file a kept job left, in 16 MB parts. Use `keep: true` on the step that writes a big output, then `readEngineFile`, then `engineCleanup` in a `finally`.
+- A step with `keep: true` keeps its folder also when it fails or is cancelled: always clean up kept jobs. Kept jobs block changing the engine folder.
+- `post: "eso"` (EnergyPlus only): after a successful run the runner turns `eplusout.eso` / `.mtr` into `noor-series.bin` (`eso.rs`), decoded by `decodeSeries` in `src/energy/read-results.ts`.
+- `runEnergyPlus(input)` (`src/energy/run.ts`) is the whole EnergyPlus run for the app: IDF and Schedule:File CSVs from `writeIdf`, the climate file, `post: "eso"`, cached, kept until `noor-series.bin` is read back raw, then cleaned up; the result carries the full stamp (model, climate release, materials library, engine version and pack hash, Noor version, IDF hash).
 
 ## Budget, cancel, power
 

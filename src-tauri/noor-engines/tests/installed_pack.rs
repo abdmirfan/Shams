@@ -47,7 +47,7 @@ fn energyplus_job_runs() {
     let req = JobRequest {
         engine: "energyplus".into(), job_id: "ep-job".into(), program: "energyplus".into(),
         args: ["-w", "weather.epw", "in.idf"].iter().map(|s| s.to_string()).collect(),
-        files, read: vec!["eplusout.err".into()], keep: true, ..Default::default()
+        files, read: vec!["eplusout.err".into()], read_binary: vec!["noor-series.bin".into()], post: Some("eso".into()), keep: true, ..Default::default()
     };
     let lines = Arc::new(std::sync::Mutex::new(0usize));
     let l2 = lines.clone();
@@ -57,8 +57,9 @@ fn energyplus_job_runs() {
     println!("{}", err.lines().last().unwrap_or(""));
     assert!(err.contains("EnergyPlus Completed Successfully"));
     assert!(*lines.lock().unwrap() > 0, "EnergyPlus progress (stdout) was not streamed");
-    let n = noor_engines::eso::write_series(&runner.jobs_dir().join("ep-job")).unwrap();
-    println!("noor-series.bin: {n} bytes");
+    let series = noor_engines::runner::b64_decode(res.files[1].base64.as_deref().unwrap()).unwrap();
+    assert_eq!(&series[..8], b"NOORSER1");
+    println!("noor-series.bin: {} bytes", series.len());
     runner.cleanup("ep-job").unwrap();
     let _ = std::fs::remove_dir_all(&root);
 }

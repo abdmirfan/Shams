@@ -30,6 +30,9 @@ pub struct EngineDef {
     /// Checks one input file (name, contents as bytes; text formats are read
     /// byte-wise, so a file that is not UTF-8 is checked just the same).
     pub check_text: fn(&str, &[u8]) -> Result<(), String>,
+    /// The same check for a file already on disk (written in parts with
+    /// `Runner::write_part`), streamed where the format allows.
+    pub check_path: fn(&str, &Path) -> Result<(), String>,
     /// Extensions a program's stdout may be saved under, besides `inputs`.
     pub outputs: &'static [&'static str],
     /// Checks one call as it will run: per-program options, and every file
@@ -61,6 +64,7 @@ pub const RADIANCE: EngineDef = EngineDef {
     // Scenes and materials, function files, sensor points, views, weather and matrices.
     inputs: &["rad", "mat", "sky", "obj", "cal", "pts", "inp", "vf", "epw", "wea", "mtx", "smx", "dmx", "dat", "txt", "csv"],
     check_text: radiance_text,
+    check_path: radiance_path,
     outputs: &["oct", "hdr", "pic", "tif", "tiff"],
     check_call: radiance_call,
     env: radiance_env,
@@ -81,6 +85,7 @@ pub const ENERGYPLUS: EngineDef = EngineDef {
     // weather, and Schedule:File data.
     inputs: &["idf", "epw", "csv"],
     check_text: energyplus_text,
+    check_path: energyplus_path,
     outputs: &["txt", "log"],
     check_call: energyplus_call,
     env: no_env,
@@ -141,14 +146,22 @@ pub fn check_unique_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Resul
     Ok(())
 }
 
+/// Programs whose `-e` option takes a calcomp expression (never a file).
+/// Not rtrace or rpict: their `-e` names an error file.
+const EXPRESSION_PROGRAMS: &[&str] = &["rcalc", "rcontrib", "pcomb"];
+
 /// Arguments are options, numbers and names of files in the job folder.
 /// Paths that leave the job folder (absolute, drive-relative or with "..")
-/// are refused, so a call can only read and write its own job files.
-pub fn check_args(args: &[String]) -> Result<(), String> {
+/// are refused, so a call can only read and write its own job files. The one
+/// exception: the value after `-e` of rcalc/rcontrib/pcomb is an
+/// expression (`MF:1`, `$1=$1/179`), where ':' and '/' are operators.
+pub fn check_args(program: &str, args: &[String]) -> Result<(), String> {
     if args.len() > 4096 { return Err("Too many arguments".into()); }
-    for a in args {
+    let exprs = EXPRESSION_PROGRAMS.contains(&program);
+    for (i, a) in args.iter().enumerate() {
         if a.len() > 4096 || a.contains('\0') { return Err("Argument too long".into()); }
-        let looks_like_path = a.contains(['/', '\\']) || a.contains(':');
+        let expression = exprs && i > 0 && args[i - 1] == "-e";
+        let looks_like_path = if expression { a.contains('\\') } else { a.contains(['/', '\\']) || a.contains(':') };
         if looks_like_path || a.contains("..") || a.starts_with('~') {
             return Err(format!("Arguments may not name paths outside the job folder: {a}"));
         }
@@ -158,7 +171,7 @@ pub fn check_args(args: &[String]) -> Result<(), String> {
         if a.starts_with('@') { return Err(format!("Option files are not allowed: {a}")); }
         // An output named like a library or program (rcontrib -o x.dll) would be
         // loaded or run by the next step from the job folder (review N7).
-        if is_blocked_name(a) { return Err(format!("Arguments may not name programs or libraries: {a}")); }
+        if !expression && is_blocked_name(a) { return Err(format!("Arguments may not name programs or libraries: {a}")); }
     }
     Ok(())
 }
@@ -202,6 +215,13 @@ fn radiance_text(name: &str, bytes: &[u8]) -> Result<(), String> {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     if !RADIANCE_SCENES.contains(&ext.as_str()) { return Ok(()); }
     crate::scene::check(name, bytes)
+}
+
+fn radiance_path(name: &str, path: &Path) -> Result<(), String> {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    if !RADIANCE_SCENES.contains(&ext.as_str()) { return Ok(()); }
+    let f = std::fs::File::open(path).map_err(|e| format!("{name}: {e}"))?;
+    crate::scene::check_reader(name, std::io::BufReader::new(f))
 }
 
 /// The job folder as the program will see it: this request's inputs, then
@@ -373,6 +393,11 @@ fn energyplus_call(call: &Call) -> Result<Vec<String>, String> {
     Ok(Vec::new())
 }
 
+fn energyplus_path(name: &str, path: &Path) -> Result<(), String> {
+    if !name.to_ascii_lowercase().ends_with(".idf") { return Ok(()); }
+    energyplus_text(name, &std::fs::read(path).map_err(|e| format!("{name}: {e}"))?)
+}
+
 fn no_env(_: &Path, _: &Path) -> Vec<(String, String)> { Vec::new() }
 
 /// The program's file inside a pack.
@@ -406,9 +431,9 @@ mod tests {
         for bad in ["in.epJSON", "in.json", "in.imf", "in.expidf"] { assert!(check_input_name(&ENERGYPLUS, bad).is_err(), "{bad}"); }
         assert!(check_unique_names(["A.txt", "b.txt"]).is_ok());
         assert!(check_unique_names(["A.txt", "a.txt"]).is_err());
-        assert!(check_args(&["-m".into(), "2".into(), "-0.5".into(), "-A".into(), "weather.epw".into()]).is_ok());
+        assert!(check_args("gendaymtx", &["-m".into(), "2".into(), "-0.5".into(), "-A".into(), "weather.epw".into()]).is_ok());
         for bad in ["/etc/passwd", "..\\x", "../x", "C:\\Windows", "!rm -rf", "a/b", "@opts", "~x", "x..y"] {
-            assert!(check_args(&[bad.to_string()]).is_err(), "{bad}");
+            assert!(check_args("gendaymtx", &[bad.to_string()]).is_err(), "{bad}");
         }
         assert!(check_job_id("rad-12_a").is_ok());
         assert!(check_job_id("../x").is_err());
@@ -483,9 +508,16 @@ mod tests {
 
     #[test]
     fn outputs_may_not_be_programs() {
-        assert!(check_args(&strs(&["-o", "vcruntime140.dll"])).is_err());
-        assert!(check_args(&strs(&["-o", "rtrace.exe.local"])).is_err());
-        assert!(check_args(&strs(&["-o", "out_%d.dat"])).is_ok());
+        assert!(check_args("rcontrib", &strs(&["-o", "vcruntime140.dll"])).is_err());
+        assert!(check_args("rcontrib", &strs(&["-o", "rtrace.exe.local"])).is_err());
+        assert!(check_args("rcontrib", &strs(&["-o", "out_%d.dat"])).is_ok());
+        // Expressions after -e (Reinhart sky bins, unit conversions); nowhere else.
+        assert!(check_args("rcontrib", &strs(&["-e", "MF:1", "-f", "reinhart.cal", "-b", "rbin", "-bn", "Nrbins", "-m", "sky_glow"])).is_ok());
+        assert!(check_args("rcalc", &strs(&["-e", "$1=$1/179;$2=$2*0.265"])).is_ok());
+        assert!(check_args("rcalc", &strs(&["-f", "a:b"])).is_err());
+        assert!(check_args("gendaymtx", &strs(&["-e", "MF:1"])).is_err());
+        assert!(check_args("rtrace", &strs(&["-e", "//host/share/err.txt"])).is_err());
+        for bad in ["\\\\host\\x", "!cmd", "~x", "a..b"] { assert!(check_args("rcalc", &strs(&["-e", bad])).is_err(), "{bad}"); }
         assert!(check_stdout_name(&RADIANCE, "scene.oct").is_ok() && check_stdout_name(&RADIANCE, "sky.rad").is_ok());
         assert!(check_stdout_name(&RADIANCE, "vcruntime140.dll").is_err());
         assert!(check_stdout_name(&RADIANCE, "x.bin").is_err());

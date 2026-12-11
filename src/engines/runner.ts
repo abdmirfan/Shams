@@ -53,6 +53,12 @@ export interface EngineRequest {
   demand?: EngineDemand;
   /** A specific engine version, e.g. to re-run an old project exactly. */
   version?: string;
+  /**
+   * Post-processing after a successful run. "eso" (EnergyPlus): the hourly
+   * results become `noor-series.bin` (read it with readBinary; decode with
+   * decodeSeries in src/energy/read-results.ts).
+   */
+  post?: "eso";
 }
 
 export interface EngineStamp {
@@ -138,6 +144,44 @@ export async function setEngineRoot(path: string | null): Promise<string> {
   if (!isTauri()) throw new Error("Engine runs need the desktop app");
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<string>("engine_set_root", { path });
+}
+
+/** Part size for writeEngineFile / readEngineFile (raw binary IPC, no base64). */
+export const ENGINE_PART = 16 << 20;
+
+/**
+ * Writes a big input file into a job's folder before its run, in parts
+ * (a scene of a 2 GB model never becomes one string). The file is checked
+ * like any input when the job runs; the job counts as kept until
+ * engineCleanup (or a run with keep: false) removes it.
+ */
+export async function writeEngineFile(engine: EngineId, jobId: string, name: string, data: Uint8Array | Blob, opts: { signal?: AbortSignal; onProgress?: (done: number, total: number) => void } = {}): Promise<void> {
+  if (!isTauri()) throw new Error("Simulation engines need the desktop app");
+  const { invoke } = await import("@tauri-apps/api/core");
+  const total = data instanceof Blob ? data.size : data.byteLength;
+  let offset = 0;
+  do {
+    if (opts.signal?.aborted) throw abortError();
+    const end = Math.min(total, offset + ENGINE_PART);
+    const part = data instanceof Blob ? new Uint8Array(await data.slice(offset, end).arrayBuffer()) : data.subarray(offset, end);
+    await invoke("engine_write", part, { headers: { "noor-engine": engine, "noor-job": jobId, "noor-name": name, "noor-offset": String(offset) } });
+    offset = end;
+    opts.onProgress?.(offset, total);
+  } while (offset < total);
+}
+
+/** Reads a file a kept job left in its folder, in raw binary parts. */
+export async function readEngineFile(jobId: string, name: string, opts: { signal?: AbortSignal } = {}): Promise<Uint8Array> {
+  if (!isTauri()) throw new Error("Simulation engines need the desktop app");
+  const { invoke } = await import("@tauri-apps/api/core");
+  const size = await invoke<number>("engine_file_size", { jobId, name });
+  const out = new Uint8Array(size);
+  for (let offset = 0; offset < size; offset += ENGINE_PART) {
+    if (opts.signal?.aborted) throw abortError();
+    const part = await invoke<ArrayBuffer>("engine_read", { jobId, name, offset, length: Math.min(ENGINE_PART, size - offset) });
+    out.set(new Uint8Array(part), offset);
+  }
+  return out;
 }
 
 export async function engineCleanup(jobId: string): Promise<void> {

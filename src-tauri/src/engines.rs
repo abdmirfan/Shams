@@ -3,7 +3,8 @@
 //! events into `engine-progress` events and runs jobs on blocking threads.
 //!
 //! Commands: `engine_status`, `engine_set_root`, `engine_info`, `engine_run`,
-//! `engine_cancel`, `engine_cleanup`. The older `radiance_*` commands (radiance.rs) are thin
+//! `engine_cancel`, `engine_cleanup`, and for big files `engine_write`,
+//! `engine_read`, `engine_file_size`. The older `radiance_*` commands (radiance.rs) are thin
 //! wrappers over the same runner, so Radiance and every other engine share
 //! one job root, one CPU/RAM budget and one cancel table.
 
@@ -210,6 +211,35 @@ pub fn engine_cancel(state: tauri::State<'_, EngineState>, job_id: String) -> Re
 pub async fn cleanup_job(state: tauri::State<'_, EngineState>, job_id: String) -> Result<(), String> {
     let r = state.runner()?;
     tauri::async_runtime::spawn_blocking(move || crate::guard::sync(|| r.cleanup(&job_id))).await.map_err(|e| e.to_string())?
+}
+
+fn header<'a>(request: &'a tauri::ipc::Request<'_>, name: &str) -> Result<&'a str, String> {
+    request.headers().get(name).and_then(|v| v.to_str().ok()).ok_or_else(|| format!("{name} header missing"))
+}
+
+/// Writes one part of a big input file into a job folder before its run
+/// (raw binary body; headers noor-engine, noor-job, noor-name, noor-offset).
+/// The file is checked like any input when the job runs. Returns the file's
+/// length after the part.
+#[tauri::command(async)]
+pub fn engine_write(state: tauri::State<'_, EngineState>, request: tauri::ipc::Request<'_>) -> Result<u64, String> {
+    crate::guard::sync(|| {
+        let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("expected a binary body".into()) };
+        let offset: u64 = header(&request, "noor-offset")?.parse().map_err(|_| "bad noor-offset")?;
+        state.runner()?.write_part(header(&request, "noor-engine")?, header(&request, "noor-job")?, header(&request, "noor-name")?, offset, bytes)
+    })
+}
+
+/// Reads part of a file a kept job left (raw binary response, no base64).
+#[tauri::command(async)]
+pub fn engine_read(state: tauri::State<'_, EngineState>, job_id: String, name: String, offset: u64, length: u64) -> Result<tauri::ipc::Response, String> {
+    crate::guard::sync(|| Ok(tauri::ipc::Response::new(state.runner()?.read_part(&job_id, &name, offset, length)?)))
+}
+
+/// Size of a file a kept job left.
+#[tauri::command]
+pub fn engine_file_size(state: tauri::State<'_, EngineState>, job_id: String, name: String) -> Result<u64, String> {
+    crate::guard::sync(|| state.runner()?.file_size(&job_id, &name))
 }
 
 #[tauri::command]
