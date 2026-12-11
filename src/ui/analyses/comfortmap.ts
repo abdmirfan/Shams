@@ -17,7 +17,10 @@ import type { Cell } from "../../export/csv";
 import { fmt, t } from "../../i18n";
 import { getMaterial } from "../../materials/library";
 import { materialTrianglesWhere } from "../../materials/scene";
-import { BUILDING_SPINUP_DAYS, PERSON_HEIGHT, runComfort, type ComfortCells, type ComfortRunResult } from "../../urban/comfortrun";
+import { BUILDING_SPINUP_DAYS, hourMeans, PERSON_HEIGHT, runComfort, type ComfortCells, type ComfortRunResult } from "../../urban/comfortrun";
+import { runPet } from "../../urban/comfortpet";
+import { pet, PET_CLASS_BOUNDS, PET_STANDARD_PERSON, petBody, petClass, windAtBodyHeight, type PetPerson } from "../../climate/pet";
+import { dayOfYear } from "../../solar/time";
 import { lowUpwardFilter } from "../../urban/groundmaterial";
 import { buildingProfile, GROUND_MATERIAL_IDS, groundProfile, type BuildingSurfaceKind } from "../../urban/groundprofiles";
 import { GROUND_SPINUP_DAYS } from "../../urban/groundrun";
@@ -34,9 +37,11 @@ import { abortErr, drawLegend, fnum, int, num, oneOf, rnd, row, saveCsv, selectE
 // ------------------------------------------------------------------ settings
 
 /** UTCI at an hour, daily maximum UTCI, hours of strong heat stress, UTCI minus the open reference, T_mrt at an hour, daily maximum T_mrt. */
-export type ComfortShow = "utci" | "utciMax" | "heatHours" | "vsOpen" | "mrt" | "mrtMax";
+export type ComfortShow = "utci" | "utciMax" | "heatHours" | "vsOpen" | "mrt" | "mrtMax" | "pet" | "petMax";
 export type ComfortTerrain = "open" | "suburbs" | "city";
-const SHOWS: ComfortShow[] = ["utci", "utciMax", "heatHours", "vsOpen", "mrt", "mrtMax"];
+const SHOWS: ComfortShow[] = ["utci", "utciMax", "heatHours", "vsOpen", "mrt", "mrtMax", "pet", "petMax"];
+/** Map choices that show one hour. */
+const HOURLY: ComfortShow[] = ["utci", "mrt", "vsOpen", "pet"];
 const TERRAINS: ComfortTerrain[] = ["open", "suburbs", "city"];
 const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 /**
@@ -60,10 +65,13 @@ export interface ComfortSettings {
   terrain: ComfortTerrain;
   /** Cell size m; 0 = automatic. */
   cellSize: number;
+  /** PET person: clothing (clo) and activity heat (W added to the basal metabolism). */
+  petClo: number;
+  petActivity: number;
 }
 
 export function defaultComfortSettings(): ComfortSettings {
-  return { month: 7, day: 21, show: "utci", hour: 14, openGround: "ground-soil-dry", indoorT: 25, spinupDays: GROUND_SPINUP_DAYS, terrain: "suburbs", cellSize: 0 };
+  return { month: 7, day: 21, show: "utci", hour: 14, openGround: "ground-soil-dry", indoorT: 25, spinupDays: GROUND_SPINUP_DAYS, terrain: "suburbs", cellSize: 0, petClo: PET_STANDARD_PERSON.clo, petActivity: PET_STANDARD_PERSON.activityW };
 }
 
 export function cleanComfortSettings(raw: unknown): ComfortSettings {
@@ -81,13 +89,20 @@ export function cleanComfortSettings(raw: unknown): ComfortSettings {
     spinupDays: int(o.spinupDays, 3, 60, d.spinupDays),
     terrain: oneOf(o.terrain, TERRAINS, d.terrain),
     cellSize: num(o.cellSize, 0, 1000, 0),
+    petClo: num(o.petClo, 0.1, 2, d.petClo),
+    petActivity: num(o.petActivity, 0, 400, d.petActivity),
   };
 }
 
 // ------------------------------------------------------------------ result helpers
 
-/** Map value per person for a display choice (NaN where UTCI is outside its range). */
-export function comfortValues(r: Pick<ComfortRunResult, "utci" | "tmrt" | "invalid" | "open">, n: number, show: ComfortShow, hour: number): Float32Array {
+/** The PET person of the settings: Höppe's standard person with the chosen clothing and activity. */
+export function petPersonOf(s: Pick<ComfortSettings, "petClo" | "petActivity">): PetPerson {
+  return { ...PET_STANDARD_PERSON, clo: s.petClo, activityW: s.petActivity };
+}
+
+/** Map value per person for a display choice (NaN where UTCI is outside its range, or PET has no steady state). */
+export function comfortValues(r: Pick<ComfortRunResult, "utci" | "tmrt" | "invalid" | "open" | "pet">, n: number, show: ComfortShow, hour: number): Float32Array {
   const out = new Float32Array(n);
   for (let p = 0; p < n; p++) {
     const o = 24 * p;
@@ -99,6 +114,14 @@ export function comfortValues(r: Pick<ComfortRunResult, "utci" | "tmrt" | "inval
       case "heatHours": { let c = 0; for (let k = 0; k < 24; k++) if (u(k) > STRONG_HEAT) c++; out[p] = c; break; }
       case "utciMax": { let m = -Infinity; for (let k = 0; k < 24; k++) { const v = u(k); if (v > m) m = v; } out[p] = Number.isFinite(m) ? m : NaN; break; }
       case "mrtMax": { let m = -Infinity; for (let k = 0; k < 24; k++) m = Math.max(m, r.tmrt[o + k]); out[p] = m; break; }
+      case "pet": out[p] = r.pet ? r.pet[o + hour] : NaN; break;
+      case "petMax": {
+        // A day with an hour beyond the steady model has no maximum to show.
+        let m = -Infinity;
+        if (r.pet) for (let k = 0; k < 24; k++) { const v = r.pet[o + k]; m = Number.isFinite(v) ? Math.max(m, v) : NaN; if (Number.isNaN(m)) break; }
+        out[p] = Number.isFinite(m) ? m : NaN;
+        break;
+      }
     }
   }
   return out;
@@ -116,8 +139,21 @@ export function categoryShares(values: Float32Array, areas: Float32Array): numbe
   return acc.map((a) => (total > 0 ? a / total : 0));
 }
 
+/** Area share per PET class (0 extreme cold stress … 8 extreme heat stress, Matzarakis & Mayer 1996); NaN left out. */
+export function petClassShares(values: Float32Array, areas: Float32Array): number[] {
+  const acc = new Array<number>(PET_CLASS_BOUNDS.length + 1).fill(0);
+  let total = 0;
+  for (let i = 0; i < values.length; i++) {
+    const c = petClass(values[i]);
+    if (c < 0) continue;
+    acc[c] += areas[i]; total += areas[i];
+  }
+  return acc.map((a) => (total > 0 ? a / total : 0));
+}
+
+const hh2 = (h: number) => String(h).padStart(2, "0");
 export const COMFORT_COLUMNS = ["cell", "x_m", "y_m", "z_m", "area_m2", "ground", "sky_view",
-  ...Array.from({ length: 24 }, (_, h) => `utci_${String(h).padStart(2, "0")}_c`), ...Array.from({ length: 24 }, (_, h) => `tmrt_${String(h).padStart(2, "0")}_c`)];
+  ...Array.from({ length: 24 }, (_, h) => `utci_${hh2(h)}_c`), ...Array.from({ length: 24 }, (_, h) => `tmrt_${hh2(h)}_c`), ...Array.from({ length: 24 }, (_, h) => `pet_${hh2(h)}_c`)];
 
 // ------------------------------------------------------------------ the module
 
@@ -231,7 +267,8 @@ export class ComfortMapPanel implements AnalysisPanel {
       fileWord: T.fileWord,
       sheet: {
         title: S.title, map: S.map, stats: T.legendNames[r.used.show], unitsValue: fmt(S.unitsValue, { u: "{u}", v: unit }),
-        method: fmt(S.method, { d: this.dateLabel(r.used), c: `${fnum(r.size, 2)} m` }),
+        method: fmt(S.method, { d: this.dateLabel(r.used), c: `${fnum(r.size, 2)} m` })
+          + (r.used.show === "pet" || r.used.show === "petMax" ? ` ${fmt(S.petMethod, { clo: fnum(r.used.petClo, 2), w: fnum(r.used.petActivity, 0) })}` : ""),
       },
       csv: {
         title: `outdoor comfort, ${this.resultLabel(r)}, one row per person point (${PERSON_HEIGHT} m above the ground cell)`,
@@ -255,7 +292,7 @@ export class ComfortMapPanel implements AnalysisPanel {
 
   private resultLabel(r: Result): string {
     const T = t().outdoorComfort;
-    const atHour = r.used.show === "utci" || r.used.show === "mrt" || r.used.show === "vsOpen";
+    const atHour = HOURLY.includes(r.used.show);
     return `${this.dateLabel(r.used)} · ${T.showNames[r.used.show]}${atHour ? ` · ${this.hourLabel(r.used.hour)}` : ""}`;
   }
 
@@ -359,6 +396,10 @@ export class ComfortMapPanel implements AnalysisPanel {
       h("label", { class: "field" }, T.spinup, numberEl(busy, s.spinupDays, { min: 3, max: 60, step: 1 }, (v) => (s.spinupDays = Math.round(Math.min(60, Math.max(3, v ?? GROUND_SPINUP_DAYS)))), this.after)),
       h("label", { class: "field" }, T.terrain, selectEl(busy, s.terrain, TERRAINS.map((k) => [k, T.terrainNames[k]] as [ComfortTerrain, string]), (v) => (s.terrain = v), this.after)),
       h("label", { class: "field" }, T.cell, numberEl(busy, s.cellSize || null, { min: 0, max: 1000, step: 0.5, placeholder: `${T.auto} (${fnum(this.autoCell(), 1)})` }, (v) => (s.cellSize = v ?? 0), this.after)),
+      h("h4", {}, T.petPerson),
+      h("label", { class: "field" }, T.petClo, numberEl(busy, s.petClo, { min: 0.1, max: 2, step: 0.05 }, (v) => (s.petClo = Math.min(2, Math.max(0.1, v ?? PET_STANDARD_PERSON.clo))), this.after)),
+      h("label", { class: "field" }, T.petActivity, numberEl(busy, s.petActivity, { min: 0, max: 400, step: 5 }, (v) => (s.petActivity = Math.min(400, Math.max(0, v ?? PET_STANDARD_PERSON.activityW))), this.after)),
+      h("p", { class: "muted small" }, T.petHint),
     );
     return d;
   }
@@ -368,35 +409,37 @@ export class ComfortMapPanel implements AnalysisPanel {
     const out: HTMLElement[] = [h("h3", {}, T.results), h("p", { class: "muted small" }, this.resultLabel(r))];
     const showChoices = SHOWS.map((k) => [k, T.showNames[k]] as [ComfortShow, string]);
     out.push(h("label", { class: "field" }, T.show, selectEl(busy, r.used.show, showChoices, (v) => this.setShow(v, r.used.hour), () => undefined)));
-    const hourly = r.used.show === "utci" || r.used.show === "mrt" || r.used.show === "vsOpen";
+    const hourly = HOURLY.includes(r.used.show);
     if (hourly) {
       const hours = Array.from({ length: 24 }, (_, k) => [k, this.hourLabel(k)] as [number, string]);
       out.push(h("label", { class: "field" }, T.hour, selectEl(busy, r.used.hour, hours, (v) => this.setShow(r.used.show, v), () => undefined)));
     }
     const hh = r.used.hour, run = r.run;
-    // Stress categories of the hour shown (UTCI at that hour, whatever the map shows).
-    const utciAt = comfortValues(run, r.persons, "utci", hh);
-    const shares = categoryShares(utciAt, r.areas);
-    const names = T.categories;
+    const isPet = r.used.show === "pet" || r.used.show === "petMax";
+    // Stress categories of the hour shown (UTCI at that hour, or PET for the PET maps).
+    const utciAt = comfortValues(run, r.persons, isPet ? "pet" : "utci", hh);
+    const shares = isPet ? petClassShares(utciAt, r.areas) : categoryShares(utciAt, r.areas);
+    const names = isPet ? T.petClasses : T.categories;
     const body = shares.map((sh, c) => (sh > 0 ? h("tr", {}, h("th", {}, names[c]), h("td", {}, h("bdi", { dir: "ltr" }, `${fnum(100 * sh, 1)} %`))) : null)).filter((x) => x !== null).reverse() as HTMLElement[];
     out.push(h("p", { class: "muted small" }, fmt(T.categoriesAt, { h: this.hourLabel(hh) })), h("table", { class: "kv sky-stats" }, ...body));
     let uSum = 0, aSum = 0, cooler = 0;
     // The open reference outside UTCI's range has no value: no "cooler by" either.
     const openOk = run.open.invalid[hh] !== 2;
+    const openVal = isPet ? (run.open.pet?.[hh] ?? NaN) : openOk ? run.open.utci[hh] : NaN;
     for (let p = 0; p < r.persons; p++) {
       const v = utciAt[p];
       if (!Number.isFinite(v)) continue;
       uSum += v * r.areas[p]; aSum += r.areas[p];
-      if (openOk) cooler += (run.open.utci[hh] - v) * r.areas[p];
+      if (Number.isFinite(openVal)) cooler += (openVal - v) * r.areas[p];
     }
     let aMin = Infinity, aMax = -Infinity;
     for (const v of run.air) { if (v < aMin) aMin = v; if (v > aMax) aMax = v; }
     let calm = 0, bad = 0;
     for (const v of run.invalid) { if (v === 1) calm++; else if (v === 2) bad++; }
     out.push(h("table", { class: "kv" },
-      row(fmt(T.meanUtci, { h: this.hourLabel(hh) }), `${fnum(aSum ? uSum / aSum : NaN, 1)} °C`),
-      row(T.openUtci, openOk ? `${fnum(run.open.utci[hh], 1)} °C · ${T.categories[utciCategory(run.open.utci[hh])] ?? "–"}` : "–"),
-      row(T.coolerBy, openOk && aSum ? `${fnum(cooler / aSum, 1)} °C` : "–"),
+      row(fmt(isPet ? T.meanPet : T.meanUtci, { h: this.hourLabel(hh) }), `${fnum(aSum ? uSum / aSum : NaN, 1)} °C`),
+      row(isPet ? T.openPet : T.openUtci, Number.isFinite(openVal) ? `${fnum(openVal, 1)} °C · ${(isPet ? T.petClasses[petClass(openVal)] : T.categories[utciCategory(openVal)]) ?? "–"}` : "–"),
+      row(T.coolerBy, Number.isFinite(openVal) && aSum ? `${fnum(cooler / aSum, 1)} °C` : "–"),
       row(T.openMrt, `${fnum(run.open.tmrt[hh], 1)} °C`),
       row(T.air, `${fnum(run.air[hh], 1)} °C · ${fmt(T.airValue, { min: fnum(aMin, 1), max: fnum(aMax, 1) })}`),
       row(T.wind, `${fnum(run.wind[hh], 1)} m/s · ${fnum(run.rh[hh], 0)} %`),
@@ -404,7 +447,13 @@ export class ComfortMapPanel implements AnalysisPanel {
       row(T.surfaces, fnum(r.buildingCells)),
       row(T.time, `${fnum(r.seconds, 1)} s`)));
     if (calm) out.push(h("p", { class: "muted small" }, fmt(T.calmNote, { p: fnum((100 * calm) / run.invalid.length, 0) })));
-    if (bad) out.push(h("p", { class: "warn" }, fmt(T.outOfRange, { p: fnum((100 * bad) / run.invalid.length, 1) })));
+    if (bad && !isPet) out.push(h("p", { class: "warn" }, fmt(T.outOfRange, { p: fnum((100 * bad) / run.invalid.length, 1) })));
+    if (isPet && run.pet) {
+      let none = 0;
+      for (const v of run.pet) if (!Number.isFinite(v)) none++;
+      if (none) out.push(h("p", { class: "warn" }, fmt(T.petNoSteady, { p: fnum((100 * none) / run.pet.length, 1) })));
+      out.push(h("p", { class: "muted small" }, fmt(T.petPersonNote, { clo: fnum(r.used.petClo, 2), w: fnum(r.used.petActivity, 0) })));
+    }
     if (run.unmatchedShare > 0.05) out.push(h("p", { class: "warn" }, fmt(T.unmatched, { p: fnum(100 * run.unmatchedShare, 0) })));
     if (r.buildingDefaulted.length) out.push(h("p", { class: "muted small" }, fmt(T.defaulted, { list: r.buildingDefaulted.map(materialName).join(", ") })));
     if (r.trees) out.push(h("p", { class: "muted small" }, fmt(T.treesNote, { n: fnum(r.trees) })));
@@ -490,9 +539,18 @@ export class ComfortMapPanel implements AnalysisPanel {
         onProgress: (st, f) => {
           if (st === "ground") this.setStage(T.stageGround, 0.1 + 0.35 * f);
           else if (st === "building") this.setStage(T.stageWalls, 0.45 + 0.25 * f);
-          else this.setStage(T.stageMrt, 0.7 + 0.28 * f);
+          else this.setStage(T.stageMrt, 0.7 + 0.27 * f);
         },
       });
+      if (ctrl.signal.aborted) throw abortErr();
+      // PET of every person-hour, in the workers (~14 µs each), and of the open reference.
+      this.setStage(T.stagePet, 0.97);
+      const doy = dayOfYear({ month: s.month, day: s.day });
+      const pHpa = hourMeans(e.pressure, doy).map((v) => (Number.isFinite(v) && v > 0 ? v / 100 : 1013.25));
+      const person = petPersonOf(s);
+      run.pet = await runPet({ pool, tmrt: run.tmrt, air: run.air, wind10: run.wind, rh: run.rh, pHpa, person, signal: ctrl.signal });
+      const body = petBody(person);
+      run.open.pet = Float32Array.from({ length: 24 }, (_, k) => pet(run.air[k], run.open.tmrt[k], windAtBodyHeight(run.wind[k]), run.rh[k], pHpa[k], body));
       if (ctrl.signal.aborted) throw abortErr();
       // The displayed grids: ground cells with a person (cells indoors dropped).
       const hasPerson = new Uint8Array(ng);
@@ -655,6 +713,7 @@ export class ComfortMapPanel implements AnalysisPanel {
         `Site: ${site.name.en}, north angle ${north} deg`,
         ...this.csvComments(r),
         `UTCI stress categories (upper bounds, C): ${UTCI_CATEGORY_BOUNDS.join(", ")}; empty UTCI: outside the polynomial's range`,
+        `PET (Walther & Goestchel 2018 steady MEMI), person: 35 y, male, 1.75 m, 75 kg, standing, ${fnum(r.used.petClo, 2)} clo, ${fnum(r.used.petActivity, 0)} W activity; wind: the file's 10 m wind at 1.1 m (log profile, z0 0.03 m); class lower bounds (C): ${PET_CLASS_BOUNDS.join(", ")}; empty PET: no steady state`,
         "Coordinates: metres, Noor model axes, of the ground cell; sky_view: open share of the upper hemisphere (trees as transmittance)",
       ], COMFORT_COLUMNS, comfortRows(r));
       if (label) this.message = { ok: true, text: fmt(T.saved, { f: label }) };
@@ -676,6 +735,7 @@ function* comfortRows(r: Result): Generator<Cell[]> {
       const row: Cell[] = [g.kind === "surface" ? "model" : "open", rnd(g.centroids[3 * j], 3), rnd(g.centroids[3 * j + 1], 3), rnd(g.centroids[3 * j + 2], 3), rnd(r.areas[p], 4), r.ids[r.profileOf[p]], rnd(run.skyView[p], 4)];
       for (let k = 0; k < 24; k++) row.push(run.invalid[24 * p + k] === 2 ? "" : rnd(run.utci[24 * p + k], 2));
       for (let k = 0; k < 24; k++) row.push(rnd(run.tmrt[24 * p + k], 2));
+      for (let k = 0; k < 24; k++) { const v = run.pet?.[24 * p + k]; row.push(v !== undefined && Number.isFinite(v) ? rnd(v, 2) : ""); }
       yield row;
     }
   }

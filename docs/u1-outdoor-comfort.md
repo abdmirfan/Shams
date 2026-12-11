@@ -49,7 +49,9 @@ the target of 5 °C against measurements stated openly.
    documented person shown in the settings. Becomes the recommended index once CFD wind exists.
    Model done (src/climate/pet.ts, matches pythermalcomfort to 5e-5 K on 2121 points; no steady
    state reported where none exists) and per person-hour in the workers (src/urban/comfortpet.ts).
-   Panel display still to do.
+   In the panel: "PET at an hour" and "Hottest PET of the day", classes of Matzarakis & Mayer 1996,
+   clothing and activity in Advanced, CSV columns pet_HH_c, wind at 1.1 m by a log profile
+   (z0 0.03 m). Tower panel, 21 July 16:00: west 50.9, open 48.6, east 42.9 °C; no blank values.
 6. **Periods**: heat-stress hours over June–September 9:00–18:00 (surface models run per day
    in sequence; rays reused).
 

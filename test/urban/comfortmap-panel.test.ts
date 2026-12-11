@@ -42,14 +42,17 @@ describe("texts", () => {
     }
     expect(E.categories).toHaveLength(10);
     expect(A.categories).toHaveLength(10);
+    expect(E.petClasses).toHaveLength(9);
+    expect(A.petClasses).toHaveLength(9);
   });
 });
 
 describe("settings and helpers", () => {
   it("defaults and cleaning", () => {
-    expect(cm.defaultComfortSettings()).toEqual({ month: 7, day: 21, show: "utci", hour: 14, openGround: "ground-soil-dry", indoorT: 25, spinupDays: 30, terrain: "suburbs", cellSize: 0 });
-    const c = cm.cleanComfortSettings({ month: 2, day: 30, show: "pet", hour: 30, openGround: "lava", indoorT: 99, spinupDays: 1, terrain: "moon", cellSize: -3 });
-    expect(c).toEqual({ month: 2, day: 28, show: "utci", hour: 23, openGround: "ground-soil-dry", indoorT: 40, spinupDays: 3, terrain: "suburbs", cellSize: 0 });
+    expect(cm.defaultComfortSettings()).toEqual({ month: 7, day: 21, show: "utci", hour: 14, openGround: "ground-soil-dry", indoorT: 25, spinupDays: 30, terrain: "suburbs", cellSize: 0, petClo: 0.9, petActivity: 80 });
+    const c = cm.cleanComfortSettings({ month: 2, day: 30, show: "pmv", hour: 30, openGround: "lava", indoorT: 99, spinupDays: 1, terrain: "moon", cellSize: -3, petClo: 5, petActivity: -1 });
+    expect(c).toEqual({ month: 2, day: 28, show: "utci", hour: 23, openGround: "ground-soil-dry", indoorT: 40, spinupDays: 3, terrain: "suburbs", cellSize: 0, petClo: 2, petActivity: 0 });
+    expect(cm.cleanComfortSettings({ show: "petMax" }).show).toBe("petMax");
   });
   it("map values: hour, maxima, strong-heat hours, difference from open ground; out-of-range blank", () => {
     const utci = new Float32Array(48), tmrt = new Float32Array(48), invalid = new Uint8Array(48);
@@ -63,6 +66,17 @@ describe("settings and helpers", () => {
     expect(Array.from(cm.comfortValues(r, 2, "vsOpen", 10))).toEqual([5, -15]);
     expect(Array.from(cm.comfortValues(r, 2, "mrtMax", 0))).toEqual([63, 25]);
     expect(Number.isNaN(cm.comfortValues(r, 2, "utci", 23)[0])).toBe(true);
+    // PET: the hour's value; the day's maximum is blank when an hour has no steady state.
+    const pet = new Float32Array(48);
+    for (let k = 0; k < 24; k++) { pet[k] = 25 + k; pet[24 + k] = 20; }
+    pet[24 + 3] = NaN;
+    const rp = { ...r, pet };
+    expect(Array.from(cm.comfortValues(rp, 2, "pet", 5))).toEqual([30, 20]);
+    expect(Array.from(cm.comfortValues(rp, 2, "petMax", 0))[0]).toBe(48);
+    expect(Number.isNaN(cm.comfortValues(rp, 2, "petMax", 0)[1])).toBe(true);
+    expect(Number.isNaN(cm.comfortValues(r, 2, "pet", 5)[0])).toBe(true); // no PET run
+    const ps = cm.petClassShares(Float32Array.of(3, 20, 30, 50, NaN), Float32Array.of(1, 1, 1, 1, 9));
+    expect(ps).toEqual([0.25, 0, 0, 0, 0.25, 0, 0.25, 0, 0.25]);
     const sh = cm.categoryShares(Float32Array.of(20, 30, 40, NaN), Float32Array.of(1, 1, 2, 5));
     expect(sh[5]).toBeCloseTo(0.25); expect(sh[6]).toBeCloseTo(0.25); expect(sh[8]).toBeCloseTo(0.5);
   });
@@ -119,6 +133,21 @@ describe("a run on a small site, 21 July in Baghdad", () => {
       process.stderr.write(`U1 panel 16:00: UTCI west ${u(west).toFixed(1)} (Tmrt ${tm(west).toFixed(1)}), open ${r.run.open.utci[H].toFixed(1)} (${r.run.open.tmrt[H].toFixed(1)}), east ${u(east).toFixed(1)} (${tm(east).toFixed(1)}); persons ${r.persons}, wall cells ${r.buildingCells}\n`);
       expect(u(east)).toBeLessThan(r.run.open.utci[H] - 3);
       expect(tm(west)).toBeGreaterThan(r.run.open.tmrt[H]);
+      // PET for every person and hour, in the workers; the open-ground reference too.
+      const pt = r.run.pet!;
+      expect(pt.length).toBe(24 * r.persons);
+      const blank = pt.reduce((a, v) => a + (Number.isFinite(v) ? 0 : 1), 0);
+      const pq = (q: number) => pt[24 * q + H];
+      process.stderr.write(`U1 panel 16:00 PET: west ${pq(west).toFixed(1)}, open ${r.run.open.pet![H].toFixed(1)}, east ${pq(east).toFixed(1)}; no steady state ${blank} of ${pt.length}\n`);
+      expect(Number.isFinite(r.run.open.pet![H])).toBe(true);
+      expect(pq(east)).toBeLessThan(r.run.open.pet![H] - 3);
+      expect(blank / pt.length).toBeLessThan(0.01);
+      // Spot check against a direct PET call with the same inputs.
+      const { pet: petOf, petBody, windAtBodyHeight, PET_STANDARD_PERSON } = await import("../../src/climate/pet");
+      const { dayOfYear } = await import("../../src/solar/time");
+      const hm = (await import("../../src/urban/comfortrun")).hourMeans;
+      const pHpa = hm(epw.pressure, dayOfYear({ month: 7, day: 21 }))[H] / 100;
+      expect(pq(west)).toBeCloseTo(petOf(r.run.air[H], tm(west), windAtBodyHeight(r.run.wind[H]), r.run.rh[H], pHpa, petBody(PET_STANDARD_PERSON)), 3);
       // Display choices recolour without a new run.
       const before = h.tasks.length;
       (p as unknown as { setShow(s: string, h: number): void }).setShow("heatHours", 16);
@@ -128,6 +157,16 @@ describe("a run on a small site, 21 July in Baghdad", () => {
       expect(el.text()).toContain(en.outdoorComfort.results);
       expect(el.text()).toContain(en.outdoorComfort.openUtci);
       expect(p.exportData()!.csv.comments.join(" ")).toContain("Standing person");
+      (p as unknown as { setShow(s: string, h: number): void }).setShow("pet", 16);
+      expect(h.tasks.length).toBe(before);
+      const el2 = new FakeEl("div");
+      p.render(el2 as never);
+      expect(el2.text()).toContain(en.outdoorComfort.openPet);
+      expect(el2.text()).toContain(en.outdoorComfort.petClasses[8]);
+      const ex2 = p.exportData()!;
+      expect(ex2.legendTitle).toBe(en.outdoorComfort.legendNames.pet);
+      expect(ex2.sheet.method).toContain("Höppe");
+      expect(ex2.label).toContain("16:00");
     } finally {
       p.dispose();
     }

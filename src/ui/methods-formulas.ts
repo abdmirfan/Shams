@@ -1241,6 +1241,40 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
           },
         ],
       },
+      {
+        en: "PET (physiological equivalent temperature)", ar: "PET (درجة الحرارة الفسيولوجية المكافئة)",
+        eqs: [
+          {
+            en: "Wind at body height", ar: "الرياح على ارتفاع الجسم",
+            tex: r`v_{1.1} = v_{10}\,\frac{\ln(1.1/z_0)}{\ln(10/z_0)}, \qquad z_0 = 0.03\ \mathrm{m}`,
+            where: [
+              s(r`v_{10},\,v_{1.1}`, "hour-mean wind of the climate file at 10 m, and at the body's centre (1.1 m): about 0.62 times the 10 m wind", "رياح ملف المناخ (متوسط الساعة) على [[10 م]]، وعلى مركز الجسم ([[1.1 م]]): نحو [[0.62]] من رياح [[10 م]]", "m/s"),
+              s(r`z_0`, "roughness length of open terrain (Noor's choice; PET, unlike UTCI, is defined with the wind at the body)", "طول الخشونة لأرض مفتوحة (اختيار نور؛ فـ PET، خلافاً لـ UTCI، معرَّف بالرياح عند الجسم)", "m"),
+            ],
+          },
+          {
+            en: "The body outdoors: three node balances", ar: "الجسم في الخارج: موازنات العقد الثلاث",
+            tex: r`\underbrace{M + E_{\mathrm{re}} - H_{cs}}_{\text{core}} = 0, \qquad \underbrace{R_{sk} + C_{sk} + E_{sk} + H_{cs} - H_{sc}}_{\text{skin}} = 0, \qquad \underbrace{R_{cl} + C_{cl} + H_{sc}}_{\text{clothing}} = 0 \quad\Rightarrow\quad T_{c},\,T_{sk},\,T_{cl}`,
+            where: [
+              s(r`M`, "metabolic heat: the basal metabolism of the person (by sex, age, height and weight) plus the activity (80 W for the standard person), per Du Bois area", "الحرارة الأيضية: الأيض الأساسي للشخص (بحسب الجنس والعمر والطول والوزن) مضافاً إليه النشاط ([[80 واط]] للشخص القياسي)، لكل وحدة من مساحة Du Bois", "W/m²"),
+              s(r`E_{\mathrm{re}},\,E_{sk}`, "heat exchanged by breathing, and by sweat and vapour diffusion at the skin (Woodcock ratio 0.38)", "الحرارة المتبادلة بالتنفس، وبالتعرّق وانتشار البخار عند الجلد (نسبة Woodcock [[0.38]])", "W/m²"),
+              s(r`R,\,C`, "radiation (from T_mrt) and convection (from T_a and the wind) of the bare skin and of the clothing surface", "الإشعاع (من [[T_mrt]]) والحمل (من [[T_a]] والرياح) للجلد المكشوف ولسطح الملابس", "W/m²"),
+              s(r`H_{cs},\,H_{sc}`, "heat carried from core to skin by the blood (controlled by the core and skin temperatures), and conducted from skin through the clothing", "الحرارة التي ينقلها الدم من الجوف إلى الجلد (يتحكم بها حرّ الجوف والجلد)، والحرارة الموصلة من الجلد عبر الملابس", "W/m²"),
+            ],
+            noteEn: "Solved together for the core, skin and clothing temperatures by a damped Newton method (Walther & Goestchel 2018 form of Höppe's model). Where no solution exists the value is left blank.",
+            noteAr: "تُحل معاً لحرارة الجوف والجلد والملابس بطريقة نيوتن المخمَّدة (صيغة Walther و Goestchel 2018 لنموذج Höppe). وحيث لا حل تُترك القيمة فارغة.",
+          },
+          {
+            en: "PET: the reference room", ar: "PET: الغرفة المرجعية",
+            tex: r`\big(M + E_{\mathrm{re}} + R + C + E_{sk}\big)\big(T_{c},\,T_{sk},\,T_{cl};\ T_a = T_{\mathrm{mrt}} = \mathrm{PET},\ v = 0.1\ \mathrm{m/s},\ e = 12\ \mathrm{hPa},\ 0.9\ \mathrm{clo},\ 80\ \mathrm{W}\big) = 0`,
+            where: [
+              s(r`\mathrm{PET}`, "the air temperature of an indoor room in which the same person keeps the core, skin and clothing temperatures found outdoors", "حرارة هواء غرفة داخلية يحتفظ فيها الشخص نفسه بحرارة الجوف والجلد والملابس التي وُجدت في الخارج", "°C"),
+            ],
+            noteEn: "Classes (Matzarakis & Mayer 1996): extreme cold stress below 4 °C, then 8, 13, 18, 23 (no stress 18 to 23), 29, 35, 41, extreme heat stress above 41 °C.",
+            noteAr: "الفئات (Matzarakis و Mayer 1996): إجهاد برد شديد جداً تحت [[4 °م]]، ثم [[8]] و[[13]] و[[18]] و[[23]] (لا إجهاد من [[18]] إلى [[23]]) و[[29]] و[[35]] و[[41]]، وإجهاد حراري شديد جداً فوق [[41 °م]].",
+          },
+        ],
+      },
     ],
   },
   // ===================================================================== daylight (src/daylight/*.ts)

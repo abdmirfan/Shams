@@ -76,7 +76,9 @@ export interface ComfortRunResult {
   skyView: Float32Array;
   ground: GroundRunResult;
   building: GroundRunResult | null;
-  open: { surface: Float32Array; tmrt: Float32Array; utci: Float32Array; invalid: Uint8Array };
+  open: { surface: Float32Array; tmrt: Float32Array; utci: Float32Array; invalid: Uint8Array; pet?: Float32Array };
+  /** PET °C per person-hour (NaN: no steady state or missing weather); filled by the panel after the run (comfortpet.ts). */
+  pet?: Float32Array;
   /** The day's hour-mean air temperature °C, 10 m wind m/s and relative humidity % (NaN: missing in the file). */
   air: Float32Array;
   wind: Float32Array;
