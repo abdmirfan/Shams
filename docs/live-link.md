@@ -68,20 +68,31 @@ else. It is off until the user starts it and closes with the window.
   is read. The token is never in a URL. The server sends no CORS headers.
 - **Discovery.** `live-link.json` in Noor's app data folder
   (`%APPDATA%\com.abdmirfan.noor\` on Windows) holds `{app, protocol, port,
-  token, pid}`. It is readable by the same Windows user (the profile's
-  permissions), which is the trust boundary anyway: a program running as
-  that user could also read Noor's memory. Where the app data folder is a
-  junction to another drive (as on the laptop: `D:\Shams\appdata`), the
-  file has that folder's permissions; on a single-user computer this changes
-  nothing. The file is removed when the link
+  token, pid}`. It is created for this user only before the token is
+  written: on Windows with a protected DACL that grants full access to the
+  file's owner and SYSTEM and nothing else (`D:P(A;;FA;;;OW)(A;;FA;;;SY)`,
+  through `windows-sys`), so the folder's inherited permissions do not apply
+  even where the app data folder is a junction to another drive (as on the
+  laptop: `D:\Shams\appdata`, whose folders inherit *Authenticated Users:
+  Modify*); elsewhere with mode 0600. It is written to a new temporary file
+  and renamed into place. The page's file-system scope denies
+  `live-link.json`, so page code can neither read nor rewrite it. If the
+  file cannot be written, the panel says so and the link code still works.
+  The file is removed when the link
   stops. A plugin ignores a file whose `pid` is no longer running. The link
   code shown in Noor (`noor-<port>-<token>`) is the same information for
   pasting by hand.
 - **Strict limits.** Request head 16 KB / 48 headers, no repeated
-  `Host`/`Content-Length`/token headers, `Content-Length` required (no
+  `Host`/`Content-Length`/`Authorization`/`Origin`/`X-Noor-Token`/
+  `Transfer-Encoding`/`Expect` headers, `Content-Length` required (no
   chunked bodies), body at most 256 MB (refused with 413 before reading),
-  JSON part at most 4 MB, 4 connections at once (503 beyond), 30 s read and
-  write timeouts, one request per connection. Records are checked completely
+  JSON part at most 4 MB, one request per connection. The whole request
+  head must arrive within 5 s of the connection (a head sent a byte at a
+  time is cut off). Connections that have not shown the token are limited
+  to 8; when a ninth arrives the oldest of them is closed, so they can never
+  keep a plugin out. Requests that passed the token check have their own 4
+  slots (503 `busy` beyond, which the plugins retry). 30 s read and write
+  timeouts on the body. Records are checked completely
   (counts against length, indices in range, finite coordinates, table
   indices known, ids and names bounded and free of control characters)
   before anything is kept; a model above 1.5 GB (Noor's import limit) is
@@ -91,8 +102,10 @@ else. It is off until the user starts it and closes with the window.
   page reads snapshots by an opaque numeric id. The plugin's document name is
   only a label (the snapshot file name is sanitised).
 - **Minimal capabilities.** No Tauri capability was added: the six commands
-  are app commands like the existing ones; no HTTP, shell or file-system
-  permission was widened. The page never talks to the port itself.
+  are app commands like the existing ones (all `async`, so none runs on the
+  main thread); no HTTP, shell or file-system permission was widened (the
+  file-system scope only gained the deny entry above). The page never talks
+  to the port itself.
 - **Plugins** send to `127.0.0.1` only, with the system proxy turned off (a
   proxy must never see the token), no redirects, and read at most 64 KB of
   answer.
@@ -141,12 +154,22 @@ The origin is the centre of the object's bounding box, in double precision,
 and the positions are relative to it: a georeferenced model (UTM metres)
 keeps millimetres in 32-bit floats. Ids: `owner` is the source object's id
 (Rhino object GUID, Revit `UniqueId`); `owner#k` are pieces of one owner. Ids
-are at most 200 bytes with at most one `#`, not first.
+are at most 200 bytes with at most one `#`, not first. Both plugins send
+one record per source object (a Rhino block instance is one record with all
+its pieces); `owner#k` is allowed for plugins that split an object. A record
+has at least 3 vertices, 1 triangle and 1 to 4,096 material runs; the
+plugins sort each object's triangles by material (`PartBuilder.Build`, a
+stable counting sort), so the run count is the number of distinct materials
+in the object, and check every record against Noor's limits before sending
+(`Wire.Validate`): an object that would be refused is skipped and named,
+the rest goes through. A refusal from Noor names the object too
+(`object <id>: ...`).
 
 **Snapshot** (`.noorlink`, what the page imports and a project saves):
 `"NOORLINK"`, u32 version, u32 jsonLength, JSON header `{format, version,
 source, app, document, units, trueNorth, layers, materials, objects,
-triangles}` padded to 4, then the records sorted by id. The bytes depend
+triangles}` padded to 4, then the records sorted by id (`objects` counts
+records, not owners). The bytes depend
 only on the model, not on the order of updates: the shared fixture is the
 same whether built by the Rust tests or sent by the C# client through the
 real server.
@@ -155,12 +178,27 @@ real server.
 
 | Request | Answer |
 | --- | --- |
-| `GET /v1/hello` | `{ok, app: "Noor", version, protocol, session, seq, revision, maxBody}` |
-| `POST /v1/push` (one frame) | `{ok, revision, seq}`, or `{ok: false, code, message}` with 400 (bad frame), 401 (token), 409 (`resync`: send a full sync), 411/413 (length), 503 (busy) |
+| `GET /v1/hello` | `{ok, app: "Noor", version, protocol, epoch, session, seq, revision, maxBody, linkedTo}`; `linkedTo` is `{source, app, document, client}` of the program Noor follows while it is active, else null |
+| `POST /v1/push` (one frame) | `{ok, revision, seq, changed}`, or `{ok: false, code, message}` with 400 (`badFrame`, `version`), 401 (token), 409 (`resync`: send a full sync; `taken`: another program holds the link), 411/413 (length, `tooBig`), 503 (`busy`) |
 
-- A **session** starts with `begin {full: true, seq: 0}` (any new session id;
-  it replaces any other session: the newest plugin wins). Each later frame
-  has `seq` + 1. A **transaction** is `begin`, any number of `objects` and
+- A **session** starts with `begin {full: true, seq: 0}` and a new session
+  id. The full begin names the plugin instance (`client`, a random id per
+  plugin process). Each later frame has `seq` + 1.
+- **One program at a time.** While a session is open and was active in the
+  last 30 s (a transaction open, or a frame accepted), a full begin from
+  another `client` is refused with 409 `taken` ("Noor is linked to Revit
+  2027 – Tower.rvt; disconnect it there first, or take the link over"),
+  and nothing changes. The same client may always start again (its own
+  resync). A plugin takes the link over only when the user said so: it
+  sends `takeOver: true`. When a plugin connects it reads `linkedTo` from
+  hello and, if another program holds the link, asks first. The program
+  that lost the link gets 409 on its next frame, then `taken` on its full
+  sync, and stops with that message: the two never take the link back and
+  forth. Frames of a session that is not the current one are refused
+  without touching the current session.
+- **Epoch.** Every start of the link has its own `epoch` (in hello and in
+  the status the page reads). Revisions count from 1 again with each epoch,
+  so the page treats a new epoch as "nothing of this run is on screen yet". A **transaction** is `begin`, any number of `objects` and
   `delete` frames, then `commit`.
 - `objects`: the first record of an owner in a transaction replaces all old
   records of that owner (so an object that lost pieces loses them in Noor);
@@ -168,7 +206,10 @@ real server.
   whole model.
 - `commit` applies the transaction in one step after checking everything
   (size limit included): Noor's model is never half-updated. Revision + 1;
-  the page is told.
+  the page is told. A transaction that changes nothing (every record
+  byte-identical to the one kept, no table entry or document detail
+  changed) is applied without a new revision (`changed: false`), so the page
+  does not import the same model again.
 - Any refusal, a gap in `seq`, an unknown session or a transaction left open
   over 5 minutes drops the open transaction and marks the session as needing
   a full sync (409 to every later frame until a full begin). The model stays
@@ -217,8 +258,25 @@ of idle time, so the CAD stays responsive; frames go to a sender thread, so
 the network never blocks the CAD. Records are batched into frames of about
 8 MB; exporting pauses while more than 96 MB waits to be sent. Changes that
 touch everything (units, location/north, materials, Revit types and design
-options) mark a full sync. After a 409 the agent starts a full sync with a
-new session (up to 3 times in 2 minutes, then it stops and says why).
+options) are narrowed as far as the CAD's events allow (section 8): an
+edited material only redefines its table entry (a delta with no records,
+since records refer to materials by index); a change of true north only
+restates the document's details; a changed Revit type marks the elements of
+that type; units and a deleted material still mean a full sync. The agent
+keeps a hash (SHA-256, first 128 bits) of the record bytes it last sent for
+each object: a marked object whose bytes come out the same (a name, a
+parameter or user text changed) is not sent again, and a delta in which
+nothing is left to send sends no frame at all (the begin frame goes with
+the first frame that has something in it). After a 409 `resync` the agent
+starts a full sync with a new session (up to 3 times in 2 minutes, then it
+stops and says why). After a 400 `badFrame` it sends the whole model once
+more; refused again within 10 minutes, it stops and says which object
+Noor refused. On 409 `taken` it stops with Noor's message. When Noor does
+not answer or answers 503, the same frame is tried again after 1, 3 and
+6 s before the agent treats it as an error. Disconnecting or closing the
+document queues a `bye` and waits for it at most 200 ms; the sender's
+thread sends it and closes the connection itself, so the CAD never waits
+for the network.
 
 **Server**: transactions as in section 5. Records are kept as the bytes
 received (one shared buffer per frame, no copies); when most records of a
@@ -232,6 +290,18 @@ cancelling pauses following until "Update now"). One load at a time; newer
 revisions that arrive meanwhile make one more load. The linked model is
 followed while it is the model on screen (or nothing is open); if the user
 opened another model or a project, the panel offers "Load linked model".
+The model on screen is never replaced while an analysis runs (sun hours,
+radiation, an analysis panel): the update waits, the panel says why, and
+"Update now" is offered once the analysis is done (a run that starts while
+an update is being read keeps its model; the update waits). Updates also
+wait for "Update now" when "Update automatically" is off (kept in the
+browser's storage) or the linked model has more than 1,000,000 triangles
+(each update is a full import, section 9); the first load with nothing open
+is never held. A new link epoch (Stop then Start) resets what the page
+counts as shown, and clears a pause or hold from the earlier run; the model
+on screen stays and keeps its settings. Settings and the view are carried
+when the model on screen is the one the link loaded from the same program
+(not by file name, so Save As in the CAD program keeps them).
 Settings made on the linked model survive each update
 (`src/link/carry.ts`): layer roles and materials by layer name; clicked
 roles, glass marks, clicked materials and "one building" groups by object id
@@ -246,11 +316,18 @@ not change); the camera moves with the model so the view stays where it was.
   status; options `Connect`, `Code` (paste the link code), `Sync` (send
   everything again), `Status`, `Disconnect`.
 - Events: add, delete, undelete, replace, attribute changes → that object;
-  layer changes (visibility, name, colour, material) → objects on the layer
-  and its sublayers (and block instances, whose pieces may sit there); block
-  definition edits → instances that use it, nested too; material and render
-  material edits, unit or location changes → full sync; closing the document
-  → bye. Work is pumped by a 100 ms timer through
+  layer changes → only when visibility, name, parent, colour or render
+  material changed (`OldState` against `NewState`; expanding, locking or a
+  print colour is ignored) → objects on the layer and its sublayers, and
+  block instances whose definition (nested included) has a piece on one of
+  those layers; block definition edits → instances that use it, nested too;
+  a material edit → its table entry only; a deleted material, a render
+  material table loaded or cleared, a unit change → full sync; a location
+  (north) change → the document's details only; closing the document → bye.
+- Connecting: when Noor already follows another program, `NoorLink` asks
+  "Noor is linked to Revit 2027 - Tower.rvt. Take the link over" (No/Yes).
+- Units: model units scaled to metres, custom units included
+  (`GetCustomUnitSystem`). Work is pumped by a 100 ms timer through
   `RhinoApp.InvokeOnUiThread` and skipped while a command is running
   (objects may be half-replaced then).
 - Every event only marks the id and the export reads the document later, so
@@ -277,9 +354,17 @@ not change); the camera moves with the model so the view stays where it was.
   Status, Disconnect.
 - `DocumentChanged` marks added and modified elements of the wanted
   categories and deleted ids (their `UniqueId` is remembered from the export,
-  since the element is gone); a changed material, a type of a wanted
-  category, the project location, a base point or a design option marks a
-  full sync. Geometry is read later, in an `ExternalEvent` raised by a
+  since the element is gone). A changed material redefines its table entry
+  (a full sync only when it now looks like glass where it did not, or the
+  other way round, since which window faces are glass depends on it); a
+  changed type of a wanted category marks the elements of that type (a
+  collector on the type's category filtered on `GetTypeId`, run in the next
+  step, not inside `DocumentChanged`); the project location or a base point
+  restates true north; a design option change is a full sync.
+- Connecting: when Noor already follows another program, Connect asks
+  (Yes/No) before taking the link over. Status keeps the last 20 messages.
+- A full sync lists element ids at once (`ToElementIds`, fast) and looks at
+  each element only when the export reaches it. Geometry is read later, in an `ExternalEvent` raised by a
   100 ms timer while there is work (never inside `DocumentChanged`).
   Closing the model ends the link.
 - Geometry: `Options { DetailLevel = Fine }`, no view (model geometry, so
@@ -287,10 +372,11 @@ not change); the camera moves with the model so the view stays where it was.
   not). Solids: `Face.Triangulate()` per face with the face's material;
   `GeometryInstance.GetInstanceGeometry()` (already in project coordinates,
   nested families included); meshes as they are.
-- **True north, to check on the laptop.** The plugin sends
+- **True north, to check once on the laptop.** The plugin sends
   `ActiveProjectLocation.GetTotalTransform().OfVector(XYZ.BasisY)`: the
   total transform takes shared coordinates (whose +Y is true north) to
-  internal ones. Check once on a project: in a site plan rotate true north
+  internal ones (the independent review read the API the same way and
+  expects −30.00° in the check below). Check once on a project: in a site plan rotate true north
   (Manage > Location > Rotate True North) by 30° so that true north points
   30° to the **right** (clockwise) of project north (up on the screen in
   Project North views); Noor must then report "True north in Revit 2027:
@@ -304,9 +390,12 @@ not change); the camera moves with the model so the view stays where it was.
   the DLLs are referenced, never copied (`Private=false`) and never
   committed. In this repository's CI container the add-in was only compiled
   against hand-written stand-ins of the API members it uses, to catch C#
-  errors; API names that could differ in the real 2027 API:
-  `DistributionOfNormals` members, `MeshTriangle.get_Index` (cast either
-  way), `BuiltInCategory.OST_Toposolid`, the `UnitTypeId` names.
+  errors. The review confirmed the names that were in doubt:
+  `DistributionOfNormals.AtEachPoint/OnEachFacet/OnePerFace`,
+  `MeshTriangle.get_Index` (returns `uint`), `BuiltInCategory.OST_Toposolid`,
+  the `UnitTypeId` names, and that Revit 2027 runs on .NET 10. Still to
+  confirm on the laptop: `TaskDialog.Show(title, text, TaskDialogCommonButtons)`
+  and `new ElementId(long)` (both in the 2024+ API).
 - Not sent: linked Revit models (`RevitLinkInstance`), rooms and areas,
   anything that exists only in 2D views (detail items, annotations).
 
@@ -324,8 +413,14 @@ not change); the camera moves with the model so the view stays where it was.
   is a list of references to the kept records; at most 2 snapshots are open,
   and an abandoned one closes after 2 minutes.
 - Each update is a full re-import of the snapshot in the worker (BVH and
-  split included). That keeps one code path; for very large models a
-  partial rebuild is a later optimisation (section 14).
+  split included). That keeps one code path. What keeps it bearable today:
+  unchanged objects are not sent and a commit that changes nothing makes no
+  revision (section 7); above 1,000,000 triangles the page waits for
+  "Update now" instead of following by itself. The proper fix is in
+  section 14 ("Plan for large linked models").
+- No prebuilt plugin is shipped yet: building needs the .NET SDK
+  (section 12). A signed `.rhp` / Yak package and an add-in installer are
+  for later (section 15).
 
 ## 10. Failure modes
 
@@ -335,14 +430,21 @@ not change); the camera moves with the model so the view stays where it was.
 | Stale discovery file (Noor crashed) | Ignored (`pid` not running); the user starts the link again. |
 | Wrong or old link code | 401; plugin asks for the current code. |
 | Noor stops the link or quits while linked | Plugin stops with "Noor is not reachable"; the CAD is unaffected. Connect again after restarting the link. |
-| A frame is lost, out of order, or a second CAD takes over the link | 409 → the plugin sends the whole model again (new session). |
-| The plugin sends a bad frame (bug, NaN) | 400 with the reason; the model is unchanged; the panel shows "The plugin sent something Noor could not use..."; the plugin resyncs (and stops after 3 tries). |
-| Model above 1.5 GB | 413; the plugin stops and says so. |
+| A frame is lost or out of order, or Noor restarted | 409 `resync` → the plugin sends the whole model again (new session). Not shown as an error in Noor. |
+| A second CAD connects while one is linked | It asks before taking over; if the user says no nothing is sent. Without asking its full sync gets 409 `taken` and it stops with "Noor is linked to ...". After a take-over the first CAD stops with the same message instead of taking the link back. |
+| The plugin sends a frame Noor cannot read (bug, NaN, too many runs) | 400 `badFrame` naming the object; the model is unchanged; the panel says (in English or Arabic) that the plugin sends the whole model once more and stops if that is refused too; the plugin does exactly that (the plugins check every object first, so an object Noor would refuse is skipped and named before it is sent). |
+| Plugin and Noor of different protocol versions | 400 `version`; the panel asks to update the plugin or Noor; the plugin stops. |
+| Noor busy (503) or not answering for a moment | The plugin tries the same frame again after 1, 3 and 6 s; still failing, it stops with "Noor stayed busy" / "Noor is not reachable". |
+| Model above 1.5 GB | 413 `tooBig`; the plugin stops and says so; the panel suggests hiding layers or leaving categories out. |
 | CAD crashes mid-transaction | The open transaction expires after 5 minutes; the model stays at the last commit. The panel says "connected" until the next start or bye. |
-| User cancels an update in Noor | Following pauses ("Update now" resumes). |
+| User cancels an update in Noor | Following pauses ("Update now" resumes; a new start of the link clears the pause). |
+| An analysis is running when an update arrives | The update waits; "Update now" is offered when the analysis is done. |
+| Stop then Start the link in Noor | A new epoch: the next revision from the plugin loads, onto the same model's settings. |
+| The discovery file cannot be written | The panel says so; plugins connect with the link code. |
 | User has another model open | Updates wait ("Load linked model"). |
 | A Rhino object cannot be meshed / a Revit element throws | Skipped, reported once per update, the rest is sent. |
-| Port range 47960–47969 all busy | "No free port for the live link"; nothing listens. |
+| Port range 47960–47969 all busy | The panel says so (English or Arabic); nothing listens. |
+| Disconnect or close the document while a large frame is on its way | The CAD returns at once (at most 200 ms); the bye goes from the sender's thread. |
 
 ## 11. Saving
 
@@ -390,23 +492,38 @@ the `.addin` file.
 
 Automated (all run in CI or here):
 
-- `cargo test -p shams link`: protocol parsing and every refusal, sessions,
-  sequence gaps, atomic commits, owner replacement, deletes, size limits,
-  expiry, snapshots (shared fixture), HTTP head checks (Host, Origin, token,
-  lengths), server end to end on a random port.
+- `cargo test -p shams link`: protocol parsing and every refusal (refusals
+  name the object; 4,097 runs), sessions, sequence gaps, atomic commits,
+  owner replacement, deletes, size limits, expiry, snapshots (shared
+  fixture), identical commits make no revision, a second program cannot
+  take an active link without asking, HTTP head checks (Host, Origin, token,
+  repeated headers, the 5 s head deadline), server end to end on a random
+  port, connections without the token cannot keep a plugin out, every start
+  has its own epoch and hello names the linked program, the discovery file
+  is for this user only.
 - `npx vitest run test/link.test.ts`: `.noorlink` reading (fixture), metres
   and Z-up placement, outward normals, millimetre precision far from the
   origin, material runs and glass, corrupt files, north angle, settings
   carried by id, camera shift, snapshot pieces and Cancel, controller
-  coalescing/waiting/pausing. `test/main-thread.test.ts` keeps the reader off
+  coalescing/waiting/pausing, Stop then Start (new epoch) follows again and
+  clears a pause, no update while an analysis runs, "Update automatically"
+  off and large models wait, settings kept by what was loaded (not the file
+  name), start errors and refused frames in the UI language (EN and AR),
+  non-finite vertex positions refused. `test/main-thread.test.ts` keeps the reader off
   the main thread.
 - `plugins/tests` (`dotnet run -c Release -- <link_echo>`): C# records equal
   the fixture byte for byte; frames, part builder (georeferenced precision),
   link code, discovery file (stale pid, malformed, oversized), session tables;
   round trip through the real Rust server: hello and 401, the fixture rebuilt
   by C# frames equals the server's snapshot byte for byte, LinkAgent full
-  sync, debounced delta (move, lost piece, delete, hidden), resync after a
-  409, bye.
+  sync, debounced delta (move, lost piece, delete, hidden), unchanged objects
+  not sent and no new revision, a material edit sent as a table entry only,
+  5,000 triangles alternating two materials in one object, a second program
+  refused with `taken`, an explicit take-over and the first program
+  stopping rather than fighting, bye; a frame Noor refuses resent once then
+  the link stops; against a stand-in server: 503 retried then sent, always
+  503 reported after 4 tries (hello too), and closing returns at once while
+  Noor does not answer.
 
 Manual on the laptop (Rhino):
 
@@ -447,17 +564,52 @@ What the rewrite should keep or offer:
    whose ids changed and rebuild their BVH) would avoid a full re-import per
    update; the snapshot records are sorted by id and carry everything needed.
 
+**Plan for large linked models (review S4; for whoever owns
+`noor-core/src/import/*` and `mem.rs`).** The live link stops at the page
+today: each revision is copied into page Blobs, parsed in the worker,
+re-split and re-indexed, and `lastModel` holds another full copy. At 5M
+triangles / 1.5 GB that is 3–4× the model in memory and seconds per update.
+The steps, in order:
+
+1. *Native reader.* Add `.noorlink` to the native import formats in
+   `noor-core` (records → collector parts without copies; `parse_record` in
+   `src-tauri/src/link/protocol.rs` is the reference and already validates
+   every record).
+2. *Snapshot into the model cache.* A new command (in `src-tauri/src/link`)
+   writes the current snapshot straight into main's model cache
+   (`src/native/modelcache.ts`, `model_cache_read`) and returns a
+   `CachedFile`; the controller imports it with `importDisk` instead of
+   `fetchSnapshot`, so the bytes never cross into the page. `KeptModel`
+   then holds a cache reference, not a Blob; a project save reads the cached
+   file like any by-path import.
+3. *Per-object incremental rebuild.* The link server already knows, per
+   commit, which owners were upserted and deleted. Expose that list with
+   the revision (`changedOwners`, `deletedOwners`, or "full"), and let the
+   native import replace only those parts in the kept collector and rebuild
+   the affected split groups and BVH leaves; a full rebuild remains the
+   fallback for a full sync or when more than, say, 20 % of the triangles
+   changed.
+4. *Carry off the main thread.* `captureSettings` / `applySettings` build
+   maps over every object id; with step 3 they only need the changed ids.
+
+Until then the auto-follow threshold (1,000,000 triangles) and the
+"no revision when nothing changed" rule keep the cost to edits that change
+geometry.
+
 ## 15. Later
 
 Grasshopper component; Revit linked models; per-face materials in Rhino;
-partial re-import of changed objects only; Rhino 9 (when installed); a
-"pause sending" toggle in the plugins; showing the link code as a QR or in
-the plugins' UI.
+partial re-import of changed objects only (section 14); Rhino 9 (when
+installed); a "pause sending" toggle in the plugins; showing the link code
+as a QR or in the plugins' UI; prebuilt, signed plugins (a Yak package for
+Rhino, an installer for the Revit add-in) so students need no .NET SDK.
 
 ## 16. Licences
 
 No new dependency in Noor except `getrandom` 0.4 (MIT/Apache-2.0, already
-in the dependency tree). The plugins use only .NET's own libraries.
+in the dependency tree) and, on Windows only, `windows-sys` 0.61
+(MIT/Apache-2.0, already in the dependency tree through Tauri) for the
+discovery file's owner-only DACL. The plugins use only .NET's own libraries.
 RhinoCommon (McNeel's SDK, NuGet) is referenced to compile the Rhino
 plug-in and is not redistributed (Rhino supplies it). The Revit API is
 referenced from the local Revit installation and is never committed or
