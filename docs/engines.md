@@ -64,6 +64,19 @@ Each pack folder contains `noor-pack.json`: `{engine, version, source, licence, 
 
 **Decided 2026-12-11.** Engines other than Radiance come as optional packs on a drive the user chooses. They download on first use, and there will be an offline "full" installer for labs. This keeps the core installer small (technical-risk E5). The download and installer UI isn't built yet; a downloaded pack must be added to `KNOWN_PACKS` to be used.
 
+## EnergyPlus pack
+
+`node tools/engines/energyplus.mjs --out <folder> [--archive <file>] [--os windows|linux]` builds the pack from the release archive pinned in `tools/engines/energyplus-pin.json` (EnergyPlus 25.2.0, build cf7368216c; the archive's SHA-256 must match). It keeps only what a simulation needs: `energyplus`, `energyplusapi`, `ExpandObjects`, `Energy+.idd`, the Python 3.12 runtime library the API library loads at start (Python itself is never used: PythonPlugin objects are refused) and, on Windows, the Visual C++ runtime DLLs. Windows pack: 61 files, 51 MB (the full install is 880 MB). It prints the manifest hash, which goes into `KNOWN_PACKS` in `packs.rs`. Pinned packs today:
+
+| Pack | Manifest SHA-256 |
+|---|---|
+| EnergyPlus 25.2.0 Windows x86_64 | `645bece868a7f48b2ce5b88158571453d7ccb3419be4a6b993120e7d2a23429c` |
+| EnergyPlus 25.2.0 Linux x86_64 (cloud tests) | `1af30ea9bb7732b1b2ab1d4dc99e7caef9fb1c05d930440fea5218c464aa2d3f` |
+
+EnergyPlus 25 embeds its IDD; the run needs only `energyplus -w weather.epw in.idf` in the job folder. Its progress lines come on stdout and are streamed. `NOOR_ENERGYPLUS_DIR=<pack> NOOR_EP_JOB_DIR=<folder with in.idf, sch-*.csv, weather.epw> cargo test -p noor-engines --test installed_pack -- --nocapture` runs a real job through the runner (checked in the cloud with the Linux pack: 1.8 s for the two-room Baghdad fixture, input checks passed, progress streamed, pinned stamp).
+
+Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus version 25.2.0" and may not use the EnergyPlus name in product names or advertising without the US DOE's written consent (THIRD_PARTY_NOTICES.md).
+
 ## Result cache
 
 - Only runs on pinned packs that ask for it (`cache: true`) are cached.

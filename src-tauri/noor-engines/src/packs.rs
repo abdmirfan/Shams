@@ -109,7 +109,13 @@ pub fn open(def: &EngineDef, dir: &Path) -> Result<Pack, String> {
 /// Pinned packs Noor offers outside the app bundle: (engine, manifest SHA-256).
 /// A pack installed into `<root>/packs/` is used only if it is listed here or
 /// matches a bundled pack (see the module notes).
-pub const KNOWN_PACKS: &[(&str, &str)] = &[];
+/// Built by tools/engines/energyplus.mjs from the archives pinned in tools/engines/energyplus-pin.json.
+pub const KNOWN_PACKS: &[(&str, &str)] = &[
+    // EnergyPlus 25.2.0 (cf7368216c), Windows x86_64.
+    ("energyplus", "645bece868a7f48b2ce5b88158571453d7ccb3419be4a6b993120e7d2a23429c"),
+    // EnergyPlus 25.2.0 (cf7368216c), Linux x86_64 (cloud tests).
+    ("energyplus", "1af30ea9bb7732b1b2ab1d4dc99e7caef9fb1c05d930440fea5218c464aa2d3f"),
+];
 
 /// Notes a pack may hold without listing them.
 fn is_note(rel: &str) -> bool {

@@ -1370,6 +1370,67 @@ distribute, and sublicense such enhancements or derivative works thereof,
 in binary and source code form.
 ```
 
+## EnergyPlus 25.2.0 (US DOE / NREL and partners): EnergyPlus licence (BSD-3 style, with a name clause)
+
+- Used for: building energy simulation in the desktop app. EnergyPlus is not bundled in the installer: an
+  optional engine pack, built by `tools/engines/energyplus.mjs` from the official release archive
+  (`tools/engines/energyplus-pin.json`: URL and SHA-256), holding the unmodified `energyplus` program, its
+  `energyplusapi` library, `ExpandObjects`, `Energy+.idd`, the Python 3.12 runtime library it loads
+  (`python312.dll`, Python Software Foundation licence, `PythonLicense.txt` in the pack) and, on Windows, the
+  Microsoft Visual C++ / UCRT runtime DLLs shipped with EnergyPlus. Started as a separate program by the
+  engine runner (`src-tauri/noor-engines`); not linked into Noor. Noor writes its own input files
+  (`src/energy/idf.ts`) and reads the outputs itself (`noor-engines/src/eso.rs`).
+- Source and licence: https://github.com/NREL/EnergyPlus (now github.com/NatLabRockies/EnergyPlus),
+  `LICENSE.txt` of the 25.2.0 release, copied into every pack. Commercial and closed-source redistribution is
+  allowed; binary redistribution must reproduce the notice below in the documentation (done here and in the
+  pack). **Name clause (4):** Noor must call it "EnergyPlus version 25.2.0" software when it refers to it, and
+  must not use "EnergyPlus", "E+" or similar names in a product name, advertising or promotion without the
+  U.S. Department of Energy's written consent.
+
+```
+EnergyPlus, Copyright (c) 1996-2025, The Board of Trustees of the University of Illinois, The Regents of the
+University of California, through Lawrence Berkeley National Laboratory (subject to receipt of any required
+approvals from the U.S. Dept. of Energy), Oak Ridge National Laboratory, managed by UT-Battelle, Alliance for
+Sustainable Energy, LLC, and other contributors. All rights reserved.
+
+NOTICE: This Software was developed under funding from the U.S. Department of Energy and the U.S. Government
+consequently retains certain rights. As such, the U.S. Government has been granted for itself and others
+acting on its behalf a paid-up, nonexclusive, irrevocable, worldwide license in the Software to reproduce,
+distribute copies to the public, prepare derivative works, and perform publicly and display publicly, and to
+permit others to do so.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that
+the following conditions are met:
+
+(1) Redistributions of source code must retain the above copyright notice, this list of conditions and the
+following disclaimer.
+
+(2) Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the
+following disclaimer in the documentation and/or other materials provided with the distribution.
+
+(3) Neither the name of the University of California, Lawrence Berkeley National Laboratory, the University
+of Illinois, U.S. Dept. of Energy nor the names of its contributors may be used to endorse or promote
+products derived from this software without specific prior written permission.
+
+(4) Use of EnergyPlus(TM) Name. If Licensee (i) distributes the software in stand-alone form without changes
+from the version obtained under this License, or (ii) Licensee makes a reference solely to the software
+portion of its product, Licensee must refer to the software as "EnergyPlus version X" software, where "X" is
+the version number Licensee obtained under this License and may not use a different name for the software.
+Except as specifically required in this Section (4), Licensee shall not use in a company name, a product
+name, in advertising, publicity, or other promotional activities any name, trade name, trademark, logo, or
+other designation of "EnergyPlus", "E+", "e+" or confusingly similar designation, without the U.S. Department
+of Energy's prior written consent.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED
+WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY
+DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
+OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH
+DAMAGE.
+```
+
 ## Not included
 
 - SketchUp (.skp): the SketchUp SDK licence does not allow this use. Users export from SketchUp as DAE or OBJ.
