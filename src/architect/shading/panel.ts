@@ -50,6 +50,8 @@ export interface ShadingDeps {
   preview?: (meshes: PreviewMesh[] | null) => void;
   save?: (fileName: string, bytes: Uint8Array | string, kind: "3dm" | "ifc") => Promise<void>;
   rhino?: () => Promise<any>;
+  /** Called when the user changes the design (the host marks the project dirty). */
+  onEdit?: () => void;
 }
 
 const DEBOUNCE_MS = 150;
@@ -119,6 +121,7 @@ export class ShadingDesignerPanel {
   // ---------------------------------------------------------------- building the panel
 
   private changed() {
+    this.deps.onEdit?.();
     this.sizeNote = null;
     this.exportNote = null;
     if (this.sizeMsgEl) clear(this.sizeMsgEl);

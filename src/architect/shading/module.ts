@@ -34,6 +34,7 @@ export function shadingDeps(host: AnalysisHost): ShadingDeps {
     preview: sv.preview,
     save: sv.saveFile ? (name, data, kind) => sv.saveFile!(name, data, kind) : undefined,
     rhino: sv.rhino as ShadingDeps["rhino"],
+    onEdit: () => host.markDirty(),
   };
 }
 
@@ -46,6 +47,8 @@ export const SHADING_MODULE: AnalysisModule = {
     return {
       render: (el) => panel.renderPanel(el),
       dispose: () => panel.dispose(),
+      // Hidden behind another tool: take the preview solids away; shown again: redraw them.
+      setActive: (on) => (on ? panel.refresh() : shadingDeps(host).preview?.(null)),
       getSettings: () => panel.getSettings(),
       applySettings: (s) => panel.applySettings(s as never),
       onModelChange: () => panel.refresh(),
