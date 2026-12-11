@@ -52,6 +52,12 @@ export interface GroundProfile {
   /** Thermal emissivity. */
   emissivity: number;
   roughness: EnergyRoughness;
+  /**
+   * Inside boundary of a wall or roof: the last node exchanges heat with indoor air at t (°C)
+   * through a combined inside film h (W/m²K). Absent: ground, held at bottomT at the model depth.
+   * With it the model depth is the build-up's own thickness.
+   */
+  inner?: { t: number; h: number };
   /** Evaporating surface: grass (irrigated lawn) or open water; none for dry surfaces. */
   evaporation: "none" | "grass" | "water";
 }
@@ -97,6 +103,10 @@ export interface GroundOptions {
   mesh?: { first: number; growth: number };
   /** Fixed convection coefficient W/m²K in place of the DOE-2 model (checks against closed-form solutions). */
   fixedConvection?: number;
+  /** Cosine of the surface tilt from straight up (default 1: ground, flat roof; 0: wall). */
+  cosTilt?: number;
+  /** Per run hour, 1 when the surface faces the wind (within 90° of its outward normal), 0 leeward (default: all windward). */
+  windward?: ArrayLike<number>;
 }
 
 /** ASHRAE terrain classes (EnergyPlus Engineering Reference, wind speed profile). */
@@ -112,13 +122,24 @@ export function localWind(v10: number, z: number, terrain: { alpha: number; delt
   return v10 * Math.pow(270 / 10, 0.14) * Math.pow(Math.max(z, 0.01) / terrain.delta, terrain.alpha);
 }
 
-/** DOE-2 exterior convection coefficient (W/m²K) of an upward-facing horizontal surface. */
-export function convectionDOE2(tSurf: number, tAir: number, wind: number, rf: number): number {
+/** MoWiTT forced-convection constants (Yazdanian & Klems 1994; Booten et al. 2012 a values, as EnergyPlus). */
+export const MOWITT = { windward: { a: 3.26, b: 0.89 }, leeward: { a: 3.55, b: 0.617 } } as const;
+
+/**
+ * DOE-2 exterior convection coefficient (W/m²K), as EnergyPlus. cosTilt: cosine of the tilt of
+ * the outward normal from straight up (1 ground or roof, 0 wall, −1 soffit). Natural part
+ * (Walton): enhanced when the surface is warmer than the air and faces up, or cooler and faces
+ * down; reduced otherwise; a vertical wall uses ASHRAE's 1.31·|ΔT|^⅓ (9.482/7.238 and 1.810/1.382 both round to it). Forced part: MoWiTT,
+ * windward or leeward (a surface within about 11° of horizontal is always windward).
+ */
+export function convectionDOE2(tSurf: number, tAir: number, wind: number, rf: number, cosTilt = 1, windward = true): number {
   const dT = tAir - tSurf; // EnergyPlus sign: air minus surface
   const a3 = Math.cbrt(Math.abs(dT));
-  // Upward-facing (cos Σ = 1): enhanced when the surface is warmer (dT < 0), reduced when cooler.
-  const hn = dT < 0 ? (9.482 * a3) / (7.238 - 1) : dT > 0 ? (1.81 * a3) / (1.382 + 1) : 1.31 * a3;
-  const f = 3.26 * Math.pow(Math.max(wind, 0), 0.89);
+  const c = Math.abs(cosTilt);
+  const enhanced = (dT < 0 && cosTilt > 0) || (dT > 0 && cosTilt < 0);
+  const hn = dT === 0 || c < 1e-6 ? 1.31 * a3 : enhanced ? (9.482 * a3) / (7.238 - c) : (1.81 * a3) / (1.382 + c);
+  const m = windward || c >= 0.98 ? MOWITT.windward : MOWITT.leeward;
+  const f = m.a * Math.pow(Math.max(wind, 0), m.b);
   const hg = Math.sqrt(hn * hn + f * f);
   return hn + rf * (hg - hn);
 }
@@ -132,6 +153,9 @@ export function satPressure(tC: number): number {
 export interface GroundMesh { z: Float64Array; cap: Float64Array; cond: Float64Array }
 
 export function groundMesh(profile: GroundProfile, depth = 2, first = 0.004, growth = 1.25): GroundMesh {
+  const inner = !!profile.inner;
+  // A wall or roof is its own build-up, inside face included; the ground runs to the model depth.
+  if (inner) depth = profile.layers.reduce((s, l) => s + l.thickness, 0);
   const z: number[] = [0];
   const capHalf: [number, number][] = []; // per interval: rho*c*dz/2 to each end
   const cond: number[] = [];
@@ -146,7 +170,8 @@ export function groundMesh(profile: GroundProfile, depth = 2, first = 0.004, gro
     else {
       // Grow from the top face (and, except for the bottom layer, from the bottom face too): 4 mm, x1.25,
       // so every boundary between materials is finely resolved; the fixed-temperature bottom is not.
-      const lastLayer = li === profile.layers.length - 1;
+      // With an inside film the last layer is refined at both faces like any other.
+      const lastLayer = li === profile.layers.length - 1 && !inner;
       const steps: number[] = [];
       let s = first, acc = 0;
       const span = lastLayer ? t : t / 2;
@@ -206,13 +231,19 @@ export function groundSurfaceTemperature(
   const rf = ROUGHNESS_MULTIPLIER[profile.roughness].rf;
   const eps = profile.emissivity, alpha = profile.solAbs;
   const fSky = Math.min(1, Math.max(0, skyView));
+  const cosTilt = opt.cosTilt ?? 1;
+  // EnergyPlus: of a tilted surface's sky view, the share β = √((1 + cos Σ)/2) radiates at the sky
+  // temperature and the rest near the horizon at air temperature (β = 1 for a horizontal surface).
+  const skyLw = fSky * Math.sqrt(Math.max(0, (1 + cosTilt) / 2));
+  const inner = profile.inner;
   const T = new Float64Array(n);
   const t0 = weather.tAir0 ?? weather.tAir[0];
   for (let i = 0; i < n; i++) {
     const f = mesh.z[i] / mesh.z[last];
-    T[i] = opt.initial ?? t0 + (opt.bottomT - t0) * f;
+    const tEndProfile = inner ? inner.t : opt.bottomT;
+    T[i] = opt.initial ?? t0 + (tEndProfile - t0) * f;
   }
-  T[last] = opt.bottomT;
+  if (!inner) T[last] = opt.bottomT;
   // Tridiagonal scratch.
   const a = new Float64Array(n), b = new Float64Array(n), c = new Float64Array(n), d = new Float64Array(n), cp = new Float64Array(n), dp = new Float64Array(n);
   const surface = new Float64Array(H);
@@ -225,18 +256,19 @@ export function groundSurfaceTemperature(
     const wind = localWind(weather.wind[h], zWind, terrain);
     const p = weather.pressure[h] > 0 ? weather.pressure[h] : 101325;
     const ea = (satPressure(tEnd) * Math.min(100, Math.max(0, weather.rh[h]))) / 100;
+    const windward = opt.windward ? opt.windward[h] !== 0 : true;
     const rs = profile.evaporation === "water" ? 0 : profile.evaporation === "grass" ? (weather.day[h] ? 50 : 200) : Infinity;
     let sumT = 0;
     for (let s = 1; s <= steps; s++) {
       const ta = tPrevHour + ((tEnd - tPrevHour) * s) / steps;
       const taK = ta + 273.15;
-      const lwIn = eps * (fSky * ir + (1 - fSky) * SIGMA * taK ** 4);
+      const lwIn = eps * (skyLw * ir + (1 - skyLw) * SIGMA * taK ** 4);
       // Air properties for the latent term.
       const rhoA = p / (287.05 * taK), cpA = 1005;
       const gamma = (cpA * p) / (0.622 * 2.45e6); // Pa/K
       const flux = (ts: number) => {
         const tsK = ts + 273.15;
-        const hc = opt.fixedConvection ?? convectionDOE2(ts, ta, wind, rf);
+        const hc = opt.fixedConvection ?? convectionDOE2(ts, ta, wind, rf, cosTilt, windward);
         let le = 0, dle = 0;
         if (rs !== Infinity && hc > 0) {
           const ra = (rhoA * cpA) / hc;
@@ -255,7 +287,12 @@ export function groundSurfaceTemperature(
         const { q, dq } = flux(guess);
         // Node 0: cap0/dt (T0' - T0) = cond0 (T1' - T0') + q + dq (T0' - guess)
         for (let i = 0; i < n; i++) {
-          if (i === last) { a[i] = 0; b[i] = 1; c[i] = 0; d[i] = opt.bottomT; continue; }
+          if (i === last && !inner) { a[i] = 0; b[i] = 1; c[i] = 0; d[i] = opt.bottomT; continue; }
+          if (i === last && inner) {
+            const kw = mesh.cond[i - 1], ci = mesh.cap[i] / dt;
+            a[i] = -kw; c[i] = 0; b[i] = ci + kw + inner.h; d[i] = ci * old[i] + inner.h * inner.t;
+            continue;
+          }
           const kw = i > 0 ? mesh.cond[i - 1] : 0, ke = mesh.cond[i];
           const ci = mesh.cap[i] / dt;
           a[i] = -kw; c[i] = -ke; b[i] = ci + kw + ke; d[i] = ci * old[i];

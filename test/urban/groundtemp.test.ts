@@ -200,3 +200,66 @@ describe("U4 start-up (default warm-up and spin-up against a 300-day run)", () =
     expect(worstDefault).toBeLessThan(0.05);
   }, 120_000);
 });
+
+describe("U1 stage 2: convection on any tilt (EnergyPlus DOE-2)", () => {
+  it("vertical wall: 1.31·|ΔT|^⅓ either way; soffit warmer than air is reduced; leeward MoWiTT; near-flat always windward", async () => {
+    const { MOWITT } = await import("../../src/urban/groundtemp");
+    expect(convectionDOE2(28, 20, 0, 1, 0)).toBeCloseTo(1.31 * 2, 9);
+    expect(convectionDOE2(12, 20, 0, 1, 0)).toBeCloseTo(1.31 * 2, 9);
+    expect(9.482 / 7.238).toBeCloseTo(1.31, 2);
+    expect(1.81 / 1.382).toBeCloseTo(1.31, 2);
+    // Facing down, surface 8 K warmer: stable, reduced.
+    expect(convectionDOE2(28, 20, 0, 1, -1)).toBeCloseTo(1.81 * 2 / 2.382, 9);
+    // Facing down, surface 8 K cooler: enhanced.
+    expect(convectionDOE2(12, 20, 0, 1, -1)).toBeCloseTo(9.482 * 2 / 6.238, 9);
+    const hn = 1.31 * 2;
+    expect(convectionDOE2(28, 20, 3, 1, 0, false)).toBeCloseTo(Math.hypot(hn, MOWITT.leeward.a * 3 ** MOWITT.leeward.b), 9);
+    expect(convectionDOE2(28, 20, 3, 1, 0.99, false)).toBeCloseTo(convectionDOE2(28, 20, 3, 1, 0.99, true), 12);
+  });
+});
+
+describe("U1 stage 2: wall surface temperature against EnergyPlus", () => {
+  it("west brick wall, Baghdad 11-31 July (CondFD, DOE-2 windward/leeward, inside held at 25 C)", () => {
+    // EnergyPlus 24.2.0 run of test/fixtures/eplus-wall/wall.idf: a 10 × 3 m west wall of the
+    // library's wall-brick-240 (equivalent layers), the inside face held at the zone air by an
+    // inside coefficient of 1000 W/m²K. The model gets EnergyPlus's incident solar (direct, sky
+    // and ground-reflected), F_sky 0.5, wind at the centroid height 1.5 m, and the hourly
+    // windward/leeward side from the file's wind direction (leeward more than 90° from normal).
+    const epw = parseEpw(readFileSync("data/epw/2026.2/IRQ_Baghdad_ERA5-Shams_2026.2.epw", "utf8"));
+    const ref = readFileSync("test/fixtures/eplus-wall/wall-hourly.csv", "utf8").split("\n").slice(1).filter((l) => l).map((l) => l.split(",").map(Number));
+    const H = ref.length;
+    expect(H).toBe(41 * 24);
+    const start = dayOfYear({ month: 6, day: 21 }) * 24;
+    const slice = (a: ArrayLike<number>) => Float64Array.from({ length: H }, (_, i) => a[start + i]);
+    const G = Float64Array.from(ref, (r) => r[0]);
+    const azimuth = 270;
+    const windward = Float64Array.from({ length: H }, (_, i) => {
+      let d = Math.abs(epw.windDir[start + i] - azimuth) % 360;
+      if (d > 180) d = 360 - d;
+      return d <= 90 ? 1 : 0;
+    });
+    const profile: GroundProfile = {
+      layers: [{ k: 1, rho: 1800, c: 1000, thickness: 0.02 }, { k: 0.601848415371199, rho: 1511, c: 827.5248180013236, thickness: 0.24 }, { k: 0.36, rho: 980, c: 1000, thickness: 0.02 }],
+      solAbs: 0.71, emissivity: 0.93, roughness: "VeryRough", evaporation: "none", inner: { t: 25.005, h: 1000 },
+    };
+    const s = groundSurfaceTemperature(profile, {
+      tAir: slice(epw.dryBulb), rh: slice(epw.rh), pressure: slice(epw.pressure), wind: slice(epw.windSpeed), ir: slice(epw.horIR),
+      day: Float64Array.from(G, (g) => (g > 0 ? 1 : 0)), tAir0: epw.dryBulb[start - 1],
+    }, G, 0.5, { bottomT: 25, terrain: TERRAIN.suburbs, cosTilt: 0, windward, windHeight: 1.5, warmupDays: 20 }).surface;
+    let se = 0, n = 0, peak = 0, bias = 0, worst = 0;
+    for (let d = 10; d < 41; d++) {
+      let mo = -Infinity, me = -Infinity;
+      for (let h = 0; h < 24; h++) {
+        const i = d * 24 + h, e = s[i] - ref[i][1];
+        se += e * e; bias += e; n++; worst = Math.max(worst, Math.abs(e));
+        mo = Math.max(mo, s[i]); me = Math.max(me, ref[i][1]);
+      }
+      peak = Math.max(peak, Math.abs(mo - me));
+    }
+    const rmse = Math.sqrt(se / n);
+    process.stderr.write(`Wall vs EnergyPlus: RMSE ${rmse.toFixed(3)} K, bias ${(bias / n).toFixed(3)} K, worst hour ${worst.toFixed(2)} K, worst daily peak ${peak.toFixed(2)} K\n`);
+    expect(rmse).toBeLessThan(0.3);
+    expect(Math.abs(bias / n)).toBeLessThan(0.15);
+    expect(peak).toBeLessThan(0.9);
+  });
+});
