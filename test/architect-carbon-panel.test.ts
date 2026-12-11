@@ -135,14 +135,18 @@ describe("carbon panel", () => {
     await new Promise((r) => setTimeout(r, 0));
     const role = (r: string) => el.all().find((e) => e.attrs["data-role"] === r)?.textContent ?? "";
     expect(el.all().find((e) => e.tag === "table")!.textContent).not.toMatch(/0\.000/);
-    expect(role("carbon-novalue")).toContain("No embodied carbon value yet");
-    const totalRow = el.all().filter((e) => e.tag === "tr").find((tr) => tr.textContent.startsWith("Total"))!;
-    expect(totalRow.textContent).toBe("Total––––––––");
+    // The brick wall has no value (brick waits for ÖKOBAUDAT, juss is an empty own value): all –.
+    const rowOf = (start: string) => el.all().filter((e) => e.tag === "tr").find((tr) => tr.textContent.startsWith(start))!.textContent;
+    expect(rowOf("Brick wall 240 mm")).toMatch(/m²\u2069––––––––$/);
+    // The roof gets CLF defaults for some layers only: its A1-A3 and the total are marked ≥ (incomplete).
+    expect(rowOf("Total")).toMatch(/^Total\u2066≥ [\d,]+\u2069–––––\u2066≥ [\d,]+\u2069–$/);
+    expect(el.textContent).toMatch(/Incomplete: values marked ≥/);
+    expect(el.textContent).toContain("A4 not counted (no transport leg with a distance and a factor).");
     expect(el.textContent).toContain("My own value is not complete (enter a value above zero, name its source)");
     expect(role("oeko-unavailable")).toContain("only in the desktop app");
     expect(role("op-scope")).toContain("Not like-for-like");
     expect(role("generator-source")).toContain("L/kWh\u2069, assumption)");
-    expect(panel.compute().total["A1-A3"]).toBeNull();
+    expect(panel.compute().total["A1-A3"]).toBeGreaterThan(0);
     panel.dispose();
     vi.unstubAllGlobals();
   });
@@ -168,7 +172,7 @@ describe("xlsx reader of the converters", () => {
     expect(sheets[0].name).toBe("Baselines");
     expect(sheets[0].rows[1]).toEqual({ row: 9, cells: ["Masonry", "Fixture brick", "321.5", "1 metric ton"] });
     const doc = convertClf(sheets, { version: "vTEST", revision: "x", file: "t.xlsx", sha256: "x" });
-    expect(doc.entries[0]).toMatchObject({ gwpA1A3: 321.5, source: { sheet: "Baselines", row: 9 }, gwpPerKg: 0.3215 });
+    expect(doc.entries[0]).toMatchObject({ gwpA1A3: 321.5, source: { table: "Baselines", row: 9 }, gwpPerKg: 0.3215 });
   });
   it("the shipped CLF file matches what the converter writes (same top-level fields)", () => {
     const shipped = JSON.parse(readFileSync(join(root, "data/carbon/clf-baselines/clf-baselines.json"), "utf8"));

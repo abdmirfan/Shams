@@ -66,7 +66,7 @@ export type TransportMode = "road" | "rail" | "sea";
 export interface TransportLeg {
   mode: TransportMode;
   km: number;
-  /** kgCO2e per tonne·km; null until the user enters a value (no default is shipped: see credits). */
+  /** kgCO2e per tonne·km; DESNZ 2026 default for the mode (transport.ts) or the user's value; null = not counted. */
   factor: number | null;
   /** Where the factor comes from (typed by the user, e.g. "DESNZ 2026, HGV all diesel, average laden"). */
   factorSource: string;

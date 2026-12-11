@@ -132,7 +132,7 @@ export function convertClf(sheets, meta) {
       kgPerUnit,
       gwpPerKg: kgPerUnit ? gwp / kgPerUnit : null,
       notes: cell(r, cols.notes),
-      source: { sheet: sheet.name, row: r.row },
+      source: { table: sheet.name, row: r.row },
     });
   }
   return {

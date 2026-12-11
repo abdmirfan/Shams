@@ -5,6 +5,7 @@
  * the user's local cache (Noor does not copy them into project files).
  */
 import { DIESEL_DENSITY_DEFAULT, LITRES_PER_KWH_DEFAULT } from "./operational";
+import { DESNZ_2026_TRANSPORT } from "./transport";
 import { UNIT_KINDS, type TransportLeg, type TransportMode, type UnitKind } from "./types";
 
 export type MaterialChoice =
@@ -49,7 +50,7 @@ export function defaultSettings(): CarbonSettings {
     boq: DEFAULT_BOQ.map((l) => ({ ...l })),
     floorArea: null,
     choices: {},
-    transport: [{ mode: "road", km: 0, factor: null, factorSource: "" }],
+    transport: [{ mode: "road", km: 0, factor: DESNZ_2026_TRANSPORT.road.factor, factorSource: DESNZ_2026_TRANSPORT.road.source }],
     operational: {
       annualKwh: null, useSimulated: true, generatorShare: 0, litresPerKwh: LITRES_PER_KWH_DEFAULT, dieselDensity: DIESEL_DENSITY_DEFAULT,
       // Well-to-tank on by default: the grid factor (Ember/OWID) is a lifecycle intensity, so the
