@@ -447,3 +447,53 @@ describe("carbon settings", () => {
     expect(s.operational).toMatchObject({ generatorShare: 0, litresPerKwh: 0.28, studyYears: 60, includeLosses: true, generatorSector: "residential" });
   });
 });
+
+import { DESNZ_2026_TRANSPORT, isDefaultFactor } from "../src/architect/carbon/transport";
+import { defaultSettings as carbonDefaults, normalizeSettings as carbonNormalise } from "../src/architect/carbon/settings";
+
+describe("A4 transport defaults (DESNZ 2026, tank-to-wheel + well-to-tank)", () => {
+  it("sums the 2026 spreadsheet values per mode", () => {
+    expect(DESNZ_2026_TRANSPORT.road.factor).toBe(0.12715);
+    expect(DESNZ_2026_TRANSPORT.rail.factor).toBe(0.03274);
+    expect(DESNZ_2026_TRANSPORT.sea.factor).toBe(0.01621);
+    for (const d of Object.values(DESNZ_2026_TRANSPORT)) expect(d.source).toMatch(/^DESNZ 2026, /);
+  });
+  it("the default leg is a lorry leg with the DESNZ factor and zero distance (A4 not counted until a distance is typed)", () => {
+    const s = carbonDefaults();
+    expect(s.transport).toHaveLength(1);
+    expect(s.transport[0]).toMatchObject({ mode: "road", km: 0, factor: 0.12715 });
+    expect(transportPerTonne(s.transport)).toBeNull(); // no distance yet: A4 not declared, shown as –
+    expect(isDefaultFactor(s.transport[0].factor, s.transport[0].factorSource)).toBe(true);
+    expect(isDefaultFactor(0.2, s.transport[0].factorSource)).toBe(false);
+  });
+  it("normalisation keeps the default leg", () => {
+    expect(carbonNormalise(JSON.parse(JSON.stringify(carbonDefaults()))).transport).toEqual(carbonDefaults().transport);
+  });
+});
+
+import { oekobaudatFactor as oekoFactor, parseDataset as oekoParse } from "../src/architect/carbon/oekobaudat";
+
+describe("ÖKOBAUDAT parser against the live structure (laptop fetch 2026-12-11, dataset c54c16f6…, values as strings)", () => {
+  // Shape copied from the live response excerpt (project files research/carbon-sources/laptop-extracts.md); test-only, never shipped.
+  const anies = (pairs: [string, string][]) => pairs.map(([module, value]) => ({ value, module }));
+  const live = {
+    processInformation: { dataSetInformation: { UUID: "c54c16f6-4295-4749-bff0-ba7ed4bc9117", name: { baseName: [{ lang: "en", value: "GFRC panels" }] } }, quantitativeReference: { referenceToReferenceFlow: [0] } },
+    exchanges: { exchange: [{ dataSetInternalID: 0, referenceFlow: true, meanAmount: 1.0, flowProperties: [{ name: [{ lang: "en", value: "Mass" }], uuid: "93a60a56-a3c8-11da-a746-0800200b9a66", referenceFlowProperty: true, meanValue: 1000.0, referenceUnit: "kg" }] }] },
+    LCIAResults: { LCIAResult: [
+      { referenceToLCIAMethodDataSet: { refObjectId: "5f635281-343e-44fb-83df-1971b155e6b6", shortDescription: [{ lang: "en", value: "Climate change - fossil" }] }, other: { anies: anies([["A1-A3", "933.522"]]) } },
+      { referenceToLCIAMethodDataSet: { refObjectId: "6a37f984-a4b3-458a-a20a-64418c145fa2", shortDescription: [{ lang: "en", value: "Climate change" }] },
+        other: { anies: anies([["A1-A3", "847.351"], ["A4", "4.348"], ["A5", "138.562"], ["C1", "0"], ["C2", "3.937"], ["C3", "0"], ["C4", "14.342"], ["D", "25.127"]]) } },
+    ] },
+    administrativeInformation: {}, version: "00.01.000",
+  };
+  it("reads GWP-total (EF 3.0 UUID), declared unit 1 t = 1000 kg, string values, declared zeros kept", () => {
+    const ds = oekoParse(live, "2026-12-11", "https://example.invalid");
+    expect(ds.unit).toMatchObject({ kind: "kg", amount: 1000 });
+    expect(ds.kgPerUnit).toBe(1000);
+    const f = oekoFactor(ds)!;
+    expect(f.values["A1-A3"]).toBeCloseTo(847.351, 6);
+    expect(f.values.C1).toBe(0);
+    expect(f.values.C2).toBeCloseTo(3.937, 6);
+    expect(f.values.D).toBeCloseTo(25.127, 6);
+  });
+});

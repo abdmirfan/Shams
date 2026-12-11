@@ -80,6 +80,7 @@ export interface KStrings {
   distance: string;
   tkmFactor: string;
   tkmSource: string;
+  useDesnz: string;
   addLeg: string;
   a4Off: string;
   opTitle: string;
@@ -202,12 +203,13 @@ export const EN: KStrings = {
     perArea: "value per m² of product: the layer thickness is not taken into account",
   },
   transportTitle: "Transport to site (A4)",
-  transportHint: "A4 = mass × distance × factor per tonne·km. Noor ships no transport factor in this build: enter one from the UK DESNZ 2026 conversion factors (sheet “Freighting goods”, kgCO2e per tonne·km) and name it.",
+  transportHint: "A4 = mass × distance × factor per tonne·km. Enter the distance of each leg. Each mode starts with the UK DESNZ 2026 factor including fuel production (well-to-tank): lorry 0.12715, rail 0.03274, sea 0.01621 kgCO2e per tonne·km. You can type your own factor and name its source.",
   mode: "Mode",
   modes: { road: "Road (lorry)", rail: "Rail", sea: "Sea" },
   distance: "Distance (km)",
   tkmFactor: "kgCO2e per tonne·km",
   tkmSource: "Factor source",
+  useDesnz: "Use DESNZ 2026 factor",
   addLeg: "Add leg",
   a4Off: "A4 not counted (no transport factor entered).",
   opTitle: "Operational carbon (electricity)",
@@ -330,12 +332,13 @@ export const AR: KStrings = {
     perArea: "قيمة لكل م² من المنتج: لا يُحسب سمك الطبقة",
   },
   transportTitle: "النقل إلى الموقع (A4)",
-  transportHint: "A4 = الكتلة × المسافة × المعامل لكل طن·كم. لا يرفق نور معامل نقل في هذا الإصدار: أدخله من معاملات التحويل البريطانية DESNZ 2026 (ورقة «Freighting goods»، كغم مكافئ CO2 لكل طن·كم) واذكر مصدره.",
+  transportHint: "A4 = الكتلة × المسافة × المعامل لكل طن·كم. أدخل مسافة كل مرحلة. تبدأ كل وسيلة بمعامل DESNZ 2026 البريطاني شاملاً إنتاج الوقود (من البئر إلى الخزان): شاحنة \u20660.12715\u2069، سكك حديد \u20660.03274\u2069، بحر \u20660.01621\u2069 كغم مكافئ CO2 لكل طن·كم. يمكنك كتابة معاملك الخاص وذكر مصدره.",
   mode: "الوسيلة",
   modes: { road: "طريق (شاحنة)", rail: "سكك حديد", sea: "بحر" },
   distance: "المسافة (كم)",
   tkmFactor: "كغم مكافئ CO2 لكل طن·كم",
   tkmSource: "مصدر المعامل",
+  useDesnz: "استخدم معامل DESNZ 2026",
   addLeg: "إضافة مرحلة",
   a4Off: "A4 غير محسوب (لم يُدخل معامل نقل).",
   opTitle: "الكربون التشغيلي (الكهرباء)",

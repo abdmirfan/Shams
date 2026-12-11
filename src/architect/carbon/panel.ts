@@ -18,6 +18,7 @@ import { IRAQ_GRID_2024, IRAQ_TD_LOSSES, operationalCarbon, DIESEL_CO2_KG_PER_TJ
 import { datasetIndex, resolveFactor, type Resolution } from "./resolve";
 import { defaultSettings, normalizeSettings, type CarbonSettings, type MaterialChoice } from "./settings";
 import { AR, EN, fill, type KStrings } from "./strings";
+import { DESNZ_2026_TRANSPORT, isDefaultFactor } from "./transport";
 import { UNIT_KINDS, type CarbonFactor, type SimulatedEnergyHook, type TransportMode, type UnitKind } from "./types";
 
 export const kstr = (): KStrings => (lang() === "ar" ? AR : EN);
@@ -326,14 +327,15 @@ export class CarbonPanel {
     this.s.transport.forEach((leg, i) => {
       box.append(h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px" },
         h("label", { style: field }, h("span", { class: "small" }, T.mode),
-          h("select", { onchange: (e: Event) => { leg.mode = (e.target as HTMLSelectElement).value as TransportMode; this.changed(); } },
+          h("select", { onchange: (e: Event) => { const wasDefault = isDefaultFactor(leg.factor, leg.factorSource); leg.mode = (e.target as HTMLSelectElement).value as TransportMode; if (wasDefault) useDefault(leg); this.changed(); } },
             ...(["road", "rail", "sea"] as TransportMode[]).map((m) => h("option", { value: m, selected: m === leg.mode }, T.modes[m])))),
         h("label", { style: field }, h("span", { class: "small" }, T.distance), numIn(leg.km, (v) => { leg.km = Math.max(0, v ?? 0); this.changed(); }, { min: 0, step: "any" })),
         h("label", { style: field }, h("span", { class: "small" }, T.tkmFactor), numIn(leg.factor, (v) => { leg.factor = v != null && v >= 0 ? v : null; this.changed(); }, { min: 0, step: "any" })),
         h("label", { style: field }, h("span", { class: "small" }, T.tkmSource), h("input", { type: "text", value: leg.factorSource, onchange: (e: Event) => { leg.factorSource = (e.target as HTMLInputElement).value.slice(0, 300); this.changed(); } })),
-        h("button", { type: "button", style: "grid-column:1/-1;justify-self:start", onclick: () => { this.s.transport.splice(i, 1); this.changed(); } }, T.removeLine)));
+        h("button", { type: "button", style: "justify-self:start", onclick: () => { useDefault(leg); this.changed(); } }, T.useDesnz),
+        h("button", { type: "button", style: "justify-self:start", onclick: () => { this.s.transport.splice(i, 1); this.changed(); } }, T.removeLine)));
     });
-    box.append(h("button", { type: "button", onclick: () => { this.s.transport.push({ mode: "road", km: 0, factor: null, factorSource: "" }); this.changed(); } }, T.addLeg));
+    box.append(h("button", { type: "button", onclick: () => { this.s.transport.push({ mode: "road", km: 0, factor: DESNZ_2026_TRANSPORT.road.factor, factorSource: DESNZ_2026_TRANSPORT.road.source }); this.changed(); } }, T.addLeg));
     return box;
   }
 
@@ -400,4 +402,11 @@ export function errorText(e: unknown, T: KStrings): string {
     if (e.kind === "offline") return T.oekoNotInBuild;
   }
   return fill(T.oekoFailed, { why: msg });
+}
+
+/** Fills a leg with the DESNZ 2026 default of its mode. */
+function useDefault(leg: { mode: TransportMode; factor: number | null; factorSource: string }): void {
+  const d = DESNZ_2026_TRANSPORT[leg.mode];
+  leg.factor = d.factor;
+  leg.factorSource = d.source;
 }
