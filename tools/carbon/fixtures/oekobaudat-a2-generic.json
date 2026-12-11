@@ -1,0 +1,31 @@
+{
+ "_fixtureNote": "SYNTHETIC fixture in the ILCD+EPD JSON shape (format=JSON, view=extended) seen in published datasets. Values are made up for the parser test and are NOT ÖKOBAUDAT data.",
+ "processInformation": {
+  "dataSetInformation": { "UUID": "11111111-2222-4333-8444-555555555555", "name": { "baseName": [ { "value": "Mauerziegel (Fixture)", "lang": "de" }, { "value": "Clay brick (fixture)", "lang": "en" } ] } },
+  "quantitativeReference": { "type": "Reference flow(s)", "referenceToReferenceFlow": [ 0 ] },
+  "time": { "referenceYear": 2023 },
+  "geography": { "locationOfOperationSupplyOrProduction": { "location": "DE" } }
+ },
+ "administrativeInformation": { "publicationAndOwnership": { "dataSetVersion": "00.01.000" } },
+ "exchanges": { "exchange": [ {
+  "dataSetInternalID": 0, "exchangeDirection": "OUTPUT", "meanAmount": 1.0, "resultingflowAmount": 1.0,
+  "flowProperties": [
+   { "name": [ { "value": "Volume", "lang": "en" } ], "uuid": "93a60a56-a3c8-22da-a746-0800200c9a66", "referenceFlowProperty": true, "meanValue": 1.0, "referenceUnit": "m3" },
+   { "name": [ { "value": "Mass", "lang": "en" } ], "uuid": "93a60a56-a3c8-10da-a746-0800200c9a66", "meanValue": 1500.0, "referenceUnit": "kg" }
+  ],
+  "materialProperties": [ { "name": "gross density", "value": "1500.0", "unit": "kg/m^3", "unitDescription": "kilograms per cubic metre" } ]
+ } ] },
+ "LCIAResults": { "LCIAResult": [
+  { "referenceToLCIAMethodDataSet": { "refObjectId": "00000000-0000-4000-8000-000000000001", "shortDescription": [ { "value": "Climate change - fossil (GWP-fossil)", "lang": "en" } ] },
+    "other": { "anies": [ { "name": "referenceToUnitGroupDataSet", "value": { "shortDescription": [ { "value": "kg CO2 eq." } ] } }, { "module": "A1-A3", "value": "199.0" } ] } },
+  { "referenceToLCIAMethodDataSet": { "refObjectId": "00000000-0000-4000-8000-000000000002", "shortDescription": [ { "value": "Climate change - total (GWP-total)", "lang": "en" } ] },
+    "other": { "anies": [
+     { "name": "referenceToUnitGroupDataSet", "value": { "shortDescription": [ { "value": "kg CO2 eq." } ] } },
+     { "module": "A1-A3", "value": "210.5" },
+     { "module": "A4", "value": "ND" },
+     { "module": "C3", "value": "1.25" },
+     { "module": "C4", "value": "4.0" },
+     { "module": "D", "value": "-6.5" }
+    ] } }
+ ] }
+}

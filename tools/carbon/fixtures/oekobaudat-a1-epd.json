@@ -1,0 +1,28 @@
+{
+ "_fixtureNote": "Structure and the GWP/density values below are those of the published ILCD+EPD dataset 0b4c397d-c7a1-4ceb-9718-184334f6364e (MasterProtect NFF 2070 IN, EN 15804+A1), as read in the epdx 1.2.2 test fixture (tests/datafixtures/ilcd/0b4c397d-...json) on 2026-12-11; only the parts the parser reads are kept. Test use only: it is a manufacturer EPD, which Noor never offers by default.",
+ "processInformation": {
+  "dataSetInformation": { "UUID": "0b4c397d-c7a1-4ceb-9718-184334f6364e", "name": { "baseName": [ { "value": "Cement-based insulation foam: MasterProtect NFF 2070 IN", "lang": "en" } ] } },
+  "quantitativeReference": { "referenceToReferenceFlow": [ 0 ] },
+  "time": { "referenceYear": 2021 },
+  "geography": { "locationOfOperationSupplyOrProduction": { "location": "DE" } }
+ },
+ "administrativeInformation": { "publicationAndOwnership": { "dataSetVersion": "00.02.000" } },
+ "exchanges": { "exchange": [ {
+  "dataSetInternalID": 0, "meanAmount": 1.0, "resultingflowAmount": 1.0,
+  "flowProperties": [ { "name": [ { "value": "Volume", "lang": "en" } ], "uuid": "93a60a56-a3c8-22da-a746-0800200c9a66", "referenceFlowProperty": true, "meanValue": 1.0, "referenceUnit": "m3" } ],
+  "materialProperties": [ { "name": "gross density", "value": "76.02", "unit": "kg/m^3", "unitDescription": "" } ]
+ } ] },
+ "LCIAResults": { "LCIAResult": [
+  { "referenceToLCIAMethodDataSet": { "refObjectId": "77e416eb-a363-4258-a04e-171d843a6460", "shortDescription": [ { "value": "Global warming potential (GWP)", "lang": "en" } ] },
+    "other": { "anies": [
+     { "name": "referenceToUnitGroupDataSet", "value": { "shortDescription": [ { "value": "kg CO_(2)-Äq." } ] } },
+     { "value": "45.59", "module": "A1-A3" },
+     { "value": "0.478", "module": "A4" },
+     { "value": "7.62", "module": "A5" },
+     { "value": "0.164", "module": "C3", "scenario": "S1" },
+     { "value": "0.164", "module": "C3", "scenario": "S2" },
+     { "value": "-32.39", "module": "D", "scenario": "S1" },
+     { "value": "-2.718", "module": "D", "scenario": "S2" }
+    ] } }
+ ] }
+}
