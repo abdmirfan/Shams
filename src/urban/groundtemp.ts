@@ -56,6 +56,8 @@ export interface GroundProfile {
    * absorbed nor reflected (seen from outside, only this part comes back). Used by outdoor comfort.
    */
   solRefl?: number;
+  /** Solar transmittance (glass): the share of sunlight and skylight that passes (outdoor comfort, glass on rays). */
+  solTrans?: number;
   roughness: EnergyRoughness;
   /**
    * Inside boundary of a wall or roof: the last node exchanges heat with indoor air at t (°C)
@@ -63,6 +65,12 @@ export interface GroundProfile {
    * With it the model depth is the build-up's own thickness.
    */
   inner?: { t: number; h: number };
+  /**
+   * Shortwave absorbed below the surface: per entry, the share of the incident shortwave G taken up
+   * at the outer face of layer `layer` (the inner pane of a double glazing unit, ISO 15099 / EN 410
+   * per-pane absorptance). The surface node takes `solAbs` only.
+   */
+  innerAbs?: { layer: number; share: number }[];
   /** Evaporating surface: grass (irrigated lawn) or open water; none for dry surfaces. */
   evaporation: "none" | "grass" | "water";
 }
@@ -241,6 +249,14 @@ export function groundSurfaceTemperature(
   // temperature and the rest near the horizon at air temperature (β = 1 for a horizontal surface).
   const skyLw = fSky * Math.sqrt(Math.max(0, (1 + cosTilt) / 2));
   const inner = profile.inner;
+  // Nodes that take a share of the shortwave below the surface (on a layer's outer face).
+  const absNode: number[] = [], absShare: number[] = [];
+  for (const e of profile.innerAbs ?? []) {
+    const depth = profile.layers.slice(0, e.layer).reduce((s, l) => s + l.thickness, 0);
+    let best = 0;
+    for (let i = 1; i < n; i++) if (Math.abs(mesh.z[i] - depth) < Math.abs(mesh.z[best] - depth)) best = i;
+    absNode.push(best); absShare.push(e.share);
+  }
   const T = new Float64Array(n);
   const t0 = weather.tAir0 ?? weather.tAir[0];
   for (let i = 0; i < n; i++) {
@@ -303,6 +319,7 @@ export function groundSurfaceTemperature(
           a[i] = -kw; c[i] = -ke; b[i] = ci + kw + ke; d[i] = ci * old[i];
           if (i === 0) { b[i] -= dq; d[i] += q - dq * guess; }
         }
+        for (let k = 0; k < absNode.length; k++) d[absNode[k]] += absShare[k] * G;
         // Thomas algorithm.
         cp[0] = c[0] / b[0]; dp[0] = d[0] / b[0];
         for (let i = 1; i < n; i++) {

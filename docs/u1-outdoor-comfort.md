@@ -57,3 +57,16 @@ the target of 5 °C against measurements stated openly.
   uniform enclosure gives MRT = the enclosure temperature; a person beside one infinite wall);
   then SOLWEIG-class comparison on a canyon (published cases), stated as model-to-model.
 - Wall surface temperature: EnergyPlus fixture as for U4 (a sunlit west wall, Baghdad July).
+
+## Review U1 fixes, second round (S3, S5–S8), 2026-12-11
+
+- **S8, glass per pane.** A library glazing unit is now its panes and gaps as layers (gap: EN 673
+  conductance at 283 K mean, 15 K across, as the library U value). Each pane takes its own solar
+  absorptance (EN 410 / ISO 15099 per-pane values with the inter-reflections, glazing.ts
+  `paneAbs`): the outer pane's on the outside node, the inner pane's on the inner pane's outer
+  face (`GroundProfile.innerAbs`), from where most of it flows inwards. Glass without panes (the
+  generic window, custom glass) stays one pane with the whole absorptance. Checks
+  (buildingprofile.test.ts): per-pane absorptances equal a bounce-by-bounce trace (double clear
+  6-12-6: 0.1625 outer, 0.1200 inner); the model's steady state equals a hand-solved three-node
+  network to 0.001 K; a sunlit west double-clear facade in Baghdad, 21 July, peaks 2.0 K cooler
+  (44.6 against 46.6 °C).
