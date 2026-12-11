@@ -25,6 +25,9 @@ serde_json = "1"
 getrandom = "0.4"
 noor-core = { path = "noor-core" }
 noor-engines = { path = "noor-engines" }
+# ÖKOBAUDAT fetch for the carbon panel (carbon.rs). MIT OR Apache-2.0. The operating system's
+# TLS (native-tls: SChannel on Windows), no bundled roots.
+ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default", "gzip"] }
 
 # Live link: owner-only permissions on the discovery file (MIT OR Apache-2.0; the same
 # version is already in the tree through tauri, see THIRD_PARTY_NOTICES.md).

@@ -5,6 +5,7 @@
 //! geometry core noor-core (core.rs: BVH, sun hours/radiation rays, import).
 //! Live link with Rhino and Revit: link/ (docs/live-link.md).
 
+mod carbon;
 mod core;
 mod engines;
 mod guard;
@@ -101,6 +102,7 @@ pub fn run() {
             engines::engine_status,
             engines::engine_set_root,
             engines::engine_pick_root,
+            carbon::carbon_fetch,
             engines::engine_info,
             engines::engine_run,
             engines::engine_cancel,
