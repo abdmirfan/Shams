@@ -70,8 +70,9 @@ describe("ISO 13788 Glaser", () => {
   });
 });
 
-import { CONSTRUCTIONS, prop } from "../src/materials/library";
-import { checkConstruction, monthlyClimate } from "../src/architect/condensation/construction";
+import { CONSTRUCTIONS, getMaterial, prop } from "../src/materials/library";
+import { checkConstruction, monthlyClimate, vapourLayers, VAPOUR_TIGHT_SD } from "../src/architect/condensation/construction";
+const metal = (id: string) => getMaterial(id)?.category === "metal";
 import { parseEpw } from "../src/climate/epw";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -82,12 +83,47 @@ describe("library constructions in Iraqi climates", () => {
       const epw = parseEpw(readFileSync(join(__dirname, "..", "data", "epw", "2026.2", `IRQ_${city}_ERA5-Shams_2026.2.epw`), "utf8"));
       const climate = monthlyClimate(epw.dryBulb, epw.rh);
       for (const c of CONSTRUCTIONS) {
-        const r = checkConstruction(c, prop, climate, { humidityClass: 2 });
-        if (r.result) {
+        const r = checkConstruction(c, prop, climate, { humidityClass: 2 }, metal);
+        if (r.skipped) expect(r.skipped).toBe(c.exposure);
+        else if (r.result) {
           expect(Number.isFinite(r.result.maxAccum)).toBe(true);
           expect(r.result.months.length).toBe(12);
         } else expect(r.missingMu.length).toBeGreaterThan(0);
       }
     });
   }
+});
+
+describe("layer rules", () => {
+  const epw = parseEpw(readFileSync(join(__dirname, "..", "data", "epw", "2026.2", "IRQ_Baghdad_ERA5-Shams_2026.2.epw"), "utf8"));
+  const climate = monthlyClimate(epw.dryBulb, epw.rh);
+  it("steel door: air core mu = 1, steel vapour-tight, so it runs and passes no vapour", () => {
+    const c = CONSTRUCTIONS.find((x) => x.id === "door-steel")!;
+    const r = checkConstruction(c, prop, climate, { humidityClass: 2 }, metal);
+    expect(r.missingMu).toEqual([]);
+    expect(r.result).not.toBeNull();
+    expect(r.result!.maxAccum).toBe(0);
+  });
+  it("partitions and ground slabs are skipped, not checked against outdoor air", () => {
+    for (const c of CONSTRUCTIONS.filter((x) => x.exposure && x.exposure !== "exterior")) {
+      const r = checkConstruction(c, prop, climate, { humidityClass: 2 }, metal);
+      expect(r.skipped).toBe(c.exposure);
+      expect(r.result).toBeNull();
+    }
+  });
+  it("a missing mu is reported, never substituted", () => {
+    const c = { id: "t", names: { en: "t", ar: "t" }, kind: "wall" as const, layers: [{ material: "no-such", thickness: 0.2 }], note: "" };
+    const r = checkConstruction(c, (id, k) => (k === "conductivity" ? 1 : undefined), climate, { humidityClass: 2 });
+    expect(r.result).toBeNull();
+    expect(r.missingMu).toEqual(["no-such"]);
+  });
+  it("bridged layer: parallel vapour paths (permeances add by area)", () => {
+    const c = { id: "t", names: { en: "t", ar: "t" }, kind: "wall" as const, layers: [{ material: "a", thickness: 0.1, bridge: { material: "b", fraction: 0.2 } }], note: "" };
+    const p = (id: string, k: string) => (k === "conductivity" ? 1 : id === "a" ? 10 : 40);
+    expect(vapourLayers(c, [0.1], p as never).layers[0].sd).toBeCloseTo(0.1 / 0.085, 12); // 1/mu = 0.8/10 + 0.2/40
+    // Tight main material: only the bridge passes vapour, sd = mu_b * d / f.
+    expect(vapourLayers(c, [0.1], p as never, (id) => id === "a").layers[0].sd).toBeCloseTo(40 * 0.1 / 0.2, 12);
+    expect(checkConstruction(c, p as never, climate, { humidityClass: 2 }, (id) => id === "a").missingMu).toEqual([]);
+    expect(VAPOUR_TIGHT_SD).toBeGreaterThan(1000);
+  });
 });
