@@ -302,9 +302,19 @@ export class SunHoursPool {
       this.ensureWorkers();
       const out = new Array<R>(chunks.length);
       let next = 0, done = 0;
+      // The setup is structured-cloned to every worker on this thread (e.g. an envelope run's
+      // triangles: ~80 ms per worker for 72 MB). Post one worker's setup per task, not all in one,
+      // so the UI thread is never blocked for the whole pool at once.
+      let gate: Promise<void> = Promise.resolve();
       const worker = async (slot: Slot) => {
-        await this.request(slot, (jobId) => [{ type: "call", jobId, fn: setup.fn, args: setup.args }, []], options.signal,
+        const turn = gate;
+        let release = () => {};
+        gate = new Promise<void>((r) => { release = r; });
+        await turn;
+        const ready = this.request(slot, (jobId) => [{ type: "call", jobId, fn: setup.fn, args: setup.args }, []], options.signal,
           (m) => (m.type === "callResult" ? { value: m.value } : undefined));
+        setTimeout(release, 0);
+        await ready;
         while (next < chunks.length) {
           const id = next++;
           const c = chunks[id];
