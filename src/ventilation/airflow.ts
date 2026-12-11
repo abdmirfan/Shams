@@ -13,7 +13,7 @@
  *     Δp(z) = p_w − p_in − (ρ_o − ρ_i) g z,
  *   and the mass flow is ∫ C_d w √(2 ρ_up |Δp(z)|) dz over its height, ρ_up the density of the side the
  *   air comes from (two-way flow within an opening when the neutral level lies inside it). The indoor
- *   pressure p_in makes the room's mass balance zero (bisection). Single-sided rooms also get the
+ *   pressure p_in makes the room's mass balance zero (regula falsi with bisection steps). Single-sided rooms also get the
  *   wind-turbulence flow of Warren & Parkins (1985), 0.025 A U, and keep the larger of the two.
  *
  * Plain data, no DOM (runs in workers and tests). Angles: degrees, azimuth clockwise from north

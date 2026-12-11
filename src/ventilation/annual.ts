@@ -212,16 +212,18 @@ function pct(sorted: Float64Array, q: number): number {
   return i + 1 < sorted.length ? sorted[i] + f * (sorted[i + 1] - sorted[i]) : sorted[i];
 }
 
-/**
- * Runs the year. `progress(done, total)` is called per room; `cancelled()` stops between rooms
- * (returns null).
- */
-export function runVentilation(
-  rooms: EnergyRoom[], northDeg: number, weather: VentWeather, settings: VentSettings,
-  progress?: (done: number, total: number) => void, cancelled?: () => boolean,
-): VentResult | null {
-  const fit = fitBlock(rooms, northDeg);
-  const setup: FlowSetup = flowSetup(fit.block, settings.terrain, settings.cd ?? CD_OPENING);
+/** What every room's year needs: the flow setup, the weather and the hour masks (one per run). */
+export interface VentPrep {
+  setup: FlowSetup;
+  weather: VentWeather;
+  settings: VentSettings;
+  /** Hour mask (1 = counted) and the useful-cooling mask (1 = outdoor air useful). */
+  counted: Uint8Array;
+  usefulHour: Uint8Array;
+}
+
+export function ventPrepare(block: Block, weather: VentWeather, settings: VentSettings): VentPrep {
+  const setup = flowSetup(block, settings.terrain, settings.cd ?? CD_OPENING);
   const n = weather.dryBulb.length;
   const rm = runningMeanOutdoor(weather.dryBulb);
   const counted = new Uint8Array(n), usefulHour = new Uint8Array(n);
@@ -232,36 +234,59 @@ export function runVentilation(
     const t = weather.dryBulb[i];
     usefulHour[i] = t >= settings.usefulMin && t <= adaptiveUpper(rm[i]) ? 1 : 0;
   }
+  return { setup, weather, settings, counted, usefulHour };
+}
+
+/** One room's year (a room with openings and a volume). */
+export function ventRoomYear(p: VentPrep, r: VentRoom): VentRoomResult {
+  const { weather, settings, counted, usefulHour } = p;
+  const n = weather.dryBulb.length;
+  const ach = new Float32Array(n);
+  const vals: number[] = [];
+  let atT = 0, useful = 0, usefulT = 0, sum = 0;
+  for (let i = 0; i < n; i++) {
+    const tOut = weather.dryBulb[i], pa = weather.pressure?.[i];
+    if (!Number.isFinite(tOut) || !Number.isFinite(weather.windSpeed[i]) || !Number.isFinite(weather.windDir[i])) { ach[i] = NaN; continue; } // missing in the file
+    const f = hourFlow(p.setup, r.openings, {
+      tOut, tIn: tOut + settings.dT, wind: weather.windSpeed[i], windDir: weather.windDir[i],
+      pressure: pa !== undefined && pa > 5e4 && pa < 1.2e5 ? pa : undefined, // a missing value is NaN or 999999
+    }, !r.cross);
+    const a = (f.inflow * 3600) / r.volume;
+    ach[i] = a;
+    if (!counted[i]) continue;
+    vals.push(a); sum += a;
+    if (a >= settings.targetAch) atT++;
+    if (usefulHour[i]) { useful++; if (a >= settings.targetAch) usefulT++; }
+  }
+  const sorted = Float64Array.from(vals).sort();
+  return {
+    id: r.id, name: r.name, volume: r.volume, openArea: r.openArea, cross: r.cross, ach,
+    hours: vals.length, mean: vals.length ? sum / vals.length : 0, median: pct(sorted, 0.5), p10: pct(sorted, 0.1),
+    atTarget: vals.length ? atT / vals.length : 0, useful, usefulAtTarget: useful ? usefulT / useful : 0,
+  };
+}
+
+/** A room gets a year when it has an opening and a volume; else it is listed as closed. */
+export const ventilated = (r: VentRoom) => r.openings.length > 0 && r.volume > 0;
+
+/**
+ * Runs the year on this thread (tests, small models; the panel runs ventRoomYear in the workers).
+ * `progress(done, total)` is called per room; `cancelled()` stops between rooms (returns null).
+ */
+export function runVentilation(
+  rooms: EnergyRoom[], northDeg: number, weather: VentWeather, settings: VentSettings,
+  progress?: (done: number, total: number) => void, cancelled?: () => boolean,
+): VentResult | null {
+  const fit = fitBlock(rooms, northDeg);
+  const prep = ventPrepare(fit.block, weather, settings);
   const out: VentRoomResult[] = [], closed: { id: string; name: string }[] = [];
   const vr = rooms.map((r) => ventRoom(r, northDeg, fit));
   for (let k = 0; k < vr.length; k++) {
     if (cancelled?.()) return null;
     const r = vr[k];
-    if (!r.openings.length || !(r.volume > 0)) { closed.push({ id: r.id, name: r.name }); progress?.(k + 1, vr.length); continue; }
-    const ach = new Float32Array(n);
-    const vals: number[] = [];
-    let atT = 0, useful = 0, usefulT = 0, sum = 0;
-    for (let i = 0; i < n; i++) {
-      const tOut = weather.dryBulb[i], p = weather.pressure?.[i];
-      if (!Number.isFinite(tOut) || !Number.isFinite(weather.windSpeed[i]) || !Number.isFinite(weather.windDir[i])) { ach[i] = NaN; continue; } // missing in the file
-      const f = hourFlow(setup, r.openings, {
-        tOut, tIn: tOut + settings.dT, wind: weather.windSpeed[i], windDir: weather.windDir[i],
-        pressure: p !== undefined && p > 5e4 && p < 1.2e5 ? p : undefined, // a missing value is NaN or 999999
-      }, !r.cross);
-      const a = (f.inflow * 3600) / r.volume;
-      ach[i] = a;
-      if (!counted[i]) continue;
-      vals.push(a); sum += a;
-      if (a >= settings.targetAch) atT++;
-      if (usefulHour[i]) { useful++; if (a >= settings.targetAch) usefulT++; }
-    }
-    const sorted = Float64Array.from(vals).sort();
-    out.push({
-      id: r.id, name: r.name, volume: r.volume, openArea: r.openArea, cross: r.cross, ach,
-      hours: vals.length, mean: vals.length ? sum / vals.length : 0, median: pct(sorted, 0.5), p10: pct(sorted, 0.1),
-      atTarget: vals.length ? atT / vals.length : 0, useful, usefulAtTarget: useful ? usefulT / useful : 0,
-    });
+    if (ventilated(r)) out.push(ventRoomYear(prep, r));
+    else closed.push({ id: r.id, name: r.name });
     progress?.(k + 1, vr.length);
   }
-  return { fit, rooms: out, closed, counted, usefulHour };
+  return { fit, rooms: out, closed, counted: prep.counted, usefulHour: prep.usefulHour };
 }

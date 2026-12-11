@@ -13,8 +13,8 @@ import { ERA5_CITATION, ERA5_CREDIT } from "../export/credits";
 import { TREE_PRESETS } from "../urban/trees";
 import { otherReleaseNotes, weatherElevationLimit, weatherMethod } from "./methods-weather";
 
-export type SectionId = "model" | "materials" | "sun" | "sunHours" | "radiation" | "pv" | "sky" | "solarAccess" | "trees" | "groundTemp" | "outdoorComfort" | "daylight" | "windrose" | "psychro" | "monthly" | "comfort" | "weather" | "future";
-export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "sunHours", "radiation", "pv", "sky", "solarAccess", "trees", "groundTemp", "outdoorComfort", "daylight", "windrose", "psychro", "monthly", "comfort", "weather", "future"];
+export type SectionId = "model" | "materials" | "sun" | "sunHours" | "radiation" | "pv" | "sky" | "solarAccess" | "trees" | "groundTemp" | "outdoorComfort" | "daylight" | "crossVent" | "windrose" | "psychro" | "monthly" | "comfort" | "weather" | "future";
+export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "sunHours", "radiation", "pv", "sky", "solarAccess", "trees", "groundTemp", "outdoorComfort", "daylight", "crossVent", "windrose", "psychro", "monthly", "comfort", "weather", "future"];
 
 export interface Validation {
   /** Four column titles: what, against what, cases, largest difference. */
@@ -132,6 +132,12 @@ export const SOURCES: Record<string, string> = {
   walther18: "Walther, E., Goestchel, Q. (2018). The P.E.T. comfort index: Questioning the model. Building and Environment 137, 1-10 (the corrected steady model: the three node balances solved together, vapour diffusion through the clothing). Noor's PET follows the equations published with this paper.",
   matzarakis96: "Matzarakis, A., Mayer, H. (1996). Another kind of environmental stress: thermal stress. WHO Collaborating Centre for Air Quality Management and Air Pollution Control, Newsletter 18, 7-10 (the PET classes of thermal perception and stress for Western/Central Europe). (Pages as recalled.)",
   potchter18: "Potchter, O., Cohen, P., Lin, T.-P., Matzarakis, A. (2018). Outdoor human thermal perception in various climates: A comprehensive review of approaches, methods and quantification. Science of the Total Environment 631-632, 390-406 (for PET a neutral range of 24-26 °C in hot climates; abstract read, full text not).",
+  swami88: "Swami, M.V., Chandra, S. (1988). Correlations for pressure distribution on buildings and calculation of natural-ventilation airflow. ASHRAE Transactions 94(1), 243-266 (the surface-averaged wall Cp of low-rise buildings, as quoted by the EnergyPlus Engineering Reference).",
+  akins79: "Akins, R.E., Peterka, J.A., Cermak, J.E. (1979). Averaged pressure coefficients for rectangular buildings. Wind Engineering: Proc. 5th International Conference, Fort Collins, 369-380 (high-rise walls and roofs; the table values as given by the EnergyPlus Engineering Reference, AirflowNetwork chapter; pages not checked).",
+  cibseam10: "CIBSE (2005). AM10: Natural ventilation in non-domestic buildings. Chartered Institution of Building Services Engineers (single-sided ventilation by wind, 0.025 A U, and by stack, (C_d A/3) √(g h ΔT/T); 2 K as the design temperature difference).",
+  warren85: "Warren, P.R., Parkins, L.M. (1985). Single-sided ventilation through open windows. Proc. ASHRAE/DOE/BTECC conference Thermal Performance of the Exterior Envelopes of Buildings III (the 0.025 A U correlation; as quoted by CIBSE AM10 and BS 5925, paper not read).",
+  bs5925: "BS 5925:1991. Code of practice for ventilation principles and designing for natural ventilation. British Standards Institution.",
+  en16798: "EN 16798-1:2019. Energy performance of buildings, ventilation for buildings, Part 1: indoor environmental input parameters for design and assessment of energy performance of buildings. Adaptive upper limits for buildings without mechanical cooling (annex B), category II: θ_max = 0.33 θ_rm + 18.8 + 3 °C, for θ_rm 10 to 30 °C; running mean with α = 0.8.",
   pythermalcomfort: "Tartarini, F., Schiavon, S. (2020). pythermalcomfort: a Python package for thermal comfort research. SoftwareX 12, 100578. Version 4.8.1 (MIT) was run only to produce reference numbers; its UTCI expression was expanded into the coefficient table of src/climate/utci.ts and the two are compared (test/utci.test.ts).",
 };
 
@@ -474,6 +480,33 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         },
       },
       {
+        id: "crossVent",
+        title: "Natural ventilation: air changes of each room through the year",
+        method:
+          "Each room made from the model (closed volumes marked as rooms, their glass as windows; the same rooms as the energy runs) is one well-mixed zone. Its openings are its operable windows on outdoor faces. Each opens over its full height by the window's open fraction (half its area unless set), so a [[2 × 1.5 m]] window opens [[1.5 m²]] over [[1.5 m]]. Fixed glass and skylights stay shut. Doors and openings between rooms are not modelled, so every room is on its own. Wind: the climate file's wind at [[10 m]] over open country is brought to the mid height of each window above the lowest room point with the power law of EnergyPlus, U(z) = U₁₀·(270/10)^0.14·(z/δ)^α. The exponent α and boundary layer δ are [[0.14]] and [[270 m]] for open country, [[0.22]] and [[370 m]] for suburbs, [[0.33]] and [[460 m]] for a city centre, and [[0.10]] and [[210 m]] for open water. Wind pressure coefficients follow the \"surface average calculation\" of EnergyPlus's AirflowNetwork for a rectangular building. The smallest rectangle around all rooms in plan gives the long-axis azimuth and the side ratio. The building is low-rise unless it is taller than three times its shorter side. Low-rise walls take the formula of Swami & Chandra (1988) in the wind's angle of incidence and the side ratio. High-rise walls and all roofs take the tables of Akins et al. (1979) as the EnergyPlus Engineering Reference gives them. Each façade's coefficient Cp is tabulated every [[30°]] of wind direction and interpolated linearly, as EnergyPlus does. A window takes the Cp of the façade its normal faces (the roof's when it is tilted less than [[45°]] from up). Flow: every window is a large vertical opening with discharge coefficient C_d [[0.6]]. The pressure across it varies with height, Δp(z) = ½·ρ_o·Cp·U² − p_in − (ρ_o − ρ_i)·g·z, so the flow is integrated over the window's height. Air flows in where Δp is positive (at outdoor density) and out where it is negative (at indoor density), so a window can take air in at the bottom and let it out at the top. The indoor pressure p_in at floor level is the one at which the air entering the room equals the air leaving it (regula falsi with bisection steps, to a relative [[10⁻¹³]]). The room's flow is the air entering it. The indoor air is not simulated: it is the outdoor air plus ΔT ([[2 K]] by default, the usual design assumption of CIBSE AM10), which gives the stack. A room with no two windows on walls at least [[90°]] apart is single-sided. The pressure model gives it almost no wind flow, so it takes the larger of that flow and the wind-turbulence flow [[0.025]]·A·U of Warren & Parkins (1985), as in CIBSE AM10 and BS 5925, with A the open area and U the wind at the top of the highest window. Air changes per hour = flow × [[3600]] / room volume (the volume of the closed room from its faces). Over the counted hours ([[08:00]] to [[18:00]] every day by default; hour hh of the file covers hh:00 to hh+1:00) the panel gives the mean, the median, the value reached in [[90 %]] of the hours (the 10th percentile) and the share of hours at or above the target ([[5]] per hour by default). It also gives that share over the useful hours only: the hours when the outdoor air is between the lowest useful temperature ([[20 °C]] by default) and the upper limit of EN 16798-1 category II, θ_max = 0.33·θ_rm + 18.8 + 3, with θ_rm the running mean outdoor temperature (α [[0.8]]). The standard gives this limit for θ_rm from [[10]] to [[30 °C]]; outside that range θ_rm is held at the nearer end. Hours with no wind or temperature in the file are left out. The map colours every face of a room, drawn [[3 cm]] outside it, by the room's value. The year runs in the worker threads, about [[40 ms]] per room.",
+        sources: ["eplus242", "swami88", "akins79", "cibseam10", "warren85", "bs5925", "en16798"],
+        limits: [
+          "Each room is on its own: no doors or openings between rooms, and no air through corridors, stairs or atria. A flat with windows on one side and a door to a corridor is single-sided here, even if the corridor would let air through.",
+          "The wind pressure coefficients are those of an isolated rectangular block: no shelter by neighbours or trees, no courtyard, no L or U plan (an irregular plan is replaced by the rectangle around it). In a dense street or a courtyard the real wind pressures, and so the flows, are lower, often much lower.",
+          "The indoor air is not simulated (outdoor + ΔT): the air does not cool the room in the model. The windows are open in every counted hour, whatever the weather; nobody closes them when it is too hot, windy or dusty.",
+          "Air changes count the outdoor air that enters the room. They say nothing about the air speed the occupants feel or how well the air mixes.",
+          "Single-sided rooms: 0.025·A·U is a mean from measurements; real flows vary by a factor of two or more with the wind direction and the window type.",
+          "Every window opens over its full height with a sharp-edged C_d of [[0.6]]. Top-hung, bottom-hung and pivot sashes pass less air.",
+        ],
+        validation: {
+          head: ["What was compared", "Against", "Cases", "Largest difference"],
+          rows: [
+            ["Air entering and indoor pressure, a [[6 × 5 × 3 m]] room with windows on three façades, July in Baghdad", "EnergyPlus 24.2.0 AirflowNetwork (simple openings, surface-average Cp, the same wind profile and terrain), its state at the end of each hour", "[[552]] hour ends where EnergyPlus's state solves its own equations", "inflow [[1.2 %]] (RMSE [[0.7 %]] of the mean); indoor pressure [[0.1 Pa]]"],
+            ["Wind pressure on each window", "EnergyPlus's external nodes", "[[744]] hours × [[3]] windows", "[[3 %]] (EnergyPlus uses moist air, [[0.6 %]] lighter)"],
+            ["Pressure coefficient tables, side ratio [[0.83]]", "EnergyPlus's eplusout.eio", "[[3]] façades × [[12]] directions", "equal to the two printed decimals"],
+            ["Two equal openings on opposite façades, no stack", "Q = C_d·A·U·√(ΔCp/2)", "[[3]] wind directions", "[[10⁻⁶]]"],
+            ["Stack only: one tall opening; two openings at two heights", "(C_d·A/3)·√(g·H·ΔT/T̄) of CIBSE AM10; the closed form", "–", "[[1 %]]; [[10⁻⁶]]"],
+            ["Stack only, the test room ([[2 K]], no wind)", "the sum of the three windows' AM10 single-opening flows", "[[7]] calm hours", "[[0.5 %]] (test limit)"],
+          ],
+          note: "EnergyPlus's AirflowNetwork solver stopped on a state that contradicts its own opening equations in about one system time step in six on this room, with no warning (for example [[0.01 kg/s]] through an open [[3 m²]] window with [[1.6 Pa]] across it). This pulls some of its hourly mean flows down by up to three times, so its states at the end of each hour are compared, not its hourly means. Of the [[192]] hour ends left out, Noor agrees within [[3 %]] on [[138]]. Not compared with measured flows.",
+        },
+      },
+      {
         id: "windrose",
         title: "Climate charts: wind rose",
         method:
@@ -615,7 +648,6 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
       title: "Planned analyses",
       items: [
         "Sky dome and radiation rose (they reuse the radiation sky): next.",
-        "Ventilation: coming in a later version.",
       ],
     },
     weather: { creditTitle: "Data credit (CC-BY-4.0)", ...era5Credit },
@@ -923,6 +955,33 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         },
       },
       {
+        id: "crossVent",
+        title: "التهوية الطبيعية: تبديلات الهواء لكل غرفة على مدار السنة",
+        method:
+          "كل غرفة مصنوعة من النموذج (الحجوم المغلقة المعلَّمة كغرف، وزجاجها نوافذ؛ وهي الغرف نفسها في حسابات الطاقة) منطقة واحدة تامة الخلط. فتحاتها هي نوافذها القابلة للفتح على الأوجه الخارجية. تُفتح كل نافذة على كامل ارتفاعها بنسبة فتحها (نصف مساحتها ما لم تُحدَّد)، فالنافذة [[2 × 1.5 م]] تفتح [[1.5 م²]] على ارتفاع [[1.5 م]]. يبقى الزجاج الثابت والمناور مغلقة. لا تُنمذج الأبواب والفتحات بين الغرف، فكل غرفة وحدها. الرياح: تُنقل رياح ملف المناخ عند [[10 م]] فوق أرض مفتوحة إلى منتصف ارتفاع كل نافذة فوق أخفض نقطة في الغرف بقانون القوة في EnergyPlus، U(z) = U₁₀·(270/10)^0.14·(z/δ)^α. الأس α وسُمك الطبقة الحدّية δ هما [[0.14]] و[[270 م]] للأرض المفتوحة، و[[0.22]] و[[370 م]] للضواحي، و[[0.33]] و[[460 م]] لمركز المدينة، و[[0.10]] و[[210 م]] للمسطحات المائية المفتوحة. تتبع معاملات ضغط الرياح «الحساب المتوسط على السطح» في AirflowNetwork من EnergyPlus لمبنى مستطيل. يعطي أصغر مستطيل يحيط بكل الغرف في المسقط زاوية المحور الطويل ونسبة الضلعين. يُعدّ المبنى منخفض الارتفاع ما لم يزد ارتفاعه على ثلاثة أضعاف ضلعه الأقصر. تأخذ جدران المباني المنخفضة صيغة Swami وChandra (1988) بدلالة زاوية سقوط الرياح ونسبة الضلعين. وتأخذ جدران المباني المرتفعة وكل الأسقف جداول Akins وزملائه (1979) كما يوردها المرجع الهندسي لـ EnergyPlus. يُجدول معامل كل واجهة Cp كل [[30°]] من اتجاه الرياح ويُستكمل خطياً، كما يفعل EnergyPlus. تأخذ النافذة Cp الواجهة التي يتجه إليها عمودها (وCp السقف حين يميل أقل من [[45°]] عن الأعلى). الجريان: كل نافذة فتحة رأسية كبيرة بمعامل تصريف C_d [[0.6]]. يتغير الضغط عبرها مع الارتفاع، Δp(z) = ½·ρ_o·Cp·U² − p_in − (ρ_o − ρ_i)·g·z، فيُكامَل الجريان على ارتفاع النافذة. يدخل الهواء حيث Δp موجب (بكثافة الهواء الخارجي) ويخرج حيث هو سالب (بكثافة الهواء الداخلي)، فقد تُدخل النافذة الهواء من أسفلها وتُخرجه من أعلاها. ضغط الداخل p_in عند مستوى الأرضية هو الذي يتساوى عنده الهواء الداخل إلى الغرفة والخارج منها (طريقة الموضع الخاطئ مع خطوات تنصيف، إلى خطأ نسبي [[10⁻¹³]]). جريان الغرفة هو الهواء الداخل إليها. لا يُحاكى هواء الداخل: هو هواء الخارج مضافاً إليه ΔT ([[2 K]] افتراضياً، وهو الافتراض التصميمي المعتاد في CIBSE AM10)، ومنه يأتي أثر المدخنة. الغرفة التي ليس فيها نافذتان على جدارين يفصل بينهما [[90°]] على الأقل أحادية الجانب. لا يعطيها نموذج الضغط جرياناً يُذكر من الرياح، فتأخذ الأكبر من ذلك الجريان وجريان اضطراب الرياح [[0.025]]·A·U عند Warren وParkins (1985)، كما في CIBSE AM10 وBS 5925، حيث A المساحة المفتوحة وU الرياح عند أعلى النافذة الأعلى. تبديلات الهواء في الساعة = الجريان × [[3600]] / حجم الغرفة (حجم الغرفة المغلقة من أوجهها). على الساعات المحسوبة (من [[08:00]] إلى [[18:00]] كل يوم افتراضياً؛ والساعة hh في الملف تغطي من hh:00 إلى hh+1:00) تعطي اللوحة المتوسط والوسيط والقيمة المتحققة في [[90 %]] من الساعات (المئين العاشر) ونسبة الساعات التي تبلغ الهدف أو تزيد عليه ([[5]] في الساعة افتراضياً). وتعطي أيضاً هذه النسبة على الساعات المفيدة وحدها: الساعات التي يكون فيها الهواء الخارجي بين أدنى درجة مفيدة ([[20 °C]] افتراضياً) والحد الأعلى للفئة II في EN 16798-1، θ_max = 0.33·θ_rm + 18.8 + 3، حيث θ_rm المتوسط الجاري لحرارة الخارج (α [[0.8]]). يعطي المعيار هذا الحد لقيم θ_rm من [[10]] إلى [[30 °C]]؛ وخارج هذا المدى تُثبَّت θ_rm عند الطرف الأقرب. تُستبعد الساعات التي لا رياح فيها أو لا حرارة في الملف. تلوّن الخريطة كل وجه من أوجه الغرفة، مرسوماً على بُعد [[3 سم]] خارجها، بقيمة الغرفة. تُحسب السنة في خيوط العمل الخلفية، بنحو [[40 ms]] لكل غرفة.",
+        sources: ["eplus242", "swami88", "akins79", "cibseam10", "warren85", "bs5925", "en16798"],
+        limits: [
+          "كل غرفة وحدها: لا أبواب ولا فتحات بين الغرف، ولا هواء عبر الممرات أو السلالم أو الأفنية الداخلية المسقوفة. الشقة التي نوافذها على جانب واحد وبابها على ممر أحادية الجانب هنا، حتى لو كان الممر يمرّر الهواء.",
+          "معاملات ضغط الرياح هي معاملات كتلة مستطيلة منفردة: لا حماية من الجيران أو الأشجار، ولا فناء، ولا مسقط على شكل L أو U (يُستبدل المسقط غير المنتظم بالمستطيل المحيط به). في الشارع الكثيف أو الفناء تكون ضغوط الرياح الحقيقية، ومن ثم الجريان، أقل، وكثيراً ما تكون أقل بكثير.",
+          "لا يُحاكى هواء الداخل (الخارج + ΔT): الهواء لا يبرّد الغرفة في النموذج. النوافذ مفتوحة في كل ساعة محسوبة مهما كان الطقس؛ لا أحد يغلقها حين يشتد الحر أو الرياح أو الغبار.",
+          "تعدّ تبديلات الهواء الهواء الخارجي الداخل إلى الغرفة. ولا تقول شيئاً عن سرعة الهواء التي يحسّها الشاغلون ولا عن جودة خلط الهواء.",
+          "الغرف أحادية الجانب: [[0.025·A·U]] متوسط من قياسات؛ والجريان الحقيقي يتغير بعامل اثنين أو أكثر مع اتجاه الرياح ونوع النافذة.",
+          "كل نافذة تُفتح على كامل ارتفاعها بمعامل تصريف لحافة حادة [[0.6]]. الأجنحة المعلّقة من الأعلى أو من الأسفل والمحورية تمرّر هواءً أقل.",
+        ],
+        validation: {
+          head: ["ما قورن", "مقابل", "الحالات", "أكبر فرق"],
+          rows: [
+            ["الهواء الداخل وضغط الداخل، غرفة [[6 × 5 × 3 م]] بنوافذ على ثلاث واجهات، تموز في بغداد", "AirflowNetwork في EnergyPlus 24.2.0 (فتحات بسيطة، Cp متوسط على السطح، ومظهر الرياح والتضاريس نفسها)، حالته عند نهاية كل ساعة", "[[552]] نهاية ساعة تحلّ فيها حالة EnergyPlus معادلاته نفسها", "الجريان الداخل [[1.2 %]] (جذر متوسط مربع الخطأ [[0.7 %]] من المتوسط)؛ ضغط الداخل [[0.1 Pa]]"],
+            ["ضغط الرياح على كل نافذة", "العُقد الخارجية في EnergyPlus", "[[744]] ساعة × [[3]] نوافذ", "[[3 %]] (يستعمل EnergyPlus هواءً رطباً أخف بـ[[0.6 %]])"],
+            ["جداول معاملات الضغط، نسبة الضلعين [[0.83]]", "ملف eplusout.eio من EnergyPlus", "[[3]] واجهات × [[12]] اتجاهاً", "مطابقة للمنزلتين العشريتين المطبوعتين"],
+            ["فتحتان متساويتان على واجهتين متقابلتين، بلا أثر مدخنة", "Q = C_d·A·U·√(ΔCp/2)", "[[3]] اتجاهات رياح", "[[10⁻⁶]]"],
+            ["أثر المدخنة وحده: فتحة واحدة طويلة؛ فتحتان على ارتفاعين", "(C_d·A/3)·√(g·H·ΔT/T̄) في CIBSE AM10؛ الصيغة المغلقة", "–", "[[1 %]]؛ [[10⁻⁶]]"],
+            ["أثر المدخنة وحده، غرفة الاختبار ([[2 K]]، بلا رياح)", "مجموع جريانات النوافذ الثلاث بصيغة AM10 للفتحة الواحدة", "[[7]] ساعات ساكنة", "[[0.5 %]] (حد الاختبار)"],
+          ],
+          note: "توقّف حلّال AirflowNetwork في EnergyPlus عند حالة تناقض معادلات فتحاته نفسها في نحو خطوة زمنية من كل ست خطوات للنظام في هذه الغرفة، من دون أي تحذير (مثلاً [[0.01 kg/s]] عبر نافذة مفتوحة مساحتها [[3 م²]] وعليها [[1.6 Pa]]). وهذا يخفض بعض متوسطات جريانه الساعية حتى ثلاثة أضعاف، لذا تُقارن حالاته عند نهاية كل ساعة لا متوسطاته الساعية. ومن [[192]] نهاية ساعة مستبعدة يتفق نور ضمن [[3 %]] في [[138]]. لم يُقارن بجريان مقيس.",
+        },
+      },
+      {
         id: "windrose",
         title: "المخططات المناخية: وردة الرياح",
         method:
@@ -1064,7 +1123,6 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
       title: "تحليلات مخطط لها",
       items: [
         "قبة السماء ووردة الإشعاع (تعيدان استخدام سماء الإشعاع): قريباً.",
-        "التهوية: في إصدار لاحق.",
       ],
     },
     weather: { creditTitle: "إسناد البيانات (CC-BY-4.0)", ...era5Credit },

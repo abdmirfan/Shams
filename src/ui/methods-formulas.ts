@@ -1401,6 +1401,77 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
     ],
   },
 
+  // ===================================================================== crossVent (src/ventilation/airflow.ts, annual.ts)
+  crossVent: {
+    groups: [
+      {
+        en: "Wind and wind pressure", ar: "الرياح وضغطها",
+        eqs: [
+          {
+            en: "Wind at a window's mid height", ar: "الرياح عند منتصف ارتفاع النافذة",
+            tex: r`U(z) = U_{10}\left(\frac{270}{10}\right)^{0.14}\left(\frac{z}{\delta}\right)^{\alpha}`,
+            where: [
+              s(r`U_{10}`, "wind speed of the climate file (10 m over open country)", "سرعة الرياح في ملف المناخ (عند [[10 م]] فوق أرض مفتوحة)", "m/s"),
+              s(r`z`, "height of the window's middle above the lowest room point", "ارتفاع منتصف النافذة فوق أخفض نقطة في الغرف", "m"),
+              s(r`\alpha,\;\delta`, "terrain exponent and boundary-layer thickness: 0.14, 270 m open country; 0.22, 370 m suburbs; 0.33, 460 m city centre; 0.10, 210 m open water", "أس التضاريس وسُمك الطبقة الحدّية: [[0.14]] و[[270 م]] أرض مفتوحة؛ [[0.22]] و[[370 م]] ضواحٍ؛ [[0.33]] و[[460 م]] مركز مدينة؛ [[0.10]] و[[210 م]] مسطح مائي", "–, m"),
+            ],
+            noteEn: "EnergyPlus's local wind speed with its weather-station defaults.",
+            noteAr: "سرعة الرياح المحلية في EnergyPlus بالقيم الافتراضية لمحطة الرصد.",
+          },
+          {
+            en: "Low-rise wall (Swami & Chandra 1988)", ar: "جدار مبنى منخفض (Swami وChandra 1988)",
+            tex: r`C_p(\theta, G) = 0.6\,\ln\!\Big(1.248 - 0.703\sin\tfrac{\theta}{2} - 1.175\sin^2\theta + 0.131\sin^3(2G\theta) + 0.769\cos\tfrac{\theta}{2} + 0.07\,G^2\sin^2\tfrac{\theta}{2} + 0.717\cos^2\tfrac{\theta}{2}\Big)`,
+            where: [
+              s(r`\theta`, "angle between the wind (where it comes from) and the façade's outward normal", "الزاوية بين الرياح (من حيث تهب) والعمود الخارجي للواجهة", "rad"),
+              s(r`G`, "ln of the side ratio: the façade's width over the other side's", "لوغاريتم نسبة الضلعين: عرض الواجهة على عرض الضلع الآخر", "–"),
+            ],
+            noteEn: "Evaluated at 0°, 30°, … 330° of wind direction and linear in between, as EnergyPlus. High-rise walls and roofs: the Akins et al. (1979) tables, linear in the side ratio.",
+            noteAr: "تُحسب عند [[0°]] و[[30°]] … [[330°]] من اتجاه الرياح وخطياً بينها، كما في EnergyPlus. جدران المباني المرتفعة والأسقف: جداول Akins وزملائه (1979)، خطياً في نسبة الضلعين.",
+          },
+        ],
+      },
+      {
+        en: "Flow through the windows", ar: "الجريان عبر النوافذ",
+        eqs: [
+          {
+            en: "Large opening, two-way where needed", ar: "فتحة كبيرة، باتجاهين عند الحاجة",
+            tex: r`\Delta p_j(z) = \tfrac12\rho_o C_{p,j} U_j^2 - p_{in} - (\rho_o - \rho_i)\,g\,z, \qquad \dot m_j = C_d\,w_j \int_{z_{0,j}}^{z_{1,j}} \operatorname{sign}(\Delta p_j)\sqrt{2\,\rho_{\uparrow}\,|\Delta p_j(z)|}\;dz`,
+            where: [
+              s(r`p_{in}`, "indoor pressure at floor level, over the outdoor static pressure there", "ضغط الداخل عند مستوى الأرضية، فوق الضغط الساكن الخارجي هناك", "Pa"),
+              s(r`\rho_o,\;\rho_i`, "outdoor and indoor air density, dry air at the file's pressure; indoor air ΔT warmer", "كثافة الهواء الخارجي والداخلي، هواء جاف بضغط الملف؛ والداخل أدفأ بـ ΔT", "kg/m³"),
+              s(r`\rho_{\uparrow}`, "density of the side the air comes from: ρ_o where Δp > 0, ρ_i where Δp < 0", "كثافة الجانب الذي يأتي منه الهواء: ρ_o حيث [[Δp > 0]] وρ_i حيث [[Δp < 0]]", "kg/m³"),
+              s(r`C_d,\;w_j`, "discharge coefficient 0.6; open width = open area / window height", "معامل التصريف [[0.6]]؛ والعرض المفتوح هو المساحة المفتوحة مقسومة على ارتفاع النافذة", "–, m"),
+              s(r`z_{0,j},\;z_{1,j}`, "bottom and top of window j above the lowest room point", "أسفل النافذة j وأعلاها فوق أخفض نقطة في الغرف", "m"),
+            ],
+            noteEn: "The integral is taken in closed form on each side of the neutral level.",
+            noteAr: "يُحسب التكامل بصيغة مغلقة على جانبي المستوى المحايد.",
+          },
+          {
+            en: "Mass balance and the room's air", ar: "توازن الكتلة وهواء الغرفة",
+            tex: r`\sum_j \dot m_j(p_{in}) = 0, \qquad Q = \frac{1}{\rho_o}\sum_j \max(\dot m_j^{+}, 0), \qquad Q_{1} = \max\!\big(Q,\; 0.025\,A\,U_{top}\big)`,
+            where: [
+              s(r`\dot m_j^{+}`, "the inward part of window j's flow", "الجزء الداخل من جريان النافذة j", "kg/s"),
+              s(r`Q_1,\;A,\;U_{top}`, "flow of a single-sided room; its open area; the wind at the top of its highest window", "جريان الغرفة أحادية الجانب؛ ومساحتها المفتوحة؛ والرياح عند أعلى نافذتها الأعلى", "m³/s, m², m/s"),
+            ],
+            noteEn: "Single-sided: no two windows on walls at least 90° apart. 0.025·A·U: Warren & Parkins (1985), CIBSE AM10.",
+            noteAr: "أحادية الجانب: ليس فيها نافذتان على جدارين يفصل بينهما [[90°]] على الأقل. [[0.025·A·U]]: Warren وParkins (1985)، CIBSE AM10.",
+          },
+          {
+            en: "Air changes and useful hours", ar: "تبديلات الهواء والساعات المفيدة",
+            tex: r`\mathrm{ACH} = \frac{3600\,Q}{V}, \qquad \mathrm{useful}(h) = \big[\,T_{min} \le T_o(h) \le 0.33\,\min(30, \max(10, \theta_{rm})) + 18.8 + 3\,\big]`,
+            where: [
+              s(r`V`, "room volume, from its faces (divergence theorem)", "حجم الغرفة، من أوجهها (مبرهنة التباعد)", "m³"),
+              s(r`T_{min}`, "lowest outdoor temperature counted as useful (20 °C by default)", "أدنى حرارة خارجية تُعدّ مفيدة ([[20 °C]] افتراضياً)", "°C"),
+              s(r`\theta_{rm}`, "running mean outdoor temperature (α = 0.8)", "المتوسط الجاري لحرارة الخارج ([[α = 0.8]])", "°C"),
+            ],
+            noteEn: "EN 16798-1 category II upper limit; the standard gives it for θ_rm from 10 to 30 °C.",
+            noteAr: "الحد الأعلى للفئة II في EN 16798-1؛ يعطيه المعيار لقيم θ_rm من [[10]] إلى [[30 °C]].",
+          },
+        ],
+      },
+    ],
+  },
+
   // ===================================================================== solarAccess (src/urban/envelope.ts)
   solarAccess: {
     groups: [
