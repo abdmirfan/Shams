@@ -10,10 +10,11 @@
  * file names, author names, units), so Arabic sentences do not scramble it.
  */
 import { ERA5_CITATION, ERA5_CREDIT } from "../export/credits";
+import { TREE_PRESETS } from "../urban/trees";
 import { otherReleaseNotes, weatherElevationLimit, weatherMethod } from "./methods-weather";
 
-export type SectionId = "model" | "materials" | "sun" | "sunHours" | "radiation" | "pv" | "sky" | "solarAccess" | "windrose" | "psychro" | "monthly" | "comfort" | "weather";
-export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "sunHours", "radiation", "pv", "sky", "solarAccess", "windrose", "psychro", "monthly", "comfort", "weather"];
+export type SectionId = "model" | "materials" | "sun" | "sunHours" | "radiation" | "pv" | "sky" | "solarAccess" | "trees" | "windrose" | "psychro" | "monthly" | "comfort" | "weather";
+export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "sunHours", "radiation", "pv", "sky", "solarAccess", "trees", "windrose", "psychro", "monthly", "comfort", "weather"];
 
 export interface Validation {
   /** Four column titles: what, against what, cases, largest difference. */
@@ -68,6 +69,10 @@ export const SOURCES: Record<string, string> = {
   johnson84: "Johnson, G.T., Watson, I.D. (1984). The determination of view-factors in urban canyons. Journal of Climate and Applied Meteorology 23(2).",
   bre209: "Littlefair, P. (2022). Site layout planning for daylight and sunlight: a guide to good practice (BR 209), 3rd ed., Appendix A. BRE.",
   moon42: "Moon, P., Spencer, D.E. (1942). Illumination from a non-uniform sky. Illuminating Engineering 37(10); CIE S 011/E:2003 (ISO 15469:2004), Spatial distribution of daylight: CIE standard general sky (standard overcast sky).",
+  lindberg11: "Lindberg, F., Grimmond, C.S.B. (2011). The influence of vegetation and building morphology on shadow patterns and mean radiant temperatures in urban areas: model development and evaluation. Theoretical and Applied Climatology 105(3-4), 311-323. doi:10.1007/s00704-010-0382-8 (SOLWEIG).",
+  konarska14: "Konarska, J., Lindberg, F., Larsson, A., Thorsson, S., Holmer, B. (2014). Transmissivity of solar radiation through crowns of single urban trees: application for outdoor thermal comfort modelling. Theoretical and Applied Climatology 117. (Title, authors and year as recalled; volume and pages not confirmed.)",
+  acero25: "Acero, J.A., Kestel, P.K., Norford, L.K. (2025). Transmissivity of solar radiation and the influence of diffuse radiation in different trees inside a tropical urban park. Urban Climate 62, 102506. (Reported range 9.4 to 30.1 %.)",
+  lachapelle23: "Lachapelle, J.A., Krayenhoff, E.S., Middel, A., Coseo, P., Warland, J. (2023). Maximizing the pedestrian radiative cooling benefit per street tree. Landscape and Urban Planning 230, 104608. doi:10.1016/j.landurbplan.2022.104608. (That the paper gives 8 m as municipal spacing is not confirmed: the abstract page read gives no spacing.)",
   knowles81: "Knowles, R.L. (1981). Sun Rhythm Form. MIT Press.",
   capeluto01: "Capeluto, I.G., Shaviv, E. (2001). On the use of 'solar volume' for determining the urban fabric. Solar Energy 70(3).",
   dobos14: "Dobos, A.P. (2014). PVWatts Version 5 Manual. NREL/TP-6A20-62641. National Renewable Energy Laboratory (PVWatts: DC model, loss list, inverter curve with its DC rating P_ac0/η_nom, module types).",
@@ -288,6 +293,38 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           ],
           note: "These are tests of the code against hand geometry and analytic values. The envelopes have not been compared with another program's solar envelope on a real site yet.",
         },
+      },
+      {
+        id: "trees",
+        title: "Trees (U3): crowns as light filters",
+        method:
+          "A tree is a parametric object, not a mesh: an opaque trunk (a vertical cylinder from the ground to the crown base) and a crown solid, an ellipsoid or a cone, that lets a share τ of the light through. Noor follows SOLWEIG's single-value canopy transmissivity (Lindberg & Grimmond 2011; Konarska et al. 2014): τ applies once each time a ray crosses a crown, whatever the length of the path inside it, and the same τ is used for the direct sun and for every diffuse sky direction. A ray that crosses two crowns gets τ1 × τ2; a ray that hits a trunk is blocked. Buildings are traced first: a direction a building blocks stays blocked, and only a direction that reaches the sky is multiplied by the crowns it crosses. The default τ of a dense crown is [[0.05]], between SOLWEIG's [[3 %]] and the [[9 to 30 %]] measured for six park trees (Acero et al. 2025, 9.4 to 30.1 %). Deciduous trees use a second value, τ without leaves, in the leaf-off months; the default months are [[December to February]], assumed for common deciduous street trees in Baghdad, and you can change them. Trees are placed by clicking the ground (the ground is the model's lowest point) or every N m along a street edge (default [[8 m]], the first tree half a spacing in; the municipal spacing is taken from Lachapelle et al. 2023, not confirmed in the text read). They are site objects: they are kept when the model changes and saved in the project. A mesh in the model that is a tree is also an opaque obstacle, so \"Find tree meshes in the model\" lists them and places a tree object at each, but you must set those layers to Ignore or hide them. Presets (typical mature sizes are assumed and editable per tree):",
+        sources: ["lindberg11", "konarska14", "acero25", "lachapelle23"],
+        limits: [
+          "Not modelled: the cooling of the air by evapotranspiration, light scattered inside the crown towards the ground beyond what the effective τ already includes, crowns emitting longwave radiation at anything but air temperature, and wind.",
+          "τ is one effective number per crown. Real crowns are denser in the middle and open at the edge, and transmit more when the sun is low or the sky is cloudy; Acero et al. (2025) found [[9 to 30 %]] between trees and with the share of diffuse light.",
+          "The τ of date palms ([[0.30]]) and eucalyptus ([[0.20]]) is assumed: no measured value was found in the literature searched. Field test suggested for palms: on a clear day, put one pyranometer under the crown and one beside it in full sun, log both every minute through the day, and take τ as the ratio of the two (average over several hours, away from sunrise and sunset); repeat with the leaves wet and dry, and for a young and a mature palm.",
+          "The crown is a simple ellipsoid or cone: real crowns are irregular. Trees are standing on one ground level (the model's lowest point unless you edit it), not on a terrain model.",
+          "Trees traced in the analyses are a separate result from the model: change them and the Sun hours, Radiation, Sky view and Solar access results are dropped and must be run again.",
+          "Not compared with measurements of shade or radiation under trees in Iraq.",
+        ],
+        extra: TREE_PRESETS.map((p) => `[[τ ${p.tree.tauLeaf}]] · ${p.names.en}: ${p.tauBasis === "literature" ? "from the literature" : "assumed"}. ${p.note}`),
+      },
+      {
+        id: "trees",
+        title: "الأشجار (U3): التيجان كمرشّحات للضوء",
+        method:
+          "الشجرة كائن بارامتري لا مجسّم: جذع معتم (أسطوانة رأسية من الأرض إلى قاعدة التاج) وتاج صلب، إهليلجي أو مخروطي، يمرّر نسبة τ من الضوء. ويتبع نور نهج SOLWEIG بقيمة نفاذية واحدة للمظلة (Lindberg & Grimmond 2011؛ Konarska وآخرون 2014): تُطبَّق τ مرة واحدة كلما عبر شعاع تاجاً، مهما كان طول مساره داخله، وتُستعمل τ نفسها للشمس المباشرة ولكل اتجاه من السماء المنتشرة. والشعاع الذي يعبر تاجين يصير τ1 × τ2؛ والذي يصيب جذعاً يُحجب. وتُتتبَّع المباني أولاً: فالاتجاه الذي يحجبه مبنى يبقى محجوباً، ولا يُضرب بالتيجان التي يعبرها إلا اتجاه يصل إلى السماء. وقيمة τ الافتراضية لتاج كثيف [[0.05]]، بين [[3 %]] في SOLWEIG و[[9 إلى 30 %]] المقاسة لست أشجار في متنزه (Acero وآخرون 2025: من 9.4 إلى 30.1 %). وتستعمل الأشجار المتساقطة الأوراق قيمة ثانية، τ بلا أوراق، في أشهر تساقط الأوراق؛ والأشهر الافتراضية [[كانون الأول إلى شباط]]، وهي مفترضة لأشجار الشوارع المتساقطة الشائعة في بغداد ويمكنك تغييرها. وتوضع الأشجار بالنقر على الأرض (والأرض أخفض نقطة في النموذج) أو كل N م على حافة شارع (الافتراضي [[8 م]] وتقف أول شجرة على نصف تباعد؛ والتباعد البلدي مأخوذ من Lachapelle وآخرين 2023 ولم يُتحقق منه في النص المقروء). والأشجار كائنات موقع: تبقى عند تغيّر النموذج وتُحفظ في المشروع. أما مجسّم الشجرة في النموذج فهو أيضاً عائق معتم، لذا يسرد «ابحث عن مجسمات الأشجار في النموذج» ما يطابق ويضع كائن شجرة عند كلٍّ منها، لكن عليك ضبط تلك الطبقات على «تجاهل» أو إخفاؤها. القوالب (الأحجام الناضجة النموذجية مفترضة وقابلة للتعديل لكل شجرة):",
+        sources: ["lindberg11", "konarska14", "acero25", "lachapelle23"],
+        limits: [
+          "غير مُنمذج: تبريد الهواء بالنتح والتبخر، والضوء المتناثر داخل التاج نحو الأرض زيادة على ما تشمله τ الفعّالة، وإشعاع التيجان الطويل الموجة بغير درجة حرارة الهواء، والرياح.",
+          "τ رقم فعّال واحد لكل تاج. والتيجان الحقيقية أكثف في الوسط وأخف عند الحافة، وتمرّر أكثر عند انخفاض الشمس أو غيم السماء؛ ووجد Acero وآخرون (2025) [[9 إلى 30 %]] بين الأشجار ومع حصة الضوء المنتشر.",
+          "τ نخيل التمر ([[0.30]]) واليوكالبتوس ([[0.20]]) مفترضة: لم نجد قيمة مقاسة في الأدبيات التي بحثنا فيها. اختبار حقلي مقترح للنخيل: في يوم صافٍ ضع مقياس إشعاع (بيرانومتر) تحت التاج وآخر بجانبه في الشمس الكاملة، وسجّل كليهما كل دقيقة طوال اليوم، وخذ τ نسبةَ القراءتين (متوسط عدة ساعات بعيداً عن الشروق والغروب)؛ وكرّر والسعف مبلل وجاف، ولنخلة فتية وأخرى ناضجة.",
+          "التاج إهليلج أو مخروط بسيط، والتيجان الحقيقية غير منتظمة. والأشجار واقفة على منسوب أرض واحد (أخفض نقطة في النموذج ما لم تعدّله) لا على نموذج تضاريس.",
+          "تغيير الأشجار يُسقط نتائج ساعات الشمس والإشعاع ورؤية السماء والوصول إلى الشمس فتجب إعادة تشغيلها.",
+          "لم تُقارَن بقياسات الظل أو الإشعاع تحت الأشجار في العراق.",
+        ],
+        extra: TREE_PRESETS.map((p) => `[[τ ${p.tree.tauLeaf}]] · ${p.names.ar}: ${p.tauBasis === "literature" ? "من الأدبيات" : "مفترضة"}.`),
       },
       {
         id: "windrose",

@@ -458,3 +458,8 @@ dialog.material-detail form { margin-top: 14px; text-align: end; }
 .sky-samples { width: 100%; font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .sky-samples th, .sky-samples td { text-align: end; padding: 1px 4px; }
 .sky-sketch { display: block; width: 100%; height: auto; }
+
+/* Trees panel */
+.trees-months { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 8px; }
+.trees-months .toggle { margin: 3px 0; }
+.trees-found { margin: 4px 0; padding-inline-start: 18px; }
