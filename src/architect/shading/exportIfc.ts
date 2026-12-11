@@ -112,8 +112,10 @@ export function devicesToIfc(sets: DeviceSet[], o: IfcOptions = {}): string {
   const geo = o.geo ?? {};
   let north = "$";
   if (geo.northDeg != null) {
+    // TrueNorth is a 2D direction in the XY plane of a Z-up context: written only when north maps
+    // to a horizontal direction (toFile keeps Z up, see zUpFileAxes), otherwise left unset.
     const n = northInFile(geo.northDeg, toFile), l = Math.hypot(n[0], n[1]);
-    if (l > 1e-6) north = add(`IFCDIRECTION((${real(n[0] / l)},${real(n[1] / l)}))`);
+    if (l > 1e-6 && Math.abs(n[2]) < 1e-6) north = add(`IFCDIRECTION((${real(n[0] / l)},${real(n[1] / l)}))`);
   }
   const ctx = add(`IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,${axis},${north})`);
   const body = add(`IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,${ctx},$,.MODEL_VIEW.,$)`);

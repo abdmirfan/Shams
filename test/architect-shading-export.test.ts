@@ -100,6 +100,11 @@ describe("fileAxesInMetres", () => {
     expect(q[0]).toBeCloseTo(-2, 12);
     expect(q[1]).toBeCloseTo(2, 12);
     expect(q[2]).toBeCloseTo(4, 12);
+    // Z-up source: the Z-up export map is the same map.
+    const { zUpFileAxes } = await import("../src/architect/shading/fileaxes");
+    const z = zUpFileAxes(toFile);
+    expect(z.upTurned).toBe(false);
+    z([2, 3, 4]).forEach((v, i) => expect(v).toBeCloseTo(q[i], 12));
   });
 });
 
@@ -236,7 +241,7 @@ describe("thickness away from the glass, one side per kind (review should-fix 3)
 });
 
 describe("model-window export in the source file's axes (review should-fix 2)", () => {
-  it("shifted, millimetre, Y-up source: devices land where the glass is in the file, in metres; TrueNorth from the site", async () => {
+  it("shifted, millimetre, Y-up source, raw file axes: devices land where the glass is in the file, in metres; no wrong TrueNorth", async () => {
     const THREE = await import("three");
     // A Y-up millimetre file with its geometry far from the origin.
     const root = new THREE.Group(), holder = new THREE.Group();
@@ -269,15 +274,67 @@ describe("model-window export in the source file's axes (review should-fix 2)", 
     for (const w of want) expect(pts.some((p) => Math.hypot(p[0] - w[0], p[1] - w[1], p[2] - w[2]) < 1e-9)).toBe(true);
     // The glass corner sits 1.4 m below the head: in the Y-up file that is along file -/+Y, near (26, 2, -5) m.
     expect(Math.hypot(want[0][0] - 26, want[0][2] + 5)).toBeLessThan(2);
-    // TrueNorth: model north 30° counter-clockwise from world +Y, carried into the file's axes (2D, normalised).
+    // In raw Y-up file axes north is not in the XY plane, so TrueNorth (a 2D direction of a Z-up
+    // context) is left unset rather than written wrong; the panel uses zUpFileAxes (next test).
+    expect(text).toMatch(/IFCGEOMETRICREPRESENTATIONCONTEXT\(\$,'Model',3,1\.E-05,#\d+,\$\)/);
+    expect(text).toMatch(/IFCSITE\('[^']+',\$,'Site',\$,\$,#\d+,\$,\$,\.ELEMENT\.,\(33,18,54,720000\),\(44,21,57,960000\),/);
+  });
+  it("Y-up millimetre source: IFC and 3DM stay Z-up, turned only about the vertical; TrueNorth and the earth anchor are right (review A4)", async () => {
+    const THREE = await import("three");
+    const { zUpFileAxes } = await import("../src/architect/shading/fileaxes");
+    const root = new THREE.Group(), holder = new THREE.Group();
+    const box = new THREE.Mesh(new THREE.BoxGeometry(4000, 3000, 6000));
+    box.position.set(25_000, 1_500, -8_000);
+    holder.add(box);
+    root.add(holder);
+    root.userData.holder = holder;
+    const report = { units: "mm", upAxis: "y" } as any;
+    applyPlacement(root, report);
+    holder.updateWorldMatrix(true, true);
+    const inv = holder.matrixWorld.clone().invert();
+    const toFile = zUpFileAxes((p) => p.clone().applyMatrix4(inv));
+    expect(toFile.upTurned).toBe(true);
+    // Z-up source: nothing turned.
+    expect(zUpFileAxes((p) => p.clone().multiplyScalar(1000)).upTurned).toBe(false);
+    // The world maps rigidly with world up on file +Z: vertical offsets kept, horizontal distances kept.
+    const P: Vec3[] = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [3, -2, 5]];
+    const Q = P.map(toFile);
+    for (let i = 0; i < P.length; i++) for (let j = 0; j < P.length; j++) {
+      expect(Q[i][2] - Q[j][2]).toBeCloseTo(P[i][2] - P[j][2], 9);
+      expect(Math.hypot(Q[i][0] - Q[j][0], Q[i][1] - Q[j][1])).toBeCloseTo(Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1]), 9);
+    }
+    // The Y-up file point (26000, 2000, -5000) mm is (26, 5, 2) m in Rhino's Z-up reading of that file.
+    const world = new THREE.Vector3(26_000, 2_000, -5_000).applyMatrix4(holder.matrixWorld);
+    const q = toFile([world.x, world.y, world.z]);
+    expect(q[0]).toBeCloseTo(26, 9);
+    expect(q[1]).toBeCloseTo(5, 9);
+    expect(q[2]).toBeCloseTo(2, 9);
+    // An overhang on a model window: its thickness runs along file +Z (it lies flat, above the head).
+    const s = defaultSettings();
+    s.window.mode = "model";
+    s.window.model = { name: "g", origin: [world.x, world.y, world.z], u: [1, 0, 0], v: [0, 0, 1], n: [0, -1, 0], width: 1.2, height: 1.4, fill: 1 };
+    const set = { name: "W", frame: frameOf(s), elements: elementsOf(s) };
+    const oh = set.elements.find((e) => e.kind === "overhang")!;
+    const c = elementBox(set.frame, oh).map(toFile);
+    const zs = c.map((p) => p[2]);
+    expect(Math.max(...zs) - Math.min(...zs)).toBeCloseTo(Math.max(oh.thickness, 0.001), 6);
+    expect(Math.min(...zs)).toBeCloseTo(q[2] + 1.4, 6); // at the glass head
+    // IFC: positive shells, TrueNorth = the site north in the plan, unchanged by the Y-up turning.
+    const geo = { northDeg: 20, lat: 33.3152, lon: 44.3661 };
+    const text = devicesToIfc([set], { toFile, geo });
+    for (const v of ifcShellVolumes(text)) expect(v).toBeGreaterThan(0);
     const tn = text.match(/IFCGEOMETRICREPRESENTATIONCONTEXT\(\$,'Model',3,1\.E-05,#\d+,(#\d+)\)/)![1];
     const dir = text.match(new RegExp(`^${tn}=IFCDIRECTION\\(\\(([^)]*)\\)\\);`, "m"))![1].split(",").map(Number);
-    const n3 = toFile([-Math.sin(Math.PI / 6), Math.cos(Math.PI / 6), 0]), o3 = toFile([0, 0, 0]);
-    const e2 = [n3[0] - o3[0], n3[1] - o3[1]], l = Math.hypot(e2[0], e2[1]);
-    expect(dir.length).toBe(2);
-    expect(dir[0]).toBeCloseTo(e2[0] / l, 9);
-    expect(dir[1]).toBeCloseTo(e2[1] / l, 9);
-    expect(text).toMatch(/IFCSITE\('[^']+',\$,'Site',\$,\$,#\d+,\$,\$,\.ELEMENT\.,\(33,18,54,720000\),\(44,21,57,960000\),/);
+    expect(dir[0]).toBeCloseTo(-Math.sin((20 * Math.PI) / 180), 9);
+    expect(dir[1]).toBeCloseTo(Math.cos((20 * Math.PI) / 180), 9);
+    // 3DM: earth anchor north and east unit, horizontal, east = north turned clockwise.
+    const rhino = await env.rhino!();
+    const doc = (rhino as any).File3dm.fromByteArray(devicesTo3dm(rhino, [set], toFile, geo));
+    const ea = doc.settings().earthAnchorPoint;
+    const n = Array.from(ea.modelNorth as number[]), e = Array.from(ea.modelEast as number[]);
+    expect(n[0]).toBeCloseTo(-0.342020143, 6); expect(n[1]).toBeCloseTo(0.939692621, 6); expect(n[2]).toBeCloseTo(0, 9);
+    expect(e[0]).toBeCloseTo(0.939692621, 6); expect(e[1]).toBeCloseTo(0.342020143, 6); expect(e[2]).toBeCloseTo(0, 9);
+    doc.delete();
   });
   it("a typed-in window's IFC keeps true north on +Y", () => {
     const text = devicesToIfc([{ name: "W", frame, elements: els }], { geo: { northDeg: 0 } });

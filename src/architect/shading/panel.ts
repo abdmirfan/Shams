@@ -49,8 +49,11 @@ export interface ShadingDeps {
   /** Saves through the save dialog; resolves to the label shown to the user, or null if cancelled. */
   save?: (fileName: string, bytes: Uint8Array | string, kind: "3dm" | "ifc") => Promise<string | null | void>;
   rhino?: () => Promise<any>;
-  /** Maps a Noor world point (metres) to the imported file's axes, still in metres (default identity). */
-  toFile?: (p: Vec3) => Vec3;
+  /**
+   * Maps a Noor world point (metres) to the imported file's axes, still in metres, kept Z-up for the
+   * Z-up export formats (default identity). upTurned: the source was not Z-up and was turned Z-up.
+   */
+  toFile?: ((p: Vec3) => Vec3) & { readonly upTurned?: boolean };
   /** Called when the user changes the design (the host marks the project dirty). */
   onEdit?: () => void;
 }
@@ -403,7 +406,8 @@ export class ShadingDesignerPanel {
         saved = await this.deps.save!(name, devicesToIfc(sets, { fileName: name, toFile, geo }), "ifc");
       }
       if (saved === null) return; // cancelled in the save dialog: nothing to report
-      this.exportNote = { text: fill(T.exportDone, { file: saved || name }), err: false };
+      const turned = !!(toFile && toFile.upTurned);
+      this.exportNote = { text: fill(T.exportDone, { file: saved || name }) + (turned ? ` ${T.exportTurnedUp}` : ""), err: false };
     } catch (e) {
       const msg = e instanceof Error ? (e instanceof RangeError ? localError(e.message, lang() === "ar") : e.message) : String(e);
       this.exportNote = { text: fill(T.exportFailed, { msg }), err: true };

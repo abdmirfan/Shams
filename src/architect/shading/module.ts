@@ -8,7 +8,7 @@ import { astr } from "../i18n";
 import { loadBuiltinClimate } from "../../climate/builtin";
 import { ShadingDesignerPanel, type ShadingDeps } from "./panel";
 import type { HostServices } from "../../ui/analyses/services";
-import { fileAxesInMetres } from "./fileaxes";
+import { zUpFileAxes } from "./fileaxes";
 
 export function shadingDeps(host: AnalysisHost): ShadingDeps {
   const sv: HostServices = host.services ?? {};
@@ -29,7 +29,8 @@ export function shadingDeps(host: AnalysisHost): ShadingDeps {
       : undefined,
     save: sv.saveFile ? (name, data, kind) => sv.saveFile!(name, data, kind) : undefined,
     rhino: sv.rhino as ShadingDeps["rhino"],
-    toFile: sv.toFile ? fileAxesInMetres(sv.toFile) : undefined,
+    // IFC and Rhino are Z-up: a Y-up source is turned Z-up (zUpFileAxes), and the export note says so.
+    toFile: sv.toFile ? zUpFileAxes(sv.toFile) : undefined,
     onEdit: () => host.markDirty(),
   };
 }

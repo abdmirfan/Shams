@@ -83,13 +83,24 @@ export interface GeoOptions {
   lon?: number;
 }
 
-/** True north as a unit direction in the output axes (after toFile). */
-export function northInFile(northDeg: number, toFile: (p: Vec3) => Vec3): Vec3 {
-  const a = (northDeg * Math.PI) / 180;
-  const o = toFile([0, 0, 0]), q = toFile([-Math.sin(a), Math.cos(a), 0]);
+/** A world direction as a unit direction in the output axes (after toFile). */
+function dirInFile(w: Vec3, toFile: (p: Vec3) => Vec3): Vec3 {
+  const o = toFile([0, 0, 0]), q = toFile(w);
   const d: Vec3 = [q[0] - o[0], q[1] - o[1], q[2] - o[2]];
   const l = Math.hypot(d[0], d[1], d[2]) || 1;
   return [d[0] / l, d[1] / l, d[2] / l];
+}
+
+/** True north as a unit direction in the output axes (after toFile). */
+export function northInFile(northDeg: number, toFile: (p: Vec3) => Vec3): Vec3 {
+  const a = (northDeg * Math.PI) / 180;
+  return dirInFile([-Math.sin(a), Math.cos(a), 0], toFile);
+}
+
+/** True east (north turned 90 degrees clockwise seen from above, in the world) in the output axes. */
+export function eastInFile(northDeg: number, toFile: (p: Vec3) => Vec3): Vec3 {
+  const a = (northDeg * Math.PI) / 180;
+  return dirInFile([Math.cos(a), Math.sin(a), 0], toFile);
 }
 
 /**
@@ -106,10 +117,10 @@ export function devicesTo3dm(rhino: RhinoModule, sets: DeviceSet[], toFile: (p: 
         const ea = doc.settings().earthAnchorPoint;
         ea.earthBasepointLatitude = geo.lat;
         ea.earthBasepointLongitude = geo.lon;
-        const n = northInFile(geo.northDeg ?? 0, toFile), up = [0, 0, 1];
-        const east = [n[1] * up[2] - n[2] * up[1], n[2] * up[0] - n[0] * up[2], n[0] * up[1] - n[1] * up[0]];
-        ea.modelNorth = n;
-        ea.modelEast = east;
+        // Both mapped from the world, so they stay unit, horizontal (toFile keeps Z up for a
+        // Z-up format, see zUpFileAxes) and correct even when the file's axes are mirrored.
+        ea.modelNorth = northInFile(geo.northDeg ?? 0, toFile);
+        ea.modelEast = eastInFile(geo.northDeg ?? 0, toFile);
         doc.settings().earthAnchorPoint = ea;
       } catch {
         // Older rhino3dm builds without the earth anchor: the geometry is still right.
