@@ -478,6 +478,11 @@ export const en = {
     spinup: "Days of weather before the day (ground)", terrain: "Site terrain (for the wind on surfaces)", terrainNames: { open: "Open country", suburbs: "Suburbs", city: "City centre" },
     cell: "Cell size (m)", auto: "automatic",
     petPerson: "Person for PET", petClo: "Clothing (clo)", petActivity: "Activity on top of resting (W)",
+    petScale: "PET classes", petScaleNames: { published: "Published (Matzarakis & Mayer 1996, Central Europe)", custom: "Custom limits (local field study)" },
+    petLimits: "Class limits (8 values in °C, coldest first)", petSource: "Source of the limits",
+    petLimitsBad: "Needs 8 numbers, each higher than the one before, between −50 and 70 °C. The previous limits are kept.",
+    petLimitsHint: "The 8 limits separate the nine classes from extreme cold stress to extreme heat stress; the published ones are 4, 8, 13, 18, 23, 29, 35 and 41 °C. Enter the limits of a field study made where the people live, and name the study as the source. They change only the classes, not PET itself, and need no new calculation.",
+    petScaleDefault: "PET classes: Matzarakis & Mayer 1996, set for Central Europe.", petScaleCustom: "PET classes: custom limits {list} °C (source: {src}).", petSourceNone: "not given",
     petHint: "PET (Physiological Equivalent Temperature) is worked out for one person. The default is the standard person of the PET scale: 35 years, 1.75 m, 75 kg, standing, 0.9 clo, 80 W of light activity. Summer clothing is about 0.5 clo, walking about 150 W. UTCI does not use these: it has its own fixed person.",
     run: "Calculate", rerun: "Calculate again", cancel: "Cancel",
     stageClimate: "Loading climate data…", stageGrid: "Making the cells…", stageMaterials: "Finding the materials…", stageGround: "Ground temperatures…", stageWalls: "Wall, roof and glass temperatures…", stageMrt: "Tracing what each person sees…", stagePet: "Working out PET for each person…",
@@ -502,7 +507,7 @@ export const en = {
     sheet: {
       title: "Outdoor thermal comfort", map: "Outdoor comfort map · plan, north up", unitsValue: "lengths {u} · {v}",
       method: "UTCI at 1.1 m on {d} (Bröde et al. 2012 polynomial) with the climate file's air temperature, humidity and 10 m wind. Mean radiant temperature of a standing person from six directions (absorptance 0.70, emissivity 0.97): the direct sun on a vertical cylinder and on the top, Perez sky, and the surface temperatures of the ground (one-dimensional heat model, 2 m of soil) and of walls, roofs and glass (their constructions, indoor air behind), each seen along 290 traced directions. Cells of about {c}.",
-      petMethod: "PET (Höppe 1999; steady two-node body model as in Walther & Goestchel 2018) from the same mean radiant temperature, with the 10 m wind brought down to 1.1 m by a log profile, for a person in {clo} clo doing {w} W. Classes after Matzarakis & Mayer 1996.",
+      petMethod: "PET (Höppe 1999; steady two-node body model as in Walther & Goestchel 2018) from the same mean radiant temperature, with the 10 m wind brought down to 1.1 m by a log profile, for a person in {clo} clo doing {w} W.",
     },
   },
   daylight: {

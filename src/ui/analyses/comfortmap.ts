@@ -19,7 +19,7 @@ import { getMaterial } from "../../materials/library";
 import { materialTrianglesWhere } from "../../materials/scene";
 import { BUILDING_SPINUP_DAYS, hourMeans, PERSON_HEIGHT, runComfort, type ComfortCells, type ComfortRunResult } from "../../urban/comfortrun";
 import { runPet } from "../../urban/comfortpet";
-import { pet, PET_CLASS_BOUNDS, PET_STANDARD_PERSON, petBody, petClass, windAtBodyHeight, type PetPerson } from "../../climate/pet";
+import { cleanPetBounds, parsePetBounds, pet, PET_CLASS_BOUNDS, PET_STANDARD_PERSON, petBody, petClass, windAtBodyHeight, type PetPerson } from "../../climate/pet";
 import { dayOfYear } from "../../solar/time";
 import { lowUpwardFilter } from "../../urban/groundmaterial";
 import { buildingProfile, GROUND_MATERIAL_IDS, groundProfile, type BuildingSurfaceKind } from "../../urban/groundprofiles";
@@ -68,10 +68,14 @@ export interface ComfortSettings {
   /** PET person: clothing (clo) and activity heat (W added to the basal metabolism). */
   petClo: number;
   petActivity: number;
+  /** PET class lower bounds of a local scale (8 rising values, °C); null = Matzarakis & Mayer 1996. Display only. */
+  petBounds: number[] | null;
+  /** Where the local scale comes from (shown with the results). */
+  petBoundsSource: string;
 }
 
 export function defaultComfortSettings(): ComfortSettings {
-  return { month: 7, day: 21, show: "utci", hour: 14, openGround: "ground-soil-dry", indoorT: 25, spinupDays: GROUND_SPINUP_DAYS, terrain: "suburbs", cellSize: 0, petClo: PET_STANDARD_PERSON.clo, petActivity: PET_STANDARD_PERSON.activityW };
+  return { month: 7, day: 21, show: "utci", hour: 14, openGround: "ground-soil-dry", indoorT: 25, spinupDays: GROUND_SPINUP_DAYS, terrain: "suburbs", cellSize: 0, petClo: PET_STANDARD_PERSON.clo, petActivity: PET_STANDARD_PERSON.activityW, petBounds: null, petBoundsSource: "" };
 }
 
 export function cleanComfortSettings(raw: unknown): ComfortSettings {
@@ -91,6 +95,8 @@ export function cleanComfortSettings(raw: unknown): ComfortSettings {
     cellSize: num(o.cellSize, 0, 1000, 0),
     petClo: num(o.petClo, 0.1, 2, d.petClo),
     petActivity: num(o.petActivity, 0, 400, d.petActivity),
+    petBounds: cleanPetBounds(o.petBounds),
+    petBoundsSource: typeof o.petBoundsSource === "string" ? o.petBoundsSource.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 200) : "",
   };
 }
 
@@ -140,11 +146,11 @@ export function categoryShares(values: Float32Array, areas: Float32Array): numbe
 }
 
 /** Area share per PET class (0 extreme cold stress … 8 extreme heat stress, Matzarakis & Mayer 1996); NaN left out. */
-export function petClassShares(values: Float32Array, areas: Float32Array): number[] {
-  const acc = new Array<number>(PET_CLASS_BOUNDS.length + 1).fill(0);
+export function petClassShares(values: Float32Array, areas: Float32Array, bounds: readonly number[] = PET_CLASS_BOUNDS): number[] {
+  const acc = new Array<number>(bounds.length + 1).fill(0);
   let total = 0;
   for (let i = 0; i < values.length; i++) {
-    const c = petClass(values[i]);
+    const c = petClass(values[i], bounds);
     if (c < 0) continue;
     acc[c] += areas[i]; total += areas[i];
   }
@@ -268,7 +274,7 @@ export class ComfortMapPanel implements AnalysisPanel {
       sheet: {
         title: S.title, map: S.map, stats: T.legendNames[r.used.show], unitsValue: fmt(S.unitsValue, { u: "{u}", v: unit }),
         method: fmt(S.method, { d: this.dateLabel(r.used), c: `${fnum(r.size, 2)} m` })
-          + (r.used.show === "pet" || r.used.show === "petMax" ? ` ${fmt(S.petMethod, { clo: fnum(r.used.petClo, 2), w: fnum(r.used.petActivity, 0) })}` : ""),
+          + (r.used.show === "pet" || r.used.show === "petMax" ? ` ${fmt(S.petMethod, { clo: fnum(r.used.petClo, 2), w: fnum(r.used.petActivity, 0) })} ${this.petScaleText()}` : ""),
       },
       csv: {
         title: `outdoor comfort, ${this.resultLabel(r)}, one row per person point (${PERSON_HEIGHT} m above the ground cell)`,
@@ -302,10 +308,47 @@ export class ComfortMapPanel implements AnalysisPanel {
     for (const v of air) { if (v < aMin) aMin = v; if (v > aMax) aMax = v; }
     return [
       `Climate file: ${r.climateLabel}; day ${r.used.day}/${r.used.month}; air ${fnum(aMin, 1)} to ${fnum(aMax, 1)} C; UTCI with the file's 10 m wind (calm hours at 0.5 m/s) and humidity`,
-      `Standing person at ${PERSON_HEIGHT} m: six directions, absorptance 0.70, emissivity 0.95, weights 0.22 sides and 0.06 up and down; 290 directions traced per person`,
+      `Standing person at ${PERSON_HEIGHT} m: six directions facing the compass points, absorptance 0.70, emissivity 0.97, weights 0.22 sides and 0.06 up and down, direct sun on a cylinder (projected-area factor 0.28) and on the up plane; 290 directions traced per person`,
       `Ground: open ground ${r.used.openGround}, ${r.used.spinupDays} days of the file's weather first; walls, roofs and glass: ${r.buildingCells} cells, ${BUILDING_SPINUP_DAYS} days first, indoor air ${fnum(r.used.indoorT, 1)} C${r.buildingDefaulted.length ? `; default construction for: ${r.buildingDefaulted.join(", ")}` : ""}`,
       `Surfaces seen without a cell (taken at air temperature): ${fnum(100 * r.run.unmatchedShare, 1)} % of rays; trees: ${r.trees || "none"}`,
     ];
+  }
+
+  /** The PET class scale in words: the published one, or the custom limits and their source. */
+  private petScaleText(): string {
+    const T = t().outdoorComfort;
+    const b = this.s.petBounds;
+    return b ? fmt(T.petScaleCustom, { list: b.map((x) => fnum(x, Number.isInteger(x) ? 0 : 1)).join(", "), src: this.s.petBoundsSource || T.petSourceNone }) : T.petScaleDefault;
+  }
+
+  /** Advanced: the PET class scale (published, or custom limits from a local field study). */
+  private petBoundsEls(busy: boolean): HTMLElement[] {
+    const T = t().outdoorComfort, s = this.s;
+    const custom = s.petBounds !== null;
+    const out: HTMLElement[] = [
+      h("label", { class: "field" }, T.petScale, selectEl(busy, custom ? "custom" : "published", [["published", T.petScaleNames.published], ["custom", T.petScaleNames.custom]] as ["published" | "custom", string][],
+        (v) => { s.petBounds = v === "custom" ? (s.petBounds ?? [...PET_CLASS_BOUNDS]) : null; }, this.after)),
+    ];
+    if (custom) {
+      const bad = h("p", { class: "warn small", hidden: true }, T.petLimitsBad);
+      out.push(
+        h("label", { class: "field" }, T.petLimits, h("input", {
+          type: "text", dir: "ltr", disabled: busy, value: s.petBounds!.join(", "),
+          onchange: (e: Event) => {
+            const v = parsePetBounds((e.target as HTMLInputElement).value);
+            if (!v) { bad.hidden = false; return; }
+            s.petBounds = v; this.after();
+          },
+        })),
+        bad,
+        h("label", { class: "field" }, T.petSource, h("input", {
+          type: "text", disabled: busy, value: s.petBoundsSource, maxLength: 200,
+          onchange: (e: Event) => { s.petBoundsSource = (e.target as HTMLInputElement).value.trim().slice(0, 200); this.after(); },
+        })),
+        h("p", { class: "muted small" }, T.petLimitsHint),
+      );
+    }
+    return out;
   }
 
   private autoCell(): number {
@@ -400,6 +443,7 @@ export class ComfortMapPanel implements AnalysisPanel {
       h("label", { class: "field" }, T.petClo, numberEl(busy, s.petClo, { min: 0.1, max: 2, step: 0.05 }, (v) => (s.petClo = Math.min(2, Math.max(0.1, v ?? PET_STANDARD_PERSON.clo))), this.after)),
       h("label", { class: "field" }, T.petActivity, numberEl(busy, s.petActivity, { min: 0, max: 400, step: 5 }, (v) => (s.petActivity = Math.min(400, Math.max(0, v ?? PET_STANDARD_PERSON.activityW))), this.after)),
       h("p", { class: "muted small" }, T.petHint),
+      ...this.petBoundsEls(busy),
     );
     return d;
   }
@@ -418,7 +462,9 @@ export class ComfortMapPanel implements AnalysisPanel {
     const isPet = r.used.show === "pet" || r.used.show === "petMax";
     // Stress categories of the hour shown (UTCI at that hour, or PET for the PET maps).
     const utciAt = comfortValues(run, r.persons, isPet ? "pet" : "utci", hh);
-    const shares = isPet ? petClassShares(utciAt, r.areas) : categoryShares(utciAt, r.areas);
+    // PET classes are display only: the current settings' scale applies without a new run.
+    const bounds = this.s.petBounds ?? PET_CLASS_BOUNDS;
+    const shares = isPet ? petClassShares(utciAt, r.areas, bounds) : categoryShares(utciAt, r.areas);
     const names = isPet ? T.petClasses : T.categories;
     const body = shares.map((sh, c) => (sh > 0 ? h("tr", {}, h("th", {}, names[c]), h("td", {}, h("bdi", { dir: "ltr" }, `${fnum(100 * sh, 1)} %`))) : null)).filter((x) => x !== null).reverse() as HTMLElement[];
     out.push(h("p", { class: "muted small" }, fmt(T.categoriesAt, { h: this.hourLabel(hh) })), h("table", { class: "kv sky-stats" }, ...body));
@@ -438,7 +484,7 @@ export class ComfortMapPanel implements AnalysisPanel {
     for (const v of run.invalid) { if (v === 1) calm++; else if (v === 2) bad++; }
     out.push(h("table", { class: "kv" },
       row(fmt(isPet ? T.meanPet : T.meanUtci, { h: this.hourLabel(hh) }), `${fnum(aSum ? uSum / aSum : NaN, 1)} °C`),
-      row(isPet ? T.openPet : T.openUtci, Number.isFinite(openVal) ? `${fnum(openVal, 1)} °C · ${(isPet ? T.petClasses[petClass(openVal)] : T.categories[utciCategory(openVal)]) ?? "–"}` : "–"),
+      row(isPet ? T.openPet : T.openUtci, Number.isFinite(openVal) ? `${fnum(openVal, 1)} °C · ${(isPet ? T.petClasses[petClass(openVal, bounds)] : T.categories[utciCategory(openVal)]) ?? "–"}` : "–"),
       row(T.coolerBy, Number.isFinite(openVal) && aSum ? `${fnum(cooler / aSum, 1)} °C` : "–"),
       row(T.openMrt, `${fnum(run.open.tmrt[hh], 1)} °C`),
       row(T.air, `${fnum(run.air[hh], 1)} °C · ${fmt(T.airValue, { min: fnum(aMin, 1), max: fnum(aMax, 1) })}`),
@@ -453,6 +499,7 @@ export class ComfortMapPanel implements AnalysisPanel {
       for (const v of run.pet) if (!Number.isFinite(v)) none++;
       if (none) out.push(h("p", { class: "warn" }, fmt(T.petNoSteady, { p: fnum((100 * none) / run.pet.length, 1) })));
       out.push(h("p", { class: "muted small" }, fmt(T.petPersonNote, { clo: fnum(r.used.petClo, 2), w: fnum(r.used.petActivity, 0) })));
+      out.push(h("p", { class: this.s.petBounds ? "warn small" : "muted small" }, this.petScaleText()));
     }
     if (run.unmatchedShare > 0.05) out.push(h("p", { class: "warn" }, fmt(T.unmatched, { p: fnum(100 * run.unmatchedShare, 0) })));
     if (r.buildingDefaulted.length) out.push(h("p", { class: "muted small" }, fmt(T.defaulted, { list: r.buildingDefaulted.map(materialName).join(", ") })));
@@ -713,7 +760,7 @@ export class ComfortMapPanel implements AnalysisPanel {
         `Site: ${site.name.en}, north angle ${north} deg`,
         ...this.csvComments(r),
         `UTCI stress categories (upper bounds, C): ${UTCI_CATEGORY_BOUNDS.join(", ")}; empty UTCI: outside the polynomial's range`,
-        `PET (Walther & Goestchel 2018 steady MEMI), person: 35 y, male, 1.75 m, 75 kg, standing, ${fnum(r.used.petClo, 2)} clo, ${fnum(r.used.petActivity, 0)} W activity; wind: the file's 10 m wind at 1.1 m (log profile, z0 0.03 m); class lower bounds (C): ${PET_CLASS_BOUNDS.join(", ")}; empty PET: no steady state`,
+        `PET (Walther & Goestchel 2018 steady MEMI), person: 35 y, male, 1.75 m, 75 kg, standing, ${fnum(r.used.petClo, 2)} clo, ${fnum(r.used.petActivity, 0)} W activity; wind: the file's 10 m wind at 1.1 m (log profile, z0 0.03 m); class lower bounds (C): ${(this.s.petBounds ?? PET_CLASS_BOUNDS).join(", ")}${this.s.petBounds ? ` (custom scale; source: ${this.s.petBoundsSource || "not given"})` : " (Matzarakis & Mayer 1996)"}; empty PET: no steady state`,
         "Coordinates: metres, Noor model axes, of the ground cell; sky_view: open share of the upper hemisphere (trees as transmittance)",
       ], COMFORT_COLUMNS, comfortRows(r));
       if (label) this.message = { ok: true, text: fmt(T.saved, { f: label }) };

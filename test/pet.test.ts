@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { PET_STANDARD_PERSON, petBody, petClass, petDetail, pet, windAtBodyHeight, type PetPerson } from "../src/climate/pet";
+import { PET_STANDARD_PERSON, petBody, petClass, cleanPetBounds, parsePetBounds, petDetail, pet, windAtBodyHeight, type PetPerson } from "../src/climate/pet";
 
 /** The oracle's persons (tools/validation/pet_reference.py), met given there as activity W / 58.2. */
 const PERSONS: Record<string, PetPerson> = {
@@ -71,6 +71,11 @@ describe("PET (Walther & Goestchel 2018 MEMI)", () => {
     expect(petClass(20)).toBe(4);
     expect(petClass(41)).toBe(8);
     expect(petClass(NaN)).toBe(-1);
+    expect(petClass(30, [8, 13, 18, 22, 26, 31, 36, 42])).toBe(5);
+    expect(parsePetBounds("8, 13; 18 22،26 31 36 42")).toEqual([8, 13, 18, 22, 26, 31, 36, 42]);
+    expect(parsePetBounds("8, 13, 18")).toBeNull();
+    expect(parsePetBounds("8, 13, 18, 22, 26, 31, 36, abc")).toBeNull();
+    expect(cleanPetBounds([4, 8, 13, 18, 23, 29, 35, 41])).toEqual([4, 8, 13, 18, 23, 29, 35, 41]);
     expect(windAtBodyHeight(10)).toBeCloseTo(6.2, 1);
   });
 });

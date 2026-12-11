@@ -354,9 +354,29 @@ function rootBalance(g: (x: number) => number, guess: number): number {
  */
 export const PET_CLASS_BOUNDS = [4, 8, 13, 18, 23, 29, 35, 41] as const;
 
-export function petClass(p: number): number {
+export function petClass(p: number, bounds: readonly number[] = PET_CLASS_BOUNDS): number {
   if (!Number.isFinite(p)) return -1;
   let k = 0;
-  while (k < PET_CLASS_BOUNDS.length && p >= PET_CLASS_BOUNDS[k]!) k++;
+  while (k < bounds.length && p >= bounds[k]!) k++;
   return k;
+}
+
+/**
+ * Class lower bounds a user entered (a local field study): exactly 8 finite values, strictly rising,
+ * within -50..70 °C. Anything else is null, so the published scale is used.
+ */
+export function cleanPetBounds(raw: unknown): number[] | null {
+  if (!Array.isArray(raw) || raw.length !== PET_CLASS_BOUNDS.length) return null;
+  const v = raw.map((x) => (typeof x === "number" ? x : typeof x === "string" && x.trim() !== "" ? Number(x) : NaN));
+  for (let i = 0; i < v.length; i++) {
+    if (!Number.isFinite(v[i]) || v[i]! < -50 || v[i]! > 70) return null;
+    if (i > 0 && !(v[i]! > v[i - 1]!)) return null;
+  }
+  return v.map((x) => Math.round(x * 100) / 100);
+}
+
+/** Parses "4, 8, 13, …" (commas, semicolons, spaces or Arabic commas between the numbers). */
+export function parsePetBounds(text: string): number[] | null {
+  const parts = text.replace(/[\u060C;]/g, ",").split(/[,\s]+/).filter((x) => x !== "");
+  return cleanPetBounds(parts);
 }

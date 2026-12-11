@@ -49,10 +49,16 @@ describe("texts", () => {
 
 describe("settings and helpers", () => {
   it("defaults and cleaning", () => {
-    expect(cm.defaultComfortSettings()).toEqual({ month: 7, day: 21, show: "utci", hour: 14, openGround: "ground-soil-dry", indoorT: 25, spinupDays: 30, terrain: "suburbs", cellSize: 0, petClo: 0.9, petActivity: 80 });
+    expect(cm.defaultComfortSettings()).toEqual({ month: 7, day: 21, show: "utci", hour: 14, openGround: "ground-soil-dry", indoorT: 25, spinupDays: 30, terrain: "suburbs", cellSize: 0, petClo: 0.9, petActivity: 80, petBounds: null, petBoundsSource: "" });
     const c = cm.cleanComfortSettings({ month: 2, day: 30, show: "pmv", hour: 30, openGround: "lava", indoorT: 99, spinupDays: 1, terrain: "moon", cellSize: -3, petClo: 5, petActivity: -1 });
-    expect(c).toEqual({ month: 2, day: 28, show: "utci", hour: 23, openGround: "ground-soil-dry", indoorT: 40, spinupDays: 3, terrain: "suburbs", cellSize: 0, petClo: 2, petActivity: 0 });
+    expect(c).toEqual({ month: 2, day: 28, show: "utci", hour: 23, openGround: "ground-soil-dry", indoorT: 40, spinupDays: 3, terrain: "suburbs", cellSize: 0, petClo: 2, petActivity: 0, petBounds: null, petBoundsSource: "" });
     expect(cm.cleanComfortSettings({ show: "petMax" }).show).toBe("petMax");
+    // Custom PET class limits: 8 rising values in -50..70, else the published scale; the source is plain text.
+    const k = cm.cleanComfortSettings({ petBounds: [8, 13, 18, 22, 26, 30, 36, 42], petBoundsSource: "  Field study\nBaghdad 2025  " });
+    expect(k.petBounds).toEqual([8, 13, 18, 22, 26, 30, 36, 42]);
+    expect(k.petBoundsSource).toBe("Field study Baghdad 2025");
+    for (const bad of [[1, 2, 3], [8, 13, 18, 18, 26, 30, 36, 42], [8, 13, 18, 22, 26, 30, 36, 99], "4,8", null, [8, 13, NaN, 22, 26, 30, 36, 42]]) expect(cm.cleanComfortSettings({ petBounds: bad }).petBounds).toBeNull();
+    expect(cm.cleanComfortSettings({ petBoundsSource: "x".repeat(500) }).petBoundsSource).toHaveLength(200);
   });
   it("map values: hour, maxima, strong-heat hours, difference from open ground; out-of-range blank", () => {
     const utci = new Float32Array(48), tmrt = new Float32Array(48), invalid = new Uint8Array(48);
@@ -77,6 +83,9 @@ describe("settings and helpers", () => {
     expect(Number.isNaN(cm.comfortValues(r, 2, "pet", 5)[0])).toBe(true); // no PET run
     const ps = cm.petClassShares(Float32Array.of(3, 20, 30, 50, NaN), Float32Array.of(1, 1, 1, 1, 9));
     expect(ps).toEqual([0.25, 0, 0, 0, 0.25, 0, 0.25, 0, 0.25]);
+    // A hot-climate scale: 30 is no longer "moderate heat stress" but within the warm neutral band.
+    const hot = [8, 13, 18, 22, 26, 31, 36, 42];
+    expect(cm.petClassShares(Float32Array.of(3, 20, 30, 50, NaN), Float32Array.of(1, 1, 1, 1, 9), hot)).toEqual([0.25, 0, 0, 0.25, 0, 0.25, 0, 0, 0.25]);
     const sh = cm.categoryShares(Float32Array.of(20, 30, 40, NaN), Float32Array.of(1, 1, 2, 5));
     expect(sh[5]).toBeCloseTo(0.25); expect(sh[6]).toBeCloseTo(0.25); expect(sh[8]).toBeCloseTo(0.5);
   });
@@ -167,6 +176,15 @@ describe("a run on a small site, 21 July in Baghdad", () => {
       expect(ex2.legendTitle).toBe(en.outdoorComfort.legendNames.pet);
       expect(ex2.sheet.method).toContain("Höppe");
       expect(ex2.label).toContain("16:00");
+      expect(ex2.sheet.method).toContain("Matzarakis & Mayer 1996");
+      // Custom class limits apply to the shown result without a new run, and are named with their source.
+      p.applySettings({ ...p.getSettings(), petBounds: [8, 13, 18, 22, 26, 31, 36, 42], petBoundsSource: "Local survey" });
+      expect(h.tasks.length).toBe(before);
+      const el3 = new FakeEl("div");
+      p.render(el3 as never);
+      expect(el3.text()).toContain("custom limits 8, 13, 18, 22, 26, 31, 36, 42");
+      expect(el3.text()).toContain("Local survey");
+      expect(p.exportData()!.sheet.method).toContain("Local survey");
     } finally {
       p.dispose();
     }
