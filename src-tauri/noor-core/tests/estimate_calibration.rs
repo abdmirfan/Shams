@@ -8,29 +8,34 @@
 //!
 //! This file is its own test binary with one test, so no other test
 //! allocates while the high-water mark is measured. For each family of
-//! models the estimate must cover the measured peak, and must not exceed it
-//! by more than `MAX_OVER` (so fitting models are not refused).
+//! models the estimate must cover the measured peak (never below it, soups
+//! included), and must not exceed it by more than `MAX_OVER` once the model is
+//! over the feature-edge limit (so fitting models are not refused). Below the
+//! limit the edge tables are estimated with headroom (`MAX_OVER_EDGES`):
+//! those models are small.
 //!
-//! `NOOR_CALIBRATION_SCALE=10` runs ten times larger models (slow, prints a
-//! table; used when the constants are recalibrated).
+//! `NOOR_CALIBRATION_SCALE=100` runs 2-4M triangle models (release build,
+//! about a minute; over the edge limit, where `MAX_OVER` applies); the 5M to
+//! 40M table in docs/native-core.md is measured with the CLI's memtrace.
 
 use noor_core::import;
+use noor_core::import::collector::EDGE_TRIANGLE_LIMIT;
 use noor_core::mem;
 use noor_core::progress::Progress;
 use serde_json::json;
 use std::fmt::Write as _;
 
-/// Largest accepted estimate / measured peak.
-const MAX_OVER: f64 = 3.0;
-/// Smallest accepted estimate / measured peak for soups of loose, unconnected
-/// triangles: the estimate tells them apart before parsing (OBJ `v` lines,
-/// STL samples), with less headroom; a soup that still outgrows its budget
-/// is stopped by the heap check in `Progress::cancelled` (tests/memory_net.rs).
-const MIN_LOOSE: f64 = 0.9;
+/// Largest accepted estimate / measured peak over the feature-edge limit.
+const MAX_OVER: f64 = 1.10;
+/// The same for one group or material per triangle (per-object costs vary by
+/// a few percent with the vector they sit in).
+const MAX_OVER_GROUPS: f64 = 1.15;
+/// The same under the feature-edge limit.
+const MAX_OVER_EDGES: f64 = 3.0;
 
-/// Families whose triangles share no corners.
-fn loose(label: &str) -> bool {
-    label.starts_with("separate triangles") || label == "binary STL" || label == "ASCII STL" || label.starts_with("one group per triangle") || label.starts_with("material change")
+/// Families with an object or material per triangle.
+fn group_heavy(label: &str) -> bool {
+    label.starts_with("one group per triangle") || label == "empty groups" || label.starts_with("material change")
 }
 
 struct Rng(u64);
@@ -205,8 +210,8 @@ fn estimate_covers_the_measured_peak_without_refusing_models_that_fit() {
         drop(imp);
         let ratio = est.bytes as f64 / measured as f64;
         let _ = writeln!(table, "{label} | {:.1} | {:.1} | {:.1} | {ratio:.2}", bytes.len() as f64 / 1e6, est.bytes as f64 / 1e6, measured as f64 / 1e6);
-        let min = if loose(label) { MIN_LOOSE } else { 1.0 };
-        if !(min..=MAX_OVER).contains(&ratio) {
+        let max = if est.triangles <= EDGE_TRIANGLE_LIMIT as u64 { MAX_OVER_EDGES } else if group_heavy(label) { MAX_OVER_GROUPS } else { MAX_OVER };
+        if !(1.0..=max).contains(&ratio) {
             bad.push(format!("{label}: estimate {:.1} MB, measured {:.1} MB", est.bytes as f64 / 1e6, measured as f64 / 1e6));
         }
     }

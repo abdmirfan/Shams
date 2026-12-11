@@ -175,7 +175,7 @@ taking ~3 GB and the WebView's own JS heap and GPU buffers up to ~4 GB:
 |---|---|---|
 | 5M triangles | 0.5-0.75 GiB (import) / 0.6 GB (analysis) | yes |
 | 20M triangles | ~2 GiB | yes |
-| 40M triangles (2 GB file) | 4-4.7 GiB | yes, with ~7.3 GiB available when the import starts (estimate 5.2-5.3 GiB) |
+| 40M triangles (2 GB file) | 3.8-5.9 GiB | yes; above the comfortable budget the user is asked first (Open anyway, up to half of RAM) |
 
 Rules: the shading context is dropped before a new one is built (it is
 ~300 MB at 5M), and `core_clear_context` runs when the pool's model changes or is
@@ -187,35 +187,48 @@ from the blob store.
 Rust aborts the process when an allocation fails, whatever the panic strategy, and on Windows
 heavy commit charge pages the whole machine first. So the import:
 
-- **estimates before parsing**: OBJ: a line scan counts `v` and the triangles of `f` lines;
-  binary STL: the facet count (capped by the file size); ASCII STL: the `vertex` lines. Peak
-  bytes = the file when it is on the heap (an upload; a mapped file costs none) + 4x the
-  longest OBJ line (one segment decoded and rewritten) or the ASCII STL text + the larger of
-  (56 B per OBJ vertex and normal + 88 B per triangle) while parsing and 140-175 B per triangle
-  after it (merge, split, BVH; connected to loose, +24 B for smooth OBJ normals; M2.8, see
-  "Peak memory per triangle" below) + 64 B per vertex
-  position and 96 B per triangle while feature edges are drawn
-  (up to 1.5M triangles; STL counts 3 positions per triangle) + 1,280 B per `o`/`g` and per
-  `usemtl` + 2x the text of those lines + 384 B per `.mtl` material + 3 bytes per invalid
-  UTF-8 byte (each becomes U+FFFD) + the companions' bytes when they are on the heap (an
-  upload; an import from disk maps their cache copies, as the model's) + each `.mtl`'s
-  decoded text; only the `.mtl` the OBJ names is decoded (other companions are borrowed,
-  never copied). The scan tokenises lines as the parser does (NBSP
-  etc.). Above the budget it answers `tooBigMemory` {mtris, gb} at once, with an EN + AR
-  message (`importErr.tooBigMemory`, which shows {gb}, rounded up to a tenth).
+- **estimates before parsing** (M2.9 model, `import/mod.rs` `peak_bytes`): the largest of
+  three moments, each from what the code holds then. *Parsing*: 24 B per OBJ `v` and `vn`
+  line (f64, reserved exactly), 72 B per triangle (f32 position and normal per corner), plus
+  72 B per triangle of the largest material but the first of a multi-material object (it is
+  copied while the object is cut; obj.rs now cuts from the last material back, so the object
+  is never held twice: 160 -> 106 B per triangle for one object with 4 materials), 700 B per
+  `o`/`g` with faces (360 B empty) plus the loader's 136 B record in its growing list, 1,040 B
+  per `usemtl`, the names once (four times for the first 200, which name layers); ASCII STL
+  +45 B per triangle (f64 corners) and a decoded copy only if the text is not valid UTF-8.
+  *Split* of the largest one-object, one-material layer (`split_bytes`): the merged layers
+  (48 B per triangle + 12 B flat or 36 B smooth normals) plus the welder's and edge pass's
+  tables as split.rs sizes them: hash tables are powers of two at most half full, records
+  grow by an eighth once big. Points and edges come from 8 sample windows of 65,536 faces
+  (OBJ: vertex indices of `f` lines; STL: corner coordinates), +2 %, never above 3 per
+  triangle (or the `v` lines). *BVH*: merged layers + 46 B per triangle + 8 B per piece.
+  Then +64 B per position and 96 B per triangle while feature edges are drawn (up to 1.5M
+  triangles), 3 % headroom on the whole, + the file when it is on the heap (an upload; a
+  mapped file costs none) + 4x the longest OBJ line + the companions as before (`.mtl`
+  decoded text, 384 B per material). M2.8's flat 140-175 B per triangle was 1.4x high for
+  boxes in objects and 2 % low for a soup whose edge table had just doubled (5.6M: 179 B).
 - **calibration** (`noor-core/tests/estimate_calibration.rs`, its own test binary so nothing
-  else allocates while it measures): ten model shapes (triangle soup, a group or material per
-  triangle, long names, empty groups, boxes in objects of 1, 50 and all, binary and ASCII
-  STL); the estimate must cover the measured heap peak and stay within 3x of it.
-  `NOOR_CALIBRATION_SCALE=100` runs them at 2-4M triangles. Measured 2026-12-10: estimate /
-  peak 1.12-2.74 at 20k-200k triangles, 1.21-2.68 at 2-4M. The old constants (320 B per
-  triangle, 3,072 B per group) were 0.5x for STL soup under the edge limit and 3-6x for
-  group-heavy OBJ (an 11 MB file of 140k groups was refused on a busy Windows machine).
-- **budget** = min(40% of physical memory, max(available memory - 2 GiB, available / 2)),
-  never below 256 MB (the half keeps a busy machine with 2.5 GB free able to import a 170 MB
-  model); 6.4 GB on an idle 16 GB machine (Windows `GlobalMemoryStatusEx` with available = min(free
-  physical, free commit), Linux `/proc/meminfo`), 6 GiB when unknown, `NOOR_CORE_MEMORY_MB`
-  overrides; a job may lower it (tests), never raise it. `core_info` reports it.
+  else allocates while it measures): twelve model shapes; the estimate must cover the measured
+  heap peak for every family (no exception for soups any more) and stay within 1.10x of it over
+  the feature-edge limit (1.15x for a group or material per triangle), 3x under it.
+  `NOOR_CALIBRATION_SCALE=100` (release) runs them at 2-4M triangles: 1.01-1.05 for meshes and
+  soups, 1.09-1.13 for group-heavy files. The 5M-40M table is in "Peak memory per triangle".
+- **budget** (comfortable) = min(40% of physical memory, max(available memory - 2 GiB,
+  available / 2)), never below 256 MB; 6.4 GB on an idle 16 GB machine (Windows
+  `GlobalMemoryStatusEx` with available = min(free physical, free commit), Linux
+  `/proc/meminfo`), 6 GiB when unknown, `NOOR_CORE_MEMORY_MB` overrides. **Hard cap** = min(50%
+  of physical memory, what can still be committed - 2 GiB) and never below the budget (Windows:
+  `ullAvailPageFile`, i.e. available RAM plus free page file; Linux MemAvailable + SwapFree;
+  `NOOR_CORE_MEMORY_HARD_MB` overrides). An estimate up to the budget imports; above it and up
+  to the hard cap the core answers `needsMemoryOk` {gb (estimate, rounded up), freeGb
+  (available, rounded down), mtris}: the page asks "This model needs about X GB of memory to
+  open, and Y GB is free now. Other programs may slow down while it opens." with Open anyway /
+  Cancel, and on Open anyway sends the same import again with `openAnyway: true` (a boolean on
+  `core_import` / `core_import_path`; the page never names a figure), which runs with the hard
+  cap as its heap cap. Above the hard cap: `tooBigMemory` as before. A job the heap check stops
+  under the comfortable budget also answers `needsMemoryOk`; a failed reservation does not.
+  A request's `memoryBudget` (tests) is one fixed budget, never raised. `core_info` reports the
+  comfortable budget; `noor-core-cli estimate <file>` prints the estimate and all three figures.
 - **safety net** (re-review R-B1): a counting global allocator (`mem::Counting`) tracks live
   heap bytes; `Progress::cancelled()` also trips once the heap passes the job's start + budget,
   so a misjudged file stops at its budget with `tooBigMemory` (its {gb} never below the
@@ -655,6 +668,28 @@ so it is not in these numbers. 1 GiB = 1,024 MiB = 1.074 GB.
 The 5M rows are after the review fixes (the BVH join no longer holds a copy; the split's tables
 start larger, +6-14 MiB); the 40M rows were measured before them.
 
+M2.9 (estimate model rewrite): heap high-water mark from `NOOR_CORE_MEMTRACE=1` against
+`noor-core-cli estimate`, bytes per triangle (estimate / real). 5.6M and 22.4M sit just past a
+power of two for the split's tables (the worst case), 11.1M just below one (the best):
+
+| Family | 5M | 5.6M | 11.1M | 20M | 22.4M | 40M |
+|---|---|---|---|---|---|---|
+| OBJ boxes, objects of 50 (BVH) | 109 / 102 | | | 109 / 103 | | 109 / 103 |
+| OBJ smooth grid, `vn` per vertex (split) | 151 / 146 | 162 / 157 | 162 / 145 | 151 / 146 | 162 / 157 | 151 / 146 |
+| binary STL, welded boxes (split) | 126 / 122 | 137 / 133 | 137 / 121 | 126 / 122 | 137 / 133 | 126 / 122 |
+| binary STL, welded grid (split) | 126 / 122 | 137 / 133 | 137 / 121 | 126 / 122 | 137 / 133 | |
+| binary STL, soup (split) | 162 / 158 | 184 / 179 | 159 / 154 | 162 / 157 | 184 / 178 | 162 / 157 |
+| OBJ soup (split) | 162 / 158 | 184 / 179 | 159 / 154 | 162 / 157 | 184 / 178 | |
+| OBJ boxes, one object (split) | 126 / 122 | | | 126 / 122 | | |
+| OBJ boxes, one object, 4 materials (parsing) | 109 / 106 | | | 109 / 106 | | |
+| OBJ boxes, object per box (parsing) | 163 / 155 | | | 164 / 156 | | |
+
+Every estimate is at or above the real peak: 1.03x, 1.06x where the BVH is the peak, up to
+1.13x where a table's size falls just under a power of two and the 2 % on the sampled edges
+rounds it up. M2.8's estimate for the 40M boxes was 142 B (1.39x); the 5.6M soup needed 179 B
+against its 175 B. Not measured on Windows: the counts are the allocator's own (`mem::Counting`),
+the same on both.
+
 What changed, all with byte-identical results (native vs TypeScript parity tests):
 
 - **bigalloc.rs**: a heap block of 16 MB or more gets its own address-space reservation (much
@@ -682,7 +717,7 @@ What changed, all with byte-identical results (native vs TypeScript parity tests
   estimate at every parallel level held one estimate per level at once. A parallel join grows
   the left subtree's buffer in place and appends the right one (left + 2 x right at the peak
   instead of 2 x (left + right); review N5).
-- **Estimate**: after parsing, 140 B per triangle for a connected mesh (measured 102-131 B), up
+- **Estimate** (M2.8, replaced by the M2.9 model in "Import budget and clean failure"): after parsing, 140 B per triangle for a connected mesh (measured 102-131 B), up
   to 175 B for a soup of loose triangles (158-170 B), +24 B when an OBJ has smooth normals (`vn`
   for at least one triangle in eight; measured 145-155 B); the larger of the parsing and
   post-parsing peaks, not their sum. How loose a model is comes before parsing: an OBJ's `v`

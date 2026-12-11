@@ -1243,3 +1243,29 @@ mod cache_tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 }
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+
+    /// Over the comfortable budget but within the hard cap: needsMemoryOk with the estimate and
+    /// the memory free now; with open_anyway it imports; over the hard cap: tooBigMemory.
+    #[test]
+    fn needs_memory_ok_then_open_anyway() {
+        let mut obj = String::new();
+        for i in 0..2000 {
+            obj.push_str(&format!("v {i} 0 0\nv {i} 1 0\nv {i} 0 1\nf {} {} {}\n", 3 * i + 1, 3 * i + 2, 3 * i + 3));
+        }
+        let est = estimate("obj", obj.as_bytes()).bytes;
+        let b = Budget { comfortable: est / 2, hard: est * 2, available: 5 << 30, open_anyway: false };
+        let run = |b: Budget| import_budgeted("m.obj", obj.as_bytes(), &[], json!({}), &Progress::new(), b);
+        let e = run(b).err().expect("asks first");
+        assert_eq!(e.code, "needsMemoryOk");
+        assert_eq!(e.params["freeGb"], json!("5.0"));
+        assert_eq!(e.params["gb"], json!(gb_up(est)));
+        assert!(run(Budget { open_anyway: true, ..b }).is_ok());
+        assert_eq!(run(Budget { hard: est / 2, ..b }).err().unwrap().code, "tooBigMemory");
+        assert_eq!(run(Budget::fixed(est / 2)).err().unwrap().code, "tooBigMemory");
+        assert!(run(Budget::fixed(est)).is_ok());
+    }
+}
