@@ -104,7 +104,8 @@ export function coreErrorText(e: unknown): string | null {
 const errorText = (e: unknown) => coreErrorText(e) ?? (e instanceof Error ? e.message : String(e));
 
 /** A model imported for a project being opened, not yet in the scene. */
-export type PreparedModel = { ok: true; commit(): void } | { ok: false; cancelled: boolean; error: string };
+/** `errorText`, when given, re-reads the message in the current language (shown again after a language switch). */
+export type PreparedModel = { ok: true; commit(): void } | { ok: false; cancelled: boolean; error: string; errorText?: () => string };
 
 const baseName = (file: string) => file.replace(/\.[^.]+$/, "");
 

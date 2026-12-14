@@ -9,10 +9,11 @@
  */
 import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
+import { engineErrorText } from "../../engines/errors";
 import { DEFAULT_CONSTRUCTION_SETS, DEFAULT_PROGRAMS } from "../../energy/assemble";
 import { chartSvg, cutHours, dateText, fsi, hourlyCsv, hoursText, iso, tableRows, tempText, thresholdHeads } from "./format";
 import { CONSTRUCTION_SET_IDS, NoRoomsError, PROGRAM_IDS, simulatePowerCut, type PowerCutDeps, type PowerCutResult, type Stage } from "./run";
-import { defaultSettings, normalizeSettings, parseThresholds, PATTERNS, type CutPattern, type PowerCutSettings } from "./scenario";
+import { defaultSettings, ENERGY_TERRAINS, normalizeSettings, type EnergyTerrain, parseThresholds, PATTERNS, type CutPattern, type PowerCutSettings } from "./scenario";
 import { AR, EN, fill, type PStrings } from "./strings";
 
 export const pstr = (): PStrings => (lang() === "ar" ? AR : EN);
@@ -157,6 +158,7 @@ export class PowerCutPanel {
       p === "rotation" ? numIn(T.onH, s.onH, 1, 24, (v) => { this.s.onH = v; }, "onH") : null,
       sel(T.program, s.programId, PROGRAM_IDS.map((id) => [id, programName(id)] as [string, string]), (v) => { this.s.programId = v; }, "program"),
       sel(T.construction, s.constructionSetId, CONSTRUCTION_SET_IDS.map((id) => [id, setName(id)] as [string, string]), (v) => { this.s.constructionSetId = v; }, "construction"),
+      sel(T.terrain, s.terrain, ENERGY_TERRAINS.map((k) => [k, T.terrainNames[k]] as [EnergyTerrain, string]), (v) => { this.s.terrain = v; }, "terrain"),
       field(T.thresholds,
         h("input", { type: "text", value: s.thresholds.join(", "), "data-role": "thresholds", disabled: this.busy, style: "width:100%",
           onchange: (e: Event) => {
@@ -242,7 +244,7 @@ export class PowerCutPanel {
       case "blocked": {
         const st = v.state;
         if (st.ok) break;
-        const text = st.why === "missing" ? fill(T.noEngine, { why: st.detail }).trim()
+        const text = st.why === "missing" ? fill(T.noEngine, { why: engineErrorText(st.detail, lang() === "ar") }).trim()
           : { noApp: T.needsApp, noHostRooms: T.needsRooms, noHostSha: T.needsHash, noModel: T.noModel, noSha: T.noSha }[st.why];
         msg("warn", text, "blocked");
         break;
@@ -250,7 +252,7 @@ export class PowerCutPanel {
       case "running": msg("muted", T.stages[v.stage], "running"); break;
       case "cancelled": msg("warn", T.cancelled, "cancelled"); break;
       case "noRooms": msg("warn", T.noRooms, "no-rooms"); break;
-      case "failed": msg("warn", fill(T.failed, { why: v.why }), "failed"); break;
+      case "failed": msg("warn", fill(T.failed, { why: engineErrorText(v.why, lang() === "ar") }), "failed"); break;
       case "done": break;
     }
     // The last results stay visible under a message (cancelled, failed...), marked out of date when they are.
@@ -318,7 +320,7 @@ export class PowerCutPanel {
       } }, T.saveCsv), msg);
     }
     if (r.notes.length) {
-      el.append(h("details", { class: "small" }, h("summary", {}, T.notesTitle), h("ul", {}, ...r.notes.map((n) => h("li", {}, n)))));
+      el.append(h("details", { class: "small" }, h("summary", {}, T.notesTitle), h("ul", {}, ...r.notes.map((n) => h("li", {}, engineErrorText(n, lang() === "ar"))))));
     }
   }
 
@@ -335,7 +337,7 @@ export class PowerCutPanel {
       comments: [
         "Noor power-cut survival study: simulation estimate (EnergyPlus), not a measurement or a safety guarantee.",
         `Power cut: ${pattern}; ${s.days} day(s) from hour ${r.window.start} of the climate year${r.window.hottestMeanC !== undefined ? " (hottest period of the climate file)" : ""}${r.window.shiftedFromDay !== undefined ? ` (moved earlier from day ${r.window.shiftedFromDay + 1} so that it ends by 31 December)` : ""}. EnergyPlus simulated the period and up to 14 days before it.`,
-        `Program: ${s.programId}; construction set: ${s.constructionSetId}; reference temperatures: ${s.thresholds.join(", ")} C (Noor defaults, not health limits).`,
+        `Program: ${s.programId}; construction set: ${s.constructionSetId}; terrain: ${s.terrain}; reference temperatures: ${s.thresholds.join(", ")} C (Noor defaults, not health limits).`,
         "People, lights and equipment follow the program's schedules during cuts; windows closed; ideal AC (no capacity limit, recovers instantly) when available; mechanical outdoor air stops with the AC.",
         `Climate: ${r.climateLabel}; EnergyPlus ${r.engineVersion}. Operative temperature = mean of air and mean radiant temperature. Each value is the mean over the hour in the hour column (12:00-13:00 = EnergyPlus hour 13). Times: local standard time of the climate file.`,
       ],

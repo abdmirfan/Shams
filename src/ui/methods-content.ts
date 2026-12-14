@@ -15,8 +15,8 @@ import { otherReleaseNotes, weatherElevationLimit, weatherMethod } from "./metho
 import { EN as BRIDGES_EN, AR as BRIDGES_AR } from "../architect/bridges/strings";
 import { EN as COND_EN, AR as COND_AR } from "../architect/condensation/strings";
 
-export type SectionId = "model" | "materials" | "sun" | "sunHours" | "radiation" | "pv" | "sky" | "solarAccess" | "trees" | "groundTemp" | "outdoorComfort" | "daylight" | "crossVent" | "windrose" | "psychro" | "monthly" | "comfort" | "weather" | "future" | "carbon" | "bridges" | "condensation";
-export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "sunHours", "radiation", "pv", "sky", "solarAccess", "trees", "groundTemp", "outdoorComfort", "daylight", "crossVent", "windrose", "psychro", "monthly", "comfort", "weather", "future", "carbon", "bridges", "condensation"];
+export type SectionId = "model" | "materials" | "sun" | "sunHours" | "radiation" | "pv" | "sky" | "solarAccess" | "trees" | "groundTemp" | "outdoorComfort" | "daylight" | "crossVent" | "energy" | "windrose" | "psychro" | "monthly" | "comfort" | "weather" | "future" | "carbon" | "bridges" | "condensation";
+export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "sunHours", "radiation", "pv", "sky", "solarAccess", "trees", "groundTemp", "outdoorComfort", "daylight", "crossVent", "energy", "windrose", "psychro", "monthly", "comfort", "weather", "future", "carbon", "bridges", "condensation"];
 
 export interface Validation {
   /** Four column titles: what, against what, cases, largest difference. */
@@ -158,6 +158,10 @@ export const SOURCES: Record<string, string> = {
   cibseam10: "CIBSE (2005). AM10: Natural ventilation in non-domestic buildings. Chartered Institution of Building Services Engineers (single-sided ventilation by wind, 0.025 A U, and by stack, (C_d A/3) √(g h ΔT/T); 2 K as the design temperature difference).",
   warren85: "Warren, P.R., Parkins, L.M. (1985). Single-sided ventilation through open windows. Proc. ASHRAE/DOE/BTECC conference Thermal Performance of the Exterior Envelopes of Buildings III (the 0.025 A U correlation; as quoted by CIBSE AM10 and BS 5925, paper not read).",
   bs5925: "BS 5925:1991. Code of practice for ventilation principles and designing for natural ventilation. British Standards Institution.",
+  eplus252: "U.S. Department of Energy (2025). EnergyPlus Version 25.2 Engineering Reference and Input Output Reference (conduction transfer functions, DOE-2 and TARP convection, polygon-clipping shading, layered window model, ideal loads air system, local wind speed by terrain). The program itself is bundled unmodified (BSD-3).",
+  ashrae140: "ANSI/ASHRAE Standard 140-2023. Method of Test for Evaluating Building Performance Simulation Software, Section 7 (building thermal envelope and fabric load tests, cases 600-995). Case inputs as encoded in the Modelica Buildings Library BESTEST validation models (values only).",
+  osstd: "NREL (2024). openstudio-standards v0.7.1: U.S. DOE commercial prototype buildings, ASHRAE 90.1-2019 version (space types: loads, schedules, set points, infiltration). BSD-3; values read, no code used.",
+  kiva17: "Kruis, N., Krarti, M. (2017). Three-dimensional accuracy with two-dimensional computation speed: using the Kiva numerical framework to improve foundation heat transfer calculations. Journal of Building Performance Simulation. Also the EnergyPlus Engineering Reference chapter on Foundation:Kiva (the ground model used for ground floors).",
   en16798: "EN 16798-1:2019. Energy performance of buildings, ventilation for buildings, Part 1: indoor environmental input parameters for design and assessment of energy performance of buildings. Adaptive upper limits for buildings without mechanical cooling (annex B), category II: θ_max = 0.33 θ_rm + 18.8 + 3 °C, for θ_rm 10 to 30 °C; running mean with α = 0.8.",
   pythermalcomfort: "Tartarini, F., Schiavon, S. (2020). pythermalcomfort: a Python package for thermal comfort research. SoftwareX 12, 100578. Version 4.8.1 (MIT) was run only to produce reference numbers; its UTCI expression was expanded into the coefficient table of src/climate/utci.ts and the two are compared (test/utci.test.ts).",
 };
@@ -529,6 +533,31 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         },
       },
       {
+        id: "energy",
+        title: "Building energy (EnergyPlus): rooms, model and power-cut study",
+        method:
+          "Energy runs use EnergyPlus [[25.2]], bundled with the desktop app and run on this computer. Rooms come from the model: every closed volume marked as a room (or, when no room is marked, every closed volume of the analysis layers) is a room, if a person fits in it: at least [[1.8 m]] high and at least [[1.5 m²]] of floor (volume ÷ height). Smaller closed solids (fins, water tanks, hoods, columns) become shading objects and are listed with the room issues; volumes under [[0.1 m³]] are dropped. Glass on a room's walls becomes its windows. The ground is taken at the lowest floor. Each room gets a use (program: people, lighting, equipment, outdoor air, heating and cooling set points and their schedules) and a construction set. The four uses (apartment, office, classroom, shop) are the U.S. DOE prototype buildings in their ASHRAE 90.1-2019 version, read as values from NREL's openstudio-standards, with the working week moved to Sunday to Thursday. The default construction set is typical Iraqi construction from Noor's material library: [[240 mm]] brick walls, a concrete slab roof and single clear glazing. Glazing defined by its panes is given to EnergyPlus as panes and gaps. Infiltration is a constant [[0.57]] L/s per m² of outside wall (DOE prototypes). EnergyPlus settings: [[6]] time steps per hour, conduction transfer functions, DOE-2 outside and TARP inside convection, shading by polygon clipping updated every [[30]] days, ground floors through the Kiva ground model. The site terrain (open country, suburbs, city centre; suburbs by default) sets how the climate file's [[10 m]] wind is reduced at each surface. Power-cut study: an ideal air-conditioning system (no capacity limit) holds the use's set points when there is power and is off during each cut; the study period and up to [[14]] days before it are simulated, and each room's hourly operative temperature is compared with the reference temperatures. The panel's notes describe the study's own assumptions.",
+        sources: ["eplus252", "ashrae140", "osstd", "kiva17", "epw", "era5"],
+        limits: [
+          "Rooms are only as good as the model: a room must be a closed, watertight volume. Open shells, rooms drawn as one solid for a whole floor, or walls drawn as separate thin solids give wrong rooms or none; the room issues list says which objects were not used.",
+          "The uses are U.S. prototype buildings on an Iraqi working week, not Iraqi surveys of occupancy or appliance use. Public holidays are not in the calendar.",
+          "Infiltration is a fixed rate: it does not change with wind or with the temperature difference. Windows stay closed in energy runs (natural ventilation is its own analysis), and furniture and contents are not modelled as thermal mass.",
+          "Air does not move between rooms: openings between rooms (air boundaries) are written as walls with their construction.",
+          "Air conditioning in energy runs is ideal: it meets any load at once. Real units have a capacity, a part-load efficiency and need time to recover after a cut; the power-cut panel explains how this shifts its results.",
+          "Results are for one typical climate year (or the project's future weather file), not a record heatwave.",
+        ],
+        validation: {
+          head: ["What was compared", "Against", "Cases", "Largest difference"],
+          rows: [
+            ["Annual heating and cooling loads, ASHRAE Standard 140 Section 7 (cases 600-995), built through Noor's own room and model pipeline", "The standard's acceptance limits", "[[42]] annual loads", "all [[42]] inside the limits (case 900 cooling [[2.53]] MWh, limits [[2.35–2.60]])"],
+            ["Annual loads, the same cases", "EnergyPlus's own Standard 140 results", "[[21]] cases", "cooling [[−1.0 %]] to [[+1.5 %]]; heating [[−4.0 %]] to [[+4.5 %]] (most within [[±1 %]])"],
+            ["Peak hourly cooling, the same cases", "EnergyPlus's own Standard 140 results", "[[21]] cases", "low mass within [[+2.1 %]]; high mass (900, 910, 940) [[+11 %]] to [[+20 %]], not yet explained"],
+            ["Free-floating room temperatures", "The six reference programs' range", "[[10]] minimum, [[6]] maximum", "all inside; maximum [[+0.2]] to [[+2.7 °C]] above EnergyPlus"],
+          ],
+          note: "The power-cut study itself (cuts, times to a reference temperature) has no published reference to compare with; its temperatures come from the EnergyPlus path checked above.",
+        },
+      },
+      {
         id: "windrose",
         title: "Climate charts: wind rose",
         method:
@@ -704,6 +733,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
       title: "Planned analyses",
       items: [
         "Sky dome and radiation rose (they reuse the radiation sky): next.",
+        "Real air-conditioning equipment in energy runs (wall split unit, evaporative air cooler, window AC with heater): built in the energy engine and checked (Honeybee, psychrometric balance), not yet selectable in a panel. Their methods will be added here when they are.",
       ],
     },
     weather: { creditTitle: "Data credit (CC-BY-4.0)", ...era5Credit },
@@ -1039,6 +1069,31 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         },
       },
       {
+        id: "energy",
+        title: "طاقة المبنى (EnergyPlus): الغرف والنموذج ودراسة انقطاع الكهرباء",
+        method:
+          "تستعمل حسابات الطاقة برنامج EnergyPlus [[25.2]] المرفق بتطبيق نور المكتبي، ويعمل على هذا الحاسوب. تؤخذ الغرف من النموذج: كل حجم مغلق معلَّم غرفةً (أو كل حجم مغلق في طبقات التحليل إن لم تُعلَّم أي غرفة) يكون غرفة إذا اتسع لشخص: ارتفاعه [[1.8 م]] على الأقل ومساحة أرضيته (الحجم ÷ الارتفاع) [[1.5 م²]] على الأقل. أما المجسمات المغلقة الأصغر (الزعانف وخزانات الماء والمظلات والأعمدة) فتصبح أجساماً مظلِّلة وتُذكر مع ملاحظات الغرف، وتُهمل الأحجام الأصغر من [[0.1 م³]]. يصبح الزجاج على جدران الغرفة نوافذها، ويؤخذ مستوى الأرض عند أوطأ أرضية. تُعطى كل غرفة استعمالاً (برنامجاً: الأشخاص والإنارة والأجهزة والهواء الخارجي ودرجات ضبط التدفئة والتبريد وجداولها) ومجموعة إنشاءات. الاستعمالات الأربعة (شقة، مكتب، صف دراسي، محل) هي المباني النموذجية لوزارة الطاقة الأمريكية بنسختها وفق ASHRAE 90.1-2019، أُخذت قيمها من openstudio-standards التابع لـ NREL، ونُقل أسبوع العمل إلى الأحد حتى الخميس. مجموعة الإنشاءات الافتراضية هي الإنشاء العراقي النموذجي من مكتبة مواد نور: جدران طابوق [[240 مم]] وسقف بلاطة خرسانية وزجاج مفرد شفاف. يُعطى الزجاج المعرَّف بألواحه إلى EnergyPlus ألواحاً وفجوات. التسرّب ثابت: [[0.57]] لتر/ث لكل م² من الجدار الخارجي (المباني النموذجية). إعدادات EnergyPlus: [[6]] خطوات زمنية في الساعة، ودوال نقل التوصيل، وحمل حراري خارجي بطريقة DOE-2 وداخلي بطريقة TARP، وتظليل بقصّ المضلعات يُحدَّث كل [[30]] يوماً، والأرضيات الملامسة للتربة بنموذج Kiva. تحدد تضاريس الموقع (أرض مفتوحة، ضواحٍ، مركز مدينة؛ الضواحي افتراضياً) مقدار تخفيض رياح ملف المناخ على ارتفاع [[10 م]] عند كل سطح. دراسة انقطاع الكهرباء: منظومة تكييف مثالية (بلا حدّ للقدرة) تحافظ على درجات ضبط الاستعمال حين تتوفر الكهرباء وتتوقف أثناء كل انقطاع؛ تُحسب فترة الدراسة وحتى [[14]] يوماً قبلها، وتُقارن درجة الحرارة التشغيلية لكل غرفة في كل ساعة بدرجات الحرارة المرجعية. تشرح ملاحظات اللوحة افتراضات الدراسة نفسها.",
+        sources: ["eplus252", "ashrae140", "osstd", "kiva17", "epw", "era5"],
+        limits: [
+          "الغرف بجودة النموذج: يجب أن تكون الغرفة حجماً مغلقاً محكماً. القشور المفتوحة، أو رسم طابق كامل مجسماً واحداً، أو رسم الجدران مجسمات رقيقة منفصلة، تعطي غرفاً خاطئة أو لا تعطي غرفاً؛ وتذكر ملاحظات الغرف الأجسام التي لم تُستعمل.",
+          "الاستعمالات مبانٍ نموذجية أمريكية على أسبوع عمل عراقي، لا مسوحات عراقية للإشغال أو للأجهزة. العطل الرسمية ليست في التقويم.",
+          "التسرّب معدّل ثابت لا يتغير مع الرياح ولا مع فرق الحرارة. تبقى النوافذ مغلقة في حسابات الطاقة (للتهوية الطبيعية تحليلها الخاص)، ولا يُحسب الأثاث والمحتويات كتلة حرارية.",
+          "لا ينتقل الهواء بين الغرف: الفتحات بين الغرف (حدود الهواء) تُكتب جدراناً بإنشائها.",
+          "التكييف في حسابات الطاقة مثالي: يلبّي أي حمل فوراً. للأجهزة الحقيقية قدرة محدودة وكفاءة عند الحمل الجزئي وتحتاج وقتاً لتستعيد الحرارة بعد الانقطاع؛ تشرح لوحة انقطاع الكهرباء كيف يغيّر هذا نتائجها.",
+          "النتائج لسنة مناخية نموذجية واحدة (أو لملف الطقس المستقبلي للمشروع)، لا لموجة حرّ قياسية.",
+        ],
+        validation: {
+          head: ["ما قورن", "مقابل", "الحالات", "أكبر فرق"],
+          rows: [
+            ["أحمال التدفئة والتبريد السنوية، المعيار ASHRAE 140 القسم 7 (الحالات 600-995)، مبنية بمسار الغرف والنموذج في نور نفسه", "حدود القبول في المعيار", "[[42]] حملاً سنوياً", "الـ [[42]] كلها ضمن الحدود (تبريد الحالة 900: [[2.53]] ميغاواط ساعة، والحدود [[2.35–2.60]])"],
+            ["الأحمال السنوية، الحالات نفسها", "نتائج EnergyPlus المنشورة للمعيار 140", "[[21]] حالة", "التبريد من [[−1.0 %]] إلى [[+1.5 %]]؛ التدفئة من [[−4.0 %]] إلى [[+4.5 %]] (أغلبها ضمن [[±1 %]])"],
+            ["أقصى حمل تبريد ساعي، الحالات نفسها", "نتائج EnergyPlus المنشورة للمعيار 140", "[[21]] حالة", "الكتلة الخفيفة ضمن [[+2.1 %]]؛ الكتلة الثقيلة (900 و910 و940) من [[+11 %]] إلى [[+20 %]]، ولم يُفسَّر بعد"],
+            ["درجات حرارة الغرف بلا تكييف", "مدى البرامج المرجعية الستة", "[[10]] دنيا، [[6]] عليا", "كلها ضمن المدى؛ العليا أعلى من EnergyPlus بـ [[+0.2]] إلى [[+2.7 °C]]"],
+          ],
+          note: "دراسة انقطاع الكهرباء نفسها (الانقطاعات، والوقت حتى درجة مرجعية) لا مرجع منشوراً لمقارنتها؛ درجات حرارتها تأتي من مسار EnergyPlus المفحوص أعلاه.",
+        },
+      },
+      {
         id: "windrose",
         title: "المخططات المناخية: وردة الرياح",
         method:
@@ -1214,6 +1269,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
       title: "تحليلات مخطط لها",
       items: [
         "قبة السماء ووردة الإشعاع (تعيدان استخدام سماء الإشعاع): قريباً.",
+        "أجهزة تكييف حقيقية في حسابات الطاقة (سبلت جداري، مبردة هواء، مكيف شباك مع مدفأة): مبنية في محرك الطاقة ومفحوصة (مقارنة بـ Honeybee وبالتوازن السايكرومتري)، لكن لا يمكن اختيارها من لوحة بعد. ستضاف طرق حسابها هنا حين يمكن ذلك.",
       ],
     },
     weather: { creditTitle: "إسناد البيانات (CC-BY-4.0)", ...era5Credit },

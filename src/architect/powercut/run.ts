@@ -22,7 +22,7 @@ import type { EnergyRun, EnergyRunInput } from "../../energy/run";
 import type { RunOptions } from "../../energy/results";
 import type { RunEngineOptions } from "../../engines/runner";
 import { roomMetrics, worstRoom, type RoomMetrics } from "./metrics";
-import { buildAvailability, cutsFor, dateOf, LEAD_IN_DAYS, runPeriodOf, sliceWindow, studyWindow, type Cut, type PowerCutSettings, type StudyWindow } from "./scenario";
+import { buildAvailability, cutsFor, dateOf, LEAD_IN_DAYS, runPeriodOf, sliceWindow, studyWindow, type Cut, type PowerCutSettings, type StudyWindow, EPLUS_TERRAIN } from "./scenario";
 
 export type Stage = "rooms" | "climate" | "model" | "scenario" | "baseline" | "results";
 
@@ -114,7 +114,7 @@ export async function simulatePowerCut(
   const built = buildEnergyModel(input, { northDeg: deps.northDeg(), modelSha, programId: s.programId, constructionSetId: s.constructionSetId });
   const thermal = deps.thermal();
   const site = { name: epw.location.city || "Site", latitude: epw.location.lat, longitude: epw.location.lon, timeZone: epw.location.tz, elevation: epw.location.elevation };
-  const common = { model: built.model, thermal, site, epwText, climateRelease: deps.climateRelease() };
+  const common = { model: built.model, thermal, site, epwText, climateRelease: deps.climateRelease(), terrain: EPLUS_TERRAIN[s.terrain] };
   const free = s.pattern === "freeRunning";
   const scenarioOptions: RunOptions = free ? { mode: "free-running", runPeriod } : { mode: "ideal-loads", availability: buildAvailability(window, cuts), runPeriod };
 

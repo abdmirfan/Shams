@@ -105,6 +105,12 @@ room-humidity shut-off. Results: total (enthalpy) cooling per room, heater heat,
   reach 24-26 °C on hot afternoons: hottest hour 50.8 °C outdoor -> 32.1 °C supply).
 - Review (`reviews/review-evaporative-cooler.md`): no blockers; run notes now cover dry and humid afternoons, all-year
   thermostat operation, missing humidity shut-off (Basra rooms reach 91-93 % RH) and heater-less rooms.
+- Humidity cut-off, decided 2026-12-14 (forgotten-updates audit): **no cut-off by default**; `shutOffRh` stays an
+  option and every run with a cooler without it gets the run note (EN/AR) to check room humidity. Reason: there is no
+  cited figure for when Iraqi users switch coolers off, and a guessed one would change the results silently; in
+  Baghdad's dry summer it rarely matters, in Basra it does (rooms reach 91-93 % RH). When coolers become selectable in a
+  panel, the panel must show the humidity result and offer the cut-off, and Methods must state the default. Irfan may
+  overrule (a fixed RH, or ASHRAE 55's 0.012 kg/kg humidity-ratio limit, which would stop the cooler on most afternoons).
 - Open: pump power for Iraqi coolers (EnergyPlus's 90 W per m³/s gives 150 W for a 6000 m³/h unit, likely high; no cited
   figure); fan power of real Iraqi units; the program's outdoor air is still added separately while the cooler runs (small
   next to 30 ACH).

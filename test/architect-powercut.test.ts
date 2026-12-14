@@ -209,7 +209,7 @@ describe("settings", () => {
   });
   it("clamps and validates each field", () => {
     const s = normalizeSettings({ window: "date", month: 2, day: 31, days: 40, pattern: "once", startHour: 30, durationH: 1000, onH: 0, offH: 99, programId: "office", constructionSetId: "bad id!", thresholds: [35, 32, 32, 70, "x"], baseline: false });
-    expect(s).toEqual({ v: 1, window: "date", month: 2, day: 28, days: 14, pattern: "once", startHour: 23, durationH: 14 * 24 - 23, onH: 1, offH: 24, programId: "office", constructionSetId: "iraq-typical", thresholds: [32, 35], baseline: false });
+    expect(s).toEqual({ v: 1, window: "date", month: 2, day: 28, days: 14, pattern: "once", startHour: 23, durationH: 14 * 24 - 23, onH: 1, offH: 24, programId: "office", constructionSetId: "iraq-typical", thresholds: [32, 35], baseline: false, terrain: "suburbs" });
     expect(normalizeSettings({ pattern: "daily", durationH: 30 }).durationH).toBe(24);
     expect(normalizeSettings({ pattern: "nope" }).pattern).toBe("daily");
     expect(normalizeSettings({ programId: "school" }, { programs: ["apartment", "office"] }).programId).toBe("apartment");

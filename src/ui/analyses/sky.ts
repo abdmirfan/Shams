@@ -11,13 +11,14 @@
  * then SVF and the summer sun hours at the samples run in the workers.
  */
 import * as THREE from "three";
+import { engineErrorText } from "../../engines/errors";
 import {
   analysisPool, isColorSetName, niceRange, paletteFor, sunVectors, USER_COLORSETS, type AnalysisGrid, type ColorSetName, type Legend, type SunHoursPool,
 } from "../../analysis";
 import { STACKED_FACES } from "../../analysis/context";
 import { collectMeshInputs, drawGeometry } from "../../analysis/prepare";
 import type { Cell } from "../../export/csv";
-import { fmt, t } from "../../i18n";
+import { fmt, lang, t } from "../../i18n";
 import { runSvf, SVF_RAYS, type SkyMeasure } from "../../urban/svf";
 import { onTreesChanged, trees } from "../../urban/treestore";
 import { resultMaterial } from "../../viewport/resultmaterial";
@@ -403,7 +404,7 @@ export class SkyPanel implements AnalysisPanel {
     el.append(this.advanced(busy), methodsLink("sky"));
     if (busy) el.append(...this.busyEls());
     else el.append(h("button", { class: "btn primary wide", onclick: () => void this.run() }, this.result ? T.rerun : T.run));
-    if (this.error) el.append(h("p", { class: "error" }, this.error));
+    if (this.error) el.append(h("p", { class: "error" }, engineErrorText(this.error, lang() === "ar")));
     if (this.result) el.append(...this.resultsEl(this.result, busy));
     el.append(...this.canyonEl(busy));
     if (this.message) el.append(h("p", { class: this.message.ok ? "export-done" : "error" }, h("bdi", {}, this.message.text)));

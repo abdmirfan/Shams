@@ -140,7 +140,7 @@ Licence: BSD-3 style with a name clause: Noor refers to it as "EnergyPlus versio
 **Rooms**
 - Vertices are welded (1 mm) and T-junctions split; a vertex grid keeps this fast on big meshes.
 - Each closed, orientable shell becomes one room, oriented outward. Shells that only touch are separate rooms; a shell inside another one is "hollow".
-- A shell is a room only if it is person-sized: bounding-box height at least `MIN_ROOM_HEIGHT_M` (1.8 m) and volume/height at least `MIN_ROOM_FLOOR_M2` (1.5 m²). Smaller shells (fins, tanks) become attached shades with the issue `not-a-room` (main a678bb0).
+- A shell is a room only if it is person-sized: bounding-box height at least `MIN_ROOM_HEIGHT_M` (1.8 m) and volume/height at least `MIN_ROOM_FLOOR_M2` (1.5 m²). An object none of whose shells is person-sized (fins, tanks, hoods, columns) becomes an attached shade with the issue `not-a-room`. In an object that also has a person-sized shell, the small shells are dropped (issue `not-a-room`), neither room nor shade; shells under 0.1 m³ give `tiny`. Users see the rule in Methods (Building energy) and in the room issue text (EN/AR) (main a678bb0).
 - Coplanar triangles within 1° become one face.
 - Face type comes from tilt: under 60° from up is a roof, over 130° a floor, otherwise a wall.
 - Refused objects get EN/AR issues.
@@ -227,7 +227,7 @@ Plan and progress: `docs/energy-hvac.md`. Run mode `"hvac"` writes each room's s
   - `noMass` layers (`Material:NoMass`);
   - `radiantFraction` on equipment;
   - sub-hourly day schedules;
-  - the `terrain` option on `writeIdf`. The default stays "City"; terrain moved BESTEST cooling by up to 10 %, so the app should let the user set it.
+  - the `terrain` option on `writeIdf`. The engine default stays "City" (Honeybee's, used by the BESTEST and Honeybee checks); terrain moved BESTEST cooling by up to 10 %. The power-cut panel passes the user's choice (Open country / Suburbs / City centre, default Suburbs as the app's other wind-based panels; forgotten-updates audit 2026-12-14).
 - `Program.ventilationFan {m3sPerArea, scheduleId}`: a plain outdoor-air fan (ZoneVentilation:DesignFlowRate, intake, no fan heat), runs in free-running mode too; for night flushing.
 - In-depth diagnostic cases (195-440, 800-810) are not built.
 

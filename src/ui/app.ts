@@ -4,6 +4,7 @@
  */
 import * as THREE from "three";
 import { fmt, lang, onLang, setLang, t } from "../i18n";
+import { engineErrorText } from "../engines/errors";
 import { RoomStore } from "../energy/room-store";
 import type { RoomIssue } from "../energy/rooms";
 import iconDark from "../assets/brand/icon-dark.svg";
@@ -70,6 +71,9 @@ const RAIL: { id: RailId; icon: string; ready: boolean }[] = [
   { id: "export", icon: "⇩", ready: true },
 ];
 
+/** A panel message: fixed text, or a function that writes it in the current language. */
+const msgText = (m: string | (() => string)) => (typeof m === "function" ? m() : m);
+
 interface State {
   site: Site;
   north: number;
@@ -82,7 +86,8 @@ interface State {
   playing: boolean;
   model: ImportedModel | null;
   busy: string | null;
-  error: string | null;
+  /** The message under the model panel; a function is read again on every draw, so it follows a language switch. */
+  error: string | (() => string) | null;
   /** Time-bar options, remembered between sessions. */
   timeOpts: TimeOptions;
   timeOptsOpen: boolean;
@@ -610,7 +615,7 @@ export class App implements ProjectHost {
       el.append(h("p", { class: "muted", role: "status" }, this.s.busy));
       if (this.importAbort) el.append(h("button", { class: "btn", onclick: () => this.importAbort?.abort() }, T.report.cancelImport));
     }
-    if (this.s.error) el.append(h("p", { class: "error" }, this.s.error));
+    if (this.s.error) el.append(h("p", { class: "error" }, msgText(this.s.error)));
     const m = this.s.model;
     if (!m) {
       el.append(h("p", { class: "muted" }, T.openHint));
@@ -829,7 +834,8 @@ export class App implements ProjectHost {
     try {
       await this.rooms.rooms();
     } catch (e) {
-      this.s.error = fmt(t().rooms.failed, { why: e instanceof Error ? e.message : String(e) });
+      const why = e instanceof Error ? e.message : String(e);
+      this.s.error = () => fmt(t().rooms.failed, { why: engineErrorText(why, lang() === "ar") });
     } finally {
       this.roomsBusy = false;
       if (this.s.rail === "model") this.renderPanel();
@@ -1209,7 +1215,7 @@ export class App implements ProjectHost {
   async load(file: File | DiskFile, companions: (File | DiskFile)[] = [], parse: ParseOptions = this.parseOpts) {
     const r = await this.importStaged(file, companions, parse);
     if (r.ok) r.commit();
-    else this.s.error = r.error;
+    else this.s.error = r.errorText ?? r.error;
     this.renderPanel();
     this.renderHeader();
   }
@@ -1296,13 +1302,14 @@ export class App implements ProjectHost {
         },
       };
     } catch (err) {
-      let error: string;
+      let errorText: () => string;
       if (err instanceof ImportError && err.code in T.importErr) {
-        error = fmt(T.importErr[err.code as keyof typeof T.importErr], err.params);
+        const code = err.code as keyof typeof T.importErr, params = err.params;
+        errorText = () => fmt(t().importErr[code], params);
         if (err.params.detail) console.warn(err.params.detail);
-      } else error = err instanceof Error ? err.message : String(err);
+      } else { const m = err instanceof Error ? err.message : String(err); errorText = () => m; }
       console.error(err);
-      return { ok: false, cancelled: (err instanceof ImportError && err.code === "aborted") || abort.signal.aborted, error };
+      return { ok: false, cancelled: (err instanceof ImportError && err.code === "aborted") || abort.signal.aborted, error: errorText(), errorText };
     } finally {
       task.done();
       if (this.importAbort === abort) this.importAbort = null;
@@ -1439,10 +1446,10 @@ export class App implements ProjectHost {
     const dropped = rep && s.model ? applyProjectRoles(s.model.root, p.layerRoles, p.objectRoles, p.objectCounts) : [];
     if (rep && s.model) applyProjectGroups(s.model.root, p.objectGroups, p.objectCounts, p.groupHintDismissed);
     if (rep && s.model) applyProjectGlass(s.model.root, p.objectGlass, p.objectCounts, p.glassTransmits);
-    if (dropped.length) this.s.error = fmt(t().assign.dropped, { layers: dropped.join(", ") });
+    if (dropped.length) this.s.error = () => fmt(t().assign.dropped, { layers: dropped.join(", ") });
     const mats = applyProjectMaterials(s.model?.root ?? null, p.materials); // also loads the project's custom materials
-    if (mats.dropped.length) this.s.error = fmt(mt().dropped, { layers: mats.dropped.join(", ") });
-    else if (mats.unknown.length) this.s.error = fmt(mt().unknownIds, { ids: mats.unknown.join(", ") });
+    if (mats.dropped.length) this.s.error = () => fmt(mt().dropped, { layers: mats.dropped.join(", ") });
+    else if (mats.unknown.length) this.s.error = () => fmt(mt().unknownIds, { ids: mats.unknown.join(", ") });
     this.climate?.reset(); // a project may use another city: its own climate file
     // Older project files have no panel settings: they open with the defaults, not with the previous project's.
     this.radiation?.applySettings(p.radiationSettings ?? this.defaultSettings.rad);
@@ -1498,7 +1505,7 @@ export class App implements ProjectHost {
   /** Imports model bytes the same way as a dropped file. Returns an error message, or null. */
   async loadModel(name: string, data: Blob | Uint8Array, companions: BlobFile[] = [], parse?: ParseOptions): Promise<string | null> {
     await this.load(new File([data as BlobPart], name), companions.map((c) => new File([c.data as BlobPart], c.name)), parse ?? this.parseOpts);
-    return this.s.error;
+    return this.s.error === null ? null : msgText(this.s.error);
   }
 
   /** Sun hours, radiation or an analysis panel is running. */
