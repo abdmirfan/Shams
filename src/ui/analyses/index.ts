@@ -32,6 +32,7 @@ import { OVERHEATING_MODULE } from "../../architect/overheating/module";
 import { COMPLIANCE_MODULE } from "../../architect/compliance/module";
 import { BRIDGES_MODULE } from "../../architect/bridges/module";
 import { POWERCUT_MODULE } from "../../architect/powercut/module";
+import { ANNUAL_MODULE } from "../../architect/annual/module";
 import { BOOKLET_MODULE } from "../../architect/booklet/module";
 import { MASSING_MODULE } from "../../architect/massing/module";
 import { CODEPACKS_MODULE } from "../../architect/codepacks/module";
@@ -89,4 +90,4 @@ export interface AnalysisModule {
 }
 
 /** All V2 analysis panels, in display order within each tab. */
-export const ANALYSES: AnalysisModule[] = [pvModule, daylightModule, skyModule, solarAccessModule, treesModule, groundTempModule, comfortMapModule, crossVentModule, SHADING_MODULE, CONDENSATION_MODULE, FUTURE_MODULE, OVERHEATING_MODULE, COMPLIANCE_MODULE, CARBON_MODULE, BRIDGES_MODULE, POWERCUT_MODULE, BOOKLET_MODULE, MASSING_MODULE, CODEPACKS_MODULE];
+export const ANALYSES: AnalysisModule[] = [pvModule, daylightModule, skyModule, solarAccessModule, treesModule, groundTempModule, comfortMapModule, crossVentModule, SHADING_MODULE, CONDENSATION_MODULE, FUTURE_MODULE, OVERHEATING_MODULE, COMPLIANCE_MODULE, CARBON_MODULE, BRIDGES_MODULE, ANNUAL_MODULE, POWERCUT_MODULE, BOOKLET_MODULE, MASSING_MODULE, CODEPACKS_MODULE];

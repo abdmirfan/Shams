@@ -265,6 +265,12 @@ Still open (need Irfan or a later stage):
 - The overheating check panel is never fed room temperatures (setOverheatingSource has no caller): it cannot show
   results in the app. Needs a full-year energy run panel (or feeding it from the power-cut run).
 - HVAC systems are engine-only: no panel runs mode "hvac".
+- 2026-12-15 DONE: full-year energy panel (Energy tab, src/architect/annual/): AC picker (split 90.1-2019, evaporative
+  wood-wool / honeycomb, window AC EER 8.5, ideal, none), program/construction/terrain, one EnergyPlus run over the
+  year, energy by use and carrier, EUI, peaks, unmet hours, water, per-room table, CSV; feeds the overheating check
+  (setOverheatingSource), withdrawn on a model change. Methods energy section + limits updated, Planned item removed.
+  Open: one system for all rooms (no per-room picker), all rooms TM52 role in the overheating check (no TM59 roles),
+  monthly loads not shown, not yet run against real EnergyPlus on Windows (cloud tests use a fake engine).
 - Uncited values unchanged (no new sources found): Iraqi installed split/window efficiencies, cooler pump (90 W per
   m³/s) and fan power, ductless indoor-fan power, size-dependent efficiency.
 - Exports: table-shaped ResultExport (power-cut, overheating) and multi-page PDF in src/export/pdf.ts: feature work,

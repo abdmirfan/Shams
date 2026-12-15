@@ -109,8 +109,9 @@ room-humidity shut-off. Results: total (enthalpy) cooling per room, heater heat,
   option and every run with a cooler without it gets the run note (EN/AR) to check room humidity. Reason: there is no
   cited figure for when Iraqi users switch coolers off, and a guessed one would change the results silently; in
   Baghdad's dry summer it rarely matters, in Basra it does (rooms reach 91-93 % RH). When coolers become selectable in a
-  panel, the panel must show the humidity result and offer the cut-off, and Methods must state the default. Irfan may
-  overrule (a fixed RH, or ASHRAE 55's 0.012 kg/kg humidity-ratio limit, which would stop the cooler on most afternoons).
+  panel, the panel must show the humidity result and offer the cut-off, and Methods must state the default (done
+  2026-12-15: the full-year energy panel shows each room's highest humidity, offers the limit, and Methods says there is
+  none by default). Irfan may overrule (a fixed RH, or ASHRAE 55's 0.012 kg/kg humidity-ratio limit, which would stop the cooler on most afternoons).
 - Open: pump power for Iraqi coolers (EnergyPlus's 90 W per m³/s gives 150 W for a 6000 m³/h unit, likely high; no cited
   figure); fan power of real Iraqi units; the program's outdoor air is still added separately while the cooler runs (small
   next to 30 ACH).

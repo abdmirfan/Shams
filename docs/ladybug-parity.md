@@ -17,7 +17,7 @@ Component names follow Ladybug 1.x Grasshopper ("LB …"). The list was written 
 
 ## Summary (counted from the tables below)
 
-Statuses in sections 1-9 re-checked against the code on main on 2026-12-14 (forgotten-updates audit). Sections 10-14 are plans and scope notes; their progress is in PROGRESS.md and the docs they name.
+Statuses in sections 1-9 re-checked against the code on main on 2026-12-14 (forgotten-updates audit); energy rows updated 2026-12-15 (full-year energy panel). Sections 10-14 are plans and scope notes; their progress is in PROGRESS.md and the docs they name.
 
 | Area | Done | Engine only | WIP | v1 | v1.x | v2 | v3 | No |
 |---|---|---|---|---|---|---|---|---|
@@ -28,7 +28,7 @@ Statuses in sections 1-9 re-checked against the code on main on 2026-12-14 (forg
 | Geometry studies | 7 | 0 | 0 | 2 | 6 | 2 | 0 | 0 |
 | Data tools | 5 | 0 | 0 | 0 | 4 | 0 | 0 | 1 |
 | Solar energy | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Energy simulation | 9 | 2 | 0 | 0 | 0 | 0 | 1 | 0 |
+| Energy simulation | 11 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |
 | Daylight | 5 | 0 | 0 | 1 | 2 | 1 | 0 | 0 |
 
 ## 1. Weather and location (LB category 0 "Import")
@@ -161,10 +161,10 @@ Engine: bundled EnergyPlus, run as a separate executable on the user's machine. 
 | Programs and schedules (residential, studio, office, school) | **Done** (apartment, office, classroom, retail from the DOE prototypes, Iraqi week; `src/energy/programs-data.ts`) | – |
 | Ideal air loads (heating and cooling demand, no HVAC detail) | **Done** (engine; used by the power-cut study) | – |
 | IDF writer + EnergyPlus run + SQL/CSV result reader | **Done** (`src/energy/idf.ts`, `run.ts`, ESO reader in `src-tauri/noor-engines`) | – |
-| Results: annual energy use, monthly loads, peak loads, energy use intensity | **Engine only**: `EnergyResult` carries them (`src/energy/results.ts`), but no panel runs a full-year energy study yet. | 3 |
-| Free-running (no HVAC) indoor temperatures + adaptive comfort hours | **Done** for free-running temperatures (power-cut study, "no AC at all"). The overheating check (TM52/TM59, fixed thresholds) is built but **not wired**: no panel feeds it room temperatures yet. | 1 |
+| Results: annual energy use, monthly loads, peak loads, energy use intensity | **Done**: full-year energy panel (Energy tab, `src/architect/annual/`): energy by use and carrier, EUI, peaks, unmet hours, cooler water, per-room loads, CSV. Monthly loads are not shown yet. | – |
+| Free-running (no HVAC) indoor temperatures + adaptive comfort hours | **Done** for free-running temperatures (power-cut study, "no AC at all"). The overheating check (TM52/TM59, fixed thresholds) reads the room temperatures of the last full-year energy run. Rooms all get the TM52 (non-domestic) role for now: no TM59 room roles yet. | 1 |
 | Natural ventilation via EnergyPlus airflow network | **Done** as Noor's own room airflow model, checked against EnergyPlus AirflowNetwork within 1.2 % (ventilation panel). AFN inside energy runs is still **v3**. | 6 |
-| Detailed HVAC systems (split units, VRF) | **Engine only**: split heat pump, evaporative cooler, window AC + heater built and checked (`src/energy/hvac/`, docs/energy-hvac.md); not selectable in a panel. VRF and larger systems are next. | 8 |
+| Detailed HVAC systems (split units, VRF) | **Done** for split heat pump, evaporative cooler, window AC + heater (`src/energy/hvac/`, docs/energy-hvac.md), selectable in the full-year energy panel (one system for all conditioned rooms). VRF and larger systems are next. | 8 |
 | Shading and orientation parametric energy comparisons | **v3** | 4 |
 | Validation (ASHRAE 140 BESTEST cases + Honeybee comparison) | **Done**: all 42 Standard 140 annual loads in limits; Honeybee HVAC twins equal (docs/engines.md, `validation/honeybee-hvac`). Open: high-mass peak cooling +11-20 %. | – |
 
