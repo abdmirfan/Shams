@@ -51,7 +51,17 @@ export interface PowerCutSettings {
   thresholds: number[];
   /** Also run the same model with the AC always available, for comparison. */
   baseline: boolean;
+  /**
+   * Terrain around the site, for EnergyPlus's wind speed at each surface (outside convection,
+   * infiltration that depends on wind). Suburbs by default, as in Noor's other wind-based panels.
+   */
+  terrain: EnergyTerrain;
 }
+
+/** EnergyPlus Building terrain classes offered (Engineering Reference, Local Wind Speed Calculations). */
+export const ENERGY_TERRAINS = ["country", "suburbs", "city"] as const;
+export type EnergyTerrain = (typeof ENERGY_TERRAINS)[number];
+export const EPLUS_TERRAIN: Record<EnergyTerrain, "Country" | "Suburbs" | "City"> = { country: "Country", suburbs: "Suburbs", city: "City" };
 
 /** Noor's defaults: round reference levels and an example cut, not a claim about any grid's schedule. */
 export const DEFAULT_THRESHOLDS = [32, 35];
@@ -61,7 +71,7 @@ export function defaultSettings(): PowerCutSettings {
     v: 1, window: "hottest", month: 7, day: 15, days: 7,
     pattern: "daily", startHour: 12, durationH: 6, onH: 4, offH: 4,
     programId: "apartment", constructionSetId: "iraq-typical",
-    thresholds: [...DEFAULT_THRESHOLDS], baseline: true,
+    thresholds: [...DEFAULT_THRESHOLDS], baseline: true, terrain: "suburbs",
   };
 }
 
@@ -111,6 +121,7 @@ export function normalizeSettings(s: unknown, ids: { programs?: string[]; constr
     constructionSetId: pick(o.constructionSetId, ids.constructionSets, d.constructionSetId),
     thresholds: th ?? d.thresholds,
     baseline: typeof o.baseline === "boolean" ? o.baseline : d.baseline,
+    terrain: ENERGY_TERRAINS.includes(o.terrain as EnergyTerrain) ? (o.terrain as EnergyTerrain) : d.terrain,
   };
 }
 

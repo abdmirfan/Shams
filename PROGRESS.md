@@ -247,26 +247,29 @@ Main build state at the pause (main 10f8ad6):
   face-level glass, full-app audit, native IFC/3DM for 2 GB, live-link manual tests. No installer.
 
 ## LAST STEP BEFORE BUILD 2 IS FINISHED: "forgotten updates" audit (Irfan 2026-12-11 21:44 Baghdad)
-Do this after every other V2 task and before the Build 2 installer. Check that everything added in
-V2 reached the docs, the Methods page, the translations and the tests:
-- Methods entries: window-AC curve correction (EIR-fFF normalised; Honeybee's window AC ~13 % worse
-  than its EER), evaporative cooler method (ResearchSpecial pad, 100 % OA, water meter), split-unit
-  cooling curves extended to 55 °C (ORNL high-ambient tests), natural ventilation (AM10 stack H/18).
-- Site terrain setting in the UI: EnergyPlus terrain is hard-coded City; City vs Country moves
-  cooling ~10 %. Needs a project setting + Methods line.
-- Uncited values: typical older Iraqi split-unit efficiency, evaporative-cooler pump and fan power
-  (90 W/(m³/s) likely high), ductless fan power, size-dependent efficiency.
-- Evaporative cooler humidity cut-off: only a warning now; decide and document the behaviour.
-- Arabic labels and Arabic failure texts on every new panel (power-cut failures are English in the
-  Arabic UI today); "Import cancelled" line not re-translated on a language switch.
-- docs/ladybug-parity.md up to date with everything V2 added.
-- The person-sized room rule (closed shells under 1.8 m high or 1.5 m² floor become shading
-  objects, issue "not-a-room") in Methods and docs/engines.md.
-- Exports: table-shaped ResultExport (power-cut, overheating), multi-page PDF in src/export/pdf.ts
-  (booklet pages are images only today).
-- BESTEST case 900 cooling (2.76 vs 2.35-2.60 MWh) fixed properly before calling the energy path
-  validated; Methods entries for every E2 HVAC system.
-- Anything else added in V2 and not carried into docs, Methods, translations, notices or tests.
+Done 2026-12-14 (cloud, branch claude/project-thread-uo7gpb):
+- Methods: new section "Building energy (EnergyPlus)" EN/AR: person-sized room rule (1.8 m / 1.5 m², not-a-room
+  shades), programs (DOE prototypes, Sun-Thu week), iraq-typical set, glazing as panes, infiltration, EnergyPlus
+  settings, Kiva, terrain, power-cut method, BESTEST validation table; sources eplus252, ashrae140, osstd, kiva17.
+  HVAC systems (split, evaporative cooler, window AC) listed under "Planned" because no panel can select them yet;
+  their methods stay in docs/energy-hvac.md until a panel runs them. Natural ventilation (AM10 stack) was already in Methods.
+- Site terrain: power-cut panel setting (Open country / Suburbs / City centre, default Suburbs like the other wind
+  panels), saved in the project, passed to EnergyPlus; panel assumptions text EN/AR; docs/engines.md.
+- Evaporative-cooler humidity cut-off: decided "no default cut-off, option + run note", reasons in docs/energy-hvac.md.
+- Arabic: src/engines/errors.ts translates engine/energy failure texts and run notes (power-cut, daylight, sky view,
+  room making); the model panel's messages (import errors incl. "Import cancelled", room failures, dropped layers)
+  are re-read on a language switch.
+- docs/ladybug-parity.md sections 1-9 re-checked against the code, summary recounted, "Engine only" status added.
+- docs/engines.md room rule made exact (small shells inside a room object are dropped, not shaded).
+Still open (need Irfan or a later stage):
+- The overheating check panel is never fed room temperatures (setOverheatingSource has no caller): it cannot show
+  results in the app. Needs a full-year energy run panel (or feeding it from the power-cut run).
+- HVAC systems are engine-only: no panel runs mode "hvac".
+- Uncited values unchanged (no new sources found): Iraqi installed split/window efficiencies, cooler pump (90 W per
+  m³/s) and fan power, ductless indoor-fan power, size-dependent efficiency.
+- Exports: table-shaped ResultExport (power-cut, overheating) and multi-page PDF in src/export/pdf.ts: feature work,
+  not done in the audit.
+- BESTEST high-mass peak cooling +11-20 % vs EnergyPlus's own result: unexplained.
 
 ## Known gaps / next steps
 - Tauri CSP: `script-src` has `'unsafe-eval'` because rhino3dm's embind glue builds functions with `new Function` (review B1); `'wasm-unsafe-eval'` is for all wasm (rhino3dm, web-ifc, Draco, meshopt). web-ifc runs single-threaded (no SharedArrayBuffer, no workers, no blob:); the Draco decoder starts its own blob: workers, already covered by `worker-src 'self' blob:`.

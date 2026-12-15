@@ -19,6 +19,7 @@
  * model or the sensors is in a worker or sliced (test/daylight/mainthread.test.ts measures it).
  */
 import * as THREE from "three";
+import { engineErrorText } from "../../engines/errors";
 import {
   analysisPool, filterGrid, isColorSetName, niceRange, paletteFor, USER_COLORSETS, type AnalysisGrid, type ColorSetName, type Legend, type SunHoursPool,
 } from "../../analysis";
@@ -454,7 +455,7 @@ export class DaylightPanel implements AnalysisPanel {
     el.append(this.advanced(busy), methodsLink("daylight"));
     if (busy) el.append(...this.busyEls());
     else el.append(h("button", { class: "btn primary wide", disabled: !ready, onclick: () => void this.run() }, this.result ? T.rerun : T.run));
-    if (this.error) el.append(h("p", { class: "error" }, this.error));
+    if (this.error) el.append(h("p", { class: "error" }, engineErrorText(this.error, lang() === "ar")));
     if (this.result) el.append(...this.resultsEl(this.result, busy));
     if (this.message) el.append(h("p", { class: this.message.ok ? "export-done" : "error" }, h("bdi", {}, this.message.text)));
   }

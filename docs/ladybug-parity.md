@@ -3,7 +3,8 @@
 Goal (Irfan, 2026-12-06, widened 2026-12-08): Noor should do everything Ladybug, Honeybee and Dragonfly can, including full district energy modelling (section 10). Until the licence question in section 10 is settled, all code is our own. Ladybug and Honeybee serve only as references to validate against. The bundled engines are Radiance (Radiance licence, BSD-style) and, later, EnergyPlus (BSD-3 with a naming clause: a modified build may not be called "EnergyPlus").
 
 Status key:
-- **Done**: shipped in the current build.
+- **Done**: in the code on main and reachable in the app (or, where marked, inside another tool).
+- **Engine only**: built and tested in the engine, but no panel runs it yet.
 - **WIP**: being built now.
 - **v1**: in the first release.
 - **v1.x**: a point release soon after v1.
@@ -16,17 +17,19 @@ Component names follow Ladybug 1.x Grasshopper ("LB …"). The list was written 
 
 ## Summary (counted from the tables below)
 
-| Area | Done | WIP | v1 | v1.x | v2 | v3 | No |
-|---|---|---|---|---|---|---|---|
-| Weather and location | 5 | 2 | 0 | 5 | 2 | 0 | 1 |
-| Sun | 3 | 0 | 0 | 1 | 0 | 0 | 0 |
-| Climate charts | 0 | 5 | 0 | 7 | 1 | 0 | 0 |
-| Comfort | 0 | 2 | 0 | 9 | 5 | 0 | 0 |
-| Geometry studies | 4 | 0 | 3 | 7 | 3 | 0 | 0 |
-| Data tools | 0 | 3 | 0 | 6 | 0 | 0 | 1 |
-| Solar energy | 0 | 0 | 0 | 4 | 0 | 0 | 0 |
-| Energy simulation | 0 | 0 | 0 | 0 | 9 | 3 | 0 |
-| Daylight | 0 | 0 | 3 | 4 | 2 | 0 | 0 |
+Statuses in sections 1-9 re-checked against the code on main on 2026-12-14 (forgotten-updates audit). Sections 10-14 are plans and scope notes; their progress is in PROGRESS.md and the docs they name.
+
+| Area | Done | Engine only | WIP | v1 | v1.x | v2 | v3 | No |
+|---|---|---|---|---|---|---|---|---|
+| Weather and location | 8 | 0 | 0 | 0 | 4 | 2 | 0 | 1 |
+| Sun | 3 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
+| Climate charts | 5 | 0 | 0 | 0 | 7 | 1 | 0 | 0 |
+| Comfort | 6 | 0 | 0 | 0 | 7 | 3 | 0 | 0 |
+| Geometry studies | 7 | 0 | 0 | 2 | 6 | 2 | 0 | 0 |
+| Data tools | 5 | 0 | 0 | 0 | 4 | 0 | 0 | 1 |
+| Solar energy | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Energy simulation | 9 | 2 | 0 | 0 | 0 | 0 | 1 | 0 |
+| Daylight | 5 | 0 | 0 | 1 | 2 | 1 | 0 | 0 |
 
 ## 1. Weather and location (LB category 0 "Import")
 
@@ -35,16 +38,16 @@ Component names follow Ladybug 1.x Grasshopper ("LB …"). The list was written 
 | LB Import EPW | Read an EPW file | **Done** (Baghdad built in; loader in `src/climate/epw.ts`). | – |
 | LB Construct / Deconstruct Location | Latitude, longitude, time zone, elevation | **Done** (Site panel). | – |
 | LB Download Weather | Fetch an EPW by URL | **No**. OneBuilding files are "All rights reserved". Noor ships its own ERA5 files and lets the user open a local EPW. | – |
-| Open a user EPW | | **WIP** (climate stage). | 0.5 |
-| Built-in Iraqi cities | (Noor only) | **v1.x**. Same ERA5 pipeline for Basra, Mosul, Erbil, Najaf and others. | 3 |
+| Open a user EPW | | **v2**. Not built: the city picker offers the built-in files only. | 0.5 |
+| Built-in Iraqi cities | (Noor only) | **Done**: the 18 governorate capitals, ERA5 release 2026.2d (`data/epw/`, city picker `src/ui/citypicker.ts`). | – |
 | LB Import STAT | Climate zone, design data | **v1.x**. Noor computes the same values from the EPW instead. | 1 |
-| LB Import DDY / LB EPW to DDY | Design days | **v2**. Needed for energy loads. | 1 |
+| LB Import DDY / LB EPW to DDY | Design days | **Done** (engine): design days computed from the EPW's percentiles (`src/energy/design-days.ts`); used for HVAC sizing. | – |
 | LB Wea From EPW | Hourly solar for the sky matrix | **Done (2026-12-08)**: the cumulative sky reads the EPW's direct normal and diffuse horizontal hours directly (`src/analysis/sky.ts`). | – |
 | LB Wea From Clear Sky (ASHRAE) | Clear-sky solar with no EPW | **v1.x** | 1 |
 | LB Wea From Tau Clear Sky (revised ASHRAE) | Clear-sky solar | **v1.x** | 1 |
 | LB Import Ground Temperature | Monthly ground temperatures | **v2** (energy) | 0.5 |
 | LB Analysis Period | Date and hour ranges | **Done** (time bar ranges for sun hours). Charts get it in **v1** too. | 1 |
-| LB Apply Analysis Period / Conditional Statement | Filter hours | **WIP** (charts). Conditional filters ("only hours above 30 °C") come in **v1.x**. | 1.5 |
+| LB Apply Analysis Period / Conditional Statement | Filter hours | **Done** for periods and hours in the charts (`src/climate/stats.ts`). Conditional filters ("only hours above 30 °C") are **v1.x**. | 1 |
 | LB Direct/diffuse split (DISC, DIRINT) | Split global radiation | **v1.x**. Only needed for user files without direct/diffuse. | 1 |
 | Weather-data version stamp | (Noor only) | **Done** (ERA5 2026.2 stamped on results). | – |
 
@@ -61,16 +64,16 @@ Component names follow Ladybug 1.x Grasshopper ("LB …"). The list was written 
 
 | LB component | Noor | Effort |
 |---|---|---|
-| LB Wind Rose | **WIP** | – |
-| LB Psychrometric Chart | **WIP** | – |
-| LB Psych chart strategies: Givoni passive polygons | **WIP** | – |
-| LB Hourly Plot (heat map, 365 × 24) | **WIP** | – |
-| LB Monthly Chart (bars or lines per month) | **WIP** | – |
+| LB Wind Rose | **Done** (`src/climate/charts/windrose.ts`) | – |
+| LB Psychrometric Chart | **Done** (`src/climate/charts/psychro.ts`) | – |
+| LB Psych chart strategies: Givoni passive polygons | **Done** (`src/climate/givoni.ts`) | – |
+| LB Hourly Plot (heat map, 365 × 24) | **v1.x**. Not built (the charts are wind rose, psychrometric, monthly and comfort). | 1.5 |
+| LB Monthly Chart (bars or lines per month) | **Done** (`src/climate/charts/monthly.ts`) | – |
 | LB Line Chart / LB Daily Chart | **v1.x** | 1 |
 | LB Radiation Rose | **v1.x** (needs the sky matrix) | 1.5 |
 | **LB Sky Dome** (cumulative sky radiation as a coloured dome) | **v1.x**, the first item after radiation lands. It reuses the same sky matrix. | 2 |
 | LB Radiation Dome (radiation from each direction onto a point) | **v1.x** | 2 |
-| LB Adaptive Chart | **v1.x** | 1.5 |
+| LB Adaptive Chart | **Done** (comfort chart, `src/climate/charts/comfort.ts`) | – |
 | LB Wind Profile (speed against height) | **v1.x** | 1 |
 | LB Percentile / box plots | **v2** | 1 |
 | LB Legend Parameters (ranges, colour sets, steps) | **Colour sets done (2026-12-08)**: the Ladybug Tools colour-set stop values (ladybug-core 0.45.5) are re-entered as data in `src/analysis/colorsets.ts` and blended linearly in sRGB like Ladybug; defaults per analysis follow the components (Direct Sun Hours: ecotect; Incident Radiation, Wind Rose, Psychrometric, Monthly/Hourly: original). Sun Hours has a "Colours" dropdown. Custom ranges and segment counts are still **v1.x** | 2 |
@@ -79,11 +82,11 @@ Component names follow Ladybug 1.x Grasshopper ("LB …"). The list was written 
 
 | LB component | Noor | Effort |
 |---|---|---|
-| LB PMV Comfort (+ SET for air speed) | **WIP** | – |
-| LB Adaptive Comfort (ASHRAE 55, EN 16798) | **WIP** | – |
-| LB UTCI Comfort (outdoor) | **v1.x**. The formula is already checked against Ladybug (52.19 °C reference). | 2 |
-| LB PET | **v2** | 3 |
-| LB Outdoor Solar MRT (SolarCal) | **v1.x** | 3 |
+| LB PMV Comfort (+ SET for air speed) | **Done** for PMV/PPD (`src/climate/comfort.ts`); SET is **v1.x**. | 1 |
+| LB Adaptive Comfort (ASHRAE 55, EN 16798) | **Done** for ASHRAE 55 (`src/climate/comfort.ts`; also CIBSE TM52 in the overheating check). EN 16798 adaptive is **v1.x**. | 0.5 |
+| LB UTCI Comfort (outdoor) | **Done** (`src/climate/utci.ts`, maps in the comfort-map panel). | – |
+| LB PET | **Done** (`src/climate/pet.ts`, comfort-map panel). | – |
+| LB Outdoor Solar MRT (SolarCal) | **Done** as a full outdoor MRT from the model's geometry, sky and ground (`src/urban/mrt.ts`, comfort-map panel). | – |
 | LB Indoor Solar MRT | **v2** | 3 |
 | LB Human to Sky Relation | **v1.x** | 1 |
 | LB Heat Index | **v1.x** | 0.5 |
@@ -93,7 +96,7 @@ Component names follow Ladybug 1.x Grasshopper ("LB …"). The list was written 
 | LB WBGT (wet-bulb globe temperature) | **v1.x** (relevant for Iraqi summers) | 1 |
 | LB Comfort statistics (percent comfortable, hot, cold) | **v1.x** | 1 |
 | LB Clothing by Temperature | **v2** | 0.5 |
-| Spatial comfort maps (UTCI on a grid, outdoor) | **v2**. Needs MRT from geometry. | 8 |
+| Spatial comfort maps (UTCI on a grid, outdoor) | **Done** (comfort-map panel: UTCI, MRT, PET, heat-stress hours, vs open ground; Methods "Outdoor comfort"). | – |
 | Thermal comfort percent across a model | **v2** (with energy) | 4 |
 
 ## 5. Geometry studies (LB "Analyze Geometry")
@@ -107,30 +110,30 @@ Component names follow Ladybug 1.x Grasshopper ("LB …"). The list was written 
 | LB Real-Time Incident Radiation | **v1.x** (fast re-run while editing) | 3 |
 | LB Benefit Sky Matrix + LB Radiation Benefit | **v1.x** (good or bad radiation by temperature balance point) | 3 |
 | LB Shade Benefit (thermal shade benefit of a shade) | **v1.x** | 4 |
-| LB View Percent: sky view and sky exposure | **v1** (cheap with our ray engine) | 2 |
+| LB View Percent: sky view and sky exposure | **Done** (sky-view panel, `src/urban/svf.ts`). | – |
 | LB View Percent: spherical and horizontal | **v1** | 1 |
 | LB Visibility Percent (can points see a target) | **v1.x** | 2 |
 | LB Sky Mask (shading mask from a point) | **v1** (an architecture-school staple) | 2 |
-| LB Solar Envelope | **v1.x** | 4 |
+| LB Solar Envelope | **Done** (solar-access panel with vertical sky component, `src/urban/envelope.ts`). | – |
 | LB Orientation Study (rotate and compare) | **v2** | 3 |
 | LB Surface Hourly Solar (directional irradiance over time) | **v1.x** | 2 |
 | LB Mesh Threshold Selector (area above a value) | **v1.x**. Today Noor shows stats only. | 1 |
-| Shade designer: overhangs, fins, louvres | **v2** (dropped from v1 on 12:42) | 8 |
+| Shade designer: overhangs, fins, louvres | **Done** (`src/architect/shading`). | – |
 | Hourly radiation animation | **v2** | 3 |
 
 ## 6. Data tools (LB "Analyze Data", "Extra")
 
 | LB component | Noor | Effort |
 |---|---|---|
-| LB Time Interval Operation (daily and monthly averages, sums) | **WIP** (inside the charts) | – |
-| LB HDD/CDD (heating and cooling degree days) | **v1.x** | 0.5 |
-| LB Humidity metrics (dew point, wet bulb, enthalpy series) | **WIP** (psychrometric module) | – |
+| LB Time Interval Operation (daily and monthly averages, sums) | **Done** inside the charts (`src/climate/stats.ts`). | – |
+| LB HDD/CDD (heating and cooling degree days) | **Done** inside the code packs (climate zones from degree days, `src/architect/codepacks/zones.ts`); not shown as a chart. | – |
+| LB Humidity metrics (dew point, wet bulb, enthalpy series) | **Done** (`src/climate/psychro.ts`). | – |
 | LB Sky emissivity / horizontal infrared / sky temperature | **v1.x** | 1 |
 | LB Wind speed at height (power and log law) | **v1.x** | 0.5 |
 | LB Unit conversion (SI/IP) | **v1.x** | 1 |
-| CSV export of any series | **v1.x** (results CSV is WIP in exports) | 1 |
+| CSV export of any series | **Done** for results (each analysis panel's export) and the power-cut hourly CSV. Arbitrary weather series are **v1.x**. | 0.5 |
 | LB Mass/arithmetic data operations | **v1.x**, as a small "compare two series" tool | 2 |
-| LB Capture View | **WIP** (PNG/JPEG export) | – |
+| LB Capture View | **Done** (PNG/JPEG export with resolution options, `src/ui/export.ts`). | – |
 | LB Versioner, LB Sync, LB Export UserObject | **No**. These are Grasshopper housekeeping with nothing to match in a desktop app. | – |
 
 ## 7. Solar energy (added by Irfan, 2026-12-06)
@@ -139,10 +142,10 @@ These items are calculated from Noor's radiation results. They need no Honeybee 
 
 | Feature | Method | Noor | Effort |
 |---|---|---|---|
-| PV potential per surface (kWh/yr, kWh/m²) | Radiation × module efficiency × performance ratio, with temperature derating from the EPW (PVWatts-style, NREL public method) | **v1.x** | 3 |
-| Best surfaces for PV (threshold + area) | Threshold on the radiation mesh | **v1.x** | 1 |
-| Solar hot-water collector potential | Collector efficiency curve (EN 12975 / ISO 9806 coefficients) | **v1.x** | 2 |
-| Tilt and azimuth optimiser for a free-standing array | Sweep against the sky matrix | **v1.x** | 1.5 |
+| PV potential per surface (kWh/yr, kWh/m²) | Radiation × module efficiency × performance ratio, with temperature derating from the EPW (PVWatts-style, NREL public method) | **Done** (PV panel, `src/solar/pvmodel.ts`; checked against pvlib, Methods) | – |
+| Best surfaces for PV (threshold + area) | Threshold on the radiation mesh | **Done** (PV panel surface choice and per-cell yield) | – |
+| Solar hot-water collector potential | Collector efficiency curve (EN 12975 / ISO 9806 coefficients) | **Done** (PV panel, solar thermal mode) | – |
+| Tilt and azimuth optimiser for a free-standing array | Sweep against the sky matrix | **Done** (`src/solar/pvtilt.ts`) | – |
 
 Validation: PVWatts (NREL) for the same location and tilt, within 5 %.
 
@@ -152,18 +155,18 @@ Engine: bundled EnergyPlus, run as a separate executable on the user's machine. 
 
 | Feature | Noor | Effort |
 |---|---|---|
-| Rooms from imported geometry (closed volumes, one zone per room) | **v2** | 8 |
-| Windows from the glazing layer, with automatic adjacency | **v2** | 4 |
-| Construction library for Iraqi buildings (brick, block, concrete, insulated) and glazing | **v2** | 4 |
-| Programs and schedules (residential, studio, office, school) | **v2** | 3 |
-| Ideal air loads (heating and cooling demand, no HVAC detail) | **v2** | 4 |
-| IDF writer + EnergyPlus run + SQL/CSV result reader | **v2** | 6 |
-| Results: annual energy use, monthly loads, peak loads, energy use intensity | **v2** | 3 |
-| Free-running (no HVAC) indoor temperatures + adaptive comfort hours | **v2** | 3 |
-| Natural ventilation via EnergyPlus airflow network | **v3** | 6 |
-| Detailed HVAC systems (split units, VRF) | **v3** | 10 |
+| Rooms from imported geometry (closed volumes, one zone per room) | **Done** (`src/energy/rooms.ts`; person-sized rule 1.8 m / 1.5 m², issue `not-a-room`) | – |
+| Windows from the glazing layer, with automatic adjacency | **Done** (`src/energy/rooms.ts`) | – |
+| Construction library for Iraqi buildings (brick, block, concrete, insulated) and glazing | **Done** (material library M1, construction set `iraq-typical`; glazing as panes for EnergyPlus) | – |
+| Programs and schedules (residential, studio, office, school) | **Done** (apartment, office, classroom, retail from the DOE prototypes, Iraqi week; `src/energy/programs-data.ts`) | – |
+| Ideal air loads (heating and cooling demand, no HVAC detail) | **Done** (engine; used by the power-cut study) | – |
+| IDF writer + EnergyPlus run + SQL/CSV result reader | **Done** (`src/energy/idf.ts`, `run.ts`, ESO reader in `src-tauri/noor-engines`) | – |
+| Results: annual energy use, monthly loads, peak loads, energy use intensity | **Engine only**: `EnergyResult` carries them (`src/energy/results.ts`), but no panel runs a full-year energy study yet. | 3 |
+| Free-running (no HVAC) indoor temperatures + adaptive comfort hours | **Done** for free-running temperatures (power-cut study, "no AC at all"). The overheating check (TM52/TM59, fixed thresholds) is built but **not wired**: no panel feeds it room temperatures yet. | 1 |
+| Natural ventilation via EnergyPlus airflow network | **Done** as Noor's own room airflow model, checked against EnergyPlus AirflowNetwork within 1.2 % (ventilation panel). AFN inside energy runs is still **v3**. | 6 |
+| Detailed HVAC systems (split units, VRF) | **Engine only**: split heat pump, evaporative cooler, window AC + heater built and checked (`src/energy/hvac/`, docs/energy-hvac.md); not selectable in a panel. VRF and larger systems are next. | 8 |
 | Shading and orientation parametric energy comparisons | **v3** | 4 |
-| Validation (ASHRAE 140 BESTEST cases + Honeybee comparison) | **v2** | 6 |
+| Validation (ASHRAE 140 BESTEST cases + Honeybee comparison) | **Done**: all 42 Standard 140 annual loads in limits; Honeybee HVAC twins equal (docs/engines.md, `validation/honeybee-hvac`). Open: high-mass peak cooling +11-20 %. | – |
 
 **Energy total: about 60 agent-days, roughly 10–14 weeks of calendar time at the current pace.** The v2 core (rooms through results, plus validation) is about 44 agent-days. This is the single biggest item on the list. Honeybee's energy side is itself a large program built on OpenStudio. Noor should go for the subset students actually use (loads, EUI, comfort hours), not the full HVAC depth.
 
@@ -173,15 +176,15 @@ Already partly in v1 through Radiance.
 
 | Feature | Noor | Effort |
 |---|---|---|
-| Daylight factor | **v1** | 3 |
-| Point-in-time illuminance (CIE skies) | **v1** | 2 |
+| Daylight factor | **Done** (daylight panel, Radiance) | – |
+| Point-in-time illuminance (CIE skies) | **Done** (daylight panel) | – |
 | Sky view from windows | **v1** (with view percent) | 1 |
-| Annual daylight: DA, UDI, sDA (3-phase or 2-phase) | **v1.x** | 8 |
-| ASE (annual sun exposure) | **v1.x** | 2 |
+| Annual daylight: DA, UDI, sDA (3-phase or 2-phase) | **Done** (DA, cDA, UDI, sDA; daylight coefficients with exact suns, LM-83 blinds) | – |
+| ASE (annual sun exposure) | **Done** (daylight panel) | – |
 | Glare (DGP via evalglare, Radiance) | **v1.x** | 4 |
 | Daylight renderings (false colour views) | **v1.x** | 3 |
 | Electric lighting / daylight dimming savings | **v2** (with energy) | 3 |
-| LEED / WELL daylight credit reports | **v2** | 3 |
+| LEED / WELL daylight credit reports | **Done** for LEED v4.1 daylight per credit (compliance panel); WELL is **v2**. | 1 |
 
 ## 10. Scope change, 2026-12-08: Honeybee and Dragonfly parity, district energy
 
