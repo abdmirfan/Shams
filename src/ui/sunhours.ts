@@ -7,7 +7,6 @@
  */
 import * as THREE from "three";
 import {
-  effectiveRayOffset,
   paletteCss,
   paletteFor,
   isColorSetName,
@@ -33,8 +32,8 @@ import { collectMeshInputs, drawGeometry } from "../analysis/prepare";
 import { periodWraps } from "./period";
 import type { SunHoursSettings } from "../project/format";
 import { STACKED_FACES } from "../analysis/context";
-import { leafOffMask, onTreesChanged, trees } from "../urban/treestore";
-import { sunHoursWithTrees } from "../urban/treerun";
+import { onTreesChanged, trees } from "../urban/treestore";
+import { gridStats, sunHoursOnGrids } from "../analysis/runs";
 
 const COLORSET_LABELS: Record<string, string> = {
   ecotect: "Ecotect (default)", original: "Original", nuanced: "Nuanced", multi_colored: "Multi-colored", viridis: "Viridis", black_to_white: "Black to white",
@@ -331,73 +330,29 @@ export class SunHoursTool {
       if (!grids.length) throw new Error(T.noAnalysis);
       const sun = sunVectors({ lat: site.lat, lon: site.lon, tz: site.tz, northDeg: north }, this.period());
       const total = grids.reduce((n, g) => n + g.count, 0);
-      const values: Float32Array[] = [];
-      let done = 0;
-      // The offset the runs used (the same for every grid: they share maxAbs).
-      let rayOffset = effectiveRayOffset(0.01, maxAbs);
-      // Trees (U3): visibility of each sun, then the crowns' transmittance by month. No trees: the plain path, unchanged.
-      const treeList = trees();
-      const leafOff = leafOffMask();
-      for (const g of grids) {
-        if (treeList.length) {
-          const tr = await sunHoursWithTrees({
-            pool: this.pool, trees: treeList, leafOff, points: g.centroids, normals: g.normals, sun, twoSided: g.kind !== "ground", maxAbs,
-            signal: ctrl.signal,
-            onProgress: (f) => {
-              this.progress = (done + f * g.count) / total;
-              const bar = document.querySelector(".panel .progress .bar") as HTMLElement | null;
-              if (bar) bar.style.width = `${Math.round(this.progress * 100)}%`;
-              task.update(fmt(TT.stageRays, { n: total.toLocaleString() }), this.progress);
-            },
-          });
-          done += g.count;
-          values.push(tr.hours);
-          rayOffset = Math.max(rayOffset, tr.rayOffset);
-          continue;
-        }
-        const v = await this.pool.run(
-          { points: g.centroids, normals: g.normals, sun, twoSided: g.kind !== "ground", maxAbs },
-          {
-            signal: ctrl.signal,
-            onProgress: (f) => {
-              this.progress = (done + f * g.count) / total;
-              const bar = document.querySelector(".panel .progress .bar") as HTMLElement | null;
-              if (bar) bar.style.width = `${Math.round(this.progress * 100)}%`;
-              task.update(fmt(TT.stageRays, { n: total.toLocaleString() }), this.progress);
-            },
-          },
-        );
-        done += g.count;
-        values.push(v);
-        rayOffset = Math.max(rayOffset, this.pool.lastStats?.offset ?? 0);
-      }
-      // Area-weighted statistics over all cells, and per kind (building surfaces / ground).
-      let min = Infinity, max = -Infinity, sum = 0, area = 0;
-      const byKind: Partial<Record<AnalysisGrid["kind"], { mean: number; area: number }>> = {};
-      grids.forEach((g, gi) => {
-        const v = values[gi];
-        let ks = 0, ka = 0;
-        for (let i = 0; i < g.count; i++) {
-          min = Math.min(min, v[i]);
-          max = Math.max(max, v[i]);
-          ks += v[i] * g.areas[i];
-          ka += g.areas[i];
-        }
-        sum += ks;
-        area += ka;
-        byKind[g.kind] = { mean: ka ? ks / ka : 0, area: ka };
+      const run = await sunHoursOnGrids({
+        pool: this.pool, grids, maxAbs, sun, signal: ctrl.signal,
+        onProgress: (f) => {
+          this.progress = f;
+          const bar = document.querySelector(".panel .progress .bar") as HTMLElement | null;
+          if (bar) bar.style.width = `${Math.round(this.progress * 100)}%`;
+          task.update(fmt(TT.stageRays, { n: total.toLocaleString() }), this.progress);
+        },
       });
+      const { values, rayOffset } = run;
+      // Area-weighted statistics over all cells, and per kind (building surfaces / ground).
+      const { min, max, mean, byKind } = gridStats(grids, values);
       const merged = new Float32Array(total);
       let o = 0;
       values.forEach((v) => (merged.set(v, o), (o += v.length)));
       const legend = sunHoursLegend(merged, 6, this.colorSet);
       this.result = {
         grids, values, legend,
-        stats: { min, max, mean: area ? sum / area : 0, surfaceMean: byKind.surface?.mean, groundMean: byKind.ground?.mean, cells: total, seconds: (performance.now() - t0) / 1000, size: grids[0].size, coarsened: grids.some((g) => g.coarsened) },
+        stats: { min, max, mean, surfaceMean: byKind.surface?.mean, groundMean: byKind.ground?.mean, cells: total, seconds: (performance.now() - t0) / 1000, size: grids[0].size, coarsened: grids.some((g) => g.coarsened) },
         spec: this.period(),
         timestep: this.timestep,
         rayOffset,
-        trees: treeList.length,
+        trees: run.trees,
       };
       task.update(TT.stageColours, null);
       await this.draw(ctrl.signal);

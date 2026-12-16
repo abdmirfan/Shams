@@ -125,11 +125,48 @@ export function prepareAnalysis(input: PrepareInput, onStage?: (s: PrepareStage)
     onStage?.("ground");
     // Ground cells inside building footprints are always unlit: drop them so
     // they neither draw nor pull the ground average down.
-    const ground = groundGrid(box, input.cellSize, { z: box.min.z });
+    // Only context layers can be the site's ground: a slab of the analysed building is part of it.
+    const site = geoms.filter((_, i) => input.meshes[i].blocker && !input.meshes[i].analysis);
+    const ground = groundGrid(box, input.cellSize, { z: groundLevel(site, box) });
     const inside = insideFootprint(bvh, ground.centroids);
     grids.push(filterGrid(ground, inside.map((x) => !x)));
   }
   return { grids, bvh, maxAbs };
+}
+
+/**
+ * Height of the ground grid: the top of the model's own ground (`geoms`: the context layers; a site
+ * slab or ground surface: level faces within `band` m of the model's lowest point covering at least
+ * `cover` of its plan), else the lowest point. A slab of the analysed building is never taken: the
+ * footprint test (insideFootprint, odd crossings upward) then starts below it, as before. With the grid at the lowest point, a model that brings a ground slab had
+ * its ground cells under the slab: most were dropped as "inside a footprint", the rest (under
+ * neighbouring blocks) read 0 h (fixed 2026-12-16).
+ */
+export function groundLevel(geoms: THREE.BufferGeometry[], box: THREE.Box3, band = 0.5, cover = 0.25): number {
+  const z0 = box.min.z;
+  const plan = (box.max.x - box.min.x) * (box.max.y - box.min.y);
+  if (!(plan > 0)) return z0;
+  const byZ = new Map<number, number>(); // level (mm) -> area of level faces there
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (const g of geoms) {
+    const pos = g.getAttribute("position") as THREE.BufferAttribute;
+    const idx = g.getIndex();
+    const n = idx ? idx.count : pos.count;
+    for (let t = 0; t + 2 < n; t += 3) {
+      const i = idx ? idx.getX(t) : t, j = idx ? idx.getX(t + 1) : t + 1, k = idx ? idx.getX(t + 2) : t + 2;
+      const za = pos.getZ(i), zb = pos.getZ(j), zc = pos.getZ(k);
+      if (za > z0 + band || zb > z0 + band || zc > z0 + band) continue;
+      if (Math.abs(za - zb) > 1e-3 || Math.abs(za - zc) > 1e-3) continue; // level faces only
+      a.fromBufferAttribute(pos, i); b.fromBufferAttribute(pos, j); c.fromBufferAttribute(pos, k);
+      const area = b.sub(a).cross(c.sub(a)).length() / 2;
+      if (!(area > 0)) continue;
+      const key = Math.round(za * 1000);
+      byZ.set(key, (byZ.get(key) ?? 0) + area);
+    }
+  }
+  let best = -Infinity;
+  for (const [key, area] of byZ) if (area >= cover * plan && key > best) best = key;
+  return best === -Infinity ? z0 : Math.max(z0, best / 1000);
 }
 
 /** Every distinct buffer of the grids (for a transfer list). */

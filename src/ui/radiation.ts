@@ -15,13 +15,10 @@
  */
 import * as THREE from "three";
 import {
-  directionValues,
-  effectiveRayOffset,
   isColorSetName,
   niceRange,
   paletteCss,
   paletteFor,
-  radiationDirections,
   SunHoursPool,
   analysisPool,
   USER_COLORSETS,
@@ -47,8 +44,8 @@ import { periodWraps } from "./period";
 import type { ResultExport } from "./results";
 import type { RadiationSettings } from "../project/format";
 import { STACKED_FACES } from "../analysis/context";
-import { leafOffMask, onTreesChanged, treeState, trees } from "../urban/treestore";
-import { integrateWithTrees } from "../urban/treerun";
+import { onTreesChanged, treeState, trees } from "../urban/treestore";
+import { gridStats, radiationOnTrace, radiationTrace } from "../analysis/runs";
 
 type PresetId = "year" | "summer" | "winter" | "month" | "custom";
 type Output = "total" | "average";
@@ -456,75 +453,27 @@ export class RadiationTool {
         const prep = await this.pool.prepare({ meshes, cellSize: size, ground: this.ground }, { signal: ctrl.signal, onStage: (st) => this.setStage(stageLabel[st], null) });
         const grids = prep.grids;
         if (!grids.length || grids.every((g) => g.count === 0)) throw new Error(T.noAnalysis);
-        const dirs = radiationDirections(sky.patches, north);
         const total = grids.reduce((n, g) => n + g.count, 0);
-        const bits: Uint32Array[] = [];
-        let done = 0, rays = 0;
-        // The offset the runs used (the same for every grid: they share maxAbs).
-        let rayOffset = effectiveRayOffset(0.1, prep.maxAbs);
-        for (const g of grids) {
-          const b = await this.pool.runVisibility(
-            { points: g.centroids, normals: g.normals, dirs, twoSided: g.kind !== "ground", maxAbs: prep.maxAbs },
-            { signal: ctrl.signal, onProgress: (f) => this.setStage(fmt(T.stageRays, { n: total.toLocaleString() }), 0.05 + 0.93 * ((done + f * g.count) / total)) },
-          );
-          rays += this.pool.lastStats?.rays ?? 0;
-          rayOffset = Math.max(rayOffset, this.pool.lastStats?.offset ?? 0);
-          done += g.count;
-          bits.push(b);
-        }
-        trace = { key, grids, bits, dirs, rays, rayOffset };
+        const run = await radiationTrace({
+          pool: this.pool, grids, maxAbs: prep.maxAbs, patches: sky.patches, north, signal: ctrl.signal,
+          onProgress: (f) => this.setStage(fmt(T.stageRays, { n: total.toLocaleString() }), 0.05 + 0.93 * f),
+        });
+        trace = { key, ...run };
         this.trace = trace;
       }
       this.setStage(T.stageSum, 0.99);
-      const vals = directionValues(sky, this.part);
       const scale = this.output === "average" ? 1000 / Math.max(1, sky.hours) : 1;
-      const tr = trace;
-      const treeList = trees();
-      let values: Float32Array[];
-      if (!treeList.length) {
-        values = await this.pool.call<Float32Array[]>("integrate", {
-          bits: tr.bits, normals: tr.grids.map((g) => g.normals), twoSided: tr.grids.map((g) => g.kind !== "ground"), dirs: tr.dirs, vals, scale,
-        }, { signal: ctrl.signal });
-      } else {
-        // Trees (U3): the sky split into leaf-on and leaf-off months; each half through the crowns' matching transmittance.
-        const split = await this.pool.call<{ on: SkyMatrix; off: SkyMatrix }>("skySplit", {
-          weather: climate.data, period: spec, options: { density: this.density, groundReflectance: this.reflectance }, leafOff: leafOffMask(),
-        }, { signal: ctrl.signal });
-        const scaled = (m: SkyMatrix) => { const v = directionValues(m, this.part); for (let i = 0; i < v.length; i++) v[i] *= scale; return v; };
-        const valsOn = scaled(split.on), valsOff = scaled(split.off);
-        values = [];
-        for (let gi = 0; gi < tr.grids.length; gi++) {
-          const g = tr.grids[gi];
-          values.push(await integrateWithTrees({
-            pool: this.pool, trees: treeList, points: g.centroids, normals: g.normals, bits: tr.bits[gi], dirs: tr.dirs,
-            valsOn, valsOff, cosine: true, twoSided: g.kind !== "ground", rayOffset: tr.rayOffset, signal: ctrl.signal,
-          }));
-        }
-      }
-
-      let min = Infinity, max = -Infinity, sum = 0, area = 0;
-      const byKind: Partial<Record<AnalysisGrid["kind"], { mean: number }>> = {};
-      trace.grids.forEach((g, gi) => {
-        const v = values[gi];
-        let ks = 0, ka = 0;
-        for (let i = 0; i < g.count; i++) {
-          if (v[i] < min) min = v[i];
-          if (v[i] > max) max = v[i];
-          ks += v[i] * g.areas[i];
-          ka += g.areas[i];
-        }
-        sum += ks;
-        area += ka;
-        if (ka > 0) byKind[g.kind] = { mean: ks / ka };
+      const treeCount = trees().length;
+      const values = await radiationOnTrace({
+        pool: this.pool, trace, sky, weather: climate.data, period: spec, density: this.density, reflectance: this.reflectance, part: this.part, scale, signal: ctrl.signal,
       });
-      const cells = trace.grids.reduce((n, g) => n + g.count, 0);
-      if (!Number.isFinite(min)) { min = 0; max = 0; }
+      const { min, max, mean, byKind, cells } = gridStats(trace.grids, values);
       const nr = niceRange(min, max > min ? max : min + 1, 6);
       this.result = {
         grids: trace.grids, values,
         legend: { min: nr.min, max: nr.max, ticks: nr.ticks, palette: this.colorSet, zeroColor: null },
-        stats: { min, max, mean: area ? sum / area : 0, surfaceMean: byKind.surface?.mean, groundMean: byKind.ground?.mean, cells, seconds: (performance.now() - t0) / 1000, size: trace.grids[0].size, coarsened: trace.grids.some((g) => g.coarsened), rays: trace.rays, reused },
-        spec, density: this.density, output: this.output, part: this.part, reflectance: this.reflectance, sky, climateLabel: climate.label, rayOffset: trace.rayOffset, trees: treeList.length,
+        stats: { min, max, mean, surfaceMean: byKind.surface?.mean, groundMean: byKind.ground?.mean, cells, seconds: (performance.now() - t0) / 1000, size: trace.grids[0].size, coarsened: trace.grids.some((g) => g.coarsened), rays: trace.rays, reused },
+        spec, density: this.density, output: this.output, part: this.part, reflectance: this.reflectance, sky, climateLabel: climate.label, rayOffset: trace.rayOffset, trees: treeCount,
       };
       this.setStage(TT.stageColours, null);
       await this.draw(ctrl.signal);

@@ -6,11 +6,36 @@
 import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
 import { buildBooklet, bookletFileName, AbortedError } from "./build";
-import { BookletClient, BookletWorkerError, CancelledError } from "./client";
+import { BookletClient, BookletWorkerError, CancelledError, type BookletResult } from "./client";
 import type { BookletData } from "./compute";
 import { guidelineText, iso, langFor, nf, num, pct } from "./format";
 import { defaultSettings, normalizeSettings, type BookletSettings } from "./settings";
 import { fill, AR, EN, type BStrings } from "./strings";
+import type { EpwData } from "../../climate/epw";
+import { NoGeometryError, type BuildingStudy, type StudyStage } from "./building";
+import { AR as BAR, EN as BEN, type BuildingStrings } from "./building-strings";
+import { coverImageMm, mapImageMm, type BuildingPageData } from "./building-pages";
+import type { StudyImages } from "./views";
+import type { BookletEnergy } from "./energy";
+import { AR as EAR, EN as EEN } from "./energy-strings";
+import { AR as AAR, EN as AEN } from "../annual/strings";
+
+const astrTitle = () => (lang() === "ar" ? EAR : EEN).title;
+import { pageSize } from "./build";
+
+export const bbstr = (): BuildingStrings => (lang() === "ar" ? BAR : BEN);
+
+/** Largest side of a study picture, px (one render tile; about 270 DPI on an A3 map). */
+export const MAX_IMAGE_PX = 2048;
+
+/** What the booklet needs to analyse the model on screen (absent: climate pages only). */
+export interface BookletBuildingDeps {
+  hasModel(): boolean;
+  run(weather: EpwData, o: { signal: AbortSignal; onProgress: (stage: StudyStage, f: number | null) => void }): Promise<BuildingStudy>;
+  /** The pictures; null when the app cannot draw them (no 3D view). */
+  render(study: BuildingStudy, size: { widthPx: number; cover: { w: number; h: number } }, o: { signal: AbortSignal; onProgress: (done: number, total: number) => void }): Promise<StudyImages | null>;
+  energy(o: { signal: AbortSignal; onProgress: (stage: string, f: number | null) => void }): Promise<BookletEnergy>;
+}
 
 export const bstr = (): BStrings => (lang() === "ar" ? AR : EN);
 
@@ -30,12 +55,15 @@ export interface BookletDeps {
   projectName?(): string;
   startTask?(title: string, opts: { onCancel?: () => void }): TaskLike;
   onEdit?(): void;
+  building?: BookletBuildingDeps;
 }
 
 export class BookletPanel {
   private s: BookletSettings = defaultSettings();
   private root: HTMLElement | null = null;
   private busy = false;
+  /** The building study is reading the model (the live link must wait). */
+  private readingModel = false;
   private ctrl: AbortController | null = null;
   private client: BookletClient | null = null;
   private status = "";
@@ -48,15 +76,16 @@ export class BookletPanel {
   getSettings(): BookletSettings { return { ...this.s }; }
   applySettings(s: unknown) { this.s = normalizeSettings(s); if (this.root) this.build(); }
   /**
-   * False even while building: the booklet never reads the model on screen, so a live-link
-   * update need not wait for it (review N10).
+   * True only while the building study reads the model on screen; the climate pages never read it,
+   * so a live-link update need not wait for them (review N10).
    */
-  isRunning() { return false; }
+  isRunning() { return this.readingModel; }
   /** True while a booklet is being made. */
   isBuilding() { return this.busy; }
   setActive(on: boolean) { if (on && this.root) this.build(); }
-  /** The booklet does not use the model; a site or climate change only drops the shown summary. */
-  refresh() { if (this.last && this.last.key !== this.deps.climateKey()) { this.last = null; if (this.root) this.build(); } }
+  /** A model, site or climate change: the panel's text (model or not) and the shown summary. */
+  refresh() {
+    if (this.root && !this.busy) this.build(); if (this.last && this.last.key !== this.deps.climateKey()) { this.last = null; if (this.root) this.build(); } }
 
   renderPanel(el: HTMLElement) {
     this.root = el;
@@ -95,7 +124,7 @@ export class BookletPanel {
     root.append(
       h("h2", {}, T.title),
       h("p", { class: "muted small" }, T.intro),
-      h("p", { class: "muted small" }, T.noModelNeeded),
+      ...this.modelControls(),
       h("h3", {}, T.titleBlock),
       text(T.project, "project", this.defaultProject()),
       text(T.author, "author"),
@@ -107,9 +136,9 @@ export class BookletPanel {
       h("button", { type: "button", class: "btn primary", disabled: this.busy, onclick: () => void this.make() }, this.busy ? T.building : T.build),
       h("p", { class: "muted small", role: "status", "aria-live": "polite" }, this.status),
       h("h3", {}, T.contents),
-      h("ol", { class: "small", style: "padding-inline-start:20px" }, ...[
-        T.title, T.tempTitle, T.windTitle, T.radTitle, T.psyTitle, T.mahTitle, T.guideTitle, T.creditsTitle,
-      ].map((t) => h("li", {}, t))),
+      h("ol", { class: "small", style: "padding-inline-start:20px" }, ...(this.useModel()
+        ? [...bbstr().contentsBuilding, astrTitle(), T.guideTitle, bbstr().contentsClimate, T.creditsTitle]
+        : [T.title, T.tempTitle, T.windTitle, T.radTitle, T.psyTitle, T.mahTitle, T.guideTitle, T.creditsTitle]).map((t) => h("li", {}, t))),
     );
     if (this.last) root.append(this.summary(this.last.data));
   }
@@ -131,6 +160,62 @@ export class BookletPanel {
       h("dl", { class: "small" }, ...rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", { style: "margin:0 0 4px" }, v)])),
       h("ul", { class: "small", style: "padding-inline-start:20px" }, ...d.guidelines.map((g) => h("li", {}, guidelineText(L, g).title))),
     );
+  }
+
+  /** The booklet will analyse the model: there is one, the app can run the study, and the option is on. */
+  private useModel(): boolean {
+    return !!this.deps.building?.hasModel() && this.s.model;
+  }
+
+  private modelControls(): HTMLElement[] {
+    const B = bbstr(), T = bstr();
+    if (!this.deps.building) return [h("p", { class: "muted small" }, T.noModelNeeded)];
+    if (!this.deps.building.hasModel()) return [h("p", { class: "muted small" }, B.noModel)];
+    return [
+      h("label", { class: "toggle" },
+        h("input", { type: "checkbox", checked: this.s.model, disabled: this.busy, onchange: (e: Event) => { this.set("model", (e.target as HTMLInputElement).checked); this.build(); } }),
+        B.includeModel),
+      h("p", { class: "muted small" }, B.includeModelNote),
+    ];
+  }
+
+  /** Runs the building study, its pictures and the energy study for a booklet of this paper and resolution. */
+  private async buildingPart(weather: EpwData, s: BookletSettings, signal: AbortSignal, task: TaskLike | undefined): Promise<{ bld?: BuildingPageData; energy?: BookletEnergy | null; note?: string }> {
+    const dep = this.deps.building!;
+    const B = bbstr();
+    const P = (stage: string, f: number | null) => task?.update(stage, f);
+    let study: BuildingStudy;
+    this.readingModel = true;
+    try {
+      study = await dep.run(weather, { signal, onProgress: (st, f) => P(B.stages[st], f === null ? null : 0.3 * ({ grid: 0, radiation: 0, sun: 0.45, sky: 0.8 }[st] + (f ?? 0) * ({ grid: 0, radiation: 0.45, sun: 0.35, sky: 0.2 }[st]))) });
+    } catch (e) {
+      if (e instanceof NoGeometryError) return { note: B.skipped.noGeometry };
+      throw e;
+    } finally {
+      this.readingModel = false;
+    }
+    const { mm } = pageSize(s.paper);
+    const k = s.dpi / 25.4;
+    const map = mapImageMm(mm.w, mm.h), cov = coverImageMm(mm.w, mm.h);
+    const cap = (w: number, h: number) => { const f = Math.min(1, MAX_IMAGE_PX / Math.max(w, h)); return { w: Math.round(w * f), h: Math.round(h * f) }; };
+    let images: StudyImages | null = null;
+    let note: string | undefined;
+    try {
+      images = await dep.render(study, { widthPx: cap(map.w * k, map.h * k).w, cover: cap(cov.w * k, cov.h * k) }, {
+        signal, onProgress: (n, total) => P(fill(B.stages.images, { n, total }), 0.3 + (0.15 * n) / total),
+      });
+      if (!images) note = B.skipped.noRender;
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError") throw e;
+      console.warn("booklet: pictures failed", e);
+      note = B.skipped.noRender;
+    }
+    P(B.stages.energy, null);
+    const energy = await dep.energy({ signal, onProgress: (stage, f) => {
+      const st = (lang() === "ar" ? AAR : AEN).stages as Record<string, string>;
+      P(`${B.stages.energy} · ${st[stage] ?? stage}`, f === null ? null : 0.45 + 0.1 * f);
+    } });
+    return { bld: { study, images }, energy, note };
   }
 
   /** Shown in the empty title field: the project's name, else the site's. */
@@ -156,22 +241,37 @@ export class BookletPanel {
       if (!text) throw new Error(T.noClimate);
       if (ctrl.signal.aborted) throw new AbortedError();
       const siteName = site.name[bookLang];
+      const withModel = !!this.deps.building?.hasModel() && s.model;
+      // With a model, the climate numbers first (worker): the study reads the same parsed file.
+      const client = (this.client ??= new BookletClient());
+      let result: BookletResult | undefined;
+      if (withModel) {
+        task?.update(T.stages.compute, null);
+        const abort = () => client.cancel();
+        ctrl.signal.addEventListener("abort", abort);
+        try { result = await client.compute(text); } finally { ctrl.signal.removeEventListener("abort", abort); }
+      }
+      if (ctrl.signal.aborted) throw new AbortedError();
+      const part = result ? await this.buildingPart(result.epw, s, ctrl.signal, task) : null;
+      if (ctrl.signal.aborted) throw new AbortedError();
+      const base = part?.bld ? 0.55 : 0;
       const out = await buildBooklet({
-        text, paper: s.paper, dpi: s.dpi, lang: bookLang, signal: ctrl.signal,
-        client: (this.client ??= new BookletClient()),
+        text, paper: s.paper, dpi: s.dpi, lang: bookLang, signal: ctrl.signal, bld: part?.bld, energy: part?.energy, result,
+        client,
         meta: { project: s.project.trim() || this.deps.projectName?.() || "", author: s.author, university: s.university, date: s.date || today(), city: siteName, future: this.deps.future() },
-        onProgress: (stage, f) => task?.update(stage, f),
+        onProgress: (stage, f) => task?.update(stage, base + (1 - base) * f),
       });
       this.last = { key, data: out.data };
       task?.done();
       const where = await this.deps.save(bookletFileName(site.id, s.paper, bookLang), out.blob);
-      this.status = where == null ? T.notSaved : fill(T.saved, { where });
+      this.status = [where == null ? T.notSaved : fill(T.saved, { where }), part?.note].filter(Boolean).join(" ");
     } catch (e) {
       if (e instanceof AbortedError || e instanceof CancelledError || (e as Error)?.name === "AbortError") this.status = T.cancelled;
       else if (e instanceof BookletWorkerError) this.status = T.workerFailed;
       else this.status = fill(T.failed, { why: e instanceof Error ? e.message : String(e) });
     } finally {
       task?.done();
+      this.readingModel = false;
       this.busy = false;
       this.ctrl = null;
       this.build();

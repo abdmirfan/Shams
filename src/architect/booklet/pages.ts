@@ -19,6 +19,9 @@ import { REC_GROUP, INDICATORS, type RecId, type Stress } from "./mahoney";
 import { RULES, SHOW, type RuleId } from "./guidelines";
 import { clock, closeIsolates, compassShort, guidelineText, hourRange, iso, isoNums, monthName, nf, num, pct, type Lang } from "./format";
 import { fill } from "./strings";
+import type { BuildingPageData } from "./building-pages";
+import { bs, guidelineNote, LOW_SVF, OPEN_ROOF_SVF, MAIN_WALL_SHARE, radCompare, SHADE_HOURS, tempNote, WINTER_SUN_HOURS, windNote } from "./building-text";
+import type { Guideline } from "./guidelines";
 
 export const INK = "#1d2430", MUTED = "#5a6270", LINE = "#c3c9d2", GRID = "#e4e7eb", ACCENT = "#c8611e", SOFT = "#f3f4f6";
 
@@ -51,23 +54,27 @@ export interface PageEnv {
   offscreen?: (w: number, h: number) => { canvas: CanvasImageSource; g: CanvasRenderingContext2D };
   /** Per-page cache (one Map per page, shared by its bands). */
   cache?: Map<string, unknown>;
+  /** The building study and its pictures, when the booklet analyses a model (building-pages.ts). */
+  bld?: BuildingPageData;
+  /** Height kept free at the bottom of the content area for a page's "for your building" note, mm. */
+  reserve?: number;
 }
 
-type Step = (e: PageEnv) => void;
+export type Step = (e: PageEnv) => void;
 export interface PageSpec { id: string; steps: Step[] }
-interface Rect { x: number; y: number; w: number; h: number }
+export interface Rect { x: number; y: number; w: number; h: number }
 
-const M = 12; // page margin, mm
+export const M = 12; // page margin, mm
 const HEAD = 14, FOOT = 9;
 
 // ------------------------------------------------------------------ primitives
 
-function font(g: CanvasRenderingContext2D, size: number, weight = 400) {
+export function font(g: CanvasRenderingContext2D, size: number, weight = 400) {
   g.font = `${weight} ${size}px ${FONT}`;
 }
 interface TOpts { size?: number; weight?: number; color?: string; align?: CanvasTextAlign; ltr?: boolean }
 /** Text at x, y (baseline). align start/end follow the text direction (start = right in Arabic); left/right are physical. */
-function T(e: PageEnv, s: string, x: number, y: number, o: TOpts = {}) {
+export function T(e: PageEnv, s: string, x: number, y: number, o: TOpts = {}) {
   const g = e.g;
   font(g, o.size ?? 3, o.weight ?? 400);
   g.fillStyle = o.color ?? INK;
@@ -78,10 +85,10 @@ function T(e: PageEnv, s: string, x: number, y: number, o: TOpts = {}) {
   // Arabic: every number left-to-right, also the ones written into the string tables.
   g.fillText(rtl ? isoNums(s) : s, x, y);
 }
-const startX = (e: PageEnv, r: Rect) => (e.L.rtl ? r.x + r.w : r.x);
-const endX = (e: PageEnv, r: Rect) => (e.L.rtl ? r.x : r.x + r.w);
+export const startX = (e: PageEnv, r: Rect) => (e.L.rtl ? r.x + r.w : r.x);
+export const endX = (e: PageEnv, r: Rect) => (e.L.rtl ? r.x : r.x + r.w);
 
-function wrap(g: CanvasRenderingContext2D, text: string, maxW: number): string[] {
+export function wrap(g: CanvasRenderingContext2D, text: string, maxW: number): string[] {
   const out: string[] = [];
   for (const p of text.split("\n")) {
     let line = "";
@@ -94,7 +101,7 @@ function wrap(g: CanvasRenderingContext2D, text: string, maxW: number): string[]
   return out;
 }
 /** Paragraph in a box from its start edge; returns the y below it. `rtl` overrides the page direction (English credits). */
-function para(e: PageEnv, text: string, r: { x: number; w: number }, y: number, size: number, o: { weight?: number; color?: string; rtl?: boolean; lh?: number } = {}): number {
+export function para(e: PageEnv, text: string, r: { x: number; w: number }, y: number, size: number, o: { weight?: number; color?: string; rtl?: boolean; lh?: number } = {}): number {
   const g = e.g;
   font(g, size, o.weight ?? 400);
   const rtl = o.rtl ?? e.L.rtl;
@@ -106,38 +113,38 @@ function para(e: PageEnv, text: string, r: { x: number; w: number }, y: number, 
   for (const l of wrap(g, text, r.w)) { y += lh; g.fillText(l, rtl ? r.x + r.w : r.x, y - lh * 0.27); }
   return y;
 }
-function paraHeight(g: CanvasRenderingContext2D, text: string, w: number, size: number, weight = 400, lh = 1.38) {
+export function paraHeight(g: CanvasRenderingContext2D, text: string, w: number, size: number, weight = 400, lh = 1.38) {
   font(g, size, weight);
   return wrap(g, isoNums(text), w).length * size * lh;
 }
-function hline(g: CanvasRenderingContext2D, x0: number, x1: number, y: number, color = LINE, w = 0.2) {
+export function hline(g: CanvasRenderingContext2D, x0: number, x1: number, y: number, color = LINE, w = 0.2) {
   g.strokeStyle = color; g.lineWidth = w; g.setLineDash([]);
   g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke();
 }
-function heading(e: PageEnv, s: string, r: Rect, y: number, size = 3.6): number {
+export function heading(e: PageEnv, s: string, r: Rect, y: number, size = 3.6): number {
   T(e, s, startX(e, r), y + size, { size, weight: 600 });
   return y + size + 2.2;
 }
 
 /** Splits a rect into columns (in reading order: mirrored in Arabic) or rows. */
-function cols(e: PageEnv, r: Rect, parts: number[], gap = 6): Rect[] {
+export function cols(e: PageEnv, r: Rect, parts: number[], gap = 6): Rect[] {
   const tot = parts.reduce((a, b) => a + b, 0), w = r.w - gap * (parts.length - 1);
   let x = r.x;
   const out = parts.map((p) => { const c = { x, y: r.y, w: (w * p) / tot, h: r.h }; x += c.w + gap; return c; });
   return e.L.rtl ? out.map((c, i) => ({ ...c, x: r.x + r.w - (out[i].x - r.x) - c.w })) : out;
 }
-function rows(r: Rect, parts: number[], gap = 6): Rect[] {
+export function rows(r: Rect, parts: number[], gap = 6): Rect[] {
   const tot = parts.reduce((a, b) => a + b, 0), h = r.h - gap * (parts.length - 1);
   let y = r.y;
   return parts.map((p) => { const c = { x: r.x, y, w: r.w, h: (h * p) / tot }; y += c.h + gap; return c; });
 }
 
-interface Col { w: number; align?: "start" | "end" | "center" }
+export interface Col { w: number; align?: "start" | "end" | "center" }
 /**
  * A table: columns in reading order (mirrored in Arabic), header row bold, optional highlighted
  * rows. Returns the y below it.
  */
-function table(e: PageEnv, r: { x: number; w: number }, y: number, colsSpec: Col[], header: string[] | null, body: string[][], o: { size?: number; rowH?: number; bold?: Set<number>; shade?: Set<number>; cellColor?: (ri: number, ci: number) => string | null } = {}): number {
+export function table(e: PageEnv, r: { x: number; w: number }, y: number, colsSpec: Col[], header: string[] | null, body: string[][], o: { size?: number; rowH?: number; bold?: Set<number>; shade?: Set<number>; cellColor?: (ri: number, ci: number) => string | null } = {}): number {
   const g = e.g, size = o.size ?? 2.7, rh = o.rowH ?? size * 1.9;
   const tot = colsSpec.reduce((a, c) => a + c.w, 0);
   const xs: number[] = [];
@@ -182,7 +189,7 @@ function table(e: PageEnv, r: { x: number; w: number }, y: number, colsSpec: Col
 
 // ------------------------------------------------------------------ page chrome
 
-function chrome(e: PageEnv, title: string) {
+export function chrome(e: PageEnv, title: string) {
   const { g, W, H, L, data, meta } = e;
   g.fillStyle = "#ffffff";
   g.fillRect(0, 0, W, H);
@@ -211,10 +218,10 @@ function chrome(e: PageEnv, title: string) {
   T(e, `${fill(L.S.climateUsed, { label: iso(L, data.label) })}${meta.future ? ` · ${iso(L, meta.future)}` : ""}`, startX(e, r), fy - 1, { size: 2.4, color: MUTED });
   T(e, fill(L.S.pageOf, { n: num(L, e.page), total: num(L, e.total) }), endX(e, r), fy - 1, { size: 2.4, color: MUTED, align: "end" });
 }
-function content(e: PageEnv): Rect {
-  return { x: M, y: M + HEAD, w: e.W - 2 * M, h: e.H - 2 * M - HEAD - FOOT };
+export function content(e: PageEnv): Rect {
+  return { x: M, y: M + HEAD, w: e.W - 2 * M, h: e.H - 2 * M - HEAD - FOOT - (e.reserve ?? 0) };
 }
-const landscape = (e: PageEnv) => e.W > e.H;
+export const landscape = (e: PageEnv) => e.W > e.H;
 
 // ------------------------------------------------------------------ page 1: cover, location, sun path
 
@@ -273,23 +280,30 @@ function sunPathDiagram(e: PageEnv, cx: number, cy: number, R: number) {
   }
 }
 
-function page1(): PageSpec {
-  return { id: "cover", steps: [(e) => {
+/** The site page: the booklet's cover without a model; with one, the first page of the climate part (no title block: the building cover has it). */
+function page1(climatePart = false): PageSpec {
+  return { id: climatePart ? "site" : "cover", steps: [(e) => {
     const { L, data, meta } = e;
-    const S = L.S;
-    chrome(e, S.title);
+    const S = L.S, B = bs(L);
+    chrome(e, climatePart ? B.climateTitle : S.title);
     const c = content(e);
     const [left, right] = landscape(e) ? cols(e, c, [1, 1.1], 10) : [c, c];
     let y = left.y + 4;
-    T(e, S.title, startX(e, left), y + 9, { size: 9, weight: 700 });
-    y += 13;
-    T(e, `${meta.city} · ${S.coverSub}`, startX(e, left), y + 4.5, { size: 4.6, color: MUTED });
-    y += 11;
-    y = heading(e, S.titleBlock, left, y);
-    y = table(e, left, y, [{ w: 1 }, { w: 2.4, align: "start" }], null, [
-      [S.project, meta.project || "–"], [S.author, meta.author || "–"], [S.university, meta.university || "–"], [S.date, meta.date || "–"], [S.city, meta.city],
-    ], { size: 3.1, rowH: 6.5, bold: new Set([0]) });
-    y += 7;
+    if (climatePart) {
+      T(e, B.climateTitle, startX(e, left), y + 8, { size: 8, weight: 700 });
+      y += 12;
+      y = para(e, `${meta.city} · ${B.climateIntro}`, left, y, 3.2, { color: MUTED }) + 6;
+    } else {
+      T(e, S.title, startX(e, left), y + 9, { size: 9, weight: 700 });
+      y += 13;
+      T(e, `${meta.city} · ${S.coverSub}`, startX(e, left), y + 4.5, { size: 4.6, color: MUTED });
+      y += 11;
+      y = heading(e, S.titleBlock, left, y);
+      y = table(e, left, y, [{ w: 1 }, { w: 2.4, align: "start" }], null, [
+        [S.project, meta.project || "–"], [S.author, meta.author || "–"], [S.university, meta.university || "–"], [S.date, meta.date || "–"], [S.city, meta.city],
+      ], { size: 3.1, rowH: 6.5, bold: new Set([0]) });
+      y += 7;
+    }
     y = heading(e, S.location, left, y);
     const loc = data.location;
     y = table(e, left, y, [{ w: 1 }, { w: 2.4, align: "start" }], null, [
@@ -724,8 +738,11 @@ function guideGeometry(g: CanvasRenderingContext2D, L: Lang, W: number, H: numbe
 }
 
 /** Splits the guidelines over pages of this size (measured with the page's own fonts and the same placement as guidePage). */
-export function paginateGuidelines(g: CanvasRenderingContext2D, L: Lang, data: BookletData, W: number, H: number): Block[][] {
-  const blocks: Block[] = data.guidelines.map((x) => guidelineText(L, x));
+export function paginateGuidelines(g: CanvasRenderingContext2D, L: Lang, data: BookletData, W: number, H: number, note?: (x: Guideline) => string | null): Block[][] {
+  const blocks: Block[] = data.guidelines.map((x) => {
+    const b = guidelineText(L, x), n = note?.(x);
+    return n ? { ...b, text: `${b.text}\n${n}` } : b;
+  });
   const pages: Block[][] = [];
   let i = 0;
   while (i < blocks.length) {
@@ -794,6 +811,13 @@ function creditsPage(): PageSpec {
       y += 3 * k;
       put(S.methodsTitle, 3.4, { weight: 600 });
       for (const m of S.methods) { put(`• ${m}`, 2.3); y += 0.8 * k; }
+      if (e.bld) {
+        const B = bs(L), st = e.bld.study;
+        y += 1.5 * k;
+        put(B.methodsTitle, 2.9, { weight: 600 });
+        for (const m of B.methods) { put(`• ${fill(m, { cell: num(L, st.cellSize, 2) })}`, 2.3); y += 0.8 * k; }
+        put(fill(B.methodsThresholds, BUILDING_THRESHOLDS(L)), 2.3);
+      }
       put(S.rasterNote, 2.3, { weight: 600 });
       y += 2 * k;
       put(S.thresholdsTitle, 2.9, { weight: 600 });
@@ -826,8 +850,90 @@ export const EXTRA_REFS = [
 
 // ------------------------------------------------------------------ the whole book
 
-/** The pages in order. `guidePages` from paginateGuidelines (measured beforehand). */
-export function planPages(guidePages: Block[][]): PageSpec[] {
-  return [page1(), page2(), page3(), page4(), page5(), page6(), ...guidePages.map((b, i) => guidePage(b, i === 0)), creditsPage()];
+/**
+ * The pages in order. `guidePages` from paginateGuidelines (measured beforehand). With a building
+ * study (`building`), the building pages come first, then the energy page when there is one, the
+ * guidelines (with their notes on the building), and the climate pages with their notes.
+ */
+export function planPages(guidePages: Block[][], o: { building?: PageSpec[]; energy?: PageSpec | null } = {}): PageSpec[] {
+  const guides = guidePages.map((b, i) => guidePage(b, i === 0));
+  if (!o.building?.length) return [page1(), page2(), page3(), page4(), page5(), page6(), ...guides, creditsPage()];
+  return [
+    ...o.building, ...(o.energy ? [o.energy] : []), ...guides,
+    page1(true), withNote(page2(), tempNoteBox), withNote(page3(), windNoteBox), withNote(page4(), radNoteBox), page5(), page6(), creditsPage(),
+  ];
 }
+
+// ------------------------------------------------------------------ "what this means for your building" boxes
+
+interface NoteBox { height(e: PageEnv): number; draw(e: PageEnv, r: Rect): void }
+
+/** A page with a note box at the bottom of its content area (the page's own layout shrinks to make room). */
+function withNote(spec: PageSpec, box: NoteBox): PageSpec {
+  return {
+    id: spec.id,
+    steps: [
+      (e) => { e.reserve = e.bld ? box.height(e) : 0; },
+      ...spec.steps,
+      (e) => {
+        if (!e.bld || !e.reserve) return;
+        const h = e.reserve;
+        e.reserve = 0;
+        const c = content(e);
+        box.draw(e, { x: c.x, y: c.y + c.h - h + 3, w: c.w, h: h - 3 });
+      },
+    ],
+  };
+}
+
+function noteBox(text: (e: PageEnv) => string | null): NoteBox {
+  return {
+    height: (e) => { const t = text(e); return t ? 3 + 2 + 3.6 + 2.2 + paraHeight(e.g, t, e.W - 2 * M - 6, 2.5) + 2 : 0; },
+    draw: (e, r) => {
+      const t = text(e);
+      if (!t) return;
+      const g = e.g;
+      g.fillStyle = SOFT; g.fillRect(r.x, r.y, r.w, r.h);
+      g.fillStyle = ACCENT; g.fillRect(e.L.rtl ? r.x + r.w - 0.8 : r.x, r.y, 0.8, r.h);
+      const inner = { x: r.x + 3, y: r.y + 1.5, w: r.w - 6, h: r.h };
+      const y = heading(e, bs(e.L).forBuilding, inner, inner.y, 3);
+      para(e, t, inner, y - 1, 2.5);
+    },
+  };
+}
+
+const tempNoteBox = noteBox((e) => tempNote(e.L, e.bld!.study));
+const windNoteBox = noteBox((e) => windNote(e.L, e.bld!.study, e.data));
+
+/** Radiation page: the note and a small table of this building's walls against the open walls. */
+const radNoteBox: NoteBox = {
+  height: (e) => {
+    const rows = radCompare(e.bld!.study, e.data).length;
+    return rows ? 3 + 2 + 3.6 + 2.2 + paraHeight(e.g, bs(e.L).notes.rad, e.W - 2 * M - 6, 2.5) + 1.5 + (rows + 1) * 4.3 + 2 : 0;
+  },
+  draw: (e, r) => {
+    const rowsData = radCompare(e.bld!.study, e.data);
+    if (!rowsData.length) return;
+    const L = e.L, B = bs(L), g = e.g;
+    g.fillStyle = SOFT; g.fillRect(r.x, r.y, r.w, r.h);
+    g.fillStyle = ACCENT; g.fillRect(L.rtl ? r.x + r.w - 0.8 : r.x, r.y, 0.8, r.h);
+    const inner = { x: r.x + 3, y: r.y + 1.5, w: r.w - 6, h: r.h };
+    let y = heading(e, B.forBuilding, inner, inner.y, 3);
+    y = para(e, B.notes.rad, inner, y - 1, 2.5) + 1.5;
+    const tw = Math.min(inner.w, 150);
+    table(e, { x: L.rtl ? inner.x + inner.w - tw : inner.x, w: tw }, y, [{ w: 1.4 }, { w: 1 }, { w: 1 }, { w: 0.8 }],
+      [`${B.radCompareTitle} · ${L.S.radUnit}`, B.colOpen, B.colYours, B.colShare],
+      rowsData.map((x) => [L.S.facades[x.dir], num(L, x.open), num(L, x.yours), pct(L, (100 * x.yours) / Math.max(1e-9, x.open))]),
+      { size: 2.3, rowH: 4.3 });
+  },
+};
+
+/** Noor's thresholds of the building pages' words, for the methods page. */
+const BUILDING_THRESHOLDS = (L: Lang) => ({
+  share: pct(L, 100 * MAIN_WALL_SHARE), shade: num(L, SHADE_HOURS), winter: num(L, WINTER_SUN_HOURS), svf: num(L, LOW_SVF, 1), roof: num(L, OPEN_ROOF_SVF, 1),
+});
+
+/** The guideline note for paginateGuidelines when the booklet has a building study. */
+export const buildingGuideNote = (L: Lang, data: BookletData, bld: BuildingPageData | undefined) =>
+  bld ? (x: Guideline) => guidelineNote(L, bld.study, x, data) : undefined;
 

@@ -10,10 +10,12 @@ export interface BookletSettings {
   university: string;
   /** Free text; empty = today's date when the booklet is made. */
   date: string;
+  /** Analyse the model on screen (building pages) when there is one. */
+  model: boolean;
 }
 
 export function defaultSettings(): BookletSettings {
-  return { v: 1, paper: "A4", dpi: 150, lang: "ui", project: "", author: "", university: "", date: "" };
+  return { v: 1, paper: "A4", dpi: 150, lang: "ui", project: "", author: "", university: "", date: "", model: true };
 }
 
 const text = (v: unknown) => (typeof v === "string" ? v.slice(0, 200) : "");
@@ -31,5 +33,6 @@ export function normalizeSettings(s: unknown): BookletSettings {
     author: text(o.author),
     university: text(o.university),
     date: text(o.date),
+    model: o.model !== false,
   };
 }

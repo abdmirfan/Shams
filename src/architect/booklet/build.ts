@@ -16,7 +16,10 @@ import { BookletClient, type BookletResult } from "./client";
 import type { BookletData } from "./compute";
 import { langFor } from "./format";
 import { buildBookChunks, type PdfPage } from "./pdf";
-import { paginateGuidelines, planPages, type BookMeta, type PageEnv } from "./pages";
+import { buildingGuideNote, paginateGuidelines, planPages, type BookMeta, type PageEnv } from "./pages";
+import { buildingCover, radPage, skyPage, sunPage, type BuildingPageData } from "./building-pages";
+import { energyPage } from "./energy-page";
+import type { BookletEnergy } from "./energy";
 
 export interface BuildOptions {
   text: string;
@@ -28,6 +31,12 @@ export interface BuildOptions {
   /** Stage text and fraction 0..1. */
   onProgress?: (stage: string, fraction: number) => void;
   client?: BookletClient;
+  /** The building study and its pictures (none: the climate booklet without a model). */
+  bld?: BuildingPageData;
+  /** The booklet's numbers when already computed (client.compute of the same text). */
+  result?: BookletResult;
+  /** The energy study for the energy page (absent: no energy page). */
+  energy?: BookletEnergy | null;
 }
 
 export const nextTask = () => new Promise<void>((r) => setTimeout(r, 0));
@@ -62,13 +71,17 @@ export function bookletFileName(city: string, paper: string, lang: string): stri
  */
 export async function drawBook(res: BookletResult, o: {
   paper: "A4" | "A3"; lang: "en" | "ar"; meta: BookMeta; pxPerMm: number; signal?: AbortSignal; bandPx?: number;
+  bld?: BuildingPageData; energy?: BookletEnergy | null;
   onBand: (canvas: HTMLCanvasElement, top: number, page: number, total: number, pageHeightPx: number) => Promise<void>;
 }): Promise<number> {
   const L = langFor(o.lang);
   const { mm } = pageSize(o.paper);
   const src: ClimateSource = { data: res.epw, label: res.data.label, credit: "" };
   const measure = document.createElement("canvas").getContext("2d")!;
-  const pages = planPages(paginateGuidelines(measure, L, res.data, mm.w, mm.h));
+  const pages = planPages(paginateGuidelines(measure, L, res.data, mm.w, mm.h, buildingGuideNote(L, res.data, o.bld)), {
+    building: o.bld ? [buildingCover(), sunPage(), radPage(), skyPage()] : undefined,
+    energy: o.bld && o.energy ? energyPage(o.energy) : null,
+  });
   const Wpx = Math.round(mm.w * o.pxPerMm), Hpx = Math.round(mm.h * o.pxPerMm);
   const bandH = Math.max(32, Math.min(Hpx, Math.floor((o.bandPx ?? 3e6) / Wpx)));
   const offscreen = (w: number, h: number) => {
@@ -87,7 +100,7 @@ export async function drawBook(res: BookletResult, o: {
       canvas.width = Wpx;
       canvas.height = h;
       const g = canvas.getContext("2d", { willReadFrequently: true })!;
-      const env: PageEnv = { g, W: mm.w, H: mm.h, L, data: res.data, src, meta: o.meta, page: i + 1, total: pages.length, pxPerMm: o.pxPerMm, offscreen, cache };
+      const env: PageEnv = { g, W: mm.w, H: mm.h, L, data: res.data, src, meta: o.meta, page: i + 1, total: pages.length, pxPerMm: o.pxPerMm, offscreen, cache, bld: o.bld };
       for (const step of pages[i].steps) {
         if (o.signal?.aborted) throw new AbortedError();
         g.setTransform(o.pxPerMm, 0, 0, o.pxPerMm, 0, -top);
@@ -112,7 +125,7 @@ export async function buildBooklet(o: BuildOptions): Promise<{ blob: Blob; data:
   o.signal?.addEventListener("abort", abort);
   try {
     P(L.S.stages.compute, 0.02);
-    const res = await client.compute(o.text);
+    const res = o.result ?? await client.compute(o.text);
     if (o.signal?.aborted) throw new AbortedError();
     P(L.S.stages.compute, 0.15);
     const meta: BookMeta = { ...o.meta, credits: creditsFor(res.data, o.meta.future) };
@@ -121,7 +134,7 @@ export async function buildBooklet(o: BuildOptions): Promise<{ blob: Blob; data:
     const pdfPages: PdfPage[] = [];
     let images: PdfImage[] = [];
     const n = await drawBook(res, {
-      paper: o.paper, lang: o.lang, meta, pxPerMm: k, signal: o.signal,
+      paper: o.paper, lang: o.lang, meta, pxPerMm: k, signal: o.signal, bld: o.bld, energy: o.energy,
       onBand: async (canvas, top, i, total, Hpx) => {
         P(L.S.stages.page.replace("{n}", String(i + 1)).replace("{total}", String(total)), 0.15 + (0.8 * (i + top / Hpx)) / total);
         const Wpx = canvas.width, h = canvas.height;
