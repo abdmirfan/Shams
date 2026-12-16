@@ -121,6 +121,16 @@ function legendFor(e: PageEnv, key: MapKey, x: number, y: number): number {
  */
 function textBlock(e: PageEnv, r: Rect, tableSpec: { head: string[]; rows: string[][] } | null, paras: string[], sizes = { p: 2.6 }) {
   const g = e.g;
+  // Units go on a second header row ("Summer (kWh/m²)" -> "Summer" over "kWh/m²"), so narrow columns keep whole headers.
+  if (tableSpec) {
+    const split = tableSpec.head.map((x) => /^(.*?)\s*\((.+)\)\s*$/.exec(x));
+    if (split.some(Boolean)) tableSpec = {
+      head: tableSpec.head.map((x, i) => split[i]?.[1] ?? x),
+      rows: [tableSpec.head.map((_, i) => split[i]?.[2] ?? ""), ...tableSpec.rows],
+      unitsRow: true,
+    } as typeof tableSpec;
+  }
+  const units = !!(tableSpec as { unitsRow?: boolean } | null)?.unitsRow;
   const measure = (k: number) => {
     let h = 0;
     if (tableSpec) h += (tableSpec.rows.length + 1) * 4.6 * k + 4;
@@ -133,7 +143,7 @@ function textBlock(e: PageEnv, r: Rect, tableSpec: { head: string[]; rows: strin
   let y = r.y;
   if (tableSpec) {
     const colsSpec = tableSpec.head.map((_, i) => ({ w: i === 0 ? 1.5 : 1 }));
-    y = table(e, r, y, colsSpec, tableSpec.head, tableSpec.rows, { size: 2.4 * k, rowH: 4.6 * k }) + 4;
+    y = table(e, r, y, colsSpec, tableSpec.head, tableSpec.rows, { size: 2.4 * k, rowH: 4.6 * k, shade: units ? new Set([0]) : undefined }) + 4;
   }
   for (const p of paras) {
     g.fillStyle = ACCENT;

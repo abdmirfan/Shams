@@ -20,6 +20,8 @@ export const SHADE_HOURS = 2;
 export const WINTER_SUN_HOURS = 4;
 /** Ground "sees less than half the sky": sky view factor below this. */
 export const LOW_SVF = 0.5;
+/** Roof sky view factor from which the roof counts as open to the wind (wind-catcher note). */
+export const OPEN_ROOF_SVF = 0.9;
 
 export function wallArea(s: BuildingStudy): number {
   return WALL_DIRS.reduce((a, d) => a + (s.area[d] ?? 0), 0);
@@ -151,9 +153,13 @@ export function windNote(L: Lang, s: BuildingStudy, data: BookletData): string |
   const sw = data.wind.find((w) => w.season === "summer");
   if (!sw) return null;
   const B = bs(L), d = dirOf(sw.prevailingDeg);
-  const vars = { dir: B.groups[d].toLowerCase(), pct: pct(L, sw.prevailingPct), area: num(L, s.area[d] ?? 0), opp: num(L, s.area[opposite(d)] ?? 0) };
+  // Walls facing within 45° of the wind (its own sector and the two beside it), and those facing away.
+  const near = (c: WallDir) => [-1, 0, 1].map((k) => WALL_DIRS[(WALL_DIRS.indexOf(c) + k + 8) % 8]);
+  const sum = (ds: WallDir[]) => ds.reduce((a, x) => a + (s.area[x] ?? 0), 0);
+  const area = sum(near(d)), opp = sum(near(opposite(d)));
+  const vars = { dir: B.groups[d].toLowerCase(), pct: pct(L, sw.prevailingPct), area: num(L, area), opp: num(L, opp) };
   if (L.rtl) vars.dir = B.groups[d];
-  return fill((s.area[d] ?? 0) > 0 ? B.notes.wind : B.notes.windNone, vars);
+  return fill(area >= 0.5 ? B.notes.wind : B.notes.windNone, vars);
 }
 
 /** Rows comparing the climate page's open walls with this building's walls (summer, N/E/S/W). */
@@ -193,9 +199,11 @@ export function guidelineNote(L: Lang, s: BuildingStudy, g: Guideline, data: Boo
     if (h !== null) text = fill(N.winterSun, { h: h1(L, h) });
   } else if (g.id === "windCatcher") {
     const sw = data.wind.find((w) => w.season === "summer");
-    if (sw) {
+    // A wind catcher stands on the roof: what matters is how open the roof is to the wind.
+    const roof = s.svf.groups.roof;
+    if (sw && roof) {
       const d = dirOf(sw.prevailingDeg);
-      if ((s.area[d] ?? 0) > 0) text = fill(N.windCatcher, { area: num(L, s.area[d]!), dir: L.rtl ? B.groups[d] : B.groups[d].toLowerCase() });
+      text = fill(roof.mean >= OPEN_ROOF_SVF ? N.windCatcherOpen : N.windCatcher, { svf: num(L, roof.mean, 2), dir: L.rtl ? B.groups[d] : B.groups[d].toLowerCase() });
     }
   }
   return text ? `${B.inYourBuilding} ${text}` : null;

@@ -20,7 +20,7 @@ import { RULES, SHOW, type RuleId } from "./guidelines";
 import { clock, closeIsolates, compassShort, guidelineText, hourRange, iso, isoNums, monthName, nf, num, pct, type Lang } from "./format";
 import { fill } from "./strings";
 import type { BuildingPageData } from "./building-pages";
-import { bs, guidelineNote, LOW_SVF, MAIN_WALL_SHARE, radCompare, SHADE_HOURS, tempNote, WINTER_SUN_HOURS, windNote } from "./building-text";
+import { bs, guidelineNote, LOW_SVF, OPEN_ROOF_SVF, MAIN_WALL_SHARE, radCompare, SHADE_HOURS, tempNote, WINTER_SUN_HOURS, windNote } from "./building-text";
 import type { Guideline } from "./guidelines";
 
 export const INK = "#1d2430", MUTED = "#5a6270", LINE = "#c3c9d2", GRID = "#e4e7eb", ACCENT = "#c8611e", SOFT = "#f3f4f6";
@@ -930,7 +930,7 @@ const radNoteBox: NoteBox = {
 
 /** Noor's thresholds of the building pages' words, for the methods page. */
 const BUILDING_THRESHOLDS = (L: Lang) => ({
-  share: pct(L, 100 * MAIN_WALL_SHARE), shade: num(L, SHADE_HOURS), winter: num(L, WINTER_SUN_HOURS), svf: num(L, LOW_SVF, 1),
+  share: pct(L, 100 * MAIN_WALL_SHARE), shade: num(L, SHADE_HOURS), winter: num(L, WINTER_SUN_HOURS), svf: num(L, LOW_SVF, 1), roof: num(L, OPEN_ROOF_SVF, 1),
 });
 
 /** The guideline note for paginateGuidelines when the booklet has a building study. */

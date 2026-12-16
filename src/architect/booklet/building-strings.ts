@@ -73,7 +73,7 @@ export interface BuildingStrings {
   colShare: string;
   // guidelines
   inYourBuilding: string;
-  guideNotes: { orientation: string; southOverhang: string; ewScreens: string; winterSun: string; windCatcher: string };
+  guideNotes: { orientation: string; southOverhang: string; ewScreens: string; winterSun: string; windCatcher: string; windCatcherOpen: string };
   // methods
   methodsTitle: string;
   methods: string[];
@@ -153,8 +153,8 @@ export const EN: BuildingStrings = {
   climateIntro: "The pages that follow describe the climate of the site; each ends with what it means for this building.",
   notes: {
     temp: "During these hot months {walls} ({v} kWh/m² from June to August) and the roof ({r} kWh/m²) take the most sun of this building: shading and insulation there reduce the heat that enters.",
-    wind: "In summer the wind comes most often from the {dir} ({pct} of hours). This building has {area} m² of walls facing that way: openings there face the prevailing wind, and openings on the opposite side ({opp} m² of wall) let it out.",
-    windNone: "In summer the wind comes most often from the {dir} ({pct} of hours). This building has no walls facing that way.",
+    wind: "In summer the wind comes most often from the {dir} ({pct} of hours). This building has {area} m² of walls facing within 45° of it: openings there take in the prevailing wind, and openings in the walls facing away ({opp} m²) let it out.",
+    windNone: "In summer the wind comes most often from the {dir} ({pct} of hours). This building has no walls facing within 45° of it.",
     rad: "The table compares the open walls of this page with this building's walls, which its own form and the surroundings in the model partly shade.",
   },
   radCompareTitle: "Your building's walls in summer",
@@ -167,18 +167,19 @@ export const EN: BuildingStrings = {
     southOverhang: "the south-facing walls receive {summer} kWh/m² in summer and {winter} kWh/m² in winter, on {area} m² of wall.",
     ewScreens: "the east- and west-facing walls ({area} m²) receive {v} kWh/m² in summer, with {h} h of direct sun on 21 June.",
     winterSun: "the south-facing walls get {h} h of direct sun on 21 December on average.",
-    windCatcher: "{area} m² of wall faces the {dir}, the prevailing summer wind.",
+    windCatcher: "the roof's sky view factor is {svf} (1 = fully open): parapets and neighbouring buildings close part of it, so the wind catcher's mouth should rise above them to catch the {dir} wind.",
+    windCatcherOpen: "the roof is open to the sky (sky view factor {svf}), so a wind catcher there catches the {dir} wind without rising high.",
   },
   methodsTitle: "Building study",
   methods: [
-    "Building study: Noor's own engines on the model, one grid for every map: analysis surfaces and the ground outside the buildings, cells of {cell} m (the tools' automatic size). Every mesh blocks the sun and sky except glass marked as letting sunlight through; trees in the scene count through their crowns.",
+    "Building study: Noor's own engines on the model, one grid for every map: analysis surfaces and the ground outside the buildings (on top of the model's own ground slab when it has one), cells of {cell} m (the tools' automatic size). Every mesh blocks the sun and sky except glass marked as letting sunlight through; trees in the scene count through their crowns.",
     "Sun hours (Sun Hours tool): direct sun on 21 June and 21 December, 4 samples per hour, NOAA sun positions.",
     "Radiation (Radiation tool): total radiation for 1 June – 31 August and 1 December – 28 February, Perez all-weather sky on 145 Tregenza patches from the climate file, ground reflectance 0.2; a cell's value is the larger of its two faces.",
     "Sky view (Sky view tool): sky view factor, 2048 rays per cell, cosine-weighted for surfaces; ground points 1.1 m above the ground.",
     "Façade directions: a cell faces the side of its face that sees more sky and ground (so a reversed face counts on its outer side). Faces within 60° of vertical up are roof, within 60° of vertical down are undersides, the rest are walls in eight 45° sectors of true north. Values per direction are area-weighted means.",
     "Pictures: Noor's 3D export renderer, parallel views from the south-west and the north-east at 30° above the horizon; one colour scale for both days and one for both seasons.",
   ],
-  methodsThresholds: "Noor's own thresholds in the building pages: a wall direction is described when it holds at least {share} of the wall area; the ground counts as shaded on 21 June below {shade} h of direct sun and as having winter sun on 21 December from {winter} h; \"less than half the sky\" is a sky view factor below {svf}.",
+  methodsThresholds: "Noor's own thresholds in the building pages: a wall direction is described when it holds at least {share} of the wall area; the ground counts as shaded on 21 June below {shade} h of direct sun and as having winter sun on 21 December from {winter} h; \"less than half the sky\" is a sky view factor below {svf}; the roof counts as open to the wind from a sky view factor of {roof}; walls facing the wind are those within 45° of its direction.",
 };
 
 export const AR: BuildingStrings = {
@@ -254,8 +255,8 @@ export const AR: BuildingStrings = {
   climateIntro: "تصف الصفحات التالية مناخ الموقع؛ وتنتهي كل منها بما يعنيه لهذا المبنى.",
   notes: {
     temp: "في هذه الأشهر الحارة تتلقى {walls} ({v} كيلوواط ساعة/م² من حزيران إلى آب) والسقف ({r} كيلوواط ساعة/م²) أكبر قدر من الشمس في هذا المبنى: التظليل والعزل هناك يقللان الحرارة الداخلة.",
-    wind: "في الصيف تهب الرياح أكثر ما تهب من {dir} ({pct} من الساعات). في هذا المبنى {area} م² من الجدران تواجه هذا الاتجاه: الفتحات فيها تواجه الرياح السائدة، والفتحات في الجهة المقابلة ({opp} م² من الجدران) تُخرجها.",
-    windNone: "في الصيف تهب الرياح أكثر ما تهب من {dir} ({pct} من الساعات). ليس في هذا المبنى جدران تواجه هذا الاتجاه.",
+    wind: "في الصيف تهب الرياح أكثر ما تهب من {dir} ({pct} من الساعات). في هذا المبنى {area} م² من الجدران تواجه هذا الاتجاه بفارق لا يزيد على 45 درجة: الفتحات فيها تستقبل الرياح السائدة، والفتحات في الجدران المقابلة لها ({opp} م²) تُخرجها.",
+    windNone: "في الصيف تهب الرياح أكثر ما تهب من {dir} ({pct} من الساعات). ليس في هذا المبنى جدران تواجه هذا الاتجاه بفارق لا يزيد على 45 درجة.",
     rad: "يقارن الجدول الجدران المكشوفة في هذه الصفحة بجدران هذا المبنى، التي يظلل شكلُه وما حوله في النموذج جزءًا منها.",
   },
   radCompareTitle: "جدران مبناك في الصيف",
@@ -268,16 +269,17 @@ export const AR: BuildingStrings = {
     southOverhang: "تتلقى الجدران المواجهة للجنوب {summer} كيلوواط ساعة/م² في الصيف و{winter} كيلوواط ساعة/م² في الشتاء، على {area} م² من الجدران.",
     ewScreens: "تتلقى الجدران المواجهة للشرق والغرب ({area} م²) {v} كيلوواط ساعة/م² في الصيف، مع {h} ساعة من الشمس المباشرة في 21 حزيران.",
     winterSun: "تحصل الجدران المواجهة للجنوب على {h} ساعة من الشمس المباشرة في 21 كانون الأول في المتوسط.",
-    windCatcher: "{area} م² من الجدران تواجه {dir}، اتجاه الرياح السائدة صيفًا.",
+    windCatcher: "معامل رؤية السماء للسطح {svf} (1 = مكشوف تمامًا): تحجب الستائر والمباني المجاورة جزءًا منه، لذا ينبغي أن ترتفع فتحة الملقف فوقها لتلتقط الرياح القادمة من {dir}.",
+    windCatcherOpen: "السطح مكشوف للسماء (معامل رؤية السماء {svf})، فيلتقط الملقف عليه الرياح القادمة من {dir} دون أن يرتفع كثيرًا.",
   },
   methodsTitle: "دراسة المبنى",
   methods: [
-    "دراسة المبنى: محركات نور نفسها على النموذج، بشبكة واحدة لكل الخرائط: سطوح التحليل والأرض خارج المباني، بخلايا {cell} م (الحجم التلقائي في الأدوات). كل شبكة تحجب الشمس والسماء إلا الزجاج المعلَّم بأنه يُنفذ ضوء الشمس؛ والأشجار في المشهد تُحتسب عبر تيجانها.",
+    "دراسة المبنى: محركات نور نفسها على النموذج، بشبكة واحدة لكل الخرائط: سطوح التحليل والأرض خارج المباني (فوق بلاطة الأرض في النموذج إن وُجدت)، بخلايا {cell} م (الحجم التلقائي في الأدوات). كل شبكة تحجب الشمس والسماء إلا الزجاج المعلَّم بأنه يُنفذ ضوء الشمس؛ والأشجار في المشهد تُحتسب عبر تيجانها.",
     "ساعات الشمس (أداة ساعات الشمس): الشمس المباشرة في 21 حزيران و21 كانون الأول، 4 عينات في الساعة، ومواقع الشمس من NOAA.",
     "الإشعاع (أداة الإشعاع): الإشعاع الكلي من 1 حزيران إلى 31 آب ومن 1 كانون الأول إلى 28 شباط، سماء Perez لكل الأحوال الجوية على 145 رقعة من رقع Tregenza من ملف المناخ، وانعكاسية الأرض 0.2؛ قيمة الخلية هي الأكبر بين وجهيها.",
     "رؤية السماء (أداة رؤية السماء): نسبة رؤية السماء بـ 2048 شعاعًا لكل خلية، موزونة بجيب التمام للسطوح؛ ونقاط الأرض على ارتفاع 1.1 م فوقها.",
     "اتجاهات الواجهات: تواجه الخلية جهة وجهها الذي يرى سماءً وأرضًا أكثر (فيُحتسب الوجه المقلوب على جهته الخارجية). الوجوه التي لا تبعد أكثر من 60° عن الرأسي إلى الأعلى سقف، وإلى الأسفل سطوح سفلية، والباقي جدران في ثمانية قطاعات من 45° حول الشمال الحقيقي. قيم كل اتجاه متوسطات موزونة بالمساحة.",
     "الصور: أداة التصدير ثلاثي الأبعاد في نور، مناظر متوازية من الجنوب الغربي والشمال الشرقي بزاوية 30° فوق الأفق؛ مقياس ألوان واحد لليومين وآخر للفصلين.",
   ],
-  methodsThresholds: "حدود اختارها نور في صفحات المبنى: يُوصف اتجاه الجدران إذا ضمّ {share} على الأقل من مساحة الجدران؛ وتُعدّ الأرض مظللة في 21 حزيران إذا حصلت على أقل من {shade} ساعة من الشمس المباشرة، ومشمسة شتاءً في 21 كانون الأول من {winter} ساعات؛ و«أقل من نصف السماء» نسبة رؤية سماء دون {svf}.",
+  methodsThresholds: "حدود اختارها نور في صفحات المبنى: يُوصف اتجاه الجدران إذا ضمّ {share} على الأقل من مساحة الجدران؛ وتُعدّ الأرض مظللة في 21 حزيران إذا حصلت على أقل من {shade} ساعة من الشمس المباشرة، ومشمسة شتاءً في 21 كانون الأول من {winter} ساعات؛ و«أقل من نصف السماء» نسبة رؤية سماء دون {svf}؛ ويُعدّ السطح مكشوفًا للرياح من نسبة رؤية سماء {roof}؛ والجدران المواجهة للرياح هي التي يبعد اتجاهها عن اتجاه الرياح 45 درجة على الأكثر.",
 };
