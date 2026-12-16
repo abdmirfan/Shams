@@ -110,7 +110,10 @@ const LEGEND_KIND: Record<MapKey, "sun" | "rad" | "svf"> = { sunJun: "sun", sunD
 function legendFor(e: PageEnv, key: MapKey, x: number, y: number): number {
   const B = bs(e.L), m: StudyMap = e.bld!.study[key];
   const kind = LEGEND_KIND[key];
-  return legend(e, x, y, kind === "sun" ? B.legendSun : kind === "rad" ? B.legendRad : B.legendSvf, m.legend, kind === "sun" ? B.legendSunZero : undefined);
+  const h = legend(e, x, y, kind === "sun" ? B.legendSun : kind === "rad" ? B.legendRad : B.legendSvf, m.legend, kind === "sun" ? B.legendSunZero : undefined);
+  if (!e.bld?.images?.ghosted) return h;
+  const r = { x, y: y + h + 3, w: LEG_W, h: 0 };
+  return para(e, B.ghostNote, r, r.y, 2.1, { color: MUTED }) - y;
 }
 
 /**
@@ -126,6 +129,7 @@ function textBlock(e: PageEnv, r: Rect, tableSpec: { head: string[]; rows: strin
   };
   let k = 1;
   while (k > 0.62 && measure(k) > r.h) k -= 0.04;
+  if (measure(k) > r.h + 0.01) console.warn(`booklet: a building text block overflows by ${(measure(k) - r.h).toFixed(1)} mm at ${Math.round(k * 100)} % text size`);
   let y = r.y;
   if (tableSpec) {
     const colsSpec = tableSpec.head.map((_, i) => ({ w: i === 0 ? 1.5 : 1 }));

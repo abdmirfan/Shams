@@ -36,6 +36,8 @@ export interface BuildingStrings {
   viewNE: string;
   legendSun: string;
   legendSunZero: string;
+  /** Under the legend when neighbouring buildings are drawn see-through. */
+  ghostNote: string;
   legendRad: string;
   legendSvf: string;
   // tables
@@ -108,6 +110,7 @@ export const EN: BuildingStrings = {
   viewNE: "from the north-east",
   legendSun: "Direct sun hours",
   legendSunZero: "0 h",
+  ghostNote: "Neighbouring buildings are drawn see-through. Their shadows are in the results.",
   legendRad: "kWh/m²",
   legendSvf: "Sky view factor",
   colPart: "Part",
@@ -208,6 +211,7 @@ export const AR: BuildingStrings = {
   viewNE: "من الشمال الشرقي",
   legendSun: "ساعات الشمس المباشرة",
   legendSunZero: "0 ساعة",
+  ghostNote: "المباني المجاورة مرسومة شفّافة، وظلالها محسوبة في النتائج.",
   legendRad: "كيلوواط ساعة/م²",
   legendSvf: "نسبة رؤية السماء",
   colPart: "الجزء",

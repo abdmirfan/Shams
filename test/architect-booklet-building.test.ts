@@ -7,10 +7,17 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { bearing, groupOf, outwardSigns, runBuildingStudy, type BuildingStudy, type StudyMap } from "../src/architect/booklet/building";
 import { computeBooklet } from "../src/architect/booklet/compute";
 import { parseEpw } from "../src/climate/epw";
+import { langFor } from "../src/architect/booklet/format";
+import { content, paginateGuidelines, planPages, buildingGuideNote, type PageEnv } from "../src/architect/booklet/pages";
+import { buildingCover, radPage, skyPage, sunPage } from "../src/architect/booklet/building-pages";
+import { energyPage } from "../src/architect/booklet/energy-page";
+import { bs } from "../src/architect/booklet/building-text";
+import { creditsFor } from "../src/architect/booklet/build";
+import type { ClimateSource } from "../src/climate/builtin";
 import { fakePool } from "./urban/fakes";
 
 const root = join(__dirname, "..");
@@ -126,4 +133,66 @@ describe("lone 10 m box in Baghdad", () => {
     expect(box.svf.groups.ground!.min).toBeLessThan(0.8);
     expect(box.svf.groups.ground!.max).toBeLessThanOrEqual(1.0001);
   });
+
+  it("render: the whole booklet with the building pages, EN/AR × A4/A3, fits, no placeholders, numbers isolated", () => {
+    const { data: B, epw: E } = computeBooklet(TEXT);
+    const src: ClimateSource = { data: E, label: B.label, credit: "" };
+    for (const code of ["en", "ar"] as const) for (const [W, H] of [[210, 297], [420, 297]] as const) {
+      const label = `${code} ${W}×${H}`;
+      const L = langFor(code), BS = bs(L);
+      const log: { s: string; y: number; font: string; page: string }[] = [];
+      let pageId = "";
+      const g = fakeContext((s, y, font) => log.push({ s, y, font, page: pageId }));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const bld = { study: box, images: null };
+      const pages = planPages(paginateGuidelines(g, L, B, W, H, buildingGuideNote(L, B, bld)), {
+        building: [buildingCover(), sunPage(), radPage(), skyPage()],
+        energy: energyPage({ ok: false, reason: "noRooms" }),
+      });
+      const offscreen = (w: number, h: number) => ({ canvas: { width: w, height: h } as unknown as HTMLCanvasElement, g: fakeContext(() => {}) });
+      pages.forEach((p, i) => {
+        pageId = p.id;
+        const env: PageEnv = { g, W, H, L, data: B, src, meta: { project: "P", author: "A", university: "U", date: "2026-12-16", city: code === "ar" ? "بغداد" : "Baghdad", credits: creditsFor(B, null) }, page: i + 1, total: pages.length, pxPerMm: 4, offscreen, cache: new Map(), bld };
+        for (const step of p.steps) step(env);
+        // The building pages keep their text inside the content box (the footer is the chrome's).
+        if (p.id.startsWith("building")) {
+          const c = content(env);
+          for (const l of log.filter((x) => x.page === p.id)) {
+            if (Math.abs(l.y - (H - 12)) < 0.01) continue;
+            expect(l.y, `${label} ${p.id}: ${l.s}`).toBeLessThanOrEqual(c.y + c.h + 0.01);
+          }
+        }
+      });
+      expect(pages.slice(0, 5).map((p) => p.id), label).toEqual(["buildingCover", "buildingSun", "buildingRadiation", "buildingSky", "energy"]);
+      expect(warn, `${label}: ${JSON.stringify(warn.mock.calls)}`).not.toHaveBeenCalled();
+      warn.mockRestore();
+      const all = log.map((l) => l.s).join("\n");
+      for (const t of [BS.coverTitle, BS.sunTitle, BS.radTitle, BS.skyTitle]) expect(all, label).toContain(t);
+      // The climate pages carry the "for your building" notes (temperature, wind, radiation).
+      expect(log.filter((l) => l.s === BS.forBuilding).length, label).toBeGreaterThanOrEqual(3);
+      expect(all, label).not.toMatch(/\{\w+\}|NaN|undefined|Infinity/);
+      if (code === "ar") for (const { s } of log) {
+        if (!/[\u0600-\u06ff]/.test(s)) continue;
+        const outside = s.replace(/[\u2066\u2067\u2068][^\u2069]*(\u2069|$)/g, "");
+        expect(outside, s).not.toMatch(/(?<![A-Za-z\d])\d/);
+      }
+    }
+  });
 });
+
+/** A canvas context that records text and accepts every call (Node has no canvas). */
+function fakeContext(onText: (s: string, y: number, font: string) => void) {
+  const state: Record<string, unknown> = { font: "10px sans-serif", direction: "ltr", textAlign: "start" };
+  const size = () => Number(/([\d.]+)px/.exec(String(state.font))?.[1] ?? 10);
+  return new Proxy({}, {
+    get(_t, k: string) {
+      if (k === "measureText") return (s: string) => ({ width: s.length * size() * 0.5 });
+      if (k === "fillText") return (s: string, _x: number, y: number) => { onText(s, y, String(state.font)); };
+      if (k === "getImageData") return (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) });
+      if (k === "createLinearGradient" || k === "createRadialGradient") return () => ({ addColorStop() {} });
+      if (k in state) return state[k];
+      return () => undefined;
+    },
+    set(_t, k: string, v) { state[k] = v; return true; },
+  }) as unknown as CanvasRenderingContext2D;
+}

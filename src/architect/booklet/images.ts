@@ -122,6 +122,40 @@ export function studyBox(model: THREE.Object3D, study: BuildingStudy): THREE.Box
 }
 
 /**
+ * What the maps frame: the analysed building's own surfaces (context layers get no cells) with
+ * the ground around them, so a building among large neighbours is not lost in the picture.
+ * Falls back to the whole study.
+ */
+export function focusBox(model: THREE.Object3D, study: BuildingStudy): THREE.Box3 {
+  const all = studyBox(model, study);
+  const b = new THREE.Box3();
+  for (const g of study.grids) {
+    if (g.kind === "ground") continue;
+    const c = g.centroids;
+    for (let i = 0; i < c.length; i += 3) b.expandByPoint(new THREE.Vector3(c[i], c[i + 1], c[i + 2]));
+  }
+  if (b.isEmpty()) return all;
+  const size = b.getSize(new THREE.Vector3());
+  const pad = Math.max(0.3 * Math.max(size.x, size.y), 6);
+  b.min.x -= pad; b.min.y -= pad; b.max.x += pad; b.max.y += pad;
+  b.min.z = Math.min(b.min.z, all.min.z);
+  return b.intersect(all);
+}
+
+/** Context meshes drawn see-through (their edges stay), so they never hide the building; returns the undo. */
+function ghostContext(model: THREE.Object3D): { undo: () => void; any: boolean } {
+  const ghost = new THREE.MeshBasicMaterial({ color: 0xaeb5bf, transparent: true, opacity: 0.18, depthWrite: false });
+  const saved: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
+  model.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || m.userData.isEdges || m.userData.role !== "context") return;
+    saved.push([m, m.material]);
+    m.material = ghost;
+  });
+  return { any: saved.length > 0, undo: () => { for (const [m, mat] of saved) m.material = mat; ghost.dispose(); } };
+}
+
+/**
  * Renders every study picture at `widthPx` (height from IMAGE_ASPECT) and the cover view at
  * `coverPx`. Calls onProgress(done, total) after each picture. Restores the scene on success,
  * failure and cancel.
@@ -140,7 +174,7 @@ export async function renderStudyImages(o: {
   const { env, study } = o;
   const vp = env.vp;
   const w = Math.max(64, Math.round(o.widthPx)), h = Math.max(48, Math.round(w / IMAGE_ASPECT));
-  const box = studyBox(o.model, study);
+  const box = focusBox(o.model, study);
   const cams = { sw: axoCamera(box, VIEW_BEARING.sw, o.north, w / h), ne: axoCamera(box, VIEW_BEARING.ne, o.north, w / h) };
   const root = new THREE.Group();
   root.name = "booklet-results";
@@ -148,11 +182,14 @@ export async function renderStudyImages(o: {
   root.visible = false;
   vp.scene.add(root);
   const restore = isolate(env, root);
+  let ghost: ReturnType<typeof ghostContext> | null = null;
   const total = MAP_KEYS.length * VIEWS.length + 1;
   let done = 0;
   const maps = {} as StudyImages["maps"];
   try {
     const lift = vp.sceneRadius * 2e-4;
+    ghost = ghostContext(o.model);
+    const ghosted = ghost.any;
     for (const key of MAP_KEYS) {
       if (o.signal?.aborted) throw abortError();
       const g = await mapMeshes(o.pool, study, study[key], lift, o.signal);
@@ -170,14 +207,17 @@ export async function renderStudyImages(o: {
         disposeGroup(g);
       }
     }
-    // Cover: the model with its sun path, from the south-west.
-    const coverBox = box.clone().union(new THREE.Box3().setFromObject(env.sunPath));
+    ghost.undo();
+    ghost = null;
+    // Cover: the whole model (context included) with its sun path, from the south-west.
+    const coverBox = studyBox(o.model, study).union(new THREE.Box3().setFromObject(env.sunPath));
     const cw = Math.max(64, Math.round(o.cover.w)), ch = Math.max(48, Math.round(o.cover.h));
     const coverCam = axoCamera(coverBox, VIEW_BEARING.sw, o.north, cw / ch, 25, 0.03);
     const cover = await shoot(env, coverCam, cw, ch, null, true, o.signal);
     o.onProgress?.(++done, total);
-    return { maps, cover, north: { sw: northOnScreen(cams.sw, o.north), ne: northOnScreen(cams.ne, o.north) } };
+    return { maps, cover, ghosted, north: { sw: northOnScreen(cams.sw, o.north), ne: northOnScreen(cams.ne, o.north) } };
   } finally {
+    ghost?.undo();
     restore();
     vp.scene.remove(root);
     disposeGroup(root);

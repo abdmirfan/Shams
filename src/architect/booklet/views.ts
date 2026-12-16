@@ -15,4 +15,6 @@ export interface StudyImages {
   cover: HTMLCanvasElement;
   /** Where true north points in the pictures, per view, as a screen angle (radians clockwise from up). */
   north: Record<ViewKey, number>;
+  /** Neighbouring (context) buildings were drawn see-through in the maps. */
+  ghosted: boolean;
 }
