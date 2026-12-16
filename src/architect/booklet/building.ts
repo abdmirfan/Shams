@@ -1,0 +1,244 @@
+/**
+ * The booklet's building study: the app's own Sun Hours, Radiation and Sky view engines run once
+ * on the open model, with fixed settings, and the results summarised per façade direction.
+ *
+ * - One grid for everything (SunHoursPool.prepare: analysis surfaces + ground outside the
+ *   buildings, the tools' automatic cell size), so every map and table shares cells.
+ * - Sun hours on 21 June and 21 December, 4 samples per hour (the Sun Hours tool's presets).
+ * - Radiation (kWh/m²) for summer (1 Jun - 31 Aug) and winter (1 Dec - 28 Feb), Perez sky of 145
+ *   patches, ground reflectance 0.2 (the Radiation tool's defaults); one ray trace, two skies.
+ * - Sky view factor, 2048 rays, ground cells at 1.1 m (the Sky view panel's defaults).
+ * - Façade groups: a surface cell faces the side of its face that sees more sky and ground patches
+ *   in the radiation trace (so a flipped face is counted on its real outer side); up-facing within
+ *   60° of vertical = roof, down-facing within 60° = "down" (soffits), the rest = walls in eight
+ *   45° compass sectors of the outward normal, true north from the site's north angle.
+ *
+ * The climate is the booklet's own file (the future file while the project uses one), so every
+ * page of the booklet reads the same weather.
+ */
+import type * as THREE from "three";
+import { analysisPool, niceRange, paletteFor, sunHoursLegend, sunVectors, type AnalysisGrid, type Legend, type SkyMatrix, type SkyPeriod, type SunHoursPool } from "../../analysis";
+import { collectMeshInputs } from "../../analysis/prepare";
+import { autoCellSize, gridStats, radiationOnTrace, radiationTrace, sunHoursOnGrids, type RadiationTrace } from "../../analysis/runs";
+import type { EpwData } from "../../climate/epw";
+import { runSvf, SVF_RAYS } from "../../urban/svf";
+
+export const WALL_DIRS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const;
+export type WallDir = (typeof WALL_DIRS)[number];
+export const GROUPS = [...WALL_DIRS, "roof", "down", "ground"] as const;
+export type GroupKey = (typeof GROUPS)[number];
+const GROUP_INDEX = new Map(GROUPS.map((g, i) => [g, i]));
+
+/** A face is a wall while its normal is within 60° of horizontal (|n_z| ≤ cos 60° = 0.5). */
+export const WALL_LIMIT = 0.5;
+
+/** Fixed settings of the study (printed on the methods page). */
+export const STUDY = {
+  sunDays: { jun: { month: 6, day: 21 }, dec: { month: 12, day: 21 } },
+  timestep: 4 as const,
+  summer: { startMonth: 6, startDay: 1, endMonth: 8, endDay: 31, startHour: 0, endHour: 23 } as Required<SkyPeriod>,
+  winter: { startMonth: 12, startDay: 1, endMonth: 2, endDay: 28, startHour: 0, endHour: 23 } as Required<SkyPeriod>,
+  density: 1 as const,
+  reflectance: 0.2,
+  svfRays: SVF_RAYS,
+  groundHeight: 1.1,
+};
+
+export interface GroupStat { area: number; mean: number; min: number; max: number }
+export type GroupStats = Partial<Record<GroupKey, GroupStat>>;
+
+export interface StudyMap {
+  values: Float32Array[];
+  legend: Legend & { ticks: number[] };
+  groups: GroupStats;
+  mean: number;
+  min: number;
+  max: number;
+}
+
+export interface BuildingStudy {
+  grids: AnalysisGrid[];
+  /** Group index (into GROUPS) of every cell, per grid. */
+  groups: Uint8Array[];
+  /** Area of each group, m². */
+  area: Partial<Record<GroupKey, number>>;
+  cellSize: number;
+  coarsened: boolean;
+  cells: number;
+  sunJun: StudyMap;
+  sunDec: StudyMap;
+  radSummer: StudyMap;
+  radWinter: StudyMap;
+  svf: StudyMap;
+  /** Trees of the scene counted in the runs. */
+  trees: number;
+  /** Largest ray start offset of the runs, m. */
+  rayOffset: number;
+  seconds: number;
+}
+
+export type StudyStage = "grid" | "sun" | "radiation" | "sky";
+
+export class NoGeometryError extends Error {
+  constructor() { super("no geometry"); this.name = "NoGeometryError"; }
+}
+
+/**
+ * Outward side of every cell (+1: its normal, -1: the other face): the face that sees more
+ * patches in the radiation trace. Ground cells are always +1. A tie (a free-standing sheet that
+ * sees as much on both sides) keeps the modelled normal.
+ */
+export function outwardSigns(trace: Pick<RadiationTrace, "grids" | "bits" | "dirs">): Int8Array[] {
+  const nd = trace.dirs.count, W = Math.ceil(nd / 32), dv = trace.dirs.vectors;
+  return trace.grids.map((g, gi) => {
+    const out = new Int8Array(g.count).fill(1);
+    if (g.kind === "ground") return out;
+    const bits = trace.bits[gi], n = g.normals;
+    for (let c = 0; c < g.count; c++) {
+      let front = 0, back = 0;
+      const nx = n[3 * c], ny = n[3 * c + 1], nz = n[3 * c + 2];
+      for (let j = 0; j < nd; j++) {
+        if (!(bits[c * W + (j >>> 5)] & (1 << (j & 31)))) continue;
+        const dot = nx * dv[3 * j] + ny * dv[3 * j + 1] + nz * dv[3 * j + 2];
+        if (dot > 0) front++; else if (dot < 0) back++;
+      }
+      if (back > front) out[c] = -1;
+    }
+    return out;
+  });
+}
+
+/** Compass bearing (degrees clockwise from true north, 0-360) of a horizontal model direction. north: counter-clockwise from model +Y to north. */
+export function bearing(x: number, y: number, northDeg: number): number {
+  const a = (northDeg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  const east = x * c + y * s, northC = -x * s + y * c;
+  const b = (Math.atan2(east, northC) * 180) / Math.PI;
+  return (b + 360) % 360;
+}
+
+/** Group of one cell from its outward normal. */
+export function groupOf(nx: number, ny: number, nz: number, northDeg: number): GroupKey {
+  if (nz > WALL_LIMIT) return "roof";
+  if (nz < -WALL_LIMIT) return "down";
+  return WALL_DIRS[Math.round(bearing(nx, ny, northDeg) / 45) % 8];
+}
+
+/** Group index of every cell (ground grids: "ground"). */
+export function cellGroups(grids: AnalysisGrid[], signs: Int8Array[], northDeg: number): Uint8Array[] {
+  return grids.map((g, gi) => {
+    const out = new Uint8Array(g.count);
+    const gIdx = GROUP_INDEX.get("ground")!;
+    for (let c = 0; c < g.count; c++) {
+      if (g.kind === "ground") { out[c] = gIdx; continue; }
+      const k = signs[gi][c];
+      out[c] = GROUP_INDEX.get(groupOf(k * g.normals[3 * c], k * g.normals[3 * c + 1], k * g.normals[3 * c + 2], northDeg))!;
+    }
+    return out;
+  });
+}
+
+/** Area-weighted mean, min and max of each group. */
+export function groupStats(grids: AnalysisGrid[], groups: Uint8Array[], values: Float32Array[]): GroupStats {
+  const acc = GROUPS.map(() => ({ a: 0, s: 0, min: Infinity, max: -Infinity }));
+  grids.forEach((g, gi) => {
+    const v = values[gi], gr = groups[gi];
+    for (let c = 0; c < g.count; c++) {
+      const x = acc[gr[c]], a = g.areas[c];
+      x.a += a; x.s += a * v[c];
+      if (v[c] < x.min) x.min = v[c];
+      if (v[c] > x.max) x.max = v[c];
+    }
+  });
+  const out: GroupStats = {};
+  GROUPS.forEach((k, i) => { const x = acc[i]; if (x.a > 0) out[k] = { area: x.a, mean: x.s / x.a, min: x.min, max: x.max }; });
+  return out;
+}
+
+function areas(grids: AnalysisGrid[], groups: Uint8Array[]): Partial<Record<GroupKey, number>> {
+  const out: Partial<Record<GroupKey, number>> = {};
+  grids.forEach((g, gi) => { for (let c = 0; c < g.count; c++) { const k = GROUPS[groups[gi][c]]; out[k] = (out[k] ?? 0) + g.areas[c]; } });
+  return out;
+}
+
+function mapOf(grids: AnalysisGrid[], groups: Uint8Array[], values: Float32Array[], legend: Legend & { ticks: number[] }): StudyMap {
+  const s = gridStats(grids, values);
+  return { values, legend, groups: groupStats(grids, groups, values), mean: s.mean, min: s.min, max: s.max };
+}
+
+function merged(a: Float32Array[], b: Float32Array[]): Float32Array {
+  const n = [...a, ...b].reduce((k, v) => k + v.length, 0);
+  const out = new Float32Array(n);
+  let o = 0;
+  for (const v of [...a, ...b]) { out.set(v, o); o += v.length; }
+  return out;
+}
+
+export interface StudyInput {
+  model: THREE.Object3D;
+  site: { lat: number; lon: number; tz: number };
+  north: number;
+  weather: EpwData;
+  /** The viewport's scene radius (m), for the tools' automatic cell size. */
+  sceneRadius: number;
+  pool?: SunHoursPool;
+  signal?: AbortSignal;
+  onProgress?: (stage: StudyStage, f: number | null) => void;
+}
+
+/** Runs the whole study. Throws NoGeometryError when the model has nothing that blocks the sun or no cells to analyse. */
+export async function runBuildingStudy(o: StudyInput): Promise<BuildingStudy> {
+  const t0 = Date.now();
+  const pool = o.pool ?? analysisPool();
+  const P = o.onProgress ?? (() => {});
+  const meshes = collectMeshInputs(o.model);
+  if (!meshes.some((m) => m.blocker)) throw new NoGeometryError();
+  P("grid", null);
+  const cellSize = autoCellSize(o.sceneRadius);
+  const prep = await pool.prepare({ meshes, cellSize, ground: true }, { signal: o.signal });
+  const grids = prep.grids.filter((g) => g.count > 0);
+  if (!grids.length || !grids.some((g) => g.kind === "surface")) throw new NoGeometryError();
+  const S = STUDY;
+
+  // Radiation first: its trace also decides each cell's outer side.
+  P("radiation", 0);
+  const skyOf = (period: Required<SkyPeriod>) => pool.call<SkyMatrix>("sky", { weather: o.weather, period, options: { density: S.density, groundReflectance: S.reflectance } }, { signal: o.signal });
+  const skySummer = await skyOf(S.summer);
+  const trace = await radiationTrace({ pool, grids, maxAbs: prep.maxAbs, patches: skySummer.patches, north: o.north, signal: o.signal, onProgress: (f) => P("radiation", 0.95 * f) });
+  const skyWinter = await skyOf(S.winter);
+  const rad = (sky: SkyMatrix, period: Required<SkyPeriod>) => radiationOnTrace({
+    pool, trace, sky, weather: o.weather, period, density: S.density, reflectance: S.reflectance, part: "total", scale: 1, signal: o.signal,
+  });
+  const radS = await rad(skySummer, S.summer);
+  const radW = await rad(skyWinter, S.winter);
+  const groups = cellGroups(grids, outwardSigns(trace), o.north);
+  P("radiation", 1);
+
+  // Sun hours on the two solstices.
+  const sunOf = (d: { month: number; day: number }) => sunVectors({ lat: o.site.lat, lon: o.site.lon, tz: o.site.tz, northDeg: o.north },
+    { startMonth: d.month, startDay: d.day, endMonth: d.month, endDay: d.day, startHour: 0, endHour: 23, timestep: S.timestep });
+  const jun = await sunHoursOnGrids({ pool, grids, maxAbs: prep.maxAbs, sun: sunOf(S.sunDays.jun), signal: o.signal, onProgress: (f) => P("sun", 0.5 * f) });
+  const dec = await sunHoursOnGrids({ pool, grids, maxAbs: prep.maxAbs, sun: sunOf(S.sunDays.dec), signal: o.signal, onProgress: (f) => P("sun", 0.5 + 0.5 * f) });
+
+  // Sky view factor.
+  P("sky", 0);
+  const svf = await runSvf({ pool, grids, north: o.north, measure: "svf", rays: S.svfRays, groundHeight: S.groundHeight, signal: o.signal, onProgress: (f) => P("sky", f) });
+
+  const sunLegend = sunHoursLegend(merged(jun.values, dec.values), 6, paletteFor("sunHours"));
+  // One scale for both seasons (and one for both days), so the colours compare across maps.
+  const radMax = Math.max(gridStats(grids, radS).max, gridStats(grids, radW).max);
+  const nr = niceRange(0, radMax > 0 ? radMax : 1, 6);
+  const radLegend = { min: nr.min, max: nr.max, ticks: nr.ticks, palette: paletteFor("radiation"), zeroColor: null };
+  const sv = niceRange(0, 1, 6);
+  const svfLegend = { min: 0, max: 1, ticks: sv.ticks, palette: paletteFor("radiation") };
+  return {
+    grids, groups, area: areas(grids, groups), cellSize: grids[0].size, coarsened: grids.some((g) => g.coarsened), cells: grids.reduce((n, g) => n + g.count, 0),
+    sunJun: mapOf(grids, groups, jun.values, sunLegend),
+    sunDec: mapOf(grids, groups, dec.values, sunLegend),
+    radSummer: mapOf(grids, groups, radS, radLegend),
+    radWinter: mapOf(grids, groups, radW, radLegend),
+    svf: mapOf(grids, groups, svf, svfLegend),
+    trees: jun.trees,
+    rayOffset: Math.max(trace.rayOffset, jun.rayOffset, dec.rayOffset),
+    seconds: (Date.now() - t0) / 1000,
+  };
+}
