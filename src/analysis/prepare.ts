@@ -125,7 +125,9 @@ export function prepareAnalysis(input: PrepareInput, onStage?: (s: PrepareStage)
     onStage?.("ground");
     // Ground cells inside building footprints are always unlit: drop them so
     // they neither draw nor pull the ground average down.
-    const ground = groundGrid(box, input.cellSize, { z: groundLevel(all, box) });
+    // Only context layers can be the site's ground: a slab of the analysed building is part of it.
+    const site = geoms.filter((_, i) => input.meshes[i].blocker && !input.meshes[i].analysis);
+    const ground = groundGrid(box, input.cellSize, { z: groundLevel(site, box) });
     const inside = insideFootprint(bvh, ground.centroids);
     grids.push(filterGrid(ground, inside.map((x) => !x)));
   }
@@ -133,9 +135,10 @@ export function prepareAnalysis(input: PrepareInput, onStage?: (s: PrepareStage)
 }
 
 /**
- * Height of the ground grid: the top of the model's own ground (a site slab or ground surface:
- * level faces within `band` m of the model's lowest point covering at least `cover` of its plan),
- * else the lowest point. With the grid at the lowest point, a model that brings a ground slab had
+ * Height of the ground grid: the top of the model's own ground (`geoms`: the context layers; a site
+ * slab or ground surface: level faces within `band` m of the model's lowest point covering at least
+ * `cover` of its plan), else the lowest point. A slab of the analysed building is never taken: the
+ * footprint test (insideFootprint, odd crossings upward) then starts below it, as before. With the grid at the lowest point, a model that brings a ground slab had
  * its ground cells under the slab: most were dropped as "inside a footprint", the rest (under
  * neighbouring blocks) read 0 h (fixed 2026-12-16).
  */

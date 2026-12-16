@@ -22,6 +22,7 @@ import { collectMeshInputs } from "../../analysis/prepare";
 import { autoCellSize, gridStats, radiationOnTrace, radiationTrace, sunHoursOnGrids, type RadiationTrace } from "../../analysis/runs";
 import type { EpwData } from "../../climate/epw";
 import { runSvf, SVF_RAYS } from "../../urban/svf";
+import { trees } from "../../urban/treestore";
 
 export const WALL_DIRS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const;
 export type WallDir = (typeof WALL_DIRS)[number];
@@ -221,7 +222,12 @@ export async function runBuildingStudy(o: StudyInput): Promise<BuildingStudy> {
 
   // Sky view factor.
   P("sky", 0);
-  const svf = await runSvf({ pool, grids, north: o.north, measure: "svf", rays: S.svfRays, groundHeight: S.groundHeight, signal: o.signal, onProgress: (f) => P("sky", f) });
+  // Trees count as in the Sky view panel's default: crowns in leaf.
+  const treeList = trees();
+  const svf = await runSvf({
+    pool, grids, north: o.north, measure: "svf", rays: S.svfRays, groundHeight: S.groundHeight, signal: o.signal,
+    trees: treeList.length ? treeList : undefined, treeSeason: "leaf", onProgress: (f) => P("sky", f),
+  });
 
   const sunLegend = sunHoursLegend(merged(jun.values, dec.values), 6, paletteFor("sunHours"));
   // One scale for both seasons (and one for both days), so the colours compare across maps.

@@ -240,7 +240,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           "The sun is a point. Time sampling is the main error: at a shadow edge a cell can be wrong by up to half a sampling step (30 minutes at 1 sample an hour, about 7 minutes at 4).",
           "All geometry is opaque, glass too (as in Ladybug), unless 'Glass lets sunlight through' is switched on in the Model panel. Trees are only as good as the model of them. No reflections.",
           "Building surfaces are tested on both sides, so a flipped normal does no harm; the ground is tested on its upper side only.",
-          "The ground grid is flat: at the model's lowest point, or on top of the model's own ground when it brings one (level faces within [[0.5 m]] of the lowest point that cover at least a quarter of the model's plan, such as a site slab). Cells inside building footprints are left out. It does not follow a terrain model.",
+          "The ground grid is flat: at the model's lowest point, or on top of the model's own ground when a context layer brings one (level faces within [[0.5 m]] of the lowest point that cover at least a quarter of the model's plan, such as a site slab). Cells inside building footprints are left out. It does not follow a terrain model.",
           "Cells are squares of the chosen size, or a little smaller so that a whole number fits each face; cells at a face's outline are cut to it and keep their true area. One test point per cell, so a shadow narrower than a cell can be missed or over-counted. Above 200,000 cells Noor coarsens the grid and tells you. Smooth colours blend neighbouring cells for display only; the numbers stay per cell.",
         ],
         validation: {
@@ -811,7 +811,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           "الشمس نقطة. وأكبر مصدر للخطأ هو أخذ العيّنات في الزمن: عند حافة الظل قد تخطئ الخلية بما يصل إلى نصف خطوة العيّنة (نحو [[30]] دقيقة عند عيّنة واحدة في الساعة، ونحو [[7]] دقائق عند [[4]]).",
           "كل الهندسة معتمة، والزجاج كذلك (كما في Ladybug)، ما لم يُشغَّل خيار «الزجاج يُنفذ ضوء الشمس» في لوحة النموذج. ودقة الأشجار بقدر دقة نمذجتها. ولا انعكاسات.",
           "تُفحص أسطح المبنى من الجهتين فلا يضرّ عمودٌ مقلوب، أما الأرض فتُفحص من وجهها العلوي فقط.",
-          "شبكة الأرض مستوية: عند أخفض نقطة في النموذج، أو فوق أرض النموذج نفسه إن كانت فيه (وجوه أفقية ضمن [[0.5 م]] من أخفض نقطة تغطي ربع مسقط النموذج على الأقل، كبلاطة الموقع). وتُستبعد الخلايا داخل مساقط المباني. ولا تتبع نموذج تضاريس.",
+          "شبكة الأرض مستوية: عند أخفض نقطة في النموذج، أو فوق أرض النموذج نفسه إن جاءت بها طبقة سياق (وجوه أفقية ضمن [[0.5 م]] من أخفض نقطة تغطي ربع مسقط النموذج على الأقل، كبلاطة الموقع). وتُستبعد الخلايا داخل مساقط المباني. ولا تتبع نموذج تضاريس.",
           "الخلايا مربعات بالحجم المختار، أو أصغر قليلاً ليتسع الوجه لعدد صحيح منها؛ وتُقصّ الخلايا عند حدود الوجه وتحتفظ بمساحتها الحقيقية. لكل خلية نقطة اختبار واحدة، فقد يُفوَّت ظل أضيق من الخلية أو يُبالغ فيه. وفوق [[200,000]] خلية يُخشِّن نور الشبكة تلقائياً ويخبرك بذلك. خيار الألوان الناعمة يمزج الخلايا المتجاورة للعرض فقط، وتبقى الأرقام لكل خلية.",
         ],
         validation: {

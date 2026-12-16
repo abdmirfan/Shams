@@ -52,4 +52,18 @@ describe("groundLevel", () => {
     }
     expect(inSlab).toBeGreaterThanOrEqual(xs.size * ys.size - 11 * 11);
   });
+
+  it("a building's own solid ground slab (analysis) does not move the grid: cells inside stay dropped", () => {
+    const root = new THREE.Group();
+    // Solid slabs: ground floor −0.3..0, first floor 3..3.3, roof 6..6.3; walls as thin solids.
+    for (const [z, h] of [[-0.3, 0.3], [3, 0.3], [6, 0.3]] as const) root.add(mesh(box(12, 12, h, 0, 0, z)));
+    for (const [x, y, w, d] of [[0, 5.9, 12, 0.2], [0, -5.9, 12, 0.2], [5.9, 0, 0.2, 12], [-5.9, 0, 0.2, 12]] as const) root.add(mesh(box(w, d, 6, x, y, 0)));
+    const p = prepareAnalysis({ meshes: collectMeshInputs(root), cellSize: 1, ground: true } as never);
+    const g = p.grids.find((x) => x.kind === "ground")!;
+    for (let i = 0; i < g.count; i++) {
+      expect(g.centroids[3 * i + 2]).toBeCloseTo(-0.3, 5);
+      const inside = Math.abs(g.centroids[3 * i]) < 5.5 && Math.abs(g.centroids[3 * i + 1]) < 5.5;
+      expect(inside, `${g.centroids[3 * i]}, ${g.centroids[3 * i + 1]}`).toBe(false);
+    }
+  });
 });

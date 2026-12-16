@@ -175,7 +175,7 @@ export const EN: BuildingStrings = {
     "Building study: Noor's own engines on the model, one grid for every map: analysis surfaces and the ground outside the buildings (on top of the model's own ground slab when it has one), cells of {cell} m (the tools' automatic size). Every mesh blocks the sun and sky except glass marked as letting sunlight through; trees in the scene count through their crowns.",
     "Sun hours (Sun Hours tool): direct sun on 21 June and 21 December, 4 samples per hour, NOAA sun positions.",
     "Radiation (Radiation tool): total radiation for 1 June – 31 August and 1 December – 28 February, Perez all-weather sky on 145 Tregenza patches from the climate file, ground reflectance 0.2; a cell's value is the larger of its two faces.",
-    "Sky view (Sky view tool): sky view factor, 2048 rays per cell, cosine-weighted for surfaces; ground points 1.1 m above the ground.",
+    "Sky view (Sky view tool): sky view factor, 2048 rays per cell, cosine-weighted for surfaces; ground points 1.1 m above the ground; tree crowns in leaf.",
     "Façade directions: a cell faces the side of its face that sees more sky and ground (so a reversed face counts on its outer side). Faces within 60° of vertical up are roof, within 60° of vertical down are undersides, the rest are walls in eight 45° sectors of true north. Values per direction are area-weighted means.",
     "Pictures: Noor's 3D export renderer, parallel views from the south-west and the north-east at 30° above the horizon; one colour scale for both days and one for both seasons.",
   ],

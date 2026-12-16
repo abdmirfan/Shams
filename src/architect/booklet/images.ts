@@ -62,7 +62,10 @@ export function axoCamera(box: THREE.Box3, bearingDeg: number, northDeg: number,
 export function northOnScreen(cam: THREE.Camera, northDeg: number): number {
   const [x, y] = compassToModel(0, northDeg);
   const o = new THREE.Vector3().project(cam), p = new THREE.Vector3(x, y, 0).project(cam);
-  return Math.atan2(p.x - o.x, p.y - o.y);
+  // Normalised device coordinates run −1..1 on both axes: scale x by the picture's width / height.
+  const c = cam as THREE.OrthographicCamera;
+  const aspect = c.isOrthographicCamera ? (c.right - c.left) / (c.top - c.bottom) : (cam as THREE.PerspectiveCamera).aspect ?? 1;
+  return Math.atan2((p.x - o.x) * aspect, p.y - o.y);
 }
 
 /** Meshes of one map, drawn as the tools draw theirs (smooth colours, ground cells lifted a hair). */
