@@ -53,21 +53,21 @@ export interface PageEnv {
   cache?: Map<string, unknown>;
 }
 
-type Step = (e: PageEnv) => void;
+export type Step = (e: PageEnv) => void;
 export interface PageSpec { id: string; steps: Step[] }
-interface Rect { x: number; y: number; w: number; h: number }
+export interface Rect { x: number; y: number; w: number; h: number }
 
-const M = 12; // page margin, mm
+export const M = 12; // page margin, mm
 const HEAD = 14, FOOT = 9;
 
 // ------------------------------------------------------------------ primitives
 
-function font(g: CanvasRenderingContext2D, size: number, weight = 400) {
+export function font(g: CanvasRenderingContext2D, size: number, weight = 400) {
   g.font = `${weight} ${size}px ${FONT}`;
 }
 interface TOpts { size?: number; weight?: number; color?: string; align?: CanvasTextAlign; ltr?: boolean }
 /** Text at x, y (baseline). align start/end follow the text direction (start = right in Arabic); left/right are physical. */
-function T(e: PageEnv, s: string, x: number, y: number, o: TOpts = {}) {
+export function T(e: PageEnv, s: string, x: number, y: number, o: TOpts = {}) {
   const g = e.g;
   font(g, o.size ?? 3, o.weight ?? 400);
   g.fillStyle = o.color ?? INK;
@@ -78,10 +78,10 @@ function T(e: PageEnv, s: string, x: number, y: number, o: TOpts = {}) {
   // Arabic: every number left-to-right, also the ones written into the string tables.
   g.fillText(rtl ? isoNums(s) : s, x, y);
 }
-const startX = (e: PageEnv, r: Rect) => (e.L.rtl ? r.x + r.w : r.x);
-const endX = (e: PageEnv, r: Rect) => (e.L.rtl ? r.x : r.x + r.w);
+export const startX = (e: PageEnv, r: Rect) => (e.L.rtl ? r.x + r.w : r.x);
+export const endX = (e: PageEnv, r: Rect) => (e.L.rtl ? r.x : r.x + r.w);
 
-function wrap(g: CanvasRenderingContext2D, text: string, maxW: number): string[] {
+export function wrap(g: CanvasRenderingContext2D, text: string, maxW: number): string[] {
   const out: string[] = [];
   for (const p of text.split("\n")) {
     let line = "";
@@ -94,7 +94,7 @@ function wrap(g: CanvasRenderingContext2D, text: string, maxW: number): string[]
   return out;
 }
 /** Paragraph in a box from its start edge; returns the y below it. `rtl` overrides the page direction (English credits). */
-function para(e: PageEnv, text: string, r: { x: number; w: number }, y: number, size: number, o: { weight?: number; color?: string; rtl?: boolean; lh?: number } = {}): number {
+export function para(e: PageEnv, text: string, r: { x: number; w: number }, y: number, size: number, o: { weight?: number; color?: string; rtl?: boolean; lh?: number } = {}): number {
   const g = e.g;
   font(g, size, o.weight ?? 400);
   const rtl = o.rtl ?? e.L.rtl;
@@ -106,38 +106,38 @@ function para(e: PageEnv, text: string, r: { x: number; w: number }, y: number, 
   for (const l of wrap(g, text, r.w)) { y += lh; g.fillText(l, rtl ? r.x + r.w : r.x, y - lh * 0.27); }
   return y;
 }
-function paraHeight(g: CanvasRenderingContext2D, text: string, w: number, size: number, weight = 400, lh = 1.38) {
+export function paraHeight(g: CanvasRenderingContext2D, text: string, w: number, size: number, weight = 400, lh = 1.38) {
   font(g, size, weight);
   return wrap(g, isoNums(text), w).length * size * lh;
 }
-function hline(g: CanvasRenderingContext2D, x0: number, x1: number, y: number, color = LINE, w = 0.2) {
+export function hline(g: CanvasRenderingContext2D, x0: number, x1: number, y: number, color = LINE, w = 0.2) {
   g.strokeStyle = color; g.lineWidth = w; g.setLineDash([]);
   g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke();
 }
-function heading(e: PageEnv, s: string, r: Rect, y: number, size = 3.6): number {
+export function heading(e: PageEnv, s: string, r: Rect, y: number, size = 3.6): number {
   T(e, s, startX(e, r), y + size, { size, weight: 600 });
   return y + size + 2.2;
 }
 
 /** Splits a rect into columns (in reading order: mirrored in Arabic) or rows. */
-function cols(e: PageEnv, r: Rect, parts: number[], gap = 6): Rect[] {
+export function cols(e: PageEnv, r: Rect, parts: number[], gap = 6): Rect[] {
   const tot = parts.reduce((a, b) => a + b, 0), w = r.w - gap * (parts.length - 1);
   let x = r.x;
   const out = parts.map((p) => { const c = { x, y: r.y, w: (w * p) / tot, h: r.h }; x += c.w + gap; return c; });
   return e.L.rtl ? out.map((c, i) => ({ ...c, x: r.x + r.w - (out[i].x - r.x) - c.w })) : out;
 }
-function rows(r: Rect, parts: number[], gap = 6): Rect[] {
+export function rows(r: Rect, parts: number[], gap = 6): Rect[] {
   const tot = parts.reduce((a, b) => a + b, 0), h = r.h - gap * (parts.length - 1);
   let y = r.y;
   return parts.map((p) => { const c = { x: r.x, y, w: r.w, h: (h * p) / tot }; y += c.h + gap; return c; });
 }
 
-interface Col { w: number; align?: "start" | "end" | "center" }
+export interface Col { w: number; align?: "start" | "end" | "center" }
 /**
  * A table: columns in reading order (mirrored in Arabic), header row bold, optional highlighted
  * rows. Returns the y below it.
  */
-function table(e: PageEnv, r: { x: number; w: number }, y: number, colsSpec: Col[], header: string[] | null, body: string[][], o: { size?: number; rowH?: number; bold?: Set<number>; shade?: Set<number>; cellColor?: (ri: number, ci: number) => string | null } = {}): number {
+export function table(e: PageEnv, r: { x: number; w: number }, y: number, colsSpec: Col[], header: string[] | null, body: string[][], o: { size?: number; rowH?: number; bold?: Set<number>; shade?: Set<number>; cellColor?: (ri: number, ci: number) => string | null } = {}): number {
   const g = e.g, size = o.size ?? 2.7, rh = o.rowH ?? size * 1.9;
   const tot = colsSpec.reduce((a, c) => a + c.w, 0);
   const xs: number[] = [];
@@ -182,7 +182,7 @@ function table(e: PageEnv, r: { x: number; w: number }, y: number, colsSpec: Col
 
 // ------------------------------------------------------------------ page chrome
 
-function chrome(e: PageEnv, title: string) {
+export function chrome(e: PageEnv, title: string) {
   const { g, W, H, L, data, meta } = e;
   g.fillStyle = "#ffffff";
   g.fillRect(0, 0, W, H);
@@ -211,10 +211,10 @@ function chrome(e: PageEnv, title: string) {
   T(e, `${fill(L.S.climateUsed, { label: iso(L, data.label) })}${meta.future ? ` · ${iso(L, meta.future)}` : ""}`, startX(e, r), fy - 1, { size: 2.4, color: MUTED });
   T(e, fill(L.S.pageOf, { n: num(L, e.page), total: num(L, e.total) }), endX(e, r), fy - 1, { size: 2.4, color: MUTED, align: "end" });
 }
-function content(e: PageEnv): Rect {
+export function content(e: PageEnv): Rect {
   return { x: M, y: M + HEAD, w: e.W - 2 * M, h: e.H - 2 * M - HEAD - FOOT };
 }
-const landscape = (e: PageEnv) => e.W > e.H;
+export const landscape = (e: PageEnv) => e.W > e.H;
 
 // ------------------------------------------------------------------ page 1: cover, location, sun path
 
