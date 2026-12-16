@@ -15,6 +15,7 @@ import { browserEnv } from "../../import/env-browser";
 import { glassState, layerWorldMatrix, objectGeometry, pickObject } from "../../import/objectroles";
 import { pickSaveTarget } from "../../export/save";
 import type { Viewport } from "../../viewport/viewport";
+import type { RenderEnv } from "../../export/render";
 
 /** A temporary solid drawn in the viewport: 8 corners (world xyz) and 6 quads as corner indices. */
 export interface PreviewSolid {
@@ -108,6 +109,11 @@ export interface HostServices {
    * and disposes what it put in; dispose() below removes and disposes whatever is left.
    */
   sceneGroup?(name: string): THREE.Group;
+  /**
+   * What the 3D export renderer needs (src/export/render.ts): the viewport, whether the display mode
+   * draws through the composer, and the sun-path group. The site booklet photographs its results with it.
+   */
+  renderEnv?(): RenderEnv;
   /** Removes and disposes the preview solids and every scene group. Called when the app closes its panels. */
   dispose?(): void;
 }
@@ -140,6 +146,7 @@ export interface ServiceDeps {
   replaceModel?(file: File, opts?: { keepView?: boolean }): Promise<ReplaceModelResult>;
   clearModel?(): boolean;
   projectName?(): string;
+  renderEnv?(): RenderEnv;
 }
 
 export function makeServices(d: ServiceDeps): HostServices {
@@ -164,6 +171,7 @@ export function makeServices(d: ServiceDeps): HostServices {
     ...(d.replaceModel ? { replaceModel: d.replaceModel } : {}),
     ...(d.clearModel ? { clearModel: d.clearModel } : {}),
     ...(d.projectName ? { projectName: d.projectName } : {}),
+    ...(d.renderEnv ? { renderEnv: d.renderEnv } : {}),
     async climate() {
       // Always the project's own site and climate release (loaded once, then cached): the
       // most recently loaded file can be another city's after the site changed.

@@ -11,6 +11,7 @@ import { powerCutDeps } from "../powercut/module";
 import { setOverheatingSource } from "../overheating/module";
 import { pickSaveTarget } from "../../export/save";
 import { AnnualPanel, astr } from "./panel";
+import { setAnnualSettingsSource } from "./current";
 
 export const ANNUAL_MODULE: AnalysisModule = {
   id: "energyYear",
@@ -35,10 +36,11 @@ export const ANNUAL_MODULE: AnalysisModule = {
         else if (fed) { setOverheatingSource(null); fed = false; }
       },
     });
+    const unregister = setAnnualSettingsSource(() => panel.getSettings());
     return {
       render: (el) => panel.renderPanel(el),
       setActive: (on) => panel.setActive(on),
-      dispose: () => { panel.dispose(); if (fed) { setOverheatingSource(null); fed = false; } },
+      dispose: () => { panel.dispose(); unregister(); if (fed) { setOverheatingSource(null); fed = false; } },
       isRunning: () => panel.isRunning(),
       getSettings: () => panel.getSettings(),
       applySettings: (s) => panel.applySettings(s),

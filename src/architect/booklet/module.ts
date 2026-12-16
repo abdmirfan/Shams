@@ -6,11 +6,17 @@
  * Saving: host.services.saveFile(name, bytes, "pdf") after the build (the app's save dialog); without
  * that service, the export save dialog directly (src/export/save.ts pickSaveTarget).
  * Title: host.services.projectName() when the title field is empty.
+ * Model: with a model on screen the booklet runs the building study (building.ts) on the shared
+ * analysis pool, photographs it with services.renderEnv (images.ts), and runs the full-year energy
+ * study through the energy panel's own deps (energy.ts).
  */
 import type { AnalysisHost, AnalysisModule, AnalysisPanel } from "../../ui/analyses";
 import { projectClimateText } from "../../climate/builtin";
 import { pickSaveTarget } from "../../export/save";
 import { BookletPanel, bstr, type BookletDeps } from "./panel";
+import { analysisPool } from "../../analysis";
+import { runBuildingStudy } from "./building";
+import { bookletEnergyDeps, runBookletEnergy } from "./energy";
 
 export function bookletDeps(host: AnalysisHost): BookletDeps {
   const svc = host.services;
@@ -40,6 +46,23 @@ export function bookletDeps(host: AnalysisHost): BookletDeps {
     projectName: () => svc.projectName?.() ?? "",
     startTask: (title, opts) => host.startTask(title, opts),
     onEdit: () => host.markDirty(),
+    building: {
+      hasModel: () => !!host.model(),
+      run: (weather, o) => {
+        const model = host.model();
+        if (!model) throw new Error("no model");
+        const { site, north } = s();
+        return runBuildingStudy({ model, site: { lat: site.lat, lon: site.lon, tz: site.tz }, north, weather, sceneRadius: host.viewport.sceneRadius, pool: analysisPool(), signal: o.signal, onProgress: o.onProgress });
+      },
+      render: async (study, size, o) => {
+        const env = svc.renderEnv?.(), model = host.model();
+        if (!env || !model) return null;
+        // Loaded on first use: the 3D export renderer touches the document (theme) when imported.
+        const { renderStudyImages } = await import("./images");
+        return renderStudyImages({ env, pool: analysisPool(), model, study, north: s().north, widthPx: size.widthPx, cover: size.cover, signal: o.signal, onProgress: o.onProgress });
+      },
+      energy: (o) => runBookletEnergy(bookletEnergyDeps(host), o),
+    },
   };
 }
 

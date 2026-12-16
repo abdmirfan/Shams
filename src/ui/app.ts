@@ -272,6 +272,7 @@ export class App implements ProjectHost {
         replaceModel: (file, o) => this.replaceModel(file, o?.keepView ?? false),
         clearModel: () => this.clearModel(),
         projectName: () => this.project?.displayName ?? "",
+        renderEnv: () => ({ vp: this.vp, usesComposer: this.display.mode === "rendered" || this.display.mode === "arctic", sunPath: this.sunPath.group }),
         modelSha: () => {
           const rep = this.s.model?.report as Record<string, unknown> | undefined;
           const sha = rep?.sha256Combined ?? rep?.sha256;
