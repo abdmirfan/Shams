@@ -154,9 +154,16 @@ describe("CSV writer", () => {
     expect([...csvBytes(text).slice(3, 6)]).not.toEqual([0xef, 0xbb, 0xbf]);
   });
 
-  it("quotes comment lines that hold commas", () => {
-    expect(csvComment("Project: A, B")).toBe('"# Project: A, B"');
+  it("never quotes comment lines, so comment='#' readers (pandas) skip them", () => {
+    expect(csvComment("Project: A, B")).toBe("# Project: A, B");
     expect(csvComment("Period: 21 Dec")).toBe("# Period: 21 Dec");
+    expect(csvComment('Site "Al, Karkh"\r\nline2')).toBe("# Site 'Al, Karkh' line2");
+    // Strict reader emulating pandas comment='#': drop lines starting with '#', every other line has the header's field count.
+    const text = buildCsv(["Noor 0.2.0 - direct sun hours, one row per grid cell", 'Materials: "Brick", Glass'], ["a", "b"], [[1, "x,y"], [2, "z"]]);
+    const lines = text.replace(BOM, "").split("\r\n").filter((l) => l !== "");
+    expect(lines.filter((l) => l.startsWith("#")).length).toBe(2);
+    expect(lines.filter((l) => !l.startsWith("#")).length).toBe(3);
+    expect(lines.slice(2)).toEqual(["a,b", '1,"x,y"', "2,z"]);
   });
 
   it("writes one row per sun-hours cell", () => {
