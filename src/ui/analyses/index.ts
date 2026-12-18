@@ -36,6 +36,7 @@ import { ANNUAL_MODULE } from "../../architect/annual/module";
 import { BOOKLET_MODULE } from "../../architect/booklet/module";
 import { MASSING_MODULE } from "../../architect/massing/module";
 import { CODEPACKS_MODULE } from "../../architect/codepacks/module";
+import { isAnalysisHidden } from "./hidden";
 
 export type AnalysisTab = "sun" | "climate" | "daylight" | "energy" | "urban" | "comfort" | "reports";
 
@@ -89,5 +90,8 @@ export interface AnalysisModule {
   create(host: AnalysisHost): AnalysisPanel;
 }
 
-/** All V2 analysis panels, in display order within each tab. */
-export const ANALYSES: AnalysisModule[] = [pvModule, daylightModule, skyModule, solarAccessModule, treesModule, groundTempModule, comfortMapModule, crossVentModule, SHADING_MODULE, CONDENSATION_MODULE, FUTURE_MODULE, OVERHEATING_MODULE, COMPLIANCE_MODULE, CARBON_MODULE, BRIDGES_MODULE, ANNUAL_MODULE, POWERCUT_MODULE, BOOKLET_MODULE, MASSING_MODULE, CODEPACKS_MODULE];
+/** Every V2 analysis module, hidden ones included, in display order within each tab. */
+export const ALL_ANALYSES: AnalysisModule[] = [pvModule, daylightModule, skyModule, solarAccessModule, treesModule, groundTempModule, comfortMapModule, crossVentModule, SHADING_MODULE, CONDENSATION_MODULE, FUTURE_MODULE, OVERHEATING_MODULE, COMPLIANCE_MODULE, CARBON_MODULE, BRIDGES_MODULE, ANNUAL_MODULE, POWERCUT_MODULE, BOOKLET_MODULE, MASSING_MODULE, CODEPACKS_MODULE];
+
+/** The analysis panels Noor shows (ALL_ANALYSES without the hidden ones, ./hidden.ts). */
+export const ANALYSES: AnalysisModule[] = ALL_ANALYSES.filter((m) => !isAnalysisHidden(m.id));

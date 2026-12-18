@@ -35,6 +35,7 @@ import { SunHoursTool } from "./sunhours";
 import { RadiationTool } from "./radiation";
 import { sunHoursExport, type ResultExport } from "./results";
 import { AnalysisPanels, isAnalysisRail, railId, TAB_ICONS, type AnalysisRailId } from "./analyses/panels";
+import { isAnalysisHidden } from "./analyses/hidden";
 import { makeServices } from "./analyses/services";
 import { ProjectFutureClimate } from "../project/futureclimate";
 import { ClimateTool } from "./climate";
@@ -462,6 +463,8 @@ export class App implements ProjectHost {
     clear(el);
     const items: { id: RailId | AnalysisRailId; icon: string; ready: boolean; label: string }[] = [];
     for (const r of RAIL) {
+      // Old "later" placeholders of analyses that are hidden for now (src/ui/analyses/hidden.ts).
+      if ((r.id === "daylight" && isAnalysisHidden("daylight")) || (r.id === "ventilation" && isAnalysisHidden("crossVent"))) continue;
       if (r.id === "export") for (const m of this.analyses.modules) items.push({ id: railId(m.id), icon: TAB_ICONS[m.tab], ready: true, label: m.title() });
       items.push({ ...r, label: T.rail[r.id] });
     }

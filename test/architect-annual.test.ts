@@ -164,8 +164,10 @@ describe("annual CSV and overheating hand-over", () => {
   it("a finished run feeds the overheating check; a model change takes it back", async () => {
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
     const { ANNUAL_MODULE } = await import("../src/architect/annual/module");
-    const { ANALYSES } = await import("../src/ui/analyses/index");
-    expect(ANALYSES).toContain(ANNUAL_MODULE);
+    const { ANALYSES, ALL_ANALYSES } = await import("../src/ui/analyses/index");
+    // Hidden from the app for now (src/ui/analyses/hidden.ts), still registered.
+    expect(ALL_ANALYSES).toContain(ANNUAL_MODULE);
+    expect(ANALYSES).not.toContain(ANNUAL_MODULE);
     expect(ANNUAL_MODULE.tab).toBe("energy");
     const { AnnualPanel } = await import("../src/architect/annual/panel");
     const got: unknown[] = [];

@@ -142,8 +142,10 @@ describe("power-cut panel", () => {
   it("is registered in the analyses (tab energy) and keeps its settings", async () => {
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
     const { POWERCUT_MODULE } = await import("../src/architect/powercut/module");
-    const { ANALYSES } = await import("../src/ui/analyses/index");
-    expect(ANALYSES).toContain(POWERCUT_MODULE);
+    const { ANALYSES, ALL_ANALYSES } = await import("../src/ui/analyses/index");
+    // Hidden from the app for now (src/ui/analyses/hidden.ts), still registered.
+    expect(ALL_ANALYSES).toContain(POWERCUT_MODULE);
+    expect(ANALYSES).not.toContain(POWERCUT_MODULE);
     expect(POWERCUT_MODULE.id).toBe("powerCut");
     expect(POWERCUT_MODULE.tab).toBe("energy");
     const { panel } = await setup();
