@@ -944,7 +944,7 @@ export class App implements ProjectHost {
         this.s.showSunPath = v;
         this.sunPath.setVisible(v);
         this.vp.fitExtra = v ? this.domeRadius() * 1.3 : 0;
-        this.overlays.syncVisibility();
+        this.overlays.rebuild(); // the rose drops its own compass while the sun path's is shown
         this.vp.requestRender();
         this.renderPanel();
       }),
@@ -1428,6 +1428,7 @@ export class App implements ProjectHost {
       display: this.display.mode,
       showSunPath: s.showSunPath,
       ...(s.sunPathScale !== 1 ? { sunPathScale: s.sunPathScale } : {}),
+      ...(this.overlays ? { siteOverlays: this.overlays.getSettings() } : {}),
       showShadows: s.showShadows,
       camera: this.vp.getCameraState(),
       layerRoles: rep?.layerRoles ? { ...rep.layerRoles } : undefined,
@@ -1471,6 +1472,7 @@ export class App implements ProjectHost {
     this.saveTimeOpts();
     s.showSunPath = p.showSunPath;
     s.sunPathScale = p.sunPathScale ?? 1;
+    this.overlays.apply(p.siteOverlays);
     s.showShadows = p.showShadows;
     this.vp.setShadows(p.showShadows);
     if (DISPLAY_MODES.includes(p.display as DisplayMode)) this.display.set(p.display as DisplayMode);
@@ -1533,6 +1535,7 @@ export class App implements ProjectHost {
     s.moment = todayNoon(s.site.tz);
     s.showSunPath = true;
     s.sunPathScale = 1;
+    this.overlays?.apply(undefined);
     s.showShadows = true;
     this.vp.setShadows(true);
     this.afterModelChange();

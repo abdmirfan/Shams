@@ -19,7 +19,7 @@
 import * as THREE from "three";
 import { sunPosition, sunVector } from "../solar/noaa";
 import { REF_YEAR, fromDayOfYear } from "../solar/time";
-import { valueToRgb, type Legend } from "../analysis/colors";
+import { niceTicks, valueToRgb, type Legend } from "../analysis/colors";
 
 export type SunDataVar = "dryBulb" | "dni" | "ghi" | "rh";
 export const SUN_DATA_VARS: SunDataVar[] = ["dryBulb", "dni", "ghi", "rh"];
@@ -65,6 +65,31 @@ export function sunDataHours(months: number[], lat: number, lon: number, tz: num
     if (p.altitude > 0) out.push({ record: i, altitude: p.altitude, azimuth: p.azimuth });
   }
   return out;
+}
+
+/** Smallest of 1, 2, 2.5, 5 x 10^k that is at least x. */
+function niceStep(x: number): number {
+  const mag = Math.pow(10, Math.floor(Math.log10(x)));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * mag >= x * (1 - 1e-9)) return m * mag;
+  return 10 * mag;
+}
+
+/**
+ * Legend range of the dots from the values shown: their minimum and maximum
+ * rounded out to a fine step (about a twentieth of the spread), so the colours
+ * use the whole ramp; about 4 to 6 round-number ticks inside it (not necessarily at
+ * the ends: the legend places them by value).
+ */
+export function dataLegendRange(min: number, max: number): { min: number; max: number; ticks: number[] } {
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return { min: 0, max: 1, ticks: [0, 1] };
+  if (max - min < 1e-6) { min -= 0.5; max += 0.5; }
+  const step = niceStep((max - min) / 20);
+  const lo = Math.floor(min / step + 1e-9) * step, hi = Math.ceil(max / step - 1e-9) * step;
+  const r = (v: number) => Number(v.toFixed(6));
+  const inside = (n: number) => niceTicks(lo, hi, n).filter((v) => v >= lo - step * 1e-6 && v <= hi + step * 1e-6);
+  let ticks = inside(6);
+  for (let n = 7; ticks.length < 4 && n <= 12; n++) ticks = inside(n);
+  return { min: r(lo), max: r(hi), ticks };
 }
 
 /** Dots on the sun path; a child of the sun path's group (true-north axes, turned with it). */

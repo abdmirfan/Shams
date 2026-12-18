@@ -17,18 +17,20 @@
  * exactly as the sun path is.
  */
 import * as THREE from "three";
-import { bandColor, type RoseLayout } from "../climate/charts/windrose";
+import type { RoseLayout } from "../climate/charts/windrose";
 import type { WindRose } from "../climate/stats";
-import { compassPoint, roseRadius, roseWedges } from "./windrosegeom";
-import { viewColors } from "../theme";
+import { compassPoint, ringLabelBearing, roseBandRgb, roseRadius, roseWedges } from "./windrosegeom";
+import { viewColors, viewportDark } from "../theme";
 
-export { PETAL_FILL, compassPoint, compassToModel, roseRadius, roseWedges, type Wedge } from "./windrosegeom";
+export { PETAL_FILL, compassPoint, compassToModel, ringLabelBearing, roseBandRgb, roseRadius, roseWedges, type Wedge } from "./windrosegeom";
 
 export interface SiteRoseText {
   /** 16 direction names, N first, clockwise. */
   dirs: string[];
   /** Text in the calm circle, e.g. "Calm 12.3 %". */
   calm: string;
+  /** Draw the direction names: false while the sun path is on (its compass is kept, not doubled). */
+  compass: boolean;
 }
 
 export class SiteWindRose {
@@ -50,16 +52,24 @@ export class SiteWindRose {
     const lift = R * 0.0015; // over the ground grid and shadow plane
 
     // Petals: one mesh, vertex colours by speed band.
-    const pos: number[] = [], col: number[] = [];
+    const pos: number[] = [], col: number[] = [], edges: number[] = [];
     const c = new THREE.Color();
+    const dark = viewportDark();
+    const z2 = lift * 1.2;
     for (const w of roseWedges(rose, L, R, r0)) {
-      c.set(bandColor(w.band, nb, false));
+      const rgb = roseBandRgb(w.band, nb, dark);
+      c.setRGB(rgb[0], rgb[1], rgb[2], THREE.SRGBColorSpace);
+      // Outline: outer arc and the two sides, so pale bands keep an edge on any backdrop.
+      const [s0x, s0y] = compassPoint(w.az - w.half, w.rIn), [s1x, s1y] = compassPoint(w.az - w.half, w.rOut);
+      const [e0x, e0y] = compassPoint(w.az + w.half, w.rIn), [e1x, e1y] = compassPoint(w.az + w.half, w.rOut);
+      edges.push(s0x, s0y, z2, s1x, s1y, z2, e0x, e0y, z2, e1x, e1y, z2);
       const steps = Math.max(2, Math.ceil((2 * w.half) / 3));
       for (let k = 0; k < steps; k++) {
         const a0 = w.az - w.half + (2 * w.half * k) / steps, a1 = w.az - w.half + (2 * w.half * (k + 1)) / steps;
         const [ix0, iy0] = compassPoint(a0, w.rIn), [ix1, iy1] = compassPoint(a1, w.rIn);
         const [ox0, oy0] = compassPoint(a0, w.rOut), [ox1, oy1] = compassPoint(a1, w.rOut);
         pos.push(ix0, iy0, lift, ox0, oy0, lift, ox1, oy1, lift, ix0, iy0, lift, ox1, oy1, lift, ix1, iy1, lift);
+        edges.push(ox0, oy0, z2, ox1, oy1, z2);
         for (let v = 0; v < 6; v++) col.push(c.r, c.g, c.b);
       }
     }
@@ -74,6 +84,11 @@ export class SiteWindRose {
       m.renderOrder = 2;
       m.userData.noAO = true;
       this.content.add(m);
+      const eg = new THREE.BufferGeometry();
+      eg.setAttribute("position", new THREE.Float32BufferAttribute(edges, 3));
+      const el = new THREE.LineSegments(eg, lineMat(dark ? 0x0b0f16 : 0x2b3340, dark ? 0.7 : 0.45));
+      el.renderOrder = 3;
+      this.content.add(el);
     }
 
     // Frequency rings, the calm circle and the spokes.
@@ -91,7 +106,7 @@ export class SiteWindRose {
 
     // Direction names outside the outer ring (all 16 with 16 sectors, else 8), cardinals bold.
     const labelN = rose.sectors === 16 ? 16 : 8;
-    for (let k = 0; k < labelN; k++) {
+    for (let k = 0; text.compass && k < labelN; k++) {
       const az = (k * 360) / labelN;
       const card = k % (labelN / 4) === 0;
       const s = label(text.dirs[(k * 16) / labelN], card ? C.labelCard : C.labelDeg, card ? 64 : 40, card);
@@ -100,8 +115,8 @@ export class SiteWindRose {
       s.scale.multiplyScalar(R * (card ? 0.075 : 0.05));
       this.content.add(s);
     }
-    // Ring values along the quietest direction.
-    const qa = ((L.quiet + 0.5) * 360) / rose.sectors;
+    // Ring values near the quietest direction, on a bearing between the sun path's azimuth labels.
+    const qa = ringLabelBearing(L.quiet, rose.sectors);
     for (const p of L.ticks) {
       const s = label(`${fmtPct(p)}%`, C.labelDeg, 40, false);
       const [x, y] = compassPoint(qa, roseRadius(p, L, R, r0));

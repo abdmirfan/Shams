@@ -3,57 +3,25 @@
  * drawn on the ground around the model (viewport/windrose3d.ts), and the sun
  * path's hourly sun positions coloured by a climate value
  * (viewport/sundata.ts). Both are off by default; their settings are
- * remembered on this computer (not in the project file).
+ * saved in the project (ProjectState.siteOverlays, checked by
+ * cleanSiteOverlays in project/format.ts).
  */
 import type * as THREE from "three";
-import { legendRampCss, niceRange, type Legend } from "../analysis/colors";
-import { bandColor, roseFor, roseLayout } from "../climate/charts/windrose";
+import { legendRampCss, rgbToHex, type Legend } from "../analysis/colors";
+import { roseFor, roseLayout } from "../climate/charts/windrose";
+import { roseBandRgb } from "../viewport/windrosegeom";
+import { viewportDark } from "../theme";
 import { PERIODS, type PeriodId } from "../climate/stats";
+import { SITE_OVERLAY_DEFAULTS, WIND_SCALE_DEFAULT, WIND_SCALE_MAX, WIND_SCALE_MIN, type SiteOverlaySettings } from "../project/format";
 import type { ClimateSource } from "../climate/builtin";
 import { fmt, t } from "../i18n";
 import { SiteWindRose } from "../viewport/windrose3d";
-import { monthRange, SUN_DATA_VARS, SunDataOverlay, sunDataHours, type SunDataHour, type SunDataVar } from "../viewport/sundata";
+import { dataLegendRange, monthRange, SUN_DATA_VARS, SunDataOverlay, sunDataHours, type SunDataHour, type SunDataVar } from "../viewport/sundata";
 import type { Viewport } from "../viewport/viewport";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
 
-const KEY = "shams.siteOverlays";
-
-export const WIND_SCALE_MIN = 0.8, WIND_SCALE_MAX = 5, WIND_SCALE_DEFAULT = 2;
-
-interface Settings {
-  wind: boolean;
-  windPeriod: PeriodId;
-  windSectors: 8 | 16 | 36;
-  windScale: number;
-  sun: boolean;
-  sunVar: SunDataVar;
-  sunPeriod: "year" | "hot" | "custom";
-  sunFrom: number;
-  sunTo: number;
-  hotT: number;
-}
-const DEFAULTS: Settings = {
-  wind: false, windPeriod: "year", windSectors: 16, windScale: WIND_SCALE_DEFAULT,
-  sun: false, sunVar: "dryBulb", sunPeriod: "year", sunFrom: 5, sunTo: 9, hotT: 28,
-};
-
-function load(): Settings {
-  try {
-    const s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || "{}") } as Settings;
-    if (!PERIODS.includes(s.windPeriod)) s.windPeriod = "year";
-    if (![8, 16, 36].includes(s.windSectors)) s.windSectors = 16;
-    if (!SUN_DATA_VARS.includes(s.sunVar)) s.sunVar = "dryBulb";
-    if (!["year", "hot", "custom"].includes(s.sunPeriod)) s.sunPeriod = "year";
-    s.windScale = Math.min(WIND_SCALE_MAX, Math.max(WIND_SCALE_MIN, Number(s.windScale) || WIND_SCALE_DEFAULT));
-    s.sunFrom = Math.min(12, Math.max(1, Math.round(s.sunFrom) || 5));
-    s.sunTo = Math.min(12, Math.max(1, Math.round(s.sunTo) || 9));
-    if (!Number.isFinite(s.hotT)) s.hotT = 28;
-    return s;
-  } catch {
-    return { ...DEFAULTS };
-  }
-}
+type Settings = SiteOverlaySettings;
 
 export interface SiteOverlaysHost {
   vp: Viewport;
@@ -74,7 +42,7 @@ export interface SiteOverlaysHost {
 }
 
 export class SiteOverlays {
-  private s = load();
+  private s: Settings = { ...SITE_OVERLAY_DEFAULTS };
   readonly rose = new SiteWindRose();
   readonly dots = new SunDataOverlay();
   private legendEl: HTMLElement;
@@ -93,8 +61,15 @@ export class SiteOverlays {
     host.vp.container.parentElement?.append(this.legendEl);
   }
 
-  private save() {
-    localStorage.setItem(KEY, JSON.stringify(this.s));
+  /** For the project file. */
+  getSettings(): Settings {
+    return { ...this.s };
+  }
+
+  /** From a project (undefined: an older file or a new project, both overlays off). */
+  apply(saved: Settings | undefined) {
+    this.s = { ...(saved ?? SITE_OVERLAY_DEFAULTS) };
+    this.rebuild();
   }
 
   /** The site, the climate file, the model, the north angle, the language or the theme changed: draw again. */
@@ -163,7 +138,7 @@ export class SiteOverlays {
     const R = this.windRadius();
     const r0 = Math.min(0.4 * R, Math.max(0.12 * R, this.host.planRadius()));
     const T = t().siteOverlays;
-    this.rose.build(this.host.vp.sceneCentre, 0, R, r0, rose, layout, { dirs: t().climate.wind.dirs, calm: fmt(T.calm, { p: layout.calmPct.toFixed(1) }) });
+    this.rose.build(this.host.vp.sceneCentre, 0, R, r0, rose, layout, { dirs: t().climate.wind.dirs, calm: fmt(T.calm, { p: layout.calmPct.toFixed(1) }), compass: !this.host.sunPathShown() });
     this.rose.setNorth(this.host.north());
     this.roseInfo = { rose, layout };
   }
@@ -191,8 +166,7 @@ export class SiteOverlays {
       if (v > max) max = v;
       if (isTemp && v > this.s.hotT) hot++;
     }
-    if (!shown) { min = 0; max = 1; }
-    const nr = niceRange(min, max > min ? max : min + 1, 6);
+    const nr = shown ? dataLegendRange(min, max) : dataLegendRange(0, 1);
     const legend = { min: nr.min, max: nr.max, ticks: nr.ticks, palette: "original" as const, zeroColor: null };
     this.dots.build(hours, values, legend, this.host.domeRadius(), isTemp ? (v) => v > this.s.hotT : undefined);
     this.dotInfo = { hours, shown, hot, legend };
@@ -221,17 +195,27 @@ export class SiteOverlays {
     if (!show || !d) return;
     const T = t().siteOverlays;
     const L = d.legend;
-    const ticks = [...L.ticks].reverse();
+    const span = Math.max(1e-9, L.max - L.min);
+    const at = (v: number) => `${((100 * (v - L.min)) / span).toFixed(2)}%`;
+    const digits = L.ticks.some((v) => !Number.isInteger(v)) ? 1 : 0;
+    const temp = this.s.sunVar === "dryBulb";
+    const hotIn = temp && this.s.hotT > L.min && this.s.hotT < L.max;
     el.append(
       h("div", { class: "legend-title" }, T.vars[this.s.sunVar]),
       h("div", { class: "legend-sub" }, `${this.periodText()} · `, h("bdi", {}, fmt(T.dots, { n: d.shown.toLocaleString("en-US") }))),
-      h("div", { class: "legend-body", dir: "ltr" },
+      // Ticks are placed by value: the range is the data's, rounded out, so its ends need not be round numbers.
+      h("div", { class: "legend-body sundata-body", dir: "ltr" },
         h("div", { class: "legend-ramp", style: `background:${legendRampCss(L)}` }),
-        h("div", { class: "legend-ticks" }, ...ticks.map((v) => h("span", {}, Number.isInteger(v) ? String(v) : v.toFixed(1)))),
+        h("div", { class: "sundata-ticks" },
+          h("span", { class: "end", style: "bottom:100%" }, L.max.toFixed(digits)),
+          ...L.ticks.filter((v) => (v - L.min) / span > 0.08 && (L.max - v) / span > 0.08).map((v) => h("span", { style: `bottom:${at(v)}` }, v.toFixed(digits))),
+          h("span", { class: "end", style: "bottom:0%" }, L.min.toFixed(digits)),
+        ),
+        hotIn ? h("div", { class: "legend-mark", style: `bottom:${at(this.s.hotT)}` }) : null,
       ),
     );
-    if (this.s.sunVar === "dryBulb") {
-      el.append(h("div", { class: "legend-zero" }, h("span", { class: "swatch hot-dot" }),
+    if (temp) {
+      el.append(h("div", { class: "legend-zero" }, h("span", { class: "swatch legend-mark-swatch" }),
         h("bdi", {}, fmt(T.hotCount, { t: String(this.s.hotT), n: d.hot.toLocaleString("en-US"), p: d.shown ? ((100 * d.hot) / d.shown).toFixed(0) : "0" }))));
     }
   }
@@ -254,7 +238,6 @@ export class SiteOverlays {
     this.shownKey = this.panelKey();
     const set = (patch: Partial<Settings>) => {
       Object.assign(this.s, patch);
-      this.save();
       this.rebuild();
       this.host.rerenderPanel();
     };
@@ -281,7 +264,7 @@ export class SiteOverlays {
         const rows: HTMLElement[] = [];
         for (let b = nb - 1; b >= 0; b--) {
           const range = lim[b + 1] === Infinity ? `≥ ${lim[b]}` : `${lim[b]}–${lim[b + 1]}`;
-          rows.push(h("tr", {}, h("th", {}, h("span", { class: "band-swatch", style: `background:${bandColor(b, nb, false)}` }), h("bdi", { dir: "ltr" }, range), ` ${S.climate.wind.ms}`),
+          rows.push(h("tr", {}, h("th", {}, h("span", { class: "band-swatch", style: `background:${rgbToHex(roseBandRgb(b, nb, viewportDark()))}` }), h("bdi", { dir: "ltr" }, range), ` ${S.climate.wind.ms}`),
             h("td", {}, h("bdi", { dir: "ltr" }, `${layout.bandTotalPct[b].toFixed(1)} %`))));
         }
         rows.push(h("tr", {}, h("th", {}, h("span", { class: "band-swatch calm" }), fmt(S.climate.wind.calmBelow, { v: rose.calmThreshold.toFixed(1) })),
@@ -347,7 +330,6 @@ export class SiteOverlays {
     let frame = 0;
     const apply = (v: number) => {
       this.s.windScale = v;
-      this.save();
       out.textContent = pct(v / WIND_SCALE_DEFAULT);
       if (frame) return;
       frame = requestAnimationFrame(() => {

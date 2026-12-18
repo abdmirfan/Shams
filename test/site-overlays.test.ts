@@ -3,8 +3,11 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { HOURS, parseEpw } from "../src/climate/epw";
 import { roseFor, roseLayout } from "../src/climate/charts/windrose";
-import { compassPoint, compassToModel, roseRadius, roseWedges } from "../src/viewport/windrosegeom";
-import { monthRange, recordMidTime, recordMidUtc, sunDataHours } from "../src/viewport/sundata";
+import { compassPoint, compassToModel, ringLabelBearing, roseBandRgb, roseRadius, roseWedges } from "../src/viewport/windrosegeom";
+import { bandColor } from "../src/climate/charts/windrose";
+import { oklabLightness, rgbToHex } from "../src/analysis/colors";
+import { cleanSiteOverlays, migrate, readShams, SCHEMA_VERSION, SITE_OVERLAY_DEFAULTS, writeShams, type ProjectState } from "../src/project/format";
+import { dataLegendRange, monthRange, recordMidTime, recordMidUtc, sunDataHours } from "../src/viewport/sundata";
 import { sunPosition } from "../src/solar/noaa";
 import { REF_YEAR } from "../src/solar/time";
 
@@ -117,5 +120,75 @@ describe("climate on the sun path: hour mapping", () => {
     expect(monthRange(11, 2)).toEqual([11, 12, 1, 2]);
     expect(monthRange(1, 12)).toHaveLength(12);
     expect(monthRange(3, 3)).toEqual([3]);
+  });
+});
+
+describe("site overlay drawing details", () => {
+  it("ring labels sit near the quietest sector, half-way between the sun path's 30 degree labels", () => {
+    for (const n of [8, 16, 36]) for (let q = 0; q < n; q++) {
+      const b = ringLabelBearing(q, n);
+      expect(((b - 15) % 30 + 30) % 30).toBeCloseTo(0, 9);
+      const qa = ((q + 0.5) * 360) / n;
+      const diff = Math.abs(((b - qa + 540) % 360) - 180);
+      expect(diff).toBeLessThanOrEqual(15 + 1e-9);
+    }
+  });
+
+  it("3D band colours stand out on both backdrops and keep the chart's colour where it already does", () => {
+    for (const dark of [false, true]) {
+      for (let b = 0; b < 5; b++) {
+        const rgb = roseBandRgb(b, 5, dark);
+        const L = oklabLightness(rgb);
+        if (dark) expect(L).toBeGreaterThanOrEqual(0.5 - 1e-6); else expect(L).toBeLessThanOrEqual(0.78 + 1e-6);
+      }
+    }
+    // The 2-4 m/s band (b = 1) is the pale one on the light backdrop: changed there.
+    expect(oklabLightness(roseBandRgb(1, 5, false))).toBeLessThan(oklabLightness(roseBandRgb(1, 5, true)) + 1e-9);
+    expect(rgbToHex(roseBandRgb(4, 5, false))).toBe(bandColor(4, 5, false)); // red already contrasts: same as the chart
+  });
+
+  it("dot legend range follows the data of the period, rounded out to a fine step", () => {
+    const year = sunDataHours(monthRange(1, 12), BAGHDAD.lat, BAGHDAD.lon, BAGHDAD.tz);
+    for (const key of ["dryBulb", "dni", "ghi", "rh"] as const) {
+      let min = Infinity, max = -Infinity;
+      for (const h of year) { const v = epw[key][h.record]; if (Number.isFinite(v)) { min = Math.min(min, v); max = Math.max(max, v); } }
+      const r = dataLegendRange(min, max);
+      expect(r.min).toBeLessThanOrEqual(min);
+      expect(r.max).toBeGreaterThanOrEqual(max);
+      // Rounded out by at most a twentieth-ish step on each side (not to the next ten).
+      expect(min - r.min).toBeLessThanOrEqual((max - min) / 10);
+      expect(r.max - max).toBeLessThanOrEqual((max - min) / 10);
+      for (const t of r.ticks) { expect(t).toBeGreaterThanOrEqual(r.min - 1e-9); expect(t).toBeLessThanOrEqual(r.max + 1e-9); }
+      expect(r.ticks.length).toBeGreaterThanOrEqual(2);
+    }
+    // Baghdad's daytime air temperature: not 0-60 any more.
+    let tMin = Infinity, tMax = -Infinity;
+    for (const h of year) { tMin = Math.min(tMin, epw.dryBulb[h.record]); tMax = Math.max(tMax, epw.dryBulb[h.record]); }
+    const tr = dataLegendRange(tMin, tMax);
+    expect(tr.max).toBeLessThan(55);
+    expect(tr.min).toBeGreaterThan(0);
+    expect(tr.ticks.length).toBeGreaterThanOrEqual(4);
+    expect(dataLegendRange(5, 5).max).toBeGreaterThan(5);
+  });
+});
+
+describe("site overlay settings in the project file", () => {
+  const minimal = {
+    name: "p", created: "", modified: "", site: { id: "baghdad", lat: 33.3, lon: 44.4, tz: 3, elevation: 34 }, north: 0,
+    moment: { month: 6, day: 21, minutes: 720 }, timeOptions: { clock: "24", base: "local", step: 15, speed: 1 },
+    display: "shaded", showSunPath: true, showShadows: true, camera: { position: [1, 1, 1], target: [0, 0, 0], ortho: false, zoom: 1 },
+  };
+  it("old files without them still load (both overlays off)", () => {
+    expect(migrate({ schemaVersion: SCHEMA_VERSION, ...minimal }).siteOverlays).toBeUndefined();
+    expect(migrate({ schemaVersion: 4, ...minimal }).siteOverlays).toBeUndefined();
+    expect(migrate({ schemaVersion: SCHEMA_VERSION, ...minimal, siteOverlays: "yes" }).siteOverlays).toBeUndefined();
+  });
+  it("are checked field by field and survive a save and open", () => {
+    const set = { ...SITE_OVERLAY_DEFAULTS, wind: true, windPeriod: "m7" as const, windSectors: 36 as const, windScale: 3, sun: true, sunVar: "ghi" as const, sunPeriod: "custom" as const, sunFrom: 11, sunTo: 2, hotT: 31.5 };
+    expect(cleanSiteOverlays(set)).toEqual(set);
+    const bad = cleanSiteOverlays({ wind: "on", windPeriod: "m13", windSectors: 12, windScale: 99, sun: true, sunVar: "wind", sunPeriod: "spring", sunFrom: 0, sunTo: 12.6, hotT: NaN })!;
+    expect(bad).toEqual({ ...SITE_OVERLAY_DEFAULTS, sun: true, windScale: 5, sunFrom: 1, sunTo: 12 });
+    const state = { ...migrate({ schemaVersion: SCHEMA_VERSION, ...minimal }), siteOverlays: set } as ProjectState;
+    expect(readShams(writeShams(state, null, null)).state.siteOverlays).toEqual(set);
   });
 });
