@@ -1,0 +1,35 @@
+/**
+ * Ribbon icons: 24 × 24 line drawings, stroke = currentColor. Drawn for Noor
+ * (design/ui-ribbon mockups, project files); not taken from any icon set.
+ */
+export const RIBBON_ICONS: Record<string, string> = {
+  layers: "<path d=\"M12 3 2.5 8 12 13l9.5-5z\"/><path d=\"m2.5 12.5 9.5 5 9.5-5\"/><path d=\"m2.5 16.5 9.5 5 9.5-5\" opacity=\".55\"/>",
+  pin: "<path d=\"M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z\"/><circle cx=\"12\" cy=\"10\" r=\"2.3\"/>",
+  sunpath: "<path d=\"M2.5 19h19\"/><path d=\"M4.5 19a7.5 7.5 0 0 1 15 0\" stroke-dasharray=\"2 2\"/><circle cx=\"15.5\" cy=\"11\" r=\"2.6\"/>",
+  sunclock: "<circle cx=\"12\" cy=\"13\" r=\"7\"/><path d=\"M12 9v4l2.8 2\"/><path d=\"M12 2.5v1.5M4.2 6.2l1.1 1M19.8 6.2l-1.1 1\"/>",
+  radiation: "<path d=\"M3 20.5h18\"/><path d=\"M6 4l3 12M12 3.5V16M18 4l-3 12\"/><path d=\"m7.6 13.8 1.4 2.2 1-2.4M10.5 14l1.5 2 1.5-2M14 13.6l1 2.4 1.4-2.2\"/>",
+  psychro: "<path d=\"M3 20h18M3 20V4\"/><path d=\"M3 18c6-.5 11-3 17-10M3 19c7 0 12-2 17-7M3 19.5c8 0 13-1 17-3.5\" />",
+  export: "<path d=\"M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5\"/><path d=\"M4 16v3.5h16V16\"/>",
+  pv: "<path d=\"M5 9h15l-2 8H3z\"/><path d=\"M10 9 8.4 17M15 9l-1.6 8M4 13h15\"/><path d=\"M11 17v3.5M8 20.5h6\"/>",
+  window: "<rect x=\"4\" y=\"3.5\" width=\"16\" height=\"17\" rx=\"1\"/><path d=\"M12 3.5v17M4 12h16\"/>",
+  skyview: "<path d=\"M3 18a9 9 0 0 1 18 0\"/><path d=\"M3 18h18\"/><circle cx=\"12\" cy=\"18\" r=\"1.4\" fill=\"currentColor\"/><path d=\"m12 18-4-7M12 18l4-7\" stroke-dasharray=\"1.8 1.8\"/>",
+  dome: "<path d=\"M3 18a9 9 0 0 1 18 0z\"/><path d=\"M12 9v9M7.5 10.2l2 7.8M16.5 10.2l-2 7.8M4.2 14h15.6\"/>",
+  sunWindow: "<rect x=\"4\" y=\"8\" width=\"11\" height=\"12\"/><path d=\"M9.5 8v12M4 14h11\"/><circle cx=\"18.5\" cy=\"5.5\" r=\"2.2\"/><path d=\"m16.5 7.5-3 3\"/>",
+  tree: "<circle cx=\"12\" cy=\"9\" r=\"5.5\"/><path d=\"M12 14.5V21M9 21h6\"/>",
+  thermoSurface: "<path d=\"M3 20.5h18\"/><path d=\"M10 4a2 2 0 0 1 4 0v9a3.6 3.6 0 1 1-4 0z\"/><path d=\"M5 18c1-1 2 1 3 0M16 18c1-1 2 1 3 0\"/>",
+  windPerson: "<circle cx=\"16\" cy=\"5\" r=\"1.8\"/><path d=\"M16 7v6M13.5 9.5h5M14.5 20l1.5-7 1.5 7\"/><path d=\"M2.5 8h7M2.5 12h8.5M2.5 16h6\"/>",
+  ventHouse: "<path d=\"M3 11 12 4l9 7\"/><path d=\"M5 9.5V20h14V9.5\"/><path d=\"M2 15h7M15 15h7M19.5 13l2.5 2-2.5 2\"/>",
+  louvres: "<path d=\"M5 3.5v17\"/><path d=\"M5 6h10M5 10.5h10M5 15h10\" /><path d=\"m15 6 3 1.5M15 10.5l3 1.5M15 15l3 1.5\"/><circle cx=\"19.5\" cy=\"3.5\" r=\"1.4\"/>",
+  drop: "<path d=\"M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z\"/>",
+  thermoAlert: "<path d=\"M7 4.5a2 2 0 0 1 4 0v9.8a4 4 0 1 1-4 0z\"/><path d=\"M9 9v7\"/><path d=\"M17 5v7M17 15.5v.5\"/>",
+  thermoHouse: "<path d=\"M3 11 11 4l8 7\"/><path d=\"M5 9.5V20h8\"/><path d=\"M17 11.5a1.5 1.5 0 0 1 3 0v5.3a2.8 2.8 0 1 1-3 0z\"/>",
+  badgeCheck: "<path d=\"M12 2.5 14.4 4.4l3-.2.9 2.9 2.5 1.8-1 2.8 1 2.9-2.5 1.7-.9 2.9-3-.1L12 21l-2.4-1.9-3 .1-.9-2.9-2.5-1.7 1-2.9-1-2.8 2.5-1.8.9-2.9 3 .2z\"/><path d=\"m8.5 12 2.4 2.4 4.6-4.8\"/>",
+  leaf: "<path d=\"M5 19c0-9 5-14 15-14 0 10-5 15-14 15\"/><path d=\"M5 19 13 11\"/>",
+  wallLayers: "<path d=\"M5 3.5v17M9 3.5v17M14 3.5v17M19 3.5v17\"/><path d=\"M9 6l5 3M9 11l5 3M9 16l5 3\" opacity=\".6\"/>",
+  bolt: "<path d=\"M13 2.5 5 13.5h6l-1 8 8-11h-6z\"/>",
+  plug: "<path d=\"M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0z\"/><path d=\"M12 17v4\"/>",
+  book: "<path d=\"M4 4.5h6a2 2 0 0 1 2 2V20a2 2 0 0 0-2-2H4zM20 4.5h-6a2 2 0 0 0-2 2V20a2 2 0 0 1 2-2h6z\"/>",
+  cubeOut: "<path d=\"M11 3 4 7v8l7 4 7-4V7z\"/><path d=\"M4 7l7 4 7-4M11 11v8\"/><path d=\"M16 18h6M19.5 15.5 22 18l-2.5 2.5\"/>",
+  clipboardCheck: "<rect x=\"5\" y=\"4.5\" width=\"14\" height=\"16.5\" rx=\"1.5\"/><path d=\"M9 3h6v3H9z\"/><path d=\"m8.5 13 2.5 2.5 4.5-5\"/>",
+  grid4: "<rect x=\"3.5\" y=\"3.5\" width=\"7\" height=\"7\"/><rect x=\"13.5\" y=\"3.5\" width=\"7\" height=\"7\"/><rect x=\"3.5\" y=\"13.5\" width=\"7\" height=\"7\"/><rect x=\"13.5\" y=\"13.5\" width=\"7\" height=\"7\"/>",
+};

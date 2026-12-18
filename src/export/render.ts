@@ -156,7 +156,7 @@ export async function renderView(env: RenderEnv, job: ViewJob): Promise<void> {
   const dither = W * H <= 16e6; // banding is invisible on print-size images; skip the cost there
   // Print line weights: edges, grid and sun path scale with the export's
   // pixel ratio (WebGL lines are always 1 px), and sun-path labels get a
-  // light backing card so they read over shadows and sky.
+  // sharper texture (no card behind them).
   const k = lineScale(W, H, vp.container.clientWidth, vp.container.clientHeight);
   const fat = k >= MIN_LINE_SCALE
     ? new FatLines(vp.scene, [{ root: vp.modelRoot, weight: 1 }, { root: vp.grid, weight: 0.75 }, { root: env.sunPath, weight: 1 }], k)
