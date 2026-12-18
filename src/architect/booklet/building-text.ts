@@ -315,6 +315,7 @@ const monthLong = (L: Lang, m: number) => (L.rtl ? L.A.months[m] : MONTHS_EN[m])
 export function pvText(L: Lang, pv: SolarStudy, electricityKWh: number | null): string[] {
   const B = bs(L), P = B.pvP, out: string[] = [];
   out.push(fill(P.area, { roof: num(L, pv.roofArea), usable: num(L, pv.usableArea) }));
+  if (pv.usableArea < 0.9 * pv.roofArea && Number.isFinite(pv.flatShare)) out.push(fill(P.rest, { flat: pct(L, 100 * pv.flatShare) }));
   if (pv.kWp > 0 && pv.annual > 0) {
     out.push(fill(P.yield, { kWp: num(L, pv.kWp, 1), kwh: num(L, pv.annual), spec: num(L, pv.specific) }));
     if (pv.usableArea < 0.9 * pv.roofArea && pv.allRoofKWh > pv.annual) out.push(fill(P.all, { all: num(L, pv.allRoofKWh) }));

@@ -52,6 +52,8 @@ export interface SolarStudy {
   specific: number;
   /** Best unshaded orientation of the sweep (tilt, azimuth clockwise from north, kWh/kWp). */
   best: { tilt: number; azimuth: number; specific: number };
+  /** Yield of an unshaded flat (horizontal) panel as a share of the best orientation's (sweep, AC). */
+  flatShare: number;
   /** Total system losses used (fraction) and the dust share of them, %. */
   lossFraction: number;
   soilingPct: number;
@@ -100,6 +102,8 @@ export async function runSolarStudy(o: {
     return {
       map, roofArea, allRoofKWh: sum, usableArea: s.area, kWp: s.kWp, annual: s.annual, monthly: [...s.monthly], specific: s.specificYield,
       best: { tilt: run.sweep.best.tilt, azimuth: run.sweep.best.azimuth, specific: run.sweep.best.specific },
+      // The sweep's first row is tilt 0 (every azimuth the same plane).
+      flatShare: run.sweep.tilts[0] === 0 && run.sweep.best.specific > 0 ? run.sweep.specific[0] / run.sweep.best.specific : NaN,
       lossFraction: run.lossFraction, soilingPct: SOLAR.losses.soiling,
     };
   } catch (e) {
