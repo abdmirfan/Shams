@@ -15,6 +15,8 @@ export interface StudyImages {
   cover: HTMLCanvasElement;
   /** Where true north points in the pictures, per view, as a screen angle (radians clockwise from up). */
   north: Record<ViewKey, number>;
+  /** The building alone seen from above, true north up, framed to the circle inscribed in the square (wind roses); null without analysis surfaces. */
+  plan: HTMLCanvasElement | null;
   /** Neighbouring (context) buildings were drawn see-through in the maps. */
   ghosted: boolean;
 }
