@@ -445,3 +445,15 @@ describe("exports without UI-thread blocks", () => {
     expect(err.op).toBe("error");
   });
 });
+
+describe("legend with two scales (sky dome + radiation dome)", () => {
+  it("stacks the second scale in the same box", async () => {
+    const { legendSize } = await import("../src/export/draw2d");
+    const ctx = { font: "", measureText: (s: string) => ({ width: s.length * 6 }) } as unknown as CanvasRenderingContext2D;
+    const mk = (title: string, max: number) => ({ legend: { min: 0, max, ticks: [0, max / 2, max], palette: "original" } as never, title });
+    const one = legendSize(ctx, mk("Radiation dome: Radiation (kWh/m²)", 2500), 1);
+    const two = legendSize(ctx, { ...mk("Sky dome: Radiation (kWh/m²)", 80), also: mk("Radiation dome: Radiation (kWh/m²)", 2500) }, 1);
+    expect(two.h).toBeGreaterThan(one.h * 0.9); // two compact ramps
+    expect(two.h).toBeLessThan(one.h * 2);
+  });
+});

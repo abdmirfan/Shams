@@ -263,7 +263,9 @@ export class DomesPanel implements AnalysisPanel {
       kind: "skyDomes",
       grids: [], values: [], legend: first, stats: { min, max, mean, cells: 0, size: 0, coarsened: false },
       label: this.resultLabel(r), period: periodText(r.period), root: this.root, shown: this.showResults && this.active,
-      legendTitle: this.legendTitle(r.used, c.dome || c.rose ? "plane" : "sky"), unit: this.unitText(r.used), decimals: r.used.unit === "w" ? 1 : 0,
+      legendTitle: this.legendTitle(r.used, c.dome || c.rose ? "plane" : "sky"),
+      skyLegend: c.sky && (c.dome || c.rose) ? { legend: c.skyLegend, title: this.legendTitle(r.used, "sky") } : undefined,
+      unit: this.unitText(r.used), decimals: r.used.unit === "w" ? 1 : 0,
       climateUsed: true, sunFormula: "radiance", colourSet: first.palette ?? "original", rayOffset: 0.1,
       fileWord: T.fileWord,
       sheet: {
@@ -463,6 +465,7 @@ export class DomesPanel implements AnalysisPanel {
       let sb = 0, gb = 0;
       for (let i = 0; i < n; i++) { if (r.vis.sky[i] < 1) sb++; if (r.vis.ground[i] < 1) gb++; }
       rows.push(row(T.obstruction, fmt(T.blocked, { s: sb, g: gb, n })));
+      if (n && sb >= 0.9 * n) out.push(h("p", { class: "warn" }, T.mostlyBlocked));
     } else rows.push(row(T.obstruction, T.open));
     rows.push(row(T.climate, r.climateLabel), row(T.time, `${fnum(r.seconds, 1)} s`));
     out.push(h("table", { class: "kv" }, ...rows));
@@ -495,9 +498,17 @@ export class DomesPanel implements AnalysisPanel {
     const z = this.siteGeometry(model).groundZ;
     this.picker ??= new GroundPicker(this.host.viewport);
     this.picking = true;
+    // A click on the model picks that surface (moved 0.1 m off it, so the centre is in the air in front of it); a click on empty ground picks the ground.
     this.picker.start({
-      mode: "point", z: () => z,
-      onDone: (pts) => { this.picking = false; this.s.point = pts[0]; this.s.centre = "point"; this.redrawPoint(); this.after(); },
+      mode: "point", z: () => z, surface: model, surfaceOffset: 0.1,
+      onDone: (pts, zs) => {
+        this.picking = false;
+        this.s.point = pts[0];
+        this.s.pointHeight = zs?.[0] != null ? Math.round(Math.min(500, Math.max(0, zs[0] - z)) * 100) / 100 : 0;
+        this.s.centre = "point";
+        this.redrawPoint();
+        this.after();
+      },
       onCancel: () => { this.picking = false; this.host.rerenderPanel(); },
     });
     this.host.rerenderPanel();

@@ -360,7 +360,10 @@ export class ExportTool {
   private legendSpec(): LegendSpec | null {
     const r = this.host.results();
     if (!r) return null;
-    return { legend: r.legend, title: r.legendTitle, sub: iso(r.label), zeroLabel: r.legend.zeroColor ? r.zeroLabel : undefined };
+    const main: LegendSpec = { legend: r.legend, title: r.legendTitle, sub: iso(r.label), zeroLabel: r.legend.zeroColor ? r.zeroLabel : undefined };
+    // Two scales on screen (sky dome and radiation dome): the sky dome's first, as on screen, sharing the subtitle.
+    if (r.skyLegend) return { legend: r.skyLegend.legend, title: r.skyLegend.title, sub: main.sub, also: { ...main, sub: undefined } };
+    return main;
   }
 
   private northDir() {

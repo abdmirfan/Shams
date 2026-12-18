@@ -25,6 +25,8 @@ export interface ResultExport {
   root: THREE.Object3D;
   shown: boolean;
   legendTitle: string;
+  /** A second scale shown on screen above `legend` (sky dome 0-80 with a radiation dome): exports draw both. */
+  skyLegend?: { legend: Legend & { ticks: number[] }; title: string };
   /** Label of the grey "zero" swatch, when the legend has one. */
   zeroLabel?: string;
   /** Unit of the values for the sheet's statistics ("h", "kWh/m²"). */
