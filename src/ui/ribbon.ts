@@ -31,7 +31,7 @@ export function groupByTab(items: readonly RibbonItem[]): { tab: RibbonTab; item
 
 /** Icon of an analysis module by id (falls back to a grid). */
 export const MODULE_ICONS: Record<string, string> = {
-  pv: "pv", daylight: "window", sky: "skyview", solarAccess: "sunWindow", trees: "tree", groundTemp: "thermoSurface",
+  skyDomes: "dome", pv: "pv", daylight: "window", sky: "skyview", solarAccess: "sunWindow", trees: "tree", groundTemp: "thermoSurface",
   outdoorComfort: "windPerson", crossVent: "ventHouse", shadingDesigner: "louvres", condensationCheck: "drop",
   futureClimate: "thermoAlert", overheatingCheck: "thermoHouse", greenPrechecks: "badgeCheck", carbon: "leaf",
   thermalBridges: "wallLayers", energyYear: "bolt", powerCut: "plug", siteBooklet: "book", massing: "cubeOut", codePacks: "clipboardCheck",

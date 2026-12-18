@@ -145,13 +145,13 @@ function polyline(pts: THREE.Vector3[], color: number, opacity: number) {
   return new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat(color, opacity));
 }
 
-function segments(flat: number[], color: number, opacity: number) {
+export function segments(flat: number[], color: number, opacity: number) {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(flat, 3));
   return new THREE.LineSegments(g, lineMat(color, opacity));
 }
 
-function circle(r: number, z: number, color: number, opacity: number) {
+export function circle(r: number, z: number, color: number, opacity: number) {
   const pts: THREE.Vector3[] = [];
   for (let i = 0; i <= 128; i++) {
     const a = (i / 128) * Math.PI * 2;
@@ -188,7 +188,7 @@ function labelTexture(canvas: HTMLCanvasElement) {
 }
 
 /** Text label as a camera-facing sprite (works for Arabic too: the browser shapes the text). */
-function label(text: string, color: string, px: number, bold: boolean) {
+export function label(text: string, color: string, px: number, bold: boolean) {
   const spec: LabelSpec = { text, color, px, bold };
   const canvas = labelCanvas(spec);
   // depthTest off: no ground, grid or building can ever cut a label.
@@ -251,7 +251,7 @@ function haloTexture() {
   return t;
 }
 
-function disposeTree(o: THREE.Object3D) {
+export function disposeTree(o: THREE.Object3D) {
   o.traverse((c) => {
     const any = c as THREE.Mesh;
     any.geometry?.dispose();
