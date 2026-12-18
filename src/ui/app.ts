@@ -45,6 +45,7 @@ import { MODULE_ICONS, renderRibbon, ribbonIcon, viewIcon, watchRibbonFit, type 
 import { makeServices } from "./analyses/services";
 import { ProjectFutureClimate } from "../project/futureclimate";
 import { ClimateTool } from "./climate";
+import { fold } from "./fold";
 import { ExportTool } from "./export";
 import { classifyGpu, gpuAdapters, shortGpuName, videoMemory } from "./gpu";
 import type { BlobFile, ProjectState, RadiationSettings, SunHoursSettings } from "../project/format";
@@ -647,6 +648,8 @@ export class App implements ProjectHost {
     el.append(h("h2", {}, this.railTitle()));
     if (!isAnalysisRail(this.s.rail)) this.analyses?.leavePanels(); // a panel left open in the background must not repaint this one
     this.climate?.setActive(this.s.rail === "climate");
+    // Climate charts cover the 3D view: its view buttons and date/time controls do nothing there.
+    this.els.ribbon.classList.toggle("charts-mode", this.s.rail === "climate");
     if (this.s.rail !== "model") this.assign?.setActive(false); // clicking assigns roles only while the Model panel is open
     if (this.s.rail === "model") this.panelModel(el);
     else if (this.s.rail === "site") this.panelSite(el);
@@ -706,32 +709,35 @@ export class App implements ProjectHost {
       h("label", { class: "field" }, T.units, units, guessed(r.unitsGuessed)),
       h("label", { class: "field" }, T.upAxis, up, guessed(r.upAxisGuessed)),
     );
-    el.append(...this.groundSection(r));
+    el.append(fold("model.ground", t().report.groundLevel, ...this.groundSection(r)));
 
     const warn: string[] = [];
+    // Things Noor already handled or that the fields above already show: folded under "Import notes".
+    const info: string[] = [];
     if (r.size[2] > 300 || (r.size[2] > 0 && r.size[2] < 1.5)) warn.push(fmt(T.report.unitWarn, { h: r.size[2].toFixed(1) }));
     else if (r.unitsGuessed && implausibleSize(r)) warn.push(fmt(T.report.sizeWarn, { x: r.size[0].toFixed(1), y: r.size[1].toFixed(1), z: r.size[2].toFixed(1), n: r.triangles.toLocaleString() }));
-    if (r.northFromFile) warn.push(fmt(r.northFromFile.source === "trueNorth" ? T.report.northTrue : T.report.northMap, { a: String(r.northFromFile.angle) }));
+    if (r.northFromFile) info.push(fmt(r.northFromFile.source === "trueNorth" ? T.report.northTrue : T.report.northMap, { a: String(r.northFromFile.angle) }));
     if (r.layers.length === 1 && r.format !== "ifc") {
       warn.push(T.report.singleLayer);
       if (r.triangles > DEFAULT_MAX_CELLS) warn.push(fmt(T.report.singleLayerBig, { n: r.triangles.toLocaleString(), max: DEFAULT_MAX_CELLS.toLocaleString() }));
     }
-    if (r.unitsGuessed) warn.push(fmt(T.report.unitsGuessed, { u: r.units }));
+    if (r.unitsGuessed) info.push(fmt(T.report.unitsGuessed, { u: r.units }));
     const axisAmbiguous = r.warnings.includes("axisAmbiguous");
-    if (r.upAxisGuessed) warn.push(fmt(axisAmbiguous ? T.report.axisAmbiguous : T.report.axisGuessed, { a: r.upAxis.toUpperCase() }));
+    if (r.upAxisGuessed) (axisAmbiguous ? warn : info).push(fmt(axisAmbiguous ? T.report.axisAmbiguous : T.report.axisGuessed, { a: r.upAxis.toUpperCase() }));
     if (r.skippedNoMesh) warn.push(fmt(T.report.noMesh, { n: r.skippedNoMesh }));
     if (r.skippedOther) warn.push(fmt(T.report.skippedOther, { n: r.skippedOther }));
-    if (r.degenerateRemoved) warn.push(`${T.report.meshesFixed}: ${r.degenerateRemoved.toLocaleString()}`);
-    if (r.nonFiniteRemoved) warn.push(`${T.report.nonFinite}: ${r.nonFiniteRemoved.toLocaleString()}`);
-    if (r.normalsFixed) warn.push(fmt(T.report.normalsFixed, { n: r.normalsFixed.toLocaleString() }));
+    if (r.degenerateRemoved) info.push(`${T.report.meshesFixed}: ${r.degenerateRemoved.toLocaleString()}`);
+    if (r.nonFiniteRemoved) info.push(`${T.report.nonFinite}: ${r.nonFiniteRemoved.toLocaleString()}`);
+    if (r.normalsFixed) info.push(fmt(T.report.normalsFixed, { n: r.normalsFixed.toLocaleString() }));
     if (r.excluded && Object.keys(r.excluded).length) {
       const list = Object.entries(r.excluded).sort((a, b) => b[1] - a[1]).map(([c, n]) => `${c} ${n.toLocaleString()}`).join(", ");
       warn.push(fmt(T.report.excluded, { list }));
     }
-    if (r.edgesOff) warn.push(T.report.edgesOff);
+    if (r.edgesOff) info.push(T.report.edgesOff);
     for (const w of r.warnings) if (w !== "axisAmbiguous") warn.push(warningText(w));
-    if (Math.hypot(...r.shift) > 1 || (r.sourceOrigin ?? [0, 0, 0]).some((v) => v !== 0)) warn.push(T.report.recentred);
+    if (Math.hypot(...r.shift) > 1 || (r.sourceOrigin ?? [0, 0, 0]).some((v) => v !== 0)) info.push(T.report.recentred);
     for (const w of warn) el.append(h("p", { class: "warn" }, w));
+    if (info.length) el.append(fold("model.notes", fmt(T.report.importNotes, { n: info.length }), ...info.map((w) => h("p", { class: "muted small" }, w))));
     if (r.format === "ifc") {
       // Envelope filter: one switch; re-reads the open file when changed.
       el.append(
@@ -783,13 +789,14 @@ export class App implements ProjectHost {
       el.append(list);
 
       // Assign single objects by clicking them (single-layer files).
-      el.append(
-        h("h3", {}, T.assign.title),
+      const assignEl = fold("model.assign", T.assign.title,
         h("p", { class: "muted small" }, T.assign.hint),
         toggle(T.assign.toggle, this.assign.active, (v) => this.assign.setActive(v)),
       );
+      if (this.assign.active) assignEl.open = true; // in use: never folded away
+      el.append(assignEl);
       if (this.assign.active) {
-        el.append(
+        assignEl.append(
           h("div", { class: "seg assign-seg" },
             h("button", { class: this.assign.target === "context" ? "on" : "", onclick: () => this.assign.setTarget("context") }, T.assign.markContext),
             h("button", { class: this.assign.target === "analysis" ? "on" : "", onclick: () => this.assign.setTarget("analysis") }, T.assign.markAnalysis),
@@ -808,7 +815,7 @@ export class App implements ProjectHost {
           // Actions on the selection: one building, or back to separate pieces.
           const n = this.assign.selection.length;
           const grouped = this.assign.selectionGrouped;
-          el.append(
+          assignEl.append(
             h("p", { class: "muted small" }, n ? fmt(n === 1 ? T.assign.selectedOne : T.assign.selectedMany, { n }) : T.assign.selectedNone),
             h("div", { class: "row-buttons" },
               h("button", { class: "btn", disabled: n < 2, onclick: () => this.assign.groupSelection() }, T.assign.group),
@@ -821,21 +828,24 @@ export class App implements ProjectHost {
       // Glass: what was found, the clicked marks, and whether glass lets sunlight through.
       {
         const gs = glassSummary(m.root);
-        el.append(
-          h("h3", {}, T.glass.title),
+        const glassEl = fold("model.glass", T.glass.title);
+        el.append(glassEl);
+        glassEl.append(
           h("p", { class: "muted small" }, gs.objects ? fmt(gs.objects === 1 ? T.glass.foundOne : T.glass.foundMany, { n: gs.objects }) : T.glass.foundNone),
         );
         if (gs.marked || gs.unmarked) {
-          el.append(h("p", { class: "muted small" }, fmt(T.glass.marks, { a: gs.marked, b: gs.unmarked }), " · ",
+          glassEl.append(h("p", { class: "muted small" }, fmt(T.glass.marks, { a: gs.marked, b: gs.unmarked }), " · ",
             h("button", { class: "linklike", onclick: () => { this.assign.clearGlassMarks(); this.renderPanel(); } }, T.assign.reset)));
         }
-        el.append(
+        glassEl.append(
           toggle(T.glass.transmits, !!r.glassTransmits, (v) => { setGlassTransmits(m.root, v); this.renderPanel(); }),
           h("p", { class: "muted small" }, T.glass.transmitsHint),
         );
       }
       // Materials: in use, per layer, clicked (the Material target above).
-      el.append(materialsSection(m.root, r, this.assign, () => this.renderPanel()));
+      const mats = materialsSection(m.root, r, this.assign, () => this.renderPanel());
+      mats.querySelector(":scope > h3")?.remove(); // the fold's summary is the title
+      el.append(fold("model.materials", mt().title, mats));
       // Suggestion only: stacked objects that look like the floors of one building (never applied by itself).
       const stacks = r.format !== "ifc" ? this.assign.stackedSuggestion() : [];
       if (stacks.length) {
@@ -850,7 +860,8 @@ export class App implements ProjectHost {
       // Undo also covers layer role changes and Reset, so it shows with the tool off too.
       if (this.assign.canUndo) el.append(h("button", { class: "btn", onclick: () => this.assign.undo() }, T.assign.undo));
     }
-    el.append(...this.roomsSection());
+    const [roomsTitle, ...rooms] = this.roomsSection();
+    el.append(fold("model.rooms", roomsTitle.textContent ?? "", ...rooms));
   }
 
   /**
@@ -994,7 +1005,7 @@ export class App implements ProjectHost {
 
   private panelSun(el: HTMLElement) {
     const T = t();
-    const st = sunTimes(REF_YEAR, this.s.moment.month, this.s.moment.day, this.s.site.lat, this.s.site.lon, this.s.site.tz);
+    // Sunrise, noon, sunset and the sun's position are on the line in the 3D view's corner (no copy here).
     el.append(
       toggle(T.sunpath.show, this.s.showSunPath, (v) => {
         this.s.showSunPath = v;
@@ -1009,13 +1020,6 @@ export class App implements ProjectHost {
         this.s.showShadows = v;
         this.vp.setShadows(v);
       }),
-      table([
-        [T.time.alt, `${this.sun.altitude.toFixed(1)}°`],
-        [T.time.az, `${this.sun.azimuth.toFixed(1)}°`],
-        [T.time.sunrise, this.fmtTime(st.sunrise)],
-        [T.time.noon, this.fmtTime(st.solarNoon)],
-        [T.time.sunset, this.fmtTime(st.sunset)],
-      ]),
       h("button", { class: "btn wide", disabled: !this.sun.up, onclick: () => this.viewFromSun() }, T.views.fromSun),
       methodsLink("sun"),
     );

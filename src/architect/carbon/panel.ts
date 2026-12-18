@@ -181,11 +181,14 @@ export class CarbonPanel {
     if (missing.length) el.append(h("p", { class: "warn", role: "note" }, fill(T.missingData, { names: missing.map((id) => fsi(mname(id))).join(T.listSep) })));
     const cov = coverageNotes(r, mname, T);
     if (cov.incomplete.length) el.append(h("div", { class: "warn", role: "note", "data-role": "carbon-incomplete" }, h("p", {}, T.incomplete), h("ul", { class: "small" }, ...cov.incomplete.map((t) => h("li", {}, t)))));
-    if (cov.notDeclared.length && r.summed.length) el.append(h("p", { class: "muted small", "data-role": "carbon-notdeclared" }, fill(T.notDeclared, { modules: iso(cov.notDeclared.join(", ")) })));
-    if (!r.lines.some((l) => l.carbon.parts.some((p) => p.values.A4 != null))) el.append(h("p", { class: "muted small" }, T.a4Off));
-    el.append(h("p", { class: "muted small" }, T.dNote));
+    // Fine print (modules not declared, A4, D, and every source) folds away under the sources title.
+    const notes: HTMLElement[] = [];
+    if (cov.notDeclared.length && r.summed.length) notes.push(h("p", { class: "muted small", "data-role": "carbon-notdeclared" }, fill(T.notDeclared, { modules: iso(cov.notDeclared.join(", ")) })));
+    if (!r.lines.some((l) => l.carbon.parts.some((p) => p.values.A4 != null))) notes.push(h("p", { class: "muted small" }, T.a4Off));
+    notes.push(h("p", { class: "muted small" }, T.dNote));
     const src = sourceLines(r, mname, T);
-    if (src.length) el.append(h("h4", {}, T.sourcesTitle), h("ul", { class: "muted small", "data-role": "carbon-sources" }, ...src.map((s) => h("li", {}, s))));
+    if (src.length) notes.push(h("ul", { class: "muted small", "data-role": "carbon-sources" }, ...src.map((s) => h("li", {}, s))));
+    el.append(this.details("sources", T.sourcesTitle, ...notes));
     return el;
   }
 
