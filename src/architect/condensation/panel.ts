@@ -7,6 +7,7 @@
  */
 import { keepScroll } from "../keepscroll";
 import { clear, h } from "../../ui/dom";
+import { fold } from "../../ui/fold";
 import { lang, onLang } from "../../i18n";
 import { AIR_GAP, constructionUValue } from "../../materials/uvalue";
 import { CONSTRUCTIONS, getConstruction, getMaterial, prop } from "../../materials/library";
@@ -116,8 +117,7 @@ export class CondensationPanel {
       h("p", { class: "muted small" }, T.cooledHint),
       h("h3", {}, T.results),
       this.resultsEl,
-      h("h3", {}, T.methodTitle),
-      h("p", { class: "muted small" }, T.method),
+      fold("cond.method", T.methodTitle, h("p", { class: "muted small" }, T.method)),
     );
     void this.compute();
   }
@@ -160,8 +160,8 @@ export class CondensationPanel {
     const r = check.result;
     if (!r) return;
     const rows = monthRows(r, T);
-    el.append(
-      h("h3", {}, T.tableTitle),
+    // Verdicts and the critical-month chart stay in view; the 12-month table folds away (it follows the chart).
+    const table = fold("cond.table", T.tableTitle,
       h("table", { class: "condensation-table" },
         h("thead", {}, h("tr", {}, ...[T.colMonth, T.colMode, T.colInside, T.colOutside, T.colWater].map((t) => h("th", { scope: "col" }, t)))),
         h("tbody", {}, ...rows.map((w) => h("tr", {}, h("th", { scope: "row" }, w.month), h("td", {}, w.mode), h("td", {}, w.ti), h("td", {}, w.te), h("td", {}, w.water))))));
@@ -174,6 +174,6 @@ export class CondensationPanel {
     const key = (color: string, dash: boolean, label: string) => h("span", { style: "display:inline-flex;align-items:center;gap:4px;margin-inline-end:10px" },
       h("span", { style: `display:inline-block;width:16px;border-top:2px ${dash ? "dashed" : "solid"} ${color}` }), label);
     const keys = h("div", { class: "small", style: "margin:4px 0" }, key("#1f6fb5", false, T.legendP), key("#c0392b", true, T.legendPsat), key("#d9822b", false, T.legendT));
-    el.append(h("h3", {}, fill(r.maxAccum > 0 ? T.chartTitle : T.chartTitleNear, { month: T.months[cm] })), box, keys, h("ol", { class: "muted small", style: "margin:6px 0;padding-inline-start:20px" }, ...chart.legend.map((t) => h("li", {}, t.replace(/^\d+\.\s*/, "")))));
+    el.append(h("h3", {}, fill(r.maxAccum > 0 ? T.chartTitle : T.chartTitleNear, { month: T.months[cm] })), box, keys, h("ol", { class: "muted small", style: "margin:6px 0;padding-inline-start:20px" }, ...chart.legend.map((t) => h("li", {}, t.replace(/^\d+\.\s*/, "")))), table);
   }
 }

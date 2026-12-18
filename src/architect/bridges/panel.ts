@@ -11,6 +11,7 @@
  */
 import { keepScroll } from "../keepscroll";
 import { clear, h } from "../../ui/dom";
+import { fold } from "../../ui/fold";
 import { lang, onLang } from "../../i18n";
 import type { Construction } from "../../materials/types";
 import { monthlyClimate } from "../condensation/construction";
@@ -154,26 +155,23 @@ export class BridgePanel {
       controls.push(h("label", { class: "toggle" }, h("input", { type: "checkbox", checked: s.thermalBreak, onchange: (e: Event) => { s.thermalBreak = (e.target as HTMLInputElement).checked; this.changed(); } }), h("span", {}, T.thermalBreak)));
     }
     if (j === "ground") controls.push(number("floorWidth", T.floorWidth, false, 0.5), number("groundLambda", T.groundLambda, false, 0.1));
-    const building = [
-      h("h3", {}, T.buildingTitle),
+    const building = fold("bridges.building", T.buildingTitle,
       number("length", T.length, false, 1),
       number("wallArea", T.wallArea, false, 1),
       field(T.dims, select(s.dims, [["external", T.dimsExternal], ["internal", T.dimsInternal]], (v) => { s.dims = v; })),
       field(T.humidity, select(String(s.humidityClass), T.humidityClasses.map((t, i) => [String(i + 1), t] as [string, string]), (v) => { s.humidityClass = Number(v) as HumidityClass; })),
       h("label", { class: "toggle" }, h("input", { type: "checkbox", checked: s.cooled, onchange: (e: Event) => { s.cooled = (e.target as HTMLInputElement).checked; this.changed(); } }), h("span", {}, T.cooled)),
-    ];
+    );
     this.resultsEl = h("div", { class: "bridges-results", role: "status", "aria-live": "polite" });
     root.append(
       h("h2", {}, T.title),
       h("p", { class: "muted small" }, T.intro),
       ...controls,
-      ...building,
+      building,
       h("h3", {}, T.results),
       this.resultsEl,
-      h("h3", {}, T.methodTitle),
-      h("p", { class: "muted small" }, T.method),
-      h("h3", {}, T.limitsTitle),
-      h("ul", { class: "muted small", style: "margin:4px 0;padding-inline-start:20px" }, ...T.limits.map((t) => h("li", {}, t))),
+      fold("bridges.method", T.methodTitle, h("p", { class: "muted small" }, T.method)),
+      fold("bridges.limits", T.limitsTitle, h("ul", { class: "muted small", style: "margin:4px 0;padding-inline-start:20px" }, ...T.limits.map((t) => h("li", {}, t)))),
     );
     if (recompute) {
       // Opening the panel again retries a requirement that failed (the weather file may be back).
@@ -279,10 +277,10 @@ export class BridgePanel {
     for (const l of psiLines(r, T)) el.append(para(l));
     const rows = flankRows(r, T);
     el.append(
-      h("h3", {}, T.flankTitle),
+      fold("bridges.flank", T.flankTitle,
       h("table", { class: "bridges-table" },
         h("thead", {}, h("tr", {}, ...[T.colElement, T.colU, T.colLExt, T.colLInt].map((t) => h("th", { scope: "col" }, t)))),
-        h("tbody", {}, ...rows.map((w) => h("tr", {}, h("th", { scope: "row" }, w.name), h("td", {}, w.U), h("td", {}, w.lExt), h("td", {}, w.lInt))))),
+        h("tbody", {}, ...rows.map((w) => h("tr", {}, h("th", { scope: "row" }, w.name), h("td", {}, w.U), h("td", {}, w.lExt), h("td", {}, w.lInt)))))),
     );
     for (const l of fRsiLines(r, req, T)) el.append(para(l));
     el.append(h("h3", {}, T.htbTitle));
