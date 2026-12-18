@@ -23,6 +23,7 @@ describe("analyses hidden for now", () => {
     expect(isMethodsSectionHidden("energy")).toBe(true);
     expect(isMethodsSectionHidden("daylight")).toBe(true);
     expect(isMethodsSectionHidden("crossVent")).toBe(true);
+    expect(isMethodsSectionHidden("trees")).toBe(true);
     expect(isMethodsSectionHidden("sunHours")).toBe(false);
     expect(isMethodsSectionHidden("condensation")).toBe(false);
   });
