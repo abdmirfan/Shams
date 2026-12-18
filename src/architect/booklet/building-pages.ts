@@ -7,7 +7,7 @@
 import { paletteRgb, rgbToHex, ZERO_GREY, type Legend } from "../../analysis/colors";
 import { studyMap, type BuildingStudy, type GroupKey } from "./building";
 import { WALL_DIRS, type WallDir } from "./building";
-import { bs, findings, pvText, radText, skyText, sunText, tableGroups, windFacing, windSpeeds, windText, type Facing } from "./building-text";
+import { bs, coverTiles, findings, pvText, pvTiles, radText, radTiles, skyText, skyTiles, sunText, sunTiles, tableGroups, windFacing, windSpeeds, windText, windTiles, type Facing, type Line } from "./building-text";
 import type { BookletEnergy } from "./energy";
 import { pct } from "./format";
 import { iso, nf, num, type Lang } from "./format";
@@ -17,6 +17,8 @@ import {
   type PageEnv, type PageSpec, type Rect,
 } from "./pages";
 import { fill } from "./strings";
+import { notes, notesHeight, tiles, tilesHeight, type Note, type Tile } from "./tiles";
+import { facadeRose } from "./facade-rose";
 
 /** What the building pages read (PageEnv.bld). */
 export interface BuildingPageData {
@@ -38,7 +40,7 @@ export function mapImageMm(W: number, H: number): { w: number; h: number } {
 
 /** Size of the cover picture, mm. */
 export function coverImageMm(W: number, H: number): { w: number; h: number } {
-  return W > H ? { w: (W - 24 - 10) * 0.56, h: H - 24 - 14 - 9 - 8 } : { w: W - 24, h: (H - 24 - 14 - 9) * 0.42 };
+  return W > H ? { w: (W - 24 - 10) * 0.56, h: H - 24 - 14 - 9 - 8 } : { w: W - 24, h: (H - 24 - 14 - 9) * 0.36 };
 }
 
 // ------------------------------------------------------------------ drawing helpers
@@ -122,11 +124,26 @@ function legendFor(e: PageEnv, key: MapKey, x: number, y: number): number {
   return para(e, B.ghostNote, r, r.y, 2.1, { color: MUTED }) - y;
 }
 
+/** Key-figure tiles in rows (all in one row when the box is wide enough, else two per row). Returns the y below. */
+function tileRows(e: PageEnv, r: { x: number; y: number; w: number }, items: Tile[], k: number, measure = false): number {
+  const per = r.w >= 120 || items.length <= 2 ? items.length : 2;
+  let y = r.y;
+  for (let i = 0; i < items.length; i += per) {
+    const row = items.slice(i, i + per);
+    // A short last row keeps the tile width of the full rows.
+    const w = per === row.length ? r.w : (r.w - 3 * (per - 1)) / per * row.length + 3 * (row.length - 1);
+    const rr = { x: e.L.rtl ? r.x + r.w - w : r.x, y, w };
+    y = (measure ? y + tilesHeight(e, w, row, 3, k) : tiles(e, rr, row, 3, k)) + 2.5 * k;
+  }
+  return y;
+}
+
 /**
- * Paragraphs and a table in a box, shrunk together until they fit (never cut). Returns the y below.
+ * Key figures, a table and short icon-led statements in a box, shrunk together until they fit
+ * (never cut). Returns the y below. A plain string is drawn as a note with the info icon.
  */
-function textBlock(e: PageEnv, r: Rect, tableSpec: { head: string[]; rows: string[][] } | null, paras: string[], sizes = { p: 2.6 }) {
-  const g = e.g;
+function textBlock(e: PageEnv, r: Rect, tableSpec: { head: string[]; rows: string[][] } | null, paras: (string | Line)[], sizes = { p: 2.6 }, keyTiles: Tile[] = []) {
+  const lines: Note[] = paras.map((p) => (typeof p === "string" ? { icon: "info" as const, text: p } : p));
   // Units go on a second header row ("Summer (kWh/m²)" -> "Summer" over "kWh/m²"), so narrow columns keep whole headers.
   if (tableSpec) {
     const split = tableSpec.head.map((x) => /^(.*?)\s*\((.+)\)\s*$/.exec(x));
@@ -139,24 +156,21 @@ function textBlock(e: PageEnv, r: Rect, tableSpec: { head: string[]; rows: strin
   const units = !!(tableSpec as { unitsRow?: boolean } | null)?.unitsRow;
   const measure = (k: number) => {
     let h = 0;
+    if (keyTiles.length) h += tileRows(e, { x: r.x, y: 0, w: r.w }, keyTiles, k, true) + 1.5 * k;
     if (tableSpec) h += (tableSpec.rows.length + 1) * 4.6 * k + 4;
-    for (const p of paras) h += paraHeight(g, p, r.w - 3, sizes.p * k) + 2.2 * k;
+    h += notesHeight(e, r.w, lines, sizes.p * k);
     return h;
   };
   let k = 1;
   while (k > 0.62 && measure(k) > r.h) k -= 0.04;
   if (measure(k) > r.h + 0.01) console.warn(`booklet: a building text block overflows by ${(measure(k) - r.h).toFixed(1)} mm at ${Math.round(k * 100)} % text size`);
   let y = r.y;
+  if (keyTiles.length) y = tileRows(e, { x: r.x, y, w: r.w }, keyTiles, k) + 1.5 * k;
   if (tableSpec) {
     const colsSpec = tableSpec.head.map((_, i) => ({ w: i === 0 ? 1.5 : 1 }));
     y = table(e, r, y, colsSpec, tableSpec.head, tableSpec.rows, { size: 2.4 * k, rowH: 4.6 * k, shade: units ? new Set([0]) : undefined }) + 4;
   }
-  for (const p of paras) {
-    g.fillStyle = ACCENT;
-    g.fillRect(e.L.rtl ? r.x + r.w - 0.7 : r.x, y + 0.9 * k, 0.7, paraHeight(g, p, r.w - 3, sizes.p * k) - 0.8 * k);
-    y = para(e, p, { x: e.L.rtl ? r.x : r.x + 3, w: r.w - 3 }, y, sizes.p * k) + 2.2 * k;
-  }
-  return y;
+  return notes(e, r, y, lines, sizes.p * k);
 }
 
 const gname = (L: Lang, k: GroupKey) => bs(L).groups[k];
@@ -196,7 +210,20 @@ export function buildingCover(): PageSpec {
     ty = heading(e, B.findingsTitle, textR, ty, 3.6);
     const fs = findings(L, st);
     const studyLine = fill(B.studyLine, { cells: num(L, st.cells), cell: num(L, st.cellSize, 2) });
-    textBlock(e, { x: textR.x, y: ty, w: textR.w, h: c.y + c.h - ty - paraHeight(e.g, studyLine, textR.w, 2.2) - 3 }, null, fs, { p: 2.9 });
+    const bottom = c.y + c.h - paraHeight(e.g, studyLine, textR.w, 2.2) - 3;
+    // Key figures across, then the façade rose (start side) beside the findings.
+    ty = tileRows(e, { x: textR.x, y: ty, w: textR.w }, coverTiles(L, st), 1) + 1.5;
+    const side = Math.max(0, Math.min(textR.w * (land ? 0.5 : 0.36), bottom - ty - 13));
+    let rest: Rect = { x: textR.x, y: ty, w: textR.w, h: bottom - ty };
+    if (side >= 34) {
+      const rr: Rect = { x: L.rtl ? textR.x + textR.w - side : textR.x, y: ty + 5, w: side, h: side + 8 };
+      T(e, B.rose.title, startX(e, rr), ty + 3, { size: 2.6, weight: 600 });
+      const R = B.rose;
+      if (facadeRose(e, rr, st, { hot: R.hot, winter: R.winter, unit: "kWh/m²", roof: R.roof })) {
+        rest = land ? { x: textR.x, y: rr.y + rr.h + 6, w: textR.w, h: bottom - (rr.y + rr.h + 6) } : { x: L.rtl ? textR.x : textR.x + side + 7, y: ty, w: textR.w - side - 7, h: bottom - ty };
+      }
+    }
+    textBlock(e, rest, null, fs, { p: 2.7 });
     para(e, studyLine, textR, c.y + c.h - paraHeight(e.g, studyLine, textR.w, 2.2), 2.2, { color: MUTED });
   }] };
 }
@@ -216,7 +243,7 @@ export function fittedImageMm(W: number, H: number, n: number, contentH: number,
 }
 
 /** Map rows (two views each), one legend, a table and the explanations. */
-function twoMapPage(id: string, title: (e: PageEnv) => string, rowsSpec: [MapKey, (e: PageEnv) => string][], tableOf: (e: PageEnv) => { head: string[]; rows: string[][] }, words: (e: PageEnv) => string[]): PageSpec {
+function twoMapPage(id: string, title: (e: PageEnv) => string, rowsSpec: [MapKey, (e: PageEnv) => string][], tableOf: (e: PageEnv) => { head: string[]; rows: string[][] }, words: (e: PageEnv) => Line[], keyTiles: (e: PageEnv) => Tile[] = () => []): PageSpec {
   return { id, steps: [(e) => {
     const L = e.L;
     chrome(e, title(e));
@@ -232,7 +259,7 @@ function twoMapPage(id: string, title: (e: PageEnv) => string, rowsSpec: [MapKey
     for (const [key, cap] of rowsSpec) y = mapRow(e, key, cap(e), { x: mx, y, w: mapW }, img) + 1.5;
     legendFor(e, rowsSpec[0][0], lx, c.y + 4.5);
     const box: Rect = land ? textR : { x: c.x, y: y + 1, w: c.w, h: c.y + c.h - y - 1 };
-    textBlock(e, box, tableOf(e), words(e));
+    textBlock(e, box, tableOf(e), words(e), undefined, keyTiles(e));
   }] };
 }
 
@@ -247,7 +274,7 @@ export function sunPage(): PageSpec {
       head: [B.colPart, B.colArea, B.colJun, B.colMar, B.colDec],
       rows: tableGroups(st, true).map((k) => [gname(L, k), v0(L, st.area[k]), v1(L, st.sunJun.groups[k]?.mean), v1(L, st.sunMar.groups[k]?.mean), v1(L, st.sunDec.groups[k]?.mean)]),
     };
-  }, (e) => sunText(e.L, e.bld!.study));
+  }, (e) => sunText(e.L, e.bld!.study), (e) => sunTiles(e.L, e.bld!.study));
 }
 
 export function radPage(): PageSpec {
@@ -263,7 +290,7 @@ export function radPage(): PageSpec {
         return [gname(L, k), v0(L, st.area[k]), v0(L, s), v0(L, st.radWinter.groups[k]?.mean), s === undefined ? "–" : num(L, (s * (st.area[k] ?? 0)) / 1000, 1)];
       }),
     };
-  }, (e) => radText(e.L, e.bld!.study));
+  }, (e) => radText(e.L, e.bld!.study), (e) => radTiles(e.L, e.bld!.study));
 }
 
 export function skyPage(): PageSpec {
@@ -283,8 +310,8 @@ export function skyPage(): PageSpec {
     const [tR, pR] = land ? cols(e, { ...c, y, h: c.y + c.h - y }, [1, 1.3], 10) : [{ ...c, y, h: c.y + c.h - y }, null];
     if (pR) {
       textBlock(e, tR, { head: [B.colPart, B.colArea, B.colMean, B.colMin], rows }, []);
-      textBlock(e, pR, null, skyText(L, st));
-    } else textBlock(e, tR, { head: [B.colPart, B.colArea, B.colMean, B.colMin], rows }, skyText(L, st));
+      textBlock(e, pR, null, skyText(L, st), undefined, skyTiles(L, st));
+    } else textBlock(e, tR, { head: [B.colPart, B.colArea, B.colMean, B.colMin], rows }, skyText(L, st), undefined, skyTiles(L, st));
   }] };
 }
 
@@ -442,7 +469,7 @@ export function windPage(): PageSpec {
       head: [B.colPart, B.colArea, B.colFacing],
       rows: walls.map((d) => [gname(L, d), v0(L, st.area[d]), B.facing[facing(d)]]),
     } : null;
-    textBlock(e, textR, tableSpec, windText(L, st, e.data, L.S.windTitle));
+    textBlock(e, textR, tableSpec, windText(L, st, e.data, L.S.windTitle), undefined, windTiles(L, st, e.data));
   }] };
 }
 
@@ -509,7 +536,7 @@ export function solarPage(energy: BookletEnergy | null | undefined): PageSpec {
       table(e, figR, y, [{ w: 1.5 }, { w: 1.2 }], null, rows, { size: 2.5, rowH: 5, bold: new Set([annualRow]) });
       y = heading(e, B.pvMonthly, barR, barR.y, 3);
       monthBars(e, { ...barR, y, h: Math.min(60, barR.y + barR.h - y) }, y, pv.monthly, B.pvMonthlyUnit);
-      textBlock(e, sideR, null, words);
+      textBlock(e, sideR, null, words, undefined, pvTiles(L, pv));
     } else {
       const rest: Rect = { x: c.x, y: yMap + 2, w: c.w, h: c.y + c.h - yMap - 2 };
       const [leftR, rightR] = cols(e, rest, [1, 1.15], 8);
@@ -517,7 +544,7 @@ export function solarPage(energy: BookletEnergy | null | undefined): PageSpec {
       y = table(e, leftR, y, [{ w: 1.35 }, { w: 1.15 }], null, rows, { size: 2.35, rowH: 4.8, bold: new Set([annualRow]) }) + 5;
       y = heading(e, B.pvMonthly, leftR, y, 3);
       monthBars(e, { ...leftR, y, h: Math.min(50, leftR.y + leftR.h - y) }, y, pv.monthly, B.pvMonthlyUnit);
-      textBlock(e, rightR, null, words);
+      textBlock(e, rightR, null, words, undefined, pvTiles(L, pv));
     }
   }] };
 }

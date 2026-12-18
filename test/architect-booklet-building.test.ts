@@ -15,7 +15,7 @@ import { langFor } from "../src/architect/booklet/format";
 import { content, paginateGuidelines, planPages, buildingGuideNote, type PageEnv } from "../src/architect/booklet/pages";
 import { buildingCover, planFrame, radPage, skyPage, solarPage, sunPage, towardsSource, windPage } from "../src/architect/booklet/building-pages";
 import { energyPage } from "../src/architect/booklet/energy-page";
-import { bs, buildingHeight, facingOf, pvText, windDirName, windFacing, windSpeeds, windText } from "../src/architect/booklet/building-text";
+import { bs, buildingHeight, facingOf, pvText, texts, windDirName, windFacing, windSpeeds, windText } from "../src/architect/booklet/building-text";
 import { GROUPS, WALL_DIRS } from "../src/architect/booklet/building";
 import { optimumTilt } from "../src/solar/pvtilt";
 import { rackCoverage } from "../src/solar/pvrun";
@@ -217,22 +217,22 @@ describe("lone 10 m box in Baghdad", () => {
   });
 
   it("wind words: prevailing direction, the shamal-quarter share stated as a direction share", () => {
-    const en = windText(langFor("en"), box, booklet, "Wind").join(" ");
+    const en = texts(windText(langFor("en"), box, booklet, "Wind")).join(" ");
     expect(en).toContain("north-west");
     expect(en).toContain("shamal's quarter");
     expect(en).not.toMatch(/\{\w+\}|NaN|undefined/);
-    const ar = windText(langFor("ar"), box, booklet, "الرياح").join(" ");
+    const ar = texts(windText(langFor("ar"), box, booklet, "الرياح")).join(" ");
     expect(ar).not.toMatch(/\{\w+\}|NaN|undefined|[٠-٩]/);
   });
 
   it("solar words: share of the energy page's electricity when there is one, none otherwise", () => {
     const L = langFor("en"), pv = box.pv!;
-    expect(pvText(L, pv, null).join(" ")).not.toContain("energy page");
-    expect(pvText(L, pv, null).join(" ")).toContain("rows tilted");
-    expect(pvText(langFor("ar"), pv, null).join(" ")).not.toMatch(/\{\w+\}|NaN|undefined|[٠-٩]/);
-    const half = pvText(L, pv, pv.annual * 2).join(" ");
+    expect(texts(pvText(L, pv, null)).join(" ")).not.toContain("energy page");
+    expect(texts(pvText(L, pv, null)).join(" ")).toContain("rows tilted");
+    expect(texts(pvText(langFor("ar"), pv, null)).join(" ")).not.toMatch(/\{\w+\}|NaN|undefined|[٠-٩]/);
+    const half = texts(pvText(L, pv, pv.annual * 2)).join(" ");
     expect(half).toContain("50");
-    expect(pvText(L, pv, pv.annual / 2).join(" ")).toContain("more than");
+    expect(texts(pvText(L, pv, pv.annual / 2)).join(" ")).toContain("more than");
   });
 
   it("sky view: roof ≈ 1, walls ≈ 0.5, ground at 1.1 m below 1 next to the box", () => {

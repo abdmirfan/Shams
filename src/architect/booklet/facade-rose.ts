@@ -1,15 +1,16 @@
 /**
  * The "façade rose" of the cover: for each compass direction the building's walls face, two bars
  * from the centre, the hot-season and the winter solar radiation those walls receive (mean
- * kWh/m², the radiation page's numbers), north up; the roof's hot-season value sits in the centre.
+ * kWh/m², the radiation page's numbers) of its main walls, north up; the roof's hot-season value sits in the centre.
  * One picture tells which sides of this building take the sun, and in which season.
  */
 import { WALL_DIRS, type BuildingStudy } from "./building";
+import { mainWalls } from "./building-text";
 import { num } from "./format";
 import { font, INK, LINE, MUTED, SOFT, T, type PageEnv, type Rect } from "./pages";
 import { COOL, HOT, icon } from "./tiles";
 
-/** A direction gets bars when its walls have at least this area, m² (a 0.2 m² return is noise). */
+/** The roof is shown when it has at least this area, m². */
 const MIN_AREA = 0.5;
 
 /** Height the rose needs for its width (the legend line under it included), mm. */
@@ -21,9 +22,11 @@ export const facadeRoseHeight = (w: number) => w + 8;
  */
 export function facadeRose(e: PageEnv, r: Rect, st: BuildingStudy, labels: { hot: string; winter: string; unit: string; roof: string }): boolean {
   const g = e.g, L = e.L;
+  const main = mainWalls(st);
   const vals = WALL_DIRS.map((d) => ({
     d,
-    on: (st.area[d] ?? 0) >= MIN_AREA,
+    // Only the main walls (MAIN_WALL_SHARE of the wall area): a 1 m² return would set the scale.
+    on: main.includes(d),
     hot: st.radSummer.groups[d]?.mean ?? 0,
     win: st.radWinter.groups[d]?.mean ?? 0,
   }));
@@ -40,7 +43,8 @@ export function facadeRose(e: PageEnv, r: Rect, st: BuildingStudy, labels: { hot
   // Faint rings: the largest value and half of it.
   g.strokeStyle = LINE; g.lineWidth = 0.15;
   for (const f of [0.5, 1]) { g.beginPath(); g.arc(cx, cy, r0 + (R - r0) * f, 0, Math.PI * 2); g.stroke(); }
-  T(e, num(L, max), cx + 0.6, cy - R - 0.6, { size: 1.9, color: MUTED, align: "left" });
+  const la = ang(22.5);
+  T(e, num(L, max), cx + (R + 1.6) * Math.cos(la), cy + (R + 1.6) * Math.sin(la), { size: 1.9, color: MUTED, align: "left" });
   // Spokes and compass letters.
   vals.forEach((v, i) => {
     const a = ang(i * 45);

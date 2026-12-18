@@ -924,6 +924,12 @@ function withNote(spec: PageSpec, box: NoteBox): PageSpec {
   };
 }
 
+/** The note box's heading, led by the building icon; returns the y below. */
+function noteHead(e: PageEnv, inner: Rect): number {
+  icon(e, "building", e.L.rtl ? inner.x + inner.w - 3.6 : inner.x, inner.y + 0.1, 3.6, ACCENT);
+  return heading(e, bs(e.L).forBuilding, { ...inner, x: e.L.rtl ? inner.x : inner.x + 5, w: inner.w - 5 }, inner.y, 3);
+}
+
 function noteBox(text: (e: PageEnv) => string | null): NoteBox {
   return {
     height: (e) => { const t = text(e); return t ? 3 + 2 + 3.6 + 2.2 + paraHeight(e.g, t, e.W - 2 * M - 6, 2.5) + 2 : 0; },
@@ -934,7 +940,7 @@ function noteBox(text: (e: PageEnv) => string | null): NoteBox {
       g.fillStyle = SOFT; g.fillRect(r.x, r.y, r.w, r.h);
       g.fillStyle = ACCENT; g.fillRect(e.L.rtl ? r.x + r.w - 0.8 : r.x, r.y, 0.8, r.h);
       const inner = { x: r.x + 3, y: r.y + 1.5, w: r.w - 6, h: r.h };
-      const y = heading(e, bs(e.L).forBuilding, inner, inner.y, 3);
+      const y = noteHead(e, inner);
       para(e, t, inner, y - 1, 2.5);
     },
   };
@@ -960,7 +966,7 @@ const radNoteBox: NoteBox = {
     g.fillStyle = SOFT; g.fillRect(r.x, r.y, r.w, r.h);
     g.fillStyle = ACCENT; g.fillRect(L.rtl ? r.x + r.w - 0.8 : r.x, r.y, 0.8, r.h);
     const inner = { x: r.x + 3, y: r.y + 1.5, w: r.w - 6, h: r.h };
-    let y = heading(e, B.forBuilding, inner, inner.y, 3);
+    let y = noteHead(e, inner);
     y = para(e, B.notes.rad, inner, y - 1, 2.5) + 1.5;
     const tw = Math.min(inner.w, 150);
     table(e, { x: L.rtl ? inner.x + inner.w - tw : inner.x, w: tw }, y, [{ w: 1.4 }, { w: 1 }, { w: 1 }, { w: 0.8 }],
