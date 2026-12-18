@@ -18,6 +18,51 @@ import { cleanLegendRange, type LegendRangeSetting } from "../analysis/legendran
 export const SUN_PATH_SCALE_MIN = 0.5;
 export const SUN_PATH_SCALE_MAX = 4;
 
+/** Wind rose on the site and climate on the sun path (ui/siteoverlays.ts). */
+export interface SiteOverlaySettings {
+  wind: boolean;
+  /** Climate-chart period: "year", a season or "m1".."m12". */
+  windPeriod: "year" | "winter" | "spring" | "summer" | "autumn" | `m${number}`;
+  windSectors: 8 | 16 | 36;
+  /** Rose radius as a multiple of the sun path's 100 % radius. */
+  windScale: number;
+  sun: boolean;
+  sunVar: "dryBulb" | "dni" | "ghi" | "rh";
+  sunPeriod: "year" | "hot" | "custom";
+  /** Custom period, months 1..12 inclusive (may wrap over the new year). */
+  sunFrom: number;
+  sunTo: number;
+  /** Air temperature above which hours are marked, °C. */
+  hotT: number;
+}
+export const WIND_SCALE_MIN = 0.8, WIND_SCALE_MAX = 5, WIND_SCALE_DEFAULT = 2;
+export const SITE_OVERLAY_DEFAULTS: SiteOverlaySettings = {
+  wind: false, windPeriod: "year", windSectors: 16, windScale: WIND_SCALE_DEFAULT,
+  sun: false, sunVar: "dryBulb", sunPeriod: "year", sunFrom: 5, sunTo: 9, hotT: 28,
+};
+const WIND_PERIODS = ["year", "winter", "spring", "summer", "autumn", ...Array.from({ length: 12 }, (_, i) => `m${i + 1}`)];
+
+/** Site overlay settings from a file or storage: unknown values fall back to the defaults field by field; undefined when not an object. */
+export function cleanSiteOverlays(raw: unknown): SiteOverlaySettings | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const o = raw as Record<string, unknown>;
+  const d = SITE_OVERLAY_DEFAULTS;
+  const num = (v: unknown, lo: number, hi: number, def: number, int = false) =>
+    typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, int ? Math.round(v) : v)) : def;
+  return {
+    wind: typeof o.wind === "boolean" ? o.wind : d.wind,
+    windPeriod: typeof o.windPeriod === "string" && WIND_PERIODS.includes(o.windPeriod) ? (o.windPeriod as SiteOverlaySettings["windPeriod"]) : d.windPeriod,
+    windSectors: o.windSectors === 8 || o.windSectors === 16 || o.windSectors === 36 ? o.windSectors : d.windSectors,
+    windScale: num(o.windScale, WIND_SCALE_MIN, WIND_SCALE_MAX, d.windScale),
+    sun: typeof o.sun === "boolean" ? o.sun : d.sun,
+    sunVar: o.sunVar === "dryBulb" || o.sunVar === "dni" || o.sunVar === "ghi" || o.sunVar === "rh" ? o.sunVar : d.sunVar,
+    sunPeriod: o.sunPeriod === "year" || o.sunPeriod === "hot" || o.sunPeriod === "custom" ? o.sunPeriod : d.sunPeriod,
+    sunFrom: num(o.sunFrom, 1, 12, d.sunFrom, true),
+    sunTo: num(o.sunTo, 1, 12, d.sunTo, true),
+    hotT: num(o.hotT, 0, 50, d.hotT),
+  };
+}
+
 export const SCHEMA_VERSION = 4;
 /** Semantic version (MAJOR.MINOR.PATCH) from package.json; see vite.config.ts. */
 export const APP_VERSION: string = __APP_VERSION__;
@@ -51,6 +96,8 @@ export interface ProjectState {
   showSunPath: boolean;
   /** Sun-path dome and compass size relative to the auto fit (1 = fit); absent = 1. */
   sunPathScale?: number;
+  /** Wind rose on the site and climate dots on the sun path (Sun & Shadows panel); absent = both off, defaults. */
+  siteOverlays?: SiteOverlaySettings;
   showShadows: boolean;
   camera: ProjectCamera;
   /** Layer name -> "analysis" | "context" (the context/analysis split). */
@@ -433,6 +480,8 @@ function validate(o: Record<string, any>): ProjectState {
   const future = cleanSavedFutureClimate(o.futureClimate);
   if (future) state.futureClimate = future;
   if (typeof o.sunPathScale === "number" && Number.isFinite(o.sunPathScale)) state.sunPathScale = Math.min(SUN_PATH_SCALE_MAX, Math.max(SUN_PATH_SCALE_MIN, o.sunPathScale));
+  const overlays = cleanSiteOverlays(o.siteOverlays);
+  if (overlays) state.siteOverlays = overlays;
   if (typeof o.roomGroundZ === "number" && Number.isFinite(o.roomGroundZ) && Math.abs(o.roomGroundZ) < 1e5) state.roomGroundZ = o.roomGroundZ;
   if (typeof o.modelSha256 === "string" && /^[0-9a-f]{64}$/.test(o.modelSha256)) state.modelSha256 = o.modelSha256;
   if (typeof o.modelSha256Combined === "string" && /^[0-9a-f]{64}$/.test(o.modelSha256Combined)) state.modelSha256Combined = o.modelSha256Combined;

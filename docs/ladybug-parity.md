@@ -22,11 +22,11 @@ Statuses in sections 1-9 re-checked against the code on main on 2026-12-14 (forg
 | Area | Done | Engine only | WIP | v1 | v1.x | v2 | v3 | No |
 |---|---|---|---|---|---|---|---|---|
 | Weather and location | 8 | 0 | 0 | 0 | 4 | 2 | 0 | 1 |
-| Sun | 3 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
+| Sun | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | Climate charts | 5 | 0 | 0 | 0 | 7 | 1 | 0 | 0 |
 | Comfort | 6 | 0 | 0 | 0 | 7 | 3 | 0 | 0 |
 | Geometry studies | 7 | 0 | 0 | 2 | 6 | 2 | 0 | 0 |
-| Data tools | 5 | 0 | 0 | 0 | 4 | 0 | 0 | 1 |
+| Data tools | 6 | 0 | 0 | 0 | 4 | 0 | 0 | 1 |
 | Solar energy | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | Energy simulation | 11 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |
 | Daylight | 5 | 0 | 0 | 1 | 2 | 1 | 0 | 0 |
@@ -56,7 +56,7 @@ Statuses in sections 1-9 re-checked against the code on main on 2026-12-14 (forg
 | LB component | Noor | Effort |
 |---|---|---|
 | LB Sunpath (3D dome, analemmas, day arcs) | **Done**. Matches Ladybug to 0.0023°. | – |
-| LB Sunpath data overlay (e.g. temperature coloured on the sun positions) | **v1.x** | 2 |
+| LB Sunpath data overlay (e.g. temperature coloured on the sun positions) | **Done (2026-12-18)** (`src/viewport/sundata.ts`, Sun & Shadows panel, off by default): one dot per daytime hour of the climate file on the 3D sun path, coloured by air temperature (default), DNI, GHI or relative humidity, with a legend; year, hot season (May–Sep) or custom months; hours above a temperature threshold (28 °C) drawn larger and counted. Hour convention: EPW record hh:00–hh+1:00 drawn at the sun of hh:30 (as our radiation sky), so dots sit between the hour lines; an hour is daytime when the sun is up at its middle. Differences from Ladybug: only these four variables (Ladybug takes any hourly data collection), no conditional statement, no separate colour-set or legend-range choice (automatic range, "original" colours). Not compared with Ladybug in Grasshopper. | – |
 | LB Calculate HOY / sunrise, noon and sunset | **Done** | – |
 | Shadows at a moment / animation | **Done** | – |
 
@@ -64,7 +64,7 @@ Statuses in sections 1-9 re-checked against the code on main on 2026-12-14 (forg
 
 | LB component | Noor | Effort |
 |---|---|---|
-| LB Wind Rose | **Done** (`src/climate/charts/windrose.ts`) | – |
+| LB Wind Rose | **Done** (`src/climate/charts/windrose.ts`). **Also drawn in 3D on the ground around the model (2026-12-18)**, as Ladybug draws it at a centre point (`src/viewport/windrose3d.ts`, Sun & Shadows panel, off by default): same binning and numbers as the chart, speed-band colours, calm share, north angle applied; period and size slider. Differences from Ladybug: rings are % of hours (Ladybug: hours per ring), calm threshold 0.5 m/s (Ladybug: 0 m/s), the calm hole is sized to the model footprint. Not compared with Ladybug counts yet. | – |
 | LB Psychrometric Chart | **Done** (`src/climate/charts/psychro.ts`) | – |
 | LB Psych chart strategies: Givoni passive polygons | **Done** (`src/climate/givoni.ts`) | – |
 | LB Hourly Plot (heat map, 365 × 24) | **v1.x**. Not built (the charts are wind rose, psychrometric, monthly and comfort). | 1.5 |
@@ -134,6 +134,7 @@ Statuses in sections 1-9 re-checked against the code on main on 2026-12-14 (forg
 | CSV export of any series | **Done** for results (each analysis panel's export) and the power-cut hourly CSV. Arbitrary weather series are **v1.x**. | 0.5 |
 | LB Mass/arithmetic data operations | **v1.x**, as a small "compare two series" tool | 2 |
 | LB Capture View | **Done** (PNG/JPEG export with resolution options, `src/ui/export.ts`). | – |
+| Reading one cell's value on a result map (no LB component: in Grasshopper one reads the values list or uses Rhino's point inspection) | **Done (2026-12-18)** (`src/viewport/probe.ts`): click a cell of a Sun hours, Radiation, Solar energy or Sky view map for its own value (not the smoothed colour); radiation adds the cell's direct and diffuse parts (not with trees); PV adds the plane-of-array sun. Not yet on the other maps (daylight, comfort, ground temperature, solar access). | – |
 | LB Versioner, LB Sync, LB Export UserObject | **No**. These are Grasshopper housekeeping with nothing to match in a desktop app. | – |
 
 ## 7. Solar energy (added by Irfan, 2026-12-06)

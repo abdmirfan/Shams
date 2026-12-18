@@ -54,6 +54,10 @@ export interface ExportHost {
   vp: Viewport;
   display: Display;
   sunPath: THREE.Object3D;
+  /** Other reference drawings to export with sharp labels and print line weights (the site wind rose). */
+  extras?(): THREE.Object3D[];
+  /** Legend of what is coloured on the sun path (site overlays), when it is on screen; used when no result legend is. */
+  sunPathLegend?(): LegendSpec | null;
   /** Results on screen (Sun Hours or Radiation), in the common export form; null if none. */
   results(): ResultExport | null;
   projectName(): string;
@@ -257,8 +261,9 @@ export class ExportTool {
         toggle(T.sunPath, s.sunPath, (v) => this.set({ sunPath: v }), busy),
       );
       if (format !== "pdf") {
-        el.append(toggle(T.legend, s.legend, (v) => this.set({ legend: v }), busy || !results));
-        if (!results) el.append(h("p", { class: "muted small" }, T.legendNote));
+        const dots = !results && s.sunPath && !!this.host.sunPathLegend?.();
+        el.append(toggle(T.legend, s.legend, (v) => this.set({ legend: v }), busy || (!results && !dots)));
+        if (!results && !dots) el.append(h("p", { class: "muted small" }, T.legendNote));
       }
     }
 
@@ -294,7 +299,7 @@ export class ExportTool {
 
   private env(): RenderEnv {
     const mode = this.host.display.mode;
-    return { vp: this.host.vp, usesComposer: mode === "rendered" || mode === "arctic", sunPath: this.host.sunPath };
+    return { vp: this.host.vp, usesComposer: mode === "rendered" || mode === "arctic", sunPath: this.host.sunPath, extras: this.host.extras?.() };
   }
 
   /** The viewport's backdrop in its light look (exports never use the dark theme). */
@@ -514,7 +519,7 @@ export class ExportTool {
       background: s.jpegBg === "white" ? "white" : this.viewportGradient(),
       showGrid: s[gridKey(s)], showSunPath: s.sunPath,
       results: r ? { root: r.root, visible: r.shown } : null,
-      legend: s.legend && r?.shown ? this.legendSpec() : null,
+      legend: !s.legend ? null : r?.shown ? this.legendSpec() : !r && s.sunPath ? this.host.sunPathLegend?.() ?? null : null,
       header: this.headerLine(),
       northDir: this.northDir(), target: vp.nav.target.clone(), arrowLength: vp.sceneRadius * 0.25,
       rtl: lang() === "ar",

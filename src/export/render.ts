@@ -32,6 +32,8 @@ export interface RenderEnv {
   usesComposer: boolean;
   /** The sun-path group (shown or hidden per export). */
   sunPath: THREE.Object3D;
+  /** Other reference drawings with text and lines (the site wind rose): sharper labels and print line weights too. */
+  extras?: THREE.Object3D[];
 }
 
 export interface ViewJob {
@@ -159,9 +161,10 @@ export async function renderView(env: RenderEnv, job: ViewJob): Promise<void> {
   // sharper texture (no card behind them).
   const k = lineScale(W, H, vp.container.clientWidth, vp.container.clientHeight);
   const fat = k >= MIN_LINE_SCALE
-    ? new FatLines(vp.scene, [{ root: vp.modelRoot, weight: 1 }, { root: vp.grid, weight: 0.75 }, { root: env.sunPath, weight: 1 }], k)
+    ? new FatLines(vp.scene, [{ root: vp.modelRoot, weight: 1 }, { root: vp.grid, weight: 0.75 }, { root: env.sunPath, weight: 1 }, ...(env.extras ?? []).map((root) => ({ root, weight: 1 }))], k)
     : null;
   const labels = exportLabels(env.sunPath, k);
+  const extraLabels = (env.extras ?? []).map((root) => exportLabels(root, k));
   const resultLabels = job.results ? exportLabels(job.results.root, k) : null; // text in a result drawing (the domes' compass)
   let done = 0;
   try {
@@ -183,6 +186,7 @@ export async function renderView(env: RenderEnv, job: ViewJob): Promise<void> {
         cam.updateProjectionMatrix();
         fat?.apply();
         labels.apply();
+        extraLabels.forEach((l) => l.apply());
         resultLabels?.apply();
         if (fat) {
           r.setRenderTarget(null);
@@ -197,6 +201,7 @@ export async function renderView(env: RenderEnv, job: ViewJob): Promise<void> {
         } finally {
           fat?.restore();
           labels.restore();
+          extraLabels.forEach((l) => l.restore());
           resultLabels?.restore();
         }
         await pending();
@@ -216,6 +221,7 @@ export async function renderView(env: RenderEnv, job: ViewJob): Promise<void> {
   } finally {
     fat?.dispose();
     labels.dispose();
+    extraLabels.forEach((l) => l.dispose());
     resultLabels?.dispose();
     vp.grid.visible = gridVisible;
     env.sunPath.visible = sunPathVisible;

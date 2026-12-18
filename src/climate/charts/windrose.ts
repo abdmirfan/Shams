@@ -5,7 +5,8 @@
  */
 import { niceTicks, paletteFor, paletteRgb } from "../../analysis/colors";
 import type { ClimateSource } from "../builtin";
-import { hourMask, windRose, ALL_HOURS } from "../stats";
+import { hourMask, windRose, ALL_HOURS, type HourFilter, type WindRose } from "../stats";
+import type { EpwData } from "../epw";
 import { filterLabel, stringsFor } from "./common";
 import type { ChartOptions } from "./options";
 import { Column, frame, hex, line, nf, splitArea, text, type DrawCtx } from "./style";
@@ -15,20 +16,54 @@ export function bandColor(b: number, nb: number, _dark: boolean): string {
   return hex(paletteRgb(b / Math.max(1, nb - 1), paletteFor("windRose")));
 }
 
+/** The chart's rose: hours of the filter, 16 sectors and the 0.5 m/s calm threshold unless asked otherwise. The 3D site rose uses the same call. */
+export function roseFor(data: EpwData, filter: HourFilter = ALL_HOURS, sectors = 16, calm = 0.5): WindRose {
+  return windRose(data, hourMask(data, filter), { sectors, calm });
+}
+
+/** Numbers drawn on a rose (chart and 3D site rose): % of the filtered hours per sector and band, ring ticks, calm %. */
+export interface RoseLayout {
+  /** Hours counted (calm included), at least 1. */
+  total: number;
+  /** % of hours per sector (all bands). */
+  sectorPct: number[];
+  /** % of hours per sector and band. */
+  bandPct: number[][];
+  /** % of hours per band (all sectors). */
+  bandTotalPct: number[];
+  calmPct: number;
+  /** Frequency rings, %, ascending (0 left out); the outermost is ringMax. */
+  ticks: number[];
+  ringMax: number;
+  /** Sector with the fewest hours (ring labels go there). */
+  quiet: number;
+}
+
+export function roseLayout(rose: WindRose): RoseLayout {
+  const total = Math.max(1, rose.total);
+  const nb = rose.limits.length - 1;
+  const bandPct = rose.counts.map((cs) => cs.map((c) => (100 * c) / total));
+  const sectorPct = rose.counts.map((cs) => (100 * cs.reduce((a, b) => a + b, 0)) / total);
+  const bandTotalPct = Array.from({ length: nb }, (_, b) => (100 * rose.counts.reduce((a, cs) => a + cs[b], 0)) / total);
+  const maxPct = Math.max(1, ...sectorPct);
+  const ticks = niceTicks(0, maxPct, 5).filter((v) => v > 0);
+  const ringMax = ticks[ticks.length - 1] ?? maxPct;
+  let quiet = 0;
+  sectorPct.forEach((p, s) => { if (p < sectorPct[quiet]) quiet = s; });
+  return { total, sectorPct, bandPct, bandTotalPct, calmPct: (100 * rose.calm) / total, ticks, ringMax, quiet };
+}
+
 export function drawWindRose(d: DrawCtx, src: ClimateSource, o: ChartOptions) {
   const { S } = stringsFor(o);
   const C = S.climate, T = C.wind;
   const f = o.filter ?? ALL_HOURS;
-  const rose = windRose(src.data, hourMask(src.data, f), { sectors: o.sectors ?? 16, calm: o.calm ?? 0.5 });
+  const rose = roseFor(src.data, f, o.sectors ?? 16, o.calm ?? 0.5);
+  const L = roseLayout(rose);
   const area = frame(d, T.title, `${filterLabel(f, S)} · ${C.hoursOf.replace("{n}", rose.total.toLocaleString("en-US"))}`, src.label, src.credit, !!o.transparent);
   const { plot, side } = splitArea(d, area, 250);
   const g = d.g, c = d.c;
   const n = rose.sectors, nb = rose.limits.length - 1;
-  const total = Math.max(1, rose.total);
-  const sectorPct = rose.counts.map((cs) => (100 * cs.reduce((a, b) => a + b, 0)) / total);
-  const maxPct = Math.max(1, ...sectorPct);
-  const ticks = niceTicks(0, maxPct, 5).filter((v) => v > 0);
-  const ringMax = ticks[ticks.length - 1] ?? maxPct;
+  const { ticks, ringMax } = L;
 
   const cx = plot.x + plot.w / 2, cy = plot.y + plot.h / 2;
   const R = Math.max(40, Math.min(plot.w, plot.h) / 2 - 30);
@@ -55,7 +90,7 @@ export function drawWindRose(d: DrawCtx, src: ClimateSource, o: ChartOptions) {
     const a = ang((s * 360) / n);
     let cum = 0;
     for (let b = 0; b < nb; b++) {
-      const p = (100 * rose.counts[s][b]) / total;
+      const p = L.bandPct[s][b];
       if (p <= 0) continue;
       const ri = rad(cum), ro = rad(cum + p);
       g.beginPath();
@@ -79,13 +114,11 @@ export function drawWindRose(d: DrawCtx, src: ClimateSource, o: ChartOptions) {
   g.strokeStyle = c.frame;
   g.lineWidth = 1;
   g.stroke();
-  const calmPct = (100 * rose.calm) / total;
+  const calmPct = L.calmPct;
   text(d, `${nf(calmPct, 1)}%`, cx, cy + 4, { size: Math.max(9, Math.min(11, r0 * 0.5)), weight: 600, align: "center", ltr: true });
 
   // Ring labels along the emptiest direction.
-  let quiet = 0;
-  sectorPct.forEach((p, s) => { if (p < sectorPct[quiet]) quiet = s; });
-  const la = ang(((quiet + 0.5) * 360) / n);
+  const la = ang(((L.quiet + 0.5) * 360) / n);
   for (const p of ticks) {
     const r = rad(p);
     const x = cx + r * Math.cos(la), y = cy + r * Math.sin(la);
@@ -109,7 +142,7 @@ export function drawWindRose(d: DrawCtx, src: ClimateSource, o: ChartOptions) {
   const lim = rose.limits;
   for (let b = nb - 1; b >= 0; b--) {
     const range = lim[b + 1] === Infinity ? `≥ ${nf(lim[b], 0)}` : `${nf(lim[b], lim[b] % 1 ? 1 : 0)}–${nf(lim[b + 1], 0)}`;
-    const pct = (100 * rose.counts.reduce((a, cs) => a + cs[b], 0)) / total;
+    const pct = L.bandTotalPct[b];
     col.row(range, `${nf(pct, 1)}%`, { fill: bandColor(b, nb, c.dark) }, { ltrLabel: true });
   }
   col.row(T.calmBelow.replace("{v}", nf(rose.calmThreshold, 1)), `${nf(calmPct, 1)}%`, { fill: c.bg, stroke: c.frame });

@@ -24,6 +24,8 @@ import {
   analysisPool,
   USER_COLORSETS,
   type AnalysisGrid,
+  cellRadiationParts,
+  directionValues,
   type ColorSetName,
   type Legend,
   type RadiationDirections,
@@ -36,6 +38,7 @@ import { fmt, t } from "../i18n";
 import type { Site } from "../site";
 import type { Viewport } from "../viewport/viewport";
 import { resultMaterial } from "../viewport/resultmaterial";
+import { setProbe } from "../viewport/probe";
 import { displayUnit, fromMetres, len, lenNum, toMetres } from "./lengths";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
@@ -538,6 +541,7 @@ export class RadiationTool {
       const geo = drawGeometry(arrays[i]);
       const mesh = new THREE.Mesh(geo, resultMaterial(r.legend));
       mesh.userData.noAO = true;
+      setProbe(mesh, { grid: g, read: (c) => this.probeCell(r, i, c) });
       if (g.kind === "ground") mesh.position.z = this.vp.sceneRadius * 2e-4;
       this.resultsRoot.add(mesh);
     });
@@ -545,6 +549,28 @@ export class RadiationTool {
     this.renderLegend();
     this.vp.requestRender();
   }
+
+  /** Value probe: the cell's value, and its direct / diffuse parts from the kept rays (no trees). */
+  private probeCell(r: Result, gi: number, c: number) {
+    const v = r.values[gi][c];
+    if (!Number.isFinite(v)) return null;
+    const L = t();
+    const unit = r.output === "average" ? "W/m²" : "kWh/m²";
+    const f = (x: number) => `${x.toLocaleString("en-US", { maximumFractionDigits: r.output === "average" ? 1 : 0 })} ${unit}`;
+    const rows: [string, string][] = [];
+    let note: string | undefined;
+    const tr = this.trace;
+    if (r.trees) note = L.probe.splitTrees;
+    else if (tr && tr.grids === r.grids) {
+      const scale = r.output === "average" ? 1000 / Math.max(1, r.sky.hours) : 1;
+      const vals = this.probeVals?.sky === r.sky ? this.probeVals : (this.probeVals = { sky: r.sky, direct: directionValues(r.sky, "direct"), diffuse: directionValues(r.sky, "diffuse") });
+      const p = cellRadiationParts(tr.bits[gi], r.grids[gi].normals, c, tr.dirs, vals.direct, vals.diffuse, r.grids[gi].kind !== "ground");
+      if (r.part !== "diffuse") rows.push([L.probe.direct, f(p.direct * scale)]);
+      if (r.part !== "direct") rows.push([L.probe.diffuse, f(p.diffuse * scale)]);
+    }
+    return { title: this.legendTitle(r), value: f(v), rows, note };
+  }
+  private probeVals: { sky: SkyMatrix; direct: Float64Array; diffuse: Float64Array } | null = null;
 
   renderLegend() {
     const r = this.result;
