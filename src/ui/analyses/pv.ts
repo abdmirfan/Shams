@@ -16,7 +16,8 @@ import {
   analysisPool,
   isColorSetName,
   niceRange,
-  paletteCss,
+  legendRampCss,
+  applyLegendRange, cleanLegendRange, DEFAULT_LEGEND_RANGE, type LegendRangeSetting,
   paletteFor,
   paletteRgb,
   rgbToHex,
@@ -42,6 +43,7 @@ import { onTreesChanged, treeState } from "../../urban/treestore";
 import { clear, h } from "../dom";
 import { displayUnit, fromMetres, len, lenNum, toMetres } from "../lengths";
 import { methodsLink } from "../methods";
+import { legendRangeControl } from "../legendrange";
 import type { TaskHandle } from "../progress";
 import type { ResultExport } from "../results";
 import type { AnalysisHost, AnalysisModule, AnalysisPanel } from "./index";
@@ -79,6 +81,8 @@ export interface PvSettings {
   tFluid: number | null;
   view: PvView;
   onlyUsable: boolean;
+  /** Legend range of the result map (automatic by default). */
+  legendRange: LegendRangeSetting;
 }
 
 const MODULE_TYPES: ModuleType[] = ["standard", "premium", "thinFilm"];
@@ -92,7 +96,7 @@ export function defaultSettings(): PvSettings {
     mode: "pv", surfaces: "roofs", module: "standard", racks: false, tilt: null, azimuth: null,
     cleaning: "monthly", losses: { ...PVWATTS_LOSSES, shading: 0, soiling: soilingLoss("monthly") },
     dcAc: INVERTER.dcAcRatio, efficiency: null, density: 1, cellSize: 0, albedo: 0.2, roofAlbedo: null,
-    collector: "glazedFlatPlate", tFluid: null, view: "perArea", onlyUsable: false,
+    collector: "glazedFlatPlate", tFluid: null, view: "perArea", onlyUsable: false, legendRange: { ...DEFAULT_LEGEND_RANGE },
   };
 }
 
@@ -131,6 +135,7 @@ export function cleanSettings(raw: unknown): PvSettings {
     tFluid: numOrNull(o.tFluid, -20, 150),
     view: oneOf(o.view, ["perArea", "specific"] as const, d.view),
     onlyUsable: o.onlyUsable === true,
+    legendRange: cleanLegendRange(o.legendRange),
   };
 }
 
@@ -596,6 +601,7 @@ export class PvPanel implements AnalysisPanel {
       );
     }
     d.append(
+      legendRangeControl(s.legendRange, this.result ? { min: 0, max: this.autoMax(this.result) } : null, (v) => { s.legendRange = v; this.changed(); this.refreshShown(); }, busy),
       h("label", { class: "field" }, T.sky, this.selectEl(busy, s.density, [[1, T.skyStandard], [2, T.skyHigh]] as [1 | 2, string][], (v) => (s.density = v))),
       h("label", { class: "field" }, fmt(T.cell, { u: displayUnit() }), h("input", {
         type: "number", min: "0", step: String(fromMetres(0.25)), class: "num", disabled: busy,
@@ -760,6 +766,13 @@ export class PvPanel implements AnalysisPanel {
 
   // ---------------------------------------------------------------- drawing
 
+  /** Top of the automatic legend of what is shown. */
+  private autoMax(r: Result): number {
+    let max = 0;
+    for (const v of r.shown) for (let i = 0; i < v.length; i++) if (v[i] > max) max = v[i];
+    return niceRange(0, max > 0 ? max : 1, 6).max;
+  }
+
   /** Shown values and legend from the view toggles. */
   private refreshValues(r: Result) {
     r.used = { ...r.used, view: this.s.view, onlyUsable: this.s.onlyUsable };
@@ -767,7 +780,7 @@ export class PvPanel implements AnalysisPanel {
     let max = 0;
     for (const v of r.shown) for (let i = 0; i < v.length; i++) if (v[i] > max) max = v[i];
     const nr = niceRange(0, max > 0 ? max : 1, 6);
-    r.legend = { min: 0, max: nr.max, ticks: nr.ticks, palette: r.legend.palette ?? this.colorSet, zeroColor: ZERO_GREY };
+    r.legend = applyLegendRange({ min: 0, max: nr.max, ticks: nr.ticks, palette: r.legend.palette ?? this.colorSet, zeroColor: ZERO_GREY }, this.s.legendRange);
   }
 
   private refreshShown() {
@@ -845,7 +858,7 @@ export class PvPanel implements AnalysisPanel {
       h("div", { class: "legend-title" }, this.legendTitle(r)),
       h("div", { class: "legend-sub" }, this.resultLabel(r)),
       h("div", { class: "legend-body", dir: "ltr" },
-        h("div", { class: "legend-ramp", style: `background:${paletteCss(L.palette ?? "original", "to top")}` }),
+        h("div", { class: "legend-ramp", style: `background:${legendRampCss({ ...L, palette: L.palette ?? "original" })}` }),
         h("div", { class: "legend-ticks" }, ...[...L.ticks].reverse().map((v) => h("span", {}, v.toLocaleString("en-US")))),
       ),
       h("div", { class: "legend-zero" }, h("span", { class: "swatch" }), t().pv.legendGrey),

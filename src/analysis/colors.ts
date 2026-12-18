@@ -119,6 +119,23 @@ export function paletteCss(palette: PaletteName = "ecotect", direction = "to top
   return `linear-gradient(${direction}, ${parts.join(", ")})`;
 }
 
+/** Palette colour of band `k` of `steps` bands (same mapping as valueToRgb). */
+export function bandRgb(k: number, steps: number, palette: PaletteName = "ecotect"): RGB {
+  return paletteRgb(steps > 1 ? k / (steps - 1) : 0, palette);
+}
+
+/** CSS for a legend bar of a Legend: the smooth ramp, or hard colour bands when it has `steps`. */
+export function legendRampCss(legend: Legend, direction = "to top"): string {
+  const steps = legend.steps ?? 0;
+  if (steps < 2) return paletteCss(legend.palette, direction);
+  const parts: string[] = [];
+  for (let k = 0; k < steps; k++) {
+    const c = rgbToHex(bandRgb(k, steps, legend.palette));
+    parts.push(`${c} ${((100 * k) / steps).toFixed(3)}%`, `${c} ${((100 * (k + 1)) / steps).toFixed(3)}%`);
+  }
+  return `linear-gradient(${direction}, ${parts.join(", ")})`;
+}
+
 // ------------------------------------------------------------------ ticks
 
 /**

@@ -17,7 +17,8 @@ import * as THREE from "three";
 import {
   isColorSetName,
   niceRange,
-  paletteCss,
+  legendRampCss,
+  applyLegendRange, cleanLegendRange, DEFAULT_LEGEND_RANGE, type LegendRangeSetting,
   paletteFor,
   SunHoursPool,
   analysisPool,
@@ -40,6 +41,7 @@ import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
 import { startTask, type TaskHandle } from "./progress";
 import { collectMeshInputs, drawGeometry } from "../analysis/prepare";
+import { legendRangeControl } from "./legendrange";
 import { clampPeriodDays, MONTH_DAYS, periodWraps } from "./period";
 import type { ResultExport } from "./results";
 import type { RadiationSettings } from "../project/format";
@@ -56,6 +58,8 @@ interface Result {
   grids: AnalysisGrid[];
   values: Float32Array[];
   legend: Legend & { ticks: number[] };
+  /** The automatic legend; `legend` is this with the legend-range setting applied. */
+  auto: Legend & { ticks: number[] };
   stats: { min: number; max: number; mean: number; surfaceMean?: number; groundMean?: number; cells: number; seconds: number; size: number; coarsened: boolean; rays: number; reused: boolean };
   spec: Required<SkyPeriod>;
   density: SkyDensity;
@@ -92,6 +96,7 @@ export class RadiationTool {
   private part: Part = "total";
   private showResults = true;
   private suppressed = false;
+  private legendRange: LegendRangeSetting = { ...DEFAULT_LEGEND_RANGE };
   private smooth = localStorage.getItem("shams.smoothResults") !== "0";
   private colorSet: ColorSetName = (() => {
     const s = localStorage.getItem("shams.radColours");
@@ -157,7 +162,7 @@ export class RadiationTool {
 
   /** Panel settings for the project file (period, sky detail, cell size, ground, reflectance, output). */
   getSettings(): RadiationSettings {
-    return { preset: this.preset, month: this.month, custom: { ...this.custom }, density: this.density, cellSize: this.cellSize, ground: this.ground, reflectance: this.reflectance, output: this.output, part: this.part };
+    return { preset: this.preset, month: this.month, custom: { ...this.custom }, density: this.density, cellSize: this.cellSize, ground: this.ground, reflectance: this.reflectance, output: this.output, part: this.part, legendRange: { ...this.legendRange } };
   }
 
   /** Restores saved panel settings (already validated by the project reader). Results are not stored: run again. */
@@ -171,6 +176,7 @@ export class RadiationTool {
     this.reflectance = r.reflectance;
     this.output = r.output;
     this.part = r.part;
+    this.legendRange = cleanLegendRange(r.legendRange);
   }
 
   /** The model, roles, site or north changed: results and cached rays no longer match. */
@@ -303,6 +309,7 @@ export class RadiationTool {
       h("label", { class: "field" }, T.reflectance, reflIn),
       h("label", { class: "field" }, T.output, select(this.output, [["total", T.outTotal], ["average", T.outAverage]] as [Output, string][], (v) => (this.output = v))),
       h("label", { class: "field" }, T.part, select(this.part, [["total", T.partTotal], ["direct", T.partDirect], ["diffuse", T.partDiffuse]] as [Part, string][], (v) => (this.part = v))),
+      legendRangeControl(this.legendRange, this.result ? this.result.auto : null, (s) => { this.legendRange = s; if (this.result) { this.relegend(this.result); this.redraw(); } this.rerenderPanel(); }, busy),
       h("p", { class: "muted small" }, T.contextNote),
       ...(trees().length ? [h("p", { class: "muted small" }, fmt(T.treesNote, { n: trees().length }))] : []),
       h("p", { class: "muted small" }, T.reflNote),
@@ -350,7 +357,7 @@ export class RadiationTool {
             class: "rad-select",
             onchange: (e: Event) => {
               const c = (e.target as HTMLSelectElement).value;
-              if (isColorSetName(c)) { this.colorSet = c; localStorage.setItem("shams.radColours", c); r.legend.palette = c; this.redraw(); }
+              if (isColorSetName(c)) { this.colorSet = c; localStorage.setItem("shams.radColours", c); r.auto.palette = c; this.relegend(r); this.redraw(); }
             },
           }, ...USER_COLORSETS.map((n) => h("option", { value: n, selected: (r.legend.palette ?? "original") === n }, T.colourNames[n as keyof typeof T.colourNames] ?? n))),
         ),
@@ -467,9 +474,10 @@ export class RadiationTool {
       });
       const { min, max, mean, byKind, cells } = gridStats(trace.grids, values);
       const nr = niceRange(min, max > min ? max : min + 1, 6);
+      const auto = { min: nr.min, max: nr.max, ticks: nr.ticks, palette: this.colorSet, zeroColor: null };
       this.result = {
         grids: trace.grids, values,
-        legend: { min: nr.min, max: nr.max, ticks: nr.ticks, palette: this.colorSet, zeroColor: null },
+        legend: applyLegendRange(auto, this.legendRange), auto,
         stats: { min, max, mean, surfaceMean: byKind.surface?.mean, groundMean: byKind.ground?.mean, cells, seconds: (performance.now() - t0) / 1000, size: trace.grids[0].size, coarsened: trace.grids.some((g) => g.coarsened), rays: trace.rays, reused },
         spec, density: this.density, output: this.output, part: this.part, reflectance: this.reflectance, sky, climateLabel: climate.label, rayOffset: trace.rayOffset, trees: treeCount,
       };
@@ -505,6 +513,10 @@ export class RadiationTool {
   private drawToken = 0;
 
   /** A redraw from a toggle: a worker failure is shown in the panel, never an unhandled rejection. */
+  private relegend(r: Result) {
+    r.legend = applyLegendRange({ ...r.auto, palette: r.legend.palette ?? r.auto.palette }, this.legendRange);
+  }
+
   private redraw() {
     this.draw().catch((e) => {
       if ((e as Error)?.name === "AbortError") return;
@@ -547,7 +559,7 @@ export class RadiationTool {
       h("div", { class: "legend-title" }, this.legendTitle(r)),
       h("div", { class: "legend-sub" }, this.resultText(r)),
       h("div", { class: "legend-body", dir: "ltr" },
-        h("div", { class: "legend-ramp", style: `background:${paletteCss(L.palette ?? "original", "to top")}` }),
+        h("div", { class: "legend-ramp", style: `background:${legendRampCss({ ...L, palette: L.palette ?? "original" })}` }),
         h("div", { class: "legend-ticks" }, ...[...L.ticks].reverse().map((v) => h("span", {}, v.toLocaleString("en-US")))),
       ),
     );

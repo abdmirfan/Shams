@@ -7,7 +7,8 @@
  */
 import * as THREE from "three";
 import {
-  paletteCss,
+  legendRampCss,
+  applyLegendRange, cleanLegendRange, DEFAULT_LEGEND_RANGE, type LegendRangeSetting,
   paletteFor,
   isColorSetName,
   USER_COLORSETS,
@@ -27,6 +28,7 @@ import { resultMaterial } from "../viewport/resultmaterial";
 import { displayUnit, fromMetres, len, lenNum, toMetres } from "./lengths";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
+import { legendRangeControl } from "./legendrange";
 import { startTask } from "./progress";
 import { collectMeshInputs, drawGeometry } from "../analysis/prepare";
 import { clampPeriodDays, periodWraps } from "./period";
@@ -50,6 +52,8 @@ interface Result {
   grids: AnalysisGrid[];
   values: Float32Array[];
   legend: Legend & { ticks: number[] };
+  /** The automatic legend; `legend` is this with the legend-range setting applied. */
+  auto: Legend & { ticks: number[] };
   stats: { min: number; max: number; mean: number; surfaceMean?: number; groundMean?: number; cells: number; seconds: number; size: number; coarsened: boolean };
   /** Period the result was run with; labels are made from it in the current UI language. */
   spec: SunPeriod;
@@ -70,6 +74,7 @@ export class SunHoursTool {
   /** Hidden while another analysis's results are on screen (setSuppressed). */
   private suppressed = false;
   /** Smooth colours between cells (display only; numbers are per cell). */
+  private legendRange: LegendRangeSetting = { ...DEFAULT_LEGEND_RANGE };
   private smooth = localStorage.getItem("shams.smoothResults") !== "0";
   /** Ladybug colour set for the result map (default ecotect, like LB Direct Sun Hours). */
   private colorSet: ColorSetName = (() => {
@@ -116,7 +121,7 @@ export class SunHoursTool {
 
   /** Panel settings for the project file. */
   getSettings(): SunHoursSettings {
-    return { preset: this.preset, custom: { startMonth: this.custom.startMonth, startDay: this.custom.startDay, endMonth: this.custom.endMonth, endDay: this.custom.endDay, startHour: this.custom.startHour ?? 0, endHour: this.custom.endHour ?? 23 }, timestep: this.timestep, cellSize: this.cellSize, ground: this.ground };
+    return { preset: this.preset, custom: { startMonth: this.custom.startMonth, startDay: this.custom.startDay, endMonth: this.custom.endMonth, endDay: this.custom.endDay, startHour: this.custom.startHour ?? 0, endHour: this.custom.endHour ?? 23 }, timestep: this.timestep, cellSize: this.cellSize, ground: this.ground, legendRange: { ...this.legendRange } };
   }
 
   /** Restores saved panel settings (validated by the project reader). */
@@ -126,6 +131,7 @@ export class SunHoursTool {
     this.timestep = r.timestep;
     this.cellSize = r.cellSize;
     this.ground = r.ground;
+    this.legendRange = cleanLegendRange(r.legendRange);
   }
 
   /** Results and their result meshes, for Export (src/ui/export.ts); null if none. */
@@ -228,6 +234,7 @@ export class SunHoursTool {
       h("label", { class: "field" }, T.timestep, stepSel),
       h("label", { class: "field" }, fmt(T.cell, { u: displayUnit() }), cellIn),
       toggle(T.ground, this.ground, (v) => (this.ground = v), busy),
+      legendRangeControl(this.legendRange, this.result ? this.result.auto : null, (s) => { this.legendRange = s; if (this.result) { this.relegend(this.result); this.redraw(); } this.rerenderPanel(); }, busy),
       h("p", { class: "muted small" }, T.contextNote),
       ...(trees().length ? [h("p", { class: "muted small" }, fmt(T.treesNote, { n: trees().length }))] : []),
       methodsLink("sunHours"),
@@ -268,7 +275,7 @@ export class SunHoursTool {
           h("select", {
             onchange: (e: Event) => {
               const v = (e.target as HTMLSelectElement).value;
-              if (isColorSetName(v)) { this.colorSet = v; localStorage.setItem("shams.sunColours", v); r.legend.palette = v; this.redraw(); }
+              if (isColorSetName(v)) { this.colorSet = v; localStorage.setItem("shams.sunColours", v); r.auto.palette = v; this.relegend(r); this.redraw(); }
             },
           }, ...USER_COLORSETS.map((n) => h("option", { value: n, selected: (r.legend.palette ?? "ecotect") === n }, this.colourLabel(n)))),
         ),
@@ -350,9 +357,10 @@ export class SunHoursTool {
       const merged = new Float32Array(total);
       let o = 0;
       values.forEach((v) => (merged.set(v, o), (o += v.length)));
-      const legend = sunHoursLegend(merged, 6, this.colorSet);
+      const auto = sunHoursLegend(merged, 6, this.colorSet);
+      const legend = applyLegendRange(auto, this.legendRange);
       this.result = {
-        grids, values, legend,
+        grids, values, legend, auto,
         stats: { min, max, mean, surfaceMean: byKind.surface?.mean, groundMean: byKind.ground?.mean, cells: total, seconds: (performance.now() - t0) / 1000, size: grids[0].size, coarsened: grids.some((g) => g.coarsened) },
         spec: this.period(),
         timestep: this.timestep,
@@ -373,6 +381,10 @@ export class SunHoursTool {
   private drawToken = 0;
 
   /** A redraw from a toggle: a worker failure is shown in the panel, never an unhandled rejection. */
+  private relegend(r: Result) {
+    r.legend = applyLegendRange({ ...r.auto, palette: r.legend.palette ?? r.auto.palette }, this.legendRange);
+  }
+
   private redraw() {
     this.draw().catch((e) => {
       if ((e as Error)?.name === "AbortError") return;
@@ -422,7 +434,7 @@ export class SunHoursTool {
       h("div", { class: "legend-title" }, r.trees ? T.legendTitleTrees : T.legendTitle),
       h("div", { class: "legend-sub" }, this.resultText(r)),
       h("div", { class: "legend-body", dir: "ltr" },
-        h("div", { class: "legend-ramp", style: `background:${paletteCss(L.palette ?? "ecotect", "to top")}` }),
+        h("div", { class: "legend-ramp", style: `background:${legendRampCss({ ...L, palette: L.palette ?? "ecotect" })}` }),
         h("div", { class: "legend-ticks" }, ...[...L.ticks].reverse().map((v) => h("span", {}, `${fmtNum(v)}`))),
       ),
       h("div", { class: "legend-zero" }, h("span", { class: "swatch" }), T.zero),
