@@ -40,7 +40,7 @@ import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
 import { startTask, type TaskHandle } from "./progress";
 import { collectMeshInputs, drawGeometry } from "../analysis/prepare";
-import { periodWraps } from "./period";
+import { clampPeriodDays, MONTH_DAYS, periodWraps } from "./period";
 import type { ResultExport } from "./results";
 import type { RadiationSettings } from "../project/format";
 import { STACKED_FACES } from "../analysis/context";
@@ -51,7 +51,6 @@ type PresetId = "year" | "summer" | "winter" | "month" | "custom";
 type Output = "total" | "average";
 type Part = "total" | "direct" | "diffuse";
 
-const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 interface Result {
   grids: AnalysisGrid[];
@@ -377,14 +376,14 @@ export class RadiationTool {
     const L = t();
     const c = this.custom;
     const monthSel = (key: "startMonth" | "endMonth") => h("select", {
-      disabled, onchange: (e: Event) => { c[key] = Number((e.target as HTMLSelectElement).value); this.rerenderPanel(); },
+      disabled, onchange: (e: Event) => { c[key] = Number((e.target as HTMLSelectElement).value); Object.assign(c, clampPeriodDays(c)); this.rerenderPanel(); },
     }, ...L.months.map((m, i) => h("option", { value: String(i + 1), selected: c[key] === i + 1 }, m)));
     const num = (key: "startDay" | "endDay" | "startHour" | "endHour", min: number, max: number) => h("input", {
       type: "number", min: String(min), max: String(max), value: String(c[key]), class: "num", disabled,
       onchange: (e: Event) => {
         const v = Math.round(Number((e.target as HTMLInputElement).value));
         if (Number.isFinite(v)) c[key] = Math.min(Math.max(v, min), max);
-        if (key !== "startHour" && key !== "endHour") this.rerenderPanel(); // the "wraps over New Year" note
+        if (key !== "startHour" && key !== "endHour") { Object.assign(c, clampPeriodDays(c)); this.rerenderPanel(); } // the "wraps over New Year" note
       },
     });
     const T = L.radiation;
@@ -428,10 +427,8 @@ export class RadiationTool {
     this.task.update(T.stageClimate, null);
     try {
       const { site, north, release } = this.getSite();
-      const spec = this.period();
       // Clamp days to the month (custom fields allow 31 everywhere).
-      spec.startDay = Math.min(spec.startDay, MONTH_DAYS[spec.startMonth - 1]);
-      spec.endDay = Math.min(spec.endDay, MONTH_DAYS[spec.endMonth - 1]);
+      const spec = clampPeriodDays(this.period());
       const climate = await loadBuiltinClimate(site.id, release ?? undefined);
       if (ctrl.signal.aborted) throw abortErr();
       this.setStage(T.stageSky, 0.02);

@@ -29,7 +29,7 @@ import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
 import { startTask } from "./progress";
 import { collectMeshInputs, drawGeometry } from "../analysis/prepare";
-import { periodWraps } from "./period";
+import { clampPeriodDays, periodWraps } from "./period";
 import type { SunHoursSettings } from "../project/format";
 import { STACKED_FACES } from "../analysis/context";
 import { onTreesChanged, trees } from "../urban/treestore";
@@ -175,7 +175,7 @@ export class SunHoursTool {
   }
 
   private period(): SunPeriod {
-    const base = this.preset === "custom" ? this.custom : { ...PRESETS[this.preset], startHour: 0, endHour: 23 };
+    const base = this.preset === "custom" ? clampPeriodDays(this.custom) : { ...PRESETS[this.preset], startHour: 0, endHour: 23 };
     return { ...base, timestep: this.timestep };
   }
 
@@ -282,14 +282,14 @@ export class SunHoursTool {
     const T = t();
     const c = this.custom;
     const monthSel = (key: "startMonth" | "endMonth") => h("select", {
-      disabled, onchange: (e: Event) => { c[key] = Number((e.target as HTMLSelectElement).value); this.rerenderPanel(); },
+      disabled, onchange: (e: Event) => { c[key] = Number((e.target as HTMLSelectElement).value); Object.assign(c, clampPeriodDays(c)); this.rerenderPanel(); },
     }, ...T.months.map((m, i) => h("option", { value: String(i + 1), selected: c[key] === i + 1 }, m)));
     const num = (key: "startDay" | "endDay" | "startHour" | "endHour", min: number, max: number) => h("input", {
       type: "number", min: String(min), max: String(max), value: String(c[key] ?? 0), class: "num", disabled,
       onchange: (e: Event) => {
         const v = Math.round(Number((e.target as HTMLInputElement).value));
         if (Number.isFinite(v)) (c as unknown as Record<string, number>)[key] = Math.min(Math.max(v, min), max);
-        if (key !== "startHour" && key !== "endHour") this.rerenderPanel(); // the "wraps over New Year" note
+        if (key !== "startHour" && key !== "endHour") { Object.assign(c, clampPeriodDays(c)); this.rerenderPanel(); } // the "wraps over New Year" note
       },
     });
     const S = T.sunHours;
