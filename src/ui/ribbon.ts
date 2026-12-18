@@ -12,14 +12,16 @@ import type { AnalysisTab } from "./analyses/index";
 import { h, clear } from "./dom";
 import { RIBBON_ICONS } from "./ribbon-icons";
 
-export type RibbonTab = "model" | AnalysisTab;
+export type RibbonTab = "model" | AnalysisTab | "export";
 /** Tab order, left to right (right to left in Arabic). */
-export const RIBBON_TABS: readonly RibbonTab[] = ["model", "sun", "climate", "daylight", "energy", "urban", "comfort", "reports"];
+export const RIBBON_TABS: readonly RibbonTab[] = ["model", "sun", "climate", "daylight", "energy", "urban", "comfort", "reports", "export"];
 
 export interface RibbonItem {
   id: string;
   tab: RibbonTab;
   label: string;
+  /** Shorter text on the button (the full label stays the tooltip). */
+  short?: string;
   /** Key in RIBBON_ICONS. */
   icon: string;
 }
@@ -56,42 +58,44 @@ export interface RibbonView {
   items: readonly RibbonItem[];
   /** Id of the open tool. */
   active: string;
-  /** Tab whose tools are shown. */
-  tab: RibbonTab;
-  tabLabel(tab: RibbonTab): string;
-  selectTab(tab: RibbonTab): void;
+  groupLabel(tab: RibbonTab): string;
   open(id: string): void;
 }
 
-/** Draws the ribbon into `el` (tabs row + tool strip). */
+/**
+ * Draws the ribbon into `el`: every tool at once in one strip, in labelled groups with thin
+ * dividers (Revit style), the group name under its buttons.
+ */
 export function renderRibbon(el: HTMLElement, v: RibbonView) {
   clear(el);
-  const groups = groupByTab(v.items);
-  const shown = groups.find((g) => g.tab === v.tab) ?? groups[0];
-  const activeTab = groups.find((g) => g.items.some((i) => i.id === v.active))?.tab;
-  const tabs = h("div", { class: "ribbon-tabs", role: "tablist" });
-  for (const g of groups) {
-    const on = g.tab === shown?.tab;
-    tabs.append(
-      h("button", {
-        class: `ribbon-tab${on ? " on" : ""}${g.tab === activeTab ? " has-active" : ""}`,
-        role: "tab", "data-tab": g.tab, "aria-selected": on ? "true" : "false",
-        onclick: () => v.selectTab(g.tab),
-      }, v.tabLabel(g.tab)),
-    );
-  }
   const strip = h("div", { class: "ribbon-strip", role: "toolbar" });
-  for (const i of shown?.items ?? []) {
-    strip.append(
-      h("button", {
-        class: `ribbon-btn${i.id === v.active ? " active" : ""}`,
-        title: i.label, "data-tool": i.id,
-        "aria-pressed": i.id === v.active ? "true" : "false",
-        onclick: () => v.open(i.id),
-      }, ribbonIcon(i.icon), h("span", { class: "ribbon-label" }, i.label)),
-    );
+  for (const g of groupByTab(v.items)) {
+    const btns = h("div", { class: "ribbon-group-btns" });
+    for (const i of g.items) {
+      btns.append(
+        h("button", {
+          class: `ribbon-btn${i.id === v.active ? " active" : ""}`,
+          title: i.label, "data-tool": i.id,
+          "aria-pressed": i.id === v.active ? "true" : "false",
+          onclick: () => v.open(i.id),
+        }, ribbonIcon(i.icon), h("span", { class: "ribbon-label" }, i.short ?? i.label)),
+      );
+    }
+    const label = v.groupLabel(g.tab);
+    strip.append(h("div", { class: "ribbon-group", role: "group", "aria-label": label, "data-group": g.tab }, btns, h("div", { class: "ribbon-group-label" }, label)));
   }
-  el.append(tabs, strip);
+  el.append(strip);
+  fit(el, strip);
+}
+
+/** Narrow window: buttons and labels shrink a step before the strip scrolls sideways. */
+function fit(el: HTMLElement, strip: HTMLElement) {
+  el.classList.remove("compact");
+  if (strip.scrollWidth > strip.clientWidth + 1) el.classList.add("compact");
+}
+/** Re-fits the ribbon when the window changes size. */
+export function watchRibbonFit(el: HTMLElement) {
+  new ResizeObserver(() => { const s = el.querySelector<HTMLElement>(".ribbon-strip"); if (s) fit(el, s); }).observe(el);
 }
 
 const SVGNS = "http://www.w3.org/2000/svg";

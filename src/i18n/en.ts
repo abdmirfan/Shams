@@ -1,7 +1,9 @@
 export const en = {
   appName: "Noor",
   rail: { model: "Model", site: "Site", sun: "Sun & Shadows", sunHours: "Sun Hours", radiation: "Radiation", daylight: "Daylight", climate: "Climate charts", ventilation: "Ventilation", export: "Export" },
-  ribbon: { model: "Model & Site", sun: "Sun & Shade", climate: "Climate", daylight: "Daylight", energy: "Energy", urban: "Urban", comfort: "Comfort", reports: "Reports & Export" },
+  ribbon: { model: "Model & Site", sun: "Sun & Shade", climate: "Climate", daylight: "Daylight", energy: "Energy", urban: "Urban", comfort: "Comfort", reports: "Reports", export: "Export" },
+  /** Shorter names on ribbon buttons (the full name is the tooltip and the panel title). */
+  ribbonShort: { skyDomes: "Sky domes", carbon: "Carbon", siteBooklet: "Site booklet", condensationCheck: "Condensation", groundTemp: "Ground temp.", outdoorComfort: "Outdoor comfort" } as Record<string, string>,
   comingSoon: "Coming in a later stage of v1.",
   open: "Open model…", openHint: "Drop a model here (OBJ, 3DM, glTF/GLB, FBX, STL, DAE, 3DS, PLY or IFC), or click Open model. SketchUp: export as DAE or OBJ.",
   units: "Units", mm: "mm", cm: "cm", m: "m", upAxis: "Up axis",

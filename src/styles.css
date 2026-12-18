@@ -106,19 +106,21 @@ button, select, input { font: inherit; color: inherit; }
 .btn:disabled { opacity: 0.45; cursor: default; }
 select, input[type="number"] { border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; background: var(--field); }
 
-/* Top ribbon: category tabs, then the open tab's tools (icon above label). */
+/* Top ribbon (Revit style): every tool at once, in labelled groups with thin dividers. */
 .ribbon { grid-area: ribbon; background: var(--panel); border-block-end: 1px solid var(--line); min-width: 0; }
-.ribbon-tabs { display: flex; gap: 2px; padding: 0 8px; border-block-end: 1px solid var(--line); overflow-x: auto; scrollbar-width: thin; }
-.ribbon-tab { border: 0; background: transparent; padding: 6px 12px 5px; font-size: 12.5px; color: var(--muted); cursor: pointer; border-block-end: 2px solid transparent; white-space: nowrap; }
-.ribbon-tab:hover { color: var(--ink); background: var(--hover); }
-.ribbon-tab.on { color: var(--ink); font-weight: 600; border-block-end-color: var(--accent); }
-.ribbon-tab.has-active:not(.on)::after { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); margin-inline-start: 5px; vertical-align: middle; }
-.ribbon-strip { display: flex; gap: 2px; padding: 4px 8px; overflow-x: auto; scrollbar-width: thin; }
-.ribbon-btn { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; min-width: 64px; max-width: 104px; padding: 5px 6px 4px; border: 1px solid transparent; background: transparent; border-radius: 7px; cursor: pointer; color: var(--ink); flex: none; }
+.ribbon-strip { display: flex; align-items: stretch; padding: 3px 4px 0; overflow-x: auto; scrollbar-width: thin; }
+.ribbon-group { display: flex; flex-direction: column; flex: none; padding-inline: 3px; }
+.ribbon-group + .ribbon-group { border-inline-start: 1px solid var(--line); }
+.ribbon-group-btns { display: flex; gap: 1px; flex: 1; }
+.ribbon-group-label { text-align: center; font-size: 10.5px; color: var(--muted); padding: 1px 4px 3px; white-space: nowrap; }
+.ribbon-btn { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 2px; min-width: 50px; max-width: 72px; padding: 4px 3px 3px; border: 1px solid transparent; background: transparent; border-radius: 6px; cursor: pointer; color: var(--ink); flex: none; }
 .ribbon-btn:hover { background: var(--hover); }
 .ribbon-btn.active { background: var(--active-bg); color: var(--active-ink); border-color: var(--line); }
-.ribbon-btn:focus-visible, .ribbon-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.ribbon-label { font-size: 11px; text-align: center; line-height: 1.2; }
+.ribbon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ribbon-label { font-size: 10.5px; text-align: center; line-height: 1.15; }
+.ribbon-main.compact .ribbon-btn { min-width: 42px; max-width: 62px; padding-inline: 1px; }
+.ribbon-main.compact .ribbon-label { font-size: 10px; }
+.ribbon-main.compact .ribbon-group { padding-inline: 1px; }
 
 .view { grid-area: view; position: relative; overflow: hidden; }
 /* Rhino-like soft grey gradient behind a transparent canvas. */
@@ -129,6 +131,13 @@ select, input[type="number"] { border: 1px solid var(--line); border-radius: 6px
 .vbtn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 32px; border: 0; background: transparent; padding: 0; border-radius: 6px; cursor: pointer; color: var(--ink); }
 .vbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .viewbar .display-select { margin-inline-start: 4px; }
+/* Date and time sliders at the end of the view row: compact, no taller than the icon buttons. */
+.view-time { display: flex; align-items: center; gap: 14px; margin-inline-start: auto; height: 32px; }
+.view-time .slider-wrap { flex: none; justify-content: center; }
+.view-time .slider-wrap.date { width: 190px; }
+.view-time .slider-wrap.time { width: 150px; }
+.view-time .slider { height: 14px; margin: 0; }
+.view-time .month-ticks { font-size: 8.5px; line-height: 10px; }
 .vbtn:hover { background: var(--hover2); }
 .viewbar .sep { width: 1px; align-self: stretch; background: var(--line); margin: 4px 6px; }
 .north-arrow { position: absolute; inset-block-end: 12px; inset-inline-start: 12px; pointer-events: none; }
@@ -153,8 +162,8 @@ table.kv td { text-align: end; font-variant-numeric: tabular-nums; padding: 3px 
 
 .timebar { grid-area: time; display: flex; align-items: center; gap: 22px; padding: 8px 14px 6px; background: var(--panel); border-block-start: 1px solid var(--line); flex-wrap: wrap; }
 .tb-group { display: flex; align-items: center; gap: 8px; }
-.tb-group.date { flex: 1.4; min-width: 320px; }
-.tb-group.time { flex: 1; min-width: 260px; }
+.tb-group.date { flex: none; }
+.tb-group.time { flex: none; }
 .tb-label { color: var(--muted); }
 .readout { min-width: 58px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .slider-wrap { flex: 1; display: flex; flex-direction: column; }
@@ -179,8 +188,6 @@ table.kv td { text-align: end; font-variant-numeric: tabular-nums; padding: 3px 
 .seg button.on { background: var(--accent); color: var(--accent-ink); }
 .small { font-size: 11.5px; }
 .sun-times { flex-basis: 100%; }
-.tb-group.time { min-width: 420px; }
-.tb-group.time .slider { min-width: 120px; }
 .readout { white-space: nowrap; }
 .small-btn { margin-inline-start: 10px; padding: 2px 8px; font-size: 12px; }
 .banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
