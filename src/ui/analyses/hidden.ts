@@ -7,7 +7,10 @@
  * Hidden: the shading device designer, the power-cut study and the full-year energy study; and
  * every interior analysis (indoor temperatures and indoor light/air): the overheating check,
  * indoor daylight, cross-ventilation, and the green-building pre-checks (their inputs are the
- * daylight and energy results).
+ * daylight and energy results). Also the trees tool (Irfan, 2026-12-18 10:17Z). Trees exist only
+ * through its panel (src/urban/treestore.ts is filled by it alone), so while it is hidden no tree
+ * is drawn or counted in any analysis; trees saved in a project stay in the file and come back
+ * with the tool.
  *
  * A hidden module gets no rail entry and no panel. Settings a project saved for it are kept
  * untouched (AnalysisPanels keeps settings of modules it never made), so bringing it back
@@ -16,6 +19,7 @@
 export const HIDDEN_ANALYSES: ReadonlySet<string> = new Set([
   "shadingDesigner", "powerCut", "energyYear",
   "overheatingCheck", "daylight", "crossVent", "greenPrechecks",
+  "trees",
 ]);
 
 export const isAnalysisHidden = (id: string) => HIDDEN_ANALYSES.has(id);
@@ -28,6 +32,7 @@ const SECTION_ANALYSES: Record<string, string[]> = {
   energy: ["energyYear", "powerCut"],
   daylight: ["daylight"],
   crossVent: ["crossVent"],
+  trees: ["trees"],
 };
 
 export const isMethodsSectionHidden = (section: string) => {

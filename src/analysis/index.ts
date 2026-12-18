@@ -19,6 +19,7 @@ export * from "./sunvectors";
 export * from "./sunhours";
 export * from "./context";
 export * from "./colors";
+export * from "./legendrange";
 export * from "./smooth";
 export * from "./pool";
 export * from "./sky";

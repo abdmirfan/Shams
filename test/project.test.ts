@@ -187,6 +187,16 @@ describe("analysis settings and model hash (optional fields on schema v3)", () =
     expect(m.sunHoursSettings).toMatchObject({ preset: "dec21", timestep: 4 });
     expect(m.modelSha256).toBeUndefined();
   });
+  it("validates the saved legend range", () => {
+    const m = migrate({ ...state(), schemaVersion: 4, sunHoursSettings: { legendRange: { mode: "fixed", min: 1, max: 9, steps: 5 } }, radiationSettings: { legendRange: { mode: "fixed", min: 9, max: 1 } } });
+    expect(m.sunHoursSettings?.legendRange).toEqual({ mode: "fixed", min: 1, max: 9, steps: 5 });
+    expect(m.radiationSettings?.legendRange).toBeUndefined();
+  });
+  it("keeps the hot-season preset", () => {
+    const m = migrate({ ...state(), schemaVersion: 4, radiationSettings: { preset: "hotSeason" }, sunHoursSettings: { preset: "hotSeason" } });
+    expect(m.radiationSettings).toMatchObject({ preset: "hotSeason" });
+    expect(m.sunHoursSettings).toMatchObject({ preset: "hotSeason" });
+  });
 });
 
 describe(".noor zip in workers (no UI freeze on big models)", () => {

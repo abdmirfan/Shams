@@ -32,7 +32,7 @@ type Priv = { pool: unknown };
 
 describe("registry and settings", () => {
   it("is registered in the urban tab, English and Arabic titles", async () => {
-    const { ANALYSES } = await import("../../src/ui/analyses");
+    const { ALL_ANALYSES: ANALYSES } = await import("../../src/ui/analyses"); // full registry: some are hidden from the app for now
     const m = ANALYSES.find((a) => a.id === "solarAccess");
     expect(m?.tab).toBe("urban");
     expect(m?.title()).toBe("Solar access");

@@ -7,7 +7,8 @@
  */
 import * as THREE from "three";
 import {
-  paletteCss,
+  legendRampCss,
+  applyLegendRange, cleanLegendRange, DEFAULT_LEGEND_RANGE, type LegendRangeSetting,
   paletteFor,
   isColorSetName,
   USER_COLORSETS,
@@ -27,25 +28,23 @@ import { resultMaterial } from "../viewport/resultmaterial";
 import { displayUnit, fromMetres, len, lenNum, toMetres } from "./lengths";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
+import { legendRangeControl } from "./legendrange";
 import { startTask } from "./progress";
 import { collectMeshInputs, drawGeometry } from "../analysis/prepare";
-import { periodWraps } from "./period";
+import { clampPeriodDays, periodWraps } from "./period";
 import type { SunHoursSettings } from "../project/format";
 import { STACKED_FACES } from "../analysis/context";
 import { onTreesChanged, trees } from "../urban/treestore";
 import { gridStats, sunHoursOnGrids } from "../analysis/runs";
 
-const COLORSET_LABELS: Record<string, string> = {
-  ecotect: "Ecotect (default)", original: "Original", nuanced: "Nuanced", multi_colored: "Multi-colored", viridis: "Viridis", black_to_white: "Black to white",
-};
-
-type PresetId = "dec21" | "jun21" | "mar21" | "winter" | "summer" | "year" | "custom";
+type PresetId = "dec21" | "jun21" | "mar21" | "winter" | "summer" | "hotSeason" | "year" | "custom";
 const PRESETS: Record<Exclude<PresetId, "custom">, Omit<SunPeriod, "timestep">> = {
   dec21: { startMonth: 12, startDay: 21, endMonth: 12, endDay: 21 },
   jun21: { startMonth: 6, startDay: 21, endMonth: 6, endDay: 21 },
   mar21: { startMonth: 3, startDay: 21, endMonth: 3, endDay: 21 },
   winter: { startMonth: 12, startDay: 1, endMonth: 2, endDay: 28 },
   summer: { startMonth: 6, startDay: 1, endMonth: 8, endDay: 31 },
+  hotSeason: { startMonth: 5, startDay: 1, endMonth: 9, endDay: 30 },
   year: { startMonth: 1, startDay: 1, endMonth: 12, endDay: 31 },
 };
 
@@ -53,6 +52,8 @@ interface Result {
   grids: AnalysisGrid[];
   values: Float32Array[];
   legend: Legend & { ticks: number[] };
+  /** The automatic legend; `legend` is this with the legend-range setting applied. */
+  auto: Legend & { ticks: number[] };
   stats: { min: number; max: number; mean: number; surfaceMean?: number; groundMean?: number; cells: number; seconds: number; size: number; coarsened: boolean };
   /** Period the result was run with; labels are made from it in the current UI language. */
   spec: SunPeriod;
@@ -72,6 +73,8 @@ export class SunHoursTool {
   private showResults = true;
   /** Hidden while another analysis's results are on screen (setSuppressed). */
   private suppressed = false;
+  /** Legend range of the result map (automatic or fixed min-max, colour bands). */
+  private legendRange: LegendRangeSetting = { ...DEFAULT_LEGEND_RANGE };
   /** Smooth colours between cells (display only; numbers are per cell). */
   private smooth = localStorage.getItem("shams.smoothResults") !== "0";
   /** Ladybug colour set for the result map (default ecotect, like LB Direct Sun Hours). */
@@ -119,7 +122,7 @@ export class SunHoursTool {
 
   /** Panel settings for the project file. */
   getSettings(): SunHoursSettings {
-    return { preset: this.preset, custom: { startMonth: this.custom.startMonth, startDay: this.custom.startDay, endMonth: this.custom.endMonth, endDay: this.custom.endDay, startHour: this.custom.startHour ?? 0, endHour: this.custom.endHour ?? 23 }, timestep: this.timestep, cellSize: this.cellSize, ground: this.ground };
+    return { preset: this.preset, custom: { startMonth: this.custom.startMonth, startDay: this.custom.startDay, endMonth: this.custom.endMonth, endDay: this.custom.endDay, startHour: this.custom.startHour ?? 0, endHour: this.custom.endHour ?? 23 }, timestep: this.timestep, cellSize: this.cellSize, ground: this.ground, legendRange: { ...this.legendRange } };
   }
 
   /** Restores saved panel settings (validated by the project reader). */
@@ -129,6 +132,7 @@ export class SunHoursTool {
     this.timestep = r.timestep;
     this.cellSize = r.cellSize;
     this.ground = r.ground;
+    this.legendRange = cleanLegendRange(r.legendRange);
   }
 
   /** Results and their result meshes, for Export (src/ui/export.ts); null if none. */
@@ -175,8 +179,16 @@ export class SunHoursTool {
   }
 
   private period(): SunPeriod {
-    const base = this.preset === "custom" ? this.custom : { ...PRESETS[this.preset], startHour: 0, endHour: 23 };
+    const base = this.preset === "custom" ? clampPeriodDays(this.custom) : { ...PRESETS[this.preset], startHour: 0, endHour: 23 };
     return { ...base, timestep: this.timestep };
+  }
+
+  /** Colour-set name in the current language; Ecotect is the Ladybug default for sun hours. */
+  private colourLabel(n: string): string {
+    const names = t().radiation.colourNames as Record<string, string>;
+    // Radiation's names mark Original as its default; strip that mark here.
+    const name = (names[n] ?? n).replace(/\s*\([^)]*\)$/, "");
+    return n === "ecotect" ? fmt(t().sunHours.colourDefault, { c: name }) : name;
   }
 
   private periodLabel(p: SunPeriod = this.period()): string {
@@ -202,7 +214,7 @@ export class SunHoursTool {
         this.preset = (e.target as HTMLSelectElement).value as PresetId;
         this.rerenderPanel();
       },
-    }, ...(["dec21", "jun21", "mar21", "winter", "summer", "year", "custom"] as PresetId[]).map((id) =>
+    }, ...(["dec21", "jun21", "mar21", "winter", "summer", "hotSeason", "year", "custom"] as PresetId[]).map((id) =>
       h("option", { value: id, selected: this.preset === id }, T.presets[id])));
     el.append(h("label", { class: "field" }, T.period, presetSel));
 
@@ -224,6 +236,7 @@ export class SunHoursTool {
       h("label", { class: "field" }, T.timestep, stepSel),
       h("label", { class: "field" }, fmt(T.cell, { u: displayUnit() }), cellIn),
       toggle(T.ground, this.ground, (v) => (this.ground = v), busy),
+      legendRangeControl(this.legendRange, this.result ? this.result.auto : null, (s) => { this.legendRange = s; if (this.result) { this.relegend(this.result); this.redraw(); } this.rerenderPanel(); }, busy),
       h("p", { class: "muted small" }, T.contextNote),
       ...(trees().length ? [h("p", { class: "muted small" }, fmt(T.treesNote, { n: trees().length }))] : []),
       methodsLink("sunHours"),
@@ -240,15 +253,16 @@ export class SunHoursTool {
     if (this.error) el.append(h("p", { class: "error" }, this.error));
 
     const r = this.result;
+    const U = t().export.sheet.hUnit;
     if (r) {
       el.append(
         h("h3", {}, T.results),
         h("p", { class: "muted small" }, this.resultText(r)),
         h("table", { class: "kv" },
-          row(T.mean, `${r.stats.mean.toFixed(1)} h`),
-          ...(r.stats.surfaceMean != null && r.stats.groundMean != null ? [row(T.meanSurface, `${r.stats.surfaceMean.toFixed(1)} h`), row(T.meanGround, `${r.stats.groundMean.toFixed(1)} h`)] : []),
-          row(T.min, `${r.stats.min.toFixed(1)} h`),
-          row(T.max, `${r.stats.max.toFixed(1)} h`),
+          row(T.mean, `${r.stats.mean.toFixed(1)} ${U}`),
+          ...(r.stats.surfaceMean != null && r.stats.groundMean != null ? [row(T.meanSurface, `${r.stats.surfaceMean.toFixed(1)} ${U}`), row(T.meanGround, `${r.stats.groundMean.toFixed(1)} ${U}`)] : []),
+          row(T.min, `${r.stats.min.toFixed(1)} ${U}`),
+          row(T.max, `${r.stats.max.toFixed(1)} ${U}`),
           row(T.cells, `${r.stats.cells.toLocaleString()} · ${len(r.stats.size)}`),
           row(T.time, `${r.stats.seconds.toFixed(1)} s`),
         ),
@@ -263,9 +277,9 @@ export class SunHoursTool {
           h("select", {
             onchange: (e: Event) => {
               const v = (e.target as HTMLSelectElement).value;
-              if (isColorSetName(v)) { this.colorSet = v; localStorage.setItem("shams.sunColours", v); r.legend.palette = v; this.redraw(); }
+              if (isColorSetName(v)) { this.colorSet = v; localStorage.setItem("shams.sunColours", v); r.auto.palette = v; this.relegend(r); this.redraw(); }
             },
-          }, ...USER_COLORSETS.map((n) => h("option", { value: n, selected: (r.legend.palette ?? "ecotect") === n }, COLORSET_LABELS[n] ?? n))),
+          }, ...USER_COLORSETS.map((n) => h("option", { value: n, selected: (r.legend.palette ?? "ecotect") === n }, this.colourLabel(n)))),
         ),
         toggle(T.smooth, this.smooth, (v) => {
           this.smooth = v;
@@ -282,14 +296,14 @@ export class SunHoursTool {
     const T = t();
     const c = this.custom;
     const monthSel = (key: "startMonth" | "endMonth") => h("select", {
-      disabled, onchange: (e: Event) => { c[key] = Number((e.target as HTMLSelectElement).value); this.rerenderPanel(); },
+      disabled, onchange: (e: Event) => { c[key] = Number((e.target as HTMLSelectElement).value); Object.assign(c, clampPeriodDays(c)); this.rerenderPanel(); },
     }, ...T.months.map((m, i) => h("option", { value: String(i + 1), selected: c[key] === i + 1 }, m)));
     const num = (key: "startDay" | "endDay" | "startHour" | "endHour", min: number, max: number) => h("input", {
       type: "number", min: String(min), max: String(max), value: String(c[key] ?? 0), class: "num", disabled,
       onchange: (e: Event) => {
         const v = Math.round(Number((e.target as HTMLInputElement).value));
         if (Number.isFinite(v)) (c as unknown as Record<string, number>)[key] = Math.min(Math.max(v, min), max);
-        if (key !== "startHour" && key !== "endHour") this.rerenderPanel(); // the "wraps over New Year" note
+        if (key !== "startHour" && key !== "endHour") { Object.assign(c, clampPeriodDays(c)); this.rerenderPanel(); } // the "wraps over New Year" note
       },
     });
     const S = T.sunHours;
@@ -345,9 +359,10 @@ export class SunHoursTool {
       const merged = new Float32Array(total);
       let o = 0;
       values.forEach((v) => (merged.set(v, o), (o += v.length)));
-      const legend = sunHoursLegend(merged, 6, this.colorSet);
+      const auto = sunHoursLegend(merged, 6, this.colorSet);
+      const legend = applyLegendRange(auto, this.legendRange);
       this.result = {
-        grids, values, legend,
+        grids, values, legend, auto,
         stats: { min, max, mean, surfaceMean: byKind.surface?.mean, groundMean: byKind.ground?.mean, cells: total, seconds: (performance.now() - t0) / 1000, size: grids[0].size, coarsened: grids.some((g) => g.coarsened) },
         spec: this.period(),
         timestep: this.timestep,
@@ -366,6 +381,11 @@ export class SunHoursTool {
   }
 
   private drawToken = 0;
+
+  /** The legend to draw: the automatic one (which carries the chosen colour set) with the legend-range setting applied. */
+  private relegend(r: Result) {
+    r.legend = applyLegendRange(r.auto, this.legendRange);
+  }
 
   /** A redraw from a toggle: a worker failure is shown in the panel, never an unhandled rejection. */
   private redraw() {
@@ -417,7 +437,7 @@ export class SunHoursTool {
       h("div", { class: "legend-title" }, r.trees ? T.legendTitleTrees : T.legendTitle),
       h("div", { class: "legend-sub" }, this.resultText(r)),
       h("div", { class: "legend-body", dir: "ltr" },
-        h("div", { class: "legend-ramp", style: `background:${paletteCss(L.palette ?? "ecotect", "to top")}` }),
+        h("div", { class: "legend-ramp", style: `background:${legendRampCss({ ...L, palette: L.palette ?? "ecotect" })}` }),
         h("div", { class: "legend-ticks" }, ...[...L.ticks].reverse().map((v) => h("span", {}, `${fmtNum(v)}`))),
       ),
       h("div", { class: "legend-zero" }, h("span", { class: "swatch" }), T.zero),
