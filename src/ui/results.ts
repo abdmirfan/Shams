@@ -5,7 +5,7 @@
  * the UI language.
  */
 import type * as THREE from "three";
-import type { AnalysisGrid, Legend } from "../analysis";
+import { DEFAULT_COLORSET, type AnalysisGrid, type Legend } from "../analysis";
 import { fmt, t } from "../i18n";
 import type { SunFormula } from "./repro";
 import type { Cell } from "../export/csv";
@@ -68,7 +68,7 @@ export function sunHoursExport(d: {
     kind: "sunHours",
     grids: d.grids, values: d.values, legend: d.legend, stats: d.stats, label: d.label, period: d.period, root: d.root, shown: d.shown,
     legendTitle: trees ? L.sunHours.legendTitleTrees : L.sunHours.legendTitle, zeroLabel: L.sunHours.zero, unit: S.hUnit, decimals: 1, climateUsed: false,
-    sunFormula: "noaa", colourSet: d.legend.palette ?? "ecotect", rayOffset: d.rayOffset,
+    sunFormula: "noaa", colourSet: d.legend.palette ?? DEFAULT_COLORSET, rayOffset: d.rayOffset,
     fileWord: L.export.fileSunHours,
     sheet: { title: S.title, map: S.map, stats: S.stats, unitsValue: S.unitsValue, method: trees ? `${method} ${fmt(L.sunHours.treesNote, { n: trees })}` : method },
     csv: {

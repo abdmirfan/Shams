@@ -64,15 +64,15 @@ export type AnalysisKind =
   | "hourlyPlot" | "monthlyChart" | "comfortMap" | "viewPercent" | "shadeBenefit";
 
 /**
- * Default colour set per analysis, following the Ladybug Grasshopper components:
- * LB Direct Sun Hours -> ecotect; LB Incident Radiation, Sky Dome, Radiation
- * Rose, Wind Rose, Psychrometric Chart, Hourly Plot, Monthly Chart -> the
- * component sets no colours, so Ladybug's legend default "original" applies;
- * LB View Percent -> view_study; LB Shade Benefit -> shade_benefit.
- * The comfort-map entry (thermal_comfort) is a best guess.
+ * Default colour set per analysis. Irfan's choice (2026-12-18): Ladybug's own
+ * legend default, "original" (blue - yellow - red), on every map and chart.
+ * Ladybug's Direct Sun Hours component uses "ecotect" and View Percent
+ * "view_study"; Noor uses "original" for those too (both stay in the menu).
+ * Only signed maps keep a scale centred on neutral: comfort (thermal_comfort)
+ * and shade benefit (shade_benefit).
  */
 const DEFAULTS: Record<AnalysisKind, ColorSetName> = {
-  sunHours: "ecotect",
+  sunHours: "original",
   radiation: "original",
   skyDome: "original",
   radiationRose: "original",
@@ -81,9 +81,28 @@ const DEFAULTS: Record<AnalysisKind, ColorSetName> = {
   hourlyPlot: "original",
   monthlyChart: "original",
   comfortMap: "thermal_comfort",
-  viewPercent: "view_study",
+  viewPercent: "original",
   shadeBenefit: "shade_benefit",
 };
+
+/** Keys under which the tools remember the user's colour pick. */
+export const COLOUR_PICK_KEYS = ["sun", "rad", "daylight", "comfort", "vent", "dome", "sky", "pv", "ground", "solar"].map((k) => `shams.${k}Colours`);
+/** Bumped when the defaults change: the remembered picks are cleared once, so the new default shows. */
+export const COLOUR_DEFAULTS_VERSION = "2";
+
+/** Clears the tools' remembered colour picks once per COLOUR_DEFAULTS_VERSION (runs when this module loads, before any panel reads them). */
+export function resetColourPicksOnce(store: Pick<Storage, "getItem" | "setItem" | "removeItem"> | undefined = typeof localStorage === "undefined" ? undefined : localStorage): boolean {
+  if (!store) return false;
+  try {
+    if (store.getItem("shams.colourDefaults") === COLOUR_DEFAULTS_VERSION) return false;
+    for (const k of COLOUR_PICK_KEYS) store.removeItem(k);
+    store.setItem("shams.colourDefaults", COLOUR_DEFAULTS_VERSION);
+    return true;
+  } catch {
+    return false;
+  }
+}
+resetColourPicksOnce();
 
 /** The colour set an analysis uses unless the user picks another. */
 export function paletteFor(analysis: AnalysisKind): ColorSetName {
@@ -91,7 +110,7 @@ export function paletteFor(analysis: AnalysisKind): ColorSetName {
 }
 
 /** Sets offered in the "Colours" dropdown for result maps (default first). */
-export const USER_COLORSETS: ColorSetName[] = ["ecotect", "original", "nuanced", "multi_colored", "viridis", "black_to_white"];
+export const USER_COLORSETS: ColorSetName[] = ["original", "ecotect", "nuanced", "multi_colored", "viridis", "black_to_white"];
 
 export function isColorSetName(s: string): s is ColorSetName {
   return Object.prototype.hasOwnProperty.call(LADYBUG_COLORSETS, s);

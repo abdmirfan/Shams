@@ -5,7 +5,7 @@
  * source), so maps match what designers see in Ladybug. Stops are spread
  * evenly over the legend range and blended linearly in sRGB.
  *
- * - Sun hours default to "ecotect", radiation to "original" (see paletteFor()).
+ * - Every map defaults to Ladybug's "original" (see paletteFor()).
  * A mid grey can mark exactly 0 h ("never sunlit"), so it does not look like
  * merely "a little sun".
  *
@@ -13,7 +13,7 @@
  * stated. three.js vertex colours expect LINEAR values; gridVertexColors()
  * converts for you.
  */
-import { colorsetLut, paletteFor, type ColorSetName } from "./colorsets";
+import { colorsetLut, DEFAULT_COLORSET, paletteFor, type ColorSetName } from "./colorsets";
 export { paletteFor, COLORSET_NAMES, USER_COLORSETS, DEFAULT_COLORSET, LADYBUG_COLORSETS, LADYBUG_VERSION, isColorSetName } from "./colorsets";
 export type { ColorSetName, AnalysisKind } from "./colorsets";
 
@@ -43,7 +43,7 @@ const LUT_SIZE = 256;
 const LUTS = new Map<PaletteName, Float32Array>();
 
 /** The palette as 256 sRGB colours (rgb interleaved, 0..1), for GPU lookup textures. */
-export function paletteLut(palette: PaletteName = "ecotect"): Float32Array {
+export function paletteLut(palette: PaletteName = DEFAULT_COLORSET): Float32Array {
   let l = LUTS.get(palette);
   if (!l) LUTS.set(palette, (l = colorsetLut(palette, LUT_SIZE)));
   return l;
@@ -68,7 +68,7 @@ export function srgbToLinear(v: number): number {
 // ------------------------------------------------------------------ value -> colour
 
 /** Palette colour at position t (0..1, clamped), sRGB. */
-export function paletteRgb(t: number, palette: PaletteName = "ecotect"): RGB {
+export function paletteRgb(t: number, palette: PaletteName = DEFAULT_COLORSET): RGB {
   const lut = paletteLut(palette);
   const x = Math.min(1, Math.max(0, Number.isFinite(t) ? t : 0)) * (LUT_SIZE - 1);
   const i = Math.min(LUT_SIZE - 2, Math.floor(x));
@@ -111,7 +111,7 @@ export function rgbToHex(rgb: RGB): string {
 }
 
 /** CSS gradient for a legend bar (bottom = min, top = max by default). */
-export function paletteCss(palette: PaletteName = "ecotect", direction = "to top", stops = 64): string {
+export function paletteCss(palette: PaletteName = DEFAULT_COLORSET, direction = "to top", stops = 64): string {
   const parts: string[] = [];
   for (let i = 0; i < stops; i++) {
     const t = i / (stops - 1);
@@ -121,7 +121,7 @@ export function paletteCss(palette: PaletteName = "ecotect", direction = "to top
 }
 
 /** Palette colour of band `k` of `steps` bands (same mapping as valueToRgb). */
-export function bandRgb(k: number, steps: number, palette: PaletteName = "ecotect"): RGB {
+export function bandRgb(k: number, steps: number, palette: PaletteName = DEFAULT_COLORSET): RGB {
   return paletteRgb(steps > 1 ? k / (steps - 1) : 0, palette);
 }
 
@@ -173,7 +173,7 @@ export function niceRange(min: number, max: number, maxTicks = 6): { min: number
 
 /**
  * Default legend for sun hours: 0 to a nice maximum above the largest value,
- * grey for 0 h, continuous palette (Ladybug "ecotect" unless chosen).
+ * grey for 0 h, continuous palette (Ladybug "original" unless chosen).
  */
 export function sunHoursLegend(values: ArrayLike<number>, maxTicks = 6, palette: PaletteName = paletteFor("sunHours")): Legend & { ticks: number[] } {
   let max = 0;

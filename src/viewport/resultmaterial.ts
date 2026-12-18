@@ -7,11 +7,11 @@
  * banding on screen.
  */
 import * as THREE from "three";
-import { paletteLut, type Legend } from "../analysis/colors";
+import { DEFAULT_COLORSET, paletteLut, type Legend } from "../analysis/colors";
 
 const textures = new Map<string, THREE.DataTexture>();
 
-function paletteTexture(palette: Legend["palette"] = "ecotect"): THREE.DataTexture {
+function paletteTexture(palette: Legend["palette"] = DEFAULT_COLORSET): THREE.DataTexture {
   let tex = textures.get(palette);
   if (tex) return tex;
   const lut = paletteLut(palette);

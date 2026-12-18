@@ -79,7 +79,7 @@ export class SunHoursTool {
   private legendRange: LegendRangeSetting = { ...DEFAULT_LEGEND_RANGE };
   /** Smooth colours between cells (display only; numbers are per cell). */
   private smooth = localStorage.getItem("shams.smoothResults") !== "0";
-  /** Ladybug colour set for the result map (default ecotect, like LB Direct Sun Hours). */
+  /** Ladybug colour set for the result map (default Ladybug's "original", as every map). */
   private colorSet: ColorSetName = (() => {
     const s = localStorage.getItem("shams.sunColours");
     return s && isColorSetName(s) ? s : paletteFor("sunHours");
@@ -185,12 +185,12 @@ export class SunHoursTool {
     return { ...base, timestep: this.timestep };
   }
 
-  /** Colour-set name in the current language; Ecotect is the Ladybug default for sun hours. */
+  /** Colour-set name in the current language, the default marked. */
   private colourLabel(n: string): string {
     const names = t().radiation.colourNames as Record<string, string>;
-    // Radiation's names mark Original as its default; strip that mark here.
+    // Radiation's names mark Original as the default; re-mark whichever set is this tool's default.
     const name = (names[n] ?? n).replace(/\s*\([^)]*\)$/, "");
-    return n === "ecotect" ? fmt(t().sunHours.colourDefault, { c: name }) : name;
+    return n === paletteFor("sunHours") ? fmt(t().sunHours.colourDefault, { c: name }) : name;
   }
 
   private periodLabel(p: SunPeriod = this.period()): string {
@@ -281,7 +281,7 @@ export class SunHoursTool {
               const v = (e.target as HTMLSelectElement).value;
               if (isColorSetName(v)) { this.colorSet = v; localStorage.setItem("shams.sunColours", v); r.auto.palette = v; this.relegend(r); this.redraw(); }
             },
-          }, ...USER_COLORSETS.map((n) => h("option", { value: n, selected: (r.legend.palette ?? "ecotect") === n }, this.colourLabel(n)))),
+          }, ...USER_COLORSETS.map((n) => h("option", { value: n, selected: (r.legend.palette ?? paletteFor("sunHours")) === n }, this.colourLabel(n)))),
         ),
         toggle(T.smooth, this.smooth, (v) => {
           this.smooth = v;
@@ -454,7 +454,7 @@ export class SunHoursTool {
       h("div", { class: "legend-title" }, r.trees ? T.legendTitleTrees : T.legendTitle),
       h("div", { class: "legend-sub" }, this.resultText(r)),
       h("div", { class: "legend-body", dir: "ltr" },
-        h("div", { class: "legend-ramp", style: `background:${legendRampCss({ ...L, palette: L.palette ?? "ecotect" })}` }),
+        h("div", { class: "legend-ramp", style: `background:${legendRampCss({ ...L, palette: L.palette ?? paletteFor("sunHours") })}` }),
         h("div", { class: "legend-ticks" }, ...[...L.ticks].reverse().map((v) => h("span", {}, `${fmtNum(v)}`))),
       ),
       h("div", { class: "legend-zero" }, h("span", { class: "swatch" }), T.zero),
