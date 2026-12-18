@@ -178,7 +178,7 @@ export const en = {
     paper: "Paper", dpi: "Resolution", dpiN: "{n} DPI", orientation: "Orientation", portrait: "Portrait", landscape: "Landscape",
     width: "Width (px)", height: "Height (px)",
     transparent: "Transparent background", background: "Background", bgViewport: "Viewport gradient", bgWhite: "White",
-    grid: "Show grid", sunPath: "Show sun path", legend: "Show legend",
+    grid: "Show grid", hideContext: "Hide context", hideContextNote: "Leaves out the context buildings and site, and their shadows. Results stay.", sunPath: "Show sun path", legend: "Show legend",
     pixels: "{w} × {h} px", approx: "about {s}", rows: "{n} rows",
     exportBtn: "Export {f}…", cancel: "Cancel", rendering: "Rendering… {p}%", saving: "Saving the file…",
     done: "Saved: {name}", cancelled: "Export cancelled.", failed: "Export failed: {e}",

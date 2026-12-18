@@ -53,6 +53,7 @@ export interface SheetJob {
   main: {
     showGrid: boolean;
     showSunPath: boolean;
+    hideContext?: boolean;
     results?: { root: THREE.Object3D; visible: boolean } | null;
     background: GradientStops | "white";
     northDir: THREE.Vector3;
@@ -323,7 +324,7 @@ export async function exportSheet(env: RenderEnv, job: SheetJob): Promise<Blob> 
 
   const main = job.main;
   await place(L.view, (w, h, onStrip, onProgress) => renderView(env, {
-    width: w, height: h, showGrid: main.showGrid, showSunPath: main.showSunPath, results: main.results,
+    width: w, height: h, showGrid: main.showGrid, showSunPath: main.showSunPath, hideContext: main.hideContext, results: main.results,
     background: main.background, overlay: arrow(main, w), signal: job.signal, onProgress, onStrip,
   }), W_CHROME, W_VIEW);
 
