@@ -64,6 +64,8 @@ export interface DomesSettings {
   obstruction: boolean;
   /** Size relative to the auto-fit radius (1 = just encloses the model, as the sun path). */
   scale: number;
+  /** Draw the domes with their base on the ground (true, default) or at the centre's height; display only. */
+  standOnGround: boolean;
   /** Opacity of the coloured fills (domes and rose), 0.1-1; display only. */
   opacity: number;
   reflectance: number;
@@ -78,7 +80,7 @@ export interface DomesSettings {
 export function defaultDomesSettings(): DomesSettings {
   return {
     showSky: true, showDome: false, showRose: false, period: defaultPeriodChoice(), density: 1, part: "total", unit: "kwh",
-    centre: "roof", point: null, pointHeight: 0, obstruction: true, scale: 1, opacity: OPACITY_DEFAULT, reflectance: 0.2, ground: "isotropic",
+    centre: "roof", point: null, pointHeight: 0, obstruction: true, scale: 1, standOnGround: true, opacity: OPACITY_DEFAULT, reflectance: 0.2, ground: "isotropic",
     azimuths: 72, roseCount: 36, roseTilt: 0,
   };
 }
@@ -100,6 +102,7 @@ export function cleanDomesSettings(raw: unknown): DomesSettings {
     pointHeight: num(o.pointHeight, 0, 500, d.pointHeight),
     obstruction: bool(o.obstruction, d.obstruction),
     scale: num(o.scale, SIZE_MIN, SIZE_MAX, d.scale),
+    standOnGround: bool(o.standOnGround, d.standOnGround),
     opacity: num(o.opacity, OPACITY_MIN, OPACITY_MAX, d.opacity),
     reflectance: num(o.reflectance, 0, 1, d.reflectance),
     ground: oneOf(o.ground, ["isotropic", "ladybug"] as const, d.ground),
@@ -163,8 +166,10 @@ interface Result {
   sky: SkyMatrix;
   /** Visibility from the centre (null = unobstructed). */
   vis: DomeVisibility | null;
-  /** Centre in model axes. */
+  /** Centre in model axes (where the values are computed). */
   centre: THREE.Vector3;
+  /** Ground level under the centre (model z), where the drawings stand by default. */
+  groundZ: number;
   climateLabel: string;
   /** Period of the run; its text is made in the current UI language when shown. */
   period: Required<SkyPeriod>;
@@ -363,6 +368,8 @@ export class DomesPanel implements AnalysisPanel {
     el.append(
       toggle(T.obstruction, s.obstruction, (v) => { s.obstruction = v; this.after(); }, busy),
       h("p", { class: "muted small" }, T.obstructionHint),
+      toggle(T.standOnGround, s.standOnGround, (v) => { s.standOnGround = v; this.host.markDirty(); this.draw(); }, busy),
+      h("p", { class: "muted small" }, T.standOnGroundHint),
       this.sizeRow(),
       this.opacityRow(),
       this.advanced(busy),
@@ -606,6 +613,7 @@ export class DomesPanel implements AnalysisPanel {
       const pool = (this.pool ??= analysisPool());
       const sky = await pool.call<SkyMatrix>("sky", { weather: climate.data, period, options: { density: s.density, groundReflectance: s.reflectance } }, { signal: ctrl.signal });
       const centre = this.centreOf(model, s);
+      const groundZ = this.siteGeometry(model).groundZ;
       let vis: DomeVisibility | null = null;
       if (s.obstruction) {
         // At the model centre on the ground the point is inside the building: only context layers block there.
@@ -627,7 +635,7 @@ export class DomesPanel implements AnalysisPanel {
       }
       if (ctrl.signal.aborted) throw abortErr();
       this.setStage(T.stageDraw, 0.95);
-      const r: Result = { used: s, sky, vis, centre, climateLabel: climate.label, period, seconds: 0, computed: null as unknown as Computed };
+      const r: Result = { used: s, sky, vis, centre, groundZ, climateLabel: climate.label, period, seconds: 0, computed: null as unknown as Computed };
       r.computed = this.compute(r, s);
       r.seconds = (performance.now() - t0) / 1000;
       this.result = r;
@@ -749,7 +757,9 @@ export class DomesPanel implements AnalysisPanel {
       });
       return { parts, caption: layout.length > 1 ? st.kinds.map((k) => names[k]).join(" + ") : "", offset: st.offset };
     });
-    this.root.add(G.domeScene(stations, r.centre, R, north, t().compass));
+    // The values are computed at the centre; the drawings stand on the ground under it unless asked otherwise.
+    const at = this.s.standOnGround ? new THREE.Vector3(r.centre.x, r.centre.y, Math.min(r.groundZ, r.centre.z)) : r.centre;
+    this.root.add(G.domeScene(stations, at, R, north, t().compass));
     this.renderLegend();
     this.applyVisibility();
     this.host.requestRender();
