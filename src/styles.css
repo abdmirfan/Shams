@@ -101,6 +101,7 @@ button, select, input { font: inherit; color: inherit; }
 .btn { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
 .btn:hover { border-color: var(--line-strong); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.export-btn { display: inline-flex; align-items: center; gap: 6px; border-color: var(--accent); color: var(--ink); font-weight: 600; }
 .btn.wide { width: 100%; margin-block: 6px; }
 .btn:disabled { opacity: 0.45; cursor: default; }
 select, input[type="number"] { border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; background: var(--field); }

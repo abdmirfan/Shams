@@ -35,7 +35,7 @@ import { SunHoursTool } from "./sunhours";
 import { RadiationTool } from "./radiation";
 import { sunHoursExport, type ResultExport } from "./results";
 import { AnalysisPanels, isAnalysisRail, railId, type AnalysisRailId } from "./analyses/panels";
-import { MODULE_ICONS, renderRibbon, type RibbonItem, type RibbonTab } from "./ribbon";
+import { MODULE_ICONS, renderRibbon, ribbonIcon, type RibbonItem, type RibbonTab } from "./ribbon";
 import { makeServices } from "./analyses/services";
 import { ProjectFutureClimate } from "../project/futureclimate";
 import { ClimateTool } from "./climate";
@@ -449,6 +449,8 @@ export class App implements ProjectHost {
       h("div", { class: "brand" }, h("img", { class: "brand-icon", src: iconDark, alt: "", width: 22, height: 22 }), h("b", {}, T.appName), h("span", { class: "brand-ar" }, lang() === "ar" ? "Noor" : "نور")),
       h("button", { class: "btn primary", onclick: () => void this.openModel() }, T.open),
       ...this.project.topBarItems(),
+      // Export stays on screen whatever ribbon tab is open (Irfan, 2026-12-18).
+      h("button", { class: "btn export-btn", title: T.rail.export, "data-tool": "export-top", onclick: () => this.openTool("export") }, ribbonIcon("export", 16), T.rail.export),
       h("div", { class: "spacer" }),
       h("label", { class: "inline" }, T.nav.scheme, scheme),
       h("label", { class: "inline" }, T.theme.title, themeSel),
@@ -459,6 +461,15 @@ export class App implements ProjectHost {
   /** Ribbon tab on show; follows the open tool whenever the app opens one by itself. */
   private ribbonTab: RibbonTab = "sun";
   private ribbonRail: string | null = null;
+
+  /** Opens a tool's panel (ribbon button, or the Export button in the top bar). */
+  private openTool(r: RailId | AnalysisRailId) {
+    this.s.rail = r;
+    if (r === "sunHours" || r === "radiation" || isAnalysisRail(r)) this.showResultsOf(r);
+    this.renderRail();
+    this.renderPanel();
+    this.renderHeader();
+  }
 
   private renderRail() {
     const T = t();
@@ -478,14 +489,7 @@ export class App implements ProjectHost {
       tab: this.ribbonTab,
       tabLabel: (tab) => T.ribbon[tab],
       selectTab: (tab) => { this.ribbonTab = tab; this.renderRail(); },
-      open: (id) => {
-        const r = id as RailId | AnalysisRailId;
-        this.s.rail = r;
-        if (r === "sunHours" || r === "radiation" || isAnalysisRail(r)) this.showResultsOf(r);
-        this.renderRail();
-        this.renderPanel();
-        this.renderHeader();
-      },
+      open: (id) => this.openTool(id as RailId | AnalysisRailId),
     });
   }
 
