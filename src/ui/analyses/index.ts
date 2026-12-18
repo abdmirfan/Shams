@@ -39,7 +39,7 @@ import { MASSING_MODULE } from "../../architect/massing/module";
 import { CODEPACKS_MODULE } from "../../architect/codepacks/module";
 import { isAnalysisHidden } from "./hidden";
 
-export type AnalysisTab = "sun" | "climate" | "daylight" | "energy" | "urban" | "comfort" | "reports";
+export type AnalysisTab = "model" | "sun" | "climate" | "daylight" | "energy" | "urban" | "comfort" | "reports";
 
 /** What a panel may use from the app. Everything is read through functions so it is always current. */
 export interface AnalysisHost {

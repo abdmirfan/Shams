@@ -185,3 +185,14 @@ export function epwLabel(d: EpwData): string {
   if (rel && /ERA5/i.test(d.location.source)) return `${city} ERA5 ${rel}`;
   return `${city} ${d.location.source}`.trim();
 }
+
+/**
+ * Label as shown in the UI. In Arabic the English city name is left out of an ERA5 label
+ * ("Baghdad ERA5 2026.2d" -> "ERA5 2026.2d"), as the Site panel already does; the city is named
+ * elsewhere on the screen in Arabic. Other labels (a user's own EPW) are shown unchanged.
+ */
+export function climateLabelFor(label: string, language: "en" | "ar"): string {
+  if (language !== "ar") return label;
+  const m = label.match(/^.*?\s(ERA5 \d{4}\.\d+[a-z]?)$/);
+  return m ? m[1] : label;
+}

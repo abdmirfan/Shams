@@ -7,6 +7,7 @@
 import { keepScroll } from "../keepscroll";
 import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
+import { climateLabelFor } from "../../climate/epw";
 import { getConstruction, getMaterial } from "../../materials/library";
 import { activePacks, defaultCodePackSettings, normalizeCodePackSettings, optionValue, setActiveSettings, setActiveZone, type CodePackSettings } from "./active";
 import { packTextsHidden, todayIso } from "./applies";
@@ -147,7 +148,7 @@ export class CodePackPanel {
     const z = this.zone;
     if (!z) { el.append(h("p", { class: "muted small" }, T.zoneLoading)); return; }
     if (!z.z) { el.append(h("p", { class: "warn small" }, fill(T.zoneFailed, { why: z.error ?? "" }))); return; }
-    el.append(h("p", { "data-role": "zone-line" }, fill(T.zoneLine, { zone: iso(z.z.zone), cdd: iso(String(Math.round(z.z.cdd10))), hdd: iso(String(Math.round(z.z.hdd18))), label: iso(z.label) })));
+    el.append(h("p", { "data-role": "zone-line" }, fill(T.zoneLine, { zone: iso(z.z.zone), cdd: iso(String(Math.round(z.z.cdd10))), hdd: iso(String(Math.round(z.z.hdd18))), label: iso(climateLabelFor(z.label, lang())) })));
     if (z.z.precipMm == null && z.z.thermal < 7) el.append(h("p", { class: "muted small" }, T.zoneNoRain));
     else if (z.z.precipMm != null && z.z.dryLimitMm != null && z.z.moisture !== "C" && z.z.thermal < 7) {
       const m = Math.abs(z.z.dryLimitMm - z.z.precipMm);

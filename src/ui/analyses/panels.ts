@@ -13,7 +13,7 @@ export type AnalysisRailId = ReturnType<typeof railId>;
 export const isAnalysisRail = (r: string): r is AnalysisRailId => r.startsWith("a:");
 
 /** Rail icon by tab, until the ribbon gives each tab its own place. */
-export const TAB_ICONS: Record<AnalysisTab, string> = { sun: "☀", climate: "◎", daylight: "◐", energy: "⚡", urban: "▦", comfort: "♨", reports: "▥" };
+export const TAB_ICONS: Record<AnalysisTab, string> = { model: "▤", sun: "☀", climate: "◎", daylight: "◐", energy: "⚡", urban: "▦", comfort: "♨", reports: "▥" };
 
 export class AnalysisPanels {
   private panels = new Map<string, AnalysisPanel>();

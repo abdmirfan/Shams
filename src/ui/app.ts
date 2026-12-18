@@ -768,10 +768,10 @@ export class App implements ProjectHost {
         };
         const tris = r.layerTriangles?.[layer];
         const counts = overrideCounts(m.root, layer);
-        const clicked = (n: number, one: string, many: string) => (n ? [fmt(n === 1 ? one : many, { n })] : []);
+        const clicked = (n: number, one: string, many: string, lots: string) => (n ? [fmt(n === 1 ? one : n > 10 ? lots : many, { n })] : []);
         const clickedText = [
-          ...clicked(counts.context, T.assign.contextOne, T.assign.contextMany),
-          ...clicked(counts.analysis, T.assign.analysisOne, T.assign.analysisMany),
+          ...clicked(counts.context, T.assign.contextOne, T.assign.contextMany, T.assign.contextLots),
+          ...clicked(counts.analysis, T.assign.analysisOne, T.assign.analysisMany, T.assign.analysisLots),
         ];
         list.append(
           h("div", { class: "field" },
@@ -816,7 +816,7 @@ export class App implements ProjectHost {
           const n = this.assign.selection.length;
           const grouped = this.assign.selectionGrouped;
           el.append(
-            h("p", { class: "muted small" }, n ? fmt(n === 1 ? T.assign.selectedOne : T.assign.selectedMany, { n }) : T.assign.selectedNone),
+            h("p", { class: "muted small" }, n ? fmt(n === 1 ? T.assign.selectedOne : n > 10 ? T.assign.selectedLots : T.assign.selectedMany, { n }) : T.assign.selectedNone),
             h("div", { class: "row-buttons" },
               h("button", { class: "btn", disabled: n < 2, onclick: () => this.assign.groupSelection() }, T.assign.group),
               h("button", { class: "btn", disabled: !grouped, onclick: () => this.assign.splitSelection() }, T.assign.split),
@@ -830,7 +830,7 @@ export class App implements ProjectHost {
         const gs = glassSummary(m.root);
         el.append(
           h("h3", {}, T.glass.title),
-          h("p", { class: "muted small" }, gs.objects ? fmt(gs.objects === 1 ? T.glass.foundOne : T.glass.foundMany, { n: gs.objects }) : T.glass.foundNone),
+          h("p", { class: "muted small" }, gs.objects ? fmt(gs.objects === 1 ? T.glass.foundOne : gs.objects > 10 ? T.glass.foundLots : T.glass.foundMany, { n: gs.objects }) : T.glass.foundNone),
         );
         if (gs.marked || gs.unmarked) {
           el.append(h("p", { class: "muted small" }, fmt(T.glass.marks, { a: gs.marked, b: gs.unmarked }), " · ",
