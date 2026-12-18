@@ -69,6 +69,11 @@ export interface AnalysisPanel {
   leavePanel?(): void;
   /** Free GPU objects, listeners and workers. */
   dispose(): void;
+  /**
+   * Period of the result on screen, for the 3D header, when it has its own (a chosen day, the whole
+   * year); null when there is no result or it follows the time bar's moment.
+   */
+  headerLabel?(): string | null;
   /** Data for Export (map sheet, PNG, CSV) when a result is on screen. */
   exportData?(): ResultExport | null;
   /** The model, its roles, materials or the site changed: results are stale. */

@@ -57,6 +57,13 @@ export class AnalysisPanels {
     for (const p of this.panels.values()) p.setActive?.(false);
   }
 
+  /** Own period of the result of the open analysis panel (3D header), or null. */
+  headerLabel(rail: string): string | null {
+    const m = this.module(rail);
+    const p = m ? this.panels.get(m.id) : undefined;
+    return p?.headerLabel?.() ?? null;
+  }
+
   render(rail: string, el: HTMLElement) {
     const m = this.module(rail);
     this.leavePanels(m?.id ?? null);

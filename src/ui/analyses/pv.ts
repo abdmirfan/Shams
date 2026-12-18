@@ -405,6 +405,8 @@ export class PvPanel implements AnalysisPanel {
     this.result = null;
   }
 
+  headerLabel(): string | null { return this.result ? t().pv.periodYear : null; }
+
   /** Results in the common export form (src/ui/results.ts); null if none. */
   exportData(): ResultExport | null {
     const r = this.result;

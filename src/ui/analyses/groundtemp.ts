@@ -270,6 +270,8 @@ export class GroundTempPanel implements AnalysisPanel {
     this.result = null;
   }
 
+  headerLabel(): string | null { return this.result ? this.resultLabel(this.result) : null; }
+
   exportData(): ResultExport | null {
     const r = this.result;
     if (!r) return null;
