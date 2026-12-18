@@ -1,0 +1,7 @@
+{
+  "name": "noor-licence",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "wrangler dev --local", "deploy": "wrangler deploy", "test": "node test/run.mjs" },
+  "devDependencies": { "wrangler": "^4" }
+}
