@@ -45,6 +45,7 @@ export type DomeCentre = "ground" | "roof" | "point";
 export const DOME_RESOLUTIONS = [[72, 18], [36, 9], [24, 6]] as const;
 export const ROSE_COUNTS = [36, 24, 16, 8] as const;
 export const SIZE_MIN = 0.3, SIZE_MAX = 3;
+export const OPACITY_MIN = 0.1, OPACITY_MAX = 1, OPACITY_DEFAULT = 0.5;
 
 export interface DomesSettings {
   showSky: boolean;
@@ -62,6 +63,8 @@ export interface DomesSettings {
   obstruction: boolean;
   /** Size relative to the auto-fit radius (1 = just encloses the model, as the sun path). */
   scale: number;
+  /** Opacity of the coloured fills (domes and rose), 0.1-1; display only. */
+  opacity: number;
   reflectance: number;
   ground: GroundModel;
   /** Radiation dome azimuths (its altitudes follow: 72 -> 18, 36 -> 9, 24 -> 6). */
@@ -74,7 +77,7 @@ export interface DomesSettings {
 export function defaultDomesSettings(): DomesSettings {
   return {
     showSky: true, showDome: false, showRose: false, period: defaultPeriodChoice(), density: 1, part: "total", unit: "kwh",
-    centre: "roof", point: null, pointHeight: 0, obstruction: true, scale: 1, reflectance: 0.2, ground: "isotropic",
+    centre: "roof", point: null, pointHeight: 0, obstruction: true, scale: 1, opacity: OPACITY_DEFAULT, reflectance: 0.2, ground: "isotropic",
     azimuths: 72, roseCount: 36, roseTilt: 0,
   };
 }
@@ -96,6 +99,7 @@ export function cleanDomesSettings(raw: unknown): DomesSettings {
     pointHeight: num(o.pointHeight, 0, 500, d.pointHeight),
     obstruction: bool(o.obstruction, d.obstruction),
     scale: num(o.scale, SIZE_MIN, SIZE_MAX, d.scale),
+    opacity: num(o.opacity, OPACITY_MIN, OPACITY_MAX, d.opacity),
     reflectance: num(o.reflectance, 0, 1, d.reflectance),
     ground: oneOf(o.ground, ["isotropic", "ladybug"] as const, d.ground),
     azimuths: oneOfNum(o.azimuths, [72, 36, 24] as const, 72),
@@ -349,6 +353,7 @@ export class DomesPanel implements AnalysisPanel {
       toggle(T.obstruction, s.obstruction, (v) => { s.obstruction = v; this.after(); }, busy),
       h("p", { class: "muted small" }, T.obstructionHint),
       this.sizeRow(),
+      this.opacityRow(),
       this.advanced(busy),
       methodsLink("domes"),
     );
@@ -384,6 +389,27 @@ export class DomesPanel implements AnalysisPanel {
     }) as HTMLInputElement;
     const fit = h("button", { class: "btn", title: T.fitHint, onclick: () => { slider.value = "1"; apply(1); } }, T.fit);
     return h("div", { class: "field" }, h("label", {}, T.size, " ", out), h("div", { class: "row-buttons" }, slider, fit));
+  }
+
+  /** Opacity of the fills: applied to the drawn materials at once (no rebuild, no run). */
+  private opacityRow(): HTMLElement {
+    const T = S();
+    const pct = (v: number) => `${Math.round(v * 100)} %`;
+    const out = h("span", { class: "small" }, pct(this.s.opacity));
+    const slider = h("input", {
+      type: "range", min: String(OPACITY_MIN), max: String(OPACITY_MAX), step: "0.05", value: String(this.s.opacity), class: "slider", "aria-label": T.opacity,
+      oninput: (e: Event) => {
+        const v = Math.min(OPACITY_MAX, Math.max(OPACITY_MIN, Number((e.target as HTMLInputElement).value)));
+        if (!Number.isFinite(v)) return;
+        this.s.opacity = v;
+        if (this.result) this.result.used.opacity = v;
+        out.textContent = pct(v);
+        this.gfx?.setDomeOpacity(this.root, v);
+        this.host.markDirty();
+        this.host.requestRender();
+      },
+    }) as HTMLInputElement;
+    return h("div", { class: "field" }, h("label", {}, T.opacity, " ", out), h("div", { class: "row-buttons" }, slider));
   }
 
   private advanced(busy: boolean): HTMLElement {
@@ -638,7 +664,7 @@ export class DomesPanel implements AnalysisPanel {
     if (!r) return;
     const s = this.getSettings();
     // Keep what the run fixed (sky, centre, obstruction); take the view settings.
-    r.used = { ...r.used, showSky: s.showSky, showDome: s.showDome, showRose: s.showRose, part: s.part, unit: s.unit, ground: s.ground, azimuths: s.azimuths, roseCount: s.roseCount, roseTilt: s.roseTilt, scale: s.scale };
+    r.used = { ...r.used, showSky: s.showSky, showDome: s.showDome, showRose: s.showRose, part: s.part, unit: s.unit, ground: s.ground, azimuths: s.azimuths, roseCount: s.roseCount, roseTilt: s.roseTilt, scale: s.scale, opacity: s.opacity };
     r.computed = this.compute(r, r.used);
     this.draw();
   }
@@ -690,13 +716,14 @@ export class DomesPanel implements AnalysisPanel {
     const stations = layout.map((st) => {
       const underDome = st.kinds.length > 1;
       const parts = st.kinds.map((k) => {
-        if (k === "sky") return G.skyDomeObject(r.sky.patches, this.partOf(c.sky!, part), c.skyLegend, R);
+        const op = this.s.opacity;
+        if (k === "sky") return G.skyDomeObject(r.sky.patches, this.partOf(c.sky!, part), c.skyLegend, R, op);
         if (k === "dome") {
           const [a, b] = domeResolution(r.used.azimuths);
-          return G.radiationDomeObject(a, b, c.dome!.vectors, c.dome!.values, c.planeLegend, R, c.dome!.best);
+          return G.radiationDomeObject(a, b, c.dome!.vectors, c.dome!.values, c.planeLegend, R, c.dome!.best, op);
         }
         // Under a dome the rose stays inside the compass ring and its marker short of the dome's.
-        return G.radiationRoseObject(c.rose!.vectors, c.rose!.values, c.planeLegend, underDome ? R * 0.92 : R, c.rose!.best, underDome ? R * 0.98 : R * 1.12);
+        return G.radiationRoseObject(c.rose!.vectors, c.rose!.values, c.planeLegend, underDome ? R * 0.92 : R, c.rose!.best, underDome ? R * 0.98 : R * 1.12, op);
       });
       return { parts, caption: layout.length > 1 ? st.kinds.map((k) => names[k]).join(" + ") : "", offset: st.offset };
     });

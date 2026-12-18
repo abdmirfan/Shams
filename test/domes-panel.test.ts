@@ -11,7 +11,7 @@ describe("sky & radiation domes panel: settings", () => {
   it("junk gives the defaults; valid values survive a round trip through JSON", () => {
     expect(cleanDomesSettings(null)).toEqual(defaultDomesSettings());
     expect(cleanDomesSettings("x")).toEqual(defaultDomesSettings());
-    const s = { ...defaultDomesSettings(), showRose: true, part: "direct", unit: "w", centre: "point", point: [3.5, -2], pointHeight: 12, obstruction: false, scale: 1.5, reflectance: 0.35, ground: "ladybug", azimuths: 36, roseCount: 16, roseTilt: 30, density: 2 };
+    const s = { ...defaultDomesSettings(), showRose: true, part: "direct", unit: "w", centre: "point", point: [3.5, -2], pointHeight: 12, obstruction: false, scale: 1.5, opacity: 0.75, reflectance: 0.35, ground: "ladybug", azimuths: 36, roseCount: 16, roseTilt: 30, density: 2 };
     expect(cleanDomesSettings(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
   it("bad values are clamped or replaced field by field", () => {
@@ -34,7 +34,21 @@ describe("sky & radiation domes panel: settings", () => {
     expect(c.period.custom.startDay).toBe(1);
     expect(c.period.custom.endHour).toBe(23);
   });
+  it("fill opacity: default 0.5, kept, clamped to 0.1-1, junk and old files (no field) give the default", () => {
+    expect(defaultDomesSettings().opacity).toBe(0.5);
+    expect(cleanDomesSettings({ opacity: 0.8 }).opacity).toBe(0.8);
+    expect(cleanDomesSettings({ opacity: 0 }).opacity).toBe(0.1);
+    expect(cleanDomesSettings({ opacity: 3 }).opacity).toBe(1);
+    expect(cleanDomesSettings({ opacity: "x" }).opacity).toBe(0.5);
+    expect(cleanDomesSettings({ opacity: NaN }).opacity).toBe(0.5);
+    const old = { ...defaultDomesSettings() } as Partial<ReturnType<typeof defaultDomesSettings>>;
+    delete old.opacity;
+    expect(cleanDomesSettings(JSON.parse(JSON.stringify(old))).opacity).toBe(0.5);
+    expect(DOMES_EN.opacity).toBe("Opacity");
+    expect(DOMES_AR.opacity).toBe("العتامة");
+  });
   it("period choice: presets and clamped custom days", () => {
+    expect(periodOf(cleanPeriodChoice({ preset: "hotSeason" }))).toMatchObject({ startMonth: 5, startDay: 1, endMonth: 9, endDay: 30 });
     expect(periodOf(cleanPeriodChoice({ preset: "month", month: 2 }))).toMatchObject({ startMonth: 2, startDay: 1, endMonth: 2, endDay: 28 });
     expect(periodOf(cleanPeriodChoice({ preset: "custom", custom: { startMonth: 4, startDay: 31, endMonth: 6, endDay: 31, startHour: 6, endHour: 18 } }))).toEqual({ startMonth: 4, startDay: 30, endMonth: 6, endDay: 30, startHour: 6, endHour: 18 });
   });

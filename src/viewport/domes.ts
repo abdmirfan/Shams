@@ -24,8 +24,27 @@ import { resultMaterial } from "./resultmaterial";
 import { circle, disposeTree, label, segments } from "./sunpath";
 
 const D2R = Math.PI / 180;
-/** Opacity of the dome shells: the colours stay readable and the building inside reads through. */
+/** Default opacity of the coloured fills: the colours stay readable and the building inside reads through. */
 export const DOME_OPACITY = 0.5;
+
+/** Sets the opacity of every coloured fill (domes and rose) under `root`, live; outlines, markers and labels keep theirs. */
+export function setDomeOpacity(root: THREE.Object3D, opacity: number) {
+  root.traverse((o) => {
+    if (!o.userData.domeFill) return;
+    const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial;
+    applyFillOpacity(m, opacity, !!o.userData.shell);
+  });
+}
+
+function applyFillOpacity(mat: THREE.MeshBasicMaterial, opacity: number, shell: boolean) {
+  const a = Math.min(1, Math.max(0.1, opacity));
+  const transparent = shell || a < 1;
+  if (mat.transparent !== transparent) mat.needsUpdate = true;
+  mat.transparent = transparent;
+  mat.opacity = a;
+  // Shells never write depth (they are seen through from outside); the flat rose does once it is opaque.
+  mat.depthWrite = !shell && a >= 1;
+}
 
 export interface CompassLabels { N: string; E: string; S: string; W: string }
 
@@ -33,20 +52,18 @@ export interface CompassLabels { N: string; E: string; S: string; W: string }
  * A mesh coloured by its "value" attribute. Domes (`shell`) are drawn see-through from outside, so the
  * building inside stays visible: their triangles wind inwards, so the near side is the back side.
  */
-function valueMesh(pos: number[], val: number[], legend: Legend, index?: number[], shell = false): THREE.Mesh {
+function valueMesh(pos: number[], val: number[], legend: Legend, index?: number[], shell = false, opacity = DOME_OPACITY): THREE.Mesh {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute("value", new THREE.Float32BufferAttribute(val, 1));
   if (index) g.setIndex(index);
   g.computeVertexNormals();
   const mat = resultMaterial(legend);
-  if (shell) {
-    mat.side = THREE.BackSide;
-    mat.transparent = true;
-    mat.opacity = DOME_OPACITY;
-    mat.depthWrite = false;
-  }
+  if (shell) mat.side = THREE.BackSide;
+  applyFillOpacity(mat, opacity, shell);
   const m = new THREE.Mesh(g, mat);
+  m.userData.domeFill = true;
+  m.userData.shell = shell;
   if (shell) m.renderOrder = 5;
   m.userData.noAO = true;
   m.castShadow = false;
@@ -82,7 +99,7 @@ export function compass(R: number, labels: CompassLabels): THREE.Group {
 }
 
 /** Sky dome: one quad per patch (flat colour), outlines between patches. */
-export function skyDomeObject(patches: SkyPatches, values: ArrayLike<number>, legend: Legend, R: number): THREE.Group {
+export function skyDomeObject(patches: SkyPatches, values: ArrayLike<number>, legend: Legend, R: number, opacity = DOME_OPACITY): THREE.Group {
   const pos: number[] = [], val: number[] = [], lines: number[] = [];
   const C = viewColors();
   for (const row of patches.rows) {
@@ -125,13 +142,13 @@ export function skyDomeObject(patches: SkyPatches, values: ArrayLike<number>, le
   const capRow = patches.rows[patches.rows.length - 1];
   for (let s = 0; s < 48; s++) lines.push(...onSphere(capRow.low, (2 * Math.PI * s) / 48, R * 1.002), ...onSphere(capRow.low, (2 * Math.PI * (s + 1)) / 48, R * 1.002));
   const g = new THREE.Group();
-  g.add(valueMesh(pos, val, legend, undefined, true));
+  g.add(valueMesh(pos, val, legend, undefined, true, opacity));
   g.add(segments(lines, C.ring, 0.55));
   return g;
 }
 
 /** Radiation dome: hemisphere through the dome directions (rows from the horizon up, zenith last), smooth colours. */
-export function radiationDomeObject(azimuthCount: number, altitudeCount: number, vectors: ArrayLike<number>, values: ArrayLike<number>, legend: Legend, R: number, best: number): THREE.Group {
+export function radiationDomeObject(azimuthCount: number, altitudeCount: number, vectors: ArrayLike<number>, values: ArrayLike<number>, legend: Legend, R: number, best: number, opacity = DOME_OPACITY): THREE.Group {
   const n = azimuthCount * altitudeCount + 1;
   const pos: number[] = [];
   for (let i = 0; i < n; i++) pos.push(vectors[3 * i] * R, vectors[3 * i + 1] * R, vectors[3 * i + 2] * R);
@@ -142,7 +159,7 @@ export function radiationDomeObject(azimuthCount: number, altitudeCount: number,
   const top = altitudeCount - 1, z = n - 1;
   for (let j = 0; j < azimuthCount; j++) idx.push(at(top, j), at(top, j + 1), z);
   const g = new THREE.Group();
-  g.add(valueMesh(pos, val, legend, idx, true));
+  g.add(valueMesh(pos, val, legend, idx, true, opacity));
   // Thin altitude rings every 30 deg for reading the dome.
   const C = viewColors();
   for (const alt of [30, 60]) {
@@ -176,7 +193,7 @@ function bestMarker(d: [number, number, number], len: number): THREE.Group {
 }
 
 /** Radiation rose: a petal per direction on the ground, length proportional to the value (largest = R). */
-export function radiationRoseObject(vectors: ArrayLike<number>, values: ArrayLike<number>, legend: Legend, R: number, best: number, markerLength = R * 1.12): THREE.Group {
+export function radiationRoseObject(vectors: ArrayLike<number>, values: ArrayLike<number>, legend: Legend, R: number, best: number, markerLength = R * 1.12, opacity = DOME_OPACITY): THREE.Group {
   const n = Math.floor(vectors.length / 3);
   let vmax = 0;
   for (let i = 0; i < n; i++) vmax = Math.max(vmax, values[i]);
@@ -195,7 +212,7 @@ export function radiationRoseObject(vectors: ArrayLike<number>, values: ArrayLik
     }
   }
   const g = new THREE.Group();
-  g.add(valueMesh(pos, val, legend));
+  g.add(valueMesh(pos, val, legend, undefined, false, opacity));
   // Guide circles at 50 % and 100 % of the largest value.
   const C = viewColors();
   g.add(circle(R * 0.5, z, C.altCircle, 0.5));
