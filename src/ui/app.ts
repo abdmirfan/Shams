@@ -198,8 +198,9 @@ export class App implements ProjectHost {
     this.els.ribbon = h("nav", { class: "ribbon" }, this.els.rail, this.els.viewbar);
     watchRibbonFit(this.els.rail);
     this.els.panel = h("aside", { class: "panel" });
-    this.els.time = h("footer", { class: "timebar" });
-    root.append(this.els.top, this.els.ribbon, this.els.view, this.els.panel, this.els.time);
+    // Date and time live at the end of the ribbon's view row (no bottom bar: the 3D view keeps its height).
+    this.els.time = this.els.viewTime;
+    root.append(this.els.top, this.els.ribbon, this.els.view, this.els.panel);
 
     this.vp = new Viewport(viewHost);
     this.display = new Display(this.vp);
@@ -562,9 +563,9 @@ export class App implements ProjectHost {
       v("isoNW", `${T.views.iso} ${C.N}${C.W}`, "9"),
       v("persp", T.views.persp, "0"),
       h("span", { class: "sep" }),
-      b(T.views.ortho, ribbonIcon("vParallel", 22), () => this.vp.setProjection(!this.vp.isOrtho), "P"),
-      b(T.views.fit, ribbonIcon("vFit", 22), () => this.vp.fit(), "F"),
-      b(T.views.fromSun, ribbonIcon("eyeSun", 22), () => this.viewFromSun(), "S"),
+      b(T.views.ortho, ribbonIcon("vParallel", 18), () => this.vp.setProjection(!this.vp.isOrtho), "P"),
+      b(T.views.fit, ribbonIcon("vFit", 18), () => this.vp.fit(), "F"),
+      b(T.views.fromSun, ribbonIcon("eyeSun", 18), () => this.viewFromSun(), "S"),
       h("span", { class: "sep" }),
       h("select", {
         class: "display-select", title: T.display.title,
@@ -1048,6 +1049,11 @@ export class App implements ProjectHost {
     const el = this.els.time;
     clear(el);
     const m = this.s.moment;
+    if (!this.els.sunTimes) {
+      // Sunrise, noon, sunset and the sun's position: a quiet line in the 3D view's top corner.
+      this.els.sunTimes = h("div", { class: "sun-times" });
+      this.els.view.append(this.els.sunTimes);
+    }
     const o = this.s.timeOpts;
 
     // Date: slider + exact day/month fields + key dates.
@@ -1126,14 +1132,13 @@ export class App implements ProjectHost {
       h("option", { value: "sunset" }, `${T.time.sunset} −${fmt(T.time.min, { n: 10 })}`),
     );
 
-    this.els.sunTimes = h("div", { class: "sun-times" });
     this.els.dateSlider = date;
     this.els.timeSlider = time;
     this.els.dayIn = dayIn;
     this.els.monthSel = monthSel;
     this.els.timeIn = timeIn;
     this.els.timeLabel = h("output", { class: "readout" });
-    const play = h("button", { class: "btn play", onclick: () => this.togglePlay() }, this.s.playing ? T.time.pause : T.time.play);
+    const play = h("button", { class: "btn play", onclick: () => this.togglePlay(), title: this.s.playing ? T.time.pause : T.time.play, "aria-label": this.s.playing ? T.time.pause : T.time.play }, this.s.playing ? "❚❚" : "▶");
     this.els.play = play;
     const optsBtn = h("button", {
       class: `btn icon${this.s.timeOptsOpen ? " on" : ""}`, title: T.time.options, "aria-expanded": String(this.s.timeOptsOpen),
@@ -1142,17 +1147,10 @@ export class App implements ProjectHost {
 
     // Sliders stay left-to-right in Arabic too (time runs left to right on the dome
     // labels and in Ladybug); to be confirmed in student tests (spec open item 7).
-    el.append(
-      h("div", { class: "tb-group date", dir: "ltr" }, dayIn, monthSel, keyDates),
-      h("div", { class: "tb-group time", dir: "ltr" }, play, timeIn, this.els.timeLabel, quick, optsBtn),
-      this.els.sunTimes,
-    );
-    // The two sliders sit in the ribbon's view row (Irfan, 2026-12-18), small, without making it taller.
     const hours = h("div", { class: "month-ticks" }, ...["0", "6", "12", "18", "24"].map((x) => h("span", {}, x)));
-    clear(this.els.viewTime);
-    this.els.viewTime.append(
-      h("div", { class: "slider-wrap date", title: T.time.date }, date, months),
-      h("div", { class: "slider-wrap time", title: T.time.time }, time, hours),
+    el.append(
+      h("div", { class: "tb-group date" }, dayIn, monthSel, h("div", { class: "slider-wrap date", title: T.time.date }, date, months), keyDates),
+      h("div", { class: "tb-group time" }, play, timeIn, this.els.timeLabel, h("div", { class: "slider-wrap time", title: T.time.time }, time, hours), quick, optsBtn),
     );
     if (this.s.timeOptsOpen) el.append(this.timeOptionsPanel());
     this.renderTimeReadout();
@@ -1200,7 +1198,10 @@ export class App implements ProjectHost {
 
   private togglePlay() {
     this.s.playing = !this.s.playing;
-    this.els.play.textContent = this.s.playing ? t().time.pause : t().time.play;
+    const label = this.s.playing ? t().time.pause : t().time.play;
+    this.els.play.textContent = this.s.playing ? "❚❚" : "▶";
+    this.els.play.title = label;
+    this.els.play.setAttribute("aria-label", label);
     const token = ++this.playToken; // a quick Pause/Play must not start a second loop
     let last = performance.now();
     let carry = 0;
