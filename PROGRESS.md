@@ -307,3 +307,16 @@ Still open (need Irfan or a later stage):
 - Merged on main: thermal bridges, carbon (CLF 2025, DESNZ), panel scroll keep (PR 11), power-cut study (PR 12, src/architect/powercut, tab energy), site booklet + massing editor (PR 13), massing gumball + laptop GUI-check fixes (PR 16).
 - Code packs (src/architect/codepacks, data/codepacks): merged (PR 17) + verification round: 40 rows (ADL, AD O, Iraqi 501) + 13 Al Sa'fat v2.0 + 4 EDGE verified by laptop blind double-read; Al Sa'fat 2nd edition (Jan 2023) added as 33 verified rows (current; v2.0 rows superseded from 2023-01-01, no effective date stated in the document; it changed LT and the U for WWR >= 40 %). IECC C301.3 zone row stays pending (info only; numbers double-read, signs from one exact HTML read).
 - Traditional cooling (src/architect/cooling): DESIGN.md only, on branch claude/traditional-cooling-1796990142 (1326a28). Evaporative sizing waits for engines' padOutletTemp/padWaterLitresPerHour on main; sardab uses Kusuda-Achenbach (EPW files have no ground rows); badgir parked until analyses' src/ventilation/airflow.ts reaches main.
+
+## Site booklet: wind and solar pages, shoulder season (branch `claude/booklet-solar-wind-mbrioi`, 2026-12-18)
+- Building pages now: cover, sun (21 Jun, 21 Mar equinox, 21 Dec), radiation (hot season 1 May – 30 Sep and winter
+  Dec–Feb; the winter-versus-hot-season wall sentence compares per day), sky view, **wind and your building** (plan from
+  `StudyImages.plan` with walls coloured by how they face the summer prevailing wind and its arrows, facing table,
+  wind at roof and mid-height with `windAt`, suburbs terrain, notes on cross ventilation, shamal dust, winter wind;
+  the seasonal roses stay on the climate wind page with the building in their middle), **solar energy on your roof**
+  (the Solar energy tool's `runPv` on the study's roof cells with that panel's defaults: map, usable area, kWp, kWh,
+  kWh/kWp, monthly bars, share of the energy page's electricity when there is one; indicative, no prices).
+- Browser check (vite + Playwright, example 02, A4/A3 × EN/AR at 150 DPI): pages fit, no booklet warnings.
+- Open: the system counts only cells reaching 80 % of the best unshaded yield (the tool's rule), which on a flat roof
+  with parapets leaves a small area (example 02: 23 of 198 m²); the page also gives the whole-roof figure. Energy page
+  is hidden (energyYear), so the share sentence was only unit-tested. Not checked on the Windows laptop.

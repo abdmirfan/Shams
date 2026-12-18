@@ -211,10 +211,13 @@ export function windText(L: Lang, s: BuildingStudy, data: BookletData, rosesPage
     out.push(fill(P.prevailing, { dir: dname(d), pct: pct(L, sw.prevailingPct), shamal: pct(L, sw.shamalPct), v: num(L, sw.shamalSpeed, 1) }));
     const sum = (ds: WallDir[]) => ds.reduce((a, x) => a + (s.area[x] ?? 0), 0);
     const has = (ds: WallDir[]) => ds.filter((x) => (s.area[x] ?? 0) >= 0.5);
+    // Areas count every wall within 45°; the names only the main walls (a 1 m² return is not named).
+    const main = mainWalls(s);
     const win = has(nearDirs(d)), lee = has(nearDirs(opposite(d)));
+    const named = (ds: WallDir[]) => { const m = ds.filter((x) => main.includes(x)); return m.length ? m : ds; };
     if (win.length) out.push(fill(P.windward, {
-      area: num(L, sum(win)), walls: list(L, win.map(dname)),
-      opp: num(L, sum(lee)), lwalls: lee.length ? list(L, lee.map(dname)) : "–",
+      area: num(L, sum(win)), walls: list(L, named(win).map(dname)),
+      opp: num(L, sum(lee)), lwalls: lee.length ? list(L, named(lee).map(dname)) : "–",
     }));
     else out.push(P.noWindward);
     out.push(P.cross);
@@ -300,6 +303,7 @@ export function pvText(L: Lang, pv: SolarStudy, electricityKWh: number | null): 
   out.push(fill(P.area, { roof: num(L, pv.roofArea), usable: num(L, pv.usableArea) }));
   if (pv.kWp > 0 && pv.annual > 0) {
     out.push(fill(P.yield, { kWp: num(L, pv.kWp, 1), kwh: num(L, pv.annual), spec: num(L, pv.specific) }));
+    if (pv.usableArea < 0.9 * pv.roofArea && pv.allRoofKWh > pv.annual) out.push(fill(P.all, { all: num(L, pv.allRoofKWh) }));
     const order = pv.monthly.map((v, m) => ({ v, m })).sort((a, b) => b.v - a.v);
     const top = order[0], low = order[order.length - 1];
     out.push(fill(P.months, { top: monthLong(L, top.m), topV: num(L, top.v), low: monthLong(L, low.m), lowV: num(L, low.v) }));

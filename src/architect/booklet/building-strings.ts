@@ -87,9 +87,10 @@ export interface BuildingStrings {
   pvFigures: string;
   pvRows: { roof: string; usable: string; kWp: string; annual: string; specific: string; share: string };
   pvMonthly: string;
+  pvUnits: { m2: string; kWp: string; kWh: string; perKWp: string };
   pvMonthlyUnit: string;
   pvIndicative: string;
-  pvP: { area: string; yield: string; months: string; share: string; shareOver: string; tilt: string; dust: string };
+  pvP: { area: string; all: string; yield: string; months: string; share: string; shareOver: string; tilt: string; dust: string };
   pvNone: string;
   // sky page
   skyTitle: string;
@@ -168,7 +169,7 @@ export const EN: BuildingStrings = {
     groundJun: "On 21 June {p} of the ground around the building gets less than {x} h of direct sun: these are the places shaded through the hot day.",
     groundDec: "On 21 December {p} of the ground around the building gets at least {x} h of direct sun: these are the places with winter sun.",
   },
-  equinox: "21 March (equinox)",
+  equinox: "21 Mar (equinox)",
   radTitle: "Solar radiation on your building",
   summer: "Hot season (May–September)",
   winter: "Winter (December–February)",
@@ -187,12 +188,12 @@ export const EN: BuildingStrings = {
   facing: { windward: "Faces it", leeward: "Faces away", side: "Along it" },
   speedTitle: "Wind speed at your building",
   colWhere: "Where",
-  colSummerWind: "Summer mean (m/s)",
-  colShamalWind: "Shamal hours (m/s)",
+  colSummerWind: "Summer (m/s)",
+  colShamalWind: "Shamal (m/s)",
   rowStation: "Weather station, 10 m",
   rowRoof: "Roof, {h} m",
   rowHalf: "Mid-height, {h} m",
-  speedNote: "The file's 10 m wind over open country brought to each height over suburban ground with the ASHRAE power law (as EnergyPlus). Means over all summer hours (June–August), calms included.",
+  speedNote: "Mean wind speeds. The file's 10 m wind over open country brought to each height over suburban ground with the ASHRAE power law (as EnergyPlus). Means over all summer hours (June–August), calms included.",
   windP: {
     prevailing: "In summer (June–August) the wind comes most often from the {dir} ({pct} of hours). The shamal, the north-westerly wind of the Iraqi summer, blows in {shamal} of the summer hours at {v} m/s on average.",
     windward: "{area} m² of this building's walls face within 45° of that wind ({walls}): openings there take the wind in. {opp} m² face away from it ({lwalls}): openings there let it out.",
@@ -205,15 +206,17 @@ export const EN: BuildingStrings = {
   },
   pvTitle: "Solar energy on your roof",
   pvMapTitle: "Electricity from panels on the roof, per m² and year",
-  pvLegend: "kWh/m² per year",
+  pvLegend: "kWh/m²",
   pvLegendZero: "No panels",
   pvFigures: "Panels on the roof (indicative)",
-  pvRows: { roof: "Roof area that can carry panels", usable: "Of it, sunny enough (≥ 80 % of the best)", kWp: "Peak power of the panels", annual: "Electricity per year", specific: "Per kWp per year", share: "Share of the building's electricity" },
+  pvRows: { roof: "Roof area that can carry panels", usable: "Of it, sunny enough (≥ 80 %)", kWp: "Peak power of the panels", annual: "Electricity per year", specific: "Per kWp per year", share: "Share of the building's electricity" },
   pvMonthly: "Electricity by month",
+  pvUnits: { m2: "m²", kWp: "kWp", kWh: "kWh", perKWp: "kWh/kWp" },
   pvMonthlyUnit: "kWh",
   pvIndicative: "Indicative: Noor's estimate for planning, with fixed assumptions (methods page); a supplier's design, with real panel sizes, gaps and access paths, will place fewer panels. No prices: tariffs are not part of this booklet.",
   pvP: {
     area: "The roofs of this building have {roof} m² that can carry panels; {usable} m² of it gets at least 80 % of what the best unshaded panel would give. The rest is shaded by parapets, higher parts of the building, trees or neighbours.",
+    all: "Panels on the whole roof area would give about {all} kWh a year, at a lower yield per panel where the roof is shaded.",
     yield: "Panels laid on that area would have about {kWp} kWp and give about {kwh} kWh of electricity a year, {spec} kWh for each kWp.",
     months: "Output is highest in {top} ({topV} kWh) and lowest in {low} ({lowV} kWh): the sunny months are also the hot months, when air conditioning uses the most electricity.",
     share: "That is about {p} of the {e} kWh of electricity the energy page estimates for this building over a year (the panels give it by day; part is used at night or sent to the grid).",
@@ -333,13 +336,13 @@ export const AR: BuildingStrings = {
   windTitle: "الرياح ومبناك",
   windPlanCaption: "مبناك من الأعلى، والشمال إلى الأعلى، مع الرياح الصيفية السائدة",
   windNoPlan: "مسقط الجدران المحلَّلة، والشمال إلى الأعلى",
-  windLegend: { windward: "يواجه الرياح (ضمن 45°)", leeward: "يدير ظهره للرياح", side: "موازٍ للرياح", arrow: "الرياح الصيفية السائدة" },
+  windLegend: { windward: "يواجه الرياح (ضمن 45 درجة)", leeward: "يدير ظهره للرياح", side: "موازٍ للرياح", arrow: "الرياح الصيفية السائدة" },
   colFacing: "بالنسبة إلى رياح الصيف",
   facing: { windward: "يواجهها", leeward: "يدير ظهره لها", side: "موازٍ لها" },
   speedTitle: "سرعة الرياح عند مبناك",
   colWhere: "الموضع",
-  colSummerWind: "متوسط الصيف (م/ث)",
-  colShamalWind: "ساعات الشمال (م/ث)",
+  colSummerWind: "الصيف (م/ث)",
+  colShamalWind: "الشمال (م/ث)",
   rowStation: "محطة الأرصاد، 10 م",
   rowRoof: "السطح، {h} م",
   rowHalf: "منتصف الارتفاع، {h} م",
@@ -356,15 +359,17 @@ export const AR: BuildingStrings = {
   },
   pvTitle: "الطاقة الشمسية على سطحك",
   pvMapTitle: "الكهرباء من الألواح على السطح، لكل م² في السنة",
-  pvLegend: "كيلوواط ساعة/م² في السنة",
+  pvLegend: "كيلوواط ساعة/م²",
   pvLegendZero: "بلا ألواح",
   pvFigures: "الألواح على السطح (تقديرية)",
-  pvRows: { roof: "مساحة السطح الصالحة للألواح", usable: "منها مشمسة بما يكفي (80 % من الأفضل فأكثر)", kWp: "القدرة القصوى للألواح", annual: "الكهرباء في السنة", specific: "لكل كيلوواط ذروة في السنة", share: "نسبتها من كهرباء المبنى" },
+  pvRows: { roof: "مساحة السطح الصالحة للألواح", usable: "منها مشمسة بما يكفي (≥ 80 %)", kWp: "القدرة القصوى للألواح", annual: "الكهرباء في السنة", specific: "لكل كيلوواط ذروة في السنة", share: "نسبتها من كهرباء المبنى" },
   pvMonthly: "الكهرباء حسب الشهر",
+  pvUnits: { m2: "م²", kWp: "كيلوواط ذروة", kWh: "كيلوواط ساعة", perKWp: "كيلوواط ساعة/كيلوواط ذروة" },
   pvMonthlyUnit: "كيلوواط ساعة",
   pvIndicative: "تقديرية: تقدير نور للتخطيط بافتراضات ثابتة (صفحة الطرائق)؛ وتصميم المورِّد، بمقاسات الألواح الحقيقية والفواصل وممرات الوصول، سيضع ألواحًا أقل. لا أسعار: التعرفة ليست من هذه الكرّاسة.",
   pvP: {
     area: "في سطوح هذا المبنى {roof} م² صالحة لحمل الألواح؛ منها {usable} م² تعطي 80 % على الأقل مما يعطيه أفضل لوح غير مظلَّل. والباقي تظلّله الستائر أو الأجزاء الأعلى من المبنى أو الأشجار أو المباني المجاورة.",
+    all: "ولو غطّت الألواح مساحة السطح كلها لأعطت نحو {all} كيلوواط ساعة في السنة، بإنتاج أقل لكل لوح حيث يكون السطح مظلَّلًا.",
     yield: "الألواح الموضوعة على هذه المساحة تبلغ قدرتها نحو {kWp} كيلوواط ذروة، وتعطي نحو {kwh} كيلوواط ساعة من الكهرباء في السنة، أي {spec} كيلوواط ساعة لكل كيلوواط ذروة.",
     months: "يبلغ الإنتاج أعلاه في {top} ({topV} كيلوواط ساعة) وأدناه في {low} ({lowV} كيلوواط ساعة): فالأشهر المشمسة هي الأشهر الحارة نفسها، حين يستهلك التكييف أكبر قدر من الكهرباء.",
     share: "وهذا نحو {p} من {e} كيلوواط ساعة من الكهرباء التي تقدّرها صفحة الطاقة لهذا المبنى في السنة (تعطيها الألواح نهارًا؛ ويُستهلك جزء منها ليلًا أو يُرسل إلى الشبكة).",

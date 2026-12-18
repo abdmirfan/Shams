@@ -39,6 +39,8 @@ export interface SolarStudy {
   map: StudyMap;
   /** Roof area that may carry panels (cells facing up within 60° of vertical), m². */
   roofArea: number;
+  /** AC electricity per year if every roof cell carried panels, kWh (shaded cells included). */
+  allRoofKWh: number;
   /** Of it, the area reaching the usable share (the system), m². */
   usableArea: number;
   kWp: number;
@@ -96,7 +98,7 @@ export async function runSolarStudy(o: {
     };
     const s = run.system;
     return {
-      map, roofArea, usableArea: s.area, kWp: s.kWp, annual: s.annual, monthly: [...s.monthly], specific: s.specificYield,
+      map, roofArea, allRoofKWh: sum, usableArea: s.area, kWp: s.kWp, annual: s.annual, monthly: [...s.monthly], specific: s.specificYield,
       best: { tilt: run.sweep.best.tilt, azimuth: run.sweep.best.azimuth, specific: run.sweep.best.specific },
       lossFraction: run.lossFraction, soilingPct: SOLAR.losses.soiling,
     };
