@@ -30,8 +30,9 @@ export interface Legend {
   max: number;
   palette?: PaletteName;
   /**
-   * Colour for values <= min + 1e-6 when min is 0, i.e. "0 h". null = use
-   * the ramp. Default ZERO_GREY for sun hours via sunHoursLegend().
+   * Colour for values of (about) 0, i.e. "0 h" or "not used", whatever the
+   * legend range (a fixed range from 50 still shows 0 h grey, as its legend
+   * says). null = use the ramp. Default ZERO_GREY for sun hours via sunHoursLegend().
    */
   zeroColor?: RGB | null;
   /** Number of discrete colour bands; 0 or undefined = continuous. */
@@ -82,7 +83,7 @@ export function paletteRgb(t: number, palette: PaletteName = "ecotect"): RGB {
 /** Colour of a value under a legend, sRGB. */
 export function valueToRgb(value: number, legend: Legend): RGB {
   if (Number.isNaN(value)) return [...NO_DATA];
-  if (legend.zeroColor && legend.min === 0 && value <= 1e-6) return [...legend.zeroColor];
+  if (legend.zeroColor && Math.abs(value) <= 1e-6) return [...legend.zeroColor];
   const span = legend.max - legend.min;
   let t = span > 0 ? (value - legend.min) / span : 0;
   t = Math.min(1, Math.max(0, t));

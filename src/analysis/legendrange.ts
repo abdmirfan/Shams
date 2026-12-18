@@ -41,13 +41,19 @@ function evenTicks(min: number, max: number, count: number): number[] {
 
 /**
  * The legend to draw: `auto` (as made from the results) or the user's range and bands.
- * With bands the ticks are the band edges; without, "nice" ticks inside the range plus both ends.
+ * Ticks are always evenly spaced from min to max, because the on-screen legends space their labels
+ * evenly along the ramp: with bands they are the band edges; without, the "nice" ticks when they
+ * start and end exactly on min and max (0 to 1000 gives 0, 200, ... 1000), else `maxTicks` even values.
  */
 export function applyLegendRange<L extends Legend & { ticks: number[] }>(auto: L, s: LegendRangeSetting, maxTicks = 6): L {
   const steps = s.steps >= 2 ? s.steps : 0;
   if (s.mode !== "fixed" || !(s.max > s.min)) return { ...auto, steps: steps || undefined };
-  const ticks = steps
-    ? evenTicks(s.min, s.max, steps + 1)
-    : [...new Set([s.min, ...niceTicks(s.min, s.max, maxTicks).filter((v) => v > s.min && v < s.max), s.max])];
+  let ticks: number[];
+  if (steps) ticks = evenTicks(s.min, s.max, steps + 1);
+  else {
+    const nice = niceTicks(s.min, s.max, maxTicks);
+    const exact = nice.length >= 2 && Math.abs(nice[0] - s.min) < 1e-9 * (s.max - s.min) && Math.abs(nice[nice.length - 1] - s.max) < 1e-9 * (s.max - s.min);
+    ticks = exact ? nice : evenTicks(s.min, s.max, Math.max(2, maxTicks));
+  }
   return { ...auto, min: s.min, max: s.max, ticks, steps: steps || undefined };
 }

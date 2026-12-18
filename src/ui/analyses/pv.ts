@@ -601,7 +601,7 @@ export class PvPanel implements AnalysisPanel {
       );
     }
     d.append(
-      legendRangeControl(s.legendRange, this.result ? { min: 0, max: this.autoMax(this.result) } : null, (v) => { s.legendRange = v; this.changed(); this.refreshShown(); }, busy),
+      legendRangeControl(s.legendRange, this.result ? { min: 0, max: this.autoMax(this.result) } : null, (v) => { s.legendRange = v; this.changed(); if (this.result) this.refreshShown(); else this.host.rerenderPanel(); }, busy),
       h("label", { class: "field" }, T.sky, this.selectEl(busy, s.density, [[1, T.skyStandard], [2, T.skyHigh]] as [1 | 2, string][], (v) => (s.density = v))),
       h("label", { class: "field" }, fmt(T.cell, { u: displayUnit() }), h("input", {
         type: "number", min: "0", step: String(fromMetres(0.25)), class: "num", disabled: busy,
