@@ -108,7 +108,7 @@ function setViewBounds(host: AnalysisHost, blocks: Block[], fit: boolean) {
 
 export const MASSING_MODULE: AnalysisModule = {
   id: "massing",
-  tab: "sun",
+  tab: "model",
   title: () => mstr().title,
   create(host: AnalysisHost): AnalysisPanel {
     const deps = massingDeps(host) as MassingDeps & { client: MassClient };

@@ -34,7 +34,7 @@ export function carbonDeps(host: AnalysisHost): CarbonDeps {
 
 export const CARBON_MODULE: AnalysisModule = {
   id: "carbon",
-  tab: "reports",
+  tab: "energy",
   title: () => kstr().title,
   create(host: AnalysisHost): AnalysisPanel {
     const panel = new CarbonPanel(carbonDeps(host));

@@ -9,7 +9,7 @@ import { BridgePanel, bstr } from "./panel";
 
 export const BRIDGES_MODULE: AnalysisModule = {
   id: "thermalBridges",
-  tab: "reports",
+  tab: "energy",
   title: () => bstr().title,
   create(host: AnalysisHost): AnalysisPanel {
     const c = condensationDeps(host);

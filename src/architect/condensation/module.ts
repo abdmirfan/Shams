@@ -43,7 +43,7 @@ export function condensationDeps(host: AnalysisHost): CondensationDeps {
 
 export const CONDENSATION_MODULE: AnalysisModule = {
   id: "condensationCheck",
-  tab: "reports",
+  tab: "energy",
   title: () => cstr().title,
   create(host: AnalysisHost): AnalysisPanel {
     const panel = new CondensationPanel(condensationDeps(host));

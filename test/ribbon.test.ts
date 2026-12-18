@@ -23,3 +23,13 @@ describe("ribbon", () => {
     for (const k of Object.keys(en.ribbon)) expect((ar.ribbon as Record<string, string>)[k]).toBeTruthy();
   });
 });
+
+describe("ribbon placement (UI-5)", () => {
+  it("Massing is on Model & Site; Condensation, Thermal bridges and Carbon are not under Reports & Export", async () => {
+    const { ANALYSES } = await import("../src/ui/analyses/index");
+    const tab = (id: string) => ANALYSES.find((m) => m.id === id)?.tab;
+    expect(tab("massing")).toBe("model");
+    for (const id of ["condensationCheck", "thermalBridges", "carbon"]) expect(tab(id), id).toBe("energy");
+    expect(ANALYSES.filter((m) => m.tab === "reports").map((m) => m.id).sort()).toEqual(["codePacks", "siteBooklet"]);
+  });
+});
