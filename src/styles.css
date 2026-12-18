@@ -129,6 +129,13 @@ select, input[type="number"] { border: 1px solid var(--line); border-radius: 6px
 .vbtn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 32px; border: 0; background: transparent; padding: 0; border-radius: 6px; cursor: pointer; color: var(--ink); }
 .vbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .viewbar .display-select { margin-inline-start: 4px; }
+/* Date and time sliders at the end of the view row: compact, no taller than the icon buttons. */
+.view-time { display: flex; align-items: center; gap: 14px; margin-inline-start: auto; height: 32px; }
+.view-time .slider-wrap { flex: none; justify-content: center; }
+.view-time .slider-wrap.date { width: 190px; }
+.view-time .slider-wrap.time { width: 150px; }
+.view-time .slider { height: 14px; margin: 0; }
+.view-time .month-ticks { font-size: 8.5px; line-height: 10px; }
 .vbtn:hover { background: var(--hover2); }
 .viewbar .sep { width: 1px; align-self: stretch; background: var(--line); margin: 4px 6px; }
 .north-arrow { position: absolute; inset-block-end: 12px; inset-inline-start: 12px; pointer-events: none; }
@@ -153,8 +160,8 @@ table.kv td { text-align: end; font-variant-numeric: tabular-nums; padding: 3px 
 
 .timebar { grid-area: time; display: flex; align-items: center; gap: 22px; padding: 8px 14px 6px; background: var(--panel); border-block-start: 1px solid var(--line); flex-wrap: wrap; }
 .tb-group { display: flex; align-items: center; gap: 8px; }
-.tb-group.date { flex: 1.4; min-width: 320px; }
-.tb-group.time { flex: 1; min-width: 260px; }
+.tb-group.date { flex: none; }
+.tb-group.time { flex: none; }
 .tb-label { color: var(--muted); }
 .readout { min-width: 58px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .slider-wrap { flex: 1; display: flex; flex-direction: column; }
@@ -179,8 +186,6 @@ table.kv td { text-align: end; font-variant-numeric: tabular-nums; padding: 3px 
 .seg button.on { background: var(--accent); color: var(--accent-ink); }
 .small { font-size: 11.5px; }
 .sun-times { flex-basis: 100%; }
-.tb-group.time { min-width: 420px; }
-.tb-group.time .slider { min-width: 120px; }
 .readout { white-space: nowrap; }
 .small-btn { margin-inline-start: 10px; padding: 2px 8px; font-size: 12px; }
 .banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
