@@ -40,7 +40,7 @@ export function wallArea(s: BuildingStudy): number {
   return WALL_DIRS.reduce((a, d) => a + (s.area[d] ?? 0), 0);
 }
 
-/** Area of the hidden cells (building.ts EXPOSED_MIN), all and walls only (|n_z| ≤ 0.5), m². */
+/** Area of the hidden cells (building.ts isHidden), all and walls only (|n_z| ≤ 0.5), m². */
 export function hiddenArea(s: BuildingStudy): { all: number; walls: number } {
   const hi = GROUPS.indexOf("hidden");
   let all = 0, walls = 0;

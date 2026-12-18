@@ -16,7 +16,7 @@
  *   in the radiation trace (so a flipped face is counted on its real outer side); up-facing within
  *   60° of vertical = roof, down-facing within 60° = "down" (soffits), the rest = walls in eight
  *   45° compass sectors of the outward normal, true north from the site's north angle.
- * - Hidden surfaces: a wall or roof cell that sees (almost) no sky from its outer side (EXPOSED_MIN,
+ * - Hidden surfaces: a wall or roof cell that sees no sky patch at all from its outer side (isHidden,
  *   skyExposure: the same radiation trace, no extra rays) is "hidden": a party wall against a
  *   neighbour, an inner floor or wall of a multi-storey or IFC model. Hidden cells keep their colours on the
  *   pictures but count in no group mean, area, ranking or note, and the solar run leaves them out.
@@ -145,12 +145,14 @@ export function outwardSigns(trace: Pick<RadiationTrace, "grids" | "bits" | "dir
 }
 
 /**
- * A surface cell counts as exposed when it sees at least this share of what it would see in the
- * open (skyExposure): 5 %. One open Tregenza patch straight in front of a wall is about 3 %, so a
- * cell needs two or more; a party wall or an inner floor sees none (0 %), and an inner floor that
- * glimpses the sky through a window near the horizon stays well under 1 % (the cosine).
+ * A wall or roof cell is hidden when its rays reach none of the 145 sky patches in front of its outer
+ * side (skyExposure exactly 0): a party wall, an inner floor or wall of a closed model. Any visible
+ * patch counts, however small its weight: the bottom of a courtyard of height/width 4 sees only one
+ * to three near-zenith patches (about 0.5 % of an open wall's sky), and a share threshold (5 % was
+ * tried) dropped the lower courtyard walls even at height/width 2. Known limit: a room behind glass
+ * that lets the sun through (or an opening without glass) sees a few patches and still counts.
  */
-export const EXPOSED_MIN = 0.05;
+export const isHidden = (exposure: number) => !(exposure > 0);
 
 /**
  * How open each wall and roof cell is to the sky from its outer side (signs), 0..1: its sky view
@@ -197,14 +199,14 @@ export function groupOf(nx: number, ny: number, nz: number, northDeg: number): G
   return WALL_DIRS[Math.round(bearing(nx, ny, northDeg) / 45) % 8];
 }
 
-/** Group index of every cell (ground grids: "ground"; cells under EXPOSED_MIN of exposure: "hidden"). */
+/** Group index of every cell (ground grids: "ground"; wall and roof cells that see no sky (isHidden): "hidden"). */
 export function cellGroups(grids: AnalysisGrid[], signs: Int8Array[], northDeg: number, exposure?: Float32Array[]): Uint8Array[] {
   return grids.map((g, gi) => {
     const out = new Uint8Array(g.count);
     const gIdx = GROUP_INDEX.get("ground")!, hIdx = GROUP_INDEX.get("hidden")!;
     for (let c = 0; c < g.count; c++) {
       if (g.kind === "ground") { out[c] = gIdx; continue; }
-      if (exposure && exposure[gi][c] < EXPOSED_MIN) { out[c] = hIdx; continue; }
+      if (exposure && isHidden(exposure[gi][c])) { out[c] = hIdx; continue; }
       const k = signs[gi][c];
       out[c] = GROUP_INDEX.get(groupOf(k * g.normals[3 * c], k * g.normals[3 * c + 1], k * g.normals[3 * c + 2], northDeg))!;
     }

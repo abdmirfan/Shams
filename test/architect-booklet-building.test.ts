@@ -446,3 +446,39 @@ describe("tiles: number and unit stay inside the tile", () => {
     }
   });
 });
+
+// Review of BK-1: a share threshold (5 % of an open wall's sky) dropped the lower walls of deep
+// courtyards (H/W 2: 93 % of the bottom quarter; H/W 4: the lower half) as "no sky". Any visible sky
+// patch now counts; party walls and closed inner floors see none.
+describe("courtyard walls stay in the figures", () => {
+  function court(W: number, H: number, ring = 4): THREE.Group {
+    const root = new THREE.Group();
+    const o = W / 2 + ring / 2, L = W + 2 * ring;
+    const add = (w: number, d: number, x: number, y: number) => root.add(new THREE.Mesh(new THREE.BoxGeometry(w, d, H).translate(x, y, H / 2), new THREE.MeshBasicMaterial()));
+    add(L, ring, 0, o); add(L, ring, 0, -o); add(ring, W, o, 0); add(ring, W, -o, 0);
+    return root;
+  }
+  for (const hw of [2, 3, 4]) {
+    it(`height/width ${hw}: no courtyard wall cell is hidden; its whole area is in the wall groups`, async () => {
+      const W = 4, H = hw * W;
+      const st = await runBuildingStudy({ model: court(W, H), site: SITE, north: 0, weather: EPW, sceneRadius: 40, pool: fakePool(2) });
+      const hi = GROUPS.indexOf("hidden");
+      let courtArea = 0, hidden = 0, minExp = Infinity;
+      st.grids.forEach((g, gi) => {
+        if (g.kind === "ground") return;
+        for (let c = 0; c < g.count; c++) {
+          const [x, y] = [g.centroids[3 * c], g.centroids[3 * c + 1]];
+          if (Math.abs(g.normals[3 * c + 2]) > 0.5 || Math.abs(x) > W / 2 + 0.01 || Math.abs(y) > W / 2 + 0.01) continue;
+          courtArea += g.areas[c];
+          if (st.groups[gi][c] === hi) hidden += g.areas[c];
+          minExp = Math.min(minExp, st.exposure[gi][c]);
+        }
+      });
+      expect(courtArea).toBeCloseTo(4 * W * H, 0);
+      expect(hidden).toBe(0);
+      // The bottom cells see very little sky: under the old 5 % threshold they were dropped.
+      expect(minExp).toBeLessThan(0.05);
+      expect(minExp).toBeGreaterThan(0);
+    }, 120_000);
+  }
+});
