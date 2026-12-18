@@ -23,6 +23,7 @@ import { AR as AAR, EN as AEN } from "../annual/strings";
 
 const astrTitle = () => (lang() === "ar" ? EAR : EEN).title;
 import { pageSize } from "./build";
+import { boardFileName, boardImageMm, boardSize, buildBoard } from "./board";
 
 export const bbstr = (): BuildingStrings => (lang() === "ar" ? BAR : BEN);
 
@@ -115,8 +116,9 @@ export class BookletPanel {
     const T = bstr();
     clear(root);
     if (this.last && this.last.key !== this.deps.climateKey()) this.last = null;
+    const board = this.s.format === "board";
     const field = "display:flex;flex-direction:column;align-items:stretch;gap:4px;margin:6px 0";
-    const text = (label: string, key: "project" | "author" | "university" | "date", placeholder = "") =>
+    const text = (label: string, key: "project" | "author" | "university" | "supervisors" | "stage" | "date", placeholder = "") =>
       h("label", { style: field }, h("span", { class: "small" }, label),
         h("input", { type: "text", value: this.s[key], placeholder, maxLength: 200, style: "width:100%;min-width:0", oninput: (e: Event) => this.set(key, (e.target as HTMLInputElement).value) }));
     const sel = (label: string, opts: [string, string][], value: string, on: (v: string) => void) =>
@@ -127,15 +129,27 @@ export class BookletPanel {
       h("h2", {}, T.title),
       h("p", { class: "muted small" }, this.useModel() ? T.introModel : T.intro),
       ...this.modelControls(),
+      sel(T.format, [["booklet", T.formats.booklet], ["board", T.formats.board]], this.s.format, (v) => { this.set("format", v as BookletSettings["format"]); this.build(); }),
+      ...(board ? [h("p", { class: "muted small" }, T.boardIntro)] : []),
       h("h3", {}, T.titleBlock),
-      text(T.project, "project", this.defaultProject()),
-      text(T.author, "author"),
-      text(T.university, "university"),
-      text(T.date, "date", today()),
-      sel(T.paper, [["A4", T.papers.A4], ["A3", T.papers.A3]], this.s.paper, (v) => this.set("paper", v as "A4" | "A3")),
+      h("label", { class: "toggle" },
+        h("input", { type: "checkbox", checked: this.s.titleBlock, onchange: (e: Event) => { this.set("titleBlock", (e.target as HTMLInputElement).checked); this.build(); } }),
+        T.includeTitleBlock),
+      ...(this.s.titleBlock ? [
+        text(T.author, "author"),
+        text(T.project, "project", this.defaultProject()),
+        text(T.university, "university"),
+        text(T.supervisors, "supervisors"),
+        text(T.stage, "stage", T.stagePlaceholder),
+        text(T.date, "date", today()),
+      ] : []),
+      ...(board ? [
+        sel(T.paper, (["A2", "A1", "B1"] as const).map((p) => [p, T.boardPapers[p]] as [string, string]), this.s.boardPaper, (v) => this.set("boardPaper", v as BookletSettings["boardPaper"])),
+        sel(T.orientation, [["landscape", T.orientations.landscape], ["portrait", T.orientations.portrait]], this.s.boardOrientation, (v) => this.set("boardOrientation", v as BookletSettings["boardOrientation"])),
+      ] : [sel(T.paper, [["A4", T.papers.A4], ["A3", T.papers.A3]], this.s.paper, (v) => this.set("paper", v as "A4" | "A3"))]),
       sel(T.language, [["ui", T.languages.ui], ["en", T.languages.en], ["ar", T.languages.ar]], this.s.lang, (v) => this.set("lang", v as BookletSettings["lang"])),
       sel(T.quality, [["150", T.qualities["150"]], ["300", T.qualities["300"]]], String(this.s.dpi), (v) => this.set("dpi", Number(v) as 150 | 300)),
-      h("button", { type: "button", class: "btn primary", disabled: this.busy, onclick: () => void this.make() }, this.busy ? T.building : T.build),
+      h("button", { type: "button", class: "btn primary", disabled: this.busy, onclick: () => void this.make() }, this.busy ? T.building : board ? T.buildBoard : T.build),
       h("p", { class: "muted small", role: "status", "aria-live": "polite" }, this.status),
       h("h3", {}, T.contents),
       h("ol", { class: "small", style: "padding-inline-start:20px" }, ...(this.useModel()
@@ -196,9 +210,16 @@ export class BookletPanel {
     } finally {
       this.readingModel = false;
     }
-    const { mm } = pageSize(s.paper);
     const k = s.dpi / 25.4;
-    const map = mapImageMm(mm.w, mm.h), cov = coverImageMm(mm.w, mm.h);
+    let map: { w: number; h: number }, cov: { w: number; h: number };
+    if (s.format === "board") {
+      const { mm } = boardSize(s.boardPaper, s.boardOrientation);
+      ({ map, cover: cov } = boardImageMm(mm.w, mm.h, s.boardOrientation));
+    } else {
+      const { mm } = pageSize(s.paper);
+      map = mapImageMm(mm.w, mm.h);
+      cov = coverImageMm(mm.w, mm.h);
+    }
     const cap = (w: number, h: number) => { const f = Math.min(1, MAX_IMAGE_PX / Math.max(w, h)); return { w: Math.round(w * f), h: Math.round(h * f) }; };
     let images: StudyImages | null = null;
     let note: string | undefined;
@@ -258,15 +279,21 @@ export class BookletPanel {
       const part = result ? await this.buildingPart(result.epw, s, ctrl.signal, task) : null;
       if (ctrl.signal.aborted) throw new AbortedError();
       const base = part?.bld ? 0.55 : 0;
-      const out = await buildBooklet({
-        text, paper: s.paper, dpi: s.dpi, lang: bookLang, signal: ctrl.signal, bld: part?.bld, energy: part?.energy, result,
+      const common = {
+        text, dpi: s.dpi, lang: bookLang, signal: ctrl.signal, bld: part?.bld, energy: part?.energy, result,
         client,
-        meta: { project: s.project.trim() || this.deps.projectName?.() || "", author: s.author, university: s.university, date: s.date || today(), city: siteName, future: this.deps.future() },
-        onProgress: (stage, f) => task?.update(stage, base + (1 - base) * f),
-      });
+        meta: { project: s.project.trim() || this.deps.projectName?.() || "", author: s.author, university: s.university, supervisors: s.supervisors, stage: s.stage, titleBlock: s.titleBlock, date: s.date || today(), city: siteName, future: this.deps.future() },
+        onProgress: (stage: string, f: number) => task?.update(stage, base + (1 - base) * f),
+      };
+      const board = s.format === "board";
+      const out = board
+        ? await buildBoard({ ...common, paper: s.boardPaper, orientation: s.boardOrientation })
+        : await buildBooklet({ ...common, paper: s.paper });
       this.last = { key, data: out.data };
       task?.done();
-      const where = await this.deps.save(bookletFileName(site.id, s.paper, bookLang, s.project.trim() || this.deps.projectName?.() || ""), out.blob);
+      const proj = s.project.trim() || this.deps.projectName?.() || "";
+      const name = board ? boardFileName(site.id, `${s.boardPaper}-${s.boardOrientation}`, bookLang, proj) : bookletFileName(site.id, s.paper, bookLang, proj);
+      const where = await this.deps.save(name, out.blob);
       this.status = [where == null ? T.notSaved : fill(T.saved, { where }), part?.note].filter(Boolean).join(" ");
     } catch (e) {
       if (e instanceof AbortedError || e instanceof CancelledError || (e as Error)?.name === "AbortError") this.status = T.cancelled;

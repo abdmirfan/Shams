@@ -440,3 +440,21 @@ describe("strings (EN / AR parity)", () => {
   });
 });
 
+
+describe("title block and board settings", () => {
+  it("cover rows keep only filled fields, in order, and none when left off", async () => {
+    const { coverRows } = await import("../src/architect/booklet/pages");
+    const { langFor } = await import("../src/architect/booklet/format");
+    const S = langFor("en").S;
+    const meta = { project: "Court house", author: "Sara", university: "", supervisors: "Dr. A", stage: " ", date: "2026-12-18", city: "Baghdad" };
+    expect(coverRows(S, meta).map((r) => r[1])).toEqual(["Sara", "Court house", "Dr. A", "2026-12-18"]);
+    expect(coverRows(S, { ...meta, titleBlock: false })).toEqual([]);
+  });
+  it("normalizes the board and title-block settings", () => {
+    const d = defaultSettings();
+    expect(d).toMatchObject({ format: "booklet", boardPaper: "A1", boardOrientation: "landscape", titleBlock: true, supervisors: "", stage: "" });
+    expect(normalizeSettings({ format: "board", boardPaper: "B1", boardOrientation: "portrait", titleBlock: false, supervisors: "x", stage: "Final" }))
+      .toMatchObject({ format: "board", boardPaper: "B1", boardOrientation: "portrait", titleBlock: false, supervisors: "x", stage: "Final" });
+    expect(normalizeSettings({ format: "poster", boardPaper: "A0", boardOrientation: "diagonal" })).toMatchObject({ format: "booklet", boardPaper: "A1", boardOrientation: "landscape" });
+  });
+});

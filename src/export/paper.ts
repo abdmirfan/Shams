@@ -4,7 +4,7 @@
  * Pure functions (no DOM), unit-tested in test/export.test.ts.
  */
 
-export type Paper = "A4" | "A3" | "A2" | "A1";
+export type Paper = "A4" | "A3" | "A2" | "A1" | "B1";
 export type Orientation = "portrait" | "landscape";
 export type ExportFormat = "png" | "jpeg" | "pdf" | "csv";
 
@@ -18,6 +18,8 @@ export const PAPER_MM: Record<Paper, [number, number]> = {
   A3: [297, 420],
   A2: [420, 594],
   A1: [594, 841],
+  /** ISO 216 B1 (common for architecture boards). */
+  B1: [707, 1000],
 };
 
 export const MM_PER_INCH = 25.4;

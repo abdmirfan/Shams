@@ -13,7 +13,7 @@ import { pct } from "./format";
 import { iso, nf, num, type Lang } from "./format";
 import { IMAGE_ASPECT, type MapKey, type StudyImages, type ViewKey } from "./views";
 import {
-  ACCENT, chrome, cols, content, GRID, heading, INK, landscape, LINE, MUTED, para, paraHeight, SOFT, startX, T, table,
+  ACCENT, chrome, cols, content, coverRows, GRID, heading, INK, landscape, LINE, MUTED, para, paraHeight, SOFT, startX, T, table,
   type PageEnv, type PageSpec, type Rect,
 } from "./pages";
 import { fill } from "./strings";
@@ -27,8 +27,8 @@ export interface BuildingPageData {
   images: StudyImages | null;
 }
 
-const LEG_W = 22; // legend column, mm
-const GAP = 4;
+export const LEG_W = 22; // legend column, mm
+export const GAP = 4;
 
 /** Size of one map picture on the page, mm, for a page of W × H mm (the renderer draws at this size). */
 export function mapImageMm(W: number, H: number): { w: number; h: number } {
@@ -46,8 +46,8 @@ export function coverImageMm(W: number, H: number): { w: number; h: number } {
 // ------------------------------------------------------------------ drawing helpers
 
 /** Vertical colour legend in mm (ramp, ticks, optional zero swatch), as the screen legend. Returns its height. */
-function legend(e: PageEnv, x: number, y: number, title: string, L: Legend & { ticks: number[] }, zero?: string): number {
-  const g = e.g, rampH = 38, rampW = 3.4;
+export function legend(e: PageEnv, x: number, y: number, title: string, L: Legend & { ticks: number[] }, zero?: string, rampH = 38): number {
+  const g = e.g, rampW = 3.4;
   T(e, title, e.L.rtl ? x + LEG_W : x, y + 2.6, { size: 2.3, weight: 600 });
   const y0 = y + 5;
   const n = 120;
@@ -74,7 +74,7 @@ function legend(e: PageEnv, x: number, y: number, title: string, L: Legend & { t
 }
 
 /** Small north arrow (mm): ring, head pointing at `angle` (radians clockwise from up), letter. */
-function northArrow(e: PageEnv, cx: number, cy: number, angle: number) {
+export function northArrow(e: PageEnv, cx: number, cy: number, angle: number) {
   const g = e.g, r = 3;
   g.save();
   g.fillStyle = "rgba(255,255,255,0.9)"; g.strokeStyle = MUTED; g.lineWidth = 0.15;
@@ -87,7 +87,7 @@ function northArrow(e: PageEnv, cx: number, cy: number, angle: number) {
 }
 
 /** One picture with a frame, or a grey box when there is none. */
-function picture(e: PageEnv, img: CanvasImageSource | null | undefined, r: Rect) {
+export function picture(e: PageEnv, img: CanvasImageSource | null | undefined, r: Rect) {
   const g = e.g;
   if (img) g.drawImage(img, r.x, r.y, r.w, r.h);
   else { g.fillStyle = SOFT; g.fillRect(r.x, r.y, r.w, r.h); }
@@ -96,7 +96,7 @@ function picture(e: PageEnv, img: CanvasImageSource | null | undefined, r: Rect)
 }
 
 /** A row of the two views of one map with their captions; returns the y below. Views in reading order. */
-function mapRow(e: PageEnv, key: MapKey, title: string, r: { x: number; y: number; w: number }, img: { w: number; h: number }): number {
+export function mapRow(e: PageEnv, key: MapKey, title: string, r: { x: number; y: number; w: number }, img: { w: number; h: number }): number {
   const B = bs(e.L), ims = e.bld?.images;
   T(e, title, startX(e, { ...r, h: 0 }), r.y + 3, { size: 2.9, weight: 600 });
   const y = r.y + 4.5;
@@ -112,14 +112,15 @@ function mapRow(e: PageEnv, key: MapKey, title: string, r: { x: number; y: numbe
 }
 
 const LEGEND_KIND: Record<MapKey, "sun" | "rad" | "svf" | "pv"> = { sunJun: "sun", sunMar: "sun", sunDec: "sun", radSummer: "rad", radWinter: "rad", svf: "svf", pv: "pv" };
-function legendFor(e: PageEnv, key: MapKey, x: number, y: number): number {
+/** The legend of a map (its own palette and ticks), with the see-through note when context was ghosted; returns its height. */
+export function legendFor(e: PageEnv, key: MapKey, x: number, y: number, rampH = 38, ghostNote = true): number {
   const B = bs(e.L), m = studyMap(e.bld!.study, key);
   if (!m) return 0;
   const kind = LEGEND_KIND[key];
   const title = { sun: B.legendSun, rad: B.legendRad, svf: B.legendSvf, pv: B.pvLegend }[kind];
   const zero = kind === "sun" ? B.legendSunZero : kind === "pv" ? B.pvLegendZero : undefined;
-  const h = legend(e, x, y, title, m.legend, zero);
-  if (!e.bld?.images?.ghosted) return h;
+  const h = legend(e, x, y, title, m.legend, zero, rampH);
+  if (!ghostNote || !e.bld?.images?.ghosted) return h;
   const r = { x, y: y + h + 3, w: LEG_W, h: 0 };
   return para(e, B.ghostNote, r, r.y, 2.1, { color: MUTED }) - y;
 }
@@ -205,9 +206,8 @@ export function buildingCover(): PageSpec {
     let ty = land ? y : imgR.y + imgR.h + 9;
     const textR = land ? right : c;
     // Title block.
-    ty = table(e, textR, ty, [{ w: 1 }, { w: 2.4, align: "start" }], null, [
-      [S.project, meta.project || "–"], [S.author, meta.author || "–"], [S.university, meta.university || "–"], [S.date, meta.date || "–"],
-    ], { size: 2.8, rowH: 5.2, bold: new Set([0]) }) + 6;
+    const blockRows = coverRows(S, meta);
+    if (blockRows.length) ty = table(e, textR, ty, [{ w: 1 }, { w: 2.4, align: "start" }], null, blockRows, { size: 2.8, rowH: 5.2, bold: new Set([0]) }) + 6;
     // Findings.
     ty = heading(e, B.findingsTitle, textR, ty, 3.6);
     const fs = findings(L, st);
@@ -360,7 +360,7 @@ export function towardsSource(fromDeg: number): [number, number] {
  * or, without one, the roof cells; the wall cells over it coloured by how they stand to the summer
  * wind, and three arrows of the prevailing summer wind coming in from its side.
  */
-function windPlan(e: PageEnv, cx: number, cy: number, R: number) {
+export function windPlan(e: PageEnv, cx: number, cy: number, R: number) {
   const g = e.g, st = e.bld!.study, L = e.L;
   const rp = R * 0.7;
   g.fillStyle = "#fff"; g.strokeStyle = LINE; g.lineWidth = 0.2;
@@ -419,7 +419,7 @@ function windPlan(e: PageEnv, cx: number, cy: number, R: number) {
 }
 
 /** Legend of the plan: the three façade colours and the arrow; returns the y below. */
-function windLegend(e: PageEnv, r: Rect, y: number): number {
+export function windLegend(e: PageEnv, r: Rect, y: number): number {
   const B = bs(e.L), g = e.g, rtl = e.L.rtl, sx = startX(e, r), d = rtl ? -1 : 1;
   const items: [string, string, boolean][] = [
     [B.windLegend.arrow, ACCENT, true], [B.windLegend.windward, FACING_COLOR.windward, false],
@@ -480,7 +480,7 @@ export function windPage(): PageSpec {
 // ------------------------------------------------------------------ solar energy page
 
 /** Monthly bars (months left to right in both languages, as the climate charts); returns the y below. */
-function monthBars(e: PageEnv, r: Rect, y: number, values: number[], unit: string): number {
+export function monthBars(e: PageEnv, r: Rect, y: number, values: number[], unit: string): number {
   const g = e.g, L = e.L;
   const h = r.h, top = y + 3, base = y + h - 5;
   const max = Math.max(1e-9, ...values);
