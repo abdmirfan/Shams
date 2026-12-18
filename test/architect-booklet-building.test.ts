@@ -133,6 +133,19 @@ describe("lone 10 m box in Baghdad", () => {
     expect(mean(box.sunDec, "roof")).toBeCloseTo((dec.sunset - dec.sunrise), 0);
   });
 
+  it("sun hours and radiation leave the ground out (maps, scales, figures); the sky view keeps it", () => {
+    for (const m of [box.sunJun, box.sunMar, box.sunDec, box.radSummer, box.radWinter]) {
+      expect(m.surfacesOnly).toBe(true);
+      expect(m.groups.ground).toBeUndefined();
+      // Figures over the surfaces only: the hottest roof cell is the top of the scale's data.
+      const surf = box.grids.flatMap((g, i) => (g.kind === "ground" ? [] : Array.from(m.values[i])));
+      expect(m.max).toBeCloseTo(Math.max(...surf), 5);
+      expect(m.legend.max).toBeGreaterThanOrEqual(m.max - 1e-6);
+    }
+    expect(box.svf.surfacesOnly).toBeUndefined();
+    expect(box.svf.groups.ground).toBeDefined();
+  });
+
   it("equinox: the roof's sun hours lie between the two solstices (about 12 h)", () => {
     expect(mean(box.sunMar, "roof")).toBeGreaterThan(mean(box.sunDec, "roof"));
     expect(mean(box.sunMar, "roof")).toBeLessThan(mean(box.sunJun, "roof"));

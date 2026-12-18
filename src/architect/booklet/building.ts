@@ -5,7 +5,9 @@
  * - One grid for everything (SunHoursPool.prepare: analysis surfaces + ground outside the
  *   buildings, the tools' automatic cell size), so every map and table shares cells.
  * - Sun hours on 21 June, 21 March (equinox) and 21 December, 4 samples per hour (the Sun Hours
- *   tool's presets).
+ *   tool's presets), on the building's surfaces only (the ground grid is not run: its values are 0).
+ * - Sun hours and radiation describe the building alone: their maps, colour scales and figures leave
+ *   the ground out (surfacesOnly); the sky view keeps the ground at 1.1 m.
  * - Radiation (kWh/m²) for the hot season (1 May - 30 Sep, Baghdad's months with mean daily
  *   maxima above about 35 °C) and winter (1 Dec - 28 Feb), Perez sky of 145 patches, ground
  *   reflectance 0.2 (the Radiation tool's defaults); one ray trace, two skies. The map keys keep
@@ -75,6 +77,8 @@ export type GroupStats = Partial<Record<GroupKey, GroupStat>>;
 
 export interface StudyMap {
   values: Float32Array[];
+  /** The ground grid is not part of this map: not drawn, not in the colour scale or any figure. */
+  surfacesOnly?: boolean;
   legend: Legend & { ticks: number[] };
   groups: GroupStats;
   mean: number;
@@ -237,9 +241,16 @@ function areas(grids: AnalysisGrid[], groups: Uint8Array[]): Partial<Record<Grou
   return out;
 }
 
-function mapOf(grids: AnalysisGrid[], groups: Uint8Array[], values: Float32Array[], legend: Legend & { ticks: number[] }): StudyMap {
-  const s = gridStats(grids, values);
-  return { values, legend, groups: groupStats(grids, groups, values), mean: s.mean, min: s.min, max: s.max };
+function mapOf(grids: AnalysisGrid[], groups: Uint8Array[], values: Float32Array[], legend: Legend & { ticks: number[] }, surfacesOnly = false): StudyMap {
+  const keep = grids.map((g) => !surfacesOnly || g.kind !== "ground");
+  const sel = <T>(a: T[]) => a.filter((_, i) => keep[i]);
+  const s = gridStats(sel(grids), sel(values));
+  return { values, legend, groups: groupStats(sel(grids), sel(groups), sel(values)), mean: s.mean, min: s.min, max: s.max, ...(surfacesOnly ? { surfacesOnly } : {}) };
+}
+
+/** Values of the surface grids only (the ground grids left out), in grid order. */
+function surfaceValues(grids: AnalysisGrid[], values: Float32Array[]): Float32Array[] {
+  return values.filter((_, i) => grids[i].kind !== "ground");
 }
 
 function merged(a: Float32Array[], b: Float32Array[]): Float32Array {
@@ -292,12 +303,16 @@ export async function runBuildingStudy(o: StudyInput): Promise<BuildingStudy> {
   const groups = cellGroups(grids, signs, o.north, exposure);
   P("radiation", 1);
 
-  // Sun hours on the two solstices and the equinox.
+  // Sun hours on the two solstices and the equinox, on the building's surfaces only (the ground
+  // grid gets zeros: no sun-hours map, scale or figure reads it).
+  const surf = grids.filter((g) => g.kind !== "ground");
+  const withGround = (v: Float32Array[]) => { let i = 0; return grids.map((g) => (g.kind === "ground" ? new Float32Array(g.count) : v[i++])); };
   const sunOf = (d: { month: number; day: number }) => sunVectors({ lat: o.site.lat, lon: o.site.lon, tz: o.site.tz, northDeg: o.north },
     { startMonth: d.month, startDay: d.day, endMonth: d.month, endDay: d.day, startHour: 0, endHour: 23, timestep: S.timestep });
-  const jun = await sunHoursOnGrids({ pool, grids, maxAbs: prep.maxAbs, sun: sunOf(S.sunDays.jun), signal: o.signal, onProgress: (f) => P("sun", f / 3) });
-  const mar = await sunHoursOnGrids({ pool, grids, maxAbs: prep.maxAbs, sun: sunOf(S.sunDays.mar), signal: o.signal, onProgress: (f) => P("sun", (1 + f) / 3) });
-  const dec = await sunHoursOnGrids({ pool, grids, maxAbs: prep.maxAbs, sun: sunOf(S.sunDays.dec), signal: o.signal, onProgress: (f) => P("sun", (2 + f) / 3) });
+  const junS = await sunHoursOnGrids({ pool, grids: surf, maxAbs: prep.maxAbs, sun: sunOf(S.sunDays.jun), signal: o.signal, onProgress: (f) => P("sun", f / 3) });
+  const marS = await sunHoursOnGrids({ pool, grids: surf, maxAbs: prep.maxAbs, sun: sunOf(S.sunDays.mar), signal: o.signal, onProgress: (f) => P("sun", (1 + f) / 3) });
+  const decS = await sunHoursOnGrids({ pool, grids: surf, maxAbs: prep.maxAbs, sun: sunOf(S.sunDays.dec), signal: o.signal, onProgress: (f) => P("sun", (2 + f) / 3) });
+  const [jun, mar, dec] = [junS, marS, decS].map((r) => ({ ...r, values: withGround(r.values) }));
 
   // Sky view factor.
   P("sky", 0);
@@ -315,20 +330,21 @@ export async function runBuildingStudy(o: StudyInput): Promise<BuildingStudy> {
   const roofMask = groups.map((gr) => Uint8Array.from(gr, (k) => (k === roofI ? 1 : 0)));
   const pv = await runSolarStudy({ pool, grids, maxAbs: prep.maxAbs, weather: o.weather, north: o.north, roofs: roofMask, signal: o.signal, onProgress: (f) => P("solar", f) });
 
-  const sunLegend = sunHoursLegend(merged([...jun.values, ...mar.values], dec.values), 6, paletteFor("sunHours"));
+  // Scales from the building's surfaces alone (the ground is not on these maps).
+  const sunLegend = sunHoursLegend(merged([...junS.values, ...marS.values], decS.values), 6, paletteFor("sunHours"));
   // One scale for both seasons (and one for both days), so the colours compare across maps.
-  const radMax = Math.max(gridStats(grids, radS).max, gridStats(grids, radW).max);
+  const radMax = Math.max(gridStats(surf, surfaceValues(grids, radS)).max, gridStats(surf, surfaceValues(grids, radW)).max);
   const nr = niceRange(0, radMax > 0 ? radMax : 1, 6);
   const radLegend = { min: nr.min, max: nr.max, ticks: nr.ticks, palette: paletteFor("radiation"), zeroColor: null };
   const sv = niceRange(0, 1, 6);
   const svfLegend = { min: 0, max: 1, ticks: sv.ticks, palette: paletteFor("radiation") };
   return {
     grids, groups, exposure, area: areas(grids, groups), cellSize: grids[0].size, coarsened: grids.some((g) => g.coarsened), cells: grids.reduce((n, g) => n + g.count, 0),
-    sunJun: mapOf(grids, groups, jun.values, sunLegend),
-    sunMar: mapOf(grids, groups, mar.values, sunLegend),
-    sunDec: mapOf(grids, groups, dec.values, sunLegend),
-    radSummer: mapOf(grids, groups, radS, radLegend),
-    radWinter: mapOf(grids, groups, radW, radLegend),
+    sunJun: mapOf(grids, groups, jun.values, sunLegend, true),
+    sunMar: mapOf(grids, groups, mar.values, sunLegend, true),
+    sunDec: mapOf(grids, groups, dec.values, sunLegend, true),
+    radSummer: mapOf(grids, groups, radS, radLegend, true),
+    radWinter: mapOf(grids, groups, radW, radLegend, true),
     svf: mapOf(grids, groups, svf, svfLegend),
     trees: jun.trees,
     rayOffset: Math.max(trace.rayOffset, jun.rayOffset, mar.rayOffset, dec.rayOffset),

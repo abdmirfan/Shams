@@ -63,11 +63,13 @@ export function northOnScreen(cam: THREE.Camera, northDeg: number): number {
   return Math.atan2((p.x - o.x) * aspect, p.y - o.y);
 }
 
-/** Meshes of one map, drawn as the tools draw theirs (smooth colours, ground cells lifted a hair). */
+/** Meshes of one map, drawn as the tools draw theirs (smooth colours, ground cells lifted a hair); a surfaces-only map leaves the ground grid out. */
 async function mapMeshes(pool: SunHoursPool, study: BuildingStudy, map: StudyMap, lift: number, signal?: AbortSignal): Promise<THREE.Group> {
-  const arrays = await pool.draw(study.grids, map.values, true, { signal });
+  const idx = study.grids.map((_, i) => i).filter((i) => !map.surfacesOnly || study.grids[i].kind !== "ground");
+  const grids = idx.map((i) => study.grids[i]);
+  const arrays = await pool.draw(grids, idx.map((i) => map.values[i]), true, { signal });
   const g = new THREE.Group();
-  study.grids.forEach((grid, i) => {
+  grids.forEach((grid, i) => {
     const mesh = new THREE.Mesh(drawGeometry(arrays[i]), resultMaterial(map.legend));
     mesh.userData.noAO = true;
     if (grid.kind === "ground") mesh.position.z = lift;
