@@ -161,7 +161,7 @@ select, input[type="number"] { border: 1px solid var(--line); border-radius: 6px
 .banner { position: absolute; inset-block-end: 12px; inset-inline: 70px 12px; background: var(--warn-bg); color: var(--warn-ink); border: 1px solid var(--warn-line); border-radius: 8px; padding: 8px 12px; }
 .dropzone { position: absolute; inset: 16px; border: 2px dashed var(--accent); border-radius: 12px; background: var(--dropzone-bg); display: grid; place-items: center; font-size: 16px; pointer-events: none; }
 
-.panel { grid-area: panel; background: var(--panel); border-inline-start: 1px solid var(--line); padding: 12px 14px; overflow-y: auto; }
+.panel { grid-area: panel; background: var(--panel); border-inline-start: 1px solid var(--line); padding: 12px 14px; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; }
 .panel h2 { font-size: 15px; margin: 0 0 10px; }
 .panel h3 { font-size: 13px; margin: 14px 0 4px; }
 .panel .file { color: var(--muted); word-break: break-all; margin: 0 0 6px; }

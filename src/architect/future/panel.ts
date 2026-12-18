@@ -96,8 +96,8 @@ export class FuturePanel {
       sel(T.scenario, "scenario", [["ssp245", T.scenarios.ssp245], ["ssp585", T.scenarios.ssp585]]),
       sel(T.horizon, "horizon", [["2050", T.horizons["2050"]], ["2080", T.horizons["2080"]]]),
       sel(T.ensemble, "ensemble", [["screened", T.ensembles.screened], ["all", T.ensembles.all]]),
-      this.credits(T),
       this.resultsEl,
+      this.credits(T),
     );
     if (rerun || (!this.view && !this.busy)) void this.compute();
     else if (this.busy) this.resultsEl.append(h("p", { class: "muted" }, T.loading));
