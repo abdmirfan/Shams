@@ -32,7 +32,7 @@ import {
 import { STACKED_FACES } from "../../analysis/context";
 import { collectMeshInputs, drawGeometry, modelGroundZ } from "../../analysis/prepare";
 import { loadBuiltinClimate } from "../../climate/builtin";
-import { csvParts, type Cell } from "../../export/csv";
+import { csvFileName, csvParts, type Cell } from "../../export/csv";
 import { APP_VERSION, ERA5_CITATION, ERA5_CREDIT } from "../../export/credits";
 import { pickSaveTarget } from "../../export/save";
 import { fmt, t } from "../../i18n";
@@ -903,8 +903,13 @@ export class PvPanel implements AnalysisPanel {
     try {
       const { site, north, release } = this.host.site();
       const thermal = r.used.mode === "thermal";
+      const rep = this.host.model()?.userData.report as { fileName?: string } | undefined;
+      const pname = this.host.services.projectName?.() ?? "";
       const head = [
         `Noor ${APP_VERSION} - ${thermal ? "solar hot water" : "photovoltaic"} yield`,
+        `Project: ${pname || "-"}`,
+        `Model file: ${rep?.fileName ?? "-"}`,
+        `Model SHA-256: ${this.host.services.modelSha?.() ?? "not available"}`,
         `Site: ${site.name.en}, lat ${site.lat.toFixed(4)}, lon ${site.lon.toFixed(4)}, UTC+${site.tz}, north angle ${north} deg`,
         `Climate file: ${r.climateLabel}${release ? ` (release ${release})` : ""}`,
         `Surfaces: ${r.used.surfaces}; ${thermal ? `collector ${r.used.collector}` : `module ${r.used.module}`}; ${r.rack ? `racks on flat roofs, tilt ${fnum(r.rack.tilt, 1)} deg, azimuth ${fnum(r.rack.azimuth, 0)} deg` : "flush mounting"}`,
@@ -918,18 +923,18 @@ export class PvPanel implements AnalysisPanel {
         ERA5_CREDIT, ERA5_CITATION,
       ];
       const between = async () => { await tick(); };
-      const cells = await pickSaveTarget(`${T.fileCells}.csv`, { name: "CSV", ext: "csv" }, T.saveTitle);
+      const cells = await pickSaveTarget(csvFileName(pname, T.fileCells), { name: "CSV", ext: "csv" }, T.saveTitle);
       if (!cells) return;
       const cellComments = [...head, "One row per grid cell. poa = plane-of-array irradiance before reflection; specific = kWh per kWp (PV) or per m2 of aperture (hot water); per_area = kWh per m2 of surface; usable = reaches 80 % of the best unshaded yield", "Coordinates: metres, Noor model axes", `Exported: ${new Date().toISOString()}`];
       await cells.write(new Blob((await csvParts(cellComments, CELL_COLUMNS, cellRows(r.grids, r.run), between)) as BlobPart[], { type: "text/csv;charset=utf-8" }));
-      const hourly = await pickSaveTarget(`${T.fileHourly}.csv`, { name: "CSV", ext: "csv" }, T.saveTitle);
+      const hourly = await pickSaveTarget(csvFileName(pname, T.fileHourly), { name: "CSV", ext: "csv" }, T.saveTitle);
       let text = cells.label;
       if (hourly) {
         const hc = [...head, `Hourly ${thermal ? "useful heat" : "AC output"} of the whole system, kW. hour_of_year counts from 1 (1 = 00:00 to 01:00 on 1 January); hour_of_day counts from 0 (0 = 00:00 to 01:00); record_start is that hour as a clock time. Local standard time`, `Exported: ${new Date().toISOString()}`];
         await hourly.write(new Blob((await csvParts(hc, HOURLY_COLUMNS, hourlyRows(r.run.system.hourly), between)) as BlobPart[], { type: "text/csv;charset=utf-8" }));
         text = `${cells.label}, ${hourly.label}`;
       }
-      const monthly = await pickSaveTarget(`${T.fileMonthly}.csv`, { name: "CSV", ext: "csv" }, T.saveTitle);
+      const monthly = await pickSaveTarget(csvFileName(pname, T.fileMonthly), { name: "CSV", ext: "csv" }, T.saveTitle);
       if (monthly) {
         const mc = [...head, `Monthly yield per grid cell, in the unit of specific_kwh_per_kwp_or_m2_year (kWh per kWp for PV, kWh per m2 of aperture for hot water); month columns jan to dec, year = their sum; usable = reaches 80 % of the best unshaded yield`, `Exported: ${new Date().toISOString()}`];
         await monthly.write(new Blob((await csvParts(mc, MONTHLY_COLUMNS, monthlyRows(r.grids, r.run), between)) as BlobPart[], { type: "text/csv;charset=utf-8" }));

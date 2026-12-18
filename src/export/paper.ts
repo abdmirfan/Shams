@@ -40,6 +40,35 @@ export function paperPx(paper: Paper, dpi: number, orientation: Orientation): { 
   return { w: mmToPx(mm.w, dpi), h: mmToPx(mm.h, dpi) };
 }
 
+/** Pixels above which a saved size choice is not carried into the next session (about 100 megapixels). */
+export const REMEMBER_MAX_PIXELS = 100e6;
+
+interface RememberedSize {
+  preset: string; paper: Paper; dpi: number; orientation: Orientation; customW: number; customH: number;
+  pdfPaper: Paper; pdfDpi: number; pdfOrientation: Orientation;
+}
+/**
+ * Saved export sizes come back as they were, except a huge one: an A1 at 600 DPI left selected would make
+ * the next click on Export start a 280-megapixel render. Such a choice returns to the default (Screen 2x;
+ * sheet A3 at 300 DPI) when the app starts.
+ */
+export function limitRememberedSize<T extends RememberedSize>(s: T, defaults: RememberedSize): T {
+  const out = { ...s };
+  const px = (w: number, h: number) => w * h;
+  const print = paperPx(s.paper, s.dpi, s.orientation);
+  if (px(print.w, print.h) > REMEMBER_MAX_PIXELS) {
+    out.paper = defaults.paper; out.dpi = defaults.dpi; out.orientation = defaults.orientation;
+    if (s.preset === "print") out.preset = defaults.preset;
+  }
+  if (px(s.customW, s.customH) > REMEMBER_MAX_PIXELS) {
+    out.customW = defaults.customW; out.customH = defaults.customH;
+    if (s.preset === "custom") out.preset = defaults.preset;
+  }
+  const sheet = paperPx(s.pdfPaper, s.pdfDpi, s.pdfOrientation);
+  if (px(sheet.w, sheet.h) > REMEMBER_MAX_PIXELS) { out.pdfPaper = defaults.pdfPaper; out.pdfDpi = defaults.pdfDpi; out.pdfOrientation = defaults.pdfOrientation; }
+  return out;
+}
+
 /** Paper size in PDF points, e.g. A3 landscape = 1190.55 x 841.89 pt. */
 export function paperPt(paper: Paper, orientation: Orientation): { w: number; h: number } {
   const mm = paperMm(paper, orientation);

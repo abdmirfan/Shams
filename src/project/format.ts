@@ -12,6 +12,7 @@ import type { CachedFile, ModelBytes } from "../native/modelcache";
 import type { NativeEntry } from "./nativefile";
 import { cleanProjectMaterials, type ProjectMaterials } from "../materials/project";
 import { cleanSavedFutureClimate, type SavedFutureClimate } from "./futurerecipe";
+import { isColorSetName } from "../analysis/colorsets";
 import { cleanLegendRange, type LegendRangeSetting } from "../analysis/legendrange";
 
 /** Range of the sun-path size slider (multiple of the auto fit). */
@@ -188,6 +189,8 @@ export interface SunHoursSettings {
   ground: boolean;
   /** Legend range of the result map (absent = automatic). */
   legendRange?: LegendRangeSetting;
+  /** Colour set of the result map (absent = the app default); saved so a project looks the same on another machine. */
+  colourSet?: string;
 }
 
 export type ShamsErrorCode = "notZip" | "missingProject" | "badProject" | "newer" | "tooOld" | "missingModel";
@@ -548,6 +551,7 @@ function cleanSunHours(x: unknown): SunHoursSettings | undefined {
     cellSize: clampNum(r.cellSize, 0, 1000, 0),
     ground: bool(r.ground, true),
     ...savedLegendRange(r.legendRange),
+    ...(typeof r.colourSet === "string" && isColorSetName(r.colourSet) ? { colourSet: r.colourSet } : {}),
   };
 }
 

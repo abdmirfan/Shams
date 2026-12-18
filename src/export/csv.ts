@@ -33,6 +33,13 @@ export function csvComment(text: string): string {
   return `# ${text}`.replace(/[\r\n]+/g, " ").replace(/"/g, "'");
 }
 
+/** "<project> – <what>.csv", like the Export tool's files; just "<what>.csv" for an unsaved project. */
+export function csvFileName(project: string, what: string): string {
+  const safe = (v: string) => v.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "");
+  const p = safe(project);
+  return `${p ? `${p} – ` : ""}${safe(what) || "Noor"}.csv`;
+}
+
 export const BOM = "﻿";
 
 /** Whole CSV text, BOM first. */

@@ -24,9 +24,9 @@ import { safeFileName } from "../project/format";
 import { csvParts, resultCsvBlob } from "../export/csv";
 import { APP_VERSION, CMIP6_ACKNOWLEDGEMENT, CMIP6_CREDIT, ERA5_CITATION, ERA5_CREDIT, SARAH_CREDIT, satelliteRelease } from "../export/credits";
 import type { FutureClimateInfo } from "../project/futureclimate";
-import { ARCTIC_GRADIENT, iso, legendSize, LIGHT_GRADIENT, parseCssGradient, type GradientStops, type LegendSpec } from "../export/draw2d";
+import { ARCTIC_GRADIENT, iso, legendSize, savedLine, LIGHT_GRADIENT, parseCssGradient, type GradientStops, type LegendSpec } from "../export/draw2d";
 import { exportImage } from "../export/image";
-import { DPIS, estimateBytes, formatBytes, PAPERS, resolveSize, sizeProblem, type ExportFormat, type Orientation, type Paper } from "../export/paper";
+import { DPIS, estimateBytes, limitRememberedSize, formatBytes, PAPERS, resolveSize, sizeProblem, type ExportFormat, type Orientation, type Paper } from "../export/paper";
 import { nextTask, type RenderEnv } from "../export/render";
 import { pickSaveTarget } from "../export/save";
 import { exportSheet, mapCamera } from "../export/sheet";
@@ -122,7 +122,7 @@ function loadSettings(): Settings {
     const s: Settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
     if (s.source !== "view" && s.source !== "chart") s.source = "view";
     if (!["png", "jpeg", "pdf"].includes(s.chartFormat)) s.chartFormat = "png";
-    return s;
+    return limitRememberedSize(s, DEFAULTS);
   } catch {
     return { ...DEFAULTS };
   }
@@ -423,7 +423,7 @@ export class ExportTool {
       this.task?.update(T.saving, null);
       await target.write(blob);
       this.lastTiming = `${((performance.now() - t0) / 1000).toFixed(1)} s, ${formatBytes(blob.size)}`;
-      this.message = { kind: "ok", text: `${fmt(T.done, { name: target.label })} (${this.lastTiming})`, src };
+      this.message = { kind: "ok", text: savedLine(T.done, target.label, this.lastTiming), src };
     } catch (e) {
       if ((e as Error)?.name === "AbortError") this.message = { kind: "muted", text: T.cancelled, src };
       else {
@@ -550,11 +550,13 @@ export class ExportTool {
     const hrs = (v: number) => `${iso(v.toLocaleString("en-US", { minimumFractionDigits: r?.decimals ?? 1, maximumFractionDigits: r?.decimals ?? 1 }))} ${r?.unit ?? T.hUnit}`;
     const stats: [string, string][] = r ? [
       ...(r.headline ?? []).map(([k, v]) => [k, iso(v)] as [string, string]),
-      [SH.mean, hrs(r.stats.mean)],
-      ...(r.stats.surfaceMean != null && r.stats.groundMean != null ? [[SH.meanSurface, hrs(r.stats.surfaceMean)], [SH.meanGround, hrs(r.stats.groundMean)]] as [string, string][] : []),
-      [SH.min, hrs(r.stats.min)],
-      [SH.max, hrs(r.stats.max)],
-      ...(r.csv.table ? [] : [[SH.cells, `${r.stats.cells.toLocaleString("en-US")} · ${lenL(r.stats.size)}`]] as [string, string][]),
+      ...(r.noGenericStats ? [] : [
+        [SH.mean, hrs(r.stats.mean)],
+        ...(r.stats.surfaceMean != null && r.stats.groundMean != null ? [[SH.meanSurface, hrs(r.stats.surfaceMean)], [SH.meanGround, hrs(r.stats.groundMean)]] as [string, string][] : []),
+        [SH.min, hrs(r.stats.min)],
+        [SH.max, hrs(r.stats.max)],
+      ] as [string, string][]),
+      ...(r.csv.table || r.noGenericStats ? [] : [[SH.cells, `${r.stats.cells.toLocaleString("en-US")} · ${lenL(r.stats.size)}`]] as [string, string][]),
     ] : [];
     const credits: { text: string; rtl: boolean }[] = [{ text: fmt(T.madeWith, { v: APP_VERSION }), rtl: lang() === "ar" }];
     if (r) {

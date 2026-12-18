@@ -398,7 +398,9 @@ dialog.methods .m-fig-svg .m-fig-patch-hit { fill: color-mix(in srgb, var(--acce
 .home-city select { min-width: 140px; }
 
 /* Radiation panel: long option labels must not push selects out of the panel. */
-.field select.rad-select { min-width: 0; max-width: 66%; text-overflow: ellipsis; }
+.field select.rad-select { min-width: 0; max-width: 100%; flex: 0 1 auto; margin-inline-start: auto; text-overflow: ellipsis; }
+/* A long label (Arabic) moves the select to its own line instead of being cut off (DOME-7). */
+.field:has(> select.rad-select) { flex-wrap: wrap; }
 
 /* "Preparing your model" guide (shares the Methods dialog layout) */
 dialog.guide .g-note { background: var(--warn-bg); color: var(--warn-ink); border-radius: 6px; padding: 6px 10px; }

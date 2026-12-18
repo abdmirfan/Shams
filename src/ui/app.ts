@@ -629,7 +629,11 @@ export class App implements ProjectHost {
     const name = this.s.site.name[lang()];
     clear(this.els.header);
     // Sun Hours and Radiation results are for their own period, not the time bar's moment.
-    const resultLabel = this.s.rail === "sunHours" ? this.sunHours?.resultLabel : this.s.rail === "radiation" ? this.radiation?.resultLabel : null;
+    // The same for an analysis panel whose result is on screen (ground temperature, PV, comfort...): its own label (EXP-9).
+    const resultLabel = this.s.rail === "sunHours" ? this.sunHours?.resultLabel
+      : this.s.rail === "radiation" ? this.radiation?.resultLabel
+      : isAnalysisRail(this.s.rail) && this.activeResult === this.s.rail ? this.analyses.exportData()?.label ?? null
+      : null;
     if (resultLabel) {
       this.els.header.append(h("b", {}, this.railTitle()), ` · ${name} · ${resultLabel}`);
       return;

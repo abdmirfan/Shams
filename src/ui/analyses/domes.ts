@@ -253,6 +253,7 @@ export class DomesPanel implements AnalysisPanel {
     this.picker?.dispose();
     this.picker = null;
     this.clearMeshes();
+    this.host.viewport.setFitSphere("domes", null);
     disposeOverlay(this.pointRoot);
     this.host.viewport.scene.remove(this.root, this.pointRoot);
     this.legendEl.remove();
@@ -281,6 +282,8 @@ export class DomesPanel implements AnalysisPanel {
       unit: this.unitText(r.used), decimals: r.used.unit === "w" ? 1 : 0,
       climateUsed: true, sunFormula: "radiance", colourSet: first.palette ?? "original", rayOffset: 0.1,
       fileWord: T.fileWord,
+      // The mean / min / max of the direction values mean nothing for a dome (EXP DOME-5): the sheet lists the best orientations.
+      noGenericStats: true, headline: this.bestRows(r),
       sheet: {
         title: T.sheet.title, map: T.sheet.map, stats: this.legendTitle(r.used, "plane"), unitsValue: fmt(T.sheet.unitsValue, { r: this.unitText(r.used), u: "{u}" }),
         method: fmt(T.sheet.method, { n: r.sky.patches.count, c: r.climateLabel, g: r.sky.groundReflectance, o: r.vis ? T.sheet.obstructed : "" }) + " " + this.bestText(r),
@@ -309,6 +312,18 @@ export class DomesPanel implements AnalysisPanel {
     const T = S();
     const parts = [periodText(r.period), T.partShort[r.used.part], fmt(t().radiation.patchesN, { n: r.sky.patches.count })];
     return parts.join(" · ");
+  }
+
+  /** The best orientation(s) as [label, value] rows for the sheet's statistics block. */
+  private bestRows(r: Result): [string, string][] {
+    const T = S(), c = r.computed, u = this.unitText(r.used), d = r.used.unit === "w" ? 1 : 0;
+    const rows: [string, string][] = [];
+    if (c.dome) rows.push([T.bestLabel, fmt(T.bestValue, { az: fnum(c.dome.az, 0), dir: compassWord(c.dome.az), tilt: fnum(90 - c.dome.alt, 0), v: fnum(c.dome.values[c.dome.best], d), u })]);
+    if (c.rose) {
+      const i = c.rose.best, a = vectorAngles(c.rose.vectors[3 * i], c.rose.vectors[3 * i + 1], c.rose.vectors[3 * i + 2]);
+      rows.push([fmt(T.roseBestLabel, { t: fnum(r.used.roseTilt, 0) }), fmt(T.roseBestValue, { az: fnum(a.azimuth, 0), dir: compassWord(a.azimuth), v: fnum(c.rose.values[i], d), u })]);
+    }
+    return rows;
   }
 
   private bestText(r: Result): string {
@@ -701,7 +716,11 @@ export class DomesPanel implements AnalysisPanel {
 
   // ---------------------------------------------------------------- drawing
 
+  /** What Zoom extents must include while the drawings show (DOME-6); null without drawings. */
+  private fitSphere: { c: THREE.Vector3; r: number } | null = null;
+
   private clearMeshes() {
+    this.fitSphere = null;
     for (const c of [...this.root.children]) this.gfx?.disposeDomeObject(c);
   }
 
@@ -716,6 +735,7 @@ export class DomesPanel implements AnalysisPanel {
   private applyVisibility() {
     const on = this.showResults && this.active && !!this.result;
     this.root.visible = this.showResults && this.active;
+    this.host.viewport.setFitSphere("domes", on ? this.fitSphere : null);
     this.pointRoot.visible = this.active;
     this.legendEl.hidden = !on;
     this.hideSunPath(on);
@@ -760,6 +780,9 @@ export class DomesPanel implements AnalysisPanel {
     // The values are computed at the centre; the drawings stand on the ground under it unless asked otherwise.
     const at = this.s.standOnGround ? new THREE.Vector3(r.centre.x, r.centre.y, Math.min(r.groundZ, r.centre.z)) : r.centre;
     this.root.add(G.domeScene(stations, at, R, north, t().compass));
+    // Zoom extents and the standard views keep the drawings in view, with their compass letters and a second dome beside the first.
+    const reach = Math.max(...layout.map((st) => st.offset), 0) * R;
+    this.fitSphere = { c: at.clone().add(new THREE.Vector3(reach / 2, 0, 0)), r: reach / 2 + 1.3 * R };
     this.renderLegend();
     this.applyVisibility();
     this.host.requestRender();

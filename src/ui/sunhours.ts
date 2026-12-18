@@ -36,6 +36,7 @@ import { collectMeshInputs, drawGeometry, modelGroundZ } from "../analysis/prepa
 import { clampPeriodDays, periodWraps } from "./period";
 import type { SunHoursSettings } from "../project/format";
 import { STACKED_FACES } from "../analysis/context";
+import { isOutOfDate, runKey } from "./runstate";
 import { onTreesChanged, trees } from "../urban/treestore";
 import { gridStats, sunHoursOnGrids } from "../analysis/runs";
 
@@ -85,6 +86,9 @@ export class SunHoursTool {
     return s && isColorSetName(s) ? s : paletteFor("sunHours");
   })();
   private running: AbortController | null = null;
+  /** The last run was cancelled (a note under Run); the settings key of the result on screen (out-of-date hint). */
+  private cancelled = false;
+  private ranWith: string | null = null;
   /** A run is in progress (the live link does not replace the model meanwhile). */
   get isRunning(): boolean {
     return this.running !== null;
@@ -124,7 +128,7 @@ export class SunHoursTool {
 
   /** Panel settings for the project file. */
   getSettings(): SunHoursSettings {
-    return { preset: this.preset, custom: { startMonth: this.custom.startMonth, startDay: this.custom.startDay, endMonth: this.custom.endMonth, endDay: this.custom.endDay, startHour: this.custom.startHour ?? 0, endHour: this.custom.endHour ?? 23 }, timestep: this.timestep, cellSize: this.cellSize, ground: this.ground, legendRange: { ...this.legendRange } };
+    return { preset: this.preset, custom: { startMonth: this.custom.startMonth, startDay: this.custom.startDay, endMonth: this.custom.endMonth, endDay: this.custom.endDay, startHour: this.custom.startHour ?? 0, endHour: this.custom.endHour ?? 23 }, timestep: this.timestep, cellSize: this.cellSize, ground: this.ground, legendRange: { ...this.legendRange }, colourSet: this.colorSet };
   }
 
   /** Restores saved panel settings (validated by the project reader). */
@@ -135,6 +139,8 @@ export class SunHoursTool {
     this.cellSize = r.cellSize;
     this.ground = r.ground;
     this.legendRange = cleanLegendRange(r.legendRange);
+    // A project saved with a colour set keeps it; an older one keeps this machine's choice.
+    if (r.colourSet && isColorSetName(r.colourSet)) this.colorSet = r.colourSet;
   }
 
   /** Results and their result meshes, for Export (src/ui/export.ts); null if none. */
@@ -154,6 +160,7 @@ export class SunHoursTool {
   /** The model changed: old results no longer match it. */
   reset() {
     this.running?.abort();
+    this.cancelled = false;
     this.clearResults();
   }
 
@@ -253,6 +260,8 @@ export class SunHoursTool {
       el.append(h("button", { class: "btn primary wide", onclick: () => void this.run() }, this.result ? T.rerun : T.run));
     }
     if (this.error) el.append(h("p", { class: "error" }, this.error));
+    else if (this.cancelled && !busy) el.append(h("p", { class: "muted small", role: "status" }, T.cancelled));
+    else if (this.result && !busy && isOutOfDate(this.ranWith, this.getSettings())) el.append(h("p", { class: "muted small", role: "status" }, T.outOfDate));
 
     const r = this.result;
     const U = t().export.sheet.hUnit;
@@ -322,6 +331,8 @@ export class SunHoursTool {
     if (!model || this.running) return;
     const T = t().sunHours;
     this.error = null;
+    this.cancelled = false;
+    const ranWith = runKey(this.getSettings());
     this.progress = 0;
     const ctrl = new AbortController();
     this.running = ctrl;
@@ -373,8 +384,10 @@ export class SunHoursTool {
       };
       task.update(TT.stageColours, null);
       await this.draw(ctrl.signal);
+      this.ranWith = ranWith;
     } catch (e) {
-      if ((e as Error)?.name !== "AbortError") this.error = (e as Error)?.message === STACKED_FACES ? T.stackedFaces : gridErrorText((e as Error)?.message) ?? (e as Error)?.message ?? String(e);
+      if ((e as Error)?.name === "AbortError") this.cancelled = true;
+      else this.error = (e as Error)?.message === STACKED_FACES ? T.stackedFaces : gridErrorText((e as Error)?.message) ?? (e as Error)?.message ?? String(e);
     } finally {
       task.done();
       this.running = null;
