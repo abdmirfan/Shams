@@ -38,7 +38,7 @@ export function unitsFromMetres(m: number, report: ImportReport): Units {
   const table: [Units, number][] = [["mm", 0.001], ["cm", 0.01], ["m", 1], ["in", 0.0254], ["ft", 0.3048]];
   let best = table[2];
   for (const t of table) if (Math.abs(Math.log(m / t[1])) < Math.abs(Math.log(m / best[1]))) best = t;
-  if (Math.abs(m / best[1] - 1) > 1e-3) report.warnings.push(`The file's unit (${m} m) is not mm, cm, m, in or ft; read as ${best[0]}.`);
+  if (Math.abs(m / best[1] - 1) > 1e-3) report.warnings.push(`unitOdd|m=${m}|u=${best[0]}`);
   return best[0];
 }
 
@@ -193,11 +193,48 @@ export function readObj(text: string, collector: PartCollector, report: ImportRe
     for (let k = 0; k < 3; k++) pre[k] = lo[k] <= hi[k] ? Math.round((lo[k] + hi[k]) / 2) : 0;
     text = text.replace(re, (_s, x: string, y: string, z: string) => `v ${+x - pre[0]} ${+y - pre[1]} ${+z - pre[2]}`);
   }
-  const loaded = new OBJLoader().parse(text);
+  const decl = objDeclarations(text);
+  const loaded = new OBJLoader().parse(decl ? decl.text : text);
+  if (decl) {
+    loaded.traverse((o) => {
+      const e = decl.entries.get(o.name);
+      if (!e) return;
+      o.name = e.name;
+      o.userData.objLayer = e.layer;
+    });
+  }
   const materials = mtl ? parseMtl(mtl) : undefined;
   if (/^mtllib\s/m.test(text) && !mtl) report.warnings.push("mtlMissing");
-  // OBJ objects/groups are the layers.
-  collectScene(loaded, collector, report, { defaultLayer: "default", materials, layerOf: (mesh) => mesh.name || "default" });
+  // OBJ groups (`g`) are the layers; with only objects (`o`), each object is one (objDeclarations).
+  collectScene(loaded, collector, report, { defaultLayer: "default", materials, layerOf: (mesh) => (mesh.userData.objLayer !== undefined ? (mesh.userData.objLayer as string) : mesh.name) || "default" });
   return { preOffset: pre };
+}
+
+/**
+ * Layers of an OBJ that has both `g` and `o` lines (Rhino "layers as groups, objects as objects",
+ * Revit and SketchUp exporters, review IMP-1). three's OBJLoader starts a new object on each of
+ * them, so `g Walls` followed by `o Wall_N` kept only "Wall_N" and every layer name was lost.
+ * Rule (the native core's obj.rs follows it too): the layer of an object is the last `g` name read
+ * so far (or its `o` name while no `g` was read), its name the last `o` name (or the `g` name while
+ * no `o` was read). With only one of the two kinds this is what the loader did already, so
+ * nothing is rewritten. Otherwise each declaration line becomes a unique `o` token that maps back.
+ */
+export function objDeclarations(text: string): { text: string; entries: Map<string, { layer: string; name: string }> } | null {
+  const DECL = /^[^\S\n]*([og])(.*)$/gm;
+  if (!/^[^\S\n]*o/m.test(text) || !/^[^\S\n]*g/m.test(text)) return null;
+  // The loader's own line clean-up first, so lines are read exactly as it reads them.
+  if (text.includes("\r\n")) text = text.replace(/\r\n/g, "\n");
+  if (text.includes("\\\n")) text = text.replace(/\\\n/g, "");
+  const entries = new Map<string, { layer: string; name: string }>();
+  let g: string | null = null, o: string | null = null;
+  const out = text.replace(DECL, (_s, kind: string, rest: string) => {
+    const name = rest.trim();
+    if (kind === "g") g = name;
+    else o = name;
+    const key = `\u0001${entries.size}\u0001`;
+    entries.set(key, { layer: g ?? o ?? "", name: o ?? g ?? "" });
+    return `o ${key}`;
+  });
+  return { text: out, entries };
 }
 
