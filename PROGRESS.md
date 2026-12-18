@@ -350,8 +350,9 @@ Still open (need Irfan or a later stage):
 
 ## Site booklet audit fixes (branch `fix-booklet`, 2026-12-18; audit BK-1/2/3/4/5/10)
 - Surfaces that see no sky (party walls, inner floors and walls of multi-storey/IFC models) are a "no sky" group: a wall
-  or roof cell counts only when it sees at least 5 % of the sky it would see in the open (`building.ts` `skyExposure`,
-  `EXPOSED_MIN`, from the radiation trace's own rays, no trees); they are out of every mean, area, ranking, note and the
+  or roof cell counts only when it sees at least one of the 145 sky patches (`building.ts` `skyExposure`,
+  `isHidden`, from the radiation trace's own rays, no trees; a 5 % share threshold dropped the lower walls of courtyards
+  with height/width 2-4, which see only 0.5-4 %); they are out of every mean, area, ranking, note and the
   solar roof, listed as their own table row and named on the sun and wind pages. Tables drop wall directions under 2 %
   of the wall area. Duplex IFC: roof 226 m² at 1,020 kWh/m² (was 1,071 m² at 215); ex. 02 east/west 83/68 m².
 - Tiles measure number + unit (shrink to 70 %, else unit into the label); panel: no hidden energy page in the contents,

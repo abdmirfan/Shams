@@ -21,7 +21,6 @@ import { clock, closeIsolates, compassShort, guidelineText, hourRange, iso, isoN
 import { fill } from "./strings";
 import type { BuildingPageData } from "./building-pages";
 import { SOLAR } from "./solar";
-import { EXPOSED_MIN } from "./building";
 import { totalLoss } from "../../solar/pvmodel";
 import { optimumTilt } from "../../solar/pvtilt";
 import { rackCoverage } from "../../solar/pvrun";
@@ -849,7 +848,7 @@ function creditsPage(): PageSpec {
         const B = bs(L), st = e.bld.study;
         y += 1.5 * k;
         put(B.methodsTitle, 2.9, { weight: 600 });
-        for (const m of B.methods) { put(`• ${fill(m, { cell: num(L, st.cellSize, 2), exposed: pct(L, 100 * EXPOSED_MIN), row: B.groups.hidden })}`, 2.3); y += 0.8 * k; }
+        for (const m of B.methods) { put(`• ${fill(m, { cell: num(L, st.cellSize, 2), row: B.groups.hidden })}`, 2.3); y += 0.8 * k; }
         put(`• ${B.methodsWind}`, 2.3); y += 0.8 * k;
         put(`• ${fill(B.methodsSolar, {
           eff: pct(L, 100 * SOLAR.efficiency), loss: pct(L, 100 * totalLoss(SOLAR.losses), 1), soil: pct(L, SOLAR.losses.soiling, 1), dcac: num(L, SOLAR.dcAc, 1),
