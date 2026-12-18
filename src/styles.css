@@ -284,8 +284,8 @@ dialog.about form { margin-top: 16px; text-align: end; }
 .field .pair select.num { width: auto; }
 .pmv-out { background: var(--hover); border-radius: 6px; padding: 4px 8px; margin: 8px 0; }
 .climate-panel .field select:not(.num) { min-width: 0; max-width: 64%; text-overflow: ellipsis; }
-.climate-panel .field.stack { flex-direction: column; align-items: stretch; gap: 4px; }
-.climate-panel .field.stack select { max-width: none; }
+.climate-panel .field.stack, .site-overlay .field.stack { flex-direction: column; align-items: stretch; gap: 4px; }
+.climate-panel .field.stack select, .site-overlay .field.stack select { max-width: none; }
 
 /* Methods and validation page */
 .linklike { background: none; border: 0; padding: 0; margin: 8px 0 0; color: var(--active-ink); text-decoration: underline; cursor: pointer; font: inherit; font-size: 12px; }
@@ -481,3 +481,21 @@ dialog.material-detail form { margin-top: 14px; text-align: end; }
 .link-dot.on { background: var(--accent); }
 .link-code-row { display: flex; gap: 6px; align-items: center; margin: 4px 0 8px; }
 .link-code { flex: 1; min-width: 0; font-size: 11px; overflow-wrap: anywhere; user-select: all; padding: 3px 5px; border-radius: 4px; background: color-mix(in srgb, var(--muted) 12%, transparent); }
+
+/* Site overlays (Sun & Shadows panel): wind rose on the ground, climate dots on the sun path */
+.site-overlay { margin-block-start: 10px; padding-block-start: 6px; border-block-start: 1px solid var(--line); }
+.site-overlay h3 { margin-block: 4px 6px; }
+.wind-bands th { font-weight: 400; }
+.band-swatch { display: inline-block; width: 12px; height: 10px; border-radius: 2px; margin-inline-end: 6px; vertical-align: -1px; }
+.band-swatch.calm { background: var(--legend-bg); border: 1px solid var(--line); }
+.legend.sundata-legend { inset-inline-end: auto; inset-inline-start: 12px; inset-block-end: 64px; }
+.legend-zero .swatch.hot-dot { width: 12px; height: 12px; border-radius: 50%; background: none; border: 2px solid currentColor; }
+
+/* Value probe on result maps (viewport/probe.ts): placed in physical pixels at the clicked point */
+.probe-tip { position: absolute; z-index: 6; pointer-events: none; background: var(--legend-bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.18); max-width: 260px; }
+.probe-title { color: var(--muted); }
+.probe-value { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.probe-rows th { font-weight: 400; color: var(--muted); text-align: start; padding-inline-end: 8px; }
+.probe-rows td { text-align: end; font-variant-numeric: tabular-nums; }
+.probe-note { color: var(--muted); max-width: 240px; margin-block-start: 2px; }
+.probe-hint { color: var(--muted); font-size: 10.5px; margin-block-start: 4px; }

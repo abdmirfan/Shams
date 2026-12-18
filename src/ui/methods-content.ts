@@ -15,8 +15,8 @@ import { otherReleaseNotes, weatherElevationLimit, weatherMethod } from "./metho
 import { EN as BRIDGES_EN, AR as BRIDGES_AR } from "../architect/bridges/strings";
 import { EN as COND_EN, AR as COND_AR } from "../architect/condensation/strings";
 
-export type SectionId = "model" | "materials" | "sun" | "sunHours" | "radiation" | "pv" | "sky" | "solarAccess" | "trees" | "groundTemp" | "outdoorComfort" | "daylight" | "crossVent" | "energy" | "windrose" | "psychro" | "monthly" | "comfort" | "weather" | "future" | "carbon" | "bridges" | "condensation";
-export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "sunHours", "radiation", "pv", "sky", "solarAccess", "trees", "groundTemp", "outdoorComfort", "daylight", "crossVent", "energy", "windrose", "psychro", "monthly", "comfort", "weather", "future", "carbon", "bridges", "condensation"];
+export type SectionId = "model" | "materials" | "sun" | "siteWindRose" | "sunData" | "probe" | "sunHours" | "radiation" | "pv" | "sky" | "solarAccess" | "trees" | "groundTemp" | "outdoorComfort" | "daylight" | "crossVent" | "energy" | "windrose" | "psychro" | "monthly" | "comfort" | "weather" | "future" | "carbon" | "bridges" | "condensation";
+export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "siteWindRose", "sunData", "probe", "sunHours", "radiation", "pv", "sky", "solarAccess", "trees", "groundTemp", "outdoorComfort", "daylight", "crossVent", "energy", "windrose", "psychro", "monthly", "comfort", "weather", "future", "carbon", "bridges", "condensation"];
 
 export interface Validation {
   /** Four column titles: what, against what, cases, largest difference. */
@@ -228,6 +228,54 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           ],
           note: "The test limits are 0.05° against SPA, 0.02° against Ladybug and 1.5 minutes for sunrise and sunset.",
         },
+      },
+      {
+        id: "siteWindRose",
+        title: "Sun & shadows: wind rose on the site",
+        method:
+          "The climate file's wind rose can be drawn flat on the ground around the model. Its numbers come from the same code as the wind rose chart (same sectors, speed bands, calm threshold of [[0.5 m/s]] and period): each petal is the share of the period's hours from that direction, stacked by speed band with the gentlest wind innermost, in the chart's colours. Petals point to where the wind comes from (the climate file's convention: degrees clockwise from true north), and the whole rose is turned by the project's north angle, counter-clockwise from +Y, like the sun path. The petals start at a calm circle large enough to hold the model's footprint; their length beyond it is proportional to the share of hours, read against the frequency rings.",
+        sources: ["epw"],
+        limits: [
+          "The rose is the climate file's wind in open terrain at [[10 m]] (see the wind rose chart). It does not show how the wind moves around this building; that needs a wind simulation.",
+          "The size of the calm circle is chosen for drawing. Only the petal length beyond it carries the frequency; the calm share is written on the circle.",
+        ],
+        validation: {
+          head: ["What was compared", "Against", "Cases", "Largest difference"],
+          rows: [
+            ["Direction of the petal of an east wind, north angle [[0°]], [[90°]] and [[-30°]]", "Hand-worked directions", "[[3]]", "exact"],
+            ["Petal lengths against the chart's sector shares (same binning code)", "Wind rose chart, Baghdad, whole year and summer", "[[16]] sectors", "exact"],
+          ],
+        },
+      },
+      {
+        id: "sunData",
+        title: "Sun & shadows: climate on the sun path",
+        method:
+          "One dot is drawn for every hour of the climate file in the chosen months with the sun above the horizon, at the sun's position, coloured by that hour's air temperature, direct normal radiation (DNI), global horizontal radiation (GHI) or relative humidity. A climate-file record covers one hour of local standard time: the record written as hour [[13]] covers 12:00 to 13:00. Its dot is placed at the sun's position in the middle of that hour, 12:30, the same convention as the radiation sky. The sun path's hour lines are drawn at whole hours, so the dots sit half-way between two hour lines. An hour counts as daytime when the sun is above the horizon at its middle (apparent altitude, refraction included). With air temperature, hours above a threshold ([[28 °C]] by default) are drawn larger and counted in the legend.",
+        sources: ["epw", "noaa"],
+        limits: [
+          "An hour at sunrise or sunset whose middle falls before sunrise or after sunset is left out, although the sun was up for part of it.",
+          "The colour range runs from the lowest to the highest value of the hours shown.",
+          "The typical year joins real months from different years.",
+        ],
+        validation: {
+          head: ["What was compared", "Against", "Cases", "Largest difference"],
+          rows: [
+            ["Record to time: month, day and hour of every record", "The date columns of the Baghdad climate file", "[[8,760]] records", "exact"],
+            ["Sun position of a record", "NOAA position at the middle of its hour, computed separately", "[[8,760]] records", "exact"],
+          ],
+        },
+      },
+      {
+        id: "probe",
+        title: "Reading values on result maps",
+        method:
+          "Clicking a coloured cell of a Sun hours, Radiation, Solar energy or Sky view map shows that cell's own result, the number in the CSV export, not the display colour: smooth colours blend neighbouring cells for display only. The click casts a ray from the camera; the first result surface it meets is read, and a result cell hidden behind a building is not picked. For radiation without trees the tooltip also gives the cell's direct and diffuse parts (diffuse includes the light reflected by the ground), summed over the same visible sky patches as the total.",
+        sources: [],
+        limits: [
+          "With trees in the scene the radiation tooltip gives the total only.",
+          "A press and release that moves more than [[4]] pixels is navigation, not a click.",
+        ],
       },
       {
         id: "sunHours",
@@ -799,6 +847,54 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           ],
           note: "حدود الاختبار: [[0.05°]] مقابل SPA، و[[0.02°]] مقابل Ladybug، و[[1.5]] دقيقة للشروق والغروب.",
         },
+      },
+      {
+        id: "siteWindRose",
+        title: "الشمس والظلال: وردة الرياح في الموقع",
+        method:
+          "يمكن رسم وردة الرياح لملف المناخ مسطّحةً على الأرض حول النموذج. أرقامها من الشيفرة نفسها التي يستعملها مخطط وردة الرياح (القطاعات نفسها وفئات السرعة نفسها وحدّ السكون [[0.5 m/s]] والفترة نفسها): كل بتلة هي نسبة ساعات الفترة الآتية من ذلك الاتجاه، مكدّسة حسب فئة السرعة والرياح الأهدأ في الداخل، بألوان المخطط. تشير البتلات إلى الجهة التي تأتي منها الريح (اصطلاح ملف المناخ: الدرجات مع عقارب الساعة من الشمال الحقيقي)، وتُدار الوردة كلها بزاوية شمال المشروع، عكس عقارب الساعة من المحور +Y، كما يُدار مسار الشمس. تبدأ البتلات من دائرة سكون تتسع لمسقط النموذج، وطولها بعدها متناسب مع نسبة الساعات ويُقرأ على حلقات التكرار.",
+        sources: ["epw"],
+        limits: [
+          "الوردة هي رياح ملف المناخ في أرض مكشوفة على ارتفاع [[10 m]] (انظر مخطط وردة الرياح). ولا تبيّن حركة الرياح حول هذا المبنى؛ فذلك يحتاج إلى محاكاة للرياح.",
+          "حجم دائرة السكون مختار للرسم. والتكرار يحمله طول البتلة بعدها فقط؛ أما نسبة السكون فمكتوبة على الدائرة.",
+        ],
+        validation: {
+          head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],
+          rows: [
+            ["اتجاه بتلة ريح شرقية بزاوية شمال [[0°]] و[[90°]] و[[-30°]]", "اتجاهات محسوبة يدوياً", "[[3]]", "مطابق"],
+            ["أطوال البتلات مقارنةً بنسب القطاعات في المخطط (شيفرة التصنيف نفسها)", "مخطط وردة الرياح، بغداد، السنة كاملة والصيف", "[[16]] قطاعاً", "مطابق"],
+          ],
+        },
+      },
+      {
+        id: "sunData",
+        title: "الشمس والظلال: المناخ على مسار الشمس",
+        method:
+          "تُرسم نقطة لكل ساعة من ملف المناخ في الأشهر المختارة تكون فيها الشمس فوق الأفق، في موقع الشمس، وتُلوَّن بقيمة تلك الساعة: درجة حرارة الهواء، أو الإشعاع المباشر العمودي (DNI)، أو الإشعاع الكلي الأفقي (GHI)، أو الرطوبة النسبية. يغطي كل سجل في ملف المناخ ساعة واحدة بالتوقيت المحلي القياسي: السجل المكتوب بوصفه الساعة [[13]] يغطي من 12:00 إلى 13:00. وتوضع نقطته في موقع الشمس عند منتصف تلك الساعة، 12:30، وهو الاصطلاح نفسه المتّبع في سماء الإشعاع. تُرسم خطوط الساعات في مسار الشمس عند الساعات الكاملة، لذا تقع النقاط في منتصف المسافة بين خطَّي ساعتين. وتُعدّ الساعة نهارية إذا كانت الشمس فوق الأفق عند منتصفها (الارتفاع الظاهري مع الانكسار). ومع درجة حرارة الهواء تُرسم الساعات التي تتجاوز حدّاً معيناً ([[28 °C]] افتراضياً) أكبر حجماً وتُحصى في المفتاح.",
+        sources: ["epw", "noaa"],
+        limits: [
+          "تُستبعد ساعة الشروق أو الغروب التي يقع منتصفها قبل الشروق أو بعد الغروب، مع أن الشمس كانت ظاهرة في جزء منها.",
+          "يمتد نطاق الألوان من أدنى قيمة إلى أعلى قيمة في الساعات المعروضة.",
+          "تجمع السنة النموذجية أشهراً حقيقية من سنوات مختلفة.",
+        ],
+        validation: {
+          head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],
+          rows: [
+            ["من السجل إلى الوقت: الشهر واليوم والساعة لكل سجل", "أعمدة التاريخ في ملف مناخ بغداد", "[[8,760]] سجلاً", "مطابق"],
+            ["موقع الشمس لسجل ما", "موقع NOAA عند منتصف ساعته، محسوباً على حدة", "[[8,760]] سجلاً", "مطابق"],
+          ],
+        },
+      },
+      {
+        id: "probe",
+        title: "قراءة القيم على خرائط النتائج",
+        method:
+          "يُظهر النقر على خلية ملوّنة في خريطة ساعات الشمس أو الإشعاع أو الطاقة الشمسية أو رؤية السماء نتيجة تلك الخلية نفسها، أي الرقم الوارد في ملف CSV المصدَّر، لا لون العرض: فالألوان الناعمة تمزج الخلايا المتجاورة للعرض فقط. يُطلق النقر شعاعاً من الكاميرا، وتُقرأ أول سطح نتائج يصادفه، فلا تُلتقط خلية نتائج محجوبة خلف مبنى. وفي الإشعاع من غير أشجار تعطي النافذة أيضاً الجزأين المباشر والمنتشر للخلية (يشمل المنتشر الضوء المنعكس عن الأرض)، مجموعين على رقع السماء المرئية نفسها التي يُجمع عليها الكلي.",
+        sources: [],
+        limits: [
+          "إذا كانت في المشهد أشجار فلا تعطي نافذة الإشعاع إلا القيمة الكلية.",
+          "الضغط والإفلات مع حركة تزيد على [[4]] بكسلات تنقّلٌ في العرض لا نقرة.",
+        ],
       },
       {
         id: "sunHours",
