@@ -15,7 +15,7 @@ import type { SunHoursPool } from "../../analysis";
 import { drawGeometry } from "../../analysis/prepare";
 import { abortError, nextTask, renderView, type RenderEnv } from "../../export/render";
 import { resultMaterial } from "../../viewport/resultmaterial";
-import type { BuildingStudy, StudyMap } from "./building";
+import { studyMap, type BuildingStudy, type StudyMap } from "./building";
 
 import { IMAGE_ASPECT, MAP_KEYS, VIEW_BEARING, VIEW_ELEVATION, VIEWS, type StudyImages, type ViewKey } from "./views";
 
@@ -188,22 +188,23 @@ export async function renderStudyImages(o: {
   vp.scene.add(root);
   const restore = isolate(env, root);
   let ghost: ReturnType<typeof ghostContext> | null = null;
-  const total = MAP_KEYS.length * VIEWS.length + 2;
+  const keys = MAP_KEYS.filter((k) => studyMap(study, k));
+  const total = keys.length * VIEWS.length + 2;
   let done = 0;
   const maps = {} as StudyImages["maps"];
   try {
     const lift = vp.sceneRadius * 2e-4;
     ghost = ghostContext(o.model);
     const ghosted = ghost.any;
-    for (const key of MAP_KEYS) {
+    for (const key of keys) {
       if (o.signal?.aborted) throw abortError();
-      const g = await mapMeshes(o.pool, study, study[key], lift, o.signal);
+      const g = await mapMeshes(o.pool, study, studyMap(study, key)!, lift, o.signal);
       root.clear();
       root.add(g);
       try {
-        maps[key] = {} as Record<ViewKey, HTMLCanvasElement>;
+        const shots = (maps[key] = {} as Record<ViewKey, HTMLCanvasElement>);
         for (const v of VIEWS) {
-          maps[key][v] = await shoot(env, cams[v], w, h, root, false, o.signal);
+          shots[v] = await shoot(env, cams[v], w, h, root, false, o.signal);
           o.onProgress?.(++done, total);
           await nextTask();
         }

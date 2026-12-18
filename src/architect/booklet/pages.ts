@@ -20,7 +20,12 @@ import { RULES, SHOW, type RuleId } from "./guidelines";
 import { clock, closeIsolates, compassShort, guidelineText, hourRange, iso, isoNums, monthName, nf, num, pct, type Lang } from "./format";
 import { fill } from "./strings";
 import type { BuildingPageData } from "./building-pages";
-import { bs, guidelineNote, LOW_SVF, OPEN_ROOF_SVF, MAIN_WALL_SHARE, radCompare, SHADE_HOURS, tempNote, WINTER_SUN_HOURS, windNote } from "./building-text";
+import { SOLAR } from "./solar";
+import { totalLoss } from "../../solar/pvmodel";
+import { optimumTilt } from "../../solar/pvtilt";
+import { rackCoverage } from "../../solar/pvrun";
+import { defaultAzimuth } from "../../ui/analyses/pv";
+import { bs, dirOf, DUST_SHAMAL_PCT, guidelineNote, LOW_SVF, OPEN_ROOF_SVF, MAIN_WALL_SHARE, radCompare, SHADE_HOURS, tempNote, WINTER_SUN_HOURS, windNote } from "./building-text";
 import type { Guideline } from "./guidelines";
 import { drawGuideDiagram } from "./guide-diagrams";
 import { icon } from "./tiles";
@@ -844,6 +849,11 @@ function creditsPage(): PageSpec {
         y += 1.5 * k;
         put(B.methodsTitle, 2.9, { weight: 600 });
         for (const m of B.methods) { put(`• ${fill(m, { cell: num(L, st.cellSize, 2) })}`, 2.3); y += 0.8 * k; }
+        put(`• ${B.methodsWind}`, 2.3); y += 0.8 * k;
+        put(`• ${fill(B.methodsSolar, {
+          eff: pct(L, 100 * SOLAR.efficiency), loss: pct(L, 100 * totalLoss(SOLAR.losses), 1), soil: pct(L, SOLAR.losses.soiling, 1), dcac: num(L, SOLAR.dcAc, 1),
+          ...rackVars(L, st.pv?.rack ?? null),
+        })}`, 2.3); y += 0.8 * k;
         put(fill(B.methodsThresholds, BUILDING_THRESHOLDS(L)), 2.3);
       }
       put(S.rasterNote, 2.3, { weight: 600 });
@@ -960,9 +970,19 @@ const radNoteBox: NoteBox = {
   },
 };
 
+/** Rack figures of the methods line: the study's own, else the tool's defaults for Baghdad (33.3° N). */
+function rackVars(L: Lang, r: { tilt: number; azimuth: number; gcr: number } | null) {
+  const lat = 33.3, tilt = r?.tilt ?? Math.round(optimumTilt(lat) * 10) / 10, azimuth = r?.azimuth ?? defaultAzimuth(lat);
+  const B = bs(L), d = dirOf(azimuth);
+  return {
+    tilt: num(L, tilt, 0), dir: L.rtl ? B.groups[d] : B.groups[d].toLowerCase(),
+    gcr: pct(L, 100 * (r?.gcr ?? rackCoverage(tilt, lat, azimuth))),
+  };
+}
+
 /** Noor's thresholds of the building pages' words, for the methods page. */
 const BUILDING_THRESHOLDS = (L: Lang) => ({
-  share: pct(L, 100 * MAIN_WALL_SHARE), shade: num(L, SHADE_HOURS), winter: num(L, WINTER_SUN_HOURS), svf: num(L, LOW_SVF, 1), roof: num(L, OPEN_ROOF_SVF, 1),
+  dust: pct(L, DUST_SHAMAL_PCT), share: pct(L, 100 * MAIN_WALL_SHARE), shade: num(L, SHADE_HOURS), winter: num(L, WINTER_SUN_HOURS), svf: num(L, LOW_SVF, 1), roof: num(L, OPEN_ROOF_SVF, 1),
 });
 
 /** The guideline note for paginateGuidelines when the booklet has a building study. */

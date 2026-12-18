@@ -13,9 +13,12 @@ import { computeBooklet } from "../src/architect/booklet/compute";
 import { parseEpw } from "../src/climate/epw";
 import { langFor } from "../src/architect/booklet/format";
 import { content, paginateGuidelines, planPages, buildingGuideNote, type PageEnv } from "../src/architect/booklet/pages";
-import { buildingCover, radPage, skyPage, sunPage } from "../src/architect/booklet/building-pages";
+import { buildingCover, planFrame, radPage, skyPage, solarPage, sunPage, towardsSource, windPage } from "../src/architect/booklet/building-pages";
 import { energyPage } from "../src/architect/booklet/energy-page";
-import { bs } from "../src/architect/booklet/building-text";
+import { bs, buildingHeight, facingOf, pvText, windDirName, windFacing, windSpeeds, windText } from "../src/architect/booklet/building-text";
+import { GROUPS, WALL_DIRS } from "../src/architect/booklet/building";
+import { optimumTilt } from "../src/solar/pvtilt";
+import { rackCoverage } from "../src/solar/pvrun";
 import { creditsFor } from "../src/architect/booklet/build";
 import type { ClimateSource } from "../src/climate/builtin";
 import { fakePool } from "./urban/fakes";
@@ -73,7 +76,10 @@ describe("lone 10 m box in Baghdad", () => {
   const booklet = computeBooklet(TEXT).data;
 
   it("runs", async () => {
-    [box, flipped, turned] = await Promise.all([run(boxModel()), run(boxModel(true)), run(boxModel(), 90)]);
+    // One after the other: the in-process fake workers share the PV engine's run tables (real workers do not).
+    box = await run(boxModel());
+    flipped = await run(boxModel(true));
+    turned = await run(boxModel(), 90);
     expect(box.cells).toBeGreaterThan(100);
   }, 120_000);
 
@@ -102,7 +108,7 @@ describe("lone 10 m box in Baghdad", () => {
 
   it("radiation agrees with the booklet's unobstructed façades (same sky; within 6 %)", () => {
     const sum = (f: "N" | "E" | "S" | "W" | "H", months: number[]) => months.reduce((a, m) => a + booklet.radiation.monthly[f][m - 1], 0);
-    const summer = [6, 7, 8], winter = [12, 1, 2];
+    const summer = [5, 6, 7, 8, 9], winter = [12, 1, 2];
     for (const k of ["N", "E", "S", "W"] as const) {
       expect(mean(box.radSummer, k) / sum(k, summer)).toBeGreaterThan(0.94);
       expect(mean(box.radSummer, k) / sum(k, summer)).toBeLessThan(1.06);
@@ -127,6 +133,108 @@ describe("lone 10 m box in Baghdad", () => {
     expect(mean(box.sunDec, "roof")).toBeCloseTo((dec.sunset - dec.sunrise), 0);
   });
 
+  it("equinox: the roof's sun hours lie between the two solstices (about 12 h)", () => {
+    expect(mean(box.sunMar, "roof")).toBeGreaterThan(mean(box.sunDec, "roof"));
+    expect(mean(box.sunMar, "roof")).toBeLessThan(mean(box.sunJun, "roof"));
+    expect(mean(box.sunMar, "roof")).toBeCloseTo(12, 0);
+  });
+
+  it("solar energy: the PV tool's engine on the 100 m² flat roof, racks at the tool's defaults, standard modules", () => {
+    const pv = box.pv!;
+    expect(pv).toBeTruthy();
+    expect(pv.roofArea).toBeCloseTo(100, 0);
+    expect(pv.usableArea).toBeCloseTo(100, 0);
+    // Rows at the tool's default tilt for the latitude, facing south, spaced for 21 December noon.
+    const r = pv.rack!;
+    expect(r.tilt).toBeCloseTo(Math.round(optimumTilt(EPW.location.lat) * 10) / 10, 6);
+    expect(r.azimuth).toBe(180);
+    expect(r.gcr).toBeCloseTo(rackCoverage(r.tilt, EPW.location.lat, 180), 6);
+    expect(r.gcr).toBeGreaterThan(0.4); expect(r.gcr).toBeLessThan(0.8);
+    expect(pv.panelArea).toBeCloseTo(100 * r.gcr, 0);
+    expect(pv.kWp).toBeCloseTo(100 * r.gcr * 0.19, 1); // module area × 19 %
+    expect(pv.specific).toBeGreaterThan(1200);
+    expect(pv.specific).toBeLessThan(1650);
+    expect(pv.monthly.reduce((a, b) => a + b, 0)).toBeCloseTo(pv.annual, -1);
+    expect(pv.monthly[5]).toBeGreaterThan(pv.monthly[11]);
+    expect(pv.best.azimuth).toBe(180);
+    expect(pv.best.specific).toBeGreaterThan(pv.specific);
+    // Walls and ground carry no panels: drawn as 0 (grey).
+    box.grids.forEach((g, gi) => { if (g.kind === "ground") expect(Math.max(...pv.map.values[gi])).toBe(0); });
+  });
+
+  it("wind: walls facing the summer wind, speed at the roof by the power law", () => {
+    const f = windFacing(booklet)!;
+    const sw = booklet.wind.find((w) => w.season === "summer")!;
+    expect(sw.prevailingDeg).toBeGreaterThan(280); // Baghdad's summer wind: north-west (shamal)
+    expect(f("NW")).toBe("windward");
+    expect(f("SE")).toBe("leeward");
+    expect(f("NE")).toBe("side");
+    expect(buildingHeight(box)).toBeCloseTo(10, 0);
+    const sp = windSpeeds(box, booklet)!;
+    expect(sp.rows[0].summer).toBeCloseTo(sw.rose.meanSpeed, 6);
+    // Suburbs at 10 m: (270/10)^0.14 (10/370)^0.22 ≈ 0.717 of the open-country 10 m wind.
+    expect(sp.rows[1].summer / sp.rows[0].summer).toBeCloseTo(0.717, 2);
+    expect(sp.rows[2].summer).toBeLessThan(sp.rows[1].summer);
+  });
+
+  it("wind conventions agree at north 90°: wall groups, the plan frame and the arrows (wind from the NW)", () => {
+    // facingOf: wind where it comes from, the wall's outward bearing within 45°.
+    expect(WALL_DIRS.map((d) => facingOf(315, d))).toEqual(["windward", "side", "leeward", "leeward", "leeward", "side", "windward", "windward"]);
+    // A 16-point wind (NNW, 337.5°): two walls within 45° each side, NE and W along it.
+    expect(WALL_DIRS.map((d) => facingOf(337.5, d))).toEqual(["windward", "side", "side", "leeward", "leeward", "side", "side", "windward"]);
+    expect(windDirName(langFor("en"), 337.5)).toBe("north-north-west");
+    expect(windDirName(langFor("en"), 292.5)).toBe("west-north-west");
+    expect(windDirName(langFor("ar"), 337.5)).toBe("الشمال الشمالي الغربي");
+    expect(windDirName(langFor("en"), 315)).toBe("north-west");
+    // The turned box (north = model −X): the wall cells of each group lie, on the plan, in the page
+    // direction the arrows use for that bearing (so the arrows of a wind from the NW come in over
+    // the walls that face it).
+    const st = turned, frame = planFrame(st, 0, 0, 1)!, src = towardsSource(315);
+    expect(src[0]).toBeLessThan(0); expect(src[1]).toBeLessThan(0); // up-left on the page: north-west
+    const acc = new Map<string, [number, number]>();
+    let n = 0;
+    st.grids.forEach((g, gi) => {
+      if (g.kind === "ground") return;
+      for (let c = 0; c < g.count; c++) {
+        const k = GROUPS[st.groups[gi][c]];
+        if (!(WALL_DIRS as readonly string[]).includes(k)) continue;
+        const [px, py] = frame.toPage(g.centroids[3 * c], g.centroids[3 * c + 1]);
+        const a = acc.get(k) ?? [0, 0];
+        acc.set(k, [a[0] + px, a[1] + py]);
+        n++;
+      }
+    });
+    expect([...acc.keys()].sort()).toEqual(["E", "N", "S", "W"]);
+    for (const [k, [x, y]] of acc) {
+      const [ux, uy] = towardsSource(45 * WALL_DIRS.indexOf(k as "N"));
+      expect((x * ux + y * uy) / Math.hypot(x, y), k).toBeGreaterThan(0.999);
+    }
+    expect(n).toBeGreaterThan(50);
+    // The model's west wall (outward −X) is the true north wall at north 90°: drawn at the top.
+    expect(turned.area.N).toBeCloseTo(100, 0);
+    const [, topY] = frame.toPage(-5, 0);
+    expect(topY).toBeLessThan(-0.5);
+  });
+
+  it("wind words: prevailing direction, the shamal-quarter share stated as a direction share", () => {
+    const en = windText(langFor("en"), box, booklet, "Wind").join(" ");
+    expect(en).toContain("north-west");
+    expect(en).toContain("shamal's quarter");
+    expect(en).not.toMatch(/\{\w+\}|NaN|undefined/);
+    const ar = windText(langFor("ar"), box, booklet, "الرياح").join(" ");
+    expect(ar).not.toMatch(/\{\w+\}|NaN|undefined|[٠-٩]/);
+  });
+
+  it("solar words: share of the energy page's electricity when there is one, none otherwise", () => {
+    const L = langFor("en"), pv = box.pv!;
+    expect(pvText(L, pv, null).join(" ")).not.toContain("energy page");
+    expect(pvText(L, pv, null).join(" ")).toContain("rows tilted");
+    expect(pvText(langFor("ar"), pv, null).join(" ")).not.toMatch(/\{\w+\}|NaN|undefined|[٠-٩]/);
+    const half = pvText(L, pv, pv.annual * 2).join(" ");
+    expect(half).toContain("50");
+    expect(pvText(L, pv, pv.annual / 2).join(" ")).toContain("more than");
+  });
+
   it("sky view: roof ≈ 1, walls ≈ 0.5, ground at 1.1 m below 1 next to the box", () => {
     expect(mean(box.svf, "roof")).toBeGreaterThan(0.98);
     for (const k of ["N", "E", "S", "W"] as const) expect(Math.abs(mean(box.svf, k) - 0.5)).toBeLessThan(0.03);
@@ -149,7 +257,7 @@ describe("lone 10 m box in Baghdad", () => {
       const images = W === 210 ? { maps: Object.fromEntries(["sunJun", "sunDec", "radSummer", "radWinter", "svf"].map((k) => [k, { sw: fakeImg, ne: fakeImg }])), cover: fakeImg, plan: fakeImg, ghosted: true, north: { sw: 0, ne: 0 } } as never : null;
       const bld = { study: box, images };
       const pages = planPages(paginateGuidelines(g, L, B, W, H, buildingGuideNote(L, B, bld)), {
-        building: [buildingCover(), sunPage(), radPage(), skyPage()],
+        building: [buildingCover(), sunPage(), radPage(), skyPage(), windPage(), solarPage(null)],
         energy: energyPage({ ok: false, reason: "noRooms" }),
       });
       const offscreen = (w: number, h: number) => ({ canvas: { width: w, height: h } as unknown as HTMLCanvasElement, g: fakeContext(() => {}) });
@@ -166,11 +274,11 @@ describe("lone 10 m box in Baghdad", () => {
           }
         }
       });
-      expect(pages.slice(0, 5).map((p) => p.id), label).toEqual(["buildingCover", "buildingSun", "buildingRadiation", "buildingSky", "energy"]);
+      expect(pages.slice(0, 7).map((p) => p.id), label).toEqual(["buildingCover", "buildingSun", "buildingRadiation", "buildingSky", "buildingWind", "buildingSolar", "energy"]);
       expect(warn, `${label}: ${JSON.stringify(warn.mock.calls)}`).not.toHaveBeenCalled();
       warn.mockRestore();
       const all = log.map((l) => l.s).join("\n");
-      for (const t of [BS.coverTitle, BS.sunTitle, BS.radTitle, BS.skyTitle]) expect(all, label).toContain(t);
+      for (const t of [BS.coverTitle, BS.sunTitle, BS.radTitle, BS.skyTitle, BS.windTitle, BS.pvTitle, BS.pvIndicative.slice(0, 20)]) expect(all, label).toContain(t);
       // The climate pages carry the "for your building" notes (temperature, wind, radiation).
       expect(log.filter((l) => l.s === BS.forBuilding).length, label).toBeGreaterThanOrEqual(3);
       expect(all, label).not.toMatch(/\{\w+\}|NaN|undefined|Infinity/);
