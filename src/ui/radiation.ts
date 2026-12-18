@@ -512,11 +512,12 @@ export class RadiationTool {
 
   private drawToken = 0;
 
-  /** A redraw from a toggle: a worker failure is shown in the panel, never an unhandled rejection. */
+  /** The legend to draw: the automatic one (which carries the chosen colour set) with the legend-range setting applied. */
   private relegend(r: Result) {
-    r.legend = applyLegendRange({ ...r.auto, palette: r.legend.palette ?? r.auto.palette }, this.legendRange);
+    r.legend = applyLegendRange(r.auto, this.legendRange);
   }
 
+  /** A redraw from a toggle: a worker failure is shown in the panel, never an unhandled rejection. */
   private redraw() {
     this.draw().catch((e) => {
       if ((e as Error)?.name === "AbortError") return;

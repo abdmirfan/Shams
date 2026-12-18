@@ -73,8 +73,9 @@ export class SunHoursTool {
   private showResults = true;
   /** Hidden while another analysis's results are on screen (setSuppressed). */
   private suppressed = false;
-  /** Smooth colours between cells (display only; numbers are per cell). */
+  /** Legend range of the result map (automatic or fixed min-max, colour bands). */
   private legendRange: LegendRangeSetting = { ...DEFAULT_LEGEND_RANGE };
+  /** Smooth colours between cells (display only; numbers are per cell). */
   private smooth = localStorage.getItem("shams.smoothResults") !== "0";
   /** Ladybug colour set for the result map (default ecotect, like LB Direct Sun Hours). */
   private colorSet: ColorSetName = (() => {
@@ -185,7 +186,8 @@ export class SunHoursTool {
   /** Colour-set name in the current language; Ecotect is the Ladybug default for sun hours. */
   private colourLabel(n: string): string {
     const names = t().radiation.colourNames as Record<string, string>;
-    const name = names[n] ?? n;
+    // Radiation's names mark Original as its default; strip that mark here.
+    const name = (names[n] ?? n).replace(/\s*\([^)]*\)$/, "");
     return n === "ecotect" ? fmt(t().sunHours.colourDefault, { c: name }) : name;
   }
 
@@ -380,11 +382,12 @@ export class SunHoursTool {
 
   private drawToken = 0;
 
-  /** A redraw from a toggle: a worker failure is shown in the panel, never an unhandled rejection. */
+  /** The legend to draw: the automatic one (which carries the chosen colour set) with the legend-range setting applied. */
   private relegend(r: Result) {
-    r.legend = applyLegendRange({ ...r.auto, palette: r.legend.palette ?? r.auto.palette }, this.legendRange);
+    r.legend = applyLegendRange(r.auto, this.legendRange);
   }
 
+  /** A redraw from a toggle: a worker failure is shown in the panel, never an unhandled rejection. */
   private redraw() {
     this.draw().catch((e) => {
       if ((e as Error)?.name === "AbortError") return;
