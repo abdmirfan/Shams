@@ -28,6 +28,12 @@ import type { EpwData } from "../../climate/epw";
 import { runSvf, SVF_RAYS } from "../../urban/svf";
 import { trees } from "../../urban/treestore";
 import { runSolarStudy, type SolarStudy } from "./solar";
+import type { MapKey } from "./views";
+
+/** The study's map of a picture key (null: the study has none, e.g. no solar map without roofs). */
+export function studyMap(s: BuildingStudy, key: MapKey): StudyMap | null {
+  return key === "pv" ? s.pv?.map ?? null : s[key];
+}
 
 export const WALL_DIRS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const;
 export type WallDir = (typeof WALL_DIRS)[number];
@@ -93,6 +99,8 @@ export interface BuildingStudy {
   rayOffset: number;
   /** Largest |coordinate| of the scene (prepare's maxAbs), for later runs on the same grid. */
   maxAbs: number;
+  /** The site's north angle the study used (degrees counter-clockwise from model +Y). */
+  north: number;
   /** Solar energy on the roofs (solar.ts); null when the roofs carry no panels or the run failed. */
   pv: SolarStudy | null;
   seconds: number;
@@ -254,7 +262,7 @@ export async function runBuildingStudy(o: StudyInput): Promise<BuildingStudy> {
   P("solar", 0);
   const pv = await runSolarStudy({ pool, grids, maxAbs: prep.maxAbs, weather: o.weather, north: o.north, signal: o.signal, onProgress: (f) => P("solar", f) });
 
-  const sunLegend = sunHoursLegend(merged(merged([jun.values], [mar.values]) ? [jun.values, mar.values].flat() : [], dec.values), 6, paletteFor("sunHours"));
+  const sunLegend = sunHoursLegend(merged([...jun.values, ...mar.values], dec.values), 6, paletteFor("sunHours"));
   // One scale for both seasons (and one for both days), so the colours compare across maps.
   const radMax = Math.max(gridStats(grids, radS).max, gridStats(grids, radW).max);
   const nr = niceRange(0, radMax > 0 ? radMax : 1, 6);
@@ -272,6 +280,7 @@ export async function runBuildingStudy(o: StudyInput): Promise<BuildingStudy> {
     trees: jun.trees,
     rayOffset: Math.max(trace.rayOffset, jun.rayOffset, mar.rayOffset, dec.rayOffset),
     maxAbs: prep.maxAbs,
+    north: o.north,
     pv,
     seconds: (Date.now() - t0) / 1000,
   };

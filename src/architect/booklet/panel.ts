@@ -188,7 +188,7 @@ export class BookletPanel {
     let study: BuildingStudy;
     this.readingModel = true;
     try {
-      study = await dep.run(weather, { signal, onProgress: (st, f) => P(B.stages[st], f === null ? null : 0.3 * ({ grid: 0, radiation: 0, sun: 0.45, sky: 0.8 }[st] + (f ?? 0) * ({ grid: 0, radiation: 0.45, sun: 0.35, sky: 0.2 }[st]))) });
+      study = await dep.run(weather, { signal, onProgress: (st, f) => P(B.stages[st], f === null ? null : 0.3 * ({ grid: 0, radiation: 0, sun: 0.35, sky: 0.65, solar: 0.8 }[st] + (f ?? 0) * ({ grid: 0, radiation: 0.35, sun: 0.3, sky: 0.15, solar: 0.2 }[st]))) });
     } catch (e) {
       if (e instanceof NoGeometryError) return { note: B.skipped.noGeometry };
       throw e;
