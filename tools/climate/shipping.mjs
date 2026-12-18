@@ -129,7 +129,7 @@ export function preBuildErrors(root = ROOT) {
 /**
  * What the Methods page says about each listed release, from the manifest and the release's own
  * build report (Baghdad, the example city of the text): { release: { processing, period,
- * typicalMonths } }. Fields the files do not provide are null (the vitest suite requires them for
+ * typicalMonths, annual: { ghi, dni, dhi } kWh/m² } }. Fields the files do not provide are null (the vitest suite requires them for
  * every listed release, so a release cannot ship with a Methods text that describes another one).
  */
 export function releaseInfo(m, root = ROOT) {
@@ -137,13 +137,15 @@ export function releaseInfo(m, root = ROOT) {
   for (const r of m.releases ?? []) {
     const rel = String(r?.release ?? "");
     const report = join(root, "data/epw", rel, `IRQ_Baghdad_ERA5-Shams_${rel}_report.json`);
-    let period = null, typicalMonths = null;
+    let period = null, typicalMonths = null, annual = null;
     if (existsSync(report)) {
       const j = JSON.parse(readFileSync(report, "utf8"));
       period = typeof j.period === "string" ? j.period : null;
       typicalMonths = j.typical_months && typeof j.typical_months === "object" ? j.typical_months : null;
+      const a = j.annual;
+      if (a && [a.ghi_kWh_m2, a.dni_kWh_m2, a.dhi_kWh_m2].every((v) => typeof v === "number")) annual = { ghi: a.ghi_kWh_m2, dni: a.dni_kWh_m2, dhi: a.dhi_kWh_m2 };
     }
-    out[rel] = { processing: typeof r.processing === "string" ? r.processing : null, period, typicalMonths };
+    out[rel] = { processing: typeof r.processing === "string" ? r.processing : null, period, typicalMonths, annual };
   }
   return out;
 }

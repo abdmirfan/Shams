@@ -10,6 +10,7 @@ integrated IAM on sky diffuse and ground, SAM NOCT cell temperature
 (T_NOCT 45, eta 0.19, array height 1), PVWatts DC with gamma -0.0037.
 
 Run:  python tools/validation/pv/pvlib_reference.py data/epw/2026.2/IRQ_Baghdad_ERA5-Shams_2026.2.epw > test/fixtures/pv/baghdad-pvlib.json
+      python tools/validation/pv/pvlib_reference.py data/epw/2026.2d/IRQ_Baghdad_ERA5-Shams_2026.2d.epw > test/fixtures/pv/baghdad-pvlib-2026.2d.json
 """
 import json, sys
 import numpy as np, pandas as pd, pvlib

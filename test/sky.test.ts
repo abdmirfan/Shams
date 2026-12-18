@@ -5,6 +5,10 @@ import { cumulativeSky, perezCoefficients, periodHours, shortFormulaSun, skyPatc
 import { sunPosition } from "../src/solar/noaa";
 
 const EPW = parseEpw(readFileSync(new URL("../data/epw/2026.2/IRQ_Baghdad_ERA5-Shams_2026.2.epw", import.meta.url), "utf8"));
+// The shipped default release (data/epw/releases.json; 2026.2d has a very different direct/diffuse
+// split from 2026.2): R1 and R2 run on both, each against its own gendaymtx run.
+const DEFAULT = (JSON.parse(readFileSync(new URL("../data/epw/releases.json", import.meta.url), "utf8")) as { default: string }).default;
+const EPWS: [string, typeof EPW][] = [["2026.2", EPW], [DEFAULT, parseEpw(readFileSync(new URL(`../data/epw/${DEFAULT}/IRQ_Baghdad_ERA5-Shams_${DEFAULT}.epw`, import.meta.url), "utf8"))]];
 const YEAR = { startMonth: 1, startDay: 1, endMonth: 12, endDay: 31 };
 const sum = (a: ArrayLike<number>) => Array.from(a).reduce((s, v) => s + v, 0);
 
@@ -48,22 +52,33 @@ describe("sky patches", () => {
 });
 
 describe("cumulative sky (Perez all-weather, gendaymtx-compatible)", () => {
-  it("horizontal unobstructed plane gets the climate file's global horizontal total (R1)", () => {
+  it.each(EPWS)("horizontal unobstructed plane gets the climate file's global horizontal total (R1), %s", (rel, epw) => {
     for (const density of [1, 2] as const) {
-      const sky = cumulativeSky(EPW, YEAR, { density });
+      const sky = cumulativeSky(epw, YEAR, { density });
       const hor = unobstructedPlane(sky, 0, 0, 1);
       const dif = unobstructedPlane(sky, 0, 0, 1, { direct: false, ground: false });
-      console.log(`[sky] m${density}: horizontal ${hor.toFixed(1)} kWh/m2 vs EPW GHI ${sky.ghi.toFixed(1)} (${((hor / sky.ghi - 1) * 100).toFixed(2)} %); diffuse ${dif.toFixed(2)} vs DHI ${sky.dhi.toFixed(2)}`);
+      console.log(`[sky] ${rel} m${density}: horizontal ${hor.toFixed(1)} kWh/m2 vs EPW GHI ${sky.ghi.toFixed(1)} (${((hor / sky.ghi - 1) * 100).toFixed(2)} %); diffuse ${dif.toFixed(2)} vs DHI ${sky.dhi.toFixed(2)}`);
       expect(Math.abs(hor / sky.ghi - 1)).toBeLessThan(0.01);
       expect(Math.abs(dif / sky.dhi - 1)).toBeLessThan(1e-6);
       expect(sum(sky.direct)).toBeCloseTo(sky.dni, 6); // all direct normal energy is kept
     }
   });
 
-  for (const density of [1, 2] as const) {
-    it(`matches Radiance gendaymtx -m ${density} patch by patch (R2)`, () => {
-      const ref = readCsv(`./fixtures/radiance/gendaymtx_baghdad_2026.2_m${density}.csv`);
-      const sky = cumulativeSky(EPW, YEAR, { density });
+  it("the Methods page quotes these horizontal-plane differences for every listed release (methods-weather HORIZONTAL_CHECK)", async () => {
+    const { HORIZONTAL_CHECK } = await import("../src/ui/methods-weather");
+    const manifest = JSON.parse(readFileSync(new URL("../data/epw/releases.json", import.meta.url), "utf8")) as { releases: { release: string }[] };
+    for (const { release } of manifest.releases) {
+      const epw = parseEpw(readFileSync(new URL(`../data/epw/${release}/IRQ_Baghdad_ERA5-Shams_${release}.epw`, import.meta.url), "utf8"));
+      const got = ([1, 2] as const).map((density) => { const sky = cumulativeSky(epw, YEAR, { density }); return 100 * (unobstructedPlane(sky, 0, 0, 1) / sky.ghi - 1); });
+      expect(HORIZONTAL_CHECK[release], release).toBeDefined();
+      for (let k = 0; k < 2; k++) expect(Math.abs(got[k] - HORIZONTAL_CHECK[release][k]), `${release} m${k + 1}: ${got[k].toFixed(3)}`).toBeLessThan(0.006);
+    }
+  });
+
+  for (const [rel, epw] of EPWS) for (const density of [1, 2] as const) {
+    it(`matches Radiance gendaymtx -m ${density} patch by patch (R2), ${rel}`, () => {
+      const ref = readCsv(`./fixtures/radiance/gendaymtx_baghdad_${rel}_m${density}.csv`);
+      const sky = cumulativeSky(epw, YEAR, { density });
       const n = sky.patches.count;
       expect(ref.length).toBe(n + 1); // gendaymtx: ground row first, then the sky
       const totD = sum(ref.map((r) => r[5])), totS = sum(ref.slice(1).map((r) => r[6]));
@@ -76,7 +91,7 @@ describe("cumulative sky (Perez all-weather, gendaymtx-compatible)", () => {
         if (r[6] > 0.001 * totS) maxS = Math.max(maxS, Math.abs(sky.diffuse[i] / r[6] - 1));
       }
       const groundRef = (ref[0][4] * 8760) / 1000; // average radiance x hours
-      console.log(`[sky] m${density} vs gendaymtx: direct sum ${sum(sky.direct).toFixed(2)} / ${totD.toFixed(2)}, diffuse sum ${sum(sky.diffuse).toFixed(2)} / ${totS.toFixed(2)}, worst patch direct ${(maxD * 100).toFixed(3)} %, diffuse ${(maxS * 100).toFixed(3)} %, ground ${sky.groundRadiance.toFixed(3)} / ${groundRef.toFixed(3)} kWh/m2/sr`);
+      console.log(`[sky] ${rel} m${density} vs gendaymtx: direct sum ${sum(sky.direct).toFixed(2)} / ${totD.toFixed(2)}, diffuse sum ${sum(sky.diffuse).toFixed(2)} / ${totS.toFixed(2)}, worst patch direct ${(maxD * 100).toFixed(3)} %, diffuse ${(maxS * 100).toFixed(3)} %, ground ${sky.groundRadiance.toFixed(3)} / ${groundRef.toFixed(3)} kWh/m2/sr`);
       expect(maxD).toBeLessThan(0.01);
       expect(maxS).toBeLessThan(0.01);
       expect(Math.abs(sum(sky.direct) / totD - 1)).toBeLessThan(0.002);

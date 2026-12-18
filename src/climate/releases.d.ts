@@ -4,9 +4,10 @@ declare module "virtual:noor-climate-releases" {
   export const DEFAULT_RELEASE: string;
   /**
    * Per listed release, for the Methods page: the manifest's processing line and, from the
-   * release's Baghdad build report, the data window and the typical months (null if missing).
+   * release's Baghdad build report, the data window, the typical months and the annual global,
+   * direct normal and diffuse horizontal radiation in kWh/m² (null if missing).
    */
-  export const RELEASE_INFO: Readonly<Record<string, { processing: string | null; period: string | null; typicalMonths: Record<string, number> | null }>>;
+  export const RELEASE_INFO: Readonly<Record<string, { processing: string | null; period: string | null; typicalMonths: Record<string, number> | null; annual: { ghi: number; dni: number; dhi: number } | null }>>;
   /** Every shipped city file: site id (lower case), release name, bundled asset URL. */
   export const FILES: readonly { site: string; release: string; url: string }[];
 }

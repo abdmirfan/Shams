@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { epwLabel, HOURS, meanOf, parseEpw, EpwError } from "../src/climate/epw";
 import { dewPoint, enthalpy, satPressure, satW, stateFromRh, wetBulb, wFromRh, rhFromW, pressureAtElevation } from "../src/climate/psychro";
 import { adaptiveAshrae55, coolingEffect, monthlyAdaptive, pmv, pmvAshrae55, prevailingMeans, givoniHours, givoniZonesAt, GIVONI_ZONES, standardEffectiveTemperature } from "../src/climate/comfort";
+import { sunPosition } from "../src/solar/noaa";
 import { hourlyHumidityRatio, hourMask, monthlyStats, sectorOf, windRose } from "../src/climate/stats";
 
 const DIR = "data/epw/2026.2/";
@@ -274,6 +275,37 @@ describe("adaptive comfort, ASHRAE 55-2020", () => {
     expect(m[7].inRange).toBe(false);
     expect(m[0].inRange).toBe(true);
     expect(m[6].tPrevailing).toBeGreaterThan(33.5);
+  });
+});
+
+describe("shipped default climate release: internal consistency (audit ACC-4)", () => {
+  const manifest = JSON.parse(readFileSync("data/epw/releases.json", "utf8")) as { default: string; releases: { release: string; files: string[] }[] };
+  const rel = manifest.default;
+  const files = manifest.releases.find((r) => r.release === rel)!.files;
+  it("GHI = DNI × cos z + DHI in every daylight hour of every city file (sun at hh:30), within 5 W/m²", () => {
+    expect(files.length).toBe(18);
+    let worst = 0, where = "";
+    for (const f of files) {
+      const d = parseEpw(readFileSync(`data/epw/${rel}/${f}`, "utf8"));
+      const { lat, lon, tz } = d.location;
+      for (let i = 0; i < HOURS; i++) {
+        const day = Math.floor(i / 24), hh = (i % 24) + 0.5;
+        const alt = sunPosition(Date.UTC(2026, 0, 1) + day * 86_400_000 + (hh - tz) * 3_600_000, lat, lon).trueAltitude;
+        const cz = Math.max(0, Math.sin((alt * Math.PI) / 180));
+        const e = Math.abs(d.dni[i] * cz + d.dhi[i] - d.ghi[i]);
+        if (e > worst) { worst = e; where = `${f} hour ${i}`; }
+      }
+    }
+    console.log(`[climate] ${rel}: worst |DNI cos z + DHI - GHI| ${worst.toFixed(2)} W/m2 (${where})`);
+    expect(worst).toBeLessThan(5);
+  });
+  it("Baghdad annual sums equal the release's build report (which Methods quotes)", () => {
+    const d = parseEpw(readFileSync(`data/epw/${rel}/IRQ_Baghdad_ERA5-Shams_${rel}.epw`, "utf8"));
+    const rep = JSON.parse(readFileSync(`data/epw/${rel}/IRQ_Baghdad_ERA5-Shams_${rel}_report.json`, "utf8")).annual;
+    const kwh = (a: ArrayLike<number>) => { let t = 0; for (let i = 0; i < a.length; i++) t += a[i]; return t / 1000; };
+    expect(kwh(d.ghi)).toBeCloseTo(rep.ghi_kWh_m2, 0);
+    expect(kwh(d.dni)).toBeCloseTo(rep.dni_kWh_m2, 0);
+    expect(kwh(d.dhi)).toBeCloseTo(rep.dhi_kWh_m2, 0);
   });
 });
 

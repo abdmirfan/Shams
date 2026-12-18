@@ -11,7 +11,7 @@
  */
 import { ERA5_CITATION, ERA5_CREDIT } from "../export/credits";
 import { TREE_PRESETS } from "../urban/trees";
-import { otherReleaseNotes, weatherElevationLimit, weatherMethod } from "./methods-weather";
+import { otherReleaseNotes, radiationFileRows, weatherComparisonNote, weatherDirectLimit, weatherElevationLimit, weatherMethod } from "./methods-weather";
 import { EN as BRIDGES_EN, AR as BRIDGES_AR } from "../architect/bridges/strings";
 import { EN as COND_EN, AR as COND_AR } from "../architect/condensation/strings";
 
@@ -322,9 +322,8 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         validation: {
           head: ["What was compared", "Against", "Cases", "Largest difference"],
           rows: [
-            ["Cumulative sky, Baghdad year, every patch, direct and diffuse", "Radiance 6.1a gendaymtx (built from LBNL source), the sky Ladybug uses", "[[145]] and [[577]] patches", "direct [[0.001 %]], diffuse [[0.025 %]] per patch; ground radiance identical"],
-            ["Flat open roof, Baghdad year", "Global horizontal radiation in the climate file ([[2,035.6]] kWh/m²)", "[[2]] sky densities", "[[−0.61 %]] (145 patches), [[−0.38 %]] (577)"],
-            ["Diffuse part on a flat roof", "Diffuse horizontal radiation in the file ([[498.8]] kWh/m²)", "[[2]]", "[[< 0.001 %]]"],
+            ["Cumulative sky, Baghdad year, every patch, direct and diffuse (releases 2026.2 and 2026.2d)", "Radiance gendaymtx, the sky Ladybug uses (6.1a built from LBNL source for 2026.2; the pyradiance 1.3.1 build for 2026.2d, which reproduces the first within [[0.04 %]] per patch)", "[[145]] and [[577]] patches", "direct [[0.001 %]], diffuse [[0.025 %]] per patch; ground radiance identical"],
+            ...radiationFileRows("en"),
             ["Unobstructed south wall: ground-reflected part", "ρ × GHI / 2 (a vertical wall sees half the ground)", "[[2]]", "[[−0.6 %]]"],
             ["Sky patch layout (order, azimuths, solid angles)", "Ladybug's patch table (ladybug-core 0.44.36)", "[[145]] + [[577]]", "azimuth [[0°]]; Ladybug aims its rays up to [[1.8°]] lower (its top Tregenza row) at the centroids of its flat dome faces"],
           ],
@@ -376,12 +375,12 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         validation: {
           head: ["What was compared", "Against", "Cases", "Largest difference"],
           rows: [
-            ["Annual DC yield of unshaded planes, Baghdad (tilts 0–90°, several directions)", "pvlib 0.16 (SPA sun, Perez 1990 transposition, physical IAM, SAM NOCT, PVWatts DC), same climate file and module", "[[10]] planes", "within [[1.3 %]] (test limit [[2 %]])"],
+            ["Annual DC yield of unshaded planes, Baghdad (tilts 0–90°, several directions)", "pvlib 0.16 (SPA sun, Perez 1990 transposition, physical IAM, SAM NOCT, PVWatts DC), same climate file and module; climate releases 2026.2 and 2026.2d (the one in use), each with its own pvlib run", "[[10]] planes × [[2]] releases", "within [[1.4 %]] (test limit [[2 %]])"],
             ["Annual plane-of-array irradiance, same planes", "pvlib", "[[10]] planes", "within [[2 %]] (test limit)"],
             ["Beam (direct) component of the irradiance", "pvlib", "[[10]] planes", "within [[0.05 %]]"],
             ["Ground-reflected component", "pvlib", "[[10]] planes", "within [[1 %]]"],
-            ["Sky-diffuse component", "pvlib (Perez 1990 transposition)", "[[10]] planes", "[[−5.4 %]] to [[+2.1 %]]"],
-            ["Monthly DC yield", "pvlib", "[[10]] planes × [[12]] months", "within [[5 %]] on tilted planes; up to [[8 %]] on vertical walls in the months with little sun (north wall in summer, south wall in June)"],
+            ["Sky-diffuse component (release 2026.2)", "pvlib (Perez 1990 transposition)", "[[10]] planes", "[[−5.4 %]] to [[+2.1 %]]"],
+            ["Monthly DC yield", "pvlib", "[[10]] planes × [[12]] months", "within [[5 %]] on tilted planes; on vertical walls in the months with little sun (north wall in summer, south wall in June) up to [[8 %]] with 2026.2 and [[10 %]] with 2026.2d, whose larger diffuse share weighs the sky-model difference more"],
             ["Glazed flat-plate collector, useful heat at [[50 °C]]", "pvlib's irradiance with the same collector curve", "planes with tilt up to [[60°]]", "within [[3 %]]"],
             ["Inverter AC output with the AC rating kWp/R", "pvlib inverter.pvwatts (P_dc0 = P_ac0/η_n)", "DC/AC ratios [[1.2]], [[1.5]], [[2.0]] × [[6]] loads", "within [[1e-9]] kW per kWp"],
             ["Roof racks at [[30°]] facing south, Baghdad, annual irradiance on the panel", "pvlib unshaded plane with ground reflection, minus its row-shading estimate (Passias masking angle: [[1.3 %]] to [[3.1 %]])", "[[1]] rack field (GCR [[0.61]])", "Noor [[4.3 %]] below the unshaded plane (pvlib's estimate: [[3.2 %]] to [[5.0 %]] below)"],
@@ -733,7 +732,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           "ERA5 radiation for Iraq can differ from ground measurements by 5 to 15 %, mainly because of dust. This is the weakest link in any radiation or climate result, and no calculation method removes it. (An estimate from our research notes; Noor has no ground measurements.)",
           "ERA5 is a model on a grid of about 30 km. It does not see the city's heat island, the river or the street.",
           weatherElevationLimit("en"),
-          "Direct normal irradiance comes from ERA5's own direct beam. It is 10 to 18 % higher than the Erbs and Engerer2 models would give from the same global radiation, and 3 to 10 % higher than DIRINT; on clear hours it matches the Ineichen clear-sky model within 4 %. The difference is in partly cloudy and hazy hours, where no ground data exist to say which is right, so Noor keeps ERA5's value. This also explains why station-based TMYx files show 4 to 7.5 % less direct radiation.",
+          weatherDirectLimit("en"),
           "Releases are refreshed every 6 months and carry a name such as \"Baghdad ERA5 2026.2\" that appears on every result and export. The latest 6 months of ERA5 are never used, because they are preliminary. A saved project keeps the climate file it was made with. A letter after the release (for example 2026.2c) marks a different processing of the same record.",
           "Climate data for a city appears once its file is installed; until then Noor says so, and sun, shadow and sun-hours features still work because they need only the site's latitude and longitude.",
         ],
@@ -745,9 +744,9 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
             ["Annual mean temperature, all cities", "OneBuilding TMYx, nearest station", "[[17]] cities", "within [[±0.8 °C]] at [[12]]; Duhok [[+1.6 °C]], Kirkuk [[−1.6 °C]], Hillah [[+1.25 °C]]"],
             ["Global / direct radiation, all cities", "OneBuilding TMYx, nearest station", "[[17]] cities", "global within [[±1.7 %]]; direct [[+4]] to [[+7.5 %]] everywhere"],
             ["Annual mean temperature and humidity at the station's reporting hours", "Station observations 2011–2025 (NOAA ISD-Lite, quality-controlled)", "[[18]] stations", "temperature within [[±0.7 °C]] at [[11]]; largest Al Khalis [[+2.0 °C]] (5 reporting hours a day), Kirkuk [[−1.8 °C]], Hillah [[+1.7 °C]]; humidity within [[±3]] points at [[14]], largest Hillah [[−8.3]], Diwaniyah [[−7.4]]"],
-            ["GHI = DNI × cos z + DHI, every daylight hour", "Our own files", "[[18]] files", "[[4.1 W/m²]] (rounding to whole W/m²)"],
+            ["GHI = DNI × cos z + DHI, every daylight hour", "Our own files (the release in use)", "[[18]] files", "[[4.1 W/m²]] (rounding to whole W/m²)"],
           ],
-          note: "These comparisons were made with release 2026.2. The TMYx files are not bundled; they were used only for this comparison. They are model-based too, not ground measurements. The station comparison sets one typical year against the 15-year station record, so about ±0.5 °C of each difference is year-to-year variation; the stations are 1 to 14 km from the city points.",
+          note: weatherComparisonNote("en"),
         },
         extra: [
           ...otherReleaseNotes("en"),
@@ -967,9 +966,8 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         validation: {
           head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],
           rows: [
-            ["السماء التراكمية، سنة بغداد، كل رقعة، مباشر ومنتشر", "gendaymtx من Radiance 6.1a (مبني من مصدر LBNL)، وهي السماء التي يستخدمها Ladybug", "[[145]] و[[577]] رقعة", "المباشر [[0.001 %]] والمنتشر [[0.025 %]] لكل رقعة؛ إشعاع الأرض مطابق"],
-            ["سطح أفقي مكشوف، سنة بغداد", "الإشعاع الأفقي الكلي في الملف المناخي ([[2,035.6]] كيلوواط ساعة/م²)", "[[2]] دقة سماء", "[[−0.61 %]] (145 رقعة)، [[−0.38 %]] (577)"],
-            ["الجزء المنتشر على سطح أفقي", "الإشعاع الأفقي المنتشر في الملف ([[498.8]] كيلوواط ساعة/م²)", "[[2]]", "[[< 0.001 %]]"],
+            ["السماء التراكمية، سنة بغداد، كل رقعة، مباشر ومنتشر (الإصداران [[2026.2]] و[[2026.2d]])", "gendaymtx من Radiance، وهي السماء التي يستخدمها Ladybug ([[6.1a]] مبنية من مصدر LBNL للإصدار [[2026.2]]؛ ونسخة pyradiance [[1.3.1]] للإصدار [[2026.2d]]، وهي تعيد نتائج الأولى ضمن [[0.04 %]] لكل رقعة)", "[[145]] و[[577]] رقعة", "المباشر [[0.001 %]] والمنتشر [[0.025 %]] لكل رقعة؛ إشعاع الأرض مطابق"],
+            ...radiationFileRows("ar"),
             ["جدار جنوبي مكشوف: الجزء المنعكس من الأرض", "ρ × GHI / 2 (الجدار الرأسي يرى نصف الأرض)", "[[2]]", "[[−0.6 %]]"],
             ["ترتيب رقع السماء (الترتيب، السمت، الزوايا المجسمة)", "جدول رقع Ladybug (ladybug-core 0.44.36)", "[[145]] + [[577]]", "السمت [[0°]]؛ يوجّه Ladybug أشعته أخفض بما يصل إلى [[1.8°]] (صف Tregenza الأعلى) نحو مراكز أوجه قبّته المستوية"],
           ],
@@ -1021,12 +1019,12 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         validation: {
           head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],
           rows: [
-            ["الإنتاج السنوي بالتيار المستمر لمستويات غير مظلَّلة، بغداد (ميول [[0–90°]]، اتجاهات عدة)", "pvlib 0.16 (شمس SPA، تحويل Perez 1990، IAM فيزيائي، NOCT من SAM، DC من PVWatts)، الملف المناخي واللوح نفسهما", "[[10]] مستويات", "ضمن [[1.3 %]] (حد الاختبار [[2 %]])"],
+            ["الإنتاج السنوي بالتيار المستمر لمستويات غير مظلَّلة، بغداد (ميول [[0–90°]]، اتجاهات عدة)", "pvlib 0.16 (شمس SPA، تحويل Perez 1990، IAM فيزيائي، NOCT من SAM، DC من PVWatts)، الملف المناخي واللوح نفسهما؛ إصدارا المناخ [[2026.2]] و[[2026.2d]] (المستخدم)، لكلٍّ منهما تشغيل pvlib خاص به", "[[10]] مستويات × إصداران", "ضمن [[1.4 %]] (حد الاختبار [[2 %]])"],
             ["الإشعاع السنوي على مستوى اللوح، المستويات نفسها", "pvlib", "[[10]] مستويات", "ضمن [[2 %]] (حد الاختبار)"],
             ["مركّبة الإشعاع المباشر", "pvlib", "[[10]] مستويات", "ضمن [[0.05 %]]"],
             ["مركّبة المنعكس من الأرض", "pvlib", "[[10]] مستويات", "ضمن [[1 %]]"],
-            ["مركّبة السماء المنتشرة", "pvlib (تحويل Perez 1990)", "[[10]] مستويات", "من [[−5.4 %]] إلى [[+2.1 %]]"],
-            ["الإنتاج الشهري بالتيار المستمر", "pvlib", "[[10]] مستويات × [[12]] شهراً", "ضمن [[5 %]] للمستويات المائلة؛ وحتى [[8 %]] للجدران الرأسية في الأشهر قليلة الشمس (الجدار الشمالي صيفاً والجنوبي في حزيران)"],
+            ["مركّبة السماء المنتشرة (الإصدار [[2026.2]])", "pvlib (تحويل Perez 1990)", "[[10]] مستويات", "من [[−5.4 %]] إلى [[+2.1 %]]"],
+            ["الإنتاج الشهري بالتيار المستمر", "pvlib", "[[10]] مستويات × [[12]] شهراً", "ضمن [[5 %]] للمستويات المائلة؛ وللجدران الرأسية في الأشهر قليلة الشمس (الجدار الشمالي صيفاً والجنوبي في حزيران) حتى [[8 %]] مع [[2026.2]] و[[10 %]] مع [[2026.2d]]، إذ تزيد حصته الأكبر من الإشعاع المنتشر وزن الفرق بين نموذجي السماء"],
             ["مجمّع مسطح مزجّج، الحرارة المفيدة عند [[50 °م]]", "إشعاع pvlib مع منحنى المجمّع نفسه", "مستويات ميلها حتى [[60°]]", "ضمن [[3 %]]"],
             ["خرج العاكس بالتيار المتناوب مع القدرة المتناوبة المقنَّنة kWp/R", "pvlib inverter.pvwatts (P_dc0 = P_ac0/η_n)", "نسب DC/AC: [[1.2]] و[[1.5]] و[[2.0]] × [[6]] أحمال", "ضمن [[1e-9]] كيلوواط لكل kWp"],
             ["حوامل سقف بميل [[30°]] نحو الجنوب، بغداد، الإشعاع السنوي على اللوح", "مستوى pvlib غير مظلَّل مع انعكاس الأرض، مطروحاً منه تقدير pvlib لتظليل الصفوف (زاوية Passias للحجب: [[1.3 %]] إلى [[3.1 %]])", "[[1]] حقل حوامل (التغطية [[0.61]])", "نور أقل بـ [[4.3 %]] من المستوى غير المظلَّل (تقدير pvlib: أقل بـ [[3.2 %]] إلى [[5.0 %]])"],
@@ -1344,7 +1342,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           "قد يختلف إشعاع ERA5 في العراق عن القياسات الأرضية بنسبة [[5]] إلى [[15 %]]، وسببه الأساسي الغبار. وهذه أضعف حلقة في أي نتيجة إشعاع أو مناخ، ولا تزيلها أي طريقة حساب. (تقدير من ملاحظاتنا البحثية؛ وليست لدى نور قياسات أرضية.)",
           "ERA5 نموذج على شبكة بطول نحو [[30 km]]، فلا يرى الجزيرة الحرارية للمدينة ولا النهر ولا الشارع.",
           weatherElevationLimit("ar"),
-          "يأتي الإشعاع المباشر العمودي من الحزمة المباشرة في ERA5 نفسها. وهو أعلى بنسبة [[10]] إلى [[18 %]] مما يعطيه نموذجا Erbs وEngerer2 من الإشعاع الكلي نفسه، وأعلى بنسبة [[3]] إلى [[10 %]] من DIRINT؛ أما في الساعات الصافية فيطابق نموذج السماء الصافية لـ Ineichen ضمن [[4 %]]. والفرق في الساعات الغائمة جزئياً والمغبرة، حيث لا توجد بيانات أرضية تحسم أيهما الصحيح، لذلك يُبقي نور قيمة ERA5. وهذا يفسّر أيضاً لماذا تُظهر ملفات TMYx المبنية على المحطات إشعاعاً مباشراً أقل بنسبة [[4]] إلى [[7.5 %]].",
+          weatherDirectLimit("ar"),
           "تُحدَّث الإصدارات كل [[6]] أشهر ولكل إصدار اسم مثل «Baghdad ERA5 2026.2» يظهر على كل نتيجة وتصدير. ولا تُستخدم آخر [[6]] أشهر من ERA5 أبداً لأنها أولية. ويحتفظ المشروع المحفوظ بملف المناخ الذي أُنشئ به. والحرف بعد رقم الإصدار (مثل [[2026.2c]]) يدل على معالجة مختلفة للسجل نفسه.",
           "تظهر بيانات مناخ المدينة حين يُثبَّت ملفها؛ وإلى ذلك الحين يُبلغ نور بذلك، وتبقى ميزات الشمس والظلال وساعات الشمس تعمل لأنها تحتاج خط العرض وخط الطول فقط.",
         ],
@@ -1356,9 +1354,9 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
             ["المتوسط السنوي لدرجة الحرارة، كل المدن", "OneBuilding TMYx، أقرب محطة", "[[17]] مدينة", "ضمن [[±0.8 °C]] في [[12]] مدينة؛ دهوك [[+1.6 °C]]، كركوك [[−1.6 °C]]، الحلة [[+1.25 °C]]"],
             ["الإشعاع الكلي والمباشر، كل المدن", "OneBuilding TMYx، أقرب محطة", "[[17]] مدينة", "الكلي ضمن [[±1.7 %]]؛ المباشر أعلى بنسبة [[+4]] إلى [[+7.5 %]] في كل المدن"],
             ["المتوسط السنوي لدرجة الحرارة والرطوبة في ساعات رصد المحطة", "أرصاد المحطات 2011–2025 (NOAA ISD-Lite بعد ضبط الجودة)", "[[18]] محطة", "الحرارة ضمن [[±0.7 °C]] في [[11]] محطة؛ الأكبر الخالص [[+2.0 °C]] ([[5]] ساعات رصد يومياً) وكركوك [[−1.8 °C]] والحلة [[+1.7 °C]]؛ الرطوبة ضمن [[±3]] نقاط في [[14]] محطة، والأكبر الحلة [[−8.3]] والديوانية [[−7.4]]"],
-            ["GHI = DNI × cos z + DHI في كل ساعة نهار", "ملفاتنا نفسها", "[[18]] ملفاً", "[[4.1 W/m²]] (التقريب إلى أعداد صحيحة)"],
+            ["GHI = DNI × cos z + DHI في كل ساعة نهار", "ملفاتنا نفسها (الإصدار المستخدم)", "[[18]] ملفاً", "[[4.1 W/m²]] (التقريب إلى أعداد صحيحة)"],
           ],
-          note: "أُجريت هذه المقارنات على الإصدار [[2026.2]]. ملفات TMYx غير مدمجة في البرنامج، واستُخدمت لهذه المقارنة فقط. وهي قائمة على نماذج أيضاً وليست قياسات أرضية. ومقارنة المحطات تضع سنة نموذجية واحدة مقابل سجل المحطة لـ [[15]] سنة، فنحو [[±0.5 °C]] من كل فرق هو تباين بين السنوات؛ وتبعد المحطات [[1]] إلى [[14 km]] عن نقاط المدن.",
+          note: weatherComparisonNote("ar"),
         },
         extra: [
           ...otherReleaseNotes("ar"),
