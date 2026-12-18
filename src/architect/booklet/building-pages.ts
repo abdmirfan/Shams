@@ -293,6 +293,37 @@ export function skyPage(): PageSpec {
 const FACING_COLOR: Record<Facing, string> = { windward: ACCENT, leeward: "#3b78b5", side: "#9aa1ab" };
 
 /**
+ * Page frame of the plan (page y down, true north up), as cameras.ts planCamera: the analysed cells'
+ * plan box, its half diagonal × 1.06 to the radius `rp` around (cx, cy). The model's north angle
+ * turns counter-clockwise from model +Y to true north, so a model point's east and north
+ * components are x cos n + y sin n and -x sin n + y cos n.
+ */
+export function planFrame(st: BuildingStudy, cx: number, cy: number, rp: number): { toPage: (x: number, y: number) => [number, number]; r: number } | null {
+  const a = (st.north * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const gr of st.grids) {
+    if (gr.kind === "ground") continue;
+    const c = gr.centroids;
+    for (let i = 0; i < c.length; i += 3) { x0 = Math.min(x0, c[i]); x1 = Math.max(x1, c[i]); y0 = Math.min(y0, c[i + 1]); y1 = Math.max(y1, c[i + 1]); }
+  }
+  if (!Number.isFinite(x0)) return null;
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, r = Math.max(1, (1.06 * Math.hypot(x1 - x0, y1 - y0)) / 2);
+  return {
+    r,
+    toPage: (x, y) => {
+      const dx = x - mx, dy = y - my;
+      return [cx + ((dx * ca + dy * sa) / r) * rp, cy - ((-dx * sa + dy * ca) / r) * rp];
+    },
+  };
+}
+
+/** Page unit vector (y down, north up) from the plan's centre towards where a wind from `fromDeg` comes from. */
+export function towardsSource(fromDeg: number): [number, number] {
+  const b = (fromDeg * Math.PI) / 180;
+  return [Math.sin(b), -Math.cos(b)];
+}
+
+/**
  * The plan of the building, north up, in a circle of radius R: the plan picture (images.ts, framed
  * as cameras.ts planCamera: the analysed cells' plan box, its half diagonal × 1.06 to the circle)
  * or, without one, the roof cells; the wall cells over it coloured by how they stand to the summer
@@ -308,21 +339,9 @@ function windPlan(e: PageEnv, cx: number, cy: number, R: number) {
     const a = (k * 45 - 90) * (Math.PI / 180);
     T(e, L.A.climate.wind.dirs[2 * k], cx + (R + 3) * Math.cos(a), cy + (R + 3) * Math.sin(a) + 1, { size: k % 2 ? 2 : 2.6, weight: k % 2 ? 400 : 700, color: k % 2 ? MUTED : INK, align: "center" });
   }
-  // Plan frame: as planCamera.
-  const north = st.north;
-  const a = (north * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const gr of st.grids) {
-    if (gr.kind === "ground") continue;
-    const c = gr.centroids;
-    for (let i = 0; i < c.length; i += 3) { x0 = Math.min(x0, c[i]); x1 = Math.max(x1, c[i]); y0 = Math.min(y0, c[i + 1]); y1 = Math.max(y1, c[i + 1]); }
-  }
-  if (!Number.isFinite(x0)) return;
-  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, r = Math.max(1, (1.06 * Math.hypot(x1 - x0, y1 - y0)) / 2);
-  const toPage = (x: number, y: number): [number, number] => {
-    const dx = x - mx, dy = y - my;
-    return [cx + ((dx * ca + dy * sa) / r) * rp, cy - ((-dx * sa + dy * ca) / r) * rp];
-  };
+  const frame = planFrame(st, cx, cy, rp);
+  if (!frame) return;
+  const { toPage, r } = frame;
   const plan = e.bld!.images?.plan;
   if (plan) {
     g.save();
@@ -354,7 +373,7 @@ function windPlan(e: PageEnv, cx: number, cy: number, R: number) {
   // Arrows of the prevailing summer wind, coming from its bearing.
   const sw = e.data.wind.find((w) => w.season === "summer");
   if (!sw) return;
-  const b = (sw.prevailingDeg * Math.PI) / 180, ux = Math.sin(b), uy = -Math.cos(b), vx = -uy, vy = ux;
+  const [ux, uy] = towardsSource(sw.prevailingDeg), vx = -uy, vy = ux;
   g.strokeStyle = ACCENT; g.fillStyle = ACCENT; g.lineWidth = 0.6; g.setLineDash([]);
   for (const o of [-0.4, 0, 0.4]) {
     const sx = cx + ux * R * 0.98 + vx * o * R, sy = cy + uy * R * 0.98 + vy * o * R;

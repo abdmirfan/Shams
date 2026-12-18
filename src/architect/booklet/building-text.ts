@@ -150,17 +150,34 @@ export function tempNote(L: Lang, s: BuildingStudy): string | null {
 
 /** Wall direction a compass bearing falls in (eight 45° sectors). */
 export const dirOf = (deg: number): WallDir => WALL_DIRS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
-const opposite = (d: WallDir): WallDir => WALL_DIRS[(WALL_DIRS.indexOf(d) + 4) % 8];
-/** A wall sector and the two beside it: the walls facing within 45° of a direction. */
-export const nearDirs = (c: WallDir): WallDir[] => [-1, 0, 1].map((k) => WALL_DIRS[(WALL_DIRS.indexOf(c) + k + 8) % 8]);
-
 export type Facing = "windward" | "leeward" | "side";
+/**
+ * How a wall direction (its sector's centre, the bearing its outward normal points to) stands to a
+ * wind from `fromDeg` (where the wind comes from, clockwise from true north): facing it within 45°,
+ * facing away within 45° of the opposite bearing, else along it. A wind from an 8-point direction
+ * has three walls on each side; one from a 16-point direction between them (e.g. NNW) has two.
+ */
+export function facingOf(fromDeg: number, d: WallDir): Facing {
+  const diff = Math.abs(((((WALL_DIRS.indexOf(d) * 45 - fromDeg) % 360) + 540) % 360) - 180);
+  return diff <= 45 + 1e-6 ? "windward" : diff >= 135 - 1e-6 ? "leeward" : "side";
+}
 /** How each wall direction stands to the summer prevailing wind (null without a summer wind). */
 export function windFacing(data: BookletData): ((d: WallDir) => Facing) | null {
   const sw = data.wind.find((w) => w.season === "summer");
   if (!sw || !Number.isFinite(sw.prevailingDeg)) return null;
-  const d = dirOf(sw.prevailingDeg), win = nearDirs(d), lee = nearDirs(opposite(d));
-  return (x) => (win.includes(x) ? "windward" : lee.includes(x) ? "leeward" : "side");
+  return (x) => facingOf(sw.prevailingDeg, x);
+}
+const facingWalls = (fromDeg: number, f: Facing): WallDir[] => WALL_DIRS.filter((d) => facingOf(fromDeg, d) === f);
+
+/** Name of a 16-point wind direction in a sentence ("north-west", "north-north-west"; Arabic as the groups). */
+export function windDirName(L: Lang, deg: number): string {
+  const B = bs(L), k = Math.round((((deg % 360) + 360) % 360) / 22.5) % 16;
+  const name = (d: WallDir) => (L.rtl ? B.groups[d] : B.groups[d].toLowerCase());
+  if (k % 2 === 0) return name(WALL_DIRS[k / 2]);
+  // Between a cardinal and an intercardinal point: the cardinal first (NNW, WNW, ...).
+  const a = WALL_DIRS[(k - 1) / 2], b = WALL_DIRS[((k + 1) / 2) % 8];
+  const [card, inter] = a.length === 1 ? [a, b] : [b, a];
+  return L.rtl ? `${B.groups[card]} ${B.groupsAdj[inter as "NE" | "SE" | "SW" | "NW"]}` : `${name(card)}-${name(inter)}`;
 }
 
 /** The dust note is written when the shamal blows in at least this share of the summer hours, %. */
@@ -207,13 +224,13 @@ export function windText(L: Lang, s: BuildingStudy, data: BookletData, rosesPage
   const sw = data.wind.find((w) => w.season === "summer"), ww = data.wind.find((w) => w.season === "winter");
   const dname = (d: WallDir) => (L.rtl ? B.groups[d] : B.groups[d].toLowerCase());
   if (sw) {
-    const d = dirOf(sw.prevailingDeg);
-    out.push(fill(P.prevailing, { dir: dname(d), pct: pct(L, sw.prevailingPct), shamal: pct(L, sw.shamalPct), v: num(L, sw.shamalSpeed, 1) }));
+    out.push(fill(P.prevailing, { dir: windDirName(L, sw.prevailingDeg), pct: pct(L, sw.prevailingPct) }));
+    if (sw.shamalPct > 0 && Number.isFinite(sw.shamalSpeed)) out.push(fill(P.shamal, { shamal: pct(L, sw.shamalPct), v: num(L, sw.shamalSpeed, 1) }));
     const sum = (ds: WallDir[]) => ds.reduce((a, x) => a + (s.area[x] ?? 0), 0);
     const has = (ds: WallDir[]) => ds.filter((x) => (s.area[x] ?? 0) >= 0.5);
     // Areas count every wall within 45°; the names only the main walls (a 1 m² return is not named).
     const main = mainWalls(s);
-    const win = has(nearDirs(d)), lee = has(nearDirs(opposite(d)));
+    const win = has(facingWalls(sw.prevailingDeg, "windward")), lee = has(facingWalls(sw.prevailingDeg, "leeward"));
     const named = (ds: WallDir[]) => { const m = ds.filter((x) => main.includes(x)); return m.length ? m : ds; };
     if (win.length) out.push(fill(P.windward, {
       area: num(L, sum(win)), walls: list(L, named(win).map(dname)),
@@ -224,11 +241,11 @@ export function windText(L: Lang, s: BuildingStudy, data: BookletData, rosesPage
     const sp = windSpeeds(s, data);
     if (sp) {
       const [st, roof, half] = sp.rows;
-      out.push(fill(P.speed, { h: num(L, roof.z, 1), vr: num(L, roof.summer, 1), v10: num(L, st.summer, 1), hh: num(L, half.z, 1), vh: num(L, half.summer, 1) }));
+      out.push(fill(roof.summer < st.summer ? P.speed : P.speedTall, { h: num(L, roof.z, 1), vr: num(L, roof.summer, 1), v10: num(L, st.summer, 1), hh: num(L, half.z, 1), vh: num(L, half.summer, 1) }));
     }
     if (sw.shamalPct >= DUST_SHAMAL_PCT) out.push(P.dust);
   }
-  if (ww && Number.isFinite(ww.prevailingDeg)) out.push(fill(P.winter, { dir: dname(dirOf(ww.prevailingDeg)), pct: pct(L, ww.prevailingPct), v: num(L, ww.rose.meanSpeed, 1) }));
+  if (ww && Number.isFinite(ww.prevailingDeg)) out.push(fill(P.winter, { dir: windDirName(L, ww.prevailingDeg), pct: pct(L, ww.prevailingPct), v: num(L, ww.rose.meanSpeed, 1) }));
   out.push(fill(P.roses, { page: rosesPage }));
   return out;
 }
@@ -237,13 +254,11 @@ export function windText(L: Lang, s: BuildingStudy, data: BookletData, rosesPage
 export function windNote(L: Lang, s: BuildingStudy, data: BookletData): string | null {
   const sw = data.wind.find((w) => w.season === "summer");
   if (!sw) return null;
-  const B = bs(L), d = dirOf(sw.prevailingDeg);
-  // Walls facing within 45° of the wind (its own sector and the two beside it), and those facing away.
-  const near = (c: WallDir) => [-1, 0, 1].map((k) => WALL_DIRS[(WALL_DIRS.indexOf(c) + k + 8) % 8]);
+  const B = bs(L);
+  // Walls facing within 45° of the wind, and those facing away (facingOf).
   const sum = (ds: WallDir[]) => ds.reduce((a, x) => a + (s.area[x] ?? 0), 0);
-  const area = sum(near(d)), opp = sum(near(opposite(d)));
-  const vars = { dir: B.groups[d].toLowerCase(), pct: pct(L, sw.prevailingPct), area: num(L, area), opp: num(L, opp) };
-  if (L.rtl) vars.dir = B.groups[d];
+  const area = sum(facingWalls(sw.prevailingDeg, "windward")), opp = sum(facingWalls(sw.prevailingDeg, "leeward"));
+  const vars = { dir: windDirName(L, sw.prevailingDeg), pct: pct(L, sw.prevailingPct), area: num(L, area), opp: num(L, opp) };
   return fill(area >= 0.5 ? B.notes.wind : B.notes.windNone, vars);
 }
 
@@ -287,8 +302,7 @@ export function guidelineNote(L: Lang, s: BuildingStudy, g: Guideline, data: Boo
     // A wind catcher stands on the roof: what matters is how open the roof is to the wind.
     const roof = s.svf.groups.roof;
     if (sw && roof) {
-      const d = dirOf(sw.prevailingDeg);
-      text = fill(roof.mean >= OPEN_ROOF_SVF ? N.windCatcherOpen : N.windCatcher, { svf: num(L, roof.mean, 2), dir: L.rtl ? B.groups[d] : B.groups[d].toLowerCase() });
+      text = fill(roof.mean >= OPEN_ROOF_SVF ? N.windCatcherOpen : N.windCatcher, { svf: num(L, roof.mean, 2), dir: windDirName(L, sw.prevailingDeg) });
     }
   }
   return text ? `${B.inYourBuilding} ${text}` : null;

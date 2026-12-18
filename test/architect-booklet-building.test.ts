@@ -13,9 +13,10 @@ import { computeBooklet } from "../src/architect/booklet/compute";
 import { parseEpw } from "../src/climate/epw";
 import { langFor } from "../src/architect/booklet/format";
 import { content, paginateGuidelines, planPages, buildingGuideNote, type PageEnv } from "../src/architect/booklet/pages";
-import { buildingCover, radPage, skyPage, solarPage, sunPage, windPage } from "../src/architect/booklet/building-pages";
+import { buildingCover, planFrame, radPage, skyPage, solarPage, sunPage, towardsSource, windPage } from "../src/architect/booklet/building-pages";
 import { energyPage } from "../src/architect/booklet/energy-page";
-import { bs, buildingHeight, pvText, windFacing, windSpeeds } from "../src/architect/booklet/building-text";
+import { bs, buildingHeight, facingOf, pvText, windDirName, windFacing, windSpeeds, windText } from "../src/architect/booklet/building-text";
+import { GROUPS, WALL_DIRS } from "../src/architect/booklet/building";
 import { creditsFor } from "../src/architect/booklet/build";
 import type { ClimateSource } from "../src/climate/builtin";
 import { fakePool } from "./urban/fakes";
@@ -165,6 +166,54 @@ describe("lone 10 m box in Baghdad", () => {
     // Suburbs at 10 m: (270/10)^0.14 (10/370)^0.22 ≈ 0.717 of the open-country 10 m wind.
     expect(sp.rows[1].summer / sp.rows[0].summer).toBeCloseTo(0.717, 2);
     expect(sp.rows[2].summer).toBeLessThan(sp.rows[1].summer);
+  });
+
+  it("wind conventions agree at north 90°: wall groups, the plan frame and the arrows (wind from the NW)", () => {
+    // facingOf: wind where it comes from, the wall's outward bearing within 45°.
+    expect(WALL_DIRS.map((d) => facingOf(315, d))).toEqual(["windward", "side", "leeward", "leeward", "leeward", "side", "windward", "windward"]);
+    // A 16-point wind (NNW, 337.5°): two walls within 45° each side, NE and W along it.
+    expect(WALL_DIRS.map((d) => facingOf(337.5, d))).toEqual(["windward", "side", "side", "leeward", "leeward", "side", "side", "windward"]);
+    expect(windDirName(langFor("en"), 337.5)).toBe("north-north-west");
+    expect(windDirName(langFor("en"), 292.5)).toBe("west-north-west");
+    expect(windDirName(langFor("ar"), 337.5)).toBe("الشمال الشمالي الغربي");
+    expect(windDirName(langFor("en"), 315)).toBe("north-west");
+    // The turned box (north = model −X): the wall cells of each group lie, on the plan, in the page
+    // direction the arrows use for that bearing (so the arrows of a wind from the NW come in over
+    // the walls that face it).
+    const st = turned, frame = planFrame(st, 0, 0, 1)!, src = towardsSource(315);
+    expect(src[0]).toBeLessThan(0); expect(src[1]).toBeLessThan(0); // up-left on the page: north-west
+    const acc = new Map<string, [number, number]>();
+    let n = 0;
+    st.grids.forEach((g, gi) => {
+      if (g.kind === "ground") return;
+      for (let c = 0; c < g.count; c++) {
+        const k = GROUPS[st.groups[gi][c]];
+        if (!(WALL_DIRS as readonly string[]).includes(k)) continue;
+        const [px, py] = frame.toPage(g.centroids[3 * c], g.centroids[3 * c + 1]);
+        const a = acc.get(k) ?? [0, 0];
+        acc.set(k, [a[0] + px, a[1] + py]);
+        n++;
+      }
+    });
+    expect([...acc.keys()].sort()).toEqual(["E", "N", "S", "W"]);
+    for (const [k, [x, y]] of acc) {
+      const [ux, uy] = towardsSource(45 * WALL_DIRS.indexOf(k as "N"));
+      expect((x * ux + y * uy) / Math.hypot(x, y), k).toBeGreaterThan(0.999);
+    }
+    expect(n).toBeGreaterThan(50);
+    // The model's west wall (outward −X) is the true north wall at north 90°: drawn at the top.
+    expect(turned.area.N).toBeCloseTo(100, 0);
+    const [, topY] = frame.toPage(-5, 0);
+    expect(topY).toBeLessThan(-0.5);
+  });
+
+  it("wind words: prevailing direction, the shamal-quarter share stated as a direction share", () => {
+    const en = windText(langFor("en"), box, booklet, "Wind").join(" ");
+    expect(en).toContain("north-west");
+    expect(en).toContain("shamal's quarter");
+    expect(en).not.toMatch(/\{\w+\}|NaN|undefined/);
+    const ar = windText(langFor("ar"), box, booklet, "الرياح").join(" ");
+    expect(ar).not.toMatch(/\{\w+\}|NaN|undefined|[٠-٩]/);
   });
 
   it("solar words: share of the energy page's electricity when there is one, none otherwise", () => {
