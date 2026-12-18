@@ -17,7 +17,7 @@
  * Rendering is the booklet's: banded (build.ts drawBook), never one giant canvas.
  */
 import type { ClimateSource } from "../../climate/builtin";
-import { PSY_BELOW_TH, psychroHours } from "../../climate/charts";
+import { DEFAULT_COLORSET, paletteRgb, rgbToHex, ZERO_GREY } from "../../analysis/colors";
 import { bandColor } from "../../climate/charts/windrose";
 import { flateRgb } from "../../export/encoder";
 import { paperMm, paperPt } from "../../export/paper";
@@ -29,14 +29,14 @@ import { BookletClient, type BookletResult } from "./client";
 import type { BookletData } from "./compute";
 import { studyMap } from "./building";
 import { bs, coverTiles } from "./building-text";
-import { GAP, LEG_W, legendFor, monthBars, northArrow, picture, viewCaption, windLegend, windPlan, type BuildingPageData } from "./building-pages";
+import { legendParts, monthBars, northArrow, picture, viewCaption, windLegend, windPlan, type BuildingPageData } from "./building-pages";
 import type { BookletEnergy } from "./energy";
 import { strs, useBars } from "./energy-page";
 import { facadeRose } from "./facade-rose";
 import { compassShort, guidelineText, iso, langFor, nf, num, pct, type Lang } from "./format";
 import { drawGuideDiagram } from "./guide-diagrams";
 import {
-  ACCENT, bandChart, font, GRID, hexToRgb, hline, INK, LINE, MUTED, para, paraHeight, psychroChart, radChart, rose, sunPathDiagram, T,
+  ACCENT, bandChart, font, GRID, hexToRgb, hline, INK, LINE, MUTED, para, paraHeight, radChart, rose, sunPathDiagram, T,
   type BookMeta, type PageEnv, type Rect,
 } from "./pages";
 import { buildBookChunks, type PdfPage } from "./pdf";
@@ -67,8 +67,9 @@ const A1_AREA = 594 * 841;
 export function boardMetrics(W: number, H: number) {
   const short = Math.min(W, H), area = W * H;
   const s = 1.85 * (area / A1_AREA) ** 0.4;
-  const m = Math.max(14, Math.min(22, 0.032 * short));
-  const gap = Math.max(7, Math.min(14, 0.016 * short));
+  // Narrow margins and gaps (10–16 mm, 5–10 mm): the sheet is for graphics, not white space.
+  const m = Math.max(10, Math.min(16, 0.022 * short));
+  const gap = Math.max(5, Math.min(10, 0.011 * short));
   const title = 0.03 * short; // font size; cap height ≈ 0.7 × (12–15 mm on A1)
   return { s, m, gap, title };
 }
@@ -76,7 +77,7 @@ export function boardMetrics(W: number, H: number) {
 // ------------------------------------------------------------------ layout
 
 export type PanelId =
-  | "hero" | "sun" | "rad" | "sky" | "wind" | "windFacade" | "sunPath" | "pv" | "temp" | "psychro" | "radChart" | "keyFigures" | "energy" | "guides";
+  | "hero" | "sun" | "rad" | "sky" | "wind" | "windFacade" | "sunPath" | "pv" | "temp" | "radChart" | "keyFigures" | "energy" | "guides";
 
 /** What the board holds (the panel list follows from it). */
 export interface BoardContent {
@@ -102,22 +103,21 @@ export interface BoardLayout {
 }
 
 /** Height of a panel's heading (number and title), virtual mm. */
-export const HEAD_V = 8;
+export const HEAD_V = 7.5;
 
 /**
- * Preferred width : height of each panel's body (virtual units), before the heading. The layout
- * keeps them close; every panel draws its graphics to fit whatever box it gets.
+ * Preferred width : height of each panel (virtual units, heading included) when its content has
+ * one natural shape. The map panels have several (their pictures in a 2 × 2 block, a row or a
+ * column, legend beside or under them: mapShapes), and the layout picks the one that gives the
+ * largest pictures. Every panel draws its graphics to fit whatever box it gets.
  */
 const ASPECT: Record<Exclude<PanelId, "guides">, number> = {
-  hero: 2.1, sun: 1.45, rad: 1.45, sky: 1.05, wind: 1.75, windFacade: 0.8, sunPath: 0.9, pv: 1.3,
-  temp: 1.55, psychro: 1.45, radChart: 1.5, keyFigures: 1.2, energy: 1.5,
+  hero: 2.3, sun: 1.45, rad: 1.45, sky: 1.05, wind: 2.0, windFacade: 0.82, sunPath: 0.85, pv: 1.3,
+  temp: 1.6, radChart: 1.5, keyFigures: 1.2, energy: 1.5,
 };
 
-/**
- * Portrait sheets: squarer wind panel, so the four seasonal roses go 2 × 2 beside the year's
- * (a flat wind panel in a 3-wide portrait row made them tiny).
- */
-const PORTRAIT_ASPECT: Partial<typeof ASPECT> = { wind: 2.6 };
+/** Portrait sheets: a squarer wind panel, so the four seasonal roses go 2 × 2 beside the year's. */
+const PORTRAIT_ASPECT: Partial<typeof ASPECT> = { wind: 2.2 };
 
 /**
  * Portrait sheets put the summer-wind plan before the wide wind-rose panel, so the roses get a
@@ -125,25 +125,24 @@ const PORTRAIT_ASPECT: Partial<typeof ASPECT> = { wind: 2.6 };
  */
 export function portraitOrder(ids: PanelId[], land: boolean): PanelId[] {
   if (land) return ids;
-  // Summer-wind plan before the wide wind-rose panel (the roses share a row with solar, not with
-  // the maps), and the sun path beside the psychrometric chart at the bottom: both near-square,
-  // so the chart is not squeezed into a third of a row.
-  const want: PanelId[] = ["hero", "sun", "rad", "sky", "windFacade", "wind", "pv", "temp", "sunPath", "psychro", "energy", "guides"];
+  // Summer-wind plan before the wide wind-rose panel (the roses share a row with it, not with the
+  // maps); the sun path beside the temperature chart.
+  const want: PanelId[] = ["hero", "sun", "rad", "sky", "windFacade", "wind", "pv", "temp", "sunPath", "energy", "guides"];
   if (!ids.includes("hero")) return ids;
   return [...want.filter((id) => ids.includes(id)), ...ids.filter((id) => !want.includes(id))];
 }
 
 export function panelList(c: BoardContent): PanelId[] {
   const out: PanelId[] = c.model
-    ? ["hero", "sun", "rad", "sky", "wind", "windFacade", "sunPath", ...(c.pv ? ["pv" as const] : []), "temp", "psychro", ...(c.energy ? ["energy" as const] : [])]
-    : ["keyFigures", "sunPath", "wind", "temp", "radChart", "psychro"];
+    ? ["hero", "sun", "rad", "sky", "wind", "windFacade", "sunPath", ...(c.pv ? ["pv" as const] : []), "temp", ...(c.energy ? ["energy" as const] : [])]
+    : ["keyFigures", "sunPath", "wind", "temp", "radChart"];
   if (c.guides > 0) out.push("guides");
   return out;
 }
 
 /** Guideline strip: cells of a drawing (side `cell`) with its title under it ("below") or beside it ("beside"). */
 export interface GuideGrid { style: "below" | "beside"; rows: number; cols: number; cell: number; h: number }
-const GUIDE_TITLE = 2.5, GUIDE_GAP = 5, GUIDE_ROW_GAP = 4;
+const GUIDE_TITLE = 2.5, GUIDE_GAP = 4, GUIDE_ROW_GAP = 3;
 /** Height of a cell for a drawing of side `cell`, virtual mm. */
 const guideCellH = (style: GuideGrid["style"], cell: number) => (style === "below" ? cell + 1.5 + 3 * GUIDE_TITLE * 1.38 : cell);
 /** Side of the drawing in a cell `cw` wide. */
@@ -169,45 +168,93 @@ export function guideGrid(n: number, w: number, target: number): GuideGrid {
 }
 
 /**
- * Justified rows: every split of the list into consecutive rows (an item with a fixed height `h`
- * gets a row to itself, of that height) is tried; each other row's items share a height and fill
- * the width; the split whose rows, stretched together, fill the height with the least change of
- * shape wins.
+ * An item of a justified layout: its width : height, or several it can take (`alts`, one is
+ * chosen), or a fixed height `h` (a full-width row of its own); `score(w, h)` (optional) rewards
+ * sizes that make its content larger (a log of the picture size, say).
  */
-export function justify(items: { aspect: number; h?: number }[], A: Rect, gap: number, maxPerRow: number): Rect[] {
+export interface JustifyItem {
+  aspect: number; alts?: number[]; h?: number;
+  /** Reward for the item at w × h (and, for items that should come out alike, `size`: a size to compare). */
+  score?: (w: number, h: number) => { score: number; size?: number };
+}
+
+/** How much justify dislikes items with a `size` (map pictures) of unlike sizes (on a log scale). */
+const BALANCE = 12;
+
+/**
+ * Justified rows: every split of the list into consecutive rows (an item with a fixed height `h`
+ * gets a row to itself, of that height), and every choice among the items' shapes, is tried; each
+ * other row's items share a height and fill the width; the rows are stretched together to fill the
+ * height. The split with the least change of shape (and rows of like heights), less the items'
+ * scores, wins.
+ */
+export function justify(items: JustifyItem[], A: Rect, gap: number, maxPerRow: number): Rect[] {
   const n = items.length;
   if (!n) return [];
   const fixed = (i: number) => items[i].h !== undefined;
-  const natural = (r: number[]) => (fixed(r[0]) ? items[r[0]].h! : (A.w - gap * (r.length - 1)) / r.reduce((a, i) => a + items[i].aspect, 0));
-  const stretch = (rows: number[][]) => {
-    const flex = rows.filter((r) => !fixed(r[0])).reduce((a, r) => a + natural(r), 0);
-    const fix = rows.filter((r) => fixed(r[0])).reduce((a, r) => a + natural(r), 0);
-    const avail = A.h - gap * (rows.length - 1) - fix;
-    return flex > 0 && avail > 0 ? avail / flex : NaN;
-  };
-  let best: { cost: number; rows: number[][] } | null = null;
+  // Every split into rows that respects maxPerRow and the fixed rows.
+  const splits: number[][][] = [];
   for (let mask = 0; mask < 1 << (n - 1); mask++) {
     const rows: number[][] = [[0]];
     for (let i = 1; i < n; i++) { if (mask & (1 << (i - 1))) rows.push([i]); else rows[rows.length - 1].push(i); }
     if (rows.some((r) => r.length > maxPerRow || (r.length > 1 && r.some(fixed)))) continue;
-    const f = stretch(rows);
-    if (!(f > 0)) continue;
+    splits.push(rows);
+  }
+  // Every choice of shapes.
+  let combos: number[][] = [[]];
+  for (let i = 0; i < n; i++) {
+    const ch = !fixed(i) && items[i].alts?.length ? items[i].alts! : [items[i].aspect];
+    combos = combos.flatMap((c) => ch.map((a) => [...c, a]));
+  }
+  const fixH = splits.map((rows) => rows.filter((r) => fixed(r[0])).reduce((a, r) => a + items[r[0]].h!, 0));
+  let best: { cost: number; rows: number[][]; asp: number[] } | null = null;
+  const nat = new Float64Array(n);
+  for (const asp of combos) splits.forEach((rows, si) => {
+    let flex = 0, nFlex = 0;
+    for (let k = 0; k < rows.length; k++) {
+      const r = rows[k];
+      if (fixed(r[0])) continue;
+      let sa = 0;
+      for (const i of r) sa += asp[i];
+      nat[k] = (A.w - gap * (r.length - 1)) / sa;
+      flex += nat[k]; nFlex++;
+    }
+    const avail = A.h - gap * (rows.length - 1) - fixH[si];
+    const f = flex > 0 && avail > 0 ? avail / flex : NaN;
+    if (!(f > 0)) return;
     // Shape change of the panels, and rows much flatter or taller than the others.
     let cost = Math.log(f) ** 2;
-    const flexRows = rows.filter((r) => !fixed(r[0]));
-    const mean = flexRows.reduce((a, r) => a + natural(r) * f, 0) / Math.max(1, flexRows.length);
-    for (const r of flexRows) cost += 0.15 * Math.log((natural(r) * f) / mean) ** 2;
-    if (!best || cost < best.cost - 1e-12) best = { cost, rows };
-  }
+    const mean = (flex * f) / Math.max(1, nFlex);
+    let ls = 0, ls2 = 0, nl = 0;
+    for (let k = 0; k < rows.length; k++) {
+      const r = rows[k];
+      if (fixed(r[0])) continue;
+      cost += 0.15 * Math.log((nat[k] * f) / mean) ** 2;
+      for (const i of r) {
+        const it = items[i];
+        if (!it.score) continue;
+        const sc = it.score(asp[i] * nat[k], nat[k] * f);
+        cost -= sc.score;
+        if (sc.size !== undefined) { const l = Math.log(Math.max(1e-6, sc.size)); ls += l; ls2 += l * l; nl++; }
+      }
+    }
+    // Sizes alike: their variance on a log scale.
+    if (nl > 1) cost += BALANCE * Math.max(0, ls2 / nl - (ls / nl) ** 2);
+    if (!best || cost < best.cost - 1e-12) best = { cost, rows, asp };
+  });
   if (!best) return items.map(() => ({ ...A, h: 0 }));
-  const rows = best.rows, f = stretch(rows);
+  const { rows, asp } = best as { rows: number[][]; asp: number[] };
+  const natural = (r: number[]) => (fixed(r[0]) ? items[r[0]].h! : (A.w - gap * (r.length - 1)) / r.reduce((a, i) => a + asp[i], 0));
+  const flex = rows.filter((r) => !fixed(r[0])).reduce((a, r) => a + natural(r), 0);
+  const fix = rows.filter((r) => fixed(r[0])).reduce((a, r) => a + natural(r), 0);
+  const f = (A.h - gap * (rows.length - 1) - fix) / flex;
   const out: Rect[] = new Array(n);
   let y = A.y;
   for (const r of rows) {
     const h0 = natural(r), h = fixed(r[0]) ? h0 : h0 * f;
     let x = A.x;
     for (const i of r) {
-      const w = fixed(i) ? A.w : items[i].aspect * h0;
+      const w = fixed(i) ? A.w : asp[i] * h0;
       out[i] = { x, y, w, h };
       x += w + gap;
     }
@@ -221,27 +268,90 @@ export function justify(items: { aspect: number; h?: number }[], A: Rect, gap: n
 
 /** Footer height for `lines` lines of credits at the board's credit size, mm. */
 const creditSize = (s: number) => 1.45 * s;
-const footerH = (s: number, lines: number) => Math.max(2, lines) * creditSize(s) * 1.38 + 2.5 * s;
+const footerH = (s: number, lines: number) => Math.max(2, lines) * creditSize(s) * 1.38 + 1.6 * s;
+/** Lines of credits the footer has room for at their full size. */
+const FOOTER_LINES = 4;
 /** Header height, mm (title and subtitle; the title block takes three rows at most). */
-const headerH = (title: number) => title * 2.35;
+const headerH = (title: number) => title * 2.25;
+
+/** The maps of each map panel: how many, whether they have captions over them, the height kept under them (the PV panel's monthly bars). */
+const MAP_PANELS: Partial<Record<PanelId, { n: number; titled: boolean }>> = {
+  sun: { n: 2, titled: true }, rad: { n: 2, titled: true }, sky: { n: 1, titled: false }, pv: { n: 1, titled: true },
+};
+/** Height of the PV panel's monthly bars in a body `h` high (virtual mm). */
+const pvBarsH = (h: number) => Math.max(24, Math.min(46, h * 0.36));
+/** The box of the map pictures in a map panel's body (w × h, virtual mm). */
+function mapsBox(id: PanelId, w: number, h: number): { w: number; h: number } {
+  return id === "pv" ? { w, h: h - pvBarsH(h) - 3 } : { w, h };
+}
+/** The fit of a map panel's pictures in a panel of w × h virtual mm (heading included). */
+function panelMapFit(id: PanelId, w: number, h: number): MapFit | null {
+  const mp = MAP_PANELS[id];
+  if (!mp) return null;
+  const b = mapsBox(id, w, h - HEAD_V);
+  return fitMaps(mp.n, b.w, b.h, mp.titled);
+}
+
+/** A score function remembered at a tenth of a millimetre (the layout asks for the same sizes many times). */
+function memo(f: (w: number, h: number) => { score: number; size?: number }) {
+  const seen = new Map<number, { score: number; size?: number }>();
+  return (w: number, h: number) => {
+    const key = Math.round(w * 10) * 1e6 + Math.round(h * 10);
+    let v = seen.get(key);
+    if (!v) { v = f(w, h); seen.set(key, v); }
+    return v;
+  };
+}
+
+/** How much the layout values larger map pictures, and pictures that fill their panel (per map panel, on a log scale). */
+const MAP_SCORE = 0.35, MAP_FILL = 1, WIND_SCORE = 0.35, HERO_SCORE = 0.2;
+/** A map panel's score in a panel of w × h virtual mm: larger pictures, less white around them. */
+export function mapScore(id: PanelId, w: number, h: number): { score: number; size: number } {
+  const f = panelMapFit(id, w, h);
+  if (!f || f.pw <= 1) return { score: -10, size: 1 };
+  const b = mapBlock(f), box = mapsBox(id, w, h - HEAD_V);
+  return { score: MAP_SCORE * Math.log(f.pw) + MAP_FILL * Math.log(Math.min(1, (b.W * b.H) / Math.max(1, box.w * box.h))), size: f.pw };
+}
 
 /**
- * Where everything goes on a W × H mm sheet. `footerLines`: lines of credits (measured by the
- * caller; 3 by default). Panels are placed in reading order: from the right in Arabic.
+ * Where everything goes on a W × H mm sheet. Panels are placed in reading order: from the right in
+ * Arabic. The footer has room for FOOTER_LINES lines of credits whatever they say (longer credits
+ * are set smaller), so the layout, and the picture sizes the renderer is asked for, never depend
+ * on them.
  */
-export function boardLayout(W: number, H: number, content: BoardContent, o: { rtl?: boolean; footerLines?: number } = {}): BoardLayout {
+export function boardLayout(W: number, H: number, content: BoardContent, o: { rtl?: boolean } = {}): BoardLayout {
   const { s, m, gap, title } = boardMetrics(W, H);
   const header: Rect = { x: m, y: m, w: W - 2 * m, h: headerH(title) };
   // The credits' lines, or the end side's three short lines (version, climate file, see-through note), whichever is taller.
-  const fh = Math.max(footerH(s, o.footerLines ?? 3), 3.6 * creditSize(s) * 1.15 * 1.35 + 2.5 * s);
+  const fh = Math.max(footerH(s, FOOTER_LINES), 3.4 * creditSize(s) * 1.15 * 1.3 + 1.6 * s);
   const footer: Rect = { x: m, y: H - m - fh, w: W - 2 * m, h: fh };
   const area: Rect = { x: m, y: header.y + header.h + gap, w: W - 2 * m, h: footer.y - gap - (header.y + header.h + gap) };
   const land = W > H;
   const ids = portraitOrder(panelList(content), land);
-  const items = ids.map((id) => {
-    if (id !== "guides") return { aspect: (land ? ASPECT[id] : PORTRAIT_ASPECT[id as keyof typeof PORTRAIT_ASPECT] ?? ASPECT[id]) * 100 / (100 + HEAD_V) };
-    const gg = guideGrid(content.guides, area.w / s, (area.h / s) * (land ? 0.19 : 0.15));
-    return { aspect: area.w / s / gg.h, h: gg.h * s };
+  const items = ids.map((id): JustifyItem => {
+    if (id === "guides") {
+      const gg = guideGrid(content.guides, area.w / s, (area.h / s) * (land ? 0.16 : 0.13));
+      return { aspect: area.w / s / gg.h, h: gg.h * s };
+    }
+    const aspect = land ? ASPECT[id] : PORTRAIT_ASPECT[id as keyof typeof PORTRAIT_ASPECT] ?? ASPECT[id];
+    const mp = MAP_PANELS[id];
+    // The wind roses: the larger the better too (the seasons' four roses only show when they can be read).
+    if (id === "wind") return {
+      aspect, score: memo((w, h) => {
+        const f = windFit(w / s, h / s - HEAD_V - WIND_LEGEND_H);
+        // A panel too small for the seasons' roses loses half the panel's content.
+        return { score: WIND_SCORE * Math.log(Math.max(1, f.score)) - (f.nc ? 0 : 1) };
+      }),
+    };
+    // The hero picture: larger is better.
+    // On portrait sheets the hero may be narrower or wider, so the sun-hours maps beside it (or under it) get their room.
+    if (id === "hero") return { aspect, ...(land ? {} : { alts: [aspect * 0.75, aspect, aspect * 1.4] }), score: memo((w, h) => ({ score: HERO_SCORE * Math.log(Math.max(1, heroGeometry(w / s, h / s - HEAD_V).pic.w)) })) };
+    if (!mp) return { aspect };
+    // Map panels: one shape per arrangement of their pictures; the larger the pictures, the better.
+    return {
+      aspect, alts: mapShapes(id, mp.n, mp.titled),
+      score: memo((w, h) => mapScore(id, w / s, h / s)),
+    };
   });
   const rects = justify(items, area, gap, land ? 4 : 3);
   const mirror = (r: Rect): Rect => (o.rtl ? { ...r, x: area.x + area.w - (r.x - area.x) - r.w } : r);
@@ -250,39 +360,98 @@ export function boardLayout(W: number, H: number, content: BoardContent, o: { rt
 
 // ------------------------------------------------------------------ picture sizes
 
-/** Where the pictures go in a maps panel body (virtual mm): picture size and arrangement. */
-interface MapFit { pw: number; ph: number; gc: number; gr: number; horiz: boolean }
-const MAP_TITLE = 4.6, MAP_LABEL = 4.2, PIC_GAP = 3, GROUP_GAP = 5;
+/**
+ * Where the pictures go in a maps panel body (virtual mm): picture size, groups (one per map: its
+ * two views side by side or stacked) in gc columns × gr rows, the legend beside them or under them,
+ * the caption height over each group (0: no caption).
+ */
+export interface MapFit { pw: number; ph: number; gc: number; gr: number; horiz: boolean; leg: "side" | "below"; th: number }
+const MAP_TITLE = 4.2, MAP_LABEL = 3.6, PIC_GAP = 2.5, GROUP_GAP = 4;
+/** Legend beside the pictures (width) or under them (height), and its gap, virtual mm. */
+const LEG_SIDE = 15.5, LEG_BELOW = 9.5, LEG_GAP = 3;
 
-/** Best arrangement of `n` maps (two views each) in aw × ah: groups side by side or stacked, views side by side or stacked. */
-function fitMaps(n: number, aw: number, ah: number): MapFit {
-  let best: MapFit = { pw: 0, ph: 0, gc: 1, gr: n, horiz: true };
-  for (const horiz of [true, false]) for (let gc = 1; gc <= n; gc++) {
-    const gr = Math.ceil(n / gc);
-    const cols = gc * (horiz ? 2 : 1), rows = gr * (horiz ? 1 : 2);
-    const byW = (aw - (gc - 1) * GROUP_GAP - gc * (horiz ? PIC_GAP : 0)) / cols;
-    const byH = ((ah - gr * MAP_TITLE - rows * MAP_LABEL - (gr - 1) * GROUP_GAP - gr * (horiz ? 0 : 1)) / rows) * IMAGE_ASPECT;
+/** Size of the block of pictures (without the legend) and of the whole (with it). */
+function mapBlock(f: MapFit) {
+  const gw = f.horiz ? 2 * f.pw + PIC_GAP : f.pw;
+  const gh = f.th + (f.horiz ? f.ph + MAP_LABEL : 2 * (f.ph + MAP_LABEL) + 1);
+  const w = f.gc * gw + (f.gc - 1) * GROUP_GAP, h = f.gr * gh + (f.gr - 1) * GROUP_GAP;
+  return { gw, gh, w, h, W: w + (f.leg === "side" ? LEG_GAP + LEG_SIDE : 0), H: h + (f.leg === "below" ? LEG_GAP + LEG_BELOW : 0) };
+}
+
+/** Every arrangement of `n` maps (two views each): groups in columns or rows, views side by side or stacked, legend beside or under. */
+const arrangements = new Map<string, Omit<MapFit, "pw" | "ph">[]>();
+function mapArrangements(n: number, titled: boolean): Omit<MapFit, "pw" | "ph">[] {
+  const key = `${n}:${titled}`;
+  const known = arrangements.get(key);
+  if (known) return known;
+  const out: Omit<MapFit, "pw" | "ph">[] = [];
+  arrangements.set(key, out);
+  for (const leg of ["side", "below"] as const) for (const horiz of [true, false]) for (let gc = 1; gc <= n; gc++) {
+    out.push({ gc, gr: Math.ceil(n / gc), horiz, leg, th: titled ? MAP_TITLE : 0 });
+  }
+  return out;
+}
+
+/** Best arrangement of `n` maps in aw × ah (virtual mm): the one with the largest pictures. */
+export function fitMaps(n: number, aw: number, ah: number, titled = true): MapFit {
+  let best: MapFit = { pw: 0, ph: 0, gc: 1, gr: n, horiz: true, leg: "side", th: titled ? MAP_TITLE : 0 };
+  for (const a of mapArrangements(n, titled)) {
+    const side = a.leg === "side";
+    // A vertical legend needs some height, a horizontal one some width.
+    if (side ? ah < 34 : aw < 70) continue;
+    const w = aw - (side ? LEG_SIDE + LEG_GAP : 0), h = ah - (side ? 0 : LEG_BELOW + LEG_GAP);
+    const cols = a.gc * (a.horiz ? 2 : 1), rows = a.gr * (a.horiz ? 1 : 2);
+    const byW = (w - (a.gc - 1) * GROUP_GAP - a.gc * (a.horiz ? PIC_GAP : 0)) / cols;
+    const byH = ((h - a.gr * a.th - rows * MAP_LABEL - (a.gr - 1) * GROUP_GAP - a.gr * (a.horiz ? 0 : 1)) / rows) * IMAGE_ASPECT;
     const pw = Math.min(byW, byH);
-    if (pw > best.pw) best = { pw, ph: pw / IMAGE_ASPECT, gc, gr, horiz };
+    if (pw > best.pw + 1e-9) best = { ...a, pw, ph: pw / IMAGE_ASPECT };
   }
   return best;
 }
 
+/** The shapes (width : height, heading included) a map panel's content can take: one per arrangement, at a typical picture size. */
+function mapShapes(id: PanelId, n: number, titled: boolean): number[] {
+  const pw = 55;
+  const out: number[] = [];
+  for (const a of mapArrangements(n, titled)) {
+    const b = mapBlock({ ...a, pw, ph: pw / IMAGE_ASPECT });
+    let h = b.H;
+    if (id === "pv") h = (h + 3) / (1 - 0.36); // the monthly bars under the maps
+    const asp = b.W / (h + HEAD_V);
+    if (asp < 0.45 || asp > 4.5) continue;
+    if (out.every((x) => Math.abs(Math.log(x / asp)) > 0.3)) out.push(asp);
+  }
+  return out;
+}
+
+/** Map panels on the board. */
+const MAP_IDS: PanelId[] = ["sun", "rad", "sky", "pv"];
+
 /**
  * The mm sizes of the study pictures the board draws (map pictures at IMAGE_ASPECT; the hero
- * picture at COVER_ASPECT): the largest map picture of the sun-hours panel and the hero picture
- * on a board with a building study and a solar result. The panel asks the renderer for pictures
- * of this size at the export resolution.
+ * picture at COVER_ASPECT): the LARGEST map picture of any map panel (sun hours, radiation, sky
+ * view, PV) and the hero picture, on a board with a building study. What the board holds besides
+ * (PV, energy, guidelines) changes the layout: what `content` leaves out is taken at its every
+ * likely value, and the largest size kept, so no picture is ever drawn larger than asked for. The
+ * panel asks the renderer for pictures of this size at the export resolution.
  */
-export function boardImageMm(W: number, H: number, orientation: BoardOrientation): { map: { w: number; h: number }; cover: { w: number; h: number } } {
+export function boardImageMm(W: number, H: number, orientation: BoardOrientation, content: Partial<Omit<BoardContent, "model">> = {}): { map: { w: number; h: number }; cover: { w: number; h: number } } {
   if ((orientation === "landscape") !== (W > H)) [W, H] = [H, W];
-  const lay = boardLayout(W, H, { model: true, pv: true, energy: false, guides: 10 });
-  const s = lay.s;
-  const body = (id: PanelId) => { const r = lay.panels.find((p) => p.id === id)!.rect; return { w: r.w / s, h: r.h / s - HEAD_V }; };
-  const sun = body("sun");
-  const f = fitMaps(2, sun.w - LEG_W - GAP, sun.h);
-  const hero = heroGeometry(body("hero").w, body("hero").h);
-  return { map: { w: f.pw * s, h: f.ph * s }, cover: { w: hero.pic.w * s, h: hero.pic.h * s } };
+  let map = 0, cover = { w: 0, h: 0 };
+  for (const pv of content.pv === undefined ? [true, false] : [content.pv])
+    for (const energy of content.energy === undefined ? [false, true] : [content.energy])
+      for (const guides of content.guides === undefined ? [0, 8, 11, 13] : [content.guides]) {
+        const lay = boardLayout(W, H, { model: true, pv, energy, guides });
+        const s = lay.s;
+        for (const p of lay.panels) {
+          if (MAP_IDS.includes(p.id)) map = Math.max(map, (panelMapFit(p.id, p.rect.w / s, p.rect.h / s)?.pw ?? 0) * s);
+          if (p.id === "hero") {
+            const g = heroGeometry(p.rect.w / s, p.rect.h / s - HEAD_V);
+            if (g.render.w * s > cover.w) cover = { w: g.render.w * s, h: g.render.h * s };
+          }
+        }
+      }
+  return { map: { w: map, h: map / IMAGE_ASPECT }, cover };
 }
 
 // ------------------------------------------------------------------ drawing kit
@@ -360,13 +529,17 @@ function tileGrid(e: PageEnv, r: Rect, items: Tile[], kMax = 2.4) {
 
 // ------------------------------------------------------------------ panels
 
-/** Hero panel geometry in its body (w × h, virtual mm): picture on the start side, rose and tiles beside it. */
+/**
+ * Hero panel geometry in its body (w × h, virtual mm): the picture on the start side, the full
+ * height of the body (it is cropped to fill its box), rose and tiles beside it. `render`: the size
+ * of a COVER_ASPECT picture that covers the box.
+ */
 function heroGeometry(w: number, h: number) {
-  let pw = Math.min(h * COVER_ASPECT, w * 0.46);
-  let ph = pw / COVER_ASPECT;
-  if (ph > h) { ph = h; pw = ph * COVER_ASPECT; }
-  const side = w - pw - 6;
-  return { pic: { w: pw, h: ph }, side };
+  // Not much taller than the building and its sun path are (about 1.3 : 1).
+  const pw = Math.min(h * COVER_ASPECT, w * 0.5), ph = Math.min(h, pw / 1.2);
+  const side = w - pw - 5;
+  const rw = Math.max(pw, ph * COVER_ASPECT);
+  return { pic: { w: pw, h: ph }, side, render: { w: rw, h: rw / COVER_ASPECT } };
 }
 
 export interface Box { x: number; y: number; w: number; h: number }
@@ -422,14 +595,30 @@ function coverCrop(img: CanvasImageSource): Box | null {
   return box;
 }
 
-/** The cover picture in the box r: cropped to its content, fitted without distortion (centred), frame around r. */
+/**
+ * The part of a w × h picture to draw in a box of aspect `a` (width : height): the content box
+ * grown to that aspect around its centre, kept inside the picture (where the picture is too small
+ * for it, as much as it has: the content is never cut).
+ */
+export function fillCrop(box: Box, w: number, h: number, a: number): Box {
+  // Never smaller than the content box: grown in one direction only, as far as the picture goes.
+  let cw = box.w, ch = box.h;
+  if (cw / ch < a) cw = Math.min(w, ch * a); else ch = Math.min(h, cw / a);
+  const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+  const x = Math.max(0, Math.min(w - cw, cx - cw / 2)), y = Math.max(0, Math.min(h - ch, cy - ch / 2));
+  return { x, y, w: cw, h: ch };
+}
+
+/** The cover picture filling the box r: cropped to its content (grown to the box's shape), fitted without distortion, frame around r. */
 function coverPicture(e: PageEnv, img: CanvasImageSource | null | undefined, r: Rect) {
   const box = img ? coverCrop(img) : null;
   if (!img || !box || box.w < 8 || box.h < 8) { picture(e, img, r); return; }
   const g = e.g;
-  const k = Math.min(r.w / box.w, r.h / box.h);
-  const dw = box.w * k, dh = box.h * k;
-  g.drawImage(img, box.x, box.y, box.w, box.h, r.x + (r.w - dw) / 2, r.y + (r.h - dh) / 2, dw, dh);
+  const iw = (img as HTMLCanvasElement).width, ih = (img as HTMLCanvasElement).height;
+  const c = fillCrop(box, iw, ih, r.w / r.h);
+  const k = Math.min(r.w / c.w, r.h / c.h);
+  const dw = c.w * k, dh = c.h * k;
+  g.drawImage(img, c.x, c.y, c.w, c.h, r.x + (r.w - dw) / 2, r.y + (r.h - dh) / 2, dw, dh);
   g.strokeStyle = GRID; g.lineWidth = 0.2;
   g.strokeRect(r.x, r.y, r.w, r.h);
 }
@@ -439,7 +628,7 @@ function heroPanel(e: PageEnv, r: Rect) {
   const geo = heroGeometry(r.w, r.h);
   const pic: Rect = { x: rtl ? r.x + r.w - geo.pic.w : r.x, y: r.y + (r.h - geo.pic.h) / 2, w: geo.pic.w, h: geo.pic.h };
   coverPicture(e, e.bld!.images?.cover, pic);
-  const side: Rect = { x: rtl ? r.x : r.x + geo.pic.w + 6, y: r.y + 1, w: geo.side, h: r.h - 1 };
+  const side: Rect = { x: rtl ? r.x : r.x + geo.pic.w + 5, y: r.y + 1, w: geo.side, h: r.h - 1 };
   if (side.w < 20) return;
   const items: Tile[] = coverTiles(L, st);
   const R = B.rose;
@@ -457,36 +646,136 @@ function heroPanel(e: PageEnv, r: Rect) {
   tileGrid(e, { x: rtl ? side.x : side.x + side.w - tw, y: side.y, w: tw, h: side.h }, items, 1.6);
 }
 
-/** Maps panel: the two views of each map, captions, one legend on the end side. */
-function mapsPanel(e: PageEnv, r: Rect, maps: [MapKey, string][]) {
+/**
+ * Maps panel: the two views of each map, captions, one legend (beside the pictures or under them,
+ * whichever leaves the larger pictures), the whole centred in the panel. `fit`: the arrangement
+ * (panelMapFit's, so boardImageMm knows every picture's size).
+ */
+function mapsPanel(e: PageEnv, r: Rect, maps: [MapKey, string][], fit: MapFit) {
   const L = e.L, rtl = L.rtl, ims = e.bld?.images;
   const present = maps.filter(([k]) => studyMap(e.bld!.study, k));
-  if (!present.length) return;
-  const aw = r.w - LEG_W - GAP;
-  const f = fitMaps(present.length, aw, r.h);
+  if (!present.length || fit.pw <= 0) return;
+  const f = fit, b = mapBlock(f);
   const views: ViewKey[] = ["sw", "ne"];
-  const gw = f.horiz ? 2 * f.pw + PIC_GAP : f.pw;
-  const gh = MAP_TITLE + (f.horiz ? f.ph + MAP_LABEL : 2 * (f.ph + MAP_LABEL) + 1);
-  const totW = f.gc * gw + (f.gc - 1) * GROUP_GAP, totH = f.gr * gh + (f.gr - 1) * GROUP_GAP;
-  // Pictures start at the start edge, the legend right after them (end side).
-  const x0 = rtl ? r.x + r.w - totW : r.x, y0 = r.y;
+  const ox = r.x + (r.w - b.W) / 2, oy = r.y + Math.max(0, (r.h - b.H) / 2);
+  // Pictures from the start edge, the legend after them (end side) or under them.
+  const x0 = rtl ? ox + b.W - b.w : ox, y0 = oy;
   present.forEach(([key, caption], i) => {
     const gc = i % f.gc, gr = Math.floor(i / f.gc);
     const col = rtl ? f.gc - 1 - gc : gc;
-    const gx = x0 + col * (gw + GROUP_GAP), gy = y0 + gr * (gh + GROUP_GAP);
-    fitT(e, caption, rtl ? gx + gw : gx, gy + 3.2, gw, { size: 2.8, weight: 600 });
+    const gx = x0 + col * (b.gw + GROUP_GAP), gy = y0 + gr * (b.gh + GROUP_GAP);
+    if (f.th && caption) fitT(e, caption, rtl ? gx + b.gw : gx, gy + 3.1, b.gw, { size: 2.8, weight: 600 });
     views.forEach((v, j) => {
       const k = f.horiz ? (rtl ? 1 - j : j) : 0;
       const px = gx + k * (f.pw + PIC_GAP);
-      const py = gy + MAP_TITLE + (f.horiz ? 0 : j * (f.ph + MAP_LABEL + 1));
+      const py = gy + f.th + (f.horiz ? 0 : j * (f.ph + MAP_LABEL + 1));
       picture(e, ims?.maps[key]?.[v], { x: px, y: py, w: f.pw, h: f.ph });
       if (ims) northArrow(e, px + f.pw - 5, py + 5.5, ims.north[v]);
-      fitT(e, viewCaption(L, ims, v), rtl ? px + f.pw : px, py + f.ph + 3, f.pw, { size: 2.2, color: MUTED });
+      fitT(e, viewCaption(L, ims, v), rtl ? px + f.pw : px, py + f.ph + 2.8, f.pw, { size: 2.2, color: MUTED });
     });
   });
-  const lx = rtl ? x0 - GAP - LEG_W : x0 + totW + GAP;
-  const ramp = Math.max(16, Math.min(60, totH - 16));
-  legendFor(e, present[0][0], lx, y0 + MAP_TITLE, ramp, false);
+  const parts = legendParts(e, present[0][0]);
+  if (!parts) return;
+  if (f.leg === "side") {
+    const lx = rtl ? ox : ox + b.w + LEG_GAP;
+    vLegend(e, { x: lx, y: y0 + f.th, w: LEG_SIDE, h: b.h - f.th }, parts);
+  } else {
+    hLegend(e, { x: x0, y: y0 + b.h + LEG_GAP, w: b.w, h: LEG_BELOW }, parts);
+  }
+}
+
+type LegendParts = NonNullable<ReturnType<typeof legendParts>>;
+const rampColor = (lg: LegendParts["legend"], t: number) => rgbToHex(paletteRgb(t, lg.palette ?? DEFAULT_COLORSET));
+const tickText = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
+
+/** A map legend in a column r (virtual mm): its title (set smaller to fit), the ramp (as tall as r allows), ticks, the zero swatch. */
+function vLegend(e: PageEnv, r: Rect, p: LegendParts) {
+  const g = e.g, rtl = e.L.rtl, rampW = 3.4, lg = p.legend;
+  fitT(e, p.title, rtl ? r.x + r.w : r.x, r.y + 2.6, r.w, { size: 2.3, weight: 600 });
+  const y0 = r.y + 5.5;
+  const rampH = Math.max(16, Math.min(75, r.h - 5.5 - 2 - (p.zero ? 5 : 0) - 1));
+  const n = 120;
+  for (let i = 0; i < n; i++) {
+    g.fillStyle = rampColor(lg, (i + 0.5) / n);
+    g.fillRect(r.x, y0 + rampH - ((i + 1) / n) * rampH, rampW, rampH / n + 0.05);
+  }
+  g.strokeStyle = LINE; g.lineWidth = 0.15;
+  g.strokeRect(r.x, y0, rampW, rampH);
+  for (const v of lg.ticks) {
+    const f = lg.max > lg.min ? (v - lg.min) / (lg.max - lg.min) : 0;
+    T(e, tickText(v), r.x + rampW + 1.2, y0 + rampH - f * rampH + 0.8, { size: 2.1, ltr: true, align: "left" });
+  }
+  if (p.zero) {
+    const y = y0 + rampH + 2;
+    g.fillStyle = rgbToHex(lg.zeroColor ?? ZERO_GREY);
+    g.fillRect(r.x, y, rampW, 2.4);
+    fitT(e, p.zero, r.x + rampW + 1.2, y + 2.1, r.w - rampW - 1.2, { size: 2.1, color: MUTED, align: "left" });
+  }
+}
+
+/** A map legend in a row r (virtual mm): the title on the start side, the ramp (low to high, left to right, as the charts' axes) with its ticks under it, the zero swatch at the end. */
+function hLegend(e: PageEnv, r: Rect, p: LegendParts) {
+  const g = e.g, rtl = e.L.rtl, lg = p.legend, rampH = 3;
+  const ts = sizeFor(e, p.title, r.w * 0.32, 2.3, 600);
+  font(g, ts, 600);
+  const tw = g.measureText(p.title).width;
+  font(g, 2.1);
+  const zw = p.zero ? 3.4 + 1.2 + Math.min(r.w * 0.2, g.measureText(p.zero).width) : 0;
+  const rx0 = rtl ? r.x + (zw ? zw + 4 : 0) + 2 : r.x + tw + 3;
+  const rx1 = rtl ? r.x + r.w - tw - 3 : r.x + r.w - (zw ? zw + 4 : 0) - 2;
+  const rw = Math.max(10, rx1 - rx0), ry = r.y + 1;
+  T(e, p.title, rtl ? r.x + r.w : r.x, ry + rampH - 0.2, { size: ts, weight: 600 });
+  const n = 160;
+  for (let i = 0; i < n; i++) {
+    g.fillStyle = rampColor(lg, (i + 0.5) / n);
+    g.fillRect(rx0 + (i / n) * rw, ry, rw / n + 0.05, rampH);
+  }
+  g.strokeStyle = LINE; g.lineWidth = 0.15;
+  g.strokeRect(rx0, ry, rw, rampH);
+  for (const v of lg.ticks) {
+    const f = lg.max > lg.min ? (v - lg.min) / (lg.max - lg.min) : 0;
+    T(e, tickText(v), rx0 + f * rw, ry + rampH + 2.9, { size: 2.1, ltr: true, align: "center" });
+  }
+  if (p.zero) {
+    const zx = rtl ? r.x : r.x + r.w - zw;
+    g.fillStyle = rgbToHex(lg.zeroColor ?? ZERO_GREY);
+    g.fillRect(zx, ry + 0.3, 3.4, 2.4);
+    fitT(e, p.zero, zx + 3.4 + 1.2, ry + 2.3, zw - 4.6, { size: 2.1, color: MUTED, align: "left" });
+  }
+}
+
+/** Height of the wind panel's speed legend, virtual mm. */
+const WIND_LEGEND_H = 7;
+/** Radius of a wind rose in a cell w × h with a title of `size` (and its label lines). */
+const roseR = (w: number, h: number, size: number) => Math.min(w / 2 - 4.5, (h - size - 14) / 2);
+/** Cells of the seasons' roses in nc columns over w × h. */
+function windGrid(n: number, nc: number, w: number, h: number) {
+  const nr = Math.ceil(n / nc);
+  return { nc, nr, cw: (w - 3 * (nc - 1)) / nc, ch: (h - 2 * (nr - 1)) / nr };
+}
+/**
+ * The wind panel's arrangement in a body w × h (virtual mm, legend apart): the annual rose on the
+ * start side and the four seasons beside it (2 × 2, one row or one column), or the seasons under
+ * it; whichever gives the largest roses (`score`: the year's radius and twice a season's).
+ */
+export function windFit(w: number, h: number) {
+  let best = { frac: 1, nc: 0, below: false, score: roseR(Math.min(w, h + 8), h, 3.2) };
+  for (const frac of [0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.6]) for (const nc of [1, 2, 4]) {
+    const bigW = Math.min(w * frac, h + 8);
+    const gd = windGrid(4, nc, w - bigW - 4, h);
+    const rb = roseR(bigW, h, 3.2), rs = roseR(gd.cw, gd.ch, 2.7);
+    // Seasons only when their roses can be read (5 mm radius at least) and not much larger than the year's.
+    const score = rs < 5 || rb < 0.95 * rs ? -Infinity : rb + 2 * rs;
+    if (score > best.score) best = { frac, nc, below: false, score };
+  }
+  for (const frac of [0.5, 0.55, 0.6, 0.65, 0.7]) for (const nc of [2, 4]) {
+    const bigH = h * frac;
+    const gd = windGrid(4, nc, w, h - bigH - 3);
+    const rb = roseR(w, bigH, 3.2), rs = roseR(gd.cw, gd.ch, 2.7);
+    const score = rs < 5 || rb < 0.95 * rs ? -Infinity : rb + 2 * rs;
+    if (score > best.score) best = { frac, nc, below: true, score };
+  }
+  return best;
 }
 
 function windPanel(e: PageEnv, r: Rect) {
@@ -495,31 +784,10 @@ function windPanel(e: PageEnv, r: Rect) {
   const year = data.wind.find((w) => w.season === "year")!;
   const plan = e.bld?.images?.plan ?? null;
   const scaleOf = (ws: typeof data.wind) => 1.05 * Math.max(...ws.map((w) => Math.max(...w.rose.counts.map((cs) => (100 * cs.reduce((a, b) => a + b, 0)) / Math.max(1, w.rose.total)))));
-  const legendH = 7;
+  const legendH = WIND_LEGEND_H;
   const body: Rect = { ...r, h: r.h - legendH };
-  // Annual rose on the start side, the four seasons beside it (2 × 2, one row or one column): the split with the largest roses.
-  const rOf = (w: number, h: number, size: number) => Math.min(w / 2 - 4.5, (h - size - 14) / 2);
-  const gridOf = (nc: number, w: number, h: number) => {
-    const nr = Math.ceil(seasons.length / nc);
-    return { nc, nr, cw: (w - 3 * (nc - 1)) / nc, ch: (h - 2 * (nr - 1)) / nr };
-  };
-  // Seasons beside the year's rose (start side) or under it: whichever gives the largest roses.
-  let best = { frac: 1, nc: 0, below: false, score: rOf(Math.min(body.w, body.h + 8), body.h, 3.2) };
-  for (const frac of [0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.6]) for (const nc of [1, 2, 4]) {
-    const bigW = Math.min(body.w * frac, body.h + 8);
-    const gd = gridOf(nc, body.w - bigW - 4, body.h);
-    const rb = rOf(bigW, body.h, 3.2), rs = rOf(gd.cw, gd.ch, 2.7);
-    // Seasons only when their roses can be read (5 mm radius at least) and not much larger than the year's.
-    const score = rs < 5 || rb < 0.95 * rs ? -Infinity : rb + 2 * rs;
-    if (score > best.score) best = { frac, nc, below: false, score };
-  }
-  for (const frac of [0.5, 0.55, 0.6, 0.65, 0.7]) for (const nc of [2, 4]) {
-    const bigH = body.h * frac;
-    const gd = gridOf(nc, body.w, body.h - bigH - 3);
-    const rb = rOf(body.w, bigH, 3.2), rs = rOf(gd.cw, gd.ch, 2.7);
-    const score = rs < 5 || rb < 0.95 * rs ? -Infinity : rb + 2 * rs;
-    if (score > best.score) best = { frac, nc, below: true, score };
-  }
+  const best = windFit(body.w, body.h);
+  const gridOf = (nc: number, w: number, h: number) => windGrid(seasons.length, nc, w, h);
   let big: Rect, grid: Rect;
   if (best.below) {
     const bigH = body.h * best.frac;
@@ -535,7 +803,7 @@ function windPanel(e: PageEnv, r: Rect) {
     font(e.g, size * 0.6, 600);
     const t = e.g.measureText(title).width / 0.6 > c.w * 0.95 && / \(/.test(title) ? title.replace(/\s*\(.*$/, "") : title;
     fitT(e, t, c.x + c.w / 2, c.y + size, c.w, { size, weight: 600, align: "center" });
-    const R = Math.max(3, rOf(c.w, c.h, size));
+    const R = Math.max(3, roseR(c.w, c.h, size));
     const cy = c.y + size + 6 + R + Math.max(0, (c.h - size - 14 - 2 * R) / 2);
     rose(e, c.x + c.w / 2, cy, R, w, scaleMax, plan, { smallLabels: size < 3 });
     T(e, `${compassShort(L, w.prevailingDeg)} · ${pct(L, w.prevailingPct)}`, c.x + c.w / 2, cy + R + 7, { size: 2.3, color: MUTED, align: "center" });
@@ -608,12 +876,12 @@ function sunPathPanel(e: PageEnv, r: Rect) {
   sunPathDiagram(e, r.x + r.w / 2, cy, R, Math.min(r.w, cols * lab), cols);
 }
 
-function pvPanel(e: PageEnv, r: Rect) {
+function pvPanel(e: PageEnv, r: Rect, fit: MapFit) {
   const pv = e.bld?.study.pv;
   if (!pv) return;
   const B = bs(e.L);
-  const barsH = Math.max(24, Math.min(50, r.h * 0.4));
-  mapsPanel(e, { ...r, h: r.h - barsH - 3 }, [["pv", B.pvMapTitle]]);
+  const barsH = pvBarsH(r.h);
+  mapsPanel(e, { ...r, h: r.h - barsH - 3 }, [["pv", B.pvMapTitle]], fit);
   const br: Rect = { x: r.x, y: r.y + r.h - barsH, w: r.w, h: barsH };
   T(e, B.pvMonthly, startOf(e, br), br.y + 2.8, { size: 2.6, weight: 600 });
   monthBars(e, { ...br, y: br.y + 4, h: barsH - 4 }, br.y + 4, pv.monthly, B.pvMonthlyUnit);
@@ -649,32 +917,6 @@ function stressStrip(e: PageEnv, r: Rect) {
   });
   const ky = r.y + 1 + 2 * (rh + 0.6) + 5;
   hrowLegend(e, { x: px, y: ky - 4, w: pw, h: 5 }, "Mahoney", (["H", "O", "C"] as const).map((k) => [Bd.stressKey[k], color[k], false]), 2.2);
-}
-
-/** Logical width of the psychrometric chart with its table beside it: the table needs PSY_MIN_LH units of height, a flat panel gets a wider (so smaller-drawn) chart. */
-export const PSY_MIN_LH = 440;
-export const psychroLW = (r: Rect) => Math.max(820, r.w * 4.4, (PSY_MIN_LH * r.w) / Math.max(1, r.h));
-
-/**
- * The chart with its table under it: the table (PSY_BELOW_TH) takes the same height at any scale,
- * so the chart keeps at least half its width in height (frame and axes need ~403 units besides the
- * table, 90 of the width), and the two table columns need ~600 units of width.
- */
-export const PSY_BELOW_MIN_LW = 600;
-export function psychroLWBelow(r: Rect): number {
-  const a = r.h / Math.max(1, r.w), over = 118 + PSY_BELOW_TH + 14 + 46; // frame, table, gap, axes
-  if (a <= 0.5) return Infinity;
-  return Math.max(PSY_BELOW_MIN_LW, (over - 45) / (a - 0.5), r.w * 4.4);
-}
-
-/**
- * Where the psychrometric chart's table goes, and the logical width to draw at: beside the chart
- * or under it, whichever gives the larger chart text (the smaller logical width) in the panel.
- * Ties and flat panels (landscape sheets) keep the table beside.
- */
-export function psychroFit(r: Rect): { table: "beside" | "below"; LW: number } {
-  const beside = psychroLW(r), below = psychroLWBelow(r);
-  return below < beside ? { table: "below", LW: below } : { table: "beside", LW: beside };
 }
 
 function radChartPanel(e: PageEnv, r: Rect) {
@@ -823,20 +1065,14 @@ export interface BoardDraw {
   steps: ((e: PageEnv) => void)[];
 }
 
-/** Lines of credits at the board's size across the footer's credit column (measured). */
-export function creditLineCount(g: CanvasRenderingContext2D, W: number, H: number, meta: BookMeta): number {
-  const { s, m } = boardMetrics(W, H);
-  const w = W - 2 * m, sideW = Math.min(w * 0.24, 120 * s * 0.6);
-  return Math.ceil(paraHeight(g, creditLines(meta).join(" "), w - sideW - 8, creditSize(s)) / (creditSize(s) * 1.38));
-}
-
 /** The board's layout and its drawing steps (one per panel), for a sheet of W × H mm. */
-export function planBoard(g: CanvasRenderingContext2D, W: number, H: number, L: Lang, data: BookletData, meta: BookMeta, bld?: BuildingPageData, energy?: BookletEnergy | null): BoardDraw {
+export function planBoard(W: number, H: number, L: Lang, data: BookletData, bld?: BuildingPageData, energy?: BookletEnergy | null): BoardDraw {
   const content: BoardContent = {
     model: !!bld, pv: !!bld?.study.pv, energy: !!(bld && energy && energy.ok && energy.facts.endUses.length), guides: data.guidelines.length,
   };
-  const lay = boardLayout(W, H, content, { rtl: L.rtl, footerLines: creditLineCount(g, W, H, meta) });
+  const lay = boardLayout(W, H, content, { rtl: L.rtl });
   const B = bs(L);
+  const fitOf = (p: BoardPanel) => panelMapFit(p.id, p.rect.w / lay.s, p.rect.h / lay.s)!;
   const steps: ((e: PageEnv) => void)[] = [
     (e) => { e.g.fillStyle = "#ffffff"; e.g.fillRect(0, 0, W, H); header(e, lay); },
   ];
@@ -845,18 +1081,15 @@ export function planBoard(g: CanvasRenderingContext2D, W: number, H: number, L: 
     const run = (draw: (v: PageEnv, r: Rect) => void) => steps.push((e) => inPanel(e, lay, p, title, draw));
     switch (p.id) {
       case "hero": run(heroPanel); break;
-      case "sun": run((v, r) => mapsPanel(v, r, [["sunJun", fill(v.L.S.day21, { m: v.L.A.months[5] })], ["sunDec", fill(v.L.S.day21, { m: v.L.A.months[11] })]])); break;
-      case "rad": run((v, r) => mapsPanel(v, r, [["radSummer", B.summer], ["radWinter", B.winter]])); break;
-      case "sky": run((v, r) => mapsPanel(v, r, [["svf", B.legendSvf]])); break;
+      case "sun": run((v, r) => mapsPanel(v, r, [["sunJun", fill(v.L.S.day21, { m: v.L.A.months[5] })], ["sunDec", fill(v.L.S.day21, { m: v.L.A.months[11] })]], fitOf(p))); break;
+      case "rad": run((v, r) => mapsPanel(v, r, [["radSummer", B.summer], ["radWinter", B.winter]], fitOf(p))); break;
+      // One map: the legend's title names it (no caption over the pictures).
+      case "sky": run((v, r) => mapsPanel(v, r, [["svf", ""]], fitOf(p))); break;
       case "wind": run(windPanel); break;
       case "windFacade": run(windFacadePanel); break;
       case "sunPath": run(sunPathPanel); break;
-      case "pv": run(pvPanel); break;
+      case "pv": run((v, r) => pvPanel(v, r, fitOf(p))); break;
       case "temp": run(tempPanel); break;
-      case "psychro":
-        steps.push((e) => { psychroHours(e.src, {}); }); // the zone mask (~50 ms), cached for the chart
-        run((v, r) => { const f = psychroFit(r); psychroChart(v, r, f.LW, f.table); });
-        break;
       case "radChart": run(radChartPanel); break;
       case "keyFigures": run(keyFiguresPanel); break;
       case "energy": run((v, r) => energyPanel(v, r, energy!)); break;
@@ -880,8 +1113,7 @@ export async function drawBoard(res: BookletResult, o: {
   const L = langFor(o.lang);
   const { mm } = boardSize(o.paper, o.orientation);
   const src: ClimateSource = { data: res.epw, label: res.data.label, credit: "" };
-  const measure = document.createElement("canvas").getContext("2d")!;
-  const { steps } = planBoard(measure, mm.w, mm.h, L, res.data, o.meta, o.bld, o.energy);
+  const { steps } = planBoard(mm.w, mm.h, L, res.data, o.bld, o.energy);
   const Wpx = Math.round(mm.w * o.pxPerMm), Hpx = Math.round(mm.h * o.pxPerMm);
   const bandH = Math.max(32, Math.min(Hpx, Math.floor((o.bandPx ?? 3e6) / Wpx)));
   const offscreen = (w: number, h: number) => {

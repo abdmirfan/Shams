@@ -207,7 +207,7 @@ export class BookletPanel {
   }
 
   /** Runs the building study, its pictures and the energy study for a booklet of this paper and resolution. */
-  private async buildingPart(weather: EpwData, s: BookletSettings, signal: AbortSignal, task: TaskLike | undefined): Promise<{ bld?: BuildingPageData; energy?: BookletEnergy | null; note?: string }> {
+  private async buildingPart(weather: EpwData, s: BookletSettings, signal: AbortSignal, task: TaskLike | undefined, guides?: number): Promise<{ bld?: BuildingPageData; energy?: BookletEnergy | null; note?: string }> {
     const dep = this.deps.building!;
     const B = bbstr();
     const P = (stage: string, f: number | null) => task?.update(stage, f);
@@ -226,7 +226,8 @@ export class BookletPanel {
     let map: { w: number; h: number }, cov: { w: number; h: number };
     if (board) {
       const { mm } = boardSize(s.boardPaper, s.boardOrientation);
-      ({ map, cover: cov } = boardImageMm(mm.w, mm.h, s.boardOrientation));
+      // The board's layout depends on what it holds: PV and the guidelines are known here, energy is not yet.
+      ({ map, cover: cov } = boardImageMm(mm.w, mm.h, s.boardOrientation, { pv: !!study.pv, guides, ...(dep.energy ? {} : { energy: false }) }));
       cov = { w: cov.w * BOARD_COVER_OVERSCAN, h: cov.h * BOARD_COVER_OVERSCAN };
     } else {
       const { mm } = pageSize(s.paper);
@@ -291,7 +292,7 @@ export class BookletPanel {
         try { result = await client.compute(text); } finally { ctrl.signal.removeEventListener("abort", abort); }
       }
       if (ctrl.signal.aborted) throw new AbortedError();
-      const part = result ? await this.buildingPart(result.epw, s, ctrl.signal, task) : null;
+      const part = result ? await this.buildingPart(result.epw, s, ctrl.signal, task, result.data.guidelines.length) : null;
       if (ctrl.signal.aborted) throw new AbortedError();
       const base = part?.bld ? 0.55 : 0;
       const common = {

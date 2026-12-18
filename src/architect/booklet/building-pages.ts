@@ -120,14 +120,22 @@ export function mapRow(e: PageEnv, key: MapKey, title: string, r: { x: number; y
 }
 
 const LEGEND_KIND: Record<MapKey, "sun" | "rad" | "svf" | "pv"> = { sunJun: "sun", sunMar: "sun", sunDec: "sun", radSummer: "rad", radWinter: "rad", svf: "svf", pv: "pv" };
-/** The legend of a map (its own palette and ticks), with the see-through note when context was ghosted; returns its height. */
-export function legendFor(e: PageEnv, key: MapKey, x: number, y: number, rampH = 38, ghostNote = true): number {
+/** A map's legend: its title, its scale (palette and ticks) and the label of its zero swatch, if any; null when the study has no such map. */
+export function legendParts(e: PageEnv, key: MapKey): { title: string; zero?: string; legend: Legend & { ticks: number[] } } | null {
   const B = bs(e.L), m = studyMap(e.bld!.study, key);
-  if (!m) return 0;
+  if (!m) return null;
   const kind = LEGEND_KIND[key];
   const title = { sun: B.legendSun, rad: B.legendRad, svf: B.legendSvf, pv: B.pvLegend }[kind];
   const zero = kind === "sun" ? B.legendSunZero : kind === "pv" ? B.pvLegendZero : undefined;
-  const h = legend(e, x, y, title, m.legend, zero, rampH);
+  return { title, zero, legend: m.legend };
+}
+
+/** The legend of a map (its own palette and ticks), with the see-through note when context was ghosted; returns its height. */
+export function legendFor(e: PageEnv, key: MapKey, x: number, y: number, rampH = 38, ghostNote = true): number {
+  const parts = legendParts(e, key);
+  if (!parts) return 0;
+  const B = bs(e.L);
+  const h = legend(e, x, y, parts.title, parts.legend, parts.zero, rampH);
   if (!ghostNote || !e.bld?.images?.ghosted) return h;
   const r = { x, y: y + h + 3, w: LEG_W, h: 0 };
   return para(e, B.ghostNote, r, r.y, 2.1, { color: MUTED }) - y;
