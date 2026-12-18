@@ -58,9 +58,15 @@ export function pageSize(paper: "A4" | "A3") {
   return { mm: paperMm(paper, orientation), pt: paperPt(paper, orientation) };
 }
 
-export function bookletFileName(city: string, paper: string, lang: string): string {
+/**
+ * File name of a booklet: the project's name (letters and digits of any script, other runs as one
+ * "-", at most 60 characters) when it has one, so the booklets of several schemes do not overwrite
+ * each other, then the site, paper and language.
+ */
+export function bookletFileName(city: string, paper: string, lang: string, project = ""): string {
   const safe = city.normalize("NFKD").replace(/[^\w-]+/g, "") || "site";
-  return `Noor-site-booklet-${safe}-${paper}-${lang}.pdf`;
+  const proj = project.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}_]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "");
+  return `Noor-site-booklet-${proj ? `${proj}-` : ""}${safe}-${paper}-${lang}.pdf`;
 }
 
 /**

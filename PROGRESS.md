@@ -334,3 +334,13 @@ Still open (need Irfan or a later stage):
 - UI-1: the massing panel kept a pointer to the shared side panel and repainted it after Climate charts was opened (`leavePanel`). UI-3: Space stays with focused buttons, links, tabs and dialogs (`src/ui/keys.ts`).
 - Hidden tools: code-pack rows for TM52/TM59, EN 17037 and LEED, and the pack texts that name them, are not shown while those tools are hidden; Methods sentences and panel intros about trees are edited out/neutral while trees are hidden (`src/ui/methods-trees.ts`). Left: the "Tree crowns on the ray" equation group in Outdoor comfort (later equations use its tau; tau is 1 without trees).
 - `docs/ladybug-parity.md`: Hidden status added, summary recounted, PV rows corrected (ACC-9).
+
+## Site booklet audit fixes (branch `fix-booklet`, 2026-12-18; audit BK-1/2/3/4/5/10)
+- Surfaces that see no sky (party walls, inner floors and walls of multi-storey/IFC models) are a "no sky" group: a wall
+  or roof cell counts only when it sees at least 5 % of the sky it would see in the open (`building.ts` `skyExposure`,
+  `EXPOSED_MIN`, from the radiation trace's own rays, no trees); they are out of every mean, area, ranking, note and the
+  solar roof, listed as their own table row and named on the sun and wind pages. Tables drop wall directions under 2 %
+  of the wall area. Duplex IFC: roof 226 m² at 1,020 kWh/m² (was 1,071 m² at 215); ex. 02 east/west 83/68 m².
+- Tiles measure number + unit (shrink to 70 %, else unit into the label); panel: no hidden energy page in the contents,
+  intro with a model, 300 DPI ≈ 20 MB, project name in the file name.
+- Open: up-facing exposed tops of hoods/slats and ground-level terraces still count as roof (no layer info on the grid).

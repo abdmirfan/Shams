@@ -11,6 +11,8 @@ import type { RecGroup, RecId } from "./mahoney";
 export interface BStrings {
   title: string;
   intro: string;
+  /** The intro when the booklet will analyse the open model. */
+  introModel: string;
   // panel
   titleBlock: string;
   project: string;
@@ -160,7 +162,8 @@ export interface BStrings {
 
 export const EN: BStrings = {
   title: "Site analysis booklet",
-  intro: "A ready-to-print climate study of the site: sun path, temperature and heat extremes, seasonal winds, radiation on each wall, the psychrometric chart, the Mahoney tables and design guidelines drawn from them. It needs no 3D model.",
+  intro: "A ready-to-print climate study of the site: sun path, temperature and heat extremes, seasonal winds, radiation on each wall, the psychrometric chart, the Mahoney tables and design guidelines drawn from them. Open a 3D model to add pages on how this climate meets your building.",
+  introModel: "A ready-to-print study of how the site's climate meets your building: sun hours, solar radiation and sky view on its walls and roof, the wind on its façades and solar electricity on its roof; then the climate of the site (sun path, temperatures, winds, psychrometric chart, Mahoney tables) and the design guidelines drawn from it.",
   titleBlock: "Title block",
   project: "Project",
   author: "Student / author",
@@ -171,7 +174,7 @@ export const EN: BStrings = {
   language: "Booklet language",
   languages: { ui: "Same as the app", en: "English", ar: "العربية" },
   quality: "Resolution",
-  qualities: { "150": "150 DPI (smaller file)", "300": "300 DPI (print; about 5 MB on A3)" },
+  qualities: { "150": "150 DPI (smaller file)", "300": "300 DPI (print; about 20 MB on A3)" },
   build: "Make booklet (PDF)",
   building: "Making the site booklet",
   stages: { climate: "Reading the climate file", compute: "Computing", page: "Drawing page {n} of {total}", pdf: "Writing the PDF" },
@@ -182,7 +185,7 @@ export const EN: BStrings = {
   workerFailed: "The booklet's background worker could not start, so nothing was computed. Restart Noor and try again.",
   noClimate: "No climate file is available for this site.",
   climateUsed: "Climate file: {label}",
-  contents: "Pages (8 or more: the guidelines can take more than one)",
+  contents: "Pages (the guidelines can take more than one)",
   summary: "Key numbers",
   noModelNeeded: "Works from the project's climate file alone; no model is needed.",
   pageOf: "page {n} of {total}",
@@ -385,7 +388,8 @@ export const EN: BStrings = {
 
 export const AR: BStrings = {
   title: "كرّاسة تحليل الموقع",
-  intro: "دراسة مناخية للموقع جاهزة للطباعة: مسار الشمس، ودرجات الحرارة وموجات الحر، والرياح في كل فصل، والإشعاع على كل جدار، والمخطط السايكرومتري، وجداول ماهوني، وإرشادات تصميمية مستخلصة منها. لا تحتاج إلى نموذج ثلاثي الأبعاد.",
+  intro: "دراسة مناخية للموقع جاهزة للطباعة: مسار الشمس، ودرجات الحرارة وموجات الحر، والرياح في كل فصل، والإشعاع على كل جدار، والمخطط السايكرومتري، وجداول ماهوني، وإرشادات تصميمية مستخلصة منها. افتح نموذجًا ثلاثي الأبعاد لتضاف صفحات عن أثر هذا المناخ في مبناك.",
+  introModel: "دراسة جاهزة للطباعة لأثر مناخ الموقع في مبناك: ساعات الشمس والإشعاع الشمسي ورؤية السماء على جدرانه وسقفه، والرياح على واجهاته، والكهرباء الشمسية على سطحه؛ ثم مناخ الموقع (مسار الشمس، ودرجات الحرارة، والرياح، والمخطط السايكرومتري، وجداول ماهوني) والإرشادات التصميمية المستخلصة منه.",
   titleBlock: "بيانات الغلاف",
   project: "المشروع",
   author: "الطالب / المؤلف",
@@ -396,7 +400,7 @@ export const AR: BStrings = {
   language: "لغة الكرّاسة",
   languages: { ui: "لغة البرنامج نفسها", en: "English", ar: "العربية" },
   quality: "الدقة",
-  qualities: { "150": "150 نقطة/بوصة (ملف أصغر)", "300": "300 نقطة/بوصة (للطباعة؛ نحو ⁦5 MB⁩ على A3)" },
+  qualities: { "150": "150 نقطة/بوصة (ملف أصغر)", "300": "300 نقطة/بوصة (للطباعة؛ نحو ⁦20 MB⁩ على A3)" },
   build: "إنشاء الكرّاسة (PDF)",
   building: "إنشاء كرّاسة الموقع",
   stages: { climate: "قراءة الملف المناخي", compute: "الحساب", page: "رسم الصفحة {n} من {total}", pdf: "كتابة ملف PDF" },
@@ -407,7 +411,7 @@ export const AR: BStrings = {
   workerFailed: "تعذّر تشغيل العملية الخلفية للكرّاسة، فلم يُحسب شيء. أعد تشغيل نور وحاول مرة أخرى.",
   noClimate: "لا يتوفر ملف مناخي لهذا الموقع.",
   climateUsed: "الملف المناخي: {label}",
-  contents: "الصفحات (⁦8⁩ أو أكثر: قد تأخذ الإرشادات أكثر من صفحة)",
+  contents: "الصفحات (قد تأخذ الإرشادات أكثر من صفحة)",
   summary: "أرقام رئيسية",
   noModelNeeded: "تعمل من الملف المناخي للمشروع وحده؛ لا حاجة إلى نموذج.",
   pageOf: "صفحة {n} من {total}",

@@ -7,7 +7,7 @@
 import { paletteRgb, rgbToHex, ZERO_GREY, type Legend } from "../../analysis/colors";
 import { studyMap, type BuildingStudy, type GroupKey } from "./building";
 import { WALL_DIRS, type WallDir } from "./building";
-import { bs, coverTiles, findings, pvText, pvTiles, radText, radTiles, skyText, skyTiles, sunText, sunTiles, tableGroups, windFacing, windSpeeds, windText, windTiles, type Facing, type Line } from "./building-text";
+import { bs, coverTiles, findings, pvText, pvTiles, radText, radTiles, skyText, skyTiles, sunText, sunTiles, hiddenArea, tableGroups, tableWalls, windFacing, windSpeeds, windText, windTiles, type Facing, type Line } from "./building-text";
 import type { BookletEnergy } from "./energy";
 import { pct } from "./format";
 import { iso, nf, num, type Lang } from "./format";
@@ -177,6 +177,8 @@ const gname = (L: Lang, k: GroupKey) => bs(L).groups[k];
 const v1 = (L: Lang, v: number | undefined) => (v === undefined ? "–" : num(L, v, 1));
 const v0 = (L: Lang, v: number | undefined) => (v === undefined ? "–" : num(L, v));
 const v2 = (L: Lang, v: number | undefined) => (v === undefined ? "–" : num(L, v, 2));
+/** Table row of the surfaces that see no sky: the area, no values (they are left out of every figure). */
+const hiddenRow = (L: Lang, st: BuildingStudy, n: number) => [gname(L, "hidden"), v0(L, hiddenArea(st).all), ...Array<string>(n).fill("–")];
 
 // ------------------------------------------------------------------ cover
 
@@ -273,7 +275,7 @@ export function sunPage(): PageSpec {
     const L = e.L, B = bs(L), st = e.bld!.study;
     return {
       head: [B.colPart, B.colArea, B.colJun, B.colMar, B.colDec],
-      rows: tableGroups(st, true).map((k) => [gname(L, k), v0(L, st.area[k]), v1(L, st.sunJun.groups[k]?.mean), v1(L, st.sunMar.groups[k]?.mean), v1(L, st.sunDec.groups[k]?.mean)]),
+      rows: tableGroups(st, true).map((k) => k === "hidden" ? hiddenRow(L, st, 3) : [gname(L, k), v0(L, st.area[k]), v1(L, st.sunJun.groups[k]?.mean), v1(L, st.sunMar.groups[k]?.mean), v1(L, st.sunDec.groups[k]?.mean)]),
     };
   }, (e) => sunText(e.L, e.bld!.study), (e) => sunTiles(e.L, e.bld!.study));
 }
@@ -287,6 +289,7 @@ export function radPage(): PageSpec {
     return {
       head: [B.colPart, B.colArea, B.colSummer, B.colWinter, B.colSummerTotal],
       rows: tableGroups(st, false).map((k) => {
+        if (k === "hidden") return hiddenRow(L, st, 3);
         const s = st.radSummer.groups[k]?.mean;
         return [gname(L, k), v0(L, st.area[k]), v0(L, s), v0(L, st.radWinter.groups[k]?.mean), s === undefined ? "–" : num(L, (s * (st.area[k] ?? 0)) / 1000, 1)];
       }),
@@ -306,7 +309,7 @@ export function skyPage(): PageSpec {
     let y = mapRow(e, "svf", B.legendSvf, { x: mx, y: c.y, w: mapW }, img);
     legendFor(e, "svf", lx, c.y + 4.5);
     y = para(e, B.skyCaption, c, y, 2.3, { color: MUTED }) + 3;
-    const rows = tableGroups(st, true).map((k) => [gname(L, k), v0(L, st.area[k]), v2(L, st.svf.groups[k]?.mean), v2(L, st.svf.groups[k]?.min)]);
+    const rows = tableGroups(st, true).map((k) => k === "hidden" ? hiddenRow(L, st, 2) : [gname(L, k), v0(L, st.area[k]), v2(L, st.svf.groups[k]?.mean), v2(L, st.svf.groups[k]?.min)]);
     const land = landscape(e);
     const [tR, pR] = land ? cols(e, { ...c, y, h: c.y + c.h - y }, [1, 1.3], 10) : [{ ...c, y, h: c.y + c.h - y }, null];
     if (pR) {
@@ -465,7 +468,7 @@ export function windPage(): PageSpec {
     }
     // Façades and words.
     const facing = windFacing(e.data);
-    const walls = WALL_DIRS.filter((d) => (st.area[d] ?? 0) > 0);
+    const walls = tableWalls(st);
     const tableSpec = facing && walls.length ? {
       head: [B.colPart, B.colArea, B.colFacing],
       rows: walls.map((d) => [gname(L, d), v0(L, st.area[d]), B.facing[facing(d)]]),
