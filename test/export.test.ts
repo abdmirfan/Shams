@@ -317,6 +317,16 @@ describe("sheet layout", () => {
     expect(L.notes.y + L.notes.h).toBeLessThanOrEqual(L.titleBlock.y);
   });
 
+  it("grows the statistics box with the number of rows (PV headline results) and still fits", () => {
+    const small = sheetLayout(420, 297, true, false, 4);
+    const pv = sheetLayout(420, 297, true, false, 9);
+    expect(pv.stats!.h).toBeGreaterThan(small.stats!.h);
+    // 9 rows of 3.6 u plus the title (4.6 u) fit the box.
+    expect(pv.stats!.h).toBeGreaterThanOrEqual((4.6 + 9 * 3.6) * pv.u - 1e-9);
+    expect(pv.stats!.y + pv.stats!.h).toBeLessThanOrEqual(pv.notes.y);
+    expect(pv.notes.y + pv.notes.h).toBeLessThanOrEqual(pv.titleBlock.y);
+  });
+
   it("mirrors for Arabic", () => {
     const en = sheetLayout(420, 297, true, false);
     const ar = sheetLayout(420, 297, true, true);

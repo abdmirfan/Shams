@@ -42,6 +42,8 @@ export interface ResultExport {
   rayOffset: number;
   /** File-name word, e.g. "Sun hours". */
   fileWord: string;
+  /** Headline results listed first in the sheet's statistics block (PV: kWp, energy per year, specific yield ...), [label, value]. */
+  headline?: [string, string][];
   sheet: { title: string; map: string; stats: string; unitsValue: string; method: string };
   /** `table`: rows written as they are instead of one row per grid cell (results without a grid: the domes). */
   csv: { title: string; columns: string[]; digits: number; comments: string[]; normals: string; table?: Cell[][] };

@@ -16,7 +16,8 @@
 import * as THREE from "three";
 import { flateRgb } from "./encoder";
 import { drawLegend, drawNorthArrow, drawParagraph, font, wrapLines, INK, LINE, legendSize, MUTED, roundRect, textSetup, type GradientStops, type LegendSpec } from "./draw2d";
-import { sheetLayout, type Rect } from "./layout";
+import { mapCamera, sheetLayout, type Rect } from "./layout";
+export { mapCamera };
 import { paperMm, paperPt, type Orientation, type Paper } from "./paper";
 import { buildPdfChunks, type PdfImage } from "./pdf";
 import { abortError, nextTask, renderView, type ExportCamera, type RenderEnv } from "./render";
@@ -71,32 +72,6 @@ export interface SheetJob {
 }
 
 const PT_PER_MM = 72 / 25.4;
-
-/** Top-down orthographic camera, true north up, fitted around a box with a small margin. */
-export function mapCamera(box: THREE.Box3, northDir: THREE.Vector3, aspect: number, reserveEnd = 0, rtl = false): THREE.OrthographicCamera {
-  const c = box.getCenter(new THREE.Vector3());
-  const n = new THREE.Vector3(northDir.x, northDir.y, 0).normalize();
-  const e = new THREE.Vector3(n.y, -n.x, 0); // east = north turned 90 deg clockwise (seen from above)
-  let hw = 0, hh = 0;
-  for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) {
-    const d = new THREE.Vector3(x - c.x, y - c.y, 0);
-    hw = Math.max(hw, Math.abs(d.dot(e)));
-    hh = Math.max(hh, Math.abs(d.dot(n)));
-  }
-  // reserveEnd: share of the width kept free at the end side for the legend.
-  const half = Math.max(hh, hw / (aspect * (1 - reserveEnd)), 1) * 1.06;
-  const shift = e.clone().multiplyScalar(reserveEnd * half * aspect * (rtl ? -1 : 1));
-  c.add(shift);
-  const depth = Math.max(box.max.z - box.min.z, 1);
-  const span = Math.max(half * aspect, half, depth) * 20;
-  const cam = new THREE.OrthographicCamera(-half * aspect, half * aspect, half, -half, 0.01, span * 2);
-  cam.up.copy(n);
-  cam.position.set(c.x, c.y, box.max.z + span);
-  cam.lookAt(c.x, c.y, c.z);
-  cam.updateProjectionMatrix();
-  cam.updateMatrixWorld();
-  return cam;
-}
 
 function toBlob(c: HTMLCanvasElement, type: string, q?: number) {
   return new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("Image encoding failed."))), type, q));
@@ -282,7 +257,7 @@ export async function exportSheet(env: RenderEnv, job: SheetJob): Promise<Blob> 
   const pt = paperPt(job.paper, job.orientation);
   const k = job.dpi / 25.4; // px per mm
   const Wpx = Math.round(mm.w * k), Hpx = Math.round(mm.h * k);
-  const L = sheetLayout(mm.w, mm.h, !!job.map, job.rtl);
+  const L = sheetLayout(mm.w, mm.h, !!job.map, job.rtl, job.text.stats.length);
   const images: PdfImage[] = [];
   const progress = (f: number) => job.onProgress?.(Math.min(1, f));
   const W_CHROME = 0.1, W_VIEW = job.map ? 0.55 : 0.85, W_MAP = job.map ? 0.3 : 0;
