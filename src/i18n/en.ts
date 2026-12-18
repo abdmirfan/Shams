@@ -187,7 +187,7 @@ export const en = {
     exportBtn: "Export {f}…", cancel: "Cancel", rendering: "Rendering… {p}%", saving: "Saving the file…",
     done: "Saved: {name}", cancelled: "Export cancelled.", failed: "Export failed: {e}",
     tooLarge: "Too large for this format. Choose a smaller size or a lower DPI.", tooSmall: "Width and height must be at least 16 px.",
-    needResults: "Run Sun Hours or Radiation first: the CSV holds the results on screen, one row per cell.", legendNote: "The legend is drawn when Sun Hours or Radiation results are shown.",
+    needResults: "Run an analysis first (for example Sun Hours or Radiation): the CSV holds the results on screen, one row per cell.", legendNote: "The legend is drawn when a result map is shown.",
     transparentNote: "No background or sky, ready for boards in Photoshop, Illustrator or InDesign. Lines are drawn for a light page.",
     pdfNote: "Studio sheet: the current 3D view, the results map on screen (sun hours or radiation) with its legend, a method note and the data credits.",
     csvNote: "One row per cell: kind, layer, x y z (m), normal, area (m²), and the value on screen (sun hours, radiation, solar yield, ground temperature or comfort, whichever result is showing). UTF-8, opens in Excel.",

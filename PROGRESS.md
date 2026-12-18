@@ -25,6 +25,12 @@ Dev mode: `npm run tauri dev`, or `npm run dev` for the browser only.
 | 4 | Radiance: radiation + daylight (bundled engine, licence check first) | **radiation code done** (see Radiation below; licence OK); daylight next; Radiance Windows binaries to fetch + pin on the laptop |
 | 5 | Exports PDF/PNG(transparent)/JPEG/CSV, .shams file, autosave, updater, GPU installer hook | **exports code done** (see Export below); Windows save-dialog write still to test |
 
+## UI audit minors (2026-12-18, UI-4 to UI-14)
+- Ribbon: one strip height on every tab (labels two lines at most, full name in the tooltip, Carbon has a short label). Massing moved to Model & Site; Condensation, Thermal bridges and Carbon to Energy; Reports & Export keeps Booklet, Code packs, Export.
+- 3D header shows the result's own period for Ground temperature, Outdoor comfort and PV (`headerLabel` on the analysis panel). Carbon panel buttons/table, long selects wrap under their caption.
+- Arabic: one length unit (`unitSymbol`, م), degree values isolated in the time bar, no English city in ERA5 weather-file lines, second plural form for 11+ objects, one language label. Methods titles lose the internal codes (U1, U3, U4).
+- Not changed (product decisions): periods/defaults per tool, Settings contents, Home before a project, Save button, legend title wording.
+
 ## Accuracy audit fixes (2026-12-18, audit ACC-1 to ACC-6)
 - Outdoor comfort: hours with air above 50 °C (UTCI's limit; Baghdad reaches 50.9 °C hour means) are evaluated at 50 °C (`invalid` code 3, always ≥ 40.6 °C UTCI) and count in "hours above 38 °C" and the daily maximum (30 July: 15 hours, was 11); panel/legend/CSV name them. A day with another out-of-range hour has no maximum or count.
 - PMV: `pmvAshrae55` (SET two-node model, cooling effect) above 0.1 m/s in the calculator and chart; `pmv` stays plain ISO 7730. Ladybug pmv.csv: median 0.001, 95 % within 0.02.
