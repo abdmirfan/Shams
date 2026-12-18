@@ -85,11 +85,20 @@ export class ResultProbe {
     this.tip.hidden = true;
     vp.container.parentElement?.append(this.tip);
     const dom = vp.renderer.domElement;
+    // Pointers down on the view now: a second finger (pinch, two-finger pan) makes the gesture navigation, not a click.
+    const pressed = new Set<number>();
     dom.addEventListener("pointerdown", (e) => {
-      this.down = e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null;
+      pressed.add(e.pointerId);
+      this.down = pressed.size === 1 && e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null;
+    });
+    window.addEventListener("pointercancel", (e) => {
+      pressed.delete(e.pointerId);
+      this.down = null;
     });
     window.addEventListener("pointerup", (e) => {
+      pressed.delete(e.pointerId);
       const d = this.down;
+      if (d && e.pointerId !== d.id) return; // another finger lifted: keep waiting (the press was cleared if it was multi-touch)
       this.down = null;
       if (!d || e.pointerId !== d.id || e.button !== 0 || e.target !== dom) return;
       if (!isClick(d, { x: e.clientX, y: e.clientY })) return; // a drag: navigation
