@@ -18,6 +18,17 @@ export interface BStrings {
   project: string;
   author: string;
   university: string;
+  supervisors: string;
+  stage: string;
+  stagePlaceholder: string;
+  includeTitleBlock: string;
+  format: string;
+  formats: { booklet: string; board: string };
+  boardIntro: string;
+  orientation: string;
+  orientations: { portrait: string; landscape: string };
+  boardPapers: { A2: string; A1: string; B1: string };
+  buildBoard: string;
   date: string;
   paper: string;
   papers: { A4: string; A3: string };
@@ -168,6 +179,17 @@ export const EN: BStrings = {
   project: "Project",
   author: "Student / author",
   university: "University",
+  supervisors: "Supervisor(s)",
+  stage: "Stage",
+  stagePlaceholder: "e.g. Concept, Developed design, Final",
+  includeTitleBlock: "Print the title block",
+  format: "Format",
+  formats: { booklet: "Booklet (A4 / A3 pages)", board: "Analysis board (one sheet)" },
+  boardIntro: "One large sheet with every analysis graphic and little text, for pinning up or presenting.",
+  orientation: "Orientation",
+  orientations: { portrait: "Portrait", landscape: "Landscape" },
+  boardPapers: { A2: "A2 (420 × 594 mm)", A1: "A1 (594 × 841 mm)", B1: "B1 (707 × 1000 mm)" },
+  buildBoard: "Make board",
   date: "Date",
   paper: "Paper",
   papers: { A4: "A4 portrait", A3: "A3 landscape" },
@@ -394,6 +416,17 @@ export const AR: BStrings = {
   project: "المشروع",
   author: "الطالب / المؤلف",
   university: "الجامعة",
+  supervisors: "المشرف / المشرفون",
+  stage: "المرحلة",
+  stagePlaceholder: "مثلاً: الفكرة الأولية، التطوير، النهائي",
+  includeTitleBlock: "طباعة بيانات الغلاف",
+  format: "الشكل",
+  formats: { booklet: "كتيّب (صفحات A4 / A3)", board: "لوحة تحليل (ورقة واحدة)" },
+  boardIntro: "ورقة كبيرة واحدة تضم كل رسومات التحليل بنص قليل، للتعليق أو العرض.",
+  orientation: "الاتجاه",
+  orientations: { portrait: "عمودي", landscape: "أفقي" },
+  boardPapers: { A2: "A2 (⁦420 × 594 mm⁩)", A1: "A1 (⁦594 × 841 mm⁩)", B1: "B1 (⁦707 × 1000 mm⁩)" },
+  buildBoard: "إنشاء اللوحة",
   date: "التاريخ",
   paper: "الورق",
   papers: { A4: "A4 عمودي", A3: "A3 أفقي" },

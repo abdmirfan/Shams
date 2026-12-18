@@ -115,8 +115,9 @@ export class BookletPanel {
     const T = bstr();
     clear(root);
     if (this.last && this.last.key !== this.deps.climateKey()) this.last = null;
+    const board = this.s.format === "board";
     const field = "display:flex;flex-direction:column;align-items:stretch;gap:4px;margin:6px 0";
-    const text = (label: string, key: "project" | "author" | "university" | "date", placeholder = "") =>
+    const text = (label: string, key: "project" | "author" | "university" | "supervisors" | "stage" | "date", placeholder = "") =>
       h("label", { style: field }, h("span", { class: "small" }, label),
         h("input", { type: "text", value: this.s[key], placeholder, maxLength: 200, style: "width:100%;min-width:0", oninput: (e: Event) => this.set(key, (e.target as HTMLInputElement).value) }));
     const sel = (label: string, opts: [string, string][], value: string, on: (v: string) => void) =>
@@ -127,15 +128,27 @@ export class BookletPanel {
       h("h2", {}, T.title),
       h("p", { class: "muted small" }, this.useModel() ? T.introModel : T.intro),
       ...this.modelControls(),
+      sel(T.format, [["booklet", T.formats.booklet], ["board", T.formats.board]], this.s.format, (v) => { this.set("format", v as BookletSettings["format"]); this.build(); }),
+      ...(board ? [h("p", { class: "muted small" }, T.boardIntro)] : []),
       h("h3", {}, T.titleBlock),
-      text(T.project, "project", this.defaultProject()),
-      text(T.author, "author"),
-      text(T.university, "university"),
-      text(T.date, "date", today()),
-      sel(T.paper, [["A4", T.papers.A4], ["A3", T.papers.A3]], this.s.paper, (v) => this.set("paper", v as "A4" | "A3")),
+      h("label", { class: "toggle" },
+        h("input", { type: "checkbox", checked: this.s.titleBlock, onchange: (e: Event) => { this.set("titleBlock", (e.target as HTMLInputElement).checked); this.build(); } }),
+        T.includeTitleBlock),
+      ...(this.s.titleBlock ? [
+        text(T.author, "author"),
+        text(T.project, "project", this.defaultProject()),
+        text(T.university, "university"),
+        text(T.supervisors, "supervisors"),
+        text(T.stage, "stage", T.stagePlaceholder),
+        text(T.date, "date", today()),
+      ] : []),
+      ...(board ? [
+        sel(T.paper, (["A2", "A1", "B1"] as const).map((p) => [p, T.boardPapers[p]] as [string, string]), this.s.boardPaper, (v) => this.set("boardPaper", v as BookletSettings["boardPaper"])),
+        sel(T.orientation, [["landscape", T.orientations.landscape], ["portrait", T.orientations.portrait]], this.s.boardOrientation, (v) => this.set("boardOrientation", v as BookletSettings["boardOrientation"])),
+      ] : [sel(T.paper, [["A4", T.papers.A4], ["A3", T.papers.A3]], this.s.paper, (v) => this.set("paper", v as "A4" | "A3"))]),
       sel(T.language, [["ui", T.languages.ui], ["en", T.languages.en], ["ar", T.languages.ar]], this.s.lang, (v) => this.set("lang", v as BookletSettings["lang"])),
       sel(T.quality, [["150", T.qualities["150"]], ["300", T.qualities["300"]]], String(this.s.dpi), (v) => this.set("dpi", Number(v) as 150 | 300)),
-      h("button", { type: "button", class: "btn primary", disabled: this.busy, onclick: () => void this.make() }, this.busy ? T.building : T.build),
+      h("button", { type: "button", class: "btn primary", disabled: this.busy, onclick: () => void this.make() }, this.busy ? T.building : board ? T.buildBoard : T.build),
       h("p", { class: "muted small", role: "status", "aria-live": "polite" }, this.status),
       h("h3", {}, T.contents),
       h("ol", { class: "small", style: "padding-inline-start:20px" }, ...(this.useModel()
@@ -261,7 +274,7 @@ export class BookletPanel {
       const out = await buildBooklet({
         text, paper: s.paper, dpi: s.dpi, lang: bookLang, signal: ctrl.signal, bld: part?.bld, energy: part?.energy, result,
         client,
-        meta: { project: s.project.trim() || this.deps.projectName?.() || "", author: s.author, university: s.university, supervisors: "", stage: "", date: s.date || today(), city: siteName, future: this.deps.future() },
+        meta: { project: s.project.trim() || this.deps.projectName?.() || "", author: s.author, university: s.university, supervisors: s.supervisors, stage: s.stage, titleBlock: s.titleBlock, date: s.date || today(), city: siteName, future: this.deps.future() },
         onProgress: (stage, f) => task?.update(stage, base + (1 - base) * f),
       });
       this.last = { key, data: out.data };

@@ -12,10 +12,21 @@ export interface BookletSettings {
   date: string;
   /** Analyse the model on screen (building pages) when there is one. */
   model: boolean;
+  /** Supervisor name(s), free text. */
+  supervisors: string;
+  /** Design stage, free text. */
+  stage: string;
+  /** Print the title block; false = the user left it off. */
+  titleBlock: boolean;
+  /** Multi-page booklet, or one analysis board sheet. */
+  format: "booklet" | "board";
+  boardPaper: "A2" | "A1" | "B1";
+  boardOrientation: "portrait" | "landscape";
 }
 
 export function defaultSettings(): BookletSettings {
-  return { v: 1, paper: "A4", dpi: 150, lang: "ui", project: "", author: "", university: "", date: "", model: true };
+  return { v: 1, paper: "A4", dpi: 150, lang: "ui", project: "", author: "", university: "", date: "", model: true,
+    supervisors: "", stage: "", titleBlock: true, format: "booklet", boardPaper: "A1", boardOrientation: "landscape" };
 }
 
 const text = (v: unknown) => (typeof v === "string" ? v.slice(0, 200) : "");
@@ -34,5 +45,11 @@ export function normalizeSettings(s: unknown): BookletSettings {
     university: text(o.university),
     date: text(o.date),
     model: o.model !== false,
+    supervisors: text(o.supervisors),
+    stage: text(o.stage),
+    titleBlock: o.titleBlock !== false,
+    format: o.format === "board" ? "board" : "booklet",
+    boardPaper: o.boardPaper === "A2" || o.boardPaper === "B1" ? o.boardPaper : "A1",
+    boardOrientation: o.boardOrientation === "portrait" ? "portrait" : "landscape",
   };
 }
