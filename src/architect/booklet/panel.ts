@@ -145,7 +145,7 @@ export class BookletPanel {
       ] : []),
       ...(board ? [
         sel(T.paper, (["A2", "A1", "B1"] as const).map((p) => [p, T.boardPapers[p]] as [string, string]), this.s.boardPaper, (v) => this.set("boardPaper", v as BookletSettings["boardPaper"])),
-        sel(T.orientation, [["landscape", T.orientations.landscape], ["portrait", T.orientations.portrait]], this.s.boardOrientation, (v) => this.set("boardOrientation", v as BookletSettings["boardOrientation"])),
+        sel(T.orientation, [["portrait", T.orientations.portrait], ["landscape", T.orientations.landscape]], this.s.boardOrientation, (v) => this.set("boardOrientation", v as BookletSettings["boardOrientation"])),
       ] : [sel(T.paper, [["A4", T.papers.A4], ["A3", T.papers.A3]], this.s.paper, (v) => this.set("paper", v as "A4" | "A3"))]),
       sel(T.language, [["ui", T.languages.ui], ["en", T.languages.en], ["ar", T.languages.ar]], this.s.lang, (v) => this.set("lang", v as BookletSettings["lang"])),
       sel(T.quality, [["150", T.qualities["150"]], ["300", T.qualities["300"]]], String(this.s.dpi), (v) => this.set("dpi", Number(v) as 150 | 300)),

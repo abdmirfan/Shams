@@ -378,7 +378,22 @@ function page1(climatePart = false): PageSpec {
 export function bandChart(e: PageEnv, r: Rect, title: string, series: { lo: number[]; hi: number[]; color: string; alpha: number; w: number }[], lines: { v: number[]; color: string; dash?: number[] }[], refLines: { v: number; label: string }[], legend: [string, string, "band" | "line"][], fitMonths = false) {
   const g = e.g;
   T(e, title, startX(e, r), r.y + 3.2, { size: 3.1, weight: 600 });
-  const plot = { x: r.x + 10, y: r.y + 7, w: r.w - 12, h: r.h - 18 };
+  // Legend items wrap onto further lines when one line is wider than the chart.
+  const LEG_LH = 3.6, ITEM_PAD = 5, ITEM_GAP = 4;
+  // An item longer than the chart is set smaller (down to 60 %) so nothing is cut at the edge.
+  font(g, 2.2);
+  const longest = Math.max(...legend.map(([label]) => g.measureText(label).width));
+  const legSize = Math.max(1.3, Math.min(2.2, (2.2 * (r.w - ITEM_PAD)) / Math.max(1, longest)));
+  font(g, legSize);
+  const itemW = legend.map(([label]) => ITEM_PAD + g.measureText(label).width);
+  const legLines: number[][] = [[]];
+  let used = 0;
+  itemW.forEach((w, i) => {
+    if (legLines[legLines.length - 1].length && used + w > r.w) { legLines.push([]); used = 0; }
+    legLines[legLines.length - 1].push(i);
+    used += w + ITEM_GAP;
+  });
+  const plot = { x: r.x + 10, y: r.y + 7, w: r.w - 12, h: r.h - 18 - (legLines.length - 1) * LEG_LH };
   let lo = Infinity, hi = -Infinity;
   for (const s of series) for (let i = 0; i < 12; i++) { lo = Math.min(lo, s.lo[i]); hi = Math.max(hi, s.hi[i]); }
   for (const l of lines) for (const v of l.v) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
@@ -412,16 +427,20 @@ export function bandChart(e: PageEnv, r: Rect, title: string, series: { lo: numb
   }
   const mn = fitMonths ? monthLabels(e, cw, 2.05) : null;
   for (let i = 0; i < 12; i++) T(e, mn ? mn[i] : monthName(e.L, i + 1), X(i), plot.y + plot.h + 3.4, { size: 2.05, color: MUTED, align: "center" });
-  // Legend row.
-  let lx = r.x, ly = r.y + r.h - 0.6;
-  for (const [label, color, kind] of legend) {
-    if (kind === "band") { g.fillStyle = color; g.fillRect(lx, ly - 2, 4, 2.2); }
-    else { g.strokeStyle = color; g.lineWidth = 0.5; g.beginPath(); g.moveTo(lx, ly - 0.9); g.lineTo(lx + 4, ly - 0.9); g.stroke(); }
-    font(g, 2.2);
-    const w = g.measureText(label).width;
-    T(e, label, lx + 5, ly, { size: 2.2, color: MUTED, align: "left" });
-    lx += 5 + w + 4;
-  }
+  // Legend rows, from the start side.
+  const rtl = e.L.rtl, d = rtl ? -1 : 1;
+  legLines.forEach((line, row) => {
+    let lx = rtl ? r.x + r.w : r.x;
+    const ly = r.y + r.h - 0.6 - (legLines.length - 1 - row) * LEG_LH;
+    for (const i of line) {
+      const [label, color, kind] = legend[i];
+      const x0 = rtl ? lx - 4 : lx;
+      if (kind === "band") { g.fillStyle = color; g.fillRect(x0, ly - 2, 4, 2.2); }
+      else { g.strokeStyle = color; g.lineWidth = 0.5; g.beginPath(); g.moveTo(x0, ly - 0.9); g.lineTo(x0 + 4, ly - 0.9); g.stroke(); }
+      T(e, label, lx + d * 5, ly, { size: legSize, color: MUTED, align: rtl ? "right" : "left" });
+      lx += d * (itemW[i] + ITEM_GAP);
+    }
+  });
 }
 /** Month names for chart columns `colW` mm wide: the full names when the longest fits, else the short ones. */
 export function monthLabels(e: PageEnv, colW: number, size: number): string[] {
@@ -663,25 +682,25 @@ function page4(): PageSpec {
 // ------------------------------------------------------------------ page 5: psychrometric chart
 
 /** The app's psychrometric chart (8760 hours, Givoni zones) in r (`LW` logical units wide: smaller = larger text); drawn once per page at output resolution when the page has an offscreen cache. */
-export function psychroChart(e: PageEnv, r: Rect, LW = 1100) {
+export function psychroChart(e: PageEnv, r: Rect, LW = 1100, table: "beside" | "below" = "beside") {
   const g = e.g;
   // The app's chart, drawn in its own logical units (LW wide) scaled into the rect.
   const LH = (LW * r.h) / r.w;
   const draw = (gg: CanvasRenderingContext2D, k: number) => {
     gg.save();
     gg.scale(k, k);
-    drawChart(gg, "psychro", { source: e.src, lang: e.L.rtl ? "ar" : "en", credit: "" }, LW, LH, "light");
+    drawChart(gg, "psychro", { source: e.src, lang: e.L.rtl ? "ar" : "en", credit: "", psyTable: table }, LW, LH, "light");
     gg.restore();
   };
   if (e.offscreen && e.cache && e.pxPerMm) {
     // 8760 points and the zones: drawn once per page at output resolution (at most 8 Mpx),
     // then copied into every band (review S11), not redrawn per band.
-    let img = e.cache.get("psychro") as CanvasImageSource | undefined;
+    let img = e.cache.get("psychro" + table) as CanvasImageSource | undefined;
     if (!img) {
       const s = Math.min(e.pxPerMm, Math.sqrt(8e6 / (r.w * r.h)));
       const off = e.offscreen(Math.round(r.w * s), Math.round(r.h * s));
       draw(off.g, (r.w * s) / LW);
-      e.cache.set("psychro", (img = off.canvas));
+      e.cache.set("psychro" + table, (img = off.canvas));
     }
     g.drawImage(img, r.x, r.y, r.w, r.h);
   } else {

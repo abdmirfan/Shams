@@ -12,7 +12,7 @@ import { computeBooklet } from "../src/architect/booklet/compute";
 import { langFor } from "../src/architect/booklet/format";
 import { creditsFor } from "../src/architect/booklet/build";
 import {
-  boardFileName, boardImageMm, boardLayout, boardSize, drawBoard, justify, panelList, planBoard, titleBlockRows,
+  boardFileName, boardImageMm, boardLayout, boardSize, drawBoard, justify, panelList, planBoard, portraitOrder, titleBlockRows,
   type BoardContent, type BoardOrientation, type BoardPaper,
 } from "../src/architect/booklet/board";
 import { AR as BAR, EN as BEN } from "../src/architect/booklet/board-strings";
@@ -51,7 +51,7 @@ describe("board layout", () => {
       const lay = boardLayout(mm.w, mm.h, c, { rtl });
       const sheet: Rect = { x: 0, y: 0, w: mm.w, h: mm.h };
       const inner: Rect = { x: lay.m, y: lay.m, w: mm.w - 2 * lay.m, h: mm.h - 2 * lay.m };
-      expect(lay.panels.map((p) => p.id)).toEqual(panelList(c));
+      expect(lay.panels.map((p) => p.id)).toEqual(portraitOrder(panelList(c), mm.w > mm.h));
       expect(inside(lay.header, inner)).toBe(true);
       expect(inside(lay.footer, inner)).toBe(true);
       expect(overlap(lay.header, lay.area) || overlap(lay.footer, lay.area)).toBe(false);
@@ -268,7 +268,7 @@ describe("drawBoard: one page in bands of at most 3 Mpx, the psychrometric chart
   });
 });
 
-import { contentBounds, psychroLW, PSY_MIN_LH } from "../src/architect/booklet/board";
+import { contentBounds, psychroFit, psychroLW, PSY_MIN_LH } from "../src/architect/booklet/board";
 describe("board helpers", () => {
   const img = (w: number, h: number, dots: [number, number][]) => {
     const d = new Uint8ClampedArray(w * h * 4).fill(255);
@@ -287,5 +287,20 @@ describe("board helpers", () => {
   it("psychroLW gives a flat panel a wider chart so the side table fits", () => {
     const lw = psychroLW({ x: 0, y: 0, w: 150, h: 100 });
     expect((lw * 100) / 150).toBeGreaterThanOrEqual(PSY_MIN_LH);
+  });
+  it("psychroFit keeps the table beside the chart in a wide panel and puts it below in a tall one", () => {
+    expect(psychroFit({ x: 0, y: 0, w: 150, h: 100 }).table).toBe("beside");
+    expect(psychroFit({ x: 0, y: 0, w: 100, h: 60 }).table).toBe("beside");
+    const tall = { x: 0, y: 0, w: 100, h: 130 };
+    const f = psychroFit(tall);
+    expect(f.table).toBe("below");
+    expect(f.LW).toBeLessThan(psychroLW(tall));
+    expect(f.LW).toBeGreaterThanOrEqual(600);
+  });
+  it("psychroFit never picks the arrangement with the smaller chart text", () => {
+    for (const [w, h] of [[80, 50], [100, 60], [100, 90], [100, 110], [120, 100], [140, 100], [60, 120]]) {
+      const r = { x: 0, y: 0, w, h }, f = psychroFit(r);
+      expect(f.LW).toBeLessThanOrEqual(psychroLW(r));
+    }
   });
 });

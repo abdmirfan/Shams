@@ -18,6 +18,8 @@ export interface ChartOptions {
   /** Psychrometric chart: point colours and Givoni zones shown/counted (default all). */
   colorBy?: ColorBy;
   zones?: GivoniZoneId[];
+  /** Psychrometric chart: the colour key and strategy table beside the chart (default) or under it, in two columns (narrow, tall panels). */
+  psyTable?: "beside" | "below";
   /** Comfort chart: PMV inputs and adaptive acceptability. */
   pmv?: PmvInput;
   acceptability?: 80 | 90;

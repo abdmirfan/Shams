@@ -26,7 +26,7 @@ export interface BookletSettings {
 
 export function defaultSettings(): BookletSettings {
   return { v: 1, paper: "A4", dpi: 150, lang: "ui", project: "", author: "", university: "", date: "", model: true,
-    supervisors: "", stage: "", titleBlock: true, format: "booklet", boardPaper: "A1", boardOrientation: "landscape" };
+    supervisors: "", stage: "", titleBlock: true, format: "booklet", boardPaper: "A1", boardOrientation: "portrait" };
 }
 
 const text = (v: unknown) => (typeof v === "string" ? v.slice(0, 200) : "");
@@ -50,6 +50,6 @@ export function normalizeSettings(s: unknown): BookletSettings {
     titleBlock: o.titleBlock !== false,
     format: o.format === "board" ? "board" : "booklet",
     boardPaper: o.boardPaper === "A2" || o.boardPaper === "B1" ? o.boardPaper : "A1",
-    boardOrientation: o.boardOrientation === "portrait" ? "portrait" : "landscape",
+    boardOrientation: o.boardOrientation === "landscape" ? "landscape" : "portrait",
   };
 }
