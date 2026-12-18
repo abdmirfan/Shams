@@ -38,6 +38,8 @@ export interface BuildingStrings {
   legendSunZero: string;
   /** Under the legend when neighbouring buildings are drawn see-through. */
   ghostNote: string;
+  /** Under the wind page's note when the roses carry the building. */
+  windRosePlan: string;
   legendRad: string;
   legendSvf: string;
   // tables
@@ -111,6 +113,7 @@ export const EN: BuildingStrings = {
   legendSun: "Direct sun hours",
   legendSunZero: "0 h",
   ghostNote: "Neighbouring buildings are drawn see-through. Their shadows are in the results.",
+  windRosePlan: "Your building sits in the middle of each rose, seen from above with north up (not to the roses' scale): each bar points at the side of the building the wind comes from.",
   legendRad: "kWh/m²",
   legendSvf: "Sky view factor",
   colPart: "Part",
@@ -213,6 +216,7 @@ export const AR: BuildingStrings = {
   legendSun: "ساعات الشمس المباشرة",
   legendSunZero: "0 ساعة",
   ghostNote: "المباني المجاورة مرسومة شفّافة، وظلالها محسوبة في النتائج.",
+  windRosePlan: "مبناك في وسط كل وردة، منظورًا إليه من الأعلى والشمال إلى الأعلى (ليس بمقياس الوردة): كل عمود يشير إلى جهة المبنى التي تأتي منها الرياح.",
   legendRad: "كيلوواط ساعة/م²",
   legendSvf: "نسبة رؤية السماء",
   colPart: "الجزء",
