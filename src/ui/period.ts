@@ -7,16 +7,23 @@ export function periodWraps(p: { startMonth: number; startDay: number; endMonth:
   return p.startMonth * 100 + p.startDay > p.endMonth * 100 + p.endDay;
 }
 
+/** Days per month in the non-leap year the sun analyses use. */
+export const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/** Clamps the start and end day of a custom period to their month ("31 Apr" becomes 30 Apr). Returns a copy. */
+export function clampPeriodDays<T extends { startMonth: number; startDay: number; endMonth: number; endDay: number }>(p: T): T {
+  const cap = (m: number, d: number) => Math.max(1, Math.min(d, MONTH_DAYS[m - 1] ?? 31));
+  return { ...p, startDay: cap(p.startMonth, p.startDay), endDay: cap(p.endMonth, p.endDay) };
+}
+
 // ------------------------------------------------------------------ radiation-style period picker
 // The period choice of the Radiation panel (presets, one month, custom dates and hours), shared
 // with the Sky & radiation domes panel. Words come from t().radiation.
 
-
-export type PeriodPreset = "year" | "summer" | "winter" | "month" | "custom";
+export type PeriodPreset = "year" | "summer" | "hotSeason" | "winter" | "month" | "custom";
 export interface PeriodChoice { preset: PeriodPreset; month: number; custom: Required<SkyPeriod> }
 
-const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-const PRESETS: PeriodPreset[] = ["year", "summer", "winter", "month", "custom"];
+const PRESETS: PeriodPreset[] = ["year", "summer", "hotSeason", "winter", "month", "custom"];
 
 export function defaultPeriodChoice(): PeriodChoice {
   return { preset: "year", month: 7, custom: { startMonth: 6, startDay: 1, endMonth: 8, endDay: 31, startHour: 0, endHour: 23 } };
@@ -46,11 +53,10 @@ export function periodOf(c: PeriodChoice): Required<SkyPeriod> {
   if (c.preset === "custom") p = { ...c.custom };
   else if (c.preset === "month") p = { startMonth: c.month, startDay: 1, endMonth: c.month, endDay: MONTH_DAYS[c.month - 1], startHour: 0, endHour: 23 };
   else if (c.preset === "summer") p = { startMonth: 6, startDay: 1, endMonth: 8, endDay: 31, startHour: 0, endHour: 23 };
+  else if (c.preset === "hotSeason") p = { startMonth: 5, startDay: 1, endMonth: 9, endDay: 30, startHour: 0, endHour: 23 };
   else if (c.preset === "winter") p = { startMonth: 12, startDay: 1, endMonth: 2, endDay: 28, startHour: 0, endHour: 23 };
   else p = { startMonth: 1, startDay: 1, endMonth: 12, endDay: 31, startHour: 0, endHour: 23 };
-  p.startDay = Math.min(p.startDay, MONTH_DAYS[p.startMonth - 1]);
-  p.endDay = Math.min(p.endDay, MONTH_DAYS[p.endMonth - 1]);
-  return p;
+  return clampPeriodDays(p);
 }
 
 /** "Whole year", "Jul", "1 Jun – 31 Aug · 07:00–16:59" in the UI language. */

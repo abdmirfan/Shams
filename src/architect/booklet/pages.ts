@@ -430,10 +430,14 @@ function page2(): PageSpec {
 
 // ------------------------------------------------------------------ page 3: wind
 
-function rose(e: PageEnv, cx: number, cy: number, R: number, w: BookletData["wind"][number], scaleMax: number) {
+/**
+ * One wind rose. With `plan` (the building from above, true north up, framed to the circle inscribed
+ * in its square), the building sits in a wider middle circle and the bars start around it.
+ */
+function rose(e: PageEnv, cx: number, cy: number, R: number, w: BookletData["wind"][number], scaleMax: number, plan?: CanvasImageSource | null) {
   const g = e.g, rs = w.rose, n = rs.sectors, nb = rs.limits.length - 1;
   const total = Math.max(1, rs.total);
-  const r0 = R * 0.12;
+  const r0 = R * (plan ? 0.34 : 0.12);
   const rad = (p: number) => r0 + ((R - r0) * p) / scaleMax;
   const ang = (deg: number) => ((deg - 90) * Math.PI) / 180;
   const ticks = niceTicks(0, scaleMax, 4).filter((v) => v > 0 && v <= scaleMax);
@@ -473,8 +477,18 @@ function rose(e: PageEnv, cx: number, cy: number, R: number, w: BookletData["win
     }
   }
   g.fillStyle = "#fff"; g.strokeStyle = LINE; g.lineWidth = 0.2;
-  g.beginPath(); g.arc(cx, cy, r0, 0, Math.PI * 2); g.fill(); g.stroke();
-  T(e, `${nf((100 * rs.calm) / total)}%`, cx, cy + 0.8, { size: 1.9, align: "center", ltr: true });
+  g.beginPath(); g.arc(cx, cy, r0, 0, Math.PI * 2); g.fill();
+  if (plan) {
+    // The building in the middle (calm hours are in the line under the rose).
+    g.save();
+    g.beginPath(); g.arc(cx, cy, r0, 0, Math.PI * 2); g.clip();
+    g.drawImage(plan, cx - r0, cy - r0, 2 * r0, 2 * r0);
+    g.restore();
+    g.beginPath(); g.arc(cx, cy, r0, 0, Math.PI * 2); g.stroke();
+  } else {
+    g.stroke();
+    T(e, `${nf((100 * rs.calm) / total)}%`, cx, cy + 0.8, { size: 1.9, align: "center", ltr: true });
+  }
   for (let k = 0; k < 16; k += 2) {
     const a = ang(k * 22.5);
     T(e, e.L.A.climate.wind.dirs[k], cx + (R + 3) * Math.cos(a), cy + (R + 3) * Math.sin(a) + 1, { size: k % 4 === 0 ? 2.6 : 2, weight: k % 4 === 0 ? 700 : 400, color: k % 4 === 0 ? INK : MUTED, align: "center" });
@@ -504,7 +518,7 @@ function page3(): PageSpec {
       ];
       const R = Math.max(12, Math.min(cell.w / 2 - 6, (cell.h - 12 - lines.length * 3.6 - 9) / 2));
       const cy = cell.y + 11 + R;
-      rose(e, cell.x + cell.w / 2, cy, R, w, scaleMax);
+      rose(e, cell.x + cell.w / 2, cy, R, w, scaleMax, e.bld?.images?.plan);
       let y = cy + R + 8.5;
       for (const [k, l] of lines.entries()) { T(e, l, cell.x + cell.w / 2, y, { size: 2.35, align: "center", color: k === 1 ? ACCENT : INK, weight: k === 1 ? 600 : 400 }); y += 3.6; }
     });
@@ -903,7 +917,11 @@ function noteBox(text: (e: PageEnv) => string | null): NoteBox {
 }
 
 const tempNoteBox = noteBox((e) => tempNote(e.L, e.bld!.study));
-const windNoteBox = noteBox((e) => windNote(e.L, e.bld!.study, e.data));
+const windNoteBox = noteBox((e) => {
+  const t = windNote(e.L, e.bld!.study, e.data);
+  // When the roses carry the building, say so first.
+  return e.bld?.images?.plan ? [bs(e.L).windRosePlan, t].filter(Boolean).join(" ") : t;
+});
 
 /** Radiation page: the note and a small table of this building's walls against the open walls. */
 const radNoteBox: NoteBox = {

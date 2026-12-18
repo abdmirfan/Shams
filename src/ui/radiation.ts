@@ -17,7 +17,8 @@ import * as THREE from "three";
 import {
   isColorSetName,
   niceRange,
-  paletteCss,
+  legendRampCss,
+  applyLegendRange, cleanLegendRange, DEFAULT_LEGEND_RANGE, type LegendRangeSetting,
   paletteFor,
   SunHoursPool,
   analysisPool,
@@ -40,23 +41,25 @@ import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
 import { startTask, type TaskHandle } from "./progress";
 import { collectMeshInputs, drawGeometry } from "../analysis/prepare";
-import { periodWraps } from "./period";
+import { legendRangeControl } from "./legendrange";
+import { clampPeriodDays, MONTH_DAYS, periodWraps } from "./period";
 import type { ResultExport } from "./results";
 import type { RadiationSettings } from "../project/format";
 import { STACKED_FACES } from "../analysis/context";
 import { onTreesChanged, treeState, trees } from "../urban/treestore";
 import { gridStats, radiationOnTrace, radiationTrace } from "../analysis/runs";
 
-type PresetId = "year" | "summer" | "winter" | "month" | "custom";
+type PresetId = "year" | "summer" | "hotSeason" | "winter" | "month" | "custom";
 type Output = "total" | "average";
 type Part = "total" | "direct" | "diffuse";
 
-const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 interface Result {
   grids: AnalysisGrid[];
   values: Float32Array[];
   legend: Legend & { ticks: number[] };
+  /** The automatic legend; `legend` is this with the legend-range setting applied. */
+  auto: Legend & { ticks: number[] };
   stats: { min: number; max: number; mean: number; surfaceMean?: number; groundMean?: number; cells: number; seconds: number; size: number; coarsened: boolean; rays: number; reused: boolean };
   spec: Required<SkyPeriod>;
   density: SkyDensity;
@@ -93,6 +96,7 @@ export class RadiationTool {
   private part: Part = "total";
   private showResults = true;
   private suppressed = false;
+  private legendRange: LegendRangeSetting = { ...DEFAULT_LEGEND_RANGE };
   private smooth = localStorage.getItem("shams.smoothResults") !== "0";
   private colorSet: ColorSetName = (() => {
     const s = localStorage.getItem("shams.radColours");
@@ -158,7 +162,7 @@ export class RadiationTool {
 
   /** Panel settings for the project file (period, sky detail, cell size, ground, reflectance, output). */
   getSettings(): RadiationSettings {
-    return { preset: this.preset, month: this.month, custom: { ...this.custom }, density: this.density, cellSize: this.cellSize, ground: this.ground, reflectance: this.reflectance, output: this.output, part: this.part };
+    return { preset: this.preset, month: this.month, custom: { ...this.custom }, density: this.density, cellSize: this.cellSize, ground: this.ground, reflectance: this.reflectance, output: this.output, part: this.part, legendRange: { ...this.legendRange } };
   }
 
   /** Restores saved panel settings (already validated by the project reader). Results are not stored: run again. */
@@ -172,6 +176,7 @@ export class RadiationTool {
     this.reflectance = r.reflectance;
     this.output = r.output;
     this.part = r.part;
+    this.legendRange = cleanLegendRange(r.legendRange);
   }
 
   /** The model, roles, site or north changed: results and cached rays no longer match. */
@@ -234,6 +239,7 @@ export class RadiationTool {
     if (this.preset === "custom") return { ...this.custom };
     if (this.preset === "month") return { startMonth: this.month, startDay: 1, endMonth: this.month, endDay: MONTH_DAYS[this.month - 1], startHour: 0, endHour: 23 };
     if (this.preset === "summer") return { startMonth: 6, startDay: 1, endMonth: 8, endDay: 31, startHour: 0, endHour: 23 };
+    if (this.preset === "hotSeason") return { startMonth: 5, startDay: 1, endMonth: 9, endDay: 30, startHour: 0, endHour: 23 };
     if (this.preset === "winter") return { startMonth: 12, startDay: 1, endMonth: 2, endDay: 28, startHour: 0, endHour: 23 };
     return { startMonth: 1, startDay: 1, endMonth: 12, endDay: 31, startHour: 0, endHour: 23 };
   }
@@ -277,7 +283,7 @@ export class RadiationTool {
         },
       }, ...choices.map(([v, label]) => h("option", { value: String(v), selected: v === value }, label)));
 
-    el.append(h("label", { class: "field" }, T.period, select(this.preset, (["year", "summer", "winter", "month", "custom"] as PresetId[]).map((id) => [id, T.presets[id]] as [PresetId, string]), (v) => (this.preset = v))));
+    el.append(h("label", { class: "field" }, T.period, select(this.preset, (["year", "summer", "hotSeason", "winter", "month", "custom"] as PresetId[]).map((id) => [id, T.presets[id]] as [PresetId, string]), (v) => (this.preset = v))));
     if (this.preset === "month") el.append(h("label", { class: "field" }, T.month, select(this.month, t().months.map((m, i) => [i + 1, m] as [number, string]), (v) => (this.month = v))));
     if (this.preset === "custom") el.append(this.customFields(busy));
 
@@ -303,6 +309,7 @@ export class RadiationTool {
       h("label", { class: "field" }, T.reflectance, reflIn),
       h("label", { class: "field" }, T.output, select(this.output, [["total", T.outTotal], ["average", T.outAverage]] as [Output, string][], (v) => (this.output = v))),
       h("label", { class: "field" }, T.part, select(this.part, [["total", T.partTotal], ["direct", T.partDirect], ["diffuse", T.partDiffuse]] as [Part, string][], (v) => (this.part = v))),
+      legendRangeControl(this.legendRange, this.result ? this.result.auto : null, (s) => { this.legendRange = s; if (this.result) { this.relegend(this.result); this.redraw(); } this.rerenderPanel(); }, busy),
       h("p", { class: "muted small" }, T.contextNote),
       ...(trees().length ? [h("p", { class: "muted small" }, fmt(T.treesNote, { n: trees().length }))] : []),
       h("p", { class: "muted small" }, T.reflNote),
@@ -350,7 +357,7 @@ export class RadiationTool {
             class: "rad-select",
             onchange: (e: Event) => {
               const c = (e.target as HTMLSelectElement).value;
-              if (isColorSetName(c)) { this.colorSet = c; localStorage.setItem("shams.radColours", c); r.legend.palette = c; this.redraw(); }
+              if (isColorSetName(c)) { this.colorSet = c; localStorage.setItem("shams.radColours", c); r.auto.palette = c; this.relegend(r); this.redraw(); }
             },
           }, ...USER_COLORSETS.map((n) => h("option", { value: n, selected: (r.legend.palette ?? "original") === n }, T.colourNames[n as keyof typeof T.colourNames] ?? n))),
         ),
@@ -377,14 +384,14 @@ export class RadiationTool {
     const L = t();
     const c = this.custom;
     const monthSel = (key: "startMonth" | "endMonth") => h("select", {
-      disabled, onchange: (e: Event) => { c[key] = Number((e.target as HTMLSelectElement).value); this.rerenderPanel(); },
+      disabled, onchange: (e: Event) => { c[key] = Number((e.target as HTMLSelectElement).value); Object.assign(c, clampPeriodDays(c)); this.rerenderPanel(); },
     }, ...L.months.map((m, i) => h("option", { value: String(i + 1), selected: c[key] === i + 1 }, m)));
     const num = (key: "startDay" | "endDay" | "startHour" | "endHour", min: number, max: number) => h("input", {
       type: "number", min: String(min), max: String(max), value: String(c[key]), class: "num", disabled,
       onchange: (e: Event) => {
         const v = Math.round(Number((e.target as HTMLInputElement).value));
         if (Number.isFinite(v)) c[key] = Math.min(Math.max(v, min), max);
-        if (key !== "startHour" && key !== "endHour") this.rerenderPanel(); // the "wraps over New Year" note
+        if (key !== "startHour" && key !== "endHour") { Object.assign(c, clampPeriodDays(c)); this.rerenderPanel(); } // the "wraps over New Year" note
       },
     });
     const T = L.radiation;
@@ -428,10 +435,8 @@ export class RadiationTool {
     this.task.update(T.stageClimate, null);
     try {
       const { site, north, release } = this.getSite();
-      const spec = this.period();
       // Clamp days to the month (custom fields allow 31 everywhere).
-      spec.startDay = Math.min(spec.startDay, MONTH_DAYS[spec.startMonth - 1]);
-      spec.endDay = Math.min(spec.endDay, MONTH_DAYS[spec.endMonth - 1]);
+      const spec = clampPeriodDays(this.period());
       const climate = await loadBuiltinClimate(site.id, release ?? undefined);
       if (ctrl.signal.aborted) throw abortErr();
       this.setStage(T.stageSky, 0.02);
@@ -469,9 +474,10 @@ export class RadiationTool {
       });
       const { min, max, mean, byKind, cells } = gridStats(trace.grids, values);
       const nr = niceRange(min, max > min ? max : min + 1, 6);
+      const auto = { min: nr.min, max: nr.max, ticks: nr.ticks, palette: this.colorSet, zeroColor: null };
       this.result = {
         grids: trace.grids, values,
-        legend: { min: nr.min, max: nr.max, ticks: nr.ticks, palette: this.colorSet, zeroColor: null },
+        legend: applyLegendRange(auto, this.legendRange), auto,
         stats: { min, max, mean, surfaceMean: byKind.surface?.mean, groundMean: byKind.ground?.mean, cells, seconds: (performance.now() - t0) / 1000, size: trace.grids[0].size, coarsened: trace.grids.some((g) => g.coarsened), rays: trace.rays, reused },
         spec, density: this.density, output: this.output, part: this.part, reflectance: this.reflectance, sky, climateLabel: climate.label, rayOffset: trace.rayOffset, trees: treeCount,
       };
@@ -505,6 +511,11 @@ export class RadiationTool {
   }
 
   private drawToken = 0;
+
+  /** The legend to draw: the automatic one (which carries the chosen colour set) with the legend-range setting applied. */
+  private relegend(r: Result) {
+    r.legend = applyLegendRange(r.auto, this.legendRange);
+  }
 
   /** A redraw from a toggle: a worker failure is shown in the panel, never an unhandled rejection. */
   private redraw() {
@@ -549,7 +560,7 @@ export class RadiationTool {
       h("div", { class: "legend-title" }, this.legendTitle(r)),
       h("div", { class: "legend-sub" }, this.resultText(r)),
       h("div", { class: "legend-body", dir: "ltr" },
-        h("div", { class: "legend-ramp", style: `background:${paletteCss(L.palette ?? "original", "to top")}` }),
+        h("div", { class: "legend-ramp", style: `background:${legendRampCss({ ...L, palette: L.palette ?? "original" })}` }),
         h("div", { class: "legend-ticks" }, ...[...L.ticks].reverse().map((v) => h("span", {}, v.toLocaleString("en-US")))),
       ),
     );

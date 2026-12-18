@@ -20,13 +20,8 @@ import type { BuildingStudy, StudyMap } from "./building";
 import { IMAGE_ASPECT, MAP_KEYS, VIEW_BEARING, VIEW_ELEVATION, VIEWS, type StudyImages, type ViewKey } from "./views";
 
 export * from "./views";
-
-/** Model direction (x, y) of a compass bearing, north = counter-clockwise angle from model +Y to true north. */
-export function compassToModel(bearingDeg: number, northDeg: number): [number, number] {
-  const b = (bearingDeg * Math.PI) / 180, a = (northDeg * Math.PI) / 180;
-  const E = Math.sin(b), N = Math.cos(b), c = Math.cos(a), s = Math.sin(a);
-  return [E * c - N * s, E * s + N * c];
-}
+export { compassToModel, planCamera } from "./cameras";
+import { compassToModel, planCamera } from "./cameras";
 
 /**
  * Parallel camera looking at `box` from a compass bearing and elevation, framed with a margin, at
@@ -145,6 +140,13 @@ export function focusBox(model: THREE.Object3D, study: BuildingStudy): THREE.Box
   return b.intersect(all);
 }
 
+/** Hides the context layers (meshes and edges); returns the undo. */
+function hideContext(model: THREE.Object3D): () => void {
+  const saved: THREE.Object3D[] = [];
+  model.traverse((o) => { if (o.userData.role === "context" && o.visible) { saved.push(o); o.visible = false; } });
+  return () => { for (const o of saved) o.visible = true; };
+}
+
 /** Context meshes drawn see-through (their edges stay), so they never hide the building; returns the undo. */
 function ghostContext(model: THREE.Object3D): { undo: () => void; any: boolean } {
   const ghost = new THREE.MeshBasicMaterial({ color: 0xaeb5bf, transparent: true, opacity: 0.18, depthWrite: false });
@@ -186,7 +188,7 @@ export async function renderStudyImages(o: {
   vp.scene.add(root);
   const restore = isolate(env, root);
   let ghost: ReturnType<typeof ghostContext> | null = null;
-  const total = MAP_KEYS.length * VIEWS.length + 1;
+  const total = MAP_KEYS.length * VIEWS.length + 2;
   let done = 0;
   const maps = {} as StudyImages["maps"];
   try {
@@ -218,7 +220,15 @@ export async function renderStudyImages(o: {
     const coverCam = axoCamera(coverBox, VIEW_BEARING.sw, o.north, cw / ch, 25, 0.03);
     const cover = await shoot(env, coverCam, cw, ch, null, true, o.signal);
     o.onProgress?.(++done, total);
-    return { maps, cover, ghosted, north: { sw: northOnScreen(cams.sw, o.north), ne: northOnScreen(cams.ne, o.north) } };
+    // Plan of the building alone, north up, for the middle of the booklet's wind roses.
+    let plan: HTMLCanvasElement | null = null;
+    const planCam = planCamera(study, o.north);
+    if (planCam) {
+      const px = Math.max(128, Math.min(1200, Math.round(o.cover.w * 0.6)));
+      const show = hideContext(o.model);
+      try { plan = await shoot(env, planCam, px, px, null, false, o.signal); } finally { show(); }
+    }
+    return { maps, cover, plan, ghosted, north: { sw: northOnScreen(cams.sw, o.north), ne: northOnScreen(cams.ne, o.north) } };
   } finally {
     ghost?.undo();
     restore();

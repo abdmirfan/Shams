@@ -30,8 +30,9 @@ export interface Legend {
   max: number;
   palette?: PaletteName;
   /**
-   * Colour for values <= min + 1e-6 when min is 0, i.e. "0 h". null = use
-   * the ramp. Default ZERO_GREY for sun hours via sunHoursLegend().
+   * Colour for values of (about) 0, i.e. "0 h" or "not used", whatever the
+   * legend range (a fixed range from 50 still shows 0 h grey, as its legend
+   * says). null = use the ramp. Default ZERO_GREY for sun hours via sunHoursLegend().
    */
   zeroColor?: RGB | null;
   /** Number of discrete colour bands; 0 or undefined = continuous. */
@@ -82,7 +83,7 @@ export function paletteRgb(t: number, palette: PaletteName = "ecotect"): RGB {
 /** Colour of a value under a legend, sRGB. */
 export function valueToRgb(value: number, legend: Legend): RGB {
   if (Number.isNaN(value)) return [...NO_DATA];
-  if (legend.zeroColor && legend.min === 0 && value <= 1e-6) return [...legend.zeroColor];
+  if (legend.zeroColor && Math.abs(value) <= 1e-6) return [...legend.zeroColor];
   const span = legend.max - legend.min;
   let t = span > 0 ? (value - legend.min) / span : 0;
   t = Math.min(1, Math.max(0, t));
@@ -115,6 +116,23 @@ export function paletteCss(palette: PaletteName = "ecotect", direction = "to top
   for (let i = 0; i < stops; i++) {
     const t = i / (stops - 1);
     parts.push(`${rgbToHex(paletteRgb(t, palette))} ${(t * 100).toFixed(1)}%`);
+  }
+  return `linear-gradient(${direction}, ${parts.join(", ")})`;
+}
+
+/** Palette colour of band `k` of `steps` bands (same mapping as valueToRgb). */
+export function bandRgb(k: number, steps: number, palette: PaletteName = "ecotect"): RGB {
+  return paletteRgb(steps > 1 ? k / (steps - 1) : 0, palette);
+}
+
+/** CSS for a legend bar of a Legend: the smooth ramp, or hard colour bands when it has `steps`. */
+export function legendRampCss(legend: Legend, direction = "to top"): string {
+  const steps = legend.steps ?? 0;
+  if (steps < 2) return paletteCss(legend.palette, direction);
+  const parts: string[] = [];
+  for (let k = 0; k < steps; k++) {
+    const c = rgbToHex(bandRgb(k, steps, legend.palette));
+    parts.push(`${c} ${((100 * k) / steps).toFixed(3)}%`, `${c} ${((100 * (k + 1)) / steps).toFixed(3)}%`);
   }
   return `linear-gradient(${direction}, ${parts.join(", ")})`;
 }

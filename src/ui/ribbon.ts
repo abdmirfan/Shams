@@ -37,11 +37,11 @@ export const MODULE_ICONS: Record<string, string> = {
   thermalBridges: "wallLayers", energyYear: "bolt", powerCut: "plug", siteBooklet: "book", massing: "cubeOut", codePacks: "clipboardCheck",
 };
 
-function icon(name: string): SVGSVGElement {
+export function ribbonIcon(name: string, size = 22): SVGSVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", "22");
-  svg.setAttribute("height", "22");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
   svg.setAttribute("fill", "none");
   svg.setAttribute("stroke", "currentColor");
   svg.setAttribute("stroke-width", "1.6");
@@ -88,7 +88,7 @@ export function renderRibbon(el: HTMLElement, v: RibbonView) {
         title: i.label, "data-tool": i.id,
         "aria-pressed": i.id === v.active ? "true" : "false",
         onclick: () => v.open(i.id),
-      }, icon(i.icon), h("span", { class: "ribbon-label" }, i.label)),
+      }, ribbonIcon(i.icon), h("span", { class: "ribbon-label" }, i.label)),
     );
   }
   el.append(tabs, strip);
