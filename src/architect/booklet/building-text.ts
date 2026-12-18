@@ -27,9 +27,7 @@ export const MAIN_WALL_SHARE = 0.05;
 export const TABLE_WALL_SHARE = 0.02;
 /** The hidden surfaces are mentioned when they hold at least this share of the analysed surface (or 10 m²). */
 export const HIDDEN_NOTE_SHARE = 0.02;
-/** Ground "shaded on the summer day": less than this many hours of sun on 21 June. */
-export const SHADE_HOURS = 2;
-/** Ground "with winter sun": at least this many hours of sun on 21 December. */
+/** Wall area "with winter sun": at least this many hours of sun on 21 December. */
 export const WINTER_SUN_HOURS = 4;
 /** Ground "sees less than half the sky": sky view factor below this. */
 export const LOW_SVF = 0.5;
@@ -72,12 +70,14 @@ export function extremes(s: BuildingStudy, m: StudyMap): { top: WallDir; low: Wa
 }
 
 /** Area share (0..1) of a group's cells whose value satisfies `test`. */
-export function areaShare(s: BuildingStudy, m: StudyMap, group: GroupKey, test: (v: number) => boolean): number | null {
-  const gi = GROUPS.indexOf(group);
+export function areaShare(s: BuildingStudy, m: StudyMap, group: GroupKey | readonly GroupKey[], test: (v: number) => boolean): number | null {
+  const gis = new Set((typeof group === "string" ? [group] : group).map((k) => GROUPS.indexOf(k)));
   let a = 0, hit = 0;
   s.grids.forEach((g, k) => {
+    // A surfaces-only map (sun hours, radiation) has no ground values to count.
+    if (m.surfacesOnly && g.kind === "ground") return;
     const gr = s.groups[k], v = m.values[k];
-    for (let c = 0; c < g.count; c++) if (gr[c] === gi) { a += g.areas[c]; if (test(v[c])) hit += g.areas[c]; }
+    for (let c = 0; c < g.count; c++) if (gis.has(gr[c])) { a += g.areas[c]; if (test(v[c])) hit += g.areas[c]; }
   });
   return a > 0 ? hit / a : null;
 }
@@ -102,8 +102,6 @@ export function findings(L: Lang, s: BuildingStudy): Line[] {
   if (roof !== undefined && top > 0 && roof > top) out.push(ln("roof", fill(F.roof, { v: kwh(L, roof), k: ratio(L, roof, top) }), "hot"));
   const win = extremes(s, s.radWinter);
   if (win) out.push(ln("sun", fill(F.winterWall, { walls: B.walls[win.top], v: kwh(L, mean(s.radWinter, win.top)!), h: h1(L, mean(s.sunDec, win.top) ?? 0) }), "cool"));
-  const shade = areaShare(s, s.sunJun, "ground", (v) => v < SHADE_HOURS);
-  if (shade !== null) out.push(ln("shade", fill(F.groundShade, { p: share(L, shade), x: num(L, SHADE_HOURS) })));
   const g = mean(s.svf, "ground");
   if (g !== undefined) out.push(ln("sky", fill(F.groundSky, { svf: svf(L, g) })));
   return out;
@@ -168,13 +166,18 @@ function radFigures(s: BuildingStudy) {
   return { hot: sum?.top ?? null, win: win?.top ?? null, total: totals[0] ?? null, roof: (s.area.roof ?? 0) > 0 ? mean(s.radSummer, "roof") : undefined };
 }
 
-/** Tiles of the cover: hottest wall, roof, shaded ground on 21 June, solar electricity (or the ground's sky view). */
+/** Share of the wall area (every wall direction, hidden walls left out) with at least WINTER_SUN_HOURS of sun on 21 December. */
+function wallWinterSun(s: BuildingStudy): number | null {
+  return areaShare(s, s.sunDec, WALL_DIRS, (v) => v >= WINTER_SUN_HOURS);
+}
+
+/** Tiles of the cover: hottest wall, roof, wall area with winter sun, solar electricity (or the ground's sky view). */
 export function coverTiles(L: Lang, s: BuildingStudy): Tile[] {
   const T = bs(L).tiles, f = radFigures(s), out: Tile[] = [];
   if (f.hot) out.push({ icon: "radiation", value: kwh(L, mean(s.radSummer, f.hot)!), unit: bs(L).units.kwhm2, label: fill(T.hotWall, { dir: dirLabel(L, f.hot) }), tone: "hot" });
   if (f.roof !== undefined) out.push({ icon: "roof", value: kwh(L, f.roof), unit: bs(L).units.kwhm2, label: T.roof, tone: "hot" });
-  const shade = areaShare(s, s.sunJun, "ground", (v) => v < SHADE_HOURS);
-  if (shade !== null) out.push({ icon: "shade", value: share(L, shade), label: fill(T.shadeJun, { x: num(L, SHADE_HOURS) }) });
+  const sunny = wallWinterSun(s);
+  if (sunny !== null) out.push({ icon: "sun", value: share(L, sunny), label: fill(T.wallSunDec, { x: num(L, WINTER_SUN_HOURS) }), tone: "cool" });
   const pv = s.pv;
   if (pv && pv.annual > 0) out.push({ icon: "panel", value: num(L, pv.annual), unit: bs(L).pvUnits.kWh, label: T.pvAnnual, tone: "warm" });
   else { const g = mean(s.svf, "ground"); if (g !== undefined) out.push({ icon: "sky", value: svf(L, g), label: T.svfGround }); }
@@ -187,10 +190,10 @@ export function sunTiles(L: Lang, s: BuildingStudy): Tile[] {
   if (roof !== undefined) out.push({ icon: "sunHours", value: h1(L, roof), unit: bs(L).units.h, label: T.roofJun, tone: "hot" });
   const dec = extremes(s, s.sunDec);
   if (dec) out.push({ icon: "sunHours", value: h1(L, mean(s.sunDec, dec.top)!), unit: bs(L).units.h, label: fill(T.wallDec, { dir: dirLabel(L, dec.top) }), tone: "cool" });
-  const shade = areaShare(s, s.sunJun, "ground", (v) => v < SHADE_HOURS);
-  if (shade !== null) out.push({ icon: "shade", value: share(L, shade), label: fill(T.shadeJun, { x: num(L, SHADE_HOURS) }) });
-  const sunny = areaShare(s, s.sunDec, "ground", (v) => v >= WINTER_SUN_HOURS);
-  if (sunny !== null) out.push({ icon: "sun", value: share(L, sunny), label: fill(T.sunDec, { x: num(L, WINTER_SUN_HOURS) }), tone: "cool" });
+  const jun = extremes(s, s.sunJun);
+  if (jun) out.push({ icon: "sunHours", value: h1(L, mean(s.sunJun, jun.top)!), unit: bs(L).units.h, label: fill(T.wallJun, { dir: dirLabel(L, jun.top) }), tone: "hot" });
+  const sunny = wallWinterSun(s);
+  if (sunny !== null) out.push({ icon: "sun", value: share(L, sunny), label: fill(T.wallSunDec, { x: num(L, WINTER_SUN_HOURS) }), tone: "cool" });
   return out;
 }
 

@@ -275,7 +275,7 @@ export function sunPage(): PageSpec {
     const L = e.L, B = bs(L), st = e.bld!.study;
     return {
       head: [B.colPart, B.colArea, B.colJun, B.colMar, B.colDec],
-      rows: tableGroups(st, true).map((k) => k === "hidden" ? hiddenRow(L, st, 3) : [gname(L, k), v0(L, st.area[k]), v1(L, st.sunJun.groups[k]?.mean), v1(L, st.sunMar.groups[k]?.mean), v1(L, st.sunDec.groups[k]?.mean)]),
+      rows: tableGroups(st, false).map((k) => k === "hidden" ? hiddenRow(L, st, 3) : [gname(L, k), v0(L, st.area[k]), v1(L, st.sunJun.groups[k]?.mean), v1(L, st.sunMar.groups[k]?.mean), v1(L, st.sunDec.groups[k]?.mean)]),
     };
   }, (e) => sunText(e.L, e.bld!.study), (e) => sunTiles(e.L, e.bld!.study));
 }

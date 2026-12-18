@@ -25,7 +25,7 @@ import { totalLoss } from "../../solar/pvmodel";
 import { optimumTilt } from "../../solar/pvtilt";
 import { rackCoverage } from "../../solar/pvrun";
 import { defaultAzimuth } from "../../ui/analyses/pv";
-import { bs, dirOf, DUST_SHAMAL_PCT, guidelineNote, LOW_SVF, OPEN_ROOF_SVF, MAIN_WALL_SHARE, radCompare, SHADE_HOURS, tempNote, WINTER_SUN_HOURS, windNote } from "./building-text";
+import { bs, dirOf, DUST_SHAMAL_PCT, guidelineNote, LOW_SVF, OPEN_ROOF_SVF, MAIN_WALL_SHARE, radCompare, tempNote, WINTER_SUN_HOURS, windNote } from "./building-text";
 import type { Guideline } from "./guidelines";
 import { drawGuideDiagram } from "./guide-diagrams";
 import { icon } from "./tiles";
@@ -988,7 +988,7 @@ function rackVars(L: Lang, r: { tilt: number; azimuth: number; gcr: number } | n
 
 /** Noor's thresholds of the building pages' words, for the methods page. */
 const BUILDING_THRESHOLDS = (L: Lang) => ({
-  dust: pct(L, DUST_SHAMAL_PCT), share: pct(L, 100 * MAIN_WALL_SHARE), shade: num(L, SHADE_HOURS), winter: num(L, WINTER_SUN_HOURS), svf: num(L, LOW_SVF, 1), roof: num(L, OPEN_ROOF_SVF, 1),
+  dust: pct(L, DUST_SHAMAL_PCT), share: pct(L, 100 * MAIN_WALL_SHARE), winter: num(L, WINTER_SUN_HOURS), svf: num(L, LOW_SVF, 1), roof: num(L, OPEN_ROOF_SVF, 1),
 });
 
 /** The guideline note for paginateGuidelines when the booklet has a building study. */

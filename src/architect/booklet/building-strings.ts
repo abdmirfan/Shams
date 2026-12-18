@@ -23,7 +23,6 @@ export interface BuildingStrings {
     hotWall: string;
     roof: string;
     winterWall: string;
-    groundShade: string;
     groundSky: string;
   };
   studyLine: string;
@@ -57,7 +56,7 @@ export interface BuildingStrings {
   colMin: string;
   // sun page
   sunTitle: string;
-  sunP: { jun: string; mar: string; dec: string; decNoSun: string; groundJun: string; groundDec: string; hidden: string };
+  sunP: { jun: string; mar: string; dec: string; decNoSun: string; hidden: string };
   /** Map caption of 21 March. */
   equinox: string;
   // radiation page
@@ -111,7 +110,7 @@ export interface BuildingStrings {
   /** Key-figure tiles (tiles.ts): a few words under each big number. {dir}: a wall direction ("South"). */
   tiles: {
     hotWall: string; roof: string; winterWall: string; totalWall: string;
-    shadeJun: string; sunDec: string; roofJun: string; wallDec: string;
+    wallJun: string; wallSunDec: string; roofJun: string; wallDec: string;
     svfWalls: string; svfRoof: string; svfGround: string; svfLow: string;
     windFrom: string; roofSpeed: string; windward: string; shamal: string;
     pvAnnual: string; pvKWp: string; pvSpecific: string; pvUsable: string;
@@ -146,7 +145,6 @@ export const EN: BuildingStrings = {
     hotWall: "Shade {walls} first: they take the most hot-season sun, {k} × that of {lowWalls}.",
     roof: "From May to September the roof takes {k} × the sun of the most exposed walls: shade and insulate it.",
     winterWall: "In winter {walls} get the most sun ({h} h on 21 December).",
-    groundShade: "{p} of the ground around stays shaded on 21 June (under {x} h of sun): the places to be outside on hot days.",
     groundSky: "At 1.1 m above the ground around, the sky view factor averages {svf} (1 = open sky).",
   },
   studyLine: "Every picture and number of these pages comes from Noor's Sun Hours, Radiation, Sky view and Solar energy engines run on this model: {cells} analysis points, cells of {cell} m.",
@@ -181,8 +179,6 @@ export const EN: BuildingStrings = {
     mar: "21 March (and September): roof {roof} h; walls from {low} h ({lowWalls}) to {top} h ({topWalls}).",
     dec: "21 December: roof {roof} h; walls from {low} h ({lowWalls}) to {top} h ({topWalls}).",
     decNoSun: "{walls} get no direct sun at all on 21 December.",
-    groundJun: "On 21 June {p} of the ground around gets under {x} h of sun: the shaded places for the hot day.",
-    groundDec: "On 21 December {p} of the ground around gets at least {x} h of sun: the places with winter sun.",
     hidden: "{area} m² of the model's walls and floors see no sky: party walls against the neighbours, inner walls and floors. They are left out of every figure on these pages (row \"{row}\").",
   },
   equinox: "21 Mar (equinox)",
@@ -272,8 +268,8 @@ export const EN: BuildingStrings = {
     roof: "Roof, May–Sep",
     winterWall: "{dir} walls, Dec–Feb: the most winter sun",
     totalWall: "on the {dir} walls, May–Sep (all their area)",
-    shadeJun: "of the ground around shaded on 21 June (under {x} h of sun)",
-    sunDec: "of the ground around with {x} h of sun or more on 21 December",
+    wallJun: "of sun on the {dir} walls on 21 June: the most",
+    wallSunDec: "of the wall area gets {x} h of sun or more on 21 December",
     roofJun: "of direct sun on the roof on 21 June",
     wallDec: "of sun on the {dir} walls on 21 December",
     svfWalls: "Walls, mean (a lone wall in the open: 0.5)",
@@ -303,8 +299,8 @@ export const EN: BuildingStrings = {
   methodsTitle: "Building study",
   methods: [
     "Building study: Noor's own engines on the model, one grid for every map: analysis surfaces and the ground outside the buildings (on top of the model's own ground slab when it has one), cells of {cell} m (the tools' automatic size). Every mesh blocks the sun and sky except glass marked as letting sunlight through; trees in the scene count through their crowns.",
-    "Sun hours (Sun Hours tool): direct sun on 21 June, 21 March (equinox) and 21 December, 4 samples per hour, NOAA sun positions.",
-    "Radiation (Radiation tool): total radiation for the hot season, 1 May – 30 September (Baghdad's months with mean daily highs above about 35 °C), and for winter, 1 December – 28 February, Perez all-weather sky on 145 Tregenza patches from the climate file, ground reflectance 0.2; a cell's value is the larger of its two faces.",
+    "Sun hours (Sun Hours tool): direct sun on the building's surfaces (the ground around is not mapped) on 21 June, 21 March (equinox) and 21 December, 4 samples per hour, NOAA sun positions.",
+    "Radiation (Radiation tool): total radiation for the hot season, 1 May – 30 September (Baghdad's months with mean daily highs above about 35 °C), and for winter, 1 December – 28 February, Perez all-weather sky on 145 Tregenza patches from the climate file, ground reflectance 0.2; on the building's surfaces only (the ground around is not mapped, but its reflection still reaches the walls); a cell's value is the larger of its two faces.",
     "Sky view (Sky view tool): sky view factor, 2048 rays per cell, cosine-weighted for surfaces; ground points 1.1 m above the ground; tree crowns in leaf.",
     "Façade directions: a cell faces the side of its face that sees more sky and ground (so a reversed face counts on its outer side). Faces within 60° of vertical up are roof, within 60° of vertical down are undersides, the rest are walls in eight 45° sectors of true north. Values per direction are area-weighted means.",
     "Surfaces that see no sky: a wall or roof cell counts only when, from its outer side, it sees at least one of the 145 sky patches (the rays of the radiation run, without trees), however little: the lower walls of a deep courtyard see only a few patches near the zenith and still count. Party walls against a neighbour and the inner floors and walls of a multi-storey or IFC model see none; they are listed as \"{row}\" and left out of every mean, area, ranking, note and of the solar roof.",
@@ -312,7 +308,7 @@ export const EN: BuildingStrings = {
   ],
   methodsWind: "Wind and your building: the climate file's wind at 10 m (open country) brought to the roof and to half its height with the ASHRAE Fundamentals power law as EnergyPlus applies it, U(z) = U₁₀ (270/10)^0.14 (z/370)^0.22 (suburbs, EnergyPlus's default terrain); building height from the ground to the highest analysed surface. A wall direction (the centre of its 45° sector) faces the wind when it is within 45° of the summer prevailing direction (16-point rose, where the wind comes from), faces away within 45° of the opposite, else lies along it. Shamal hours: wind from WNW, NW or NNW (281.25°–348.75°) at 0.5 m/s or more, any strength; the share counts all summer hours, calms included.",
   methodsSolar: "Solar energy (Solar energy tool, its defaults with its rack option on): roof cells facing up within 60° of vertical that see the sky (above); on flat roofs (slope up to 10°) open-rack rows tilted {tilt}° (the tool's default for the site latitude) facing {dir}, spaced so that no row shades the next at solar noon on 21 December (rows cover {gcr} of the roof), with the hourly row-to-row shading and the roof's reflection (0.2) computed; panels flush on sloped roofs; standard modules ({eff} at STC), hourly Perez sky of the climate file, shading traced from the model and trees, PVWatts losses {loss} in all (dust {soil}, panels cleaned monthly), DC/AC ratio {dcac}, ground reflectance 0.2. The system is every roof cell that reaches 80 % of the best unshaded yield. Indicative, typical-year uncertainty of the order of ±10 % (NREL PVWatts).",
-  methodsThresholds: "Noor's own thresholds in the building pages: a wall direction is described when it holds at least {share} of the wall area; the ground counts as shaded on 21 June below {shade} h of direct sun and as having winter sun on 21 December from {winter} h; \"less than half the sky\" is a sky view factor below {svf}; the roof counts as open to the wind from a sky view factor of {roof}; walls facing the wind are those within 45° of its direction; the dust note is written when the wind comes from the shamal's quarter in at least {dust} of the summer hours.",
+  methodsThresholds: "Noor's own thresholds in the building pages: a wall direction is described when it holds at least {share} of the wall area; a wall counts as having winter sun on 21 December from {winter} h of direct sun; \"less than half the sky\" is a sky view factor below {svf}; the roof counts as open to the wind from a sky view factor of {roof}; walls facing the wind are those within 45° of its direction; the dust note is written when the wind comes from the shamal's quarter in at least {dust} of the summer hours.",
 };
 
 export const AR: BuildingStrings = {
@@ -331,7 +327,6 @@ export const AR: BuildingStrings = {
     hotWall: "ظلّل {walls} أولًا: فهي تتلقى أكبر قدر من شمس الموسم الحار، {k} × ما تتلقاه {lowWalls}.",
     roof: "من أيار إلى أيلول يتلقى السقف {k} × ما تتلقاه أكثر الجدران تعرضًا للشمس: ظلّله واعزله.",
     winterWall: "في الشتاء تتلقى {walls} أكبر قدر من الشمس ({h} ساعة في 21 كانون الأول).",
-    groundShade: "يبقى {p} من الأرض المحيطة مظلَّلًا في 21 حزيران (أقل من {x} ساعة من الشمس): وهي أماكن البقاء في الخارج في الأيام الحارة.",
     groundSky: "على ارتفاع 1.1 م فوق الأرض المحيطة يبلغ معامل رؤية السماء {svf} في المتوسط (1 = سماء مكشوفة).",
   },
   studyLine: "كل صورة ورقم في هذه الصفحات من محركات نور لساعات الشمس والإشعاع ورؤية السماء والطاقة الشمسية على هذا النموذج: {cells} نقطة تحليل، بخلايا {cell} م.",
@@ -366,8 +361,6 @@ export const AR: BuildingStrings = {
     mar: "21 آذار (وأيلول): السقف {roof} ساعة؛ والجدران من {low} ساعة ({lowWalls}) إلى {top} ساعة ({topWalls}).",
     dec: "21 كانون الأول: السقف {roof} ساعة؛ والجدران من {low} ساعة ({lowWalls}) إلى {top} ساعة ({topWalls}).",
     decNoSun: "لا تصل الشمس المباشرة إطلاقًا إلى {walls} في 21 كانون الأول.",
-    groundJun: "في 21 حزيران يحصل {p} من الأرض المحيطة على أقل من {x} ساعة من الشمس: هي الأماكن المظلَّلة في النهار الحار.",
-    groundDec: "في 21 كانون الأول يحصل {p} من الأرض المحيطة على {x} ساعة على الأقل من الشمس: هي الأماكن المشمسة شتاءً.",
     hidden: "{area} م² من جدران النموذج وأرضياته لا ترى السماء: جدران مشتركة مع الجيران، وجدران وأرضيات داخلية. وهي مستبعدة من كل رقم في هذه الصفحات (صف «{row}»).",
   },
   equinox: "21 آذار (الاعتدال)",
@@ -457,8 +450,8 @@ export const AR: BuildingStrings = {
     roof: "السقف، أيار–أيلول",
     winterWall: "جدران {dir}، كانون الأول–شباط: الأكثر شمسًا",
     totalWall: "على جدران {dir}، أيار–أيلول (كامل مساحتها)",
-    shadeJun: "من الأرض المحيطة مظلَّل في 21 حزيران (أقل من {x} ساعة شمس)",
-    sunDec: "من الأرض المحيطة تحصل على {x} ساعة شمس أو أكثر في 21 كانون الأول",
+    wallJun: "من الشمس على جدران {dir} في 21 حزيران: الأكثر",
+    wallSunDec: "من مساحة الجدران تحصل على {x} ساعة شمس أو أكثر في 21 كانون الأول",
     roofJun: "من الشمس المباشرة على السقف في 21 حزيران",
     wallDec: "من الشمس على جدران {dir} في 21 كانون الأول",
     svfWalls: "الجدران، المتوسط (الجدار المنفرد في العراء: 0.5)",
@@ -488,8 +481,8 @@ export const AR: BuildingStrings = {
   methodsTitle: "دراسة المبنى",
   methods: [
     "دراسة المبنى: محركات نور نفسها على النموذج، بشبكة واحدة لكل الخرائط: سطوح التحليل والأرض خارج المباني (فوق بلاطة الأرض في النموذج إن وُجدت)، بخلايا {cell} م (الحجم التلقائي في الأدوات). كل شبكة تحجب الشمس والسماء إلا الزجاج المعلَّم بأنه يُنفذ ضوء الشمس؛ والأشجار في المشهد تُحتسب عبر تيجانها.",
-    "ساعات الشمس (أداة ساعات الشمس): الشمس المباشرة في 21 حزيران و21 آذار (الاعتدال) و21 كانون الأول، 4 عينات في الساعة، ومواقع الشمس من NOAA.",
-    "الإشعاع (أداة الإشعاع): الإشعاع الكلي للموسم الحار من 1 أيار إلى 30 أيلول (أشهر بغداد التي يزيد فيها متوسط العظمى اليومية على 35 °م تقريبًا)، وللشتاء من 1 كانون الأول إلى 28 شباط، سماء Perez لكل الأحوال الجوية على 145 رقعة من رقع Tregenza من ملف المناخ، وانعكاسية الأرض 0.2؛ قيمة الخلية هي الأكبر بين وجهيها.",
+    "ساعات الشمس (أداة ساعات الشمس): الشمس المباشرة على سطوح المبنى (لا تُرسم الأرض المحيطة) في 21 حزيران و21 آذار (الاعتدال) و21 كانون الأول، 4 عينات في الساعة، ومواقع الشمس من NOAA.",
+    "الإشعاع (أداة الإشعاع): الإشعاع الكلي للموسم الحار من 1 أيار إلى 30 أيلول (أشهر بغداد التي يزيد فيها متوسط العظمى اليومية على 35 °م تقريبًا)، وللشتاء من 1 كانون الأول إلى 28 شباط، سماء Perez لكل الأحوال الجوية على 145 رقعة من رقع Tregenza من ملف المناخ، وانعكاسية الأرض 0.2؛ على سطوح المبنى وحدها (لا تُرسم الأرض المحيطة، لكن انعكاسها يبقى واصلًا إلى الجدران)؛ قيمة الخلية هي الأكبر بين وجهيها.",
     "رؤية السماء (أداة رؤية السماء): نسبة رؤية السماء بـ 2048 شعاعًا لكل خلية، موزونة بجيب التمام للسطوح؛ ونقاط الأرض على ارتفاع 1.1 م فوقها.",
     "اتجاهات الواجهات: تواجه الخلية جهة وجهها الذي يرى سماءً وأرضًا أكثر (فيُحتسب الوجه المقلوب على جهته الخارجية). الوجوه التي لا تبعد أكثر من 60° عن الرأسي إلى الأعلى سقف، وإلى الأسفل سطوح سفلية، والباقي جدران في ثمانية قطاعات من 45° حول الشمال الحقيقي. قيم كل اتجاه متوسطات موزونة بالمساحة.",
     "السطوح التي لا ترى السماء: لا تُحسب خلية جدار أو سقف إلا إذا رأت من جهتها الخارجية رقعة واحدة على الأقل من رقع السماء الـ145 (أشعة حساب الإشعاع، بلا أشجار)، مهما قلّ ما تراه: فالجدران السفلى لفناء عميق لا ترى إلا رقعًا قليلة قرب سمت الرأس وتبقى محسوبة. الجدران المشتركة مع الجيران والأرضيات والجدران الداخلية في نموذج متعدد الطوابق أو IFC لا ترى شيئًا منها؛ فتُدرج بوصفها «{row}» وتُستبعد من كل متوسط ومساحة وترتيب وملاحظة ومن سطح الألواح الشمسية.",
@@ -497,5 +490,5 @@ export const AR: BuildingStrings = {
   ],
   methodsWind: "الرياح ومبناك: رياح ملف المناخ على ارتفاع 10 م (أرض مكشوفة) محوَّلة إلى ارتفاع السطح ونصفه بقانون القوة في ASHRAE Fundamentals كما يطبّقه EnergyPlus، U(z) = U₁₀ (270/10)^0.14 (z/370)^0.22 (ضاحية، وهي الأرض الافتراضية في EnergyPlus)؛ وارتفاع المبنى من الأرض إلى أعلى سطح محلَّل. ويواجه اتجاهُ الجدار (مركز قطاعه ذي الـ 45°) الرياحَ إذا لم يبعد عن الاتجاه السائد صيفًا (وردة من 16 اتجاهًا، وهو الاتجاه الذي تأتي منه الرياح) أكثر من 45°، ويدير ظهره لها إذا لم يبعد عن الاتجاه المقابل أكثر من 45°، وإلا فهو موازٍ لها. ساعات رياح الشمال: الرياح القادمة من الغرب الشمالي الغربي أو الشمال الغربي أو الشمال الشمالي الغربي (281.25°–348.75°) بسرعة 0.5 م/ث فأكثر أيًّا كانت شدتها، وتُحسب نسبتها من كل ساعات الصيف بما فيها ساعات السكون.",
   methodsSolar: "الطاقة الشمسية (أداة الطاقة الشمسية بإعداداتها الافتراضية مع خيار الحوامل): خلايا السطوح المتجهة إلى الأعلى ضمن 60° من الرأسي التي ترى السماء (أعلاه)؛ وعلى السطوح المستوية (ميل حتى 10°) صفوف على حوامل مفتوحة مائلة بزاوية {tilt}° (الزاوية الافتراضية في الأداة لخط عرض الموقع) متجهة نحو {dir}، متباعدة بحيث لا يظلّل صفٌّ الصفَّ الذي يليه عند الظهر الشمسي في 21 كانون الأول (تغطي الصفوف {gcr} من السطح)، مع حساب ظل الصفوف بعضها على بعض كل ساعة وانعكاس السطح (0.2)؛ والألواح مثبتة مباشرة على السطوح المائلة؛ ووحدات قياسية (كفاءة {eff} في الظروف القياسية)، وسماء Perez لكل ساعة من ملف المناخ، والظلال من النموذج والأشجار، وفواقد PVWatts {loss} في المجموع (الغبار {soil} مع التنظيف الشهري)، ونسبة DC/AC {dcac}، وانعكاسية الأرض 0.2. والمنظومة هي كل خلايا السطح التي تبلغ 80 % من أفضل إنتاج غير مظلَّل. تقديرية، وعدم يقين السنة النموذجية في حدود ±10 % (NREL PVWatts).",
-  methodsThresholds: "حدود اختارها نور في صفحات المبنى: يُوصف اتجاه الجدران إذا ضمّ {share} على الأقل من مساحة الجدران؛ وتُعدّ الأرض مظللة في 21 حزيران إذا حصلت على أقل من {shade} ساعة من الشمس المباشرة، ومشمسة شتاءً في 21 كانون الأول من {winter} ساعات؛ و«أقل من نصف السماء» نسبة رؤية سماء دون {svf}؛ ويُعدّ السطح مكشوفًا للرياح من نسبة رؤية سماء {roof}؛ والجدران المواجهة للرياح هي التي يبعد اتجاهها عن اتجاه الرياح 45 درجة على الأكثر؛ وتُكتب ملاحظة الغبار إذا هبّت الرياح من جهة رياح الشمال في {dust} على الأقل من ساعات الصيف.",
+  methodsThresholds: "حدود اختارها نور في صفحات المبنى: يُوصف اتجاه الجدران إذا ضمّ {share} على الأقل من مساحة الجدران؛ ويُعدّ الجدار مشمسًا شتاءً في 21 كانون الأول من {winter} ساعات من الشمس المباشرة؛ و«أقل من نصف السماء» نسبة رؤية سماء دون {svf}؛ ويُعدّ السطح مكشوفًا للرياح من نسبة رؤية سماء {roof}؛ والجدران المواجهة للرياح هي التي يبعد اتجاهها عن اتجاه الرياح 45 درجة على الأكثر؛ وتُكتب ملاحظة الغبار إذا هبّت الرياح من جهة رياح الشمال في {dust} على الأقل من ساعات الصيف.",
 };
