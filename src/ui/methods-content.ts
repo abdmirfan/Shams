@@ -683,7 +683,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         id: "monthly",
         title: "Climate charts: monthly summary",
         method:
-          "For each month of the climate file, Noor shows the mean, highest and lowest dry-bulb temperature, the mean relative humidity, the monthly total of global, direct normal and diffuse horizontal radiation in kWh/m², and the mean wind speed. These are plain sums and averages of the hourly values.",
+          "For each month of the climate file, the chart shows the mean, highest and lowest dry-bulb temperature, the average daily low and high, and the monthly total of global horizontal radiation in kWh/m²; the side table lists each month's mean temperature and global radiation. These are plain sums and averages of the hourly values. Humidity and wind have their own charts (psychrometric chart, wind rose); the monthly direct and diffuse radiation are not charted.",
         sources: ["epw", "era5"],
         limits: [
           "The values describe a typical year built from twelve real months, not any single year.",
@@ -1293,7 +1293,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         id: "monthly",
         title: "المخططات المناخية: الملخص الشهري",
         method:
-          "لكل شهر في ملف المناخ يعرض نور متوسط درجة حرارة المصباح الجاف وأعلاها وأدناها، ومتوسط الرطوبة النسبية، والمجموع الشهري للإشعاع الكلي والمباشر العمودي والمنتشر الأفقي بوحدة [[kWh/m²]]، ومتوسط سرعة الرياح. وهي مجاميع ومتوسطات بسيطة للقيم الساعية.",
+          "لكل شهر في ملف المناخ يعرض المخطط متوسط درجة حرارة المصباح الجاف وأعلاها وأدناها، ومتوسط الصغرى والعظمى اليومية، والمجموع الشهري للإشعاع الكلي الأفقي بوحدة [[kWh/m²]]؛ ويذكر الجدول الجانبي متوسط درجة الحرارة والإشعاع الكلي لكل شهر. وهي مجاميع ومتوسطات بسيطة للقيم الساعية. وللرطوبة والرياح مخططاتهما الخاصة (المخطط السيكرومتري ووردة الرياح)؛ أما الإشعاع المباشر والمنتشر الشهري فلا يُرسم.",
         sources: ["epw", "era5"],
         limits: [
           "تصف القيم سنةً نموذجية مبنية من اثني عشر شهراً حقيقياً، لا سنة بعينها.",
