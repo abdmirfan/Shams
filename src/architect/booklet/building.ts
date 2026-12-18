@@ -4,9 +4,13 @@
  *
  * - One grid for everything (SunHoursPool.prepare: analysis surfaces + ground outside the
  *   buildings, the tools' automatic cell size), so every map and table shares cells.
- * - Sun hours on 21 June and 21 December, 4 samples per hour (the Sun Hours tool's presets).
- * - Radiation (kWh/m²) for summer (1 Jun - 31 Aug) and winter (1 Dec - 28 Feb), Perez sky of 145
- *   patches, ground reflectance 0.2 (the Radiation tool's defaults); one ray trace, two skies.
+ * - Sun hours on 21 June, 21 March (equinox) and 21 December, 4 samples per hour (the Sun Hours
+ *   tool's presets).
+ * - Radiation (kWh/m²) for the hot season (1 May - 30 Sep, Baghdad's months with mean daily
+ *   maxima above about 35 °C) and winter (1 Dec - 28 Feb), Perez sky of 145 patches, ground
+ *   reflectance 0.2 (the Radiation tool's defaults); one ray trace, two skies. The map keys keep
+ *   the name "radSummer" for the hot season.
+ * - Solar energy (solar.ts): the Solar energy tool's PV engine on the roofs, its defaults.
  * - Sky view factor, 2048 rays, ground cells at 1.1 m (the Sky view panel's defaults).
  * - Façade groups: a surface cell faces the side of its face that sees more sky and ground patches
  *   in the radiation trace (so a flipped face is counted on its real outer side); up-facing within
@@ -23,6 +27,7 @@ import { autoCellSize, gridStats, radiationOnTrace, radiationTrace, sunHoursOnGr
 import type { EpwData } from "../../climate/epw";
 import { runSvf, SVF_RAYS } from "../../urban/svf";
 import { trees } from "../../urban/treestore";
+import { runSolarStudy, type SolarStudy } from "./solar";
 
 export const WALL_DIRS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const;
 export type WallDir = (typeof WALL_DIRS)[number];
@@ -35,15 +40,24 @@ export const WALL_LIMIT = 0.5;
 
 /** Fixed settings of the study (printed on the methods page). */
 export const STUDY = {
-  sunDays: { jun: { month: 6, day: 21 }, dec: { month: 12, day: 21 } },
+  sunDays: { jun: { month: 6, day: 21 }, mar: { month: 3, day: 21 }, dec: { month: 12, day: 21 } },
   timestep: 4 as const,
-  summer: { startMonth: 6, startDay: 1, endMonth: 8, endDay: 31, startHour: 0, endHour: 23 } as Required<SkyPeriod>,
+  /** The hot season (May–September). */
+  summer: { startMonth: 5, startDay: 1, endMonth: 9, endDay: 30, startHour: 0, endHour: 23 } as Required<SkyPeriod>,
   winter: { startMonth: 12, startDay: 1, endMonth: 2, endDay: 28, startHour: 0, endHour: 23 } as Required<SkyPeriod>,
   density: 1 as const,
   reflectance: 0.2,
   svfRays: SVF_RAYS,
   groundHeight: 1.1,
 };
+
+/** Days in a period of STUDY (no leap day: the climate files hold 365 days). */
+export function periodDays(p: Required<SkyPeriod>): number {
+  const len = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const doy = (m: number, d: number) => len.slice(0, m - 1).reduce((a, b) => a + b, 0) + d;
+  const a = doy(p.startMonth, p.startDay), b = doy(p.endMonth, p.endDay);
+  return b >= a ? b - a + 1 : 365 - a + 1 + b;
+}
 
 export interface GroupStat { area: number; mean: number; min: number; max: number }
 export type GroupStats = Partial<Record<GroupKey, GroupStat>>;
@@ -67,6 +81,8 @@ export interface BuildingStudy {
   coarsened: boolean;
   cells: number;
   sunJun: StudyMap;
+  /** Sun hours on 21 March (the equinox; 21 September is within minutes of it). */
+  sunMar: StudyMap;
   sunDec: StudyMap;
   radSummer: StudyMap;
   radWinter: StudyMap;
@@ -75,10 +91,14 @@ export interface BuildingStudy {
   trees: number;
   /** Largest ray start offset of the runs, m. */
   rayOffset: number;
+  /** Largest |coordinate| of the scene (prepare's maxAbs), for later runs on the same grid. */
+  maxAbs: number;
+  /** Solar energy on the roofs (solar.ts); null when the roofs carry no panels or the run failed. */
+  pv: SolarStudy | null;
   seconds: number;
 }
 
-export type StudyStage = "grid" | "sun" | "radiation" | "sky";
+export type StudyStage = "grid" | "sun" | "radiation" | "sky" | "solar";
 
 export class NoGeometryError extends Error {
   constructor() { super("no geometry"); this.name = "NoGeometryError"; }
@@ -214,11 +234,12 @@ export async function runBuildingStudy(o: StudyInput): Promise<BuildingStudy> {
   const groups = cellGroups(grids, outwardSigns(trace), o.north);
   P("radiation", 1);
 
-  // Sun hours on the two solstices.
+  // Sun hours on the two solstices and the equinox.
   const sunOf = (d: { month: number; day: number }) => sunVectors({ lat: o.site.lat, lon: o.site.lon, tz: o.site.tz, northDeg: o.north },
     { startMonth: d.month, startDay: d.day, endMonth: d.month, endDay: d.day, startHour: 0, endHour: 23, timestep: S.timestep });
-  const jun = await sunHoursOnGrids({ pool, grids, maxAbs: prep.maxAbs, sun: sunOf(S.sunDays.jun), signal: o.signal, onProgress: (f) => P("sun", 0.5 * f) });
-  const dec = await sunHoursOnGrids({ pool, grids, maxAbs: prep.maxAbs, sun: sunOf(S.sunDays.dec), signal: o.signal, onProgress: (f) => P("sun", 0.5 + 0.5 * f) });
+  const jun = await sunHoursOnGrids({ pool, grids, maxAbs: prep.maxAbs, sun: sunOf(S.sunDays.jun), signal: o.signal, onProgress: (f) => P("sun", f / 3) });
+  const mar = await sunHoursOnGrids({ pool, grids, maxAbs: prep.maxAbs, sun: sunOf(S.sunDays.mar), signal: o.signal, onProgress: (f) => P("sun", (1 + f) / 3) });
+  const dec = await sunHoursOnGrids({ pool, grids, maxAbs: prep.maxAbs, sun: sunOf(S.sunDays.dec), signal: o.signal, onProgress: (f) => P("sun", (2 + f) / 3) });
 
   // Sky view factor.
   P("sky", 0);
@@ -229,7 +250,11 @@ export async function runBuildingStudy(o: StudyInput): Promise<BuildingStudy> {
     trees: treeList.length ? treeList : undefined, treeSeason: "leaf", onProgress: (f) => P("sky", f),
   });
 
-  const sunLegend = sunHoursLegend(merged(jun.values, dec.values), 6, paletteFor("sunHours"));
+  // Solar energy on the roofs: never fails the booklet (only a cancel stops it).
+  P("solar", 0);
+  const pv = await runSolarStudy({ pool, grids, maxAbs: prep.maxAbs, weather: o.weather, north: o.north, signal: o.signal, onProgress: (f) => P("solar", f) });
+
+  const sunLegend = sunHoursLegend(merged(merged([jun.values], [mar.values]) ? [jun.values, mar.values].flat() : [], dec.values), 6, paletteFor("sunHours"));
   // One scale for both seasons (and one for both days), so the colours compare across maps.
   const radMax = Math.max(gridStats(grids, radS).max, gridStats(grids, radW).max);
   const nr = niceRange(0, radMax > 0 ? radMax : 1, 6);
@@ -239,12 +264,15 @@ export async function runBuildingStudy(o: StudyInput): Promise<BuildingStudy> {
   return {
     grids, groups, area: areas(grids, groups), cellSize: grids[0].size, coarsened: grids.some((g) => g.coarsened), cells: grids.reduce((n, g) => n + g.count, 0),
     sunJun: mapOf(grids, groups, jun.values, sunLegend),
+    sunMar: mapOf(grids, groups, mar.values, sunLegend),
     sunDec: mapOf(grids, groups, dec.values, sunLegend),
     radSummer: mapOf(grids, groups, radS, radLegend),
     radWinter: mapOf(grids, groups, radW, radLegend),
     svf: mapOf(grids, groups, svf, svfLegend),
     trees: jun.trees,
-    rayOffset: Math.max(trace.rayOffset, jun.rayOffset, dec.rayOffset),
+    rayOffset: Math.max(trace.rayOffset, jun.rayOffset, mar.rayOffset, dec.rayOffset),
+    maxAbs: prep.maxAbs,
+    pv,
     seconds: (Date.now() - t0) / 1000,
   };
 }
