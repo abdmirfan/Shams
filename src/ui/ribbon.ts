@@ -1,0 +1,95 @@
+/**
+ * Top ribbon: the analysis tools grouped under category tabs (replaces the
+ * left rail). A tab only changes which tools the strip shows, as in Rhino and
+ * Revit; clicking a tool opens its panel. The strip follows the open tool when
+ * the app opens one by itself (for example Model after an import).
+ *
+ * The core tools come from app.ts; every module in the analysis registry
+ * (analyses/index.ts) appears under its own `tab`, so a new analysis needs no
+ * change here. Tabs with no tools are not shown.
+ */
+import type { AnalysisTab } from "./analyses/index";
+import { h, clear } from "./dom";
+import { RIBBON_ICONS } from "./ribbon-icons";
+
+export type RibbonTab = "model" | AnalysisTab;
+/** Tab order, left to right (right to left in Arabic). */
+export const RIBBON_TABS: readonly RibbonTab[] = ["model", "sun", "climate", "daylight", "energy", "urban", "comfort", "reports"];
+
+export interface RibbonItem {
+  id: string;
+  tab: RibbonTab;
+  label: string;
+  /** Key in RIBBON_ICONS. */
+  icon: string;
+}
+
+/** Tools grouped by tab, in RIBBON_TABS order; empty tabs left out. Order within a tab is the order given. */
+export function groupByTab(items: readonly RibbonItem[]): { tab: RibbonTab; items: RibbonItem[] }[] {
+  return RIBBON_TABS.map((tab) => ({ tab, items: items.filter((i) => i.tab === tab) })).filter((g) => g.items.length > 0);
+}
+
+/** Icon of an analysis module by id (falls back to a grid). */
+export const MODULE_ICONS: Record<string, string> = {
+  pv: "pv", daylight: "window", sky: "skyview", solarAccess: "sunWindow", trees: "tree", groundTemp: "thermoSurface",
+  outdoorComfort: "windPerson", crossVent: "ventHouse", shadingDesigner: "louvres", condensationCheck: "drop",
+  futureClimate: "thermoAlert", overheatingCheck: "thermoHouse", greenPrechecks: "badgeCheck", carbon: "leaf",
+  thermalBridges: "wallLayers", energyYear: "bolt", powerCut: "plug", siteBooklet: "book", massing: "cubeOut", codePacks: "clipboardCheck",
+};
+
+function icon(name: string): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "22");
+  svg.setAttribute("height", "22");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.6");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = RIBBON_ICONS[name] ?? RIBBON_ICONS.grid4; // fixed strings from ribbon-icons.ts only
+  return svg;
+}
+
+export interface RibbonView {
+  items: readonly RibbonItem[];
+  /** Id of the open tool. */
+  active: string;
+  /** Tab whose tools are shown. */
+  tab: RibbonTab;
+  tabLabel(tab: RibbonTab): string;
+  selectTab(tab: RibbonTab): void;
+  open(id: string): void;
+}
+
+/** Draws the ribbon into `el` (tabs row + tool strip). */
+export function renderRibbon(el: HTMLElement, v: RibbonView) {
+  clear(el);
+  const groups = groupByTab(v.items);
+  const shown = groups.find((g) => g.tab === v.tab) ?? groups[0];
+  const activeTab = groups.find((g) => g.items.some((i) => i.id === v.active))?.tab;
+  const tabs = h("div", { class: "ribbon-tabs", role: "tablist" });
+  for (const g of groups) {
+    const on = g.tab === shown?.tab;
+    tabs.append(
+      h("button", {
+        class: `ribbon-tab${on ? " on" : ""}${g.tab === activeTab ? " has-active" : ""}`,
+        role: "tab", "data-tab": g.tab, "aria-selected": on ? "true" : "false",
+        onclick: () => v.selectTab(g.tab),
+      }, v.tabLabel(g.tab)),
+    );
+  }
+  const strip = h("div", { class: "ribbon-strip", role: "toolbar" });
+  for (const i of shown?.items ?? []) {
+    strip.append(
+      h("button", {
+        class: `ribbon-btn${i.id === v.active ? " active" : ""}`,
+        title: i.label, "data-tool": i.id,
+        "aria-pressed": i.id === v.active ? "true" : "false",
+        onclick: () => v.open(i.id),
+      }, icon(i.icon), h("span", { class: "ribbon-label" }, i.label)),
+    );
+  }
+  el.append(tabs, strip);
+}

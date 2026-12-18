@@ -187,8 +187,9 @@ async function main() {
   }
 
   const rail = (id) => page.evaluate((id) => {
-    const T = { model: 0, site: 1, sun: 2, sunHours: 3, radiation: 4, climate: 6, export: 8 }[id];
-    document.querySelectorAll(".rail .rail-btn")[T].click();
+    const tab = { model: "model", site: "model", sun: "sun", sunHours: "sun", radiation: "sun", climate: "climate", export: "reports" }[id];
+    document.querySelector(`.ribbon [data-tab="${tab}"]`).click();
+    document.querySelector(`.ribbon [data-tool="${id}"]`).click();
   }, id);
 
   const load = (names) => page.evaluate(async (names) => {
