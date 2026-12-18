@@ -9,7 +9,12 @@
  * 3. If only one unit is plausible, take it.
  * 4. If several are, use the smallest feature size (a low percentile of the
  *    triangle edge lengths). Walls, slabs and mullions are 5-50 cm thick, so
- *    the unit whose smallest features come closest to 15 cm wins.
+ *    the unit whose smallest features come closest to 15 cm wins; but between
+ *    millimetres and centimetres, millimetres unless the features read as
+ *    10-50 cm in centimetres (a box model drawn in cm). Revit, Archicad and
+ *    most CAD exports are in mm and their tessellation leaves edges of a few
+ *    units: the 15 cm rule took a Revit duplex STL (smallest edges 3.9 units)
+ *    for cm and made it 266 m long (review IMP-4).
  * 5. Flat models (height under 2 m in every unit) fall back to the plan size
  *    alone, still preferring metres.
  *
@@ -30,6 +35,8 @@ export interface SizeStats {
 
 const ORDER: Units[] = ["m", "mm", "cm"];
 const TYPICAL_FEATURE_M = 0.15;
+/** Smallest features (m, read in cm) that make a model that is plausible in mm and in cm a cm model. */
+const CM_BOX_FEATURE = [0.1, 0.5];
 
 export function guessUnitsFromStats({ size, up, feature }: SizeStats): Units {
   const height = up === "y" ? size[1] : size[2];
@@ -53,6 +60,10 @@ export function guessUnitsFromStats({ size, up, feature }: SizeStats): Units {
     return candidates[0];
   }
   if (candidates.length === 1 || !(feature > 0)) return candidates[0];
+  if (candidates.includes("mm") && candidates.includes("cm")) {
+    const f = feature * UNIT_SCALE.cm;
+    return f >= CM_BOX_FEATURE[0] && f <= CM_BOX_FEATURE[1] ? "cm" : "mm";
+  }
   let best = candidates[0];
   let bestScore = Infinity;
   for (const u of candidates) {
