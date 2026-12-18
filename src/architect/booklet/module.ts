@@ -17,6 +17,7 @@ import { BookletPanel, bstr, type BookletDeps } from "./panel";
 import { analysisPool } from "../../analysis";
 import { runBuildingStudy } from "./building";
 import { bookletEnergyDeps, runBookletEnergy } from "./energy";
+import { isAnalysisHidden } from "../../ui/analyses/hidden";
 
 export function bookletDeps(host: AnalysisHost): BookletDeps {
   const svc = host.services;
@@ -61,7 +62,7 @@ export function bookletDeps(host: AnalysisHost): BookletDeps {
         const { renderStudyImages } = await import("./images");
         return renderStudyImages({ env, pool: analysisPool(), model, study, north: s().north, widthPx: size.widthPx, cover: size.cover, signal: o.signal, onProgress: o.onProgress });
       },
-      energy: (o) => runBookletEnergy(bookletEnergyDeps(host), o),
+      energy: isAnalysisHidden("energyYear") ? undefined : (o) => runBookletEnergy(bookletEnergyDeps(host), o),
     },
   };
 }

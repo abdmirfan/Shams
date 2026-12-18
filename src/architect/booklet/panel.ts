@@ -34,7 +34,8 @@ export interface BookletBuildingDeps {
   run(weather: EpwData, o: { signal: AbortSignal; onProgress: (stage: StudyStage, f: number | null) => void }): Promise<BuildingStudy>;
   /** The pictures; null when the app cannot draw them (no 3D view). */
   render(study: BuildingStudy, size: { widthPx: number; cover: { w: number; h: number } }, o: { signal: AbortSignal; onProgress: (done: number, total: number) => void }): Promise<StudyImages | null>;
-  energy(o: { signal: AbortSignal; onProgress: (stage: string, f: number | null) => void }): Promise<BookletEnergy>;
+  /** The energy page's study; absent while the full-year energy study is hidden (src/ui/analyses/hidden.ts): no energy page. */
+  energy?(o: { signal: AbortSignal; onProgress: (stage: string, f: number | null) => void }): Promise<BookletEnergy>;
 }
 
 export const bstr = (): BStrings => (lang() === "ar" ? AR : EN);
@@ -210,6 +211,7 @@ export class BookletPanel {
       console.warn("booklet: pictures failed", e);
       note = B.skipped.noRender;
     }
+    if (!dep.energy) return { bld: { study, images }, energy: null, note };
     P(B.stages.energy, null);
     const energy = await dep.energy({ signal, onProgress: (stage, f) => {
       const st = (lang() === "ar" ? AAR : AEN).stages as Record<string, string>;

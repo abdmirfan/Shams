@@ -162,8 +162,8 @@ function circle(r: number, z: number, color: number, opacity: number) {
 
 interface LabelSpec { text: string; color: string; px: number; bold: boolean }
 
-/** Canvas with the label text; `backing` adds a light rounded card behind it (exports). */
-function labelCanvas(spec: LabelSpec, scale = 1, backing = false) {
+/** Canvas with the label text, no card behind it. */
+function labelCanvas(spec: LabelSpec, scale = 1) {
   const px = spec.px * scale;
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d")!;
@@ -172,13 +172,6 @@ function labelCanvas(spec: LabelSpec, scale = 1, backing = false) {
   const w = Math.ceil(ctx.measureText(spec.text).width) + px * 0.5;
   canvas.width = Math.max(w, px);
   canvas.height = Math.ceil(px * 1.4);
-  if (backing) {
-    const inset = px * 0.06;
-    ctx.fillStyle = "rgba(255,255,255,0.86)";
-    ctx.beginPath();
-    ctx.roundRect(inset, inset, canvas.width - 2 * inset, canvas.height - 2 * inset, px * 0.3);
-    ctx.fill();
-  }
   ctx.font = font;
   ctx.fillStyle = spec.color;
   ctx.textAlign = "center";
@@ -207,8 +200,8 @@ function label(text: string, color: string, px: number, bold: boolean) {
 }
 
 /**
- * Exports: give the sun-path labels a light backing card and a sharper
- * texture (`scale` = export pixel ratio, capped at 4). apply() swaps the
+ * Exports: give the sun-path labels a sharper texture, with no card behind
+ * the text (Irfan, 2026-12-18: compass numbers and N/S/E/W stand on their own) (`scale` = export pixel ratio, capped at 4). apply() swaps the
  * textures of the labels that exist now (the dome may be rebuilt between
  * tiles when the theme flips), restore() puts the on-screen ones back,
  * dispose() frees the export textures.
@@ -229,7 +222,7 @@ export function exportLabels(root: THREE.Object3D, scale: number) {
         const sprite = o as THREE.Sprite;
         if (!spec || !sprite.isSprite) return;
         let tex = made.get(sprite);
-        if (!tex) made.set(sprite, (tex = labelTexture(labelCanvas(spec, k, true))));
+        if (!tex) made.set(sprite, (tex = labelTexture(labelCanvas(spec, k))));
         swapped.push({ m: sprite.material, map: sprite.material.map });
         sprite.material.map = tex;
       });

@@ -75,8 +75,10 @@ describe("compliance panel", () => {
     const { COMPLIANCE_MODULE } = await import("../src/architect/compliance/module");
     expect(COMPLIANCE_MODULE).toMatchObject({ id: "greenPrechecks", tab: "reports" });
     expect(COMPLIANCE_MODULE.title()).toBe("Green-building pre-checks");
-    const { ANALYSES } = await import("../src/ui/analyses/index");
-    expect(ANALYSES.map((m) => m.id)).toEqual(expect.arrayContaining(["overheatingCheck", "greenPrechecks"]));
+    const { ANALYSES, ALL_ANALYSES } = await import("../src/ui/analyses/index");
+    // Hidden from the app for now (src/ui/analyses/hidden.ts), still registered.
+    expect(ALL_ANALYSES.map((m) => m.id)).toEqual(expect.arrayContaining(["overheatingCheck", "greenPrechecks"]));
+    expect(ANALYSES.map((m) => m.id)).not.toEqual(expect.arrayContaining(["overheatingCheck"]));
     vi.unstubAllGlobals();
   });
 });

@@ -36,6 +36,7 @@ import { displayUnit, lenNum } from "./lengths";
 import { h } from "./dom";
 import { startTask, type TaskHandle } from "./progress";
 import iconDark from "../assets/brand/icon-dark.svg";
+import { gridKey } from "../export/grid-setting";
 
 /** Noor's dark app icon as an image for the PDF title bar (null if it cannot be decoded). */
 async function loadBrandIcon(): Promise<HTMLImageElement | null> {
@@ -89,6 +90,8 @@ interface Settings {
   transparent: boolean;
   jpegBg: "viewport" | "white";
   grid: boolean;
+  /** Grid in a transparent PNG of the view: off by default (a board image wants no floor grid). */
+  gridTransparent: boolean;
   sunPath: boolean;
   legend: boolean;
   /** PDF sheet: its own paper settings (default A3 landscape, 300 DPI). */
@@ -102,7 +105,7 @@ interface Settings {
 
 const DEFAULTS: Settings = {
   format: "png", preset: "screen2", paper: "A3", dpi: 300, orientation: "landscape", customW: 3000, customH: 2000,
-  transparent: true, jpegBg: "viewport", grid: true, sunPath: true, legend: true,
+  transparent: true, jpegBg: "viewport", grid: true, gridTransparent: false, sunPath: true, legend: true,
   pdfPaper: "A3", pdfDpi: 300, pdfOrientation: "landscape",
   source: "view", chartFormat: "png",
 };
@@ -250,7 +253,7 @@ export class ExportTool {
 
     if (src === "view" && format !== "csv") {
       el.append(
-        toggle(T.grid, s.grid, (v) => this.set({ grid: v }), busy),
+        toggle(T.grid, s[gridKey(s)], (v) => this.set({ [gridKey(s)]: v } as Partial<Settings>), busy),
         toggle(T.sunPath, s.sunPath, (v) => this.set({ sunPath: v }), busy),
       );
       if (format !== "pdf") {
@@ -509,7 +512,7 @@ export class ExportTool {
       format: s.format as "png" | "jpeg", width: w, height: hh,
       transparent: s.transparent,
       background: s.jpegBg === "white" ? "white" : this.viewportGradient(),
-      showGrid: s.grid, showSunPath: s.sunPath,
+      showGrid: s[gridKey(s)], showSunPath: s.sunPath,
       results: r ? { root: r.root, visible: r.shown } : null,
       legend: s.legend && r?.shown ? this.legendSpec() : null,
       header: this.headerLine(),
