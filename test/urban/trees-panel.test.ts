@@ -57,7 +57,7 @@ const meshes = (g: THREE.Object3D) => g.children.filter((c) => (c as THREE.Insta
 
 describe("registry", () => {
   it("is the Trees module in the urban tab with English and Arabic titles", async () => {
-    const { ANALYSES } = await import("../../src/ui/analyses");
+    const { ALL_ANALYSES: ANALYSES } = await import("../../src/ui/analyses"); // trees are hidden from the app for now, still registered
     const m = ANALYSES.find((a) => a.id === "trees");
     expect(m?.tab).toBe("urban");
     expect(m?.title()).toBe("Trees");
