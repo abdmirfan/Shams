@@ -11,6 +11,7 @@
  * 4. The map shows kWh per m2 of surface or kWh per kWp; the summary box, the
  *    two charts and the CSV files come from the same result.
  */
+import { gridErrorText } from "../griderror";
 import * as THREE from "three";
 import {
   analysisPool,
@@ -29,7 +30,7 @@ import {
   type SunHoursPool,
 } from "../../analysis";
 import { STACKED_FACES } from "../../analysis/context";
-import { collectMeshInputs, drawGeometry } from "../../analysis/prepare";
+import { collectMeshInputs, drawGeometry, modelGroundZ } from "../../analysis/prepare";
 import { loadBuiltinClimate } from "../../climate/builtin";
 import { csvParts, type Cell } from "../../export/csv";
 import { APP_VERSION, ERA5_CITATION, ERA5_CREDIT } from "../../export/credits";
@@ -720,7 +721,7 @@ export class PvPanel implements AnalysisPanel {
       const meshes = collectMeshInputs(model);
       if (!meshes.some((m) => m.blocker)) throw new Error(T.noGeometry);
       const stageLabel = { blockers: TT.stageBlockers, grid: TT.stageGrid, ground: TT.stageGrid };
-      const prep = await pool.prepare({ meshes, cellSize: size, ground: false }, { signal: ctrl.signal, onStage: (st) => this.setStage(stageLabel[st], null) });
+      const prep = await pool.prepare({ meshes, cellSize: size, ground: false, groundZ: modelGroundZ(model) }, { signal: ctrl.signal, onStage: (st) => this.setStage(stageLabel[st], null) });
       const grids = prep.grids;
       const surfaceCells = grids.reduce((n, g) => n + (g.kind === "surface" ? g.count : 0), 0);
       if (!surfaceCells) throw new Error(T.noAnalysis);
@@ -756,7 +757,7 @@ export class PvPanel implements AnalysisPanel {
       this.setStage(TT.stageColours, null);
       await this.draw(ctrl.signal);
     } catch (err) {
-      if ((err as Error)?.name !== "AbortError") this.error = (err as Error)?.message === STACKED_FACES ? t().radiation.stackedFaces : (err as Error)?.message ?? String(err);
+      if ((err as Error)?.name !== "AbortError") this.error = (err as Error)?.message === STACKED_FACES ? t().radiation.stackedFaces : gridErrorText((err as Error)?.message) ?? (err as Error)?.message ?? String(err);
     } finally {
       this.task?.done();
       this.task = null;

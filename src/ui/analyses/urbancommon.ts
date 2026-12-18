@@ -162,7 +162,11 @@ export const rnd = (v: number, d: number): number | "" => (Number.isFinite(v) ? 
 
 // ------------------------------------------------------------------ model
 
-/** Lowest world z of the model's meshes (the ground of a model drawn on the ground); 0 for an empty model. Sliced. */
+/**
+ * The model's ground: the lowest world z of its meshes (the ground of a model drawn on the ground),
+ * but never below the ground the import placed at z = 0 (root.userData.groundZ), so a basement does
+ * not sink the ground (review IMP-2); 0 for an empty model. Sliced.
+ */
 export async function modelMinZ(root: THREE.Object3D, slicer: Slicer, signal?: AbortSignal): Promise<number> {
   root.updateMatrixWorld(true);
   const meshes: THREE.Mesh[] = [];
@@ -175,5 +179,7 @@ export async function modelMinZ(root: THREE.Object3D, slicer: Slicer, signal?: A
     if (box.min.z < z) z = box.min.z;
     await slicer.check(signal);
   }
+  const g = root.userData?.groundZ;
+  if (typeof g === "number" && Number.isFinite(g) && Number.isFinite(z)) return Math.max(z, g);
   return Number.isFinite(z) ? z : 0;
 }

@@ -7,10 +7,11 @@
  * surfaces and the ground grid, inside buildings left out. Every other surface cell of the model
  * (context too) is a wall, roof or soffit cell with its construction from the material library.
  */
+import { gridErrorText } from "../griderror";
 import * as THREE from "three";
 import { analysisPool, filterGrid, isColorSetName, niceRange, paletteFor, USER_COLORSETS, type AnalysisGrid, type ColorSetName, type Legend, type SunHoursPool } from "../../analysis";
 import { STACKED_FACES } from "../../analysis/context";
-import { collectMeshInputs, drawGeometry, type MeshInput } from "../../analysis/prepare";
+import { collectMeshInputs, drawGeometry, type MeshInput, modelGroundZ } from "../../analysis/prepare";
 import { loadBuiltinClimate } from "../../climate/builtin";
 import { UTCI_CATEGORY_BOUNDS, UTCI_CATEGORY_COUNT, utciCategory } from "../../climate/utci";
 import type { Cell } from "../../export/csv";
@@ -622,7 +623,7 @@ export class ComfortMapPanel implements AnalysisPanel {
       this.setStage(T.stageGrid, 0.02);
       const stageLabel = { blockers: TT.stageBlockers, grid: TT.stageGrid, ground: T.stageGrid };
       const size = s.cellSize || this.autoCell();
-      const prep = await pool.prepare({ meshes, cellSize: size, ground: true }, { signal: ctrl.signal, onStage: (st) => this.setStage(stageLabel[st], null) });
+      const prep = await pool.prepare({ meshes, cellSize: size, ground: true, groundZ: modelGroundZ(model) }, { signal: ctrl.signal, onStage: (st) => this.setStage(stageLabel[st], null) });
       // Upward faces above the lowest ground stay ground (persons) unless they lie on a volume that can
       // hold a room or over open space (raised plazas, steps, sloping terrain; urban/surfaceclass.ts).
       const set = await groundCellSet(model, prep.grids, { openGround: s.openGround, useModel: true }, ctrl.signal, () => this.setStage(T.stageMaterials, 0.05),
@@ -774,7 +775,7 @@ export class ComfortMapPanel implements AnalysisPanel {
   private fail(err: unknown) {
     if ((err as Error)?.name === "AbortError") return;
     const msg = (err as Error)?.message ?? String(err);
-    this.error = msg === STACKED_FACES ? t().radiation.stackedFaces : /infrared/i.test(msg) ? t().outdoorComfort.noIR : msg;
+    this.error = msg === STACKED_FACES ? t().radiation.stackedFaces : gridErrorText(msg) ?? (/infrared/i.test(msg) ? t().outdoorComfort.noIR : msg);
   }
 
   // ---------------------------------------------------------------- drawing

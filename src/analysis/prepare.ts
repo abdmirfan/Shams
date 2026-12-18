@@ -45,7 +45,26 @@ export interface PrepareInput {
    * daylight panel's sensor grid does. The grid is dropped when no cell remains. Unset: all cells.
    */
   minNormalZ?: number;
+  /**
+   * World z of the model's ground (modelGroundZ: 0 for an imported model, whose ground the import
+   * puts at z = 0; a basement or footings can lie below it). Set: the ground grid is looked for from
+   * this height (groundLevel), and surface cells below the ground get no results (they are in the
+   * earth, not in the sun). Unset: the ground is the lowest point, as before (review IMP-2).
+   */
+  groundZ?: number;
 }
+
+/**
+ * World z of a model's ground for PrepareInput.groundZ: 0 for a model placed by the importer
+ * (applyPlacement sets root.userData.groundZ), undefined for anything else.
+ */
+export function modelGroundZ(root: THREE.Object3D | null | undefined): number | undefined {
+  const z = root?.userData?.groundZ;
+  return typeof z === "number" && Number.isFinite(z) ? z : undefined;
+}
+
+/** Surface cells whose centre is more than this below the ground are left out (m). */
+export const BELOW_GROUND_TOLERANCE = 0.05;
 
 export type PrepareStage = "blockers" | "grid" | "ground";
 
@@ -97,11 +116,9 @@ function worldGeometry(m: MeshInput): THREE.BufferGeometry {
 
 /** Blocker BVH and grids (the main-thread code of SunHoursTool/RadiationTool.run before 2026-12-08, unchanged in effect). */
 export function prepareAnalysis(input: PrepareInput, onStage?: (s: PrepareStage) => void): Prepared {
-  onStage?.("blockers");
   const geoms = input.meshes.map(worldGeometry);
   const all = geoms.filter((_, i) => input.meshes[i].blocker);
   const analysis = geoms.filter((_, i) => input.meshes[i].analysis);
-  const bvh = all.length ? buildContext(all) : null;
   let maxAbs = 0;
   const box = new THREE.Box3();
   for (const g of all) {
@@ -110,24 +127,30 @@ export function prepareAnalysis(input: PrepareInput, onStage?: (s: PrepareStage)
     box.union(b);
     for (const v of [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z]) maxAbs = maxFiniteAbs(maxAbs, v); // NaN-safe (review S3)
   }
+  // Only context layers can be the site's ground: a slab of the analysed building is part of it.
+  const site = geoms.filter((_, i) => input.meshes[i].blocker && !input.meshes[i].analysis);
+  const groundZ = !box.isEmpty() && (input.ground || input.groundZ != null) ? groundLevel(site, box, 0.5, 0.25, input.groundZ) : null;
   const grids: AnalysisGrid[] = [];
+  // The surface grid first: a model with too many separate faces is refused (grid.ts
+  // TOO_MANY_FACES) before the blocker BVH of millions of triangles is built (review IMP-6).
   onStage?.("grid");
   if (analysis.length) {
     let g = surfaceGrid(analysis, input.cellSize);
-    if (input.minNormalZ != null) {
+    if (input.minNormalZ != null || (input.groundZ != null && groundZ != null)) {
       const keep = new Array<boolean>(g.count);
-      for (let c = 0; c < g.count; c++) keep[c] = g.normals[3 * c + 2] >= input.minNormalZ;
+      const minZ = input.groundZ != null && groundZ != null ? groundZ - BELOW_GROUND_TOLERANCE : -Infinity;
+      for (let c = 0; c < g.count; c++) keep[c] = (input.minNormalZ == null || g.normals[3 * c + 2] >= input.minNormalZ) && g.centroids[3 * c + 2] >= minZ;
       g = filterGrid(g, keep);
     }
     if (g.count > 0 || input.minNormalZ == null) grids.push(g);
   }
-  if (input.ground && bvh && !box.isEmpty()) {
+  onStage?.("blockers");
+  const bvh = all.length ? buildContext(all) : null;
+  if (input.ground && bvh && groundZ != null) {
     onStage?.("ground");
     // Ground cells inside building footprints are always unlit: drop them so
     // they neither draw nor pull the ground average down.
-    // Only context layers can be the site's ground: a slab of the analysed building is part of it.
-    const site = geoms.filter((_, i) => input.meshes[i].blocker && !input.meshes[i].analysis);
-    const ground = groundGrid(box, input.cellSize, { z: groundLevel(site, box) });
+    const ground = groundGrid(box, input.cellSize, { z: groundZ });
     const inside = insideFootprint(bvh, ground.centroids);
     grids.push(filterGrid(ground, inside.map((x) => !x)));
   }
@@ -140,10 +163,17 @@ export function prepareAnalysis(input: PrepareInput, onStage?: (s: PrepareStage)
  * `cover` of its plan), else the lowest point. A slab of the analysed building is never taken: the
  * footprint test (insideFootprint, odd crossings upward) then starts below it, as before. With the grid at the lowest point, a model that brings a ground slab had
  * its ground cells under the slab: most were dropped as "inside a footprint", the rest (under
- * neighbouring blocks) read 0 h (fixed 2026-12-16).
+ * neighbouring blocks) read 0 h (fixed 2026-12-16). With `floor` (the model's known ground,
+ * PrepareInput.groundZ) the search is around that height instead of the lowest point, so a basement
+ * or footings below the ground no longer pull the grid down to their floor (review IMP-2); a site
+ * surface up to GROUND_BELOW m under it is still taken (a house on a plinth above its terrain).
  */
-export function groundLevel(geoms: THREE.BufferGeometry[], box: THREE.Box3, band = 0.5, cover = 0.25): number {
-  const z0 = box.min.z;
+export function groundLevel(geoms: THREE.BufferGeometry[], box: THREE.Box3, band = 0.5, cover = 0.25, floor?: number): number {
+  // With a known ground (`floor`, PrepareInput.groundZ): level context faces from GROUND_BELOW m
+  // under it (a house on a plinth above its terrain) to `band` above; none: the ground itself.
+  const known = floor != null && Number.isFinite(floor);
+  const z0 = known ? Math.min(Math.max(floor, box.min.z), box.max.z) : box.min.z;
+  const lowest = known ? z0 - GROUND_BELOW : -Infinity;
   const plan = (box.max.x - box.min.x) * (box.max.y - box.min.y);
   if (!(plan > 0)) return z0;
   const byZ = new Map<number, number>(); // level (mm) -> area of level faces there
@@ -155,7 +185,7 @@ export function groundLevel(geoms: THREE.BufferGeometry[], box: THREE.Box3, band
     for (let t = 0; t + 2 < n; t += 3) {
       const i = idx ? idx.getX(t) : t, j = idx ? idx.getX(t + 1) : t + 1, k = idx ? idx.getX(t + 2) : t + 2;
       const za = pos.getZ(i), zb = pos.getZ(j), zc = pos.getZ(k);
-      if (za > z0 + band || zb > z0 + band || zc > z0 + band) continue;
+      if (za > z0 + band || zb > z0 + band || zc > z0 + band || za < lowest) continue;
       if (Math.abs(za - zb) > 1e-3 || Math.abs(za - zc) > 1e-3) continue; // level faces only
       a.fromBufferAttribute(pos, i); b.fromBufferAttribute(pos, j); c.fromBufferAttribute(pos, k);
       const area = b.sub(a).cross(c.sub(a)).length() / 2;
@@ -166,8 +196,12 @@ export function groundLevel(geoms: THREE.BufferGeometry[], box: THREE.Box3, band
   }
   let best = -Infinity;
   for (const [key, area] of byZ) if (area >= cover * plan && key > best) best = key;
-  return best === -Infinity ? z0 : Math.max(z0, best / 1000);
+  if (best === -Infinity) return z0;
+  return known ? best / 1000 : Math.max(z0, best / 1000);
 }
+
+/** How far below a known ground a site's own ground surface is still taken as the ground (m). */
+export const GROUND_BELOW = 2;
 
 /** Every distinct buffer of the grids (for a transfer list). */
 export function gridBuffers(grids: AnalysisGrid[]): ArrayBuffer[] {

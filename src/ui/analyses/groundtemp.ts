@@ -10,10 +10,11 @@
  * in plan, src/urban/groundmaterial.ts). A ground cell under an upward analysis surface is left out:
  * that surface's own cell stands for it.
  */
+import { gridErrorText } from "../griderror";
 import * as THREE from "three";
 import { analysisPool, filterGrid, isColorSetName, niceRange, paletteFor, USER_COLORSETS, type AnalysisGrid, type ColorSetName, type Legend, type SunHoursPool } from "../../analysis";
 import { STACKED_FACES } from "../../analysis/context";
-import { collectMeshInputs, drawGeometry } from "../../analysis/prepare";
+import { collectMeshInputs, drawGeometry, modelGroundZ } from "../../analysis/prepare";
 import { loadBuiltinClimate } from "../../climate/builtin";
 import type { Cell } from "../../export/csv";
 import { fmt, lang, t } from "../../i18n";
@@ -493,7 +494,7 @@ export class GroundTempPanel implements AnalysisPanel {
       // Surface cells only where a face points up (the model's own ground surfaces among them).
       const cosTilt = Math.cos((GROUND_MAX_TILT * Math.PI) / 180);
       const prep = await pool.prepare(
-        { meshes: s.useModel ? meshes : meshes.map((m) => ({ ...m, analysis: false })), cellSize: s.cellSize || this.autoCell(), ground: true, minNormalZ: cosTilt },
+        { meshes: s.useModel ? meshes : meshes.map((m) => ({ ...m, analysis: false })), cellSize: s.cellSize || this.autoCell(), ground: true, minNormalZ: cosTilt, groundZ: modelGroundZ(model) },
         { signal: ctrl.signal, onStage: (st) => this.setStage(stageLabel[st], null) },
       );
       const set = await groundCellSet(model, prep.grids, s, ctrl.signal, () => this.setStage(T.stageMaterials, 0.08));
@@ -550,7 +551,7 @@ export class GroundTempPanel implements AnalysisPanel {
   private fail(err: unknown) {
     if ((err as Error)?.name === "AbortError") return;
     const msg = (err as Error)?.message ?? String(err);
-    this.error = msg === STACKED_FACES ? t().radiation.stackedFaces : /infrared/i.test(msg) ? t().groundTemp.noIR : msg;
+    this.error = msg === STACKED_FACES ? t().radiation.stackedFaces : gridErrorText(msg) ?? (/infrared/i.test(msg) ? t().groundTemp.noIR : msg);
   }
 
   // ---------------------------------------------------------------- drawing

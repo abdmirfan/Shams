@@ -132,6 +132,8 @@ export interface ProjectState {
     objects?: number;
     layers?: string[];
     size?: Vec3;
+    /** Ground level the user set in the Model panel (file units along the file's up axis, absolute; ImportReport.groundUser). */
+    groundUser?: number;
   };
   climateRelease?: string;
   /**

@@ -13,6 +13,7 @@
  *    period, the output or the ground reflectance reuses the rays.
  * 4. Radiation per cell = visible patches' energy x cosine.
  */
+import { gridErrorText } from "./griderror";
 import * as THREE from "three";
 import {
   isColorSetName,
@@ -43,7 +44,7 @@ import { displayUnit, fromMetres, len, lenNum, toMetres } from "./lengths";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
 import { startTask, type TaskHandle } from "./progress";
-import { collectMeshInputs, drawGeometry } from "../analysis/prepare";
+import { collectMeshInputs, drawGeometry, modelGroundZ } from "../analysis/prepare";
 import { legendRangeControl } from "./legendrange";
 import { clampPeriodDays, MONTH_DAYS, periodWraps } from "./period";
 import type { ResultExport } from "./results";
@@ -458,7 +459,7 @@ export class RadiationTool {
         const meshes = collectMeshInputs(model);
         if (!meshes.some((m) => m.blocker)) throw new Error(T.noGeometry);
         const stageLabel = { blockers: TT.stageBlockers, grid: TT.stageGrid, ground: TT.stageGrid };
-        const prep = await this.pool.prepare({ meshes, cellSize: size, ground: this.ground }, { signal: ctrl.signal, onStage: (st) => this.setStage(stageLabel[st], null) });
+        const prep = await this.pool.prepare({ meshes, cellSize: size, ground: this.ground, groundZ: modelGroundZ(model) }, { signal: ctrl.signal, onStage: (st) => this.setStage(stageLabel[st], null) });
         const grids = prep.grids;
         if (!grids.length || grids.every((g) => g.count === 0)) throw new Error(T.noAnalysis);
         const total = grids.reduce((n, g) => n + g.count, 0);
@@ -487,7 +488,7 @@ export class RadiationTool {
       this.setStage(TT.stageColours, null);
       await this.draw(ctrl.signal);
     } catch (e) {
-      if ((e as Error)?.name !== "AbortError") this.error = (e as Error)?.message === STACKED_FACES ? T.stackedFaces : (e as Error)?.message ?? String(e);
+      if ((e as Error)?.name !== "AbortError") this.error = (e as Error)?.message === STACKED_FACES ? T.stackedFaces : gridErrorText((e as Error)?.message) ?? (e as Error)?.message ?? String(e);
     } finally {
       this.task?.done();
       this.task = null;

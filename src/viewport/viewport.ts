@@ -270,8 +270,12 @@ export class Viewport {
     this.ortho.updateProjectionMatrix();
   }
 
-  /** Size of the scene: sets grid, ground, shadow box and clipping planes. */
-  setBounds(box: THREE.Box3) {
+  /**
+   * Size of the scene: sets grid, ground, shadow box and clipping planes. `groundZ`: the model's
+   * ground (z = 0 for an imported model, whose basement may lie below it); else the lowest point
+   * when it is below 0.
+   */
+  setBounds(box: THREE.Box3, groundZ?: number) {
     const sphere = box.getBoundingSphere(new THREE.Sphere());
     this.radius = Math.max(sphere.radius, 2);
     this.centre.copy(sphere.center);
@@ -295,8 +299,9 @@ export class Viewport {
 
     const extent = niceCeil(r * 6);
     this.ground.scale.set(extent * 2, extent * 2, 1);
-    this.ground.position.set(this.centre.x, this.centre.y, box.isEmpty() ? 0 : Math.min(box.min.z, 0) - r * 1e-4);
-    this.buildGrid(extent, box.isEmpty() ? 0 : Math.min(box.min.z, 0));
+    const gz = box.isEmpty() ? 0 : groundZ ?? Math.min(box.min.z, 0);
+    this.ground.position.set(this.centre.x, this.centre.y, gz - r * 1e-4);
+    this.buildGrid(extent, gz);
     this.updateSunLight();
     this.invalidateShadows();
   }

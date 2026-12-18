@@ -22,7 +22,7 @@
  */
 import type * as THREE from "three";
 import { analysisPool, niceRange, paletteFor, sunHoursLegend, sunVectors, type AnalysisGrid, type Legend, type SkyMatrix, type SkyPeriod, type SunHoursPool } from "../../analysis";
-import { collectMeshInputs } from "../../analysis/prepare";
+import { collectMeshInputs, modelGroundZ } from "../../analysis/prepare";
 import { autoCellSize, gridStats, radiationOnTrace, radiationTrace, sunHoursOnGrids, type RadiationTrace } from "../../analysis/runs";
 import type { EpwData } from "../../climate/epw";
 import { runSvf, SVF_RAYS } from "../../urban/svf";
@@ -223,7 +223,7 @@ export async function runBuildingStudy(o: StudyInput): Promise<BuildingStudy> {
   if (!meshes.some((m) => m.blocker)) throw new NoGeometryError();
   P("grid", null);
   const cellSize = autoCellSize(o.sceneRadius);
-  const prep = await pool.prepare({ meshes, cellSize, ground: true }, { signal: o.signal });
+  const prep = await pool.prepare({ meshes, cellSize, ground: true, groundZ: modelGroundZ(o.model) }, { signal: o.signal });
   const grids = prep.grids.filter((g) => g.count > 0);
   if (!grids.length || !grids.some((g) => g.kind === "surface")) throw new NoGeometryError();
   const S = STUDY;
