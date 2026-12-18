@@ -47,7 +47,7 @@ import { STACKED_FACES } from "../analysis/context";
 import { onTreesChanged, treeState, trees } from "../urban/treestore";
 import { gridStats, radiationOnTrace, radiationTrace } from "../analysis/runs";
 
-type PresetId = "year" | "summer" | "winter" | "month" | "custom";
+type PresetId = "year" | "summer" | "hotSeason" | "winter" | "month" | "custom";
 type Output = "total" | "average";
 type Part = "total" | "direct" | "diffuse";
 
@@ -233,6 +233,7 @@ export class RadiationTool {
     if (this.preset === "custom") return { ...this.custom };
     if (this.preset === "month") return { startMonth: this.month, startDay: 1, endMonth: this.month, endDay: MONTH_DAYS[this.month - 1], startHour: 0, endHour: 23 };
     if (this.preset === "summer") return { startMonth: 6, startDay: 1, endMonth: 8, endDay: 31, startHour: 0, endHour: 23 };
+    if (this.preset === "hotSeason") return { startMonth: 5, startDay: 1, endMonth: 9, endDay: 30, startHour: 0, endHour: 23 };
     if (this.preset === "winter") return { startMonth: 12, startDay: 1, endMonth: 2, endDay: 28, startHour: 0, endHour: 23 };
     return { startMonth: 1, startDay: 1, endMonth: 12, endDay: 31, startHour: 0, endHour: 23 };
   }
@@ -276,7 +277,7 @@ export class RadiationTool {
         },
       }, ...choices.map(([v, label]) => h("option", { value: String(v), selected: v === value }, label)));
 
-    el.append(h("label", { class: "field" }, T.period, select(this.preset, (["year", "summer", "winter", "month", "custom"] as PresetId[]).map((id) => [id, T.presets[id]] as [PresetId, string]), (v) => (this.preset = v))));
+    el.append(h("label", { class: "field" }, T.period, select(this.preset, (["year", "summer", "hotSeason", "winter", "month", "custom"] as PresetId[]).map((id) => [id, T.presets[id]] as [PresetId, string]), (v) => (this.preset = v))));
     if (this.preset === "month") el.append(h("label", { class: "field" }, T.month, select(this.month, t().months.map((m, i) => [i + 1, m] as [number, string]), (v) => (this.month = v))));
     if (this.preset === "custom") el.append(this.customFields(busy));
 

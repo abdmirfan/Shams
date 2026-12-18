@@ -187,6 +187,11 @@ describe("analysis settings and model hash (optional fields on schema v3)", () =
     expect(m.sunHoursSettings).toMatchObject({ preset: "dec21", timestep: 4 });
     expect(m.modelSha256).toBeUndefined();
   });
+  it("keeps the hot-season preset", () => {
+    const m = migrate({ ...state(), schemaVersion: 4, radiationSettings: { preset: "hotSeason" }, sunHoursSettings: { preset: "hotSeason" } });
+    expect(m.radiationSettings).toMatchObject({ preset: "hotSeason" });
+    expect(m.sunHoursSettings).toMatchObject({ preset: "hotSeason" });
+  });
 });
 
 describe(".noor zip in workers (no UI freeze on big models)", () => {

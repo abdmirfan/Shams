@@ -35,17 +35,14 @@ import { STACKED_FACES } from "../analysis/context";
 import { onTreesChanged, trees } from "../urban/treestore";
 import { gridStats, sunHoursOnGrids } from "../analysis/runs";
 
-const COLORSET_LABELS: Record<string, string> = {
-  ecotect: "Ecotect (default)", original: "Original", nuanced: "Nuanced", multi_colored: "Multi-colored", viridis: "Viridis", black_to_white: "Black to white",
-};
-
-type PresetId = "dec21" | "jun21" | "mar21" | "winter" | "summer" | "year" | "custom";
+type PresetId = "dec21" | "jun21" | "mar21" | "winter" | "summer" | "hotSeason" | "year" | "custom";
 const PRESETS: Record<Exclude<PresetId, "custom">, Omit<SunPeriod, "timestep">> = {
   dec21: { startMonth: 12, startDay: 21, endMonth: 12, endDay: 21 },
   jun21: { startMonth: 6, startDay: 21, endMonth: 6, endDay: 21 },
   mar21: { startMonth: 3, startDay: 21, endMonth: 3, endDay: 21 },
   winter: { startMonth: 12, startDay: 1, endMonth: 2, endDay: 28 },
   summer: { startMonth: 6, startDay: 1, endMonth: 8, endDay: 31 },
+  hotSeason: { startMonth: 5, startDay: 1, endMonth: 9, endDay: 30 },
   year: { startMonth: 1, startDay: 1, endMonth: 12, endDay: 31 },
 };
 
@@ -179,6 +176,13 @@ export class SunHoursTool {
     return { ...base, timestep: this.timestep };
   }
 
+  /** Colour-set name in the current language; Ecotect is the Ladybug default for sun hours. */
+  private colourLabel(n: string): string {
+    const names = t().radiation.colourNames as Record<string, string>;
+    const name = names[n] ?? n;
+    return n === "ecotect" ? fmt(t().sunHours.colourDefault, { c: name }) : name;
+  }
+
   private periodLabel(p: SunPeriod = this.period()): string {
     const T = t();
     const M = T.months;
@@ -202,7 +206,7 @@ export class SunHoursTool {
         this.preset = (e.target as HTMLSelectElement).value as PresetId;
         this.rerenderPanel();
       },
-    }, ...(["dec21", "jun21", "mar21", "winter", "summer", "year", "custom"] as PresetId[]).map((id) =>
+    }, ...(["dec21", "jun21", "mar21", "winter", "summer", "hotSeason", "year", "custom"] as PresetId[]).map((id) =>
       h("option", { value: id, selected: this.preset === id }, T.presets[id])));
     el.append(h("label", { class: "field" }, T.period, presetSel));
 
@@ -240,15 +244,16 @@ export class SunHoursTool {
     if (this.error) el.append(h("p", { class: "error" }, this.error));
 
     const r = this.result;
+    const U = t().export.sheet.hUnit;
     if (r) {
       el.append(
         h("h3", {}, T.results),
         h("p", { class: "muted small" }, this.resultText(r)),
         h("table", { class: "kv" },
-          row(T.mean, `${r.stats.mean.toFixed(1)} h`),
-          ...(r.stats.surfaceMean != null && r.stats.groundMean != null ? [row(T.meanSurface, `${r.stats.surfaceMean.toFixed(1)} h`), row(T.meanGround, `${r.stats.groundMean.toFixed(1)} h`)] : []),
-          row(T.min, `${r.stats.min.toFixed(1)} h`),
-          row(T.max, `${r.stats.max.toFixed(1)} h`),
+          row(T.mean, `${r.stats.mean.toFixed(1)} ${U}`),
+          ...(r.stats.surfaceMean != null && r.stats.groundMean != null ? [row(T.meanSurface, `${r.stats.surfaceMean.toFixed(1)} ${U}`), row(T.meanGround, `${r.stats.groundMean.toFixed(1)} ${U}`)] : []),
+          row(T.min, `${r.stats.min.toFixed(1)} ${U}`),
+          row(T.max, `${r.stats.max.toFixed(1)} ${U}`),
           row(T.cells, `${r.stats.cells.toLocaleString()} · ${len(r.stats.size)}`),
           row(T.time, `${r.stats.seconds.toFixed(1)} s`),
         ),
@@ -265,7 +270,7 @@ export class SunHoursTool {
               const v = (e.target as HTMLSelectElement).value;
               if (isColorSetName(v)) { this.colorSet = v; localStorage.setItem("shams.sunColours", v); r.legend.palette = v; this.redraw(); }
             },
-          }, ...USER_COLORSETS.map((n) => h("option", { value: n, selected: (r.legend.palette ?? "ecotect") === n }, COLORSET_LABELS[n] ?? n))),
+          }, ...USER_COLORSETS.map((n) => h("option", { value: n, selected: (r.legend.palette ?? "ecotect") === n }, this.colourLabel(n)))),
         ),
         toggle(T.smooth, this.smooth, (v) => {
           this.smooth = v;
