@@ -706,6 +706,22 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
         ],
       },
       {
+        en: "Elevated air speed (ASHRAE 55-2020 §5.3.3, Appendix D)", ar: "سرعة الهواء المرتفعة (ASHRAE 55-2020 §5.3.3، الملحق D)",
+        eqs: [
+          {
+            en: "Cooling effect", ar: "التأثير التبريدي",
+            tex: r`\mathrm{SET}\big(t_a - CE,\ \bar t_r - CE,\ 0.1\big) = \mathrm{SET}\big(t_a,\ \bar t_r,\ v_{ar}\big), \qquad v_{ar} > 0.1`,
+            where: [s(r`\mathrm{SET}`, "standard effective temperature of Gagge's two-node model (same humidity, activity and clothing)", "درجة الحرارة الفعّالة القياسية من نموذج غاغ ذي العقدتين (بالرطوبة والنشاط والملابس نفسها)", "°C"), s(r`CE`, "cooling effect of the air speed", "التأثير التبريدي لسرعة الهواء", "K")],
+            noteEn: "Solved for CE ≥ 0 by bisection to 0.0005 K. The two-node model runs 60 one-minute steps from a neutral person, as in the standard's Appendix D program.",
+            noteAr: "تُحل لـ [[CE ≥ 0]] بالتنصيف حتى [[0.0005 K]]. يجري نموذج العقدتين [[60]] خطوة من دقيقة واحدة انطلاقاً من شخص في حالة حياد، كما في برنامج الملحق D من المعيار.",
+          },
+          {
+            en: "PMV with elevated air speed", ar: "PMV مع سرعة هواء مرتفعة",
+            tex: r`\mathrm{PMV}_{55} = \begin{cases} \mathrm{PMV}\big(t_a,\ \bar t_r,\ v_{ar}\big) & v_{ar} \le 0.1 \\ \mathrm{PMV}\big(t_a - CE,\ \bar t_r - CE,\ 0.1\big) & v_{ar} > 0.1 \end{cases}`,
+          },
+        ],
+      },
+      {
         en: "Adaptive comfort (ASHRAE 55-2020 §5.4)", ar: "الراحة التكيفية (ASHRAE 55-2020 §5.4)",
         eqs: [
           {

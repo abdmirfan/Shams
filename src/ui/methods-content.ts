@@ -145,6 +145,7 @@ export const SOURCES: Record<string, string> = {
   fanger: "Fanger, P.O. (1970). Thermal Comfort. Danish Technical Press.",
   iso7730: "ISO 7730 (2005). Ergonomics of the thermal environment: analytical determination of thermal comfort using PMV and PPD.",
   ashrae55: "ASHRAE (2020). Standard 55-2020, Thermal Environmental Conditions for Human Occupancy.",
+  gagge86: "Gagge, A.P., Fobelets, A.P., Berglund, L.G. (1986). A standard predictive index of human response to the thermal environment. ASHRAE Transactions 92(2B), 709-731.",
   dedear: "de Dear, R., Brager, G. (1998). Developing an adaptive model of thermal comfort and preference. ASHRAE Transactions 104(1).",
   brode12: "Bröde, P., Fiala, D., Błażejczyk, K., Holmér, I., Jendritzky, G., Kampmann, B., Tinz, B., Havenith, G. (2012). Deriving the operational procedure for the Universal Thermal Climate Index (UTCI). International Journal of Biometeorology 56(3), 481-494 (the 210-term operational polynomial, its input limits).",
   blazejczyk13: "Błażejczyk, K., Jendritzky, G., Bröde, P., Fiala, D., Havenith, G., Epstein, Y., Psikuta, A., Kampmann, B. (2013). An introduction to the Universal Thermal Climate Index (UTCI). Geographia Polonica 86(1), 5-10 (the ten stress categories). (Authors, title and pages as recalled; not checked against the paper.)",
@@ -702,12 +703,12 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         id: "comfort",
         title: "Climate charts: thermal comfort (PMV and adaptive)",
         method:
-          "PMV (predicted mean vote) and PPD (predicted percentage dissatisfied) come from Fanger's heat-balance model as written in ISO 7730, with the clothing surface temperature found by iteration. You set air temperature, radiant temperature, air speed, humidity, activity (met) and clothing (clo). The adaptive model follows ASHRAE 55-2020: the neutral temperature is 0.31 × the prevailing mean outdoor temperature + 17.8 °C, with a band of ±3.5 °C for 80 % acceptability or ±2.5 °C for 90 %. The prevailing mean is the average of the daily mean temperatures of the previous 7 days.",
-        sources: ["fanger", "iso7730", "ashrae55", "dedear"],
+          "PMV (predicted mean vote) and PPD (predicted percentage dissatisfied) come from Fanger's heat-balance model as written in ISO 7730, with the clothing surface temperature found by iteration. You set air temperature, radiant temperature, air speed, humidity, activity (met) and clothing (clo). Above [[0.1 m/s]] of air speed Noor follows ASHRAE 55-2020 (section 5.3.3 and Normative Appendix D): the Standard Effective Temperature (SET) is worked out with Gagge's two-node model of the body at the actual air speed, the cooling effect CE is the drop of air and radiant temperature that gives the same SET in still air ([[0.1 m/s]]), and PMV is Fanger's at ta − CE, tr − CE and [[0.1 m/s]]; the panel shows CE. At [[0.1 m/s]] or less PMV is plain Fanger. The adaptive model follows ASHRAE 55-2020: the neutral temperature is 0.31 × the prevailing mean outdoor temperature + 17.8 °C, with a band of ±3.5 °C for 80 % acceptability or ±2.5 °C for 90 %. The prevailing mean is the average of the daily mean temperatures of the previous 7 days.",
+        sources: ["fanger", "iso7730", "ashrae55", "gagge86", "dedear"],
         limits: [
-          "Air speed is handled as in ISO 7730 (up to 1 m/s). Noor does not apply the ASHRAE 55 elevated-air-speed correction (SET), which Ladybug does above 0.1 m/s.",
-          "PMV is flagged when an input is outside the range of the standard: activity 0.8 to 4 met, clothing 0 to 2 clo, air 10 to 30 °C, radiant 10 to 40 °C, air speed 0 to 1 m/s.",
-          "The adaptive model is valid only for a prevailing mean outdoor temperature from 10 to 33.5 °C, and for naturally ventilated spaces whose occupants can open windows and adjust clothing. In Baghdad, July and August are above the limit; Noor shows the values but marks them out of range.",
+          "The air speed is the speed relative to the body. Noor does not add the walking speed of the activity or lower the clothing for movement (optional adjustments in ASHRAE 55), as Ladybug does not. ISO 7730 uses plain PMV up to 1 m/s, which reads warmer than ASHRAE 55 with a fan (30 °C air and radiant, 0.8 m/s, 1.2 met, 0.5 clo, 50 %: +1.22 against +0.50).",
+          "PMV is flagged when an input is outside the range of the standards: activity 0.8 to 4 met, clothing 0 to 2 clo, air 10 to 30 °C, radiant 10 to 40 °C, air speed 0 to 2 m/s.",
+          "The adaptive model is valid only for a prevailing mean outdoor temperature from 10 to 33.5 °C, and for naturally ventilated spaces whose occupants can open windows and adjust clothing. In Baghdad (climate release 2026.2d) June to September are above the limit; the chart hatches those months and draws no band for them.",
           "The EN 16798-1 adaptive model is not offered. Outdoor comfort (UTCI) is a separate analysis: see Outdoor comfort (U1).",
         ],
         validation: {
@@ -715,9 +716,11 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           rows: [
             ["PMV and PPD", "ISO 7730:2005 Annex D, Table D.1", "[[9]] cases", "[[0.006]] PMV, [[0.47]] points PPD"],
             ["PMV and PPD, still air (0.1 m/s or less)", "Ladybug (ladybug-comfort 0.18.104)", "[[594]] cases", "[[0.004]] PMV, [[0.09]] points PPD"],
+            ["PMV, air speed 0.3 to 1.5 m/s (SET cooling effect)", "Ladybug (ladybug-comfort 0.18.104)", "[[1,782]] cases", "median [[0.001]] PMV, [[95 %]] within [[0.02]]; largest [[0.26]] (within [[0.09]] where PMV is between −1 and +1)"],
+            ["SET", "Ladybug", "[[2,376]] cases", "median [[0.007 K]], [[95 %]] within [[0.03 K]]; up to [[1 K]] in a few cases"],
             ["Adaptive neutral temperature, prevailing mean 10 to 33.5 °C", "Ladybug", "[[36]] values", "[[0.00 °C]] (exact)"],
           ],
-          note: "Not yet compared with Ladybug above 0.1 m/s air speed (1,782 reference cases exist), because Ladybug uses the SET method there and Noor does not. The test limits are 0.015 PMV and 0.6 PPD points against the ISO table, 0.01 PMV against Ladybug.",
+          note: "The largest SET and PMV differences are where the two-node model reaches a limit of the body (skin wettedness in hot humid air with heavy clothing or high activity, shivering for lightly dressed people at rest in cool air): there a small difference changes the state the model ends its hour in. The test limits are 0.015 PMV and 0.6 PPD points against the ISO table, 0.01 PMV against Ladybug in still air, and above 0.1 m/s a median of 0.002, 95 % within 0.02 and all within 0.3 PMV.",
         },
       },
       {
@@ -1311,12 +1314,12 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         id: "comfort",
         title: "المخططات المناخية: الراحة الحرارية (PMV والتكيّفي)",
         method:
-          "يأتي PMV (متوسط التصويت المتوقع) وPPD (النسبة المئوية المتوقعة للمستائين) من نموذج فانغر للاتزان الحراري كما كُتب في ISO 7730، مع إيجاد درجة حرارة سطح الملابس بالتكرار. تحدّد أنت درجة حرارة الهواء ودرجة الحرارة الإشعاعية وسرعة الهواء والرطوبة والنشاط (met) والملابس (clo). أما النموذج التكيّفي فيتبع ASHRAE 55-2020: درجة الحرارة المحايدة تساوي [[0.31]] × متوسط درجة الحرارة الخارجية السائد + [[17.8 °C]]، بنطاق [[±3.5 °C]] لقبول [[80 %]] أو [[±2.5 °C]] لقبول [[90 %]]. والمتوسط السائد هو متوسط المعدلات اليومية للأيام [[7]] السابقة.",
-        sources: ["fanger", "iso7730", "ashrae55", "dedear"],
+          "يأتي PMV (متوسط التصويت المتوقع) وPPD (النسبة المئوية المتوقعة للمستائين) من نموذج فانغر للاتزان الحراري كما كُتب في ISO 7730، مع إيجاد درجة حرارة سطح الملابس بالتكرار. تحدّد أنت درجة حرارة الهواء ودرجة الحرارة الإشعاعية وسرعة الهواء والرطوبة والنشاط (met) والملابس (clo). وفوق [[0.1 m/s]] من سرعة الهواء يتبع نور ASHRAE 55-2020 (البند 5.3.3 والملحق المعياري D): تُحسب درجة الحرارة الفعّالة القياسية (SET) بنموذج غاغ ذي العقدتين للجسم عند سرعة الهواء الفعلية، والتأثير التبريدي CE هو مقدار خفض حرارة الهواء والحرارة الإشعاعية الذي يعطي SET نفسها في هواء ساكن ([[0.1 m/s]])، ثم يُحسب PMV لفانغر عند ta − CE وtr − CE و[[0.1 m/s]]؛ وتعرض اللوحة قيمة CE. وعند [[0.1 m/s]] أو أقل يُحسب PMV لفانغر مباشرة. أما النموذج التكيّفي فيتبع ASHRAE 55-2020: درجة الحرارة المحايدة تساوي [[0.31]] × متوسط درجة الحرارة الخارجية السائد + [[17.8 °C]]، بنطاق [[±3.5 °C]] لقبول [[80 %]] أو [[±2.5 °C]] لقبول [[90 %]]. والمتوسط السائد هو متوسط المعدلات اليومية للأيام [[7]] السابقة.",
+        sources: ["fanger", "iso7730", "ashrae55", "gagge86", "dedear"],
         limits: [
-          "تُعالَج سرعة الهواء كما في ISO 7730 (حتى [[1 m/s]]). ولا يطبّق نور تصحيح ASHRAE 55 لسرعة الهواء المرتفعة (SET) الذي يطبّقه Ladybug فوق [[0.1 m/s]].",
-          "يُنبَّه إلى PMV حين يخرج مُدخل عن مدى المعيار: النشاط [[0.8]] إلى [[4 met]]، والملابس [[0]] إلى [[2 clo]]، والهواء [[10]] إلى [[30 °C]]، والإشعاعية [[10]] إلى [[40 °C]]، وسرعة الهواء [[0]] إلى [[1 m/s]].",
-          "النموذج التكيّفي صالح فقط حين يقع متوسط الحرارة الخارجية السائد بين [[10]] و[[33.5 °C]]، وللفراغات المهوّاة طبيعياً التي يستطيع شاغلوها فتح النوافذ وتعديل ملابسهم. في بغداد يتجاوز تموز وآب هذا الحد؛ فيعرض نور القيم لكنه يعلّمها خارج المدى.",
+          "سرعة الهواء هي سرعته بالنسبة إلى الجسم. لا يضيف نور سرعة المشي الناتجة عن النشاط ولا يخفّض الملابس بسبب الحركة (تعديلات اختيارية في ASHRAE 55)، كما لا يفعل Ladybug. ويستخدم ISO 7730 قيمة PMV المباشرة حتى [[1 m/s]]، وهي أدفأ من ASHRAE 55 مع المروحة (هواء وإشعاعية [[30 °C]]، [[0.8 m/s]]، [[1.2 met]]، [[0.5 clo]]، [[50 %]]: [[+1.22]] مقابل [[+0.50]]).",
+          "يُنبَّه إلى PMV حين يخرج مُدخل عن مدى المعيار: النشاط [[0.8]] إلى [[4 met]]، والملابس [[0]] إلى [[2 clo]]، والهواء [[10]] إلى [[30 °C]]، والإشعاعية [[10]] إلى [[40 °C]]، وسرعة الهواء [[0]] إلى [[2 m/s]].",
+          "النموذج التكيّفي صالح فقط حين يقع متوسط الحرارة الخارجية السائد بين [[10]] و[[33.5 °C]]، وللفراغات المهوّاة طبيعياً التي يستطيع شاغلوها فتح النوافذ وتعديل ملابسهم. في بغداد (إصدار المناخ 2026.2d) تتجاوز الأشهر من حزيران إلى أيلول هذا الحد؛ فيظلّل المخطط هذه الأشهر بخطوط مائلة ولا يرسم لها نطاقاً.",
           "النموذج التكيّفي في EN 16798-1 غير متاح. والراحة الخارجية (UTCI) تحليل منفصل: انظر الراحة الحرارية في الخارج (U1).",
         ],
         validation: {
@@ -1324,9 +1327,11 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           rows: [
             ["PMV وPPD", "ISO 7730:2005 الملحق D، الجدول D.1", "[[9]] حالات", "[[0.006]] لـ PMV، [[0.47]] نقطة لـ PPD"],
             ["PMV وPPD في هواء ساكن ([[0.1 m/s]] أو أقل)", "Ladybug (ladybug-comfort 0.18.104)", "[[594]] حالة", "[[0.004]] لـ PMV، [[0.09]] نقطة لـ PPD"],
+            ["PMV بسرعة هواء من [[0.3]] إلى [[1.5 m/s]] (التأثير التبريدي بطريقة SET)", "Ladybug (ladybug-comfort 0.18.104)", "[[1,782]] حالة", "الوسيط [[0.001]] لـ PMV، و[[95 %]] ضمن [[0.02]]؛ أكبر فرق [[0.26]] (ضمن [[0.09]] حين يقع PMV بين [[−1]] و[[+1]])"],
+            ["SET", "Ladybug", "[[2,376]] حالة", "الوسيط [[0.007 K]]، و[[95 %]] ضمن [[0.03 K]]؛ حتى [[1 K]] في حالات قليلة"],
             ["درجة الحرارة المحايدة التكيّفية، المتوسط السائد من [[10]] إلى [[33.5 °C]]", "Ladybug", "[[36]] قيمة", "[[0.00 °C]] (مطابق)"],
           ],
-          note: "لم تُقارَن بعد مع Ladybug عند سرعة هواء أعلى من [[0.1 m/s]] (توجد [[1,782]] حالة مرجعية)، لأن Ladybug يستخدم هناك طريقة SET ولا يستخدمها نور. حدود الاختبار: [[0.015]] لـ PMV و[[0.6]] نقطة لـ PPD مقابل جدول ISO، و[[0.01]] لـ PMV مقابل Ladybug.",
+          note: "أكبر فروق SET وPMV حيث يبلغ نموذج العقدتين حداً من حدود الجسم (ابتلال الجلد في هواء حار رطب مع ملابس ثقيلة أو نشاط عالٍ، والارتجاف لمن يرتدي ملابس خفيفة وهو مستريح في هواء بارد): هناك يغيّر فرق صغير الحالة التي ينهي بها النموذج ساعته. حدود الاختبار: [[0.015]] لـ PMV و[[0.6]] نقطة لـ PPD مقابل جدول ISO، و[[0.01]] لـ PMV مقابل Ladybug في الهواء الساكن، وفوق [[0.1 m/s]] وسيط [[0.002]] و[[95 %]] ضمن [[0.02]] والكل ضمن [[0.3]] لـ PMV.",
         },
       },
       {
