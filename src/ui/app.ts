@@ -10,7 +10,7 @@ import { RoomStore } from "../energy/room-store";
 import type { RoomIssue } from "../energy/rooms";
 import iconDark from "../assets/brand/icon-dark.svg";
 import { onTheme, setCaptureLight, setThemePref, themePref, type ThemePref } from "../theme";
-import { displayUnit, lenNum, setDisplayUnit } from "./lengths";
+import { lenNum, ltr, setDisplayUnit, unitSymbol } from "./lengths";
 import { ACCEPT, applyPlacement, applyProjectRoles, disposeSources, groundLevelMetres, ImportError, importDisk, importFile, overrideCounts, setGroundLevel, type ImportedModel, type ImportReport, type ParseOptions, type Role, type Units } from "../import/importer";
 import { DEFAULT_MAX_CELLS } from "../analysis/grid";
 import { modelGroundZ } from "../analysis/prepare";
@@ -685,7 +685,7 @@ export class App implements ProjectHost {
     }
     const r = m.report;
     const rows: [string, string][] = [
-      [T.report.size, r.size.map(lenNum).join(" × ") + ` ${displayUnit()}`],
+      [T.report.size, r.size.map(lenNum).join(" × ") + ` ${unitSymbol()}`],
       [T.report.triangles, r.triangles.toLocaleString()],
       [T.report.layers, String(r.layers.length)],
     ];
@@ -1193,7 +1193,7 @@ export class App implements ProjectHost {
     this.els.timeLabel.textContent = this.s.timeOpts.clock === "12" || this.s.timeOpts.base === "solar"
       ? `${this.fmtTime(m.minutes / 60)}${this.s.timeOpts.base === "solar" ? ` (${T.time.solar})` : ""}` : "";
     const st = sunTimes(REF_YEAR, m.month, m.day, this.s.site.lat, this.s.site.lon, this.s.site.tz);
-    this.els.sunTimes.textContent = `${T.time.sunrise} ${this.fmtTime(st.sunrise)} · ${T.time.noon} ${this.fmtTime(st.solarNoon)} · ${T.time.sunset} ${this.fmtTime(st.sunset)} · ${T.time.alt} ${this.sun.altitude.toFixed(1)}° · ${T.time.az} ${this.sun.azimuth.toFixed(1)}°`;
+    this.els.sunTimes.textContent = `${T.time.sunrise} ${this.fmtTime(st.sunrise)} · ${T.time.noon} ${this.fmtTime(st.solarNoon)} · ${T.time.sunset} ${this.fmtTime(st.sunset)} · ${T.time.alt} ${ltr(`${this.sun.altitude.toFixed(1)}°`)} · ${T.time.az} ${ltr(`${this.sun.azimuth.toFixed(1)}°`)}`;
   }
 
   private togglePlay() {
@@ -1462,7 +1462,7 @@ export class App implements ProjectHost {
 
   /** The results on screen, for Export (null if that analysis has none). */
   private activeResults(): ResultExport | null {
-    const size = (m: number) => `${lenNum(m)} ${displayUnit()}`;
+    const size = (m: number) => `${lenNum(m)} ${unitSymbol()}`;
     if (isAnalysisRail(this.activeResult)) return this.analyses.exportData();
     return this.activeResult === "radiation" ? this.radiation.exportData(size) : sunHoursExport(this.sunHours.exportData, size);
   }

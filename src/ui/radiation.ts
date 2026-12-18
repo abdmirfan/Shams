@@ -40,7 +40,7 @@ import type { Site } from "../site";
 import type { Viewport } from "../viewport/viewport";
 import { resultMaterial } from "../viewport/resultmaterial";
 import { setProbe } from "../viewport/probe";
-import { displayUnit, fromMetres, len, lenNum, toMetres } from "./lengths";
+import { unitSymbol, fromMetres, len, lenNum, toMetres } from "./lengths";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
 import { startTask, type TaskHandle } from "./progress";
@@ -308,7 +308,7 @@ export class RadiationTool {
     el.append(
       h("label", { class: "field" }, T.sky, select(this.density, [[1, T.skyStandard], [2, T.skyHigh]] as [SkyDensity, string][], (v) => (this.density = v))),
       h("p", { class: "muted small" }, T.skyHint),
-      h("label", { class: "field" }, fmt(T.cell, { u: displayUnit() }), cellIn),
+      h("label", { class: "field" }, fmt(T.cell, { u: unitSymbol() }), cellIn),
       toggle(T.ground, this.ground, (v) => (this.ground = v), busy),
       h("label", { class: "field" }, T.reflectance, reflIn),
       h("label", { class: "field" }, T.output, select(this.output, [["total", T.outTotal], ["average", T.outAverage]] as [Output, string][], (v) => (this.output = v))),

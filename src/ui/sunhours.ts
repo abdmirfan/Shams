@@ -27,7 +27,7 @@ import type { Site } from "../site";
 import type { Viewport } from "../viewport/viewport";
 import { resultMaterial } from "../viewport/resultmaterial";
 import { setProbe } from "../viewport/probe";
-import { displayUnit, fromMetres, len, lenNum, toMetres } from "./lengths";
+import { unitSymbol, fromMetres, len, lenNum, toMetres } from "./lengths";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
 import { legendRangeControl } from "./legendrange";
@@ -236,7 +236,7 @@ export class SunHoursTool {
     });
     el.append(
       h("label", { class: "field" }, T.timestep, stepSel),
-      h("label", { class: "field" }, fmt(T.cell, { u: displayUnit() }), cellIn),
+      h("label", { class: "field" }, fmt(T.cell, { u: unitSymbol() }), cellIn),
       toggle(T.ground, this.ground, (v) => (this.ground = v), busy),
       legendRangeControl(this.legendRange, this.result ? this.result.auto : null, (s) => { this.legendRange = s; if (this.result) { this.relegend(this.result); this.redraw(); } this.rerenderPanel(); }, busy),
       h("p", { class: "muted small" }, T.contextNote),
