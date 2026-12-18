@@ -4,7 +4,7 @@
  * building.ts, words from building-text.ts. Drawn in millimetres like every booklet page
  * (pages.ts); legends use the maps' own palettes and ticks, as the on-screen legends do.
  */
-import { paletteRgb, rgbToHex, ZERO_GREY, type Legend } from "../../analysis/colors";
+import { DEFAULT_COLORSET, paletteRgb, rgbToHex, ZERO_GREY, type Legend } from "../../analysis/colors";
 import { studyMap, type BuildingStudy, type GroupKey } from "./building";
 import { WALL_DIRS, type WallDir } from "./building";
 import { bs, coverTiles, findings, pvText, pvTiles, radText, radTiles, skyText, skyTiles, sunText, sunTiles, hiddenArea, tableGroups, tableWalls, windFacing, windSpeeds, windText, windTiles, type Facing, type Line } from "./building-text";
@@ -52,7 +52,7 @@ function legend(e: PageEnv, x: number, y: number, title: string, L: Legend & { t
   const y0 = y + 5;
   const n = 120;
   for (let i = 0; i < n; i++) {
-    g.fillStyle = rgbToHex(paletteRgb((i + 0.5) / n, L.palette ?? "ecotect"));
+    g.fillStyle = rgbToHex(paletteRgb((i + 0.5) / n, L.palette ?? DEFAULT_COLORSET));
     g.fillRect(x, y0 + rampH - ((i + 1) / n) * rampH, rampW, rampH / n + 0.05);
   }
   g.strokeStyle = LINE; g.lineWidth = 0.15;

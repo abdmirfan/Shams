@@ -39,12 +39,25 @@ describe("legend colours", () => {
     expect(e[2] * 255).toBeCloseTo(228.5, 0);
   });
 
-  it("paletteFor follows the Ladybug component defaults", () => {
-    expect(paletteFor("sunHours")).toBe("ecotect");
+  it("every map defaults to Ladybug's original set (signed maps keep a neutral-centred set)", () => {
+    expect(paletteFor("sunHours")).toBe("original");
     expect(paletteFor("radiation")).toBe("original");
     expect(paletteFor("windRose")).toBe("original");
-    expect(paletteFor("viewPercent")).toBe("view_study");
-    expect(sunHoursLegend([1, 2]).palette).toBe("ecotect");
+    expect(paletteFor("viewPercent")).toBe("original");
+    expect(sunHoursLegend([1, 2]).palette).toBe("original");
+  });
+
+  it("clears the tools' remembered colour picks once when the defaults change", async () => {
+    const { resetColourPicksOnce, COLOUR_DEFAULTS_VERSION } = await import("../src/analysis/colorsets");
+    const m = new Map<string, string>([["shams.sunColours", "ecotect"], ["shams.radColours", "viridis"], ["shams.north", "12"]]);
+    const store = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+    expect(resetColourPicksOnce(store)).toBe(true);
+    expect(m.has("shams.sunColours") || m.has("shams.radColours")).toBe(false);
+    expect(m.get("shams.north")).toBe("12");
+    expect(m.get("shams.colourDefaults")).toBe(COLOUR_DEFAULTS_VERSION);
+    m.set("shams.sunColours", "ecotect");
+    expect(resetColourPicksOnce(store)).toBe(false);
+    expect(m.get("shams.sunColours")).toBe("ecotect");
   });
 
   it("maps values, zero grey, NaN and bands", () => {
