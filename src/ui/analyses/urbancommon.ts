@@ -116,6 +116,8 @@ export interface LegendSpec {
   mark?: { at: number; label: string };
   /** Swatch row for hidden or grey cells. */
   grey?: string;
+  /** A line of text under the ramp (a caveat on the values shown). */
+  note?: string;
 }
 
 /** Fewest decimals (0-6) that show every tick exactly, so 0, 0.5, 1, 1.5 is not shown as 0, 1, 1, 2. */
@@ -144,6 +146,7 @@ export function drawLegend(el: HTMLElement, s: LegendSpec) {
   el.append(h("div", { class: "legend-title" }, s.title), h("div", { class: "legend-sub" }, s.sub), body);
   if (s.mark) el.append(h("div", { class: "legend-zero" }, h("span", { class: "swatch legend-mark-swatch" }), s.mark.label));
   if (s.grey) el.append(h("div", { class: "legend-zero" }, h("span", { class: "swatch" }), s.grey));
+  if (s.note) el.append(h("div", { class: "legend-sub legend-note" }, s.note));
 }
 
 // ------------------------------------------------------------------ files
