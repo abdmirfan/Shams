@@ -113,6 +113,25 @@ const ASPECT: Record<Exclude<PanelId, "guides">, number> = {
   temp: 1.55, psychro: 1.45, radChart: 1.5, keyFigures: 1.2, energy: 1.5,
 };
 
+/**
+ * Portrait sheets: squarer wind panel, so the four seasonal roses go 2 × 2 beside the year's
+ * (a flat wind panel in a 3-wide portrait row made them tiny).
+ */
+const PORTRAIT_ASPECT: Partial<typeof ASPECT> = { wind: 2.6 };
+
+/**
+ * Portrait sheets put the summer-wind plan before the wide wind-rose panel, so the roses get a
+ * row with it instead of squeezing the building and map panels above.
+ */
+export function portraitOrder(ids: PanelId[], land: boolean): PanelId[] {
+  if (land) return ids;
+  const i = ids.indexOf("wind"), j = ids.indexOf("windFacade");
+  if (i < 0 || j !== i + 1) return ids;
+  const out = ids.slice();
+  [out[i], out[j]] = [out[j], out[i]];
+  return out;
+}
+
 export function panelList(c: BoardContent): PanelId[] {
   const out: PanelId[] = c.model
     ? ["hero", "sun", "rad", "sky", "wind", "windFacade", "sunPath", ...(c.pv ? ["pv" as const] : []), "temp", "psychro", ...(c.energy ? ["energy" as const] : [])]
@@ -216,10 +235,10 @@ export function boardLayout(W: number, H: number, content: BoardContent, o: { rt
   const fh = Math.max(footerH(s, o.footerLines ?? 3), 3.6 * creditSize(s) * 1.15 * 1.35 + 2.5 * s);
   const footer: Rect = { x: m, y: H - m - fh, w: W - 2 * m, h: fh };
   const area: Rect = { x: m, y: header.y + header.h + gap, w: W - 2 * m, h: footer.y - gap - (header.y + header.h + gap) };
-  const ids = panelList(content);
   const land = W > H;
+  const ids = portraitOrder(panelList(content), land);
   const items = ids.map((id) => {
-    if (id !== "guides") return { aspect: ASPECT[id] * 100 / (100 + HEAD_V) };
+    if (id !== "guides") return { aspect: (land ? ASPECT[id] : PORTRAIT_ASPECT[id as keyof typeof PORTRAIT_ASPECT] ?? ASPECT[id]) * 100 / (100 + HEAD_V) };
     const gg = guideGrid(content.guides, area.w / s, (area.h / s) * (land ? 0.19 : 0.15));
     return { aspect: area.w / s / gg.h, h: gg.h * s };
   });
@@ -483,18 +502,33 @@ function windPanel(e: PageEnv, r: Rect) {
     const nr = Math.ceil(seasons.length / nc);
     return { nc, nr, cw: (w - 3 * (nc - 1)) / nc, ch: (h - 2 * (nr - 1)) / nr };
   };
-  let best = { frac: 1, nc: 0, score: rOf(Math.min(body.w, body.h + 8), body.h, 3.2) };
+  // Seasons beside the year's rose (start side) or under it: whichever gives the largest roses.
+  let best = { frac: 1, nc: 0, below: false, score: rOf(Math.min(body.w, body.h + 8), body.h, 3.2) };
   for (const frac of [0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.6]) for (const nc of [1, 2, 4]) {
     const bigW = Math.min(body.w * frac, body.h + 8);
     const gd = gridOf(nc, body.w - bigW - 4, body.h);
     const rb = rOf(bigW, body.h, 3.2), rs = rOf(gd.cw, gd.ch, 2.7);
     // Seasons only when their roses can be read (5 mm radius at least) and not much larger than the year's.
     const score = rs < 5 || rb < 0.95 * rs ? -Infinity : rb + 2 * rs;
-    if (score > best.score) best = { frac, nc, score };
+    if (score > best.score) best = { frac, nc, below: false, score };
   }
-  const bigW = Math.min(body.w * best.frac, body.h + 8);
-  const big: Rect = { x: !best.nc ? body.x + (body.w - bigW) / 2 : rtl ? body.x + body.w - bigW : body.x, y: body.y, w: bigW, h: body.h };
-  const grid: Rect = { x: rtl ? body.x : body.x + bigW + 4, y: body.y, w: body.w - bigW - 4, h: body.h };
+  for (const frac of [0.5, 0.55, 0.6, 0.65, 0.7]) for (const nc of [2, 4]) {
+    const bigH = body.h * frac;
+    const gd = gridOf(nc, body.w, body.h - bigH - 3);
+    const rb = rOf(body.w, bigH, 3.2), rs = rOf(gd.cw, gd.ch, 2.7);
+    const score = rs < 5 || rb < 0.95 * rs ? -Infinity : rb + 2 * rs;
+    if (score > best.score) best = { frac, nc, below: true, score };
+  }
+  let big: Rect, grid: Rect;
+  if (best.below) {
+    const bigH = body.h * best.frac;
+    big = { x: body.x, y: body.y, w: body.w, h: bigH };
+    grid = { x: body.x, y: body.y + bigH + 3, w: body.w, h: body.h - bigH - 3 };
+  } else {
+    const bigW = Math.min(body.w * best.frac, body.h + 8);
+    big = { x: !best.nc ? body.x + (body.w - bigW) / 2 : rtl ? body.x + body.w - bigW : body.x, y: body.y, w: bigW, h: body.h };
+    grid = { x: rtl ? body.x : body.x + bigW + 4, y: body.y, w: body.w - bigW - 4, h: body.h };
+  }
   const roseIn = (c: Rect, w: (typeof data.wind)[number], title: string, scaleMax: number, size: number) => {
     // A long season name loses its months in brackets before it is set too small.
     font(e.g, size * 0.6, 600);

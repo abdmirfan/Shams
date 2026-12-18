@@ -12,7 +12,7 @@ import { computeBooklet } from "../src/architect/booklet/compute";
 import { langFor } from "../src/architect/booklet/format";
 import { creditsFor } from "../src/architect/booklet/build";
 import {
-  boardFileName, boardImageMm, boardLayout, boardSize, drawBoard, justify, panelList, planBoard, titleBlockRows,
+  boardFileName, boardImageMm, boardLayout, boardSize, drawBoard, justify, panelList, planBoard, portraitOrder, titleBlockRows,
   type BoardContent, type BoardOrientation, type BoardPaper,
 } from "../src/architect/booklet/board";
 import { AR as BAR, EN as BEN } from "../src/architect/booklet/board-strings";
@@ -51,7 +51,7 @@ describe("board layout", () => {
       const lay = boardLayout(mm.w, mm.h, c, { rtl });
       const sheet: Rect = { x: 0, y: 0, w: mm.w, h: mm.h };
       const inner: Rect = { x: lay.m, y: lay.m, w: mm.w - 2 * lay.m, h: mm.h - 2 * lay.m };
-      expect(lay.panels.map((p) => p.id)).toEqual(panelList(c));
+      expect(lay.panels.map((p) => p.id)).toEqual(portraitOrder(panelList(c), mm.w > mm.h));
       expect(inside(lay.header, inner)).toBe(true);
       expect(inside(lay.footer, inner)).toBe(true);
       expect(overlap(lay.header, lay.area) || overlap(lay.footer, lay.area)).toBe(false);

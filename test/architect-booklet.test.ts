@@ -452,9 +452,9 @@ describe("title block and board settings", () => {
   });
   it("normalizes the board and title-block settings", () => {
     const d = defaultSettings();
-    expect(d).toMatchObject({ format: "booklet", boardPaper: "A1", boardOrientation: "landscape", titleBlock: true, supervisors: "", stage: "" });
+    expect(d).toMatchObject({ format: "booklet", boardPaper: "A1", boardOrientation: "portrait", titleBlock: true, supervisors: "", stage: "" });
     expect(normalizeSettings({ format: "board", boardPaper: "B1", boardOrientation: "portrait", titleBlock: false, supervisors: "x", stage: "Final" }))
       .toMatchObject({ format: "board", boardPaper: "B1", boardOrientation: "portrait", titleBlock: false, supervisors: "x", stage: "Final" });
-    expect(normalizeSettings({ format: "poster", boardPaper: "A0", boardOrientation: "diagonal" })).toMatchObject({ format: "booklet", boardPaper: "A1", boardOrientation: "landscape" });
+    expect(normalizeSettings({ format: "poster", boardPaper: "A0", boardOrientation: "diagonal" })).toMatchObject({ format: "booklet", boardPaper: "A1", boardOrientation: "portrait" });
   });
 });
