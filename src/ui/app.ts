@@ -41,7 +41,7 @@ import { SunHoursTool } from "./sunhours";
 import { RadiationTool } from "./radiation";
 import { sunHoursExport, type ResultExport } from "./results";
 import { AnalysisPanels, isAnalysisRail, railId, type AnalysisRailId } from "./analyses/panels";
-import { MODULE_ICONS, renderRibbon, ribbonIcon, viewIcon, type RibbonItem, type RibbonTab } from "./ribbon";
+import { MODULE_ICONS, renderRibbon, ribbonIcon, viewIcon, watchRibbonFit, type RibbonItem, type RibbonTab } from "./ribbon";
 import { makeServices } from "./analyses/services";
 import { ProjectFutureClimate } from "../project/futureclimate";
 import { ClimateTool } from "./climate";
@@ -74,7 +74,7 @@ const RAIL: { id: RailId; icon: string; tab: RibbonTab }[] = [
   { id: "sunHours", icon: "sunclock", tab: "sun" },
   { id: "radiation", icon: "radiation", tab: "sun" },
   { id: "climate", icon: "psychro", tab: "climate" },
-  { id: "export", icon: "export", tab: "reports" },
+  { id: "export", icon: "export", tab: "export" },
 ];
 
 /** A panel message: fixed text, or a function that writes it in the current language. */
@@ -196,6 +196,7 @@ export class App implements ProjectHost {
     /** Date and time sliders, at the end of the view row (filled by renderTimebar). */
     this.els.viewTime = h("div", { class: "view-time", dir: "ltr" });
     this.els.ribbon = h("nav", { class: "ribbon" }, this.els.rail, this.els.viewbar);
+    watchRibbonFit(this.els.rail);
     this.els.panel = h("aside", { class: "panel" });
     this.els.time = h("footer", { class: "timebar" });
     root.append(this.els.top, this.els.ribbon, this.els.view, this.els.panel, this.els.time);
@@ -503,9 +504,6 @@ export class App implements ProjectHost {
     );
   }
 
-  /** Ribbon tab on show; follows the open tool whenever the app opens one by itself. */
-  private ribbonTab: RibbonTab = "sun";
-  private ribbonRail: string | null = null;
 
   /** Opens a tool's panel (ribbon button, or the Export button in the top bar). */
   private openTool(r: RailId | AnalysisRailId) {
@@ -522,19 +520,13 @@ export class App implements ProjectHost {
     const items: RibbonItem[] = [];
     for (const r of RAIL) {
       // Analysis modules sit before Export, so Export stays last in its tab.
-      if (r.id === "export") for (const m of this.analyses.modules) items.push({ id: railId(m.id), tab: m.tab, icon: MODULE_ICONS[m.id] ?? "grid4", label: m.title() });
+      if (r.id === "export") for (const m of this.analyses.modules) items.push({ id: railId(m.id), tab: m.tab, icon: MODULE_ICONS[m.id] ?? "grid4", label: m.title(), short: T.ribbonShort[m.id] });
       items.push({ id: r.id, tab: r.tab, icon: r.icon, label: T.rail[r.id] });
-    }
-    if (this.ribbonRail !== this.s.rail) {
-      this.ribbonRail = this.s.rail;
-      this.ribbonTab = items.find((i) => i.id === this.s.rail)?.tab ?? this.ribbonTab;
     }
     renderRibbon(this.els.rail, {
       items,
       active: this.s.rail,
-      tab: this.ribbonTab,
-      tabLabel: (tab) => T.ribbon[tab],
-      selectTab: (tab) => { this.ribbonTab = tab; this.renderRail(); },
+      groupLabel: (tab) => T.ribbon[tab],
       open: (id) => this.openTool(id as RailId | AnalysisRailId),
     });
   }

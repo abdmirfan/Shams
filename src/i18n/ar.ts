@@ -2,7 +2,8 @@ import type { Strings } from "./en";
 export const ar: Strings = {
   appName: "نور",
   rail: { model: "النموذج", site: "الموقع", sun: "الشمس والظلال", sunHours: "ساعات الشمس", radiation: "الإشعاع", daylight: "الإضاءة الطبيعية", climate: "المخططات المناخية", ventilation: "التهوية", export: "التصدير" },
-  ribbon: { model: "النموذج والموقع", sun: "الشمس والظل", climate: "المناخ", daylight: "الإضاءة الطبيعية", energy: "الطاقة", urban: "العمران", comfort: "الراحة الحرارية", reports: "التقارير والتصدير" },
+  ribbon: { model: "النموذج والموقع", sun: "الشمس والظل", climate: "المناخ", daylight: "الإضاءة الطبيعية", energy: "الطاقة", urban: "العمران", comfort: "الراحة الحرارية", reports: "التقارير", export: "التصدير" },
+  ribbonShort: { skyDomes: "قباب السماء", carbon: "الكربون", siteBooklet: "كراسة الموقع", condensationCheck: "التكثف", groundTemp: "حرارة الأرض", outdoorComfort: "الراحة الخارجية" },
   comingSoon: "سيتوفر في مرحلة لاحقة من الإصدار الأول.",
   open: "فتح نموذج…", openHint: "اسحب نموذجاً إلى هنا (OBJ أو 3DM أو glTF/GLB أو FBX أو STL أو DAE أو 3DS أو PLY أو IFC)، أو اضغط فتح نموذج. من SketchUp: صدّر بصيغة DAE أو OBJ.",
   units: "الوحدات", mm: "ملم", cm: "سم", m: "م", upAxis: "المحور العمودي",
