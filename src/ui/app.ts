@@ -37,7 +37,7 @@ import { SunHoursTool } from "./sunhours";
 import { RadiationTool } from "./radiation";
 import { sunHoursExport, type ResultExport } from "./results";
 import { AnalysisPanels, isAnalysisRail, railId, type AnalysisRailId } from "./analyses/panels";
-import { MODULE_ICONS, renderRibbon, ribbonIcon, type RibbonItem, type RibbonTab } from "./ribbon";
+import { MODULE_ICONS, renderRibbon, ribbonIcon, viewIcon, type RibbonItem, type RibbonTab } from "./ribbon";
 import { makeServices } from "./analyses/services";
 import { ProjectFutureClimate } from "../project/futureclimate";
 import { ClimateTool } from "./climate";
@@ -187,10 +187,12 @@ export class App implements ProjectHost {
     const viewHost = h("div", { class: "viewport" });
     this.els.view = h("main", { class: "view" }, viewHost);
     this.els.top = h("header", { class: "topbar" });
-    this.els.rail = h("nav", { class: "ribbon" });
+    this.els.rail = h("div", { class: "ribbon-main" });
+    this.els.viewbar = h("div", { class: "viewbar", role: "toolbar" });
+    this.els.ribbon = h("nav", { class: "ribbon" }, this.els.rail, this.els.viewbar);
     this.els.panel = h("aside", { class: "panel" });
     this.els.time = h("footer", { class: "timebar" });
-    root.append(this.els.top, this.els.rail, this.els.view, this.els.panel, this.els.time);
+    root.append(this.els.top, this.els.ribbon, this.els.view, this.els.panel, this.els.time);
 
     this.vp = new Viewport(viewHost);
     this.display = new Display(this.vp);
@@ -305,7 +307,6 @@ export class App implements ProjectHost {
     this.gpu = this.vp.gpuName();
 
     // Overlays inside the viewport.
-    this.els.viewbar = h("div", { class: "viewbar" });
     this.els.north = h("div", { class: "north-arrow", title: "N" });
     this.els.north.innerHTML = `<svg viewBox="0 0 40 40" width="40" height="40"><circle cx="20" cy="20" r="18" class="na-ring"/><path d="M20 5 L26 24 L20 20 L14 24 Z" class="na-ink"/><text x="20" y="35" text-anchor="middle" font-size="9" font-weight="700" class="na-ink">N</text></svg>`;
     this.els.banner = h("div", { class: "banner", hidden: true });
@@ -326,7 +327,7 @@ export class App implements ProjectHost {
       gpuLost = s === "lost";
       note(gpuLost ? t().bigView.gpuLost : null);
     };
-    this.els.view.append(this.els.viewbar, this.els.north, this.els.banner, this.els.hint, this.els.displayNote, this.els.header, this.els.drop);
+    this.els.view.append(this.els.north, this.els.banner, this.els.hint, this.els.displayNote, this.els.header, this.els.drop);
     setTaskHost(this.els.view); // progress cards of long tasks (progress.ts)
     // The view bar grows (e.g. the context-colour dropdown in Rendered mode) and wraps on small screens:
     // when it would run into the result header, the header drops below it.
@@ -535,8 +536,13 @@ export class App implements ProjectHost {
     const T = t();
     const el = this.els.viewbar;
     clear(el);
-    const b = (label: string, f: () => void, key?: string) => h("button", { class: "vbtn", onclick: f, title: key ? `${label} (${key})` : label }, label);
-    const view = (name: ViewName) => () => this.vp.setView(name, this.s.north);
+    // Icon buttons; the name (and shortcut key) is the tooltip and the accessible name.
+    const b = (label: string, icon: SVGSVGElement, f: () => void, key?: string) => {
+      const tip = key ? `${label} (${key})` : label;
+      return h("button", { class: "vbtn", onclick: f, title: tip, "aria-label": tip }, icon);
+    };
+    const C = T.compass;
+    const v = (name: ViewName, label: string, key: string, letter = "") => b(label, viewIcon(name, letter), () => this.vp.setView(name, this.s.north), key);
     // Rendered mode only: context layers in plain white (default) or in the file's own colours.
     const ctxSel = h("select", {
       class: "display-select", title: T.display.contextTitle, hidden: this.display.mode !== "rendered",
@@ -546,17 +552,20 @@ export class App implements ProjectHost {
       h("option", { value: "file", selected: this.display.contextColours === "file" }, T.display.contextFile),
     ) as HTMLSelectElement;
     el.append(
-      b(T.views.top, view("top"), "1"),
-      b(T.views.north, view("north"), "2"),
-      b(T.views.east, view("east"), "3"),
-      b(T.views.south, view("south"), "4"),
-      b(T.views.west, view("west"), "5"),
-      b(T.views.iso, view("isoSW"), "6"),
-      b(T.views.persp, view("persp"), "0"),
+      v("top", T.views.top, "1"),
+      v("north", T.views.north, "2", C.N),
+      v("east", T.views.east, "3", C.E),
+      v("south", T.views.south, "4", C.S),
+      v("west", T.views.west, "5", C.W),
+      v("isoSW", `${T.views.iso} ${C.S}${C.W}`, "6"),
+      v("isoSE", `${T.views.iso} ${C.S}${C.E}`, "7"),
+      v("isoNE", `${T.views.iso} ${C.N}${C.E}`, "8"),
+      v("isoNW", `${T.views.iso} ${C.N}${C.W}`, "9"),
+      v("persp", T.views.persp, "0"),
       h("span", { class: "sep" }),
-      b(T.views.ortho, () => this.vp.setProjection(!this.vp.isOrtho), "P"),
-      b(T.views.fit, () => this.vp.fit(), "F"),
-      b(T.views.fromSun, () => this.viewFromSun(), "S"),
+      b(T.views.ortho, ribbonIcon("vParallel", 22), () => this.vp.setProjection(!this.vp.isOrtho), "P"),
+      b(T.views.fit, ribbonIcon("vFit", 22), () => this.vp.fit(), "F"),
+      b(T.views.fromSun, ribbonIcon("eyeSun", 22), () => this.viewFromSun(), "S"),
       h("span", { class: "sep" }),
       h("select", {
         class: "display-select", title: T.display.title,
