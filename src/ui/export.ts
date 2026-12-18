@@ -21,7 +21,7 @@ import { flateRgb, PngSink } from "../export/encoder";
 import { buildPdfChunks, type PdfImage } from "../export/pdf";
 import { paperPt } from "../export/paper";
 import { safeFileName } from "../project/format";
-import { resultCsvBlob } from "../export/csv";
+import { csvParts, resultCsvBlob } from "../export/csv";
 import { APP_VERSION, CMIP6_ACKNOWLEDGEMENT, CMIP6_CREDIT, ERA5_CITATION, ERA5_CREDIT, SARAH_CREDIT, satelliteRelease } from "../export/credits";
 import type { FutureClimateInfo } from "../project/futureclimate";
 import { ARCTIC_GRADIENT, iso, LIGHT_GRADIENT, parseCssGradient, type GradientStops, type LegendSpec } from "../export/draw2d";
@@ -265,7 +265,7 @@ export class ExportTool {
     // Resulting size and an estimate of the file size.
     let problem: string | null = null;
     if (format === "csv") {
-      const cells = results ? results.grids.reduce((n, g) => n + g.count, 0) : 0;
+      const cells = results ? results.csv.table?.length ?? results.grids.reduce((n, g) => n + g.count, 0) : 0;
       if (results) el.append(h("p", { class: "export-size" }, h("bdi", {}, `${fmt(T.rows, { n: cells.toLocaleString("en-US") })} · ${fmt(T.approx, { s: formatBytes(estimateBytes("csv", 0, 0, { cells })) })}`)));
       else problem = "";
     } else {
@@ -543,7 +543,7 @@ export class ExportTool {
       ...(r.stats.surfaceMean != null && r.stats.groundMean != null ? [[SH.meanSurface, hrs(r.stats.surfaceMean)], [SH.meanGround, hrs(r.stats.groundMean)]] as [string, string][] : []),
       [SH.min, hrs(r.stats.min)],
       [SH.max, hrs(r.stats.max)],
-      [SH.cells, `${r.stats.cells.toLocaleString("en-US")} · ${lenL(r.stats.size)}`],
+      ...(r.csv.table ? [] : [[SH.cells, `${r.stats.cells.toLocaleString("en-US")} · ${lenL(r.stats.size)}`]] as [string, string][]),
     ] : [];
     const credits: { text: string; rtl: boolean }[] = [{ text: fmt(T.madeWith, { v: APP_VERSION }), rtl: lang() === "ar" }];
     if (r) {
@@ -651,9 +651,11 @@ export class ExportTool {
       ...(host.climateUsed() ? this.futureComments() : []),
       `Site: ${site.name.en}${site.name.ar !== site.name.en ? ` / ${site.name.ar}` : ""}, lat ${site.lat.toFixed(4)}, lon ${site.lon.toFixed(4)}, UTC+${site.tz}, north angle ${host.north()} deg`,
       ...r.csv.comments,
-      `Cell size: ${fx(r.stats.size)} m${r.stats.coarsened ? " (raised to stay within the cell limit)" : ""}; cells: ${r.stats.cells}`,
-      `Coordinates: metres, Noor model axes (x east, y north before the north angle, z up); the model was moved by (${shift.map(fx).join("; ")}) m for viewing`,
-      r.csv.normals,
+      ...(r.csv.table ? [] : [
+        `Cell size: ${fx(r.stats.size)} m${r.stats.coarsened ? " (raised to stay within the cell limit)" : ""}; cells: ${r.stats.cells}`,
+        `Coordinates: metres, Noor model axes (x east, y north before the north angle, z up); the model was moved by (${shift.map(fx).join("; ")}) m for viewing`,
+        r.csv.normals,
+      ]),
       `Exported: ${new Date().toISOString()}`,
     ];
     if (host.climateUsed()) comments.push(ERA5_CREDIT, ERA5_CITATION);
@@ -661,6 +663,10 @@ export class ExportTool {
     if (host.climateUsed() && this.future()) comments.push(this.future()!.attribution ?? CMIP6_CREDIT, CMIP6_ACKNOWLEDGEMENT);
     // Rows in batches straight to text, appended to the Blob as they come, yielding so a
     // 5M-cell file never blocks the UI (csv.ts resultCsvBlob).
+    if (r.csv.table) {
+      const parts = await csvParts(comments, r.csv.columns, r.csv.table, async () => { if (signal.aborted) throw new DOMException("cancelled", "AbortError"); await nextTask(); });
+      return new Blob(parts as BlobPart[], { type: "text/csv;charset=utf-8" });
+    }
     const total = r.stats.cells;
     return resultCsvBlob(comments, r.csv.columns, r.grids, r.values, layers, r.csv.digits, async (done) => {
       if (signal.aborted) throw new DOMException("cancelled", "AbortError");
