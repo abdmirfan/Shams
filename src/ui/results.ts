@@ -25,6 +25,8 @@ export interface ResultExport {
   root: THREE.Object3D;
   shown: boolean;
   legendTitle: string;
+  /** A second scale shown on screen above `legend` (sky dome 0-80 with a radiation dome): exports draw both. */
+  skyLegend?: { legend: Legend & { ticks: number[] }; title: string };
   /** Label of the grey "zero" swatch, when the legend has one. */
   zeroLabel?: string;
   /** Unit of the values for the sheet's statistics ("h", "kWh/m²"). */
@@ -42,6 +44,8 @@ export interface ResultExport {
   rayOffset: number;
   /** File-name word, e.g. "Sun hours". */
   fileWord: string;
+  /** Headline results listed first in the sheet's statistics block (PV: kWp, energy per year, specific yield ...), [label, value]. */
+  headline?: [string, string][];
   sheet: { title: string; map: string; stats: string; unitsValue: string; method: string };
   /** `table`: rows written as they are instead of one row per grid cell (results without a grid: the domes). */
   csv: { title: string; columns: string[]; digits: number; comments: string[]; normals: string; table?: Cell[][] };

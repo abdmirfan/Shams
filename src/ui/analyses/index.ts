@@ -65,6 +65,8 @@ export interface AnalysisPanel {
   render(el: HTMLElement): void;
   /** The panel is shown (true) or another tool took the screen (false): show or hide results and legend, keep them. */
   setActive?(on: boolean): void;
+  /** The shared side panel now shows something else: stop drawing into it (late results and model changes must not repaint it). */
+  leavePanel?(): void;
   /** Free GPU objects, listeners and workers. */
   dispose(): void;
   /** Data for Export (map sheet, PNG, CSV) when a result is on screen. */

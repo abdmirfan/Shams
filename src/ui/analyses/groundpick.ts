@@ -29,14 +29,49 @@ export interface PickSession {
   /** The points changed (count shown in the panel). */
   onChange?: (pts: XY[]) => void;
   /** The pick is complete: 2 points for "line", 1 for "point", at least 3 for "polygon", at least 2 for "polyline". */
-  onDone: (pts: XY[]) => void;
+  onDone: (pts: XY[], zs?: (number | null)[]) => void;
   onCancel?: () => void;
+  /**
+   * A model whose surfaces are picked first: when the click ray hits it, the point is the hit moved
+   * `surfaceOffset` m along the surface normal (towards the viewer) and its height is reported in
+   * onDone's `zs`; where the ray misses the model the point is on the picking plane (z = null).
+   */
+  surface?: THREE.Object3D | null;
+  surfaceOffset?: number;
 }
 
 /** Intersection of a click ray with the plane z = zPlane; null when the ray is parallel to it or points away. */
 export function rayToPlane(ray: THREE.Ray, zPlane: number): XY | null {
   const p = ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -zPlane), new THREE.Vector3());
   return p ? [p.x, p.y] : null;
+}
+
+/**
+ * First visible surface of `root` along the ray (both faces count), as the hit moved `offset` m along its normal
+ * towards the ray origin; null when nothing is hit.
+ */
+export function rayToSurface(ray: THREE.Ray, root: THREE.Object3D, offset: number): { x: number; y: number; z: number } | null {
+  root.updateMatrixWorld(true);
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.geometry?.getAttribute("position")) return;
+    for (let p: THREE.Object3D | null = m; p; p = p.parent) if (!p.visible) return;
+    meshes.push(m);
+  });
+  const saved: [THREE.Material, THREE.Side][] = [];
+  for (const m of meshes) for (const mat of Array.isArray(m.material) ? m.material : [m.material]) { saved.push([mat, mat.side]); mat.side = THREE.DoubleSide; }
+  try {
+    const rc = new THREE.Raycaster(ray.origin.clone(), ray.direction.clone());
+    const hit = rc.intersectObjects(meshes, false)[0];
+    if (!hit || !hit.face) return null;
+    const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+    if (n.dot(ray.direction) > 0) n.negate();
+    const p = hit.point.clone().addScaledVector(n, offset);
+    return { x: p.x, y: p.y, z: p.z };
+  } finally {
+    for (const [mat, side] of saved) mat.side = side;
+  }
 }
 
 /** Points to draw a polyline in the overlay (a Line and a Points object in one group); the caller disposes it with disposeOverlay. */
@@ -71,6 +106,7 @@ export function disposeOverlay(g: THREE.Object3D | null) {
 export class GroundPicker {
   private session: PickSession | null = null;
   private pts: XY[] = [];
+  private zs: (number | null)[] = [];
   private down: { x: number; y: number } | null = null;
   private overlay: THREE.Group | null = null;
   private raycaster = new THREE.Raycaster();
@@ -95,6 +131,7 @@ export class GroundPicker {
     this.cancel(false);
     this.session = s;
     this.pts = [];
+    this.zs = [];
     this.vp.container.classList.add("picking");
     this.redraw();
     s.onChange?.([]);
@@ -109,6 +146,7 @@ export class GroundPicker {
     const s = this.session;
     this.session = null;
     this.pts = [];
+    this.zs = [];
     this.down = null;
     disposeOverlay(this.overlay);
     this.overlay = null;
@@ -120,9 +158,9 @@ export class GroundPicker {
   private finish() {
     const s = this.session;
     if (!s) return;
-    const pts = this.pts.slice();
+    const pts = this.pts.slice(), zs = this.zs.slice();
     this.cancel(false);
-    s.onDone(pts);
+    s.onDone(pts, zs);
   }
 
   private redraw() {
@@ -136,6 +174,8 @@ export class GroundPicker {
     this.vp.requestRender();
   }
 
+  private lastZ: number | null = null;
+
   private pointAt(cx: number, cy: number): XY | null {
     const s = this.session;
     if (!s) return null;
@@ -143,6 +183,11 @@ export class GroundPicker {
     if (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) return null;
     const ndc = new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.vp.camera);
+    this.lastZ = null;
+    if (s.surface) {
+      const hit = rayToSurface(this.raycaster.ray, s.surface, s.surfaceOffset ?? 0.1);
+      if (hit) { this.lastZ = hit.z; return [hit.x, hit.y]; }
+    }
     return rayToPlane(this.raycaster.ray, s.z());
   }
 
@@ -160,14 +205,15 @@ export class GroundPicker {
     if (e.target !== this.vp.renderer.domElement) return;
     const p = this.pointAt(e.clientX, e.clientY);
     if (!p) return;
-    this.add(p);
+    this.add(p, this.lastZ);
   };
 
   /** Adds a point as a click would (also used by tests and by the panel). */
-  add(p: XY) {
+  add(p: XY, z: number | null = null) {
     const s = this.session;
     if (!s) return;
     this.pts.push(p);
+    this.zs.push(z);
     this.redraw();
     s.onChange?.(this.pts.slice());
     if ((s.mode === "line" && this.pts.length === 2) || (s.mode === "point" && this.pts.length === 1)) this.finish();
@@ -178,7 +224,8 @@ export class GroundPicker {
     if (!s || (s.mode !== "polygon" && s.mode !== "polyline")) return;
     // The two clicks of the double-click each added a point at the same place: drop the repeat.
     const n = this.pts.length;
-    if (n >= 2 && Math.hypot(this.pts[n - 1][0] - this.pts[n - 2][0], this.pts[n - 1][1] - this.pts[n - 2][1]) < 0.003 * Math.max(1, this.vp.sceneRadius)) this.pts.pop();
+    if (n >= 2 && Math.hypot(this.pts[n - 1][0] - this.pts[n - 2][0], this.pts[n - 1][1] - this.pts[n - 2][1]) < 0.003 * Math.max(1, this.vp.sceneRadius)) { this.pts.pop(); this.zs.pop(); }
+    this.zs.pop();
     if (this.pts.length >= minPoints(s.mode)) this.finish();
     else { this.redraw(); s.onChange?.(this.pts.slice()); }
   };
@@ -197,6 +244,7 @@ export class GroundPicker {
     } else if (e.code === "Backspace") {
       e.preventDefault();
       this.pts.pop();
+      this.zs.pop();
       this.redraw();
       s.onChange?.(this.pts.slice());
     }

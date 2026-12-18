@@ -81,6 +81,8 @@ export interface LegendSpec {
   title: string;
   sub?: string;
   zeroLabel?: string;
+  /** A second scale stacked under this one in the same box (sky dome + radiation dome); both ramps are drawn shorter. */
+  also?: LegendSpec;
 }
 
 function fmtTick(v: number) {
@@ -89,6 +91,14 @@ function fmtTick(v: number) {
 
 /** Size of the legend box at a scale (1 = the on-screen legend's size in CSS px). */
 export function legendSize(ctx: Ctx, spec: LegendSpec, s: number) {
+  const rampH = (spec.also ? 90 : 160) * s;
+  const a = legendPartSize(ctx, spec, s, rampH);
+  if (!spec.also) return a;
+  const b = legendPartSize(ctx, spec.also, s, rampH);
+  return { w: Math.max(a.w, b.w), h: a.h + b.h - 10 * s };
+}
+
+function legendPartSize(ctx: Ctx, spec: LegendSpec, s: number, rampH: number) {
   ctx.font = font(11.5 * s, 600);
   let w = ctx.measureText(spec.title).width;
   ctx.font = font(11.5 * s);
@@ -96,7 +106,7 @@ export function legendSize(ctx: Ctx, spec: LegendSpec, s: number) {
   if (spec.zeroLabel) w = Math.max(w, 20 * s + ctx.measureText(spec.zeroLabel).width);
   const tickW = Math.max(...spec.legend.ticks.map((t) => ctx.measureText(fmtTick(t)).width), 10 * s);
   w = Math.max(w, 14 * s + 8 * s + tickW);
-  const h = 10 * s + 16 * s + (spec.sub ? 18 * s : 0) + 160 * s + (spec.zeroLabel ? 22 * s : 0) + 10 * s;
+  const h = 10 * s + 16 * s + (spec.sub ? 18 * s : 0) + rampH + (spec.zeroLabel ? 22 * s : 0) + 10 * s;
   return { w: w + 20 * s, h };
 }
 
@@ -106,6 +116,7 @@ export function legendSize(ctx: Ctx, spec: LegendSpec, s: number) {
  */
 export function drawLegend(ctx: Ctx, spec: LegendSpec, x: number, y: number, s: number, rtl: boolean, backing = true) {
   const { w, h } = legendSize(ctx, spec, s);
+  const rampH = (spec.also ? 90 : 160) * s;
   if (backing) {
     ctx.fillStyle = BACKING;
     roundRect(ctx, x, y, w, h, 8 * s);
@@ -114,6 +125,13 @@ export function drawLegend(ctx: Ctx, spec: LegendSpec, x: number, y: number, s: 
     ctx.lineWidth = Math.max(1, s);
     ctx.stroke();
   }
+  const first = drawLegendPart(ctx, spec, x, y, w, s, rtl, rampH);
+  if (spec.also) drawLegendPart(ctx, spec.also, x, y + first - 10 * s, w, s, rtl, rampH);
+  return { w, h };
+}
+
+/** One scale inside the legend box; returns its height. */
+function drawLegendPart(ctx: Ctx, spec: LegendSpec, x: number, y: number, w: number, s: number, rtl: boolean, rampH: number): number {
   const pad = 10 * s;
   const x0 = x + pad, x1 = x + w - pad;
   let cy = y + pad;
@@ -132,7 +150,7 @@ export function drawLegend(ctx: Ctx, spec: LegendSpec, x: number, y: number, s: 
     cy += 18 * s;
   }
   // The ramp and ticks stay left-to-right in both languages, as on screen.
-  const rampH = 160 * s, rampW = 14 * s;
+  const rampW = 14 * s;
   const L = spec.legend;
   const steps = Math.max(2, Math.round(rampH));
   for (let i = 0; i < steps; i++) {
@@ -168,7 +186,7 @@ export function drawLegend(ctx: Ctx, spec: LegendSpec, x: number, y: number, s: 
     textSetup(ctx, rtl);
     ctx.fillText(spec.zeroLabel, rtl ? sx - 6 * s : sx + 20 * s, cy + 13 * s);
   }
-  return { w, h };
+  return legendPartSize(ctx, spec, s, rampH).h;
 }
 
 // ------------------------------------------------------------------ header and north arrow

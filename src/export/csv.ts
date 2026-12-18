@@ -24,10 +24,13 @@ export function csvLine(cells: Cell[]): string {
   return cells.map(csvField).join(",");
 }
 
-/** A "# ..." comment line, quoted as one field if it would otherwise split into columns. */
+/**
+ * A "# ..." comment line. Never quoted: it must start with "#" so a reader
+ * with comment="#" (pandas, R, numpy) skips it whole. Double quotes become
+ * single quotes, CR/LF become spaces.
+ */
 export function csvComment(text: string): string {
-  const s = `# ${text}`.replace(/[\r\n]+/g, " ");
-  return /[",]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  return `# ${text}`.replace(/[\r\n]+/g, " ").replace(/"/g, "'");
 }
 
 export const BOM = "﻿";

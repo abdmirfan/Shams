@@ -36,7 +36,8 @@ export const GIVONI_LIMITS = {
   // 20-27 °C (summer); "elevations of 2 °C in the upper temperature limit and
   // 2 g/kg in the upper vapor content" for hot developing countries. So
   // winter 18-27, summer 20-29; the zone drawn is their union, 18-29 °C
-  // (as LDP14). The 20 °C summer lower limit is drawn as a dashed line.
+  // (as LDP14). The 20 °C summer lower limit is not drawn as a line of its own; it
+  // only bounds the natural-ventilation zone on the left above the comfort zone.
   comfortTmin: 18,
   comfortTminSummer: 20,
   comfortTmax: 29,

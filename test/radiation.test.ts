@@ -15,6 +15,9 @@ const EPW = parseEpw(readFileSync(new URL("../data/epw/2026.2/IRQ_Baghdad_ERA5-S
 const YEAR = { startMonth: 1, startDay: 1, endMonth: 12, endDay: 31 };
 const SKY = cumulativeSky(EPW, YEAR);
 const SKY2 = cumulativeSky(EPW, YEAR, { density: 2 });
+// The shipped default release (data/epw/releases.json), for the open-ground check too.
+const DEFAULT = (JSON.parse(readFileSync(new URL("../data/epw/releases.json", import.meta.url), "utf8")) as { default: string }).default;
+const EPW_D = parseEpw(readFileSync(new URL(`../data/epw/${DEFAULT}/IRQ_Baghdad_ERA5-Shams_${DEFAULT}.epw`, import.meta.url), "utf8"));
 
 const bit = (bits: Uint32Array, cell: number, W: number, j: number) => (bits[cell * W + (j >>> 5)] >>> (j & 31)) & 1;
 
@@ -72,8 +75,8 @@ describe("visibility", () => {
 });
 
 describe("incident radiation", () => {
-  it("open ground gets the climate file's global horizontal total (within 1 %)", () => {
-    for (const sky of [SKY, SKY2]) {
+  it("open ground gets the climate file's global horizontal total (within 1 %), 2026.2 and the default release", () => {
+    for (const sky of [SKY, SKY2, cumulativeSky(EPW_D, YEAR), cumulativeSky(EPW_D, YEAR, { density: 2 })]) {
       const dirs = radiationDirections(sky.patches);
       const g = groundGrid(new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(4, 4, 0)), 1, { margin: 0 });
       const bits = computeVisibility(g.centroids, g.normals, dirs, null, { twoSided: false });

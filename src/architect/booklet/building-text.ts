@@ -23,6 +23,10 @@ export const texts = (ls: Line[]) => ls.map((l) => l.text);
 
 /** A wall direction is described when it holds at least this share of the wall area. */
 export const MAIN_WALL_SHARE = 0.05;
+/** A wall direction gets a row in the tables when it holds at least this share of the wall area (not 1 m² of a tank). */
+export const TABLE_WALL_SHARE = 0.02;
+/** The hidden surfaces are mentioned when they hold at least this share of the analysed surface (or 10 m²). */
+export const HIDDEN_NOTE_SHARE = 0.02;
 /** Ground "shaded on the summer day": less than this many hours of sun on 21 June. */
 export const SHADE_HOURS = 2;
 /** Ground "with winter sun": at least this many hours of sun on 21 December. */
@@ -34,6 +38,23 @@ export const OPEN_ROOF_SVF = 0.9;
 
 export function wallArea(s: BuildingStudy): number {
   return WALL_DIRS.reduce((a, d) => a + (s.area[d] ?? 0), 0);
+}
+
+/** Area of the hidden cells (building.ts isHidden), all and walls only (|n_z| ≤ 0.5), m². */
+export function hiddenArea(s: BuildingStudy): { all: number; walls: number } {
+  const hi = GROUPS.indexOf("hidden");
+  let all = 0, walls = 0;
+  s.grids.forEach((g, k) => {
+    const gr = s.groups[k];
+    for (let c = 0; c < g.count; c++) if (gr[c] === hi) { all += g.areas[c]; if (Math.abs(g.normals[3 * c + 2]) <= 0.5) walls += g.areas[c]; }
+  });
+  return { all, walls };
+}
+
+/** Whether a hidden area is worth a sentence: HIDDEN_NOTE_SHARE of the exposed walls and roof plus it, and at least 10 m². */
+function hiddenWorthNote(s: BuildingStudy, a: number): boolean {
+  const seen = wallArea(s) + (s.area.roof ?? 0);
+  return a >= 10 && a >= HIDDEN_NOTE_SHARE * (seen + a);
 }
 
 /** Wall directions with at least MAIN_WALL_SHARE of the wall area, in compass order. */
@@ -97,6 +118,8 @@ export function sunText(L: Lang, s: BuildingStudy): Line[] {
   }
   const dark = mainWalls(s).filter((d) => s.sunDec.groups[d] && s.sunDec.groups[d]!.max === 0);
   if (dark.length) out.push(ln("wall", fill(P.decNoSun, { walls: capital(L, list(L, dark.map((d) => B.walls[d]))) }), "cool"));
+  const hid = hiddenArea(s).all;
+  if (hiddenWorthNote(s, hid)) out.push(ln("info", fill(P.hidden, { area: num(L, hid), row: B.groups.hidden })));
   return out;
 }
 
@@ -219,10 +242,22 @@ export function pvTiles(L: Lang, pv: SolarStudy): Tile[] {
   return out;
 }
 
-/** Rows of a per-direction table: every wall direction with area, the roof, then the ground. */
+/** Wall directions of the tables: at least TABLE_WALL_SHARE of the (exposed) wall area. */
+export function tableWalls(s: BuildingStudy): WallDir[] {
+  const tot = wallArea(s);
+  return WALL_DIRS.filter((d) => (s.area[d] ?? 0) > 0 && (s.area[d] ?? 0) >= TABLE_WALL_SHARE * tot);
+}
+
+/**
+ * Rows of a per-direction table: the wall directions of tableWalls, the roof, then the ground; last
+ * the surfaces that see no sky (area only, building.ts "hidden") when they are worth a note.
+ */
 export function tableGroups(s: BuildingStudy, withGround: boolean): GroupKey[] {
-  const ws = WALL_DIRS.filter((d) => (s.area[d] ?? 0) > 0);
-  return [...ws, ...((s.area.roof ?? 0) > 0 ? ["roof" as const] : []), ...(withGround && (s.area.ground ?? 0) > 0 ? ["ground" as const] : [])];
+  const hid = hiddenArea(s).all;
+  return [
+    ...tableWalls(s), ...((s.area.roof ?? 0) > 0 ? ["roof" as const] : []), ...(withGround && (s.area.ground ?? 0) > 0 ? ["ground" as const] : []),
+    ...(hiddenWorthNote(s, hid) ? ["hidden" as const] : []),
+  ];
 }
 
 /** "For your building" note on the temperature page. */
@@ -322,6 +357,8 @@ export function windText(L: Lang, s: BuildingStudy, data: BookletData, rosesPage
       opp: num(L, sum(lee)), lwalls: lee.length ? list(L, named(lee).map(dname)) : "–",
     })));
     else out.push(ln("wall", P.noWindward));
+    const party = hiddenArea(s).walls;
+    if (hiddenWorthNote(s, party)) out.push(ln("wall", fill(P.party, { area: num(L, party) })));
     out.push(ln("wind", P.cross));
     const sp = windSpeeds(s, data);
     if (sp) {
@@ -362,9 +399,11 @@ export function radCompare(s: BuildingStudy, data: BookletData): { dir: "N" | "E
 export function guidelineNote(L: Lang, s: BuildingStudy, g: Guideline, data: BookletData): string | null {
   const B = bs(L), N = B.guideNotes;
   const area = (ds: WallDir[]) => ds.reduce((a, d) => a + (s.area[d] ?? 0), 0);
+  // Means over the main exposed walls only (a 1 m² return or a party wall says nothing about a side).
+  const main = mainWalls(s);
   const wmean = (m: StudyMap, ds: WallDir[]) => {
     let a = 0, v = 0;
-    for (const d of ds) { const x = m.groups[d]; if (x) { a += x.area; v += x.area * x.mean; } }
+    for (const d of ds) { const x = main.includes(d) ? m.groups[d] : undefined; if (x) { a += x.area; v += x.area * x.mean; } }
     return a > 0 ? v / a : null;
   };
   const tot = wallArea(s);

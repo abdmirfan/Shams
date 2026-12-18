@@ -152,3 +152,19 @@ describe("UTCI", () => {
     expect(ms).toBeLessThan(100);
   });
 });
+
+describe("air at the 50 °C limit (audit ACC-1: hours above it are evaluated at 50 °C)", () => {
+  it("over the whole valid range of T_mrt − Ta, wind and vapour pressure, UTCI at 50 °C air is above 40.6 °C (very strong heat stress)", () => {
+    const es = utciVapourPressureKPa(50, 100);
+    let min = Infinity, n = 0;
+    for (let d = -30; d <= 70; d += 2.5) for (let va = 0.5; va <= 17; va += 0.25) for (let pa = 0.05; pa <= 5; pa += 0.15) {
+      const rh = (100 * pa) / es;
+      if (!utciValid(50, 50 + d, va, rh)) continue;
+      min = Math.min(min, utci(50, 50 + d, va, rh));
+      n++;
+    }
+    expect(n).toBeGreaterThan(50000);
+    expect(min).toBeGreaterThan(40.6);
+    expect(min).toBeGreaterThan(38); // so an hour above 50 °C air always counts as very strong heat stress
+  });
+});

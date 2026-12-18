@@ -8,7 +8,16 @@
  * - Precision: web-ifc's COORDINATE_TO_ORIGIN moves georeferenced models to
  *   the origin in double precision; we report the offset as sourceOrigin.
  * - Layers: "<storey> / <IFC class>", e.g. "Ground Floor / IfcWall".
- * - IfcSpace and IfcOpeningElement are skipped.
+ * - IfcSpace, IfcSpatialZone and openings are skipped: room and zone volumes
+ *   are not building parts (an IfcSpatialZone drawn as a transparent box was
+ *   taken for opaque glass around the whole house, review IMP-9).
+ * - Roles by class, not by the container's name: IfcSite and
+ *   IfcGeographicElement start as context, everything else as analysis (a
+ *   roof contained in an IfcSite named "house - site" is still the house).
+ * - Ground and north (review IMP-2, IMP-3): the ground floor storey (the
+ *   lowest storey at or above elevation 0) is the ground reference
+ *   (report.groundAuto); true north comes from the model context's TrueNorth,
+ *   else from IfcMapConversion's x axis (report.northFromFile).
  * - Envelope filter (default on): furniture and building services
  *   (IfcFurnishingElement, IfcDistributionElement and every subtype: flow
  *   terminals, segments, fittings, controllers, sensors...) are left out: they
@@ -22,21 +31,29 @@
  */
 import type { IfcAPI } from "web-ifc";
 import { DEFAULT_SOURCE_MATERIAL, PartCollector } from "./parts";
-import type { ImportReport, ParseOptions, ProgressFn, SourceMaterial, Units } from "./types";
-import { ImportError } from "./types";
+import type { ImportReport, ParseOptions, ProgressFn, Role, SourceMaterial, Units } from "./types";
+import { ImportError, UNIT_SCALE } from "./types";
+import { northAngle } from "../link/format";
 import { GLASS_OPACITY } from "./glass";
 
 // Type codes from web-ifc's schema (stable across versions; checked in tests).
 export const IFC = {
   SPACE: 3856911033,
+  SPATIAL_ZONE: 463610769,
   OPENING: 3588315303,
+  OPENING_STANDARD_CASE: 3079942009,
+  STOREY: 3124254112,
+  GEOMETRIC_CONTEXT: 3448662350,
+  MAP_CONVERSION: 3057273783,
   SIUNIT: 448429030,
   CONVERSIONUNIT: 2889183280,
   REL_CONTAINED: 3242617779,
   REL_AGGREGATES: 160246688,
   REL_ASSOCIATES_MATERIAL: 2655215786,
 };
-export const SKIPPED_IFC_TYPES = new Set([IFC.SPACE, IFC.OPENING]);
+export const SKIPPED_IFC_TYPES = new Set([IFC.SPACE, IFC.SPATIAL_ZONE, IFC.OPENING, IFC.OPENING_STANDARD_CASE]);
+/** Classes that start as context (cast shade, get no results). */
+export const CONTEXT_IFC_CLASSES = new Set(["IFCSITE", "IFCGEOGRAPHICELEMENT"]);
 
 /**
  * Interior / services classes left out by default (upper case, as IFC files
@@ -101,7 +118,7 @@ const val = (x: unknown): unknown => (x && typeof x === "object" && "value" in (
 
 export function readIfc(
   api: IfcAPI, bytes: Uint8Array, collector: PartCollector, report: ImportReport, onProgress?: ProgressFn, opts: ParseOptions = {},
-): { preOffset: [number, number, number] } {
+): { preOffset: [number, number, number]; layerRoles: Record<string, Role> } {
   let model: number;
   try {
     model = api.OpenModel(bytes, { COORDINATE_TO_ORIGIN: true });
@@ -121,7 +138,11 @@ export function readIfc(
       if (val(l.UnitType) === "LENGTHUNIT") units = ifcUnits(null, val(l.Name) as string) ?? units;
     }
     report.units = units ?? "m";
-    if (!units) report.warnings.push("IFC length unit not found; read as metres.");
+    if (!units) report.warnings.push("ifcNoUnit");
+    const ground = ifcGroundStorey(api, model, UNIT_SCALE[report.units]);
+    if (ground) report.groundAuto = ground;
+    const north = ifcNorth(api, model);
+    if (north) report.northFromFile = north;
 
     // Storeys: contained elements, then parts of aggregated elements.
     const storeyOf = new Map<number, string>();
@@ -159,6 +180,7 @@ export function readIfc(
     const classNames = new Map<number, string>();
     const seen = new Set<number>();
     const excludedSeen = new Set<number>();
+    const layerRoles: Record<string, Role> = {};
     api.StreamAllMeshes(model, (mesh, index, total) => {
       const eid = mesh.expressID;
       const type = api.GetLineType(model, eid) as number;
@@ -177,6 +199,7 @@ export function readIfc(
         return;
       }
       const layer = ifcLayerName(storeyOf.get(eid), cls);
+      layerRoles[layer] ??= CONTEXT_IFC_CLASSES.has(cls.toUpperCase()) ? "context" : "analysis";
       let objectId = `#${eid}`, name = "";
       try {
         const line = api.GetLine(model, eid, false) as Record<string, unknown>;
@@ -239,10 +262,80 @@ export function readIfc(
     const cm = api.GetCoordinationMatrix(model);
     // Applied offset in web-ifc's Y-up frame; what was subtracted, in Z-up file axes.
     const t = [-(cm[12] ?? 0), -(cm[13] ?? 0), -(cm[14] ?? 0)];
-    return { preOffset: [t[0], -t[2], t[1]] };
+    return { preOffset: [t[0], -t[2], t[1]], layerRoles };
   } finally {
     api.CloseModel(model);
   }
+}
+
+const num = (x: unknown): number | null => {
+  const v = val(x);
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+};
+
+/**
+ * The ground reference of an IFC model: the ground floor storey, i.e. the lowest storey whose
+ * elevation is at or above 0 (Keller −2.90, Erdgeschoss 0 → Erdgeschoss; T/FDN −1.25, Level 1 0 →
+ * Level 1; Kellergeschoss −2.56, Erdgeschoss +0.18 → Erdgeschoss). Its height is the z of its
+ * placement in the file (file units, absolute), else its Elevation. Storeys without an Elevation
+ * are left out (an Allplan "Dach" with none sits at 0). Null: no such storey (base on the lowest
+ * point, as for mesh files).
+ */
+export function ifcGroundStorey(api: IfcAPI, model: number, metresPerUnit: number): { at: number; storey: string } | null {
+  const tol = 0.01 / metresPerUnit; // 1 cm below 0 still counts as 0
+  let best: { at: number; storey: string } | null = null;
+  for (const id of iter(api.GetLineIDsWithType(model, IFC.STOREY))) {
+    let l: Record<string, unknown>;
+    try { l = api.GetLine(model, id, false) as Record<string, unknown>; } catch { continue; }
+    const elev = num(l.Elevation);
+    if (elev == null) continue;
+    let z = elev;
+    const placement = val(l.ObjectPlacement);
+    if (typeof placement === "number") {
+      try {
+        const m = api.GetWorldTransformMatrix(model, placement);
+        if (m && Number.isFinite(m[14])) z = m[14];
+      } catch { /* keep the elevation */ }
+    }
+    if (elev < -tol) continue;
+    if (!best || z < best.at) best = { at: z, storey: String(val(l.Name) || val(l.LongName) || `#${id}`) };
+  }
+  return best;
+}
+
+/**
+ * True north of an IFC model as Noor's north angle (degrees counter-clockwise from model +Y,
+ * link/format.ts northAngle): the TrueNorth of the 3D model context (ContextType "Model" first),
+ * else IfcMapConversion, whose x axis (XAxisAbscissa, XAxisOrdinate) is the model's x axis in
+ * the map's grid (east, north): grid north is then (ordinate, abscissa) in model axes. A TrueNorth
+ * along +Y does not stop the IfcMapConversion fallback; a north along +Y (angle 0) is not reported.
+ */
+const NORTH_EPS = 0.01;
+export function ifcNorth(api: IfcAPI, model: number): { angle: number; source: "trueNorth" | "mapConversion" } | null {
+  const line = (id: number) => { try { return api.GetLine(model, id, false) as Record<string, unknown>; } catch { return null; } };
+  const contexts = iter(api.GetLineIDsWithType(model, IFC.GEOMETRIC_CONTEXT)).map(line).filter((l): l is Record<string, unknown> => !!l);
+  contexts.sort((a, b) => Number(val(b.ContextType) === "Model") - Number(val(a.ContextType) === "Model"));
+  for (const c of contexts) {
+    const ref = val(c.TrueNorth);
+    if (typeof ref !== "number") continue;
+    const d = line(ref);
+    const r = Array.isArray(d?.DirectionRatios) ? (d!.DirectionRatios as unknown[]).map(num) : [];
+    if (r.length < 2 || r[0] == null || r[1] == null) continue;
+    const a = northAngle([r[0], r[1]]);
+    // A TrueNorth along +Y is many exporters' default (e.g. (6E-17, 1)), not a statement: fall
+    // through to IfcMapConversion (review IMP-3).
+    if (a != null && Math.abs(a) >= NORTH_EPS) return { angle: a, source: "trueNorth" };
+  }
+  let maps: number[] = [];
+  try { maps = iter(api.GetLineIDsWithType(model, IFC.MAP_CONVERSION)); } catch { /* IFC2x3: none */ }
+  for (const id of maps) {
+    const m = line(id);
+    const ax = num(m?.XAxisAbscissa), ay = num(m?.XAxisOrdinate);
+    if (ax == null || ay == null) continue;
+    const a = northAngle([ay, ax]);
+    if (a != null) return Math.abs(a) < NORTH_EPS ? null : { angle: a, source: "mapConversion" };
+  }
+  return null;
 }
 
 /**

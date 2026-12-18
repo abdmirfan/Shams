@@ -179,6 +179,11 @@ export class MassingPanel {
     this.render();
   }
 
+  /** Another tool's panel is on screen: late model changes or results must not repaint it with the massing panel (UI-1). */
+  leavePanel() {
+    this.root = null;
+  }
+
   setActive(on: boolean) {
     this.active = on;
     this.ensureEditor();

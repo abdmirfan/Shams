@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { epwLabel, HOURS, meanOf, parseEpw, EpwError } from "../src/climate/epw";
 import { dewPoint, enthalpy, satPressure, satW, stateFromRh, wetBulb, wFromRh, rhFromW, pressureAtElevation } from "../src/climate/psychro";
-import { adaptiveAshrae55, monthlyAdaptive, pmv, prevailingMeans, givoniHours, givoniZonesAt, GIVONI_ZONES } from "../src/climate/comfort";
+import { adaptiveAshrae55, coolingEffect, inAshrae55Range, monthlyAdaptive, pmv, pmvAshrae55, prevailingMeans, givoniHours, givoniZonesAt, GIVONI_ZONES, standardEffectiveTemperature } from "../src/climate/comfort";
+import { sunPosition } from "../src/solar/noaa";
 import { hourlyHumidityRatio, hourMask, monthlyStats, sectorOf, windRose } from "../src/climate/stats";
 
 const DIR = "data/epw/2026.2/";
@@ -210,6 +211,64 @@ describe("PMV / PPD (ISO 7730)", () => {
   });
 });
 
+describe("PMV at elevated air speed: ASHRAE 55-2020 SET cooling effect (audit ACC-2)", () => {
+  it("summer cases of the audit match Ladybug: 30/30/26 °C at 0.8 m/s, met 1.2, clo 0.5, RH 50", () => {
+    // ta, tr, Ladybug PMV (pmv.csv); plain ISO PMV was +1.22, +0.40, +0.01.
+    for (const [ta, tr, P] of [[30, 30, 0.5], [28, 28, -0.07], [26, 30, -0.37]]) {
+      const r = pmvAshrae55({ ta, tr, vel: 0.8, rh: 50, met: 1.2, clo: 0.5 });
+      expect(Math.abs(r.pmv - P)).toBeLessThan(0.01);
+      expect(r.ce).toBeGreaterThan(3);
+    }
+  });
+  it("still air is plain PMV; the cooling effect is 0 at 0.1 m/s and grows with speed", () => {
+    const base = { ta: 28, tr: 28, rh: 50, met: 1.2, clo: 0.5 };
+    expect(pmvAshrae55({ ...base, vel: 0.1 })).toEqual({ ...pmv({ ...base, vel: 0.1 }), ce: 0 });
+    const ce = [0.2, 0.4, 0.8, 1.5].map((vel) => coolingEffect({ ...base, vel }));
+    for (let k = 1; k < ce.length; k++) expect(ce[k]).toBeGreaterThan(ce[k - 1]);
+    // The CE definition: same SET in still air at ta − CE, tr − CE.
+    const s = standardEffectiveTemperature({ ...base, vel: 0.8 });
+    expect(standardEffectiveTemperature({ ...base, ta: 28 - ce[2], tr: 28 - ce[2], vel: 0.1 })).toBeCloseTo(s, 2);
+  });
+  it("SET vs Ladybug over the whole grid (2376 cases): median within 0.01 K, 95 % within 0.03 K", () => {
+    const rows = csv("pmv.csv");
+    const e = rows.map(([ta, tr, vel, rh, met, clo, , , S]) => Math.abs(standardEffectiveTemperature({ ta, tr, vel, rh, met, clo }) - S)).sort((a, b) => a - b);
+    expect(e.length).toBe(2376);
+    expect(e[e.length >> 1]).toBeLessThan(0.01);
+    expect(e[Math.floor(0.95 * e.length)]).toBeLessThan(0.03);
+    expect(e[e.length - 1]).toBeLessThan(1); // the cold, lightly dressed and the sweat-limited corners (Methods says so)
+  });
+  it("PMV above 0.1 m/s vs Ladybug (1782 cases): median 0.002, 95 % within 0.02, all within 0.3; within 0.1 where |PMV| ≤ 1", () => {
+    const rows = csv("pmv.csv").filter((r) => r[2] > 0.1);
+    expect(rows.length).toBe(1782);
+    const e: number[] = [];
+    let near = 0;
+    for (const [ta, tr, vel, rh, met, clo, P] of rows) {
+      const d = Math.abs(pmvAshrae55({ ta, tr, vel, rh, met, clo }).pmv - P);
+      e.push(d);
+      if (Math.abs(P) <= 1) near = Math.max(near, d);
+    }
+    e.sort((a, b) => a - b);
+    expect(e[e.length >> 1]).toBeLessThan(0.002);
+    expect(e[Math.floor(0.95 * e.length)]).toBeLessThan(0.02);
+    expect(e[e.length - 1]).toBeLessThan(0.3);
+    expect(near).toBeLessThan(0.1);
+  });
+  it("range flag follows the method: ASHRAE 55-2020 limits with a fan, ISO 7730 in still air (review)", () => {
+    const fan = { ta: 32, tr: 32, vel: 0.8, rh: 40, met: 1.2, clo: 0.5 };
+    expect(pmvAshrae55(fan).inRange).toBe(true);           // ISO would flag 32 °C air
+    expect(pmv(fan).inRange).toBe(false);
+    expect(inAshrae55Range({ ...fan, ta: 40, tr: 40, rh: 30 })).toBe(true);  // pa ≈ 2.2 kPa
+    expect(pmvAshrae55({ ...fan, ta: 41 }).inRange).toBe(false);
+    expect(pmvAshrae55({ ...fan, met: 2.5 }).inRange).toBe(false);  // ISO allows up to 4 met
+    expect(pmvAshrae55({ ...fan, clo: 1.8 }).inRange).toBe(false);
+    expect(pmvAshrae55({ ...fan, vel: 2 }).inRange).toBe(false);
+    expect(pmvAshrae55({ ...fan, rh: 70, ta: 35, tr: 35 }).inRange).toBe(false); // pa > 2.7 kPa
+    const still = { ...fan, vel: 0.1 };
+    expect(pmvAshrae55(still).inRange).toBe(false);         // still air keeps ISO's 30 °C limit
+    expect(pmvAshrae55({ ...still, ta: 28, tr: 28 }).inRange).toBe(true);
+  });
+});
+
 describe("adaptive comfort, ASHRAE 55-2020", () => {
   it("neutral temperature vs Ladybug reference, exact to 0.01", () => {
     for (const [tp, n] of csv("adaptive.csv")) expect(adaptiveAshrae55(tp).neutral).toBeCloseTo(n, 2);
@@ -230,6 +289,46 @@ describe("adaptive comfort, ASHRAE 55-2020", () => {
     expect(m[7].inRange).toBe(false);
     expect(m[0].inRange).toBe(true);
     expect(m[6].tPrevailing).toBeGreaterThan(33.5);
+  });
+});
+
+describe("shipped default climate release: internal consistency (audit ACC-4)", () => {
+  const manifest = JSON.parse(readFileSync("data/epw/releases.json", "utf8")) as { default: string; releases: { release: string; files: string[] }[] };
+  const rel = manifest.default;
+  const files = manifest.releases.find((r) => r.release === rel)!.files;
+  it("GHI = DNI × cos z + DHI in every daylight hour of every city file (sun at hh:30), within 5 W/m²", () => {
+    expect(files.length).toBe(18);
+    let worst = 0, where = "";
+    for (const f of files) {
+      const d = parseEpw(readFileSync(`data/epw/${rel}/${f}`, "utf8"));
+      const { lat, lon, tz } = d.location;
+      for (let i = 0; i < HOURS; i++) {
+        const day = Math.floor(i / 24), hh = (i % 24) + 0.5;
+        const alt = sunPosition(Date.UTC(2026, 0, 1) + day * 86_400_000 + (hh - tz) * 3_600_000, lat, lon).trueAltitude;
+        const cz = Math.max(0, Math.sin((alt * Math.PI) / 180));
+        const e = Math.abs(d.dni[i] * cz + d.dhi[i] - d.ghi[i]);
+        if (e > worst) { worst = e; where = `${f} hour ${i}`; }
+      }
+    }
+    console.log(`[climate] ${rel}: worst |DNI cos z + DHI - GHI| ${worst.toFixed(2)} W/m2 (${where})`);
+    expect(worst).toBeLessThan(5);
+  });
+  it("Baghdad annual sums equal the release's build report (which Methods quotes)", () => {
+    const d = parseEpw(readFileSync(`data/epw/${rel}/IRQ_Baghdad_ERA5-Shams_${rel}.epw`, "utf8"));
+    const rep = JSON.parse(readFileSync(`data/epw/${rel}/IRQ_Baghdad_ERA5-Shams_${rel}_report.json`, "utf8")).annual;
+    const kwh = (a: ArrayLike<number>) => { let t = 0; for (let i = 0; i < a.length; i++) t += a[i]; return t / 1000; };
+    expect(kwh(d.ghi)).toBeCloseTo(rep.ghi_kWh_m2, 0);
+    expect(kwh(d.dni)).toBeCloseTo(rep.dni_kWh_m2, 0);
+    expect(kwh(d.dhi)).toBeCloseTo(rep.dhi_kWh_m2, 0);
+  });
+});
+
+describe("adaptive comfort on the shipped climate file (audit ACC-5)", () => {
+  it("Baghdad, default release: June to September are outside the model, as the Methods page says", () => {
+    const rel = JSON.parse(readFileSync("data/epw/releases.json", "utf8")).default as string;
+    const d = parseEpw(readFileSync(`data/epw/${rel}/IRQ_Baghdad_ERA5-Shams_${rel}.epw`, "utf8"));
+    const out = monthlyAdaptive(d).flatMap((m, i) => (m.inRange ? [] : [i + 1]));
+    expect(out).toEqual([6, 7, 8, 9]);
   });
 });
 

@@ -11,6 +11,7 @@
  * 4. The map shows kWh per m2 of surface or kWh per kWp; the summary box, the
  *    two charts and the CSV files come from the same result.
  */
+import { gridErrorText } from "../griderror";
 import * as THREE from "three";
 import {
   analysisPool,
@@ -29,7 +30,7 @@ import {
   type SunHoursPool,
 } from "../../analysis";
 import { STACKED_FACES } from "../../analysis/context";
-import { collectMeshInputs, drawGeometry } from "../../analysis/prepare";
+import { collectMeshInputs, drawGeometry, modelGroundZ } from "../../analysis/prepare";
 import { loadBuiltinClimate } from "../../climate/builtin";
 import { csvParts, type Cell } from "../../export/csv";
 import { APP_VERSION, ERA5_CITATION, ERA5_CREDIT } from "../../export/credits";
@@ -422,6 +423,7 @@ export class PvPanel implements AnalysisPanel {
       legendTitle: this.legendTitle(r), zeroLabel: T.legendGrey, unit, decimals: 0, climateUsed: true,
       sunFormula: "noaa", colourSet: r.legend.palette ?? "original", rayOffset: 0.1,
       fileWord: T.fileWord,
+      headline: this.headlineRows(r).slice(0, 5), // all but the inverter mean: the sheet's statistics box is small
       sheet: {
         title: S.title, map: S.map, stats: this.legendTitle(r), unitsValue: fmt(S.unitsValue, { r: unit, u: "{u}" }),
         method: fmt(thermal ? S.methodThermal : S.methodPv, { c: r.climateLabel, s: len(r.size), l: fnum(100 * r.run.lossFraction, 1), m: thermal ? T.collectorNames[r.used.collector] : T.moduleNames[r.used.module] }),
@@ -619,26 +621,34 @@ export class PvPanel implements AnalysisPanel {
     return d;
   }
 
+  /** The panel's headline results as [label, value] pairs (shown in the panel and printed on the PDF sheet). */
+  private headlineRows(r: Result): [string, string][] {
+    const T = t().pv;
+    const sys = r.run.system;
+    const th = r.run;
+    return r.used.mode === "thermal"
+      ? [
+        [T.annualHeat, energyText(sys.annual)],
+        [T.collectorArea, `${fnum(sys.area, 1)} m²`],
+        [T.heatPerArea, sys.area > 0 ? `${fnum(sys.annual / sys.area)} kWh/m²` : "–"],
+      ]
+      : [
+        [T.capacity, `${fnum(sys.kWp, 1)} kWp`],
+        [T.panelArea, `${fnum(sys.area, 1)} m²`],
+        [T.annualAc, energyText(sys.annual)],
+        [T.specificYield, sys.kWp > 0 ? `${fnum(sys.specificYield)} kWh/kWp` : "–"],
+        [T.lossesApplied, `${fnum(100 * th.lossFraction, 1)} %`],
+        [T.inverterMean, `${fnum(100 * th.inverterMean, 1)} %`],
+      ];
+  }
+
   private resultsEl(r: Result, busy: boolean): HTMLElement[] {
     const T = t().pv;
     const sys = r.run.system;
     const thermal = r.used.mode === "thermal";
     const th = r.run;
     const out: HTMLElement[] = [h("h3", {}, T.results)];
-    const rows: HTMLElement[] = thermal
-      ? [
-        row(T.annualHeat, energyText(sys.annual)),
-        row(T.collectorArea, `${fnum(sys.area, 1)} m²`),
-        row(T.heatPerArea, sys.area > 0 ? `${fnum(sys.annual / sys.area)} kWh/m²` : "–"),
-      ]
-      : [
-        row(T.capacity, `${fnum(sys.kWp, 1)} kWp`),
-        row(T.panelArea, `${fnum(sys.area, 1)} m²`),
-        row(T.annualAc, energyText(sys.annual)),
-        row(T.specificYield, sys.kWp > 0 ? `${fnum(sys.specificYield)} kWh/kWp` : "–"),
-        row(T.lossesApplied, `${fnum(100 * th.lossFraction, 1)} %`),
-        row(T.inverterMean, `${fnum(100 * th.inverterMean, 1)} %`),
-      ];
+    const rows: HTMLElement[] = this.headlineRows(r).map(([k, v]) => row(k, v));
     rows.push(
       row(T.usableCells, fmt(T.usableOf, { n: fnum(countUsable(r)), m: fnum(r.eligible) })),
       row(T.cells, `${fnum(r.cells)} · ${len(r.size)}`),
@@ -720,7 +730,7 @@ export class PvPanel implements AnalysisPanel {
       const meshes = collectMeshInputs(model);
       if (!meshes.some((m) => m.blocker)) throw new Error(T.noGeometry);
       const stageLabel = { blockers: TT.stageBlockers, grid: TT.stageGrid, ground: TT.stageGrid };
-      const prep = await pool.prepare({ meshes, cellSize: size, ground: false }, { signal: ctrl.signal, onStage: (st) => this.setStage(stageLabel[st], null) });
+      const prep = await pool.prepare({ meshes, cellSize: size, ground: false, groundZ: modelGroundZ(model) }, { signal: ctrl.signal, onStage: (st) => this.setStage(stageLabel[st], null) });
       const grids = prep.grids;
       const surfaceCells = grids.reduce((n, g) => n + (g.kind === "surface" ? g.count : 0), 0);
       if (!surfaceCells) throw new Error(T.noAnalysis);
@@ -756,7 +766,7 @@ export class PvPanel implements AnalysisPanel {
       this.setStage(TT.stageColours, null);
       await this.draw(ctrl.signal);
     } catch (err) {
-      if ((err as Error)?.name !== "AbortError") this.error = (err as Error)?.message === STACKED_FACES ? t().radiation.stackedFaces : (err as Error)?.message ?? String(err);
+      if ((err as Error)?.name !== "AbortError") this.error = (err as Error)?.message === STACKED_FACES ? t().radiation.stackedFaces : gridErrorText((err as Error)?.message) ?? (err as Error)?.message ?? String(err);
     } finally {
       this.task?.done();
       this.task = null;

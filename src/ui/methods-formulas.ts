@@ -706,6 +706,22 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
         ],
       },
       {
+        en: "Elevated air speed (ASHRAE 55-2020 §5.3.3, Appendix D)", ar: "سرعة الهواء المرتفعة (ASHRAE 55-2020 §5.3.3، الملحق D)",
+        eqs: [
+          {
+            en: "Cooling effect", ar: "التأثير التبريدي",
+            tex: r`\mathrm{SET}\big(t_a - CE,\ \bar t_r - CE,\ 0.1\big) = \mathrm{SET}\big(t_a,\ \bar t_r,\ v_{ar}\big), \qquad v_{ar} > 0.1`,
+            where: [s(r`\mathrm{SET}`, "standard effective temperature of Gagge's two-node model (same humidity, activity and clothing)", "درجة الحرارة الفعّالة القياسية من نموذج غاغ ذي العقدتين (بالرطوبة والنشاط والملابس نفسها)", "°C"), s(r`CE`, "cooling effect of the air speed", "التأثير التبريدي لسرعة الهواء", "K")],
+            noteEn: "Solved for CE ≥ 0 by bisection to 0.0005 K. The two-node model runs 60 one-minute steps from a neutral person, as in the standard's Appendix D program.",
+            noteAr: "تُحل لـ [[CE ≥ 0]] بالتنصيف حتى [[0.0005 K]]. يجري نموذج العقدتين [[60]] خطوة من دقيقة واحدة انطلاقاً من شخص في حالة حياد، كما في برنامج الملحق D من المعيار.",
+          },
+          {
+            en: "PMV with elevated air speed", ar: "PMV مع سرعة هواء مرتفعة",
+            tex: r`\mathrm{PMV}_{55} = \begin{cases} \mathrm{PMV}\big(t_a,\ \bar t_r,\ v_{ar}\big) & v_{ar} \le 0.1 \\ \mathrm{PMV}\big(t_a - CE,\ \bar t_r - CE,\ 0.1\big) & v_{ar} > 0.1 \end{cases}`,
+          },
+        ],
+      },
+      {
         en: "Adaptive comfort (ASHRAE 55-2020 §5.4)", ar: "الراحة التكيفية (ASHRAE 55-2020 §5.4)",
         eqs: [
           {
@@ -1286,8 +1302,8 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
               s(r`a_j;\ p_j,\,q_j,\,r_j,\,u_j`, "coefficient and the powers of T_a, v, D and P_a of term j (the table of Bröde et al. 2012 in src/climate/utci.ts, checked against pythermalcomfort)", "معامل الحد j وأسس [[T_a]] و[[v]] و[[D]] و[[P_a]] فيه (جدول Bröde وآخرين 2012 في [[src/climate/utci.ts]]، مفحوص مقابل pythermalcomfort)", "–"),
               s(r`T_a,\,v_{10}`, "hour-mean air temperature and 10 m wind of the climate file (the same for every person); wind under 0.5 m/s is evaluated at 0.5", "حرارة الهواء ورياح [[10 م]] في ملف المناخ (نفسها لكل شخص)؛ والرياح الأقل من [[0.5 م/ث]] تُقيَّم عند [[0.5]]", "°C, m/s"),
             ],
-            noteEn: "Valid for T_a −50 to 50 °C, D −30 to 70 K, v₁₀ 0.5 to 17 m/s, RH 0 to 100 %, P_a up to 5 kPa; a calm hour is evaluated at 0.5 m/s and counted, any other value outside is left blank.",
-            noteAr: "تصح لـ [[T_a]] من [[−50]] إلى [[50 °م]]، و[[D]] من [[−30]] إلى [[70 K]]، و[[v₁₀]] من [[0.5]] إلى [[17 م/ث]]، والرطوبة من [[0]] إلى [[100 %]]، و[[P_a]] حتى [[5 kPa]]؛ والساعة الهادئة تُقيَّم عند [[0.5 م/ث]] وتُحصى، وأي قيمة أخرى خارج المدى تُترك فارغة.",
+            noteEn: "Valid for T_a −50 to 50 °C, D −30 to 70 K, v₁₀ 0.5 to 17 m/s, RH 0 to 100 %, P_a up to 5 kPa; a calm hour is evaluated at 0.5 m/s and counted; an hour with T_a above 50 °C is evaluated at T_a = 50 °C with its own P_a (always 40.6 °C or more: very strong heat stress or worse, the real value higher); any other value outside is left blank.",
+            noteAr: "تصح لـ [[T_a]] من [[−50]] إلى [[50 °م]]، و[[D]] من [[−30]] إلى [[70 K]]، و[[v₁₀]] من [[0.5]] إلى [[17 م/ث]]، والرطوبة من [[0]] إلى [[100 %]]، و[[P_a]] حتى [[5 kPa]]؛ والساعة الهادئة تُقيَّم عند [[0.5 م/ث]] وتُحصى؛ والساعة التي يزيد فيها [[T_a]] على [[50 °م]] تُقيَّم عند [[T_a = 50 °م]] مع [[P_a]] الخاص بها (دائماً [[40.6 °م]] أو أكثر: إجهاد حراري قوي جداً أو أشد، والقيمة الحقيقية أعلى)؛ وأي قيمة أخرى خارج المدى تُترك فارغة.",
           },
           {
             en: "One hour for every person: seven coefficients and a Horner sum", ar: "ساعة واحدة لكل الأشخاص: سبعة معاملات ومجموع هورنر",

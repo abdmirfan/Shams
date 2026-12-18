@@ -270,7 +270,7 @@ interface Region {
  * not with the neighbour, keeps finely tessellated curved surfaces from
  * creeping into one "plane".
  */
-function buildRegions(t: Tris): Region[] {
+function buildRegions(t: Tris, maxRegions = Infinity): Region[] {
   const { n, p, nrm } = t;
   // Weld corners.
   const weld = new IntHash(3, n * 2);
@@ -291,6 +291,7 @@ function buildRegions(t: Tris): Region[] {
   for (let seed = 0; seed < n; seed++) {
     if (region[seed] >= 0) continue;
     const r = regions.length;
+    if (r >= maxRegions) throw new RangeError(tooManyFacesMessage(maxRegions)); // early: the rest is not read
     const sx = nrm[3 * seed], sy = nrm[3 * seed + 1], sz = nrm[3 * seed + 2];
     const sd = sx * p[9 * seed] + sy * p[9 * seed + 1] + sz * p[9 * seed + 2];
     const members = new I32();
@@ -536,6 +537,19 @@ class GridBuilder {
 }
 
 /**
+ * Error message code of a surface grid refused because its geometries make more separate flat
+ * faces (regions) than the cell limit: `tooManyFaces:<limit>`. Each region needs at least one cell,
+ * so no cell size fits; the panels translate it (ui/griderror.ts, review IMP-6).
+ */
+export const TOO_MANY_FACES = "tooManyFaces";
+export const tooManyFacesMessage = (max: number) => `${TOO_MANY_FACES}:${max}`;
+/** The limit named by a TOO_MANY_FACES message, or null for any other message. */
+export function tooManyFacesLimit(message: string | undefined | null): number | null {
+  const m = /^tooManyFaces:(\d+)$/.exec(message ?? "");
+  return m ? Number(m[1]) : null;
+}
+
+/**
  * Builds a surface grid from world-space geometries (see the file comment).
  * Throws if the geometries make more flat regions than `maxCells`
  * (each region needs at least one cell); simplify or select less geometry.
@@ -544,10 +558,7 @@ export function surfaceGrid(geometries: THREE.BufferGeometry[], cellSize: number
   if (!(cellSize > 0)) throw new RangeError("cell size must be > 0");
   const maxCells = options.maxCells ?? DEFAULT_MAX_CELLS;
   const { tris, dropped } = readTriangles(geometries);
-  const regions = buildRegions(tris);
-  if (regions.length > maxCells) {
-    throw new RangeError(`The selected surfaces have ${regions.length} separate faces, more than the ${maxCells} cell limit. Select fewer surfaces or simplify the model.`);
-  }
+  const regions = buildRegions(tris, maxCells);
   const size = fitSize(regions, cellSize, maxCells);
   const out = new GridBuilder();
   for (const r of regions) gridRegion(r, tris, size, out);

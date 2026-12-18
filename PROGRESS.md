@@ -21,9 +21,22 @@ Dev mode: `npm run tauri dev`, or `npm run dev` for the browser only.
 | 0 | Climate data: Baghdad ERA5 2026.2 EPW (6-month lag, ISO 15927-4) | done (`data/epw/2026.2/`) |
 | 1 | Sun engine + viewport + navigation + sun path + shadows + import | **code done** (incl. display modes, context/analysis roles, time bar options, GPU hint); Windows build paused |
 | 2 | Import formats, walk mode, saved views, sun-hours maps (BVH ray casting) | **in progress**: sun-hours engine done, UI next; import formats in progress |
-| 3 | Climate charts: wind rose, psychrometric, Givoni, PMV/adaptive; EPW loader | **code done** (`src/climate/`, `src/ui/climate.ts`, tests in `test/climate.test.ts`); SET elevated-air-speed PMV and Ladybug zone-hours comparison open |
+| 3 | Climate charts: wind rose, psychrometric, Givoni, PMV/adaptive; EPW loader | **code done** (`src/climate/`, `src/ui/climate.ts`, tests in `test/climate.test.ts`); SET elevated-air-speed PMV done 2026-12-18 (ASHRAE 55-2020 App. D, vs Ladybug); Ladybug zone-hours comparison open |
 | 4 | Radiance: radiation + daylight (bundled engine, licence check first) | **radiation code done** (see Radiation below; licence OK); daylight next; Radiance Windows binaries to fetch + pin on the laptop |
 | 5 | Exports PDF/PNG(transparent)/JPEG/CSV, .shams file, autosave, updater, GPU installer hook | **exports code done** (see Export below); Windows save-dialog write still to test |
+
+## Accuracy audit fixes (2026-12-18, audit ACC-1 to ACC-6)
+- Outdoor comfort: hours with air above 50 °C (UTCI's limit; Baghdad reaches 50.9 °C hour means) are evaluated at 50 °C (`invalid` code 3, always ≥ 40.6 °C UTCI) and count in "hours above 38 °C" and the daily maximum (30 July: 15 hours, was 11); panel/legend/CSV name them. A day with another out-of-range hour has no maximum or count.
+- PMV: `pmvAshrae55` (SET two-node model, cooling effect) above 0.1 m/s in the calculator and chart; `pmv` stays plain ISO 7730. Ladybug pmv.csv: median 0.001, 95 % within 0.02.
+- Methods weather/radiation text is per release from `src/ui/methods-weather.ts`, with numbers from the build reports (`RELEASE_INFO.annual`). The default release (2026.2d) now has gendaymtx and pvlib fixtures and closure tests; tools in `tools/validation/radiance` and `tools/validation/pv`.
+
+## Import audit fixes (2026-12-18, branch fix-import; audit reviews/audit-2026-12-18/import.md)
+- Ground (IMP-2): IFC models are placed with the ground floor storey (lowest storey at or above elevation 0) at z = 0; basements and footings stay below. Model panel: "Ground level (m)" in file heights for every format (default: file ground, else lowest point), saved in the project (`importReport.groundUser`) and re-applied on open. Analyses (`PrepareInput.groundZ`, `modelGroundZ`): ground grid from that ground (site surface up to 2 m below still taken), surface cells more than 5 cm below it get no results; `modelMinZ` and domes never below it.
+- North (IMP-3): IFC TrueNorth (model context first), else IfcMapConversion x axis, sets the north angle on import, with a note (ifc4rac −37°, BSI −60°, Noor's CCW-from-+Y convention); project and re-import keep the user's angle.
+- Units (IMP-4): between mm and cm, mm unless the smallest features read as 10–50 cm in cm (TS and Rust); "check the units" note for guessed units over 60 m tall or 2 km wide with < 50k triangles.
+- OBJ (IMP-1): layer from the last `g`, object name from the last `o` (TS rewrite + Rust `declare`). Context words (IMP-7) are whole words (CamelCase, _, -, Arabic ال/alef folded) with ground/terrain/landscape/topo/road/street/أرض/شارع…; "Ground Floor", "Courtyard_Ground" stay analysis. IFC roles by class (IfcSite, IfcGeographicElement). IfcSpatialZone skipped (IMP-9).
+- Re-import with the IFC services switch keeps roles, glass, materials, groups, ground level and north (IMP-8). Cell limit (IMP-6): refused before the blocker BVH and as soon as the face count passes the limit, translated message (`tooManyFaces:<max>`); single-layer model note. Reader warnings are codes (IMP-11).
+- Review follow-up: ground cells inside IFC buildings (ground at the top of the floor slab) dropped by a second parity test from inside the slab (analysed building only, where covered); ground cells over a void (first surface > 30 cm down) dropped; below-ground surface cells kept when one of 5 sky rays leaves through an opening walled in by the model (sunken courtyard, lightwell, ramp). Duplex IFC: 0 covered ground cells, 0 basement cells. TrueNorth along +Y falls through to IfcMapConversion. Run-together context names split on a curated list (NEIGHBOURBUILDINGS, existingbuildings), Arabic endings (مجاورين، مجاورون، المحيطة). Live-link and massing updates keep the user's ground level and north.
 
 ## Sky & radiation domes (2026-12-18)
 - Panel "Sky & radiation domes" / "قباب السماء والإشعاع" (tab Sun & Shade, ribbon icon "dome"): Ladybug-style Sky Dome, Radiation Dome (best orientation) and Radiation Rose drawn around the building at the centre (default: sky dome only, on top of the highest roof at the model centre; also ground centre or a clicked point). The rose lies at the dome's base; with both domes on, the radiation dome stands beside the sky dome (2.8 radii along +X). Shells at 50 % opacity so the building reads through; the best direction has a plumb line and a trace on the base plane. The sun path is hidden while domes show (`hideSunPaths` handle in sunpath.ts, respected by exports). Radiation period picker, obstruction from the centre via the radiation ray tracer, table of every patch/direction in the panel CSV and in Export > CSV (`ResultExport.csv.table`); PNG/PDF via Export (checked once by hand).
@@ -326,3 +339,22 @@ Still open (need Irfan or a later stage):
 - Open: the system counts only cells reaching 80 % of the best unshaded yield (the tool's rule), which on a flat roof
   with parapets leaves a small area (example 02: 23 of 198 m²); the page also gives the whole-roof figure. Energy page
   is hidden (energyYear), so the share sentence was only unit-tested. Not checked on the Windows laptop.
+
+## Audit fixes: exports, domes, UI (branch fix-ui, 2026-12-18)
+- CSV comment lines are never quoted (`#` first, `"` becomes `'`), so `pandas.read_csv(comment='#')` works (EXP-1). Comfort CSV value column carries its unit (EXP-8).
+- PV sheet: the statistics box leads with kWp, panel area, energy per year, specific yield and losses (`ResultExport.headline`); the box grows with its rows; the plan-map legend strip is sized from the real legend and the map frame has a wider margin (EXP-2).
+- Domes: PNG/PDF draw both scales when the sky dome and a radiation dome are shown (`LegendSpec.also`, DOME-1). "A point I click" picks the first model surface under the click, 0.1 m off along its normal (the height field is filled), ground otherwise; a note appears when 90 % or more of the sky is blocked (DOME-2). Domes hide on Sun & Shadows and follow the language (DOME-3, DOME-4).
+- UI-1: the massing panel kept a pointer to the shared side panel and repainted it after Climate charts was opened (`leavePanel`). UI-3: Space stays with focused buttons, links, tabs and dialogs (`src/ui/keys.ts`).
+- Hidden tools: code-pack rows for TM52/TM59, EN 17037 and LEED, and the pack texts that name them, are not shown while those tools are hidden; Methods sentences and panel intros about trees are edited out/neutral while trees are hidden (`src/ui/methods-trees.ts`). Left: the "Tree crowns on the ray" equation group in Outdoor comfort (later equations use its tau; tau is 1 without trees).
+- `docs/ladybug-parity.md`: Hidden status added, summary recounted, PV rows corrected (ACC-9).
+
+## Site booklet audit fixes (branch `fix-booklet`, 2026-12-18; audit BK-1/2/3/4/5/10)
+- Surfaces that see no sky (party walls, inner floors and walls of multi-storey/IFC models) are a "no sky" group: a wall
+  or roof cell counts only when it sees at least one of the 145 sky patches (`building.ts` `skyExposure`,
+  `isHidden`, from the radiation trace's own rays, no trees; a 5 % share threshold dropped the lower walls of courtyards
+  with height/width 2-4, which see only 0.5-4 %); they are out of every mean, area, ranking, note and the
+  solar roof, listed as their own table row and named on the sun and wind pages. Tables drop wall directions under 2 %
+  of the wall area. Duplex IFC: roof 226 m² at 1,020 kWh/m² (was 1,071 m² at 215); ex. 02 east/west 83/68 m².
+- Tiles measure number + unit (shrink to 70 %, else unit into the label); panel: no hidden energy page in the contents,
+  intro with a model, 300 DPI ≈ 20 MB, project name in the file name.
+- Open: up-facing exposed tops of hoods/slats and ground-level terraces still count as roof (no layer info on the grid).

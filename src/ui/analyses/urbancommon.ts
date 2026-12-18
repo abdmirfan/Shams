@@ -116,6 +116,8 @@ export interface LegendSpec {
   mark?: { at: number; label: string };
   /** Swatch row for hidden or grey cells. */
   grey?: string;
+  /** A line of text under the ramp (a caveat on the values shown). */
+  note?: string;
 }
 
 /** Fewest decimals (0-6) that show every tick exactly, so 0, 0.5, 1, 1.5 is not shown as 0, 1, 1, 2. */
@@ -144,6 +146,7 @@ export function drawLegend(el: HTMLElement, s: LegendSpec) {
   el.append(h("div", { class: "legend-title" }, s.title), h("div", { class: "legend-sub" }, s.sub), body);
   if (s.mark) el.append(h("div", { class: "legend-zero" }, h("span", { class: "swatch legend-mark-swatch" }), s.mark.label));
   if (s.grey) el.append(h("div", { class: "legend-zero" }, h("span", { class: "swatch" }), s.grey));
+  if (s.note) el.append(h("div", { class: "legend-sub legend-note" }, s.note));
 }
 
 // ------------------------------------------------------------------ files
@@ -162,7 +165,11 @@ export const rnd = (v: number, d: number): number | "" => (Number.isFinite(v) ? 
 
 // ------------------------------------------------------------------ model
 
-/** Lowest world z of the model's meshes (the ground of a model drawn on the ground); 0 for an empty model. Sliced. */
+/**
+ * The model's ground: the lowest world z of its meshes (the ground of a model drawn on the ground),
+ * but never below the ground the import placed at z = 0 (root.userData.groundZ), so a basement does
+ * not sink the ground (review IMP-2); 0 for an empty model. Sliced.
+ */
 export async function modelMinZ(root: THREE.Object3D, slicer: Slicer, signal?: AbortSignal): Promise<number> {
   root.updateMatrixWorld(true);
   const meshes: THREE.Mesh[] = [];
@@ -175,5 +182,7 @@ export async function modelMinZ(root: THREE.Object3D, slicer: Slicer, signal?: A
     if (box.min.z < z) z = box.min.z;
     await slicer.check(signal);
   }
+  const g = root.userData?.groundZ;
+  if (typeof g === "number" && Number.isFinite(g) && Number.isFinite(z)) return Math.max(z, g);
   return Number.isFinite(z) ? z : 0;
 }

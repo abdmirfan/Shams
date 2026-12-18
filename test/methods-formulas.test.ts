@@ -13,7 +13,7 @@ import { MATHML } from "../src/ui/methods-formulas.mathml";
 import { SECTION_IDS } from "../src/ui/methods-content";
 import { sunPosition, sunTimes } from "../src/solar/noaa";
 import { airMass, eccentricity, shortFormulaSun, skyPatches } from "../src/analysis/sky";
-import { pmv, ppd, adaptiveAshrae55 } from "../src/climate/comfort";
+import { pmv, pmvAshrae55, ppd, adaptiveAshrae55, standardEffectiveTemperature } from "../src/climate/comfort";
 import { enthalpy, satPressure, specificVolume, wFromRh, wFromWetBulb } from "../src/climate/psychro";
 import { sectorOf } from "../src/climate/stats";
 import { constructionUValue } from "../src/materials/uvalue";
@@ -177,6 +177,13 @@ describe("Methods equations reproduce the code", () => {
       expect(r.tcl).toBeCloseTo(tcl, 2);
       expect(r.pmv).toBeCloseTo(v, 2);
       expect(ppd(v)).toBeCloseTo(100 - 95 * Math.exp(-0.03353 * v ** 4 - 0.2179 * v ** 2), 12);
+    }
+    // Elevated air speed as printed: SET equal in still air at ta − CE, tr − CE; PMV there at 0.1 m/s.
+    for (const c of cases) {
+      const r = pmvAshrae55(c);
+      if (c.vel <= 0.1) { expect(r.ce).toBe(0); expect(r.pmv).toBe(pmv(c).pmv); continue; }
+      expect(standardEffectiveTemperature({ ...c, ta: c.ta - r.ce, tr: c.tr - r.ce, vel: 0.1 })).toBeCloseTo(standardEffectiveTemperature(c), 2);
+      expect(r.pmv).toBeCloseTo(pmv({ ...c, ta: c.ta - r.ce, tr: c.tr - r.ce, vel: 0.1 }).pmv, 12);
     }
     const a = adaptiveAshrae55(25);
     expect(a.neutral).toBeCloseTo(0.31 * 25 + 17.8, 12);

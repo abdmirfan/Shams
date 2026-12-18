@@ -3,7 +3,8 @@
 Goal (Irfan, 2026-12-06, widened 2026-12-08): Noor should do everything Ladybug, Honeybee and Dragonfly can, including full district energy modelling (section 10). Until the licence question in section 10 is settled, all code is our own. Ladybug and Honeybee serve only as references to validate against. The bundled engines are Radiance (Radiance licence, BSD-style) and, later, EnergyPlus (BSD-3 with a naming clause: a modified build may not be called "EnergyPlus").
 
 Status key:
-- **Done**: in the code on main and reachable in the app (or, where marked, inside another tool).
+- **Done**: in the code on main and reachable in the app today (or, where marked, inside another tool). A tool hidden at present is **Hidden**, not Done.
+- **Hidden**: built and tested, but taken out of the app on 2026-12-18 (`src/ui/analyses/hidden.ts`); the code, tests and Methods text stay and the tool comes back by removing its id there.
 - **Engine only**: built and tested in the engine, but no panel runs it yet.
 - **WIP**: being built now.
 - **v1**: in the first release.
@@ -17,19 +18,21 @@ Component names follow Ladybug 1.x Grasshopper ("LB …"). The list was written 
 
 ## Summary (counted from the tables below)
 
-Statuses in sections 1-9 re-checked against the code on main on 2026-12-14 (forgotten-updates audit); energy rows updated 2026-12-15 (full-year energy panel). Sections 10-14 are plans and scope notes; their progress is in PROGRESS.md and the docs they name.
+Statuses in sections 1-9 re-checked against the code on main on 2026-12-14 (forgotten-updates audit); energy rows updated 2026-12-15 (full-year energy panel); hidden tools and counts corrected 2026-12-18 (audit ACC-9). Sections 10-14 are plans and scope notes; their progress is in PROGRESS.md and the docs they name.
 
-| Area | Done | Engine only | WIP | v1 | v1.x | v2 | v3 | No |
-|---|---|---|---|---|---|---|---|---|
-| Weather and location | 8 | 0 | 0 | 0 | 4 | 2 | 0 | 1 |
-| Sun | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Climate charts | 5 | 0 | 0 | 0 | 7 | 1 | 0 | 0 |
-| Comfort | 6 | 0 | 0 | 0 | 7 | 3 | 0 | 0 |
-| Geometry studies | 7 | 0 | 0 | 2 | 6 | 2 | 0 | 0 |
-| Data tools | 6 | 0 | 0 | 0 | 4 | 0 | 0 | 1 |
-| Solar energy | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Energy simulation | 11 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |
-| Daylight | 5 | 0 | 0 | 1 | 2 | 1 | 0 | 0 |
+| Area | Done | Hidden | Engine only | WIP | v1 | v1.x | v2 | v3 | No |
+|---|---|---|---|---|---|---|---|---|---|
+| Weather and location | 8 | 0 | 0 | 0 | 0 | 4 | 2 | 0 | 1 |
+| Sun | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Climate charts | 9 | 0 | 0 | 0 | 0 | 3 | 1 | 0 | 0 |
+| Comfort | 6 | 0 | 0 | 0 | 0 | 7 | 3 | 0 | 0 |
+| Geometry studies | 6 | 4 | 0 | 0 | 1 | 4 | 2 | 0 | 0 |
+| Data tools | 5 | 0 | 0 | 0 | 0 | 4 | 0 | 0 | 1 |
+| Solar energy | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Energy simulation | 4 | 7 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |
+| Daylight | 0 | 5 | 0 | 0 | 1 | 2 | 1 | 0 | 0 |
+
+Recounted on 2026-12-18 from the rows of sections 1-9 (the first bold word of each row; "Partly done" rows of the shading tool are Hidden). Hidden follows `src/ui/analyses/hidden.ts`.
 
 ## 1. Weather and location (LB category 0 "Import")
 
@@ -83,7 +86,7 @@ Statuses in sections 1-9 re-checked against the code on main on 2026-12-14 (forg
 | LB component | Noor | Effort |
 |---|---|---|
 | LB PMV Comfort (+ SET for air speed) | **Done** for PMV/PPD (`src/climate/comfort.ts`); SET is **v1.x**. | 1 |
-| LB Adaptive Comfort (ASHRAE 55, EN 16798) | **Done** for ASHRAE 55 (`src/climate/comfort.ts`; also CIBSE TM52 in the overheating check). EN 16798 adaptive is **v1.x**. | 0.5 |
+| LB Adaptive Comfort (ASHRAE 55, EN 16798) | **Done** for ASHRAE 55 (`src/climate/comfort.ts`; also CIBSE TM52 in the overheating check, which is hidden in the app). EN 16798 adaptive is **v1.x**. | 0.5 |
 | LB UTCI Comfort (outdoor) | **Done** (`src/climate/utci.ts`, maps in the comfort-map panel). | – |
 | LB PET | **Done** (`src/climate/pet.ts`, comfort-map panel). | – |
 | LB Outdoor Solar MRT (SolarCal) | **Done** as a full outdoor MRT from the model's geometry, sky and ground (`src/urban/mrt.ts`, comfort-map panel). | – |
@@ -105,20 +108,20 @@ Statuses in sections 1-9 re-checked against the code on main on 2026-12-14 (forg
 |---|---|---|
 | LB Direct Sun Hours | **Done**. Comparison with Ladybug on the laptop is still to run. | – |
 | LB Generate Point Grid | **Done** (automatic grid on analysis surfaces). | – |
-| LB Cumulative Sky Matrix (Radiance gendaymtx, 145/577 patches) | **Done (2026-12-08)**: our own Perez all-weather sky, gendaymtx-compatible (`src/analysis/sky.ts`): vs gendaymtx built from source, worst patch 0.001 % direct / 0.025 % diffuse, sums within 0.2 %; horizontal plane = EPW GHI within 0.61 % (145) / 0.38 % (577). Periods: year, month, season, custom dates and hours. The bundled gendaymtx (desktop) can cross-check it. | – |
+| LB Cumulative Sky Matrix (Radiance gendaymtx, 145/577 patches) | **Done (2026-12-08)**: our own Perez all-weather sky, gendaymtx-compatible (`src/analysis/sky.ts`): vs gendaymtx built from source, worst patch 0.001 % direct / 0.025 % diffuse, sums within 0.2 %; horizontal plane = EPW GHI within 0.61 % (145) / 0.38 % (577) on release 2026.2; on the shipped 2026.2d (pyradiance's gendaymtx, which reproduces the source build within 0.04 % per patch) worst patch 0.000 % direct / 0.025 % diffuse, horizontal plane within 0.63 % / 0.32 %. Periods: year, month, season, custom dates and hours. The bundled gendaymtx (desktop) can cross-check it. | – |
 | LB Incident Radiation | **Done (2026-12-08)**: Radiation rail (`src/ui/radiation.ts`, `src/analysis/radiation.ts`): kWh/m² or average W/m², sun + sky / direct / diffuse, ground reflection, context blocks, same grid as sun hours, CSV/PNG/PDF. Our own BVH rays (29,420 cells: 1.3 s at 145 patches, 3.5 s at 577). Like Ladybug, no reflections between surfaces. Comparison with Ladybug in Grasshopper on the laptop still to run. | – |
 | LB Real-Time Incident Radiation | **v1.x** (fast re-run while editing) | 3 |
-| LB Benefit Sky Matrix + LB Radiation Benefit | **Partly done**: the radiation-benefit idea is in the window shading tool (`src/architect/shading/benefit.ts`): for each hour with direct sun on a window, the beam on the glass counts as unwanted above a hot threshold (default 28 °C) and wanted below a cool threshold (default 18 °C), and is summed per cell of a candidate shade surface. It uses the direct beam only, per window, from the weather file hours. Not done: the Benefit Sky Matrix (a sky matrix split into good and bad radiation by a balance temperature, for any surface), benefit on the analysis-grid maps, and the diffuse part | 3 |
-| LB Shade Benefit (thermal shade benefit of a shade) | **Partly done** (same code, `src/architect/shading/benefit.ts`, run from `compute.ts`): cells of an overhang, fin or jamb plane get a net kWh of wanted minus unwanted direct sun, and cells with a positive net value are worth keeping as shade. It is a radiation-only proxy: no diffuse light, daylight or building thermal response, and not Ladybug's temperature-based shade benefit on a model mesh. Not done: benefit of an arbitrary shade geometry in the 3D model, and the energy-model stage | 4 |
+| LB Benefit Sky Matrix + LB Radiation Benefit | **Hidden** (partly done; the shading device designer is hidden in the app): the radiation-benefit idea is in the window shading tool (`src/architect/shading/benefit.ts`): for each hour with direct sun on a window, the beam on the glass counts as unwanted above a hot threshold (default 28 °C) and wanted below a cool threshold (default 18 °C), and is summed per cell of a candidate shade surface. It uses the direct beam only, per window, from the weather file hours. Not done: the Benefit Sky Matrix (a sky matrix split into good and bad radiation by a balance temperature, for any surface), benefit on the analysis-grid maps, and the diffuse part | 3 |
+| LB Shade Benefit (thermal shade benefit of a shade) | **Hidden** (partly done; the shading device designer is hidden in the app) (same code, `src/architect/shading/benefit.ts`, run from `compute.ts`): cells of an overhang, fin or jamb plane get a net kWh of wanted minus unwanted direct sun, and cells with a positive net value are worth keeping as shade. It is a radiation-only proxy: no diffuse light, daylight or building thermal response, and not Ladybug's temperature-based shade benefit on a model mesh. Not done: benefit of an arbitrary shade geometry in the 3D model, and the energy-model stage | 4 |
 | LB View Percent: sky view and sky exposure | **Done** (sky-view panel, `src/urban/svf.ts`). | – |
 | LB View Percent: spherical and horizontal | **v1** | 1 |
 | LB Visibility Percent (can points see a target) | **v1.x** | 2 |
-| LB Sky Mask (shading mask from a point) | **Partly done**: a window shading mask (Olgyay style) is in `src/architect/shading/mask.ts`: the shaded share of the glass for every sky direction on a 2° altitude/azimuth grid, for any combination of shading devices, drawn on a stereographic sun-path chart (`src/architect/shading/chart.ts`). Not done: the Ladybug component's mask from a point or site (the sky dome blocked by surrounding buildings and trees, with hours or radiation blocked) and the area-above-threshold selector | 2 |
+| LB Sky Mask (shading mask from a point) | **Hidden** (partly done; the shading device designer is hidden in the app): a window shading mask (Olgyay style) is in `src/architect/shading/mask.ts`: the shaded share of the glass for every sky direction on a 2° altitude/azimuth grid, for any combination of shading devices, drawn on a stereographic sun-path chart (`src/architect/shading/chart.ts`). Not done: the Ladybug component's mask from a point or site (the sky dome blocked by surrounding buildings and trees, with hours or radiation blocked) and the area-above-threshold selector | 2 |
 | LB Solar Envelope | **Done** (solar-access panel with vertical sky component, `src/urban/envelope.ts`). | – |
 | LB Orientation Study (rotate and compare) | **v2** | 3 |
 | LB Surface Hourly Solar (directional irradiance over time) | **v1.x** | 2 |
 | LB Mesh Threshold Selector (area above a value) | **v1.x**. Today Noor shows stats only. | 1 |
-| Shade designer: overhangs, fins, louvres | **Done** (`src/architect/shading`). | – |
+| Shade designer: overhangs, fins, louvres | **Hidden** (`src/architect/shading`; the shading device designer is hidden in the app). | – |
 | Hourly radiation animation | **v2** | 3 |
 
 ## 6. Data tools (LB "Analyze Data", "Extra")
@@ -143,14 +146,16 @@ These items are calculated from Noor's radiation results. They need no Honeybee 
 
 | Feature | Method | Noor | Effort |
 |---|---|---|---|
-| PV potential per surface (kWh/yr, kWh/m²) | Radiation × module efficiency × performance ratio, with temperature derating from the EPW (PVWatts-style, NREL public method) | **Done** (PV panel, `src/solar/pvmodel.ts`; checked against pvlib, Methods) | – |
+| PV potential per surface (kWh/yr, kWh/m²) | Radiation × module efficiency × performance ratio, with temperature derating from the EPW (PVWatts-style, NREL public method) | **Done** (PV panel, `src/solar/pvmodel.ts`; checked against pvlib on the 2026.2 climate file, Methods; not yet repeated on the shipped 2026.2d file) | – |
 | Best surfaces for PV (threshold + area) | Threshold on the radiation mesh | **Done** (PV panel surface choice and per-cell yield) | – |
 | Solar hot-water collector potential | Collector efficiency curve (EN 12975 / ISO 9806 coefficients) | **Done** (PV panel, solar thermal mode) | – |
-| Tilt and azimuth optimiser for a free-standing array | Sweep against the sky matrix | **Done** (`src/solar/pvtilt.ts`) | – |
+| Tilt and azimuth optimiser for a free-standing array | Sweep against the sky matrix | **Done**: the tilt and azimuth sweep over the sky matrix is `pvSweep` in `src/solar/pvgrid.ts` (chart and best orientation in the PV panel); `src/solar/pvtilt.ts` is only the Jacobson and Jadhav (2018) latitude fit for the default tilt | – |
 
-Validation: PVWatts (NREL) for the same location and tilt, within 5 %.
+Validation: pvlib's PVWatts model for the same location and tilt, on the Baghdad ERA5 release 2026.2 (`test/pv/pv-validation.test.ts`; the tolerance is in that test and in Methods). Not yet run on the shipped release 2026.2d (see the audit of 2026-12-18, ACC-4).
 
 ## 8. Energy simulation (Honeybee-energy scope, added 2026-12-06)
+
+Hidden rows (2026-12-18): the engines and tests stay, but the full-year energy study, the power-cut study, the overheating check and the ventilation panel are hidden in the app, so no panel runs them today.
 
 Engine: bundled EnergyPlus, run as a separate executable on the user's machine. All model setup is our own code: room detection, constructions, IDF writing and result reading. It does not use Honeybee or OpenStudio code.
 
@@ -159,13 +164,13 @@ Engine: bundled EnergyPlus, run as a separate executable on the user's machine. 
 | Rooms from imported geometry (closed volumes, one zone per room) | **Done** (`src/energy/rooms.ts`; person-sized rule 1.8 m / 1.5 m², issue `not-a-room`) | – |
 | Windows from the glazing layer, with automatic adjacency | **Done** (`src/energy/rooms.ts`) | – |
 | Construction library for Iraqi buildings (brick, block, concrete, insulated) and glazing | **Done** (material library M1, construction set `iraq-typical`; glazing as panes for EnergyPlus) | – |
-| Programs and schedules (residential, studio, office, school) | **Done** (apartment, office, classroom, retail from the DOE prototypes, Iraqi week; `src/energy/programs-data.ts`) | – |
-| Ideal air loads (heating and cooling demand, no HVAC detail) | **Done** (engine; used by the power-cut study) | – |
-| IDF writer + EnergyPlus run + SQL/CSV result reader | **Done** (`src/energy/idf.ts`, `run.ts`, ESO reader in `src-tauri/noor-engines`) | – |
-| Results: annual energy use, monthly loads, peak loads, energy use intensity | **Done**: full-year energy panel (Energy tab, `src/architect/annual/`): energy by use and carrier, EUI, peaks, unmet hours, cooler water, per-room loads, CSV. Monthly loads are not shown yet. | – |
-| Free-running (no HVAC) indoor temperatures + adaptive comfort hours | **Done** for free-running temperatures (power-cut study, "no AC at all"). The overheating check (TM52/TM59, fixed thresholds) reads the room temperatures of the last full-year energy run. Rooms all get the TM52 (non-domestic) role for now: no TM59 room roles yet. | 1 |
-| Natural ventilation via EnergyPlus airflow network | **Done** as Noor's own room airflow model, checked against EnergyPlus AirflowNetwork within 1.2 % (ventilation panel). AFN inside energy runs is still **v3**. | 6 |
-| Detailed HVAC systems (split units, VRF) | **Done** for split heat pump, evaporative cooler, window AC + heater (`src/energy/hvac/`, docs/energy-hvac.md), selectable in the full-year energy panel (one system for all conditioned rooms). VRF and larger systems are next. | 8 |
+| Programs and schedules (residential, studio, office, school) | **Hidden** (apartment, office, classroom, retail from the DOE prototypes, Iraqi week; `src/energy/programs-data.ts`) | – |
+| Ideal air loads (heating and cooling demand, no HVAC detail) | **Hidden** (engine; used by the power-cut study) | – |
+| IDF writer + EnergyPlus run + SQL/CSV result reader | **Hidden** (`src/energy/idf.ts`, `run.ts`, ESO reader in `src-tauri/noor-engines`) | – |
+| Results: annual energy use, monthly loads, peak loads, energy use intensity | **Hidden**: full-year energy panel (Energy tab, `src/architect/annual/`): energy by use and carrier, EUI, peaks, unmet hours, cooler water, per-room loads, CSV. Monthly loads are not shown yet. | – |
+| Free-running (no HVAC) indoor temperatures + adaptive comfort hours | **Hidden** for free-running temperatures (power-cut study, "no AC at all"). The overheating check (TM52/TM59, fixed thresholds) reads the room temperatures of the last full-year energy run. Rooms all get the TM52 (non-domestic) role for now: no TM59 room roles yet. | 1 |
+| Natural ventilation via EnergyPlus airflow network | **Hidden** as Noor's own room airflow model, checked against EnergyPlus AirflowNetwork within 1.2 % (ventilation panel). AFN inside energy runs is still **v3**. | 6 |
+| Detailed HVAC systems (split units, VRF) | **Hidden** for split heat pump, evaporative cooler, window AC + heater (`src/energy/hvac/`, docs/energy-hvac.md), selectable in the full-year energy panel (one system for all conditioned rooms). VRF and larger systems are next. | 8 |
 | Shading and orientation parametric energy comparisons | **v3** | 4 |
 | Validation (ASHRAE 140 BESTEST cases + Honeybee comparison) | **Done**: all 42 Standard 140 annual loads in limits; Honeybee HVAC twins equal (docs/engines.md, `validation/honeybee-hvac`). Open: high-mass peak cooling +11-20 %. | – |
 
@@ -173,19 +178,21 @@ Engine: bundled EnergyPlus, run as a separate executable on the user's machine. 
 
 ## 9. Daylight (Honeybee-radiance scope)
 
+Hidden rows (2026-12-18): the daylight study and the green-building pre-checks (LEED v4.1 daylight, EN 17037) are hidden in the app.
+
 Already partly in v1 through Radiance.
 
 | Feature | Noor | Effort |
 |---|---|---|
-| Daylight factor | **Done** (daylight panel, Radiance) | – |
-| Point-in-time illuminance (CIE skies) | **Done** (daylight panel) | – |
+| Daylight factor | **Hidden** (daylight panel, Radiance) | – |
+| Point-in-time illuminance (CIE skies) | **Hidden** (daylight panel) | – |
 | Sky view from windows | **v1** (with view percent) | 1 |
-| Annual daylight: DA, UDI, sDA (3-phase or 2-phase) | **Done** (DA, cDA, UDI, sDA; daylight coefficients with exact suns, LM-83 blinds) | – |
-| ASE (annual sun exposure) | **Done** (daylight panel) | – |
+| Annual daylight: DA, UDI, sDA (3-phase or 2-phase) | **Hidden** (DA, cDA, UDI, sDA; daylight coefficients with exact suns, LM-83 blinds) | – |
+| ASE (annual sun exposure) | **Hidden** (daylight panel) | – |
 | Glare (DGP via evalglare, Radiance) | **v1.x** | 4 |
 | Daylight renderings (false colour views) | **v1.x** | 3 |
 | Electric lighting / daylight dimming savings | **v2** (with energy) | 3 |
-| LEED / WELL daylight credit reports | **Done** for LEED v4.1 daylight per credit (compliance panel); WELL is **v2**. | 1 |
+| LEED / WELL daylight credit reports | **Hidden** for LEED v4.1 daylight per credit (compliance panel: the green-building pre-checks are hidden in the app); WELL is **v2**. | 1 |
 
 ## 10. Scope change, 2026-12-08: Honeybee and Dragonfly parity, district energy
 
@@ -368,7 +375,7 @@ Goal: Noor works as well for urban designers (streets, squares, blocks, district
 |---|---|---|---|---|
 | U1 | **Outdoor thermal comfort maps: UTCI (and PET) with shaded MRT** on a ground grid, hourly / typical summer day / hours-of-heat-stress | Where people can and cannot stand in July; effect of trees, arcades, canopies, street orientation | UTCI formula (done), radiation engine, MRT from sky view + surface temps (materials M1) | 12 |
 | U2 | **Sky view factor + street canyon H/W and orientation** maps | Classic urban-climate indicators; night cooling potential | Ray engine (cheap) | 3 |
-| U3 | **Trees and vegetation**: tree objects (crown shape, seasonal transmittance), palms, simple placement tool | Shade design; Iraq relies on palms and street trees | Glass-style transmittance in shadows/radiation/MRT | 6 |
+| U3 | **Trees and vegetation** (hidden in the app since 2026-12-18; trees saved in a project stay in the file): tree objects (crown shape, seasonal transmittance), palms, simple placement tool | Shade design; Iraq relies on palms and street trees | Glass-style transmittance in shadows/radiation/MRT | 6 |
 | U4 | **Ground and paving albedo** from the material library; surface temperature of pavements (simplified energy balance) | Cool-pavement and material choices for squares | M1 materials, radiation | 5 |
 | U5 | **Solar access / rights to light**: hours of sun on facades/windows/open spaces at a date; envelope that keeps a given access (solar envelope) | Planning rules, courtyard and alley design | Sun hours (done) | 6 |
 | U6 | **Context import**: buildings and roads from OpenStreetMap; terrain from Copernicus DEM GLO-30 | Real surroundings in minutes, not hours of modelling | Online fetch on user request only | 8 |
@@ -426,9 +433,9 @@ To be researched (urban research part 2 covers them) before building.
 
 | # | Feature | Method (to be confirmed) |
 |---|---|---|
-| A1 | Shading device designer: overhangs, fins, louvres, egg-crate, mashrabiya/shanasheel screens sized for cut-off dates or performance targets; export back to Rhino (3DM) and Revit (IFC) | Shading masks (Olgyay), shade-benefit analysis, parametric sizing |
-| A2 | Overheating risk check | CIBSE TM52 (free-running) and TM59 (homes); needs hourly operative temperature from the energy engine (E-stages) |
-| A3 | Green building compliance **pre-checks** (not certification) | LEED v4.1 EQ Daylight sDA/ASE per IES LM-83 (Radiance annual), quality views; EDGE energy/water/materials pre-estimates per its published methodology; Iraqi energy code envelope limits. Labelled clearly as pre-checks; trademarks used only descriptively, per each owner's rules |
+| A1 | (hidden in the app since 2026-12-18) Shading device designer: overhangs, fins, louvres, egg-crate, mashrabiya/shanasheel screens sized for cut-off dates or performance targets; export back to Rhino (3DM) and Revit (IFC) | Shading masks (Olgyay), shade-benefit analysis, parametric sizing |
+| A2 | (hidden in the app since 2026-12-18) Overheating risk check | CIBSE TM52 (free-running) and TM59 (homes); needs hourly operative temperature from the energy engine (E-stages) |
+| A3 | (hidden in the app since 2026-12-18) Green building compliance **pre-checks** (not certification) | LEED v4.1 EQ Daylight sDA/ASE per IES LM-83 (Radiance annual), quality views; EDGE energy/water/materials pre-estimates per its published methodology; Iraqi energy code envelope limits. Labelled clearly as pre-checks; trademarks used only descriptively, per each owner's rules |
 
 Live links with Rhino and Revit: built on branch `feature/live-links` (not merged); design, install and test plan in `docs/live-link.md`.
 

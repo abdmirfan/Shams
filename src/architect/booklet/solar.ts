@@ -45,7 +45,7 @@ export const SOLAR = (() => {
 export interface SolarStudy {
   /** kWh of AC electricity per m² of roof per year, per cell; cells that carry no panels: 0 (grey). */
   map: StudyMap;
-  /** Roof area that may carry panels (cells facing up within 60° of vertical), m². */
+  /** Roof area that may carry panels (exposed cells facing up within 60° of vertical, building.ts), m². */
   roofArea: number;
   /** AC electricity per year if every roof cell carried panels, kWh (shaded cells included). */
   allRoofKWh: number;
@@ -73,9 +73,12 @@ const abortLike = (e: unknown) => (e as Error)?.name === "AbortError";
 
 export async function runSolarStudy(o: {
   pool: SunHoursPool; grids: AnalysisGrid[]; maxAbs: number; weather: EpwData; north: number;
+  /** Per grid and cell, 1 = may carry panels (the study's exposed roof, building.ts); unset: every roof cell. */
+  roofs?: Uint8Array[];
   signal?: AbortSignal; onProgress?: (f: number) => void;
 }): Promise<SolarStudy | null> {
   const eligible = eligibleMasks(o.grids, SOLAR.surfaces);
+  if (o.roofs) eligible.forEach((e, gi) => { for (let c = 0; c < e.length; c++) if (!o.roofs![gi]?.[c]) e[c] = 0; });
   if (!eligible.some((e) => e.some((v) => v))) return null;
   const w = o.weather;
   try {

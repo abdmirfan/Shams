@@ -67,8 +67,14 @@ describe("settings and helpers", () => {
     const open = { utci: new Float32Array(24).fill(35), tmrt: new Float32Array(24), invalid: new Uint8Array(24), surface: new Float32Array(24) };
     const r = { utci, tmrt, invalid, open };
     expect(Array.from(cm.comfortValues(r, 2, "utci", 5))).toEqual([35, 20]);
-    expect(Array.from(cm.comfortValues(r, 2, "utciMax", 0))).toEqual([52, 20]); // hour 23 is out of range
-    expect(Array.from(cm.comfortValues(r, 2, "heatHours", 0))).toEqual([14, 0]); // above 38: 39..52 at hours 9..22 (38 itself is "strong", not "very strong")
+    // Hour 23 of person 0 is out of range: no daily maximum or count for that person (as PET's maximum).
+    expect(Number.isNaN(cm.comfortValues(r, 2, "utciMax", 0)[0])).toBe(true);
+    expect(cm.comfortValues(r, 2, "utciMax", 0)[1]).toBe(20);
+    expect(Number.isNaN(cm.comfortValues(r, 2, "heatHours", 0)[0])).toBe(true);
+    invalid[23] = 0;
+    expect(Array.from(cm.comfortValues(r, 2, "utciMax", 0))).toEqual([53, 20]);
+    expect(Array.from(cm.comfortValues(r, 2, "heatHours", 0))).toEqual([15, 0]); // above 38: 39..53 at hours 9..23 (38 itself is "strong", not "very strong")
+    invalid[23] = 2;
     expect(Array.from(cm.comfortValues(r, 2, "vsOpen", 10))).toEqual([5, -15]);
     expect(Array.from(cm.comfortValues(r, 2, "mrtMax", 0))).toEqual([63, 25]);
     expect(Number.isNaN(cm.comfortValues(r, 2, "utci", 23)[0])).toBe(true);
@@ -88,6 +94,42 @@ describe("settings and helpers", () => {
     expect(cm.petClassShares(Float32Array.of(3, 20, 30, 50, NaN), Float32Array.of(1, 1, 1, 1, 9), hot)).toEqual([0.25, 0, 0, 0.25, 0, 0.25, 0, 0, 0.25]);
     const sh = cm.categoryShares(Float32Array.of(20, 30, 40, NaN), Float32Array.of(1, 1, 2, 5));
     expect(sh[5]).toBeCloseTo(0.25); expect(sh[6]).toBeCloseTo(0.25); expect(sh[8]).toBeCloseTo(0.5);
+  });
+  it("air above 50 °C (audit ACC-1): the hours count as heat stress and in the daily maximum, never dropped", () => {
+    // Six hours at UTCI 45, three of them with air above 50 °C (evaluated at the limit): all six count.
+    const utci = new Float32Array(24).fill(30), tmrt = new Float32Array(24).fill(30), invalid = new Uint8Array(24);
+    for (let k = 10; k < 16; k++) utci[k] = 45;
+    for (let k = 13; k < 16; k++) invalid[k] = 3;
+    utci[14] = 47;
+    const open = { utci: new Float32Array(24), tmrt: new Float32Array(24), invalid: invalid.slice(), surface: new Float32Array(24) };
+    const r = { utci, tmrt, invalid, open };
+    expect(cm.comfortValues(r, 1, "heatHours", 0)[0]).toBe(6);
+    expect(cm.comfortValues(r, 1, "utciMax", 0)[0]).toBe(47);
+    expect(cm.comfortValues(r, 1, "utci", 14)[0]).toBe(47);
+    expect(Number.isNaN(cm.comfortValues(r, 1, "vsOpen", 14)[0])).toBe(true);
+    expect(cm.hotAirHours(r)).toEqual([13, 14, 15]);
+    expect(cm.hourRanges([13, 14, 15, 20])).toBe("13:00–16:00, 20:00–21:00");
+  });
+  it("30 July in Baghdad, shipped climate (audit ACC-1): 15 hours above 38 °C for a person in the sun, not 11", async () => {
+    const { utciOf, UTCI_HOT_AIR } = await import("../../src/urban/comfortrun");
+    const rel = JSON.parse(readFileSync("data/epw/releases.json", "utf8")).default as string;
+    const d = parseEpw(readFileSync(`data/epw/${rel}/IRQ_Baghdad_ERA5-Shams_${rel}.epw`, "utf8"));
+    const i0 = (181 + 30 - 1) * 24; // 30 July, hour ending 01:00
+    expect([d.month[i0], d.day[i0]]).toEqual([7, 30]);
+    const m = (a: ArrayLike<number>, i: number) => (a[i - 1] + a[i]) / 2; // hour means, as the run
+    const air: number[] = [], wind: number[] = [], rh: number[] = [];
+    for (let h = 0; h < 24; h++) { air.push(m(d.dryBulb, i0 + h)); wind.push(m(d.windSpeed, i0 + h)); rh.push(m(d.rh, i0 + h)); }
+    const tmrt = Float32Array.from(air, (a, h) => a + (h >= 7 && h <= 17 ? 25 : -5));
+    const u = utciOf(tmrt, 1, air, wind, rh);
+    const hotHours = [...u.invalid].flatMap((v, h) => (v === UTCI_HOT_AIR ? [h] : []));
+    expect(hotHours).toEqual([13, 14, 15, 16]);
+    expect(hotHours.every((h) => air[h] > 50)).toBe(true);
+    for (const h of hotHours) expect(u.utci[h]).toBeGreaterThan(46); // extreme heat stress even at the 50 °C limit
+    const r = { utci: u.utci, tmrt, invalid: u.invalid, open: { ...u, tmrt, surface: new Float32Array(24) } };
+    expect(cm.comfortValues(r, 1, "heatHours", 0)[0]).toBe(15);
+    const max = cm.comfortValues(r, 1, "utciMax", 0)[0];
+    expect(max).toBe(Math.max(...u.utci));
+    expect(hotHours).toContain(u.utci.indexOf(max)); // the day's hottest hour is one of the hot-air hours
   });
   it("nearest triangle of a cell (worker side)", () => {
     // Two squares: z = 0 (triangles 0, 1) and x = 5 (triangles 2, 3).

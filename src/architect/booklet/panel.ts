@@ -1,7 +1,8 @@
 /**
  * Site-analysis booklet panel (Reports): title block, paper, language and resolution, one
  * "Make booklet" button. Numbers are computed in the booklet worker (client.ts); pages are drawn
- * and compressed by build.ts in short steps with a progress card and Cancel. Needs no 3D model.
+ * and compressed by build.ts in short steps with a progress card and Cancel. Without a 3D model it
+ * makes the climate pages only.
  */
 import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
@@ -124,7 +125,7 @@ export class BookletPanel {
           ...opts.map(([v, t]) => h("option", { value: v, selected: v === value }, t))));
     root.append(
       h("h2", {}, T.title),
-      h("p", { class: "muted small" }, T.intro),
+      h("p", { class: "muted small" }, this.useModel() ? T.introModel : T.intro),
       ...this.modelControls(),
       h("h3", {}, T.titleBlock),
       text(T.project, "project", this.defaultProject()),
@@ -138,7 +139,7 @@ export class BookletPanel {
       h("p", { class: "muted small", role: "status", "aria-live": "polite" }, this.status),
       h("h3", {}, T.contents),
       h("ol", { class: "small", style: "padding-inline-start:20px" }, ...(this.useModel()
-        ? [...bbstr().contentsBuilding, astrTitle(), T.guideTitle, bbstr().contentsClimate, T.creditsTitle]
+        ? [...bbstr().contentsBuilding, ...(this.deps.building?.energy ? [astrTitle()] : []), T.guideTitle, bbstr().contentsClimate, T.creditsTitle]
         : [T.title, T.tempTitle, T.windTitle, T.radTitle, T.psyTitle, T.mahTitle, T.guideTitle, T.creditsTitle]).map((t) => h("li", {}, t))),
     );
     if (this.last) root.append(this.summary(this.last.data));
@@ -265,7 +266,7 @@ export class BookletPanel {
       });
       this.last = { key, data: out.data };
       task?.done();
-      const where = await this.deps.save(bookletFileName(site.id, s.paper, bookLang), out.blob);
+      const where = await this.deps.save(bookletFileName(site.id, s.paper, bookLang, s.project.trim() || this.deps.projectName?.() || ""), out.blob);
       this.status = [where == null ? T.notSaved : fill(T.saved, { where }), part?.note].filter(Boolean).join(" ");
     } catch (e) {
       if (e instanceof AbortedError || e instanceof CancelledError || (e as Error)?.name === "AbortError") this.status = T.cancelled;

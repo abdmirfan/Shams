@@ -10,7 +10,7 @@
  */
 import { CONSTRUCTIONS, constructionU, getConstruction, getMaterial, prop } from "../../materials/library";
 import type { Construction } from "../../materials/types";
-import { applies, inForce, type ApplyContext, type InForce } from "./applies";
+import { applies, checkIsHidden, inForce, type ApplyContext, type InForce } from "./applies";
 import type { ConstructionChoice } from "./active";
 import { HAS_VALUE, type CodePack, type Element, type Requirement } from "./types";
 
@@ -116,6 +116,7 @@ export function evaluatePack(p: CodePack, ctx: ApplyContext, choice: Constructio
   const rows: RowResult[] = [];
   let hidden = 0;
   for (const r of p.requirements) {
+    if (checkIsHidden(r.check)) continue; // its tool is hidden
     if (!applies(p, r, ctx)) { hidden++; continue; }
     rows.push(evaluateRow(p, r, ctx, choice));
   }

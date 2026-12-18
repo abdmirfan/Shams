@@ -1,10 +1,10 @@
 /**
- * Thermal comfort readout: PMV/PPD scale for the calculator inputs (ISO 7730)
+ * Thermal comfort readout: PMV/PPD scale for the calculator inputs (ISO 7730; SET cooling effect above 0.1 m/s, ASHRAE 55-2020)
  * above the ASHRAE 55-2020 adaptive comfort band per month.
  */
 import { niceTicks } from "../../analysis/colors";
 import type { ClimateSource } from "../builtin";
-import { monthlyAdaptive, pmv, sensationIndex, type MonthlyAdaptive } from "../comfort";
+import { monthlyAdaptive, pmvAshrae55, sensationIndex, type MonthlyAdaptive } from "../comfort";
 import type { EpwData } from "../epw";
 import { stringsFor } from "./common";
 import { DEFAULT_PMV, type ChartOptions } from "./options";
@@ -21,7 +21,7 @@ export function drawComfort(d: DrawCtx, src: ClimateSource, o: ChartOptions) {
   const { S } = stringsFor(o);
   const T = S.climate.comfort;
   const inp = o.pmv ?? DEFAULT_PMV;
-  const res = pmv(inp);
+  const res = pmvAshrae55(inp);
   const acc = o.acceptability ?? 80;
   const area = frame(d, T.title, `${T.pmvTitle} · ${T.adaptiveTitle}`, src.label, src.credit, !!o.transparent);
   const { plot: P, side } = splitArea(d, area, 240);

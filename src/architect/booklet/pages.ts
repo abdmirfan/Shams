@@ -848,7 +848,7 @@ function creditsPage(): PageSpec {
         const B = bs(L), st = e.bld.study;
         y += 1.5 * k;
         put(B.methodsTitle, 2.9, { weight: 600 });
-        for (const m of B.methods) { put(`• ${fill(m, { cell: num(L, st.cellSize, 2) })}`, 2.3); y += 0.8 * k; }
+        for (const m of B.methods) { put(`• ${fill(m, { cell: num(L, st.cellSize, 2), row: B.groups.hidden })}`, 2.3); y += 0.8 * k; }
         put(`• ${B.methodsWind}`, 2.3); y += 0.8 * k;
         put(`• ${fill(B.methodsSolar, {
           eff: pct(L, 100 * SOLAR.efficiency), loss: pct(L, 100 * totalLoss(SOLAR.losses), 1), soil: pct(L, SOLAR.losses.soiling, 1), dcac: num(L, SOLAR.dcAc, 1),

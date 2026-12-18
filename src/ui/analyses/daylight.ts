@@ -18,6 +18,7 @@
  * No step on this thread may take more than 100 ms (standing rule): every loop that scales with the
  * model or the sensors is in a worker or sliced (test/daylight/mainthread.test.ts measures it).
  */
+import { gridErrorText } from "../griderror";
 import * as THREE from "three";
 import { engineErrorText } from "../../engines/errors";
 import {
@@ -770,7 +771,7 @@ export class DaylightPanel implements AnalysisPanel {
       this.setStage(t().tasks.stageColours, null);
       await this.draw(ctrl.signal);
     } catch (err) {
-      if ((err as Error)?.name !== "AbortError") this.error = (err as Error)?.message ?? String(err);
+      if ((err as Error)?.name !== "AbortError") this.error = gridErrorText((err as Error)?.message) ?? (err as Error)?.message ?? String(err);
     } finally {
       if (reducer) await reducer.release().catch(() => undefined);
       this.task?.done();

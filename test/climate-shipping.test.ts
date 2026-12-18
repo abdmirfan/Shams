@@ -166,13 +166,41 @@ describe("climate files that ship (data/epw/releases.json)", () => {
       expect(() => W.weatherMethod("en", "2099.1")).toThrow(/no text for climate release 2099\.1/);
     });
 
+    it("the radiation statements describe the default release, with its own numbers (audit ACC-3)", () => {
+      const def = manifest.default as string;
+      const a = S.releaseInfo(manifest)[def].annual!;
+      const k = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+      for (const l of ["en", "ar"] as const) {
+        const rows = W.radiationFileRows(l).flat().join(" ");
+        expect(rows).toContain(k(a.ghi));
+        expect(rows).toContain(k(a.dhi));
+        expect(rows).toContain(def);
+      }
+      const d = W.weatherDirectLimit("en");
+      if (W.RELEASE_BASE[def]) {
+        // A corrected release must not say that ERA5's beam is kept (the 2026.2d contradiction).
+        expect(d).not.toMatch(/keeps ERA5's value/);
+        expect(d).toContain(k(a.dni));
+        expect(d).not.toMatch(/\{\w+\}/);
+        expect(W.weatherDirectLimit("ar")).not.toMatch(/\{\w+\}/);
+      }
+      expect(W.weatherComparisonNote("en")).toContain(def);
+      // 2026.2d: direct −18 %, diffuse +44 % from ERA5's own split; about −15 % / +47 % against TMYx.
+      if (def === "2026.2d") {
+        expect(d).toContain("(−18 %)");
+        expect(d).toContain("(+44 %)");
+        expect(W.weatherComparisonNote("en")).toMatch(/direct radiation is about −15 % and its diffuse about \+47 %/);
+      }
+      expect(W.weatherDirectLimit("en", "2026.2")).toMatch(/keeps ERA5's value/);
+    });
+
     it("releaseInfo reads the processing line and the Baghdad report of each release", () => {
       const root = fakeRepo(["data/epw/2026.2b/IRQ_Baghdad_ERA5-Shams_2026.2b.epw"], {});
       writeFileSync(join(root, "data/epw/2026.2b/IRQ_Baghdad_ERA5-Shams_2026.2b_report.json"),
-        JSON.stringify({ period: "2011-07 to 2026-06", typical_months: { 1: 2015 } }));
+        JSON.stringify({ period: "2011-07 to 2026-06", typical_months: { 1: 2015 }, annual: { ghi_kWh_m2: 2035.6, dni_kWh_m2: 2539.5, dhi_kWh_m2: 498.8 } }));
       const info = S.releaseInfo({ default: "2026.2b", releases: [{ release: "2026.2b", processing: "elevation-adjusted", files: [] }, { release: "2027.1", files: [] }] }, root);
-      expect(info["2026.2b"]).toEqual({ processing: "elevation-adjusted", period: "2011-07 to 2026-06", typicalMonths: { 1: 2015 } });
-      expect(info["2027.1"]).toEqual({ processing: null, period: null, typicalMonths: null });
+      expect(info["2026.2b"]).toEqual({ processing: "elevation-adjusted", period: "2011-07 to 2026-06", typicalMonths: { 1: 2015 }, annual: { ghi: 2035.6, dni: 2539.5, dhi: 498.8 } });
+      expect(info["2027.1"]).toEqual({ processing: null, period: null, typicalMonths: null, annual: null });
     });
   });
 });

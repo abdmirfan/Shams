@@ -10,13 +10,14 @@
  * their heights are traced on the main thread in short slices (canyon.ts),
  * then SVF and the summer sun hours at the samples run in the workers.
  */
+import { gridErrorText } from "../griderror";
 import * as THREE from "three";
 import { engineErrorText } from "../../engines/errors";
 import {
   analysisPool, isColorSetName, niceRange, paletteFor, sunVectors, USER_COLORSETS, type AnalysisGrid, type ColorSetName, type Legend, type SunHoursPool,
 } from "../../analysis";
 import { STACKED_FACES } from "../../analysis/context";
-import { collectMeshInputs, drawGeometry } from "../../analysis/prepare";
+import { collectMeshInputs, drawGeometry, modelGroundZ } from "../../analysis/prepare";
 import type { Cell } from "../../export/csv";
 import { fmt, lang, t } from "../../i18n";
 import { runSvf, SVF_RAYS, type SkyMeasure } from "../../urban/svf";
@@ -540,7 +541,7 @@ export class SkyPanel implements AnalysisPanel {
 
   private fail(err: unknown) {
     if ((err as Error)?.name === "AbortError") return;
-    this.error = (err as Error)?.message === STACKED_FACES ? t().radiation.stackedFaces : (err as Error)?.message ?? String(err);
+    this.error = (err as Error)?.message === STACKED_FACES ? t().radiation.stackedFaces : gridErrorText((err as Error)?.message) ?? (err as Error)?.message ?? String(err);
   }
 
   async run() {
@@ -559,7 +560,7 @@ export class SkyPanel implements AnalysisPanel {
       this.setStage(T.stageGrid, 0.03);
       const stageLabel = { blockers: TT.stageBlockers, grid: TT.stageGrid, ground: TT.stageGrid };
       const t0 = Date.now();
-      const prep = await pool.prepare({ meshes, cellSize: size, ground: s.ground }, { signal: ctrl.signal, onStage: (st) => this.setStage(stageLabel[st], null) });
+      const prep = await pool.prepare({ meshes, cellSize: size, ground: s.ground, groundZ: modelGroundZ(model) }, { signal: ctrl.signal, onStage: (st) => this.setStage(stageLabel[st], null) });
       const grids = prep.grids;
       if (!grids.length) throw new Error(s.surfaces ? T.noAnalysis : T.noGround);
       const treeList = trees();
