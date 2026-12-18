@@ -96,6 +96,8 @@ interface Settings {
   grid: boolean;
   /** Grid in a transparent PNG of the view: off by default (a board image wants no floor grid). */
   gridTransparent: boolean;
+  /** Leave the context buildings and site out of images and the PDF sheet's view. */
+  hideContext: boolean;
   sunPath: boolean;
   legend: boolean;
   /** PDF sheet: its own paper settings (default A3 landscape, 300 DPI). */
@@ -109,7 +111,7 @@ interface Settings {
 
 const DEFAULTS: Settings = {
   format: "png", preset: "screen2", paper: "A3", dpi: 300, orientation: "landscape", customW: 3000, customH: 2000,
-  transparent: true, jpegBg: "viewport", grid: true, gridTransparent: false, sunPath: true, legend: true,
+  transparent: true, jpegBg: "viewport", grid: true, gridTransparent: false, hideContext: false, sunPath: true, legend: true,
   pdfPaper: "A3", pdfDpi: 300, pdfOrientation: "landscape",
   source: "view", chartFormat: "png",
 };
@@ -258,6 +260,8 @@ export class ExportTool {
     if (src === "view" && format !== "csv") {
       el.append(
         toggle(T.grid, s[gridKey(s)], (v) => this.set({ [gridKey(s)]: v } as Partial<Settings>), busy),
+        toggle(T.hideContext, s.hideContext, (v) => this.set({ hideContext: v }), busy),
+        ...(s.hideContext ? [h("p", { class: "muted small" }, T.hideContextNote)] : []),
         toggle(T.sunPath, s.sunPath, (v) => this.set({ sunPath: v }), busy),
       );
       if (format !== "pdf") {
@@ -324,15 +328,12 @@ export class ExportTool {
     return `${safeFileName(`${this.host.projectName()} – ${what}`)}.${ext}`;
   }
 
-  /** "Noor · House · Baghdad · 21 Dec · 4 per hour" (+ climate release when climate data is used). */
-  private headerLine(): string {
-    const T = t();
-    const site = this.host.site();
-    const r = this.host.results();
-    const parts = [T.appName, iso(this.host.projectName()), site.name[lang()], r ? `${r.legendTitle} · ${iso(r.label)}` : iso(this.host.momentLabel())];
+  /** The legend with the climate file's credit (ERA5 release, future file) added to its subtitle. */
+  private withClimateCredit(spec: LegendSpec | null): LegendSpec | null {
     const release = this.host.climateRelease();
-    if (this.host.climateUsed() && release) parts.push(`ERA5 ${release}${this.futureTag()}`);
-    return parts.join(" · ");
+    if (!spec || !this.host.climateUsed() || !release) return spec;
+    const credit = `ERA5 ${release}${this.futureTag()}`;
+    return { ...spec, sub: spec.sub ? `${spec.sub} · ${credit}` : credit };
   }
 
   /** The future weather file in use (only once built: results are made with it). */
@@ -520,10 +521,11 @@ export class ExportTool {
       format: s.format as "png" | "jpeg", width: w, height: hh,
       transparent: s.transparent,
       background: s.jpegBg === "white" ? "white" : this.viewportGradient(),
-      showGrid: s[gridKey(s)], showSunPath: s.sunPath,
+      showGrid: s[gridKey(s)], showSunPath: s.sunPath, hideContext: s.hideContext,
       results: r ? { root: r.root, visible: r.shown } : null,
-      legend: !s.legend ? null : r?.shown ? this.legendSpec() : !r && s.sunPath ? this.host.sunPathLegend?.() ?? null : null,
-      header: this.headerLine(),
+      legend: !s.legend ? null : r?.shown ? this.withClimateCredit(this.legendSpec()) : !r && s.sunPath ? this.host.sunPathLegend?.() ?? null : null,
+      // No header box on images (Irfan, 2026-12-18): the climate credit moves into the legend's subtitle.
+      header: "",
       northDir: this.northDir(), target: vp.nav.target.clone(), arrowLength: vp.sceneRadius * 0.25,
       rtl: lang() === "ar",
       signal, onProgress: (f) => this.setProgress(f),
@@ -620,7 +622,7 @@ export class ExportTool {
         creditsTitle: T.credits, credits, north: "N",
       },
       main: {
-        showGrid: s.grid, showSunPath: s.sunPath, results: r ? { root: r.root, visible: r.shown } : null,
+        showGrid: s.grid, showSunPath: s.sunPath, hideContext: s.hideContext, results: r ? { root: r.root, visible: r.shown } : null,
         background: this.viewportGradient(),
         northDir: this.northDir(), target: vp.nav.target.clone(), arrowLength: vp.sceneRadius * 0.25,
       },

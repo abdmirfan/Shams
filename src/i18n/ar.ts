@@ -179,7 +179,7 @@ export const ar: Strings = {
     paper: "الورق", dpi: "الدقة", dpiN: "{n} DPI", orientation: "الاتجاه", portrait: "عمودي", landscape: "أفقي",
     width: "العرض (بكسل)", height: "الارتفاع (بكسل)",
     transparent: "خلفية شفافة", background: "الخلفية", bgViewport: "تدرّج نافذة العرض", bgWhite: "بيضاء",
-    grid: "إظهار الشبكة", sunPath: "إظهار مسار الشمس", legend: "إظهار مفتاح الألوان",
+    grid: "إظهار الشبكة", hideContext: "إخفاء المحيط", hideContextNote: "يحذف مباني المحيط والموقع وظلالها. تبقى النتائج.", sunPath: "إظهار مسار الشمس", legend: "إظهار مفتاح الألوان",
     pixels: "{w} × {h} بكسل", approx: "نحو {s}", rows: "{n} صف",
     exportBtn: "تصدير {f}…", cancel: "إلغاء", rendering: "جارٍ الرسم… {p}%", saving: "جارٍ حفظ الملف…",
     done: "تم الحفظ: {name}", cancelled: "أُلغي التصدير.", failed: "تعذّر التصدير: {e}",

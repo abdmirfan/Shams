@@ -43,6 +43,8 @@ export interface ViewJob {
   camera?: ExportCamera;
   showGrid: boolean;
   showSunPath: boolean;
+  /** Leave out the model's context objects (userData.role "context"), and so their shadows. */
+  hideContext?: boolean;
   /** Result meshes to show or hide while drawing (default: as they are). */
   results?: { root: THREE.Object3D; visible: boolean } | null;
   /** "none" keeps the alpha channel (transparent PNG). */
@@ -155,6 +157,12 @@ export async function renderView(env: RenderEnv, job: ViewJob): Promise<void> {
   vp.grid.visible = job.showGrid;
   env.sunPath.visible = sunPathShown(job.showSunPath); // off while another drawing (the domes) stands in its place
   if (job.results) job.results.root.visible = job.results.visible;
+  const hiddenContext: THREE.Object3D[] = [];
+  if (job.hideContext) {
+    vp.modelRoot.traverse((o) => {
+      if (o.visible && o.userData.role === "context") { o.visible = false; hiddenContext.push(o); }
+    });
+  }
   const dither = W * H <= 16e6; // banding is invisible on print-size images; skip the cost there
   // Print line weights: edges, grid and sun path scale with the export's
   // pixel ratio (WebGL lines are always 1 px), and sun-path labels get a
@@ -226,6 +234,7 @@ export async function renderView(env: RenderEnv, job: ViewJob): Promise<void> {
     vp.grid.visible = gridVisible;
     env.sunPath.visible = sunPathVisible;
     if (job.results && resultsVisible != null) job.results.root.visible = resultsVisible;
+    for (const o of hiddenContext) o.visible = true;
     if (saved) saved.restore();
     else {
       cam.clearViewOffset();
