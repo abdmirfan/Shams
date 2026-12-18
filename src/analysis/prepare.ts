@@ -131,30 +131,134 @@ export function prepareAnalysis(input: PrepareInput, onStage?: (s: PrepareStage)
   const site = geoms.filter((_, i) => input.meshes[i].blocker && !input.meshes[i].analysis);
   const groundZ = !box.isEmpty() && (input.ground || input.groundZ != null) ? groundLevel(site, box, 0.5, 0.25, input.groundZ) : null;
   const grids: AnalysisGrid[] = [];
+  const known = input.groundZ != null && groundZ != null;
   // The surface grid first: a model with too many separate faces is refused (grid.ts
   // TOO_MANY_FACES) before the blocker BVH of millions of triangles is built (review IMP-6).
   onStage?.("grid");
+  let surface: AnalysisGrid | null = null;
   if (analysis.length) {
-    let g = surfaceGrid(analysis, input.cellSize);
-    if (input.minNormalZ != null || (input.groundZ != null && groundZ != null)) {
-      const keep = new Array<boolean>(g.count);
-      const minZ = input.groundZ != null && groundZ != null ? groundZ - BELOW_GROUND_TOLERANCE : -Infinity;
-      for (let c = 0; c < g.count; c++) keep[c] = (input.minNormalZ == null || g.normals[3 * c + 2] >= input.minNormalZ) && g.centroids[3 * c + 2] >= minZ;
-      g = filterGrid(g, keep);
+    surface = surfaceGrid(analysis, input.cellSize);
+    if (input.minNormalZ != null) {
+      const g = surface;
+      surface = filterGrid(g, Array.from({ length: g.count }, (_, c) => g.normals[3 * c + 2] >= input.minNormalZ!));
     }
-    if (g.count > 0 || input.minNormalZ == null) grids.push(g);
   }
   onStage?.("blockers");
   const bvh = all.length ? buildContext(all) : null;
+  if (surface) {
+    // Below the ground: cells that see (almost) no sky are in the earth or a basement and get no
+    // results; a sunken courtyard, lightwell or ramp open to the sky keeps its results (review IMP-2).
+    if (known && bvh) {
+      const g = surface;
+      const buried = buriedCells(bvh, g, groundZ!);
+      surface = filterGrid(g, buried.map((x) => !x));
+    }
+    if (surface.count > 0 || input.minNormalZ == null) grids.push(surface);
+  }
   if (input.ground && bvh && groundZ != null) {
     onStage?.("ground");
     // Ground cells inside building footprints are always unlit: drop them so
     // they neither draw nor pull the ground average down.
     const ground = groundGrid(box, input.cellSize, { z: groundZ });
     const inside = insideFootprint(bvh, ground.centroids);
+    if (known) {
+      // With the ground at the top of the ground-floor slab, the upward ray from a cell inside the
+      // building starts in room air and crosses an even number of closed slabs and roofs: also test
+      // from inside the floor slab, on the analysed building only (a site slab under open sky or a
+      // tree must not count), and only where the building covers the cell (review IMP-2).
+      const building = geoms.filter((_, i) => input.meshes[i].blocker && input.meshes[i].analysis);
+      if (building.length) {
+        const bb = buildContext(building);
+        const covered = coveredFrom(bb, ground.centroids, 0.05);
+        for (const d of SLAB_DEPTHS) {
+          const under = insideFootprint(bb, ground.centroids, -d);
+          for (let i = 0; i < inside.length; i++) if (!inside[i] && covered[i] && under[i]) inside[i] = true;
+        }
+      }
+      // A ground cell over a void (a sunken courtyard, a ramp): the first surface under it lies
+      // deeper than VOID_DEPTH; it is not ground. With nothing at all under it (no site surface) it stays.
+      const down = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, 0, -1));
+      for (let i = 0; i < inside.length; i++) {
+        if (inside[i]) continue;
+        down.origin.set(ground.centroids[3 * i], ground.centroids[3 * i + 1], ground.centroids[3 * i + 2] + 0.05);
+        const hit = bvh.raycastFirst(down, THREE.DoubleSide);
+        if (hit && hit.distance > VOID_DEPTH + 0.05) inside[i] = true;
+      }
+    }
     grids.push(filterGrid(ground, inside.map((x) => !x)));
   }
   return { grids, bvh, maxAbs };
+}
+
+/** Depths (m) under the ground at which a cell is tested for lying inside the ground-floor slab. */
+const SLAB_DEPTHS = [0.05, 0.2, 0.4];
+/** A ground cell whose first surface below is deeper than this (m) floats over a void. */
+const VOID_DEPTH = 0.3;
+/** Directions (unit, up-facing) a below-ground cell looks for sky: the zenith and four at 45 degrees. */
+const SKY_PROBES = (() => {
+  const s = Math.SQRT1_2;
+  return [new THREE.Vector3(0, 0, 1), new THREE.Vector3(s, 0, s), new THREE.Vector3(-s, 0, s), new THREE.Vector3(0, s, s), new THREE.Vector3(0, -s, s)];
+})();
+
+/** True where a ray straight up from the point (lifted by `lift`) hits the model. */
+function coveredFrom(bvh: MeshBVH, centroids: Float32Array, lift: number): boolean[] {
+  const ray = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, 0, 1));
+  const out = new Array<boolean>(centroids.length / 3);
+  for (let i = 0; i < out.length; i++) {
+    ray.origin.set(centroids[3 * i], centroids[3 * i + 1], centroids[3 * i + 2] + lift);
+    out[i] = bvh.raycastFirst(ray, THREE.DoubleSide) != null;
+  }
+  return out;
+}
+
+const HORIZONTAL = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, -1, 0)];
+
+/**
+ * True when, straight down from `down.origin` (a point at the ground level), the model has a surface
+ * and the space between is walled in by the model on all four sides: the void of a sunken courtyard,
+ * lightwell or ramp. Beside a basement's outer wall (a footing under, but the earth unmodelled
+ * around) a horizontal ray escapes.
+ */
+function openVoid(bvh: MeshBVH, down: THREE.Ray): boolean {
+  const hit = bvh.raycastFirst(down, THREE.DoubleSide);
+  if (!hit) return false;
+  const ray = new THREE.Ray(down.origin.clone().addScaledVector(down.direction, Math.min(hit.distance / 2, 0.5)), new THREE.Vector3());
+  for (const d of HORIZONTAL) {
+    ray.direction.copy(d);
+    if (!bvh.raycastFirst(ray, THREE.DoubleSide)) return false;
+  }
+  return true;
+}
+
+/**
+ * Cells below `ground - BELOW_GROUND_TOLERANCE` that see no sky along any of SKY_PROBES (in front of
+ * the cell): in the earth or a covered basement. The earth is not modelled, so a probe sees sky only
+ * if it misses the model and, where it rises through the ground level, the model has a surface under
+ * that point (the floor of a sunken courtyard, lightwell or ramp): a probe from a basement's outer
+ * wall rises through unmodelled earth (openVoid). Cells above, and buried cells open to the sky, are false.
+ */
+export function buriedCells(bvh: MeshBVH, g: AnalysisGrid, ground: number): boolean[] {
+  const minZ = ground - BELOW_GROUND_TOLERANCE;
+  const out = new Array<boolean>(g.count).fill(false);
+  const ray = new THREE.Ray();
+  const down = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, 0, -1));
+  const n = new THREE.Vector3();
+  for (let c = 0; c < g.count; c++) {
+    if (g.centroids[3 * c + 2] >= minZ) continue;
+    n.set(g.normals[3 * c], g.normals[3 * c + 1], g.normals[3 * c + 2]);
+    let sky = false;
+    for (const d of SKY_PROBES) {
+      if (n.dot(d) < -1e-6) continue; // behind the face
+      ray.origin.set(g.centroids[3 * c], g.centroids[3 * c + 1], g.centroids[3 * c + 2]).addScaledVector(n, 0.02);
+      ray.direction.copy(d);
+      if (bvh.raycastFirst(ray, THREE.DoubleSide)) continue;
+      const t = (ground - ray.origin.z) / d.z;
+      down.origin.copy(ray.origin).addScaledVector(d, t);
+      if (openVoid(bvh, down)) { sky = true; break; }
+    }
+    out[c] = !sky;
+  }
+  return out;
 }
 
 /**

@@ -196,19 +196,31 @@ export const EDGE_TRIANGLE_LIMIT = 1_500_000;
  * Words that make a layer name default to context. Matched as whole words of the name (layerWords:
  * split at spaces, _, -, /, digits and CamelCase; any case), with an English plural or a few
  * endings (Trees, Neighbours, Neighbourhood, Surroundings, Topography); Arabic with or without
- * ال and with any form of alef (أرض = ارض = الأرض). So "Street" is no longer a tree and
- * "Composite" no longer a site (review IMP-7).
+ * ال and with any form of alef (أرض = ارض = الأرض), and Arabic feminine/plural endings
+ * (مجاورة، مجاورين). Run-together names (NEIGHBOURBUILDINGS, existingbuildings) are split on a curated
+ * list (compoundParts). So "Street" is no longer a tree and "Composite" no longer a site (review IMP-7).
  */
 export const CONTEXT_WORDS = [
   "context", "surrounding", "site", "existing", "neighbour", "neighbor", "terrain", "ground", "landscape", "topo", "road", "street",
   "tree", "vegetation", "planting",
-  "محيط", "موقع", "أشجار", "اشجار", "شجر", "سياق", "أرض", "ارض", "شارع", "شوارع", "طريق", "تضاريس", "مجاور",
+  "محيط", "موقع", "أشجار", "اشجار", "شجر", "سياق", "أرض", "ارض", "شارع", "شوارع", "طريق", "طرق", "مواقع", "تضاريس", "مجاور",
 ];
 /** "Ground" (أرض) is the site's ground unless the name says it is part of a building: "Ground Floor", "Courtyard_Ground". */
 const GROUND_WORDS = new Set(["ground", "ارض"]);
 const BUILDING_GROUND = new Set(["floor", "floors", "level", "storey", "story", "flr", "fl", "slab", "courtyard", "court", "patio", "terrace", "حوش", "فناء", "طابق"]);
 const EN_ENDINGS = /^(?:s|es|hood|hoods|ing|ings|graphy|graphic|graphical)?$/;
-const AR_ENDINGS = /^(?:ة|ات)?$/;
+/** Arabic endings: feminine, plurals and nisba (مجاورة، مجاورين، مجاورون، محيطية). ارض takes none: أرضي/أرضية is a floor. */
+const AR_ENDINGS = /^(?:ة|ه|ات|ين|ون|ان|ي|ية|يه|يات)?$/;
+const AR_STRICT = new Set(["ارض"]);
+/**
+ * Words that may follow or precede a context word in a run-together name (NEIGHBOURBUILDINGS,
+ * existingbuildings, SitePlan): a name word that is wholly context words and these is context.
+ * Curated so that "Street" (s+tree), "Treehouse" or "Composite" stay buildings (review IMP-7).
+ */
+const COMPOUND_FILLERS = new Set([
+  "building", "buildings", "bldg", "bldgs", "bld", "blds", "mass", "masses", "massing", "block", "blocks", "area", "areas",
+  "plot", "plots", "plan", "model", "models", "surface", "surfaces", "geometry", "object", "objects", "volume", "volumes", "elements",
+]);
 
 /** Arabic letters folded for matching: alef forms, no tatweel, no diacritics. */
 const foldArabic = (w: string) => w.replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "ا");
@@ -237,9 +249,31 @@ function contextWord(w: string): string | null {
   for (const k of CONTEXT_KEYS) {
     if (!w.startsWith(k)) continue;
     const rest = w.slice(k.length);
-    if (isArabic(k) ? AR_ENDINGS.test(rest) : EN_ENDINGS.test(rest)) return k;
+    if (isArabic(k) ? (AR_STRICT.has(k) ? rest === "" : AR_ENDINGS.test(rest)) : EN_ENDINGS.test(rest)) return k;
   }
   return null;
+}
+
+/**
+ * A run-together Latin word split into context words, COMPOUND_FILLERS and building-ground words
+ * ("neighbourbuildings" -> neighbour, buildings), or null when it cannot be split wholly so or
+ * holds no context word.
+ */
+export function compoundParts(w: string): string[] | null {
+  if (w.length < 6 || isArabic(w)) return null;
+  const known = (p: string) => contextWord(p) != null || COMPOUND_FILLERS.has(p) || BUILDING_GROUND.has(p);
+  const best: (string[] | null)[] = new Array(w.length + 1).fill(null);
+  best[0] = [];
+  for (let i = 1; i <= w.length; i++) {
+    for (let j = Math.max(0, i - 20); j < i; j++) {
+      const prev = best[j];
+      if (!prev || i - j < 3) continue;
+      const p = w.slice(j, i);
+      if (known(p)) { best[i] = [...prev, p]; break; }
+    }
+  }
+  const parts = best[w.length];
+  return parts && parts.length > 1 && parts.some((p) => contextWord(p) != null) ? parts : null;
 }
 
 /**
@@ -247,7 +281,7 @@ function contextWord(w: string): string | null {
  * Trees and planting, roads and the ground count as context: they cast shadows but get no results.
  */
 export function defaultRole(layer: string): Role {
-  const words = layerWords(layer);
+  const words = layerWords(layer).flatMap((w) => (contextWord(w) ? [w] : compoundParts(w) ?? [w]));
   const buildingGround = words.some((w) => BUILDING_GROUND.has(w));
   for (const w of words) {
     const k = contextWord(w);

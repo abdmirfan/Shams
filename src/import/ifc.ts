@@ -307,9 +307,10 @@ export function ifcGroundStorey(api: IfcAPI, model: number, metresPerUnit: numbe
  * True north of an IFC model as Noor's north angle (degrees counter-clockwise from model +Y,
  * link/format.ts northAngle): the TrueNorth of the 3D model context (ContextType "Model" first),
  * else IfcMapConversion, whose x axis (XAxisAbscissa, XAxisOrdinate) is the model's x axis in
- * the map's grid (east, north): grid north is then (ordinate, abscissa) in model axes. A north
- * along +Y (angle 0) is not reported.
+ * the map's grid (east, north): grid north is then (ordinate, abscissa) in model axes. A TrueNorth
+ * along +Y does not stop the IfcMapConversion fallback; a north along +Y (angle 0) is not reported.
  */
+const NORTH_EPS = 0.01;
 export function ifcNorth(api: IfcAPI, model: number): { angle: number; source: "trueNorth" | "mapConversion" } | null {
   const line = (id: number) => { try { return api.GetLine(model, id, false) as Record<string, unknown>; } catch { return null; } };
   const contexts = iter(api.GetLineIDsWithType(model, IFC.GEOMETRIC_CONTEXT)).map(line).filter((l): l is Record<string, unknown> => !!l);
@@ -321,7 +322,9 @@ export function ifcNorth(api: IfcAPI, model: number): { angle: number; source: "
     const r = Array.isArray(d?.DirectionRatios) ? (d!.DirectionRatios as unknown[]).map(num) : [];
     if (r.length < 2 || r[0] == null || r[1] == null) continue;
     const a = northAngle([r[0], r[1]]);
-    if (a != null) return a === 0 ? null : { angle: a, source: "trueNorth" };
+    // A TrueNorth along +Y is many exporters' default (e.g. (6E-17, 1)), not a statement: fall
+    // through to IfcMapConversion (review IMP-3).
+    if (a != null && Math.abs(a) >= NORTH_EPS) return { angle: a, source: "trueNorth" };
   }
   let maps: number[] = [];
   try { maps = iter(api.GetLineIDsWithType(model, IFC.MAP_CONVERSION)); } catch { /* IFC2x3: none */ }
@@ -330,7 +333,7 @@ export function ifcNorth(api: IfcAPI, model: number): { angle: number; source: "
     const ax = num(m?.XAxisAbscissa), ay = num(m?.XAxisOrdinate);
     if (ax == null || ay == null) continue;
     const a = northAngle([ay, ax]);
-    if (a != null) return a === 0 ? null : { angle: a, source: "mapConversion" };
+    if (a != null) return Math.abs(a) < NORTH_EPS ? null : { angle: a, source: "mapConversion" };
   }
   return null;
 }
