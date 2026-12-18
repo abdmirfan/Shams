@@ -1718,10 +1718,27 @@ export class App implements ProjectHost {
       Digit1: "top", Numpad1: "top", Digit2: "north", Digit3: "east", Digit4: "south", Digit5: "west",
       Digit6: "isoSW", Digit7: "isoSE", Digit8: "isoNE", Digit9: "isoNW", Digit0: "persp", Numpad0: "persp",
     };
+    const ORBIT = THREE.MathUtils.degToRad(15), TILT = THREE.MathUtils.degToRad(10);
+    const arrows: Record<string, [number, number]> = { ArrowLeft: [ORBIT, 0], ArrowRight: [-ORBIT, 0], ArrowUp: [0, TILT], ArrowDown: [0, -TILT] };
+    // Clicking or scrolling in the 3D view takes the keyboard back from a panel field, so the
+    // view keys then turn the view instead of typing into (or scrolling to) that field.
+    const release = () => {
+      const a = document.activeElement as HTMLElement | null;
+      if (a && a !== document.body && !this.els.view.contains(a)) a.blur();
+    };
+    this.els.view.addEventListener("pointerdown", release, true);
+    this.els.view.addEventListener("wheel", release, { capture: true, passive: true });
     window.addEventListener("keydown", (e) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName;
+      const field = tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || !!el?.isContentEditable;
+      // Tick boxes, radio buttons and sliders take no typing: number keys still change the view there.
+      const typing = field && !(tag === "INPUT" && ["checkbox", "radio", "range", "button", "color"].includes((el as HTMLInputElement).type));
+      if (typing || (field && arrows[e.code])) return;
+      if (arrows[e.code] && document.querySelector("dialog[open], .home:not([hidden])")) return;
       if (views[e.code]) this.vp.setView(views[e.code], this.s.north);
+      else if (arrows[e.code]) this.vp.nav.orbit(...arrows[e.code]);
       else if (e.code === "KeyF" || e.code === "KeyZ") this.vp.fit();
       else if (e.code === "KeyP") this.vp.setProjection(!this.vp.isOrtho);
       else if (e.code === "KeyS") this.viewFromSun();
