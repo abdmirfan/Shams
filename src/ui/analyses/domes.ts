@@ -212,6 +212,7 @@ export class DomesPanel implements AnalysisPanel {
   }
 
   dispose() {
+    this.hideSunPath(false);
     this.running?.abort();
     this.picker?.dispose();
     this.picker = null;
@@ -626,14 +627,30 @@ export class DomesPanel implements AnalysisPanel {
     this.result = null;
     this.message = null;
     this.clearMeshes();
-    this.legendEl.hidden = true;
+    this.applyVisibility();
     this.host.requestRender();
   }
 
   private applyVisibility() {
+    const on = this.showResults && this.active && !!this.result;
     this.root.visible = this.showResults && this.active;
     this.pointRoot.visible = this.active;
-    this.legendEl.hidden = !this.result || !this.showResults || !this.active;
+    this.legendEl.hidden = !on;
+    this.hideSunPath(on);
+  }
+
+  /** The sun-path dome stands at the same place and size: hidden while the domes are on screen, put back after. */
+  private sunPathWasVisible: boolean | null = null;
+  private hideSunPath(hide: boolean) {
+    const sp = this.host.viewport.scene.getObjectByName("sunpath");
+    if (!sp) return;
+    if (hide) {
+      if (this.sunPathWasVisible === null) this.sunPathWasVisible = sp.visible;
+      sp.visible = false;
+    } else if (this.sunPathWasVisible !== null) {
+      sp.visible = this.sunPathWasVisible;
+      this.sunPathWasVisible = null;
+    }
   }
 
   /** Radius: as the sun path, just enclosing the model at 100 %. */

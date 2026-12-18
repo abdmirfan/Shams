@@ -23,16 +23,30 @@ import { resultMaterial } from "./resultmaterial";
 import { circle, disposeTree, label, segments } from "./sunpath";
 
 const D2R = Math.PI / 180;
+/** Opacity of the dome shells: the colours stay readable and the building shows through. */
+export const DOME_OPACITY = 0.82;
 
 export interface CompassLabels { N: string; E: string; S: string; W: string }
 
-function valueMesh(pos: number[], val: number[], legend: Legend, index?: number[]): THREE.Mesh {
+/**
+ * A mesh coloured by its "value" attribute. Domes (`shell`) are drawn see-through from outside, so the
+ * building inside stays visible: their triangles wind inwards, so the near side is the back side.
+ */
+function valueMesh(pos: number[], val: number[], legend: Legend, index?: number[], shell = false): THREE.Mesh {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute("value", new THREE.Float32BufferAttribute(val, 1));
   if (index) g.setIndex(index);
   g.computeVertexNormals();
-  const m = new THREE.Mesh(g, resultMaterial(legend));
+  const mat = resultMaterial(legend);
+  if (shell) {
+    mat.side = THREE.BackSide;
+    mat.transparent = true;
+    mat.opacity = DOME_OPACITY;
+    mat.depthWrite = false;
+  }
+  const m = new THREE.Mesh(g, mat);
+  if (shell) m.renderOrder = 5;
   m.userData.noAO = true;
   m.castShadow = false;
   m.receiveShadow = false;
@@ -109,7 +123,7 @@ export function skyDomeObject(patches: SkyPatches, values: ArrayLike<number>, le
   const capRow = patches.rows[patches.rows.length - 1];
   for (let s = 0; s < 48; s++) lines.push(...onSphere(capRow.low, (2 * Math.PI * s) / 48, R * 1.002), ...onSphere(capRow.low, (2 * Math.PI * (s + 1)) / 48, R * 1.002));
   const g = new THREE.Group();
-  g.add(valueMesh(pos, val, legend));
+  g.add(valueMesh(pos, val, legend, undefined, true));
   g.add(segments(lines, C.ring, 0.35));
   return g;
 }
@@ -126,7 +140,7 @@ export function radiationDomeObject(azimuthCount: number, altitudeCount: number,
   const top = altitudeCount - 1, z = n - 1;
   for (let j = 0; j < azimuthCount; j++) idx.push(at(top, j), at(top, j + 1), z);
   const g = new THREE.Group();
-  g.add(valueMesh(pos, val, legend, idx));
+  g.add(valueMesh(pos, val, legend, idx, true));
   // Thin altitude rings every 30 deg for reading the dome.
   const C = viewColors();
   for (const alt of [30, 60]) {
@@ -155,7 +169,7 @@ export function radiationRoseObject(vectors: ArrayLike<number>, values: ArrayLik
   const n = Math.floor(vectors.length / 3);
   let vmax = 0;
   for (let i = 0; i < n; i++) vmax = Math.max(vmax, values[i]);
-  const half = (0.42 * 2 * Math.PI) / n / 1;
+  const half = (0.8 * 2 * Math.PI) / n; // petal width: 80 % of its sector
   const pos: number[] = [], val: number[] = [];
   const z = R * 0.01;
   const r0 = R * 0.06;

@@ -25,6 +25,12 @@ Dev mode: `npm run tauri dev`, or `npm run dev` for the browser only.
 | 4 | Radiance: radiation + daylight (bundled engine, licence check first) | **radiation code done** (see Radiation below; licence OK); daylight next; Radiance Windows binaries to fetch + pin on the laptop |
 | 5 | Exports PDF/PNG(transparent)/JPEG/CSV, .shams file, autosave, updater, GPU installer hook | **exports code done** (see Export below); Windows save-dialog write still to test |
 
+## Sky & radiation domes (2026-12-18)
+- Panel "Sky & radiation domes" / "قباب السماء والإشعاع" (tab Sun & Shade, ribbon icon "dome"): Ladybug-style Sky Dome, Radiation Dome (best orientation) and Radiation Rose drawn around the building (model centre at ground, roof top or a clicked point), radiation period picker, obstruction from the centre via the radiation ray tracer, CSV of every patch/direction, PNG/PDF via Export.
+- Engine `src/analysis/domes.ts` (pure); drawing `src/viewport/domes.ts`; panel `src/ui/analyses/domes.ts` (+ `domes-strings.ts`); shared period picker in `src/ui/period.ts`; Methods section "domes".
+- Tests `test/domes.test.ts` (vs ladybug-radiance 0.2.11: 0.03 % with its sky and vectors; 1.15 % worst / 0.43 % median from our sky at Radiance patch centres), `test/domes-panel.test.ts` (settings). Fixture `test/fixtures/ladybug-domes/ladybug_domes_baghdad_m1_fixedheader.json` (Ladybug's Radiance-6 header off-by-one explained in its README).
+- Open: the global Export > CSV has no rows for this panel (no grid); the panel's own "Download values (CSV)" has the table. The PDF map frames the model, not the side-by-side domes.
+
 ## Stage 1 contents
 - `src/solar/noaa.ts`: NOAA sun position, sunrise/noon/sunset. Tests: max error 0.013° alt / 0.048° az vs SPA (40,830 cases); 0.0023° vs Ladybug.
 - `src/solar/time.ts`: time bar maths, north-angle rotation (CCW from +Y, Rhino/Ladybug convention).
