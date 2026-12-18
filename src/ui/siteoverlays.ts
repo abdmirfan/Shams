@@ -113,10 +113,10 @@ export class SiteOverlays {
       return;
     }
     // The climate tool keeps the file of the current site and release: this is quick after the first load.
-    const first = !this.src;
+    const first = !this.src && !this.error;
     if (first) {
       this.loading = true;
-      this.host.rerenderPanel();
+      this.refreshPanel();
     }
     try {
       const src = await this.host.climate();
@@ -135,13 +135,25 @@ export class SiteOverlays {
       this.rose.clear();
       this.dots.clear();
       this.syncVisibility();
-      this.host.rerenderPanel();
+      this.refreshPanel();
       return;
     }
     this.drawRose(src);
     this.drawDots(src);
     this.syncVisibility();
-    this.host.rerenderPanel();
+    this.refreshPanel();
+  }
+
+  /** What the panel shows that a rebuild can change; the panel is redrawn only when it differs (never mid-drag of a slider). */
+  private panelKey(): string {
+    const r = this.roseInfo;
+    return [this.loading, this.error, this.src?.label, r ? `${r.rose.sectors}|${r.rose.total}|${r.layout.calmPct}|${r.rose.prevailing}` : ""].join("|");
+  }
+  private shownKey = "";
+  /** "More options" kept open across panel redraws (the panel is redrawn as the time changes). */
+  private open = { wind: false, sun: false };
+  private refreshPanel() {
+    if (this.panelKey() !== this.shownKey) this.host.rerenderPanel();
   }
 
   private drawRose(src: ClimateSource) {
@@ -239,6 +251,7 @@ export class SiteOverlays {
 
   renderPanel(el: HTMLElement) {
     const S = t(), T = S.siteOverlays;
+    this.shownKey = this.panelKey();
     const set = (patch: Partial<Settings>) => {
       Object.assign(this.s, patch);
       this.save();
@@ -268,7 +281,7 @@ export class SiteOverlays {
         const rows: HTMLElement[] = [];
         for (let b = nb - 1; b >= 0; b--) {
           const range = lim[b + 1] === Infinity ? `≥ ${lim[b]}` : `${lim[b]}–${lim[b + 1]}`;
-          rows.push(h("tr", {}, h("th", {}, h("span", { class: "band-swatch", style: `background:${bandColor(b, nb, false)}` }), h("bdi", { dir: "ltr" }, `${range} ${S.climate.wind.ms}`)),
+          rows.push(h("tr", {}, h("th", {}, h("span", { class: "band-swatch", style: `background:${bandColor(b, nb, false)}` }), h("bdi", { dir: "ltr" }, range), ` ${S.climate.wind.ms}`),
             h("td", {}, h("bdi", { dir: "ltr" }, `${layout.bandTotalPct[b].toFixed(1)} %`))));
         }
         rows.push(h("tr", {}, h("th", {}, h("span", { class: "band-swatch calm" }), fmt(S.climate.wind.calmBelow, { v: rose.calmThreshold.toFixed(1) })),
@@ -281,7 +294,7 @@ export class SiteOverlays {
             h("bdi", {}, fmt(T.hours, { n: rose.total.toLocaleString("en-US") }))),
         );
       }
-      wind.append(h("details", {}, h("summary", {}, T.more),
+      wind.append(h("details", { open: this.open.wind, ontoggle: (e: Event) => (this.open.wind = (e.target as HTMLDetailsElement).open) }, h("summary", {}, T.more),
         h("label", { class: "field" }, T.sectors, h("select", {
           onchange: (e: Event) => set({ windSectors: Number((e.target as HTMLSelectElement).value) as 8 | 16 | 36 }),
         }, ...[8, 16, 36].map((n) => h("option", { value: String(n), selected: this.s.windSectors === n }, String(n))))),
@@ -311,7 +324,7 @@ export class SiteOverlays {
       const st = status();
       if (st) sun.append(st);
       if (!this.host.sunPathShown()) sun.append(h("p", { class: "warn small" }, T.needSunPath));
-      const adv = h("details", {}, h("summary", {}, T.more));
+      const adv = h("details", { open: this.open.sun, ontoggle: (e: Event) => (this.open.sun = (e.target as HTMLDetailsElement).open) }, h("summary", {}, T.more));
       if (this.s.sunVar === "dryBulb") {
         adv.append(h("label", { class: "field" }, `${T.hot} (°C)`, h("input", {
           type: "number", class: "num", step: "0.5", min: "0", max: "50", value: String(this.s.hotT), title: T.hotHint,
