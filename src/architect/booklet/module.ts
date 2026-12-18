@@ -60,7 +60,7 @@ export function bookletDeps(host: AnalysisHost): BookletDeps {
         if (!env || !model) return null;
         // Loaded on first use: the 3D export renderer touches the document (theme) when imported.
         const { renderStudyImages } = await import("./images");
-        return renderStudyImages({ env, pool: analysisPool(), model, study, north: s().north, widthPx: size.widthPx, cover: size.cover, signal: o.signal, onProgress: o.onProgress });
+        return renderStudyImages({ env, pool: analysisPool(), model, study, north: s().north, widthPx: size.widthPx, cover: size.cover, front: size.front, signal: o.signal, onProgress: o.onProgress });
       },
       energy: isAnalysisHidden("energyYear") ? undefined : (o) => runBookletEnergy(bookletEnergyDeps(host), o),
     },

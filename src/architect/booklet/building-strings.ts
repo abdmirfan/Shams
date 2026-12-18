@@ -35,6 +35,11 @@ export interface BuildingStrings {
   // pictures
   viewSW: string;
   viewNE: string;
+  /** "from the {dir}" for a picture's viewpoint; `viewDirs` from N clockwise in eight steps. */
+  viewFrom: string;
+  viewDirs: string[];
+  /** Cover caption when the views follow the building's front. */
+  coverCaptionFrom: string;
   legendSun: string;
   legendSunZero: string;
   /** Under the legend when neighbouring buildings are drawn see-through. */
@@ -157,6 +162,9 @@ export const EN: BuildingStrings = {
   },
   viewSW: "from the south-west",
   viewNE: "from the north-east",
+  viewFrom: "from the {dir}",
+  viewDirs: ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"],
+  coverCaptionFrom: "Your model with the sun path, seen from the {dir} (towards its front)",
   legendSun: "Direct sun hours",
   legendSunZero: "0 h",
   ghostNote: "Neighbouring buildings are drawn see-through. Their shadows are in the results.",
@@ -304,7 +312,7 @@ export const EN: BuildingStrings = {
     "Sky view (Sky view tool): sky view factor, 2048 rays per cell, cosine-weighted for surfaces; ground points 1.1 m above the ground; tree crowns in leaf.",
     "Façade directions: a cell faces the side of its face that sees more sky and ground (so a reversed face counts on its outer side). Faces within 60° of vertical up are roof, within 60° of vertical down are undersides, the rest are walls in eight 45° sectors of true north. Values per direction are area-weighted means.",
     "Surfaces that see no sky: a wall or roof cell counts only when, from its outer side, it sees at least one of the 145 sky patches (the rays of the radiation run, without trees), however little: the lower walls of a deep courtyard see only a few patches near the zenith and still count. Party walls against a neighbour and the inner floors and walls of a multi-storey or IFC model see none; they are listed as \"{row}\" and left out of every mean, area, ranking, note and of the solar roof.",
-    "Pictures: Noor's 3D export renderer, parallel views from the south-west and the north-east at 30° above the horizon; one colour scale for the three days and one for both seasons.",
+    "Pictures: Noor's 3D export renderer, parallel views at 30° above the horizon, both looking at the building's front (45° to its left and right; the front is the setting in the panel, or by default the wall direction with the most sky-exposed area, which is usually the street side); one colour scale for the three days and one for both seasons.",
   ],
   methodsWind: "Wind and your building: the climate file's wind at 10 m (open country) brought to the roof and to half its height with the ASHRAE Fundamentals power law as EnergyPlus applies it, U(z) = U₁₀ (270/10)^0.14 (z/370)^0.22 (suburbs, EnergyPlus's default terrain); building height from the ground to the highest analysed surface. A wall direction (the centre of its 45° sector) faces the wind when it is within 45° of the summer prevailing direction (16-point rose, where the wind comes from), faces away within 45° of the opposite, else lies along it. Shamal hours: wind from WNW, NW or NNW (281.25°–348.75°) at 0.5 m/s or more, any strength; the share counts all summer hours, calms included.",
   methodsSolar: "Solar energy (Solar energy tool, its defaults with its rack option on): roof cells facing up within 60° of vertical that see the sky (above); on flat roofs (slope up to 10°) open-rack rows tilted {tilt}° (the tool's default for the site latitude) facing {dir}, spaced so that no row shades the next at solar noon on 21 December (rows cover {gcr} of the roof), with the hourly row-to-row shading and the roof's reflection (0.2) computed; panels flush on sloped roofs; standard modules ({eff} at STC), hourly Perez sky of the climate file, shading traced from the model and trees, PVWatts losses {loss} in all (dust {soil}, panels cleaned monthly), DC/AC ratio {dcac}, ground reflectance 0.2. The system is every roof cell that reaches 80 % of the best unshaded yield. Indicative, typical-year uncertainty of the order of ±10 % (NREL PVWatts).",
@@ -339,6 +347,9 @@ export const AR: BuildingStrings = {
   },
   viewSW: "من الجنوب الغربي",
   viewNE: "من الشمال الشرقي",
+  viewFrom: "من {dir}",
+  viewDirs: ["الشمال", "الشمال الشرقي", "الشرق", "الجنوب الشرقي", "الجنوب", "الجنوب الغربي", "الغرب", "الشمال الغربي"],
+  coverCaptionFrom: "نموذجك مع مسار الشمس، منظورًا من {dir} (نحو واجهته الأمامية)",
   legendSun: "ساعات الشمس المباشرة",
   legendSunZero: "0 ساعة",
   ghostNote: "المباني المجاورة مرسومة شفّافة، وظلالها محسوبة في النتائج.",

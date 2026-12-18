@@ -117,6 +117,22 @@ export interface BuildingStudy {
   seconds: number;
 }
 
+/**
+ * Best guess of the compass bearing the building's front faces: the wall direction with the most
+ * sky-exposed area (Σ area × sky exposure), which is usually the street side (party walls and
+ * walls close to neighbours see little sky). null without walls.
+ */
+export function frontGuess(st: Pick<BuildingStudy, "grids" | "groups" | "exposure">): number | null {
+  const sum = new Float64Array(WALL_DIRS.length);
+  st.grids.forEach((g, gi) => {
+    const gr = st.groups[gi], ex = st.exposure[gi];
+    for (let c = 0; c < g.count; c++) if (gr[c] < WALL_DIRS.length) sum[gr[c]] += g.areas[c] * (ex?.[c] ?? 0);
+  });
+  let best = -1;
+  for (let i = 0; i < sum.length; i++) if (sum[i] > 0 && (best < 0 || sum[i] > sum[best])) best = i;
+  return best < 0 ? null : best * 45;
+}
+
 export type StudyStage = "grid" | "sun" | "radiation" | "sky" | "solar";
 
 export class NoGeometryError extends Error {

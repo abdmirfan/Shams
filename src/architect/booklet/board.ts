@@ -29,7 +29,7 @@ import { BookletClient, type BookletResult } from "./client";
 import type { BookletData } from "./compute";
 import { studyMap } from "./building";
 import { bs, coverTiles } from "./building-text";
-import { GAP, LEG_W, legendFor, monthBars, northArrow, picture, windLegend, windPlan, type BuildingPageData } from "./building-pages";
+import { GAP, LEG_W, legendFor, monthBars, northArrow, picture, viewCaption, windLegend, windPlan, type BuildingPageData } from "./building-pages";
 import type { BookletEnergy } from "./energy";
 import { strs, useBars } from "./energy-page";
 import { facadeRose } from "./facade-rose";
@@ -459,7 +459,7 @@ function heroPanel(e: PageEnv, r: Rect) {
 
 /** Maps panel: the two views of each map, captions, one legend on the end side. */
 function mapsPanel(e: PageEnv, r: Rect, maps: [MapKey, string][]) {
-  const L = e.L, B = bs(L), rtl = L.rtl, ims = e.bld?.images;
+  const L = e.L, rtl = L.rtl, ims = e.bld?.images;
   const present = maps.filter(([k]) => studyMap(e.bld!.study, k));
   if (!present.length) return;
   const aw = r.w - LEG_W - GAP;
@@ -481,7 +481,7 @@ function mapsPanel(e: PageEnv, r: Rect, maps: [MapKey, string][]) {
       const py = gy + MAP_TITLE + (f.horiz ? 0 : j * (f.ph + MAP_LABEL + 1));
       picture(e, ims?.maps[key]?.[v], { x: px, y: py, w: f.pw, h: f.ph });
       if (ims) northArrow(e, px + f.pw - 5, py + 5.5, ims.north[v]);
-      fitT(e, v === "sw" ? B.viewSW : B.viewNE, rtl ? px + f.pw : px, py + f.ph + 3, f.pw, { size: 2.2, color: MUTED });
+      fitT(e, viewCaption(L, ims, v), rtl ? px + f.pw : px, py + f.ph + 3, f.pw, { size: 2.2, color: MUTED });
     });
   });
   const lx = rtl ? x0 - GAP - LEG_W : x0 + totW + GAP;

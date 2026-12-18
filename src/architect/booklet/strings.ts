@@ -29,6 +29,11 @@ export interface BStrings {
   orientations: { portrait: string; landscape: string };
   boardPapers: { A2: string; A1: string; B1: string };
   buildBoard: string;
+  boardQualities: { "150": string; "300": string };
+  front: string;
+  frontAuto: string;
+  frontDirs: string[];
+  frontNote: string;
   date: string;
   paper: string;
   papers: { A4: string; A3: string };
@@ -190,6 +195,11 @@ export const EN: BStrings = {
   orientations: { portrait: "Portrait", landscape: "Landscape" },
   boardPapers: { A2: "A2 (420 × 594 mm)", A1: "A1 (594 × 841 mm)", B1: "B1 (707 × 1000 mm)" },
   buildBoard: "Make board",
+  front: "Front of the building faces",
+  frontAuto: "Automatic (the most open side, usually the street)",
+  frontDirs: ["North", "North-east", "East", "South-east", "South", "South-west", "West", "North-west"],
+  frontNote: "Every picture of the building looks at its front, from 45° to the left and to the right.",
+  boardQualities: { "300": "300 DPI (print quality)", "150": "150 DPI (quick draft, smaller file)" },
   date: "Date",
   paper: "Paper",
   papers: { A4: "A4 portrait", A3: "A3 landscape" },
@@ -427,6 +437,11 @@ export const AR: BStrings = {
   orientations: { portrait: "عمودي", landscape: "أفقي" },
   boardPapers: { A2: "A2 (⁦420 × 594 mm⁩)", A1: "A1 (⁦594 × 841 mm⁩)", B1: "B1 (⁦707 × 1000 mm⁩)" },
   buildBoard: "إنشاء اللوحة",
+  front: "الواجهة الأمامية للمبنى تواجه",
+  frontAuto: "تلقائي (الجهة الأكثر انفتاحًا، عادةً جهة الشارع)",
+  frontDirs: ["الشمال", "الشمال الشرقي", "الشرق", "الجنوب الشرقي", "الجنوب", "الجنوب الغربي", "الغرب", "الشمال الغربي"],
+  frontNote: "كل صور المبنى تنظر إلى واجهته الأمامية، من زاوية 45° يسارها ويمينها.",
+  boardQualities: { "300": "300 نقطة/بوصة (جودة الطباعة)", "150": "150 نقطة/بوصة (مسودة سريعة، ملف أصغر)" },
   date: "التاريخ",
   paper: "الورق",
   papers: { A4: "A4 عمودي", A3: "A3 أفقي" },

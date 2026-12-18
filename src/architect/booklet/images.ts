@@ -17,7 +17,7 @@ import { abortError, nextTask, renderView, type RenderEnv } from "../../export/r
 import { resultMaterial } from "../../viewport/resultmaterial";
 import { studyMap, type BuildingStudy, type StudyMap } from "./building";
 
-import { IMAGE_ASPECT, MAP_KEYS, VIEW_BEARING, VIEW_ELEVATION, VIEWS, type StudyImages, type ViewKey } from "./views";
+import { IMAGE_ASPECT, MAP_KEYS, VIEW_BEARING, VIEW_ELEVATION, VIEWS, viewBearings, type StudyImages, type ViewKey } from "./views";
 
 export * from "./views";
 export { compassToModel, planCamera } from "./cameras";
@@ -178,6 +178,8 @@ export async function renderStudyImages(o: {
   north: number;
   widthPx: number;
   cover: { w: number; h: number };
+  /** Compass bearing the building's front faces: every picture looks at it (absent: south-west / north-east views). */
+  front?: number | null;
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
 }): Promise<StudyImages> {
@@ -185,7 +187,8 @@ export async function renderStudyImages(o: {
   const vp = env.vp;
   const w = Math.max(64, Math.round(o.widthPx)), h = Math.max(48, Math.round(w / IMAGE_ASPECT));
   const box = focusBox(o.model, study);
-  const cams = { sw: axoCamera(box, VIEW_BEARING.sw, o.north, w / h), ne: axoCamera(box, VIEW_BEARING.ne, o.north, w / h) };
+  const bear = o.front == null ? { ...VIEW_BEARING } : viewBearings(o.front);
+  const cams = { sw: axoCamera(box, bear.sw, o.north, w / h), ne: axoCamera(box, bear.ne, o.north, w / h) };
   const root = new THREE.Group();
   root.name = "booklet-results";
   root.userData.directDraw = true;
@@ -223,7 +226,7 @@ export async function renderStudyImages(o: {
     // Cover: the whole model (context included) with its sun path, from the south-west.
     const coverBox = studyBox(o.model, study).union(new THREE.Box3().setFromObject(env.sunPath));
     const cw = Math.max(64, Math.round(o.cover.w)), ch = Math.max(48, Math.round(o.cover.h));
-    const coverCam = axoCamera(coverBox, VIEW_BEARING.sw, o.north, cw / ch, 25, 0.03);
+    const coverCam = axoCamera(coverBox, bear.sw, o.north, cw / ch, 25, 0.03);
     const cover = await shoot(env, coverCam, cw, ch, null, true, o.signal);
     o.onProgress?.(++done, total);
     // Plan of the building alone, north up, for the middle of the booklet's wind roses.
@@ -234,7 +237,7 @@ export async function renderStudyImages(o: {
       const show = hideContext(o.model);
       try { plan = await shoot(env, planCam, px, px, null, false, o.signal); } finally { show(); }
     }
-    return { maps, cover, plan, ghosted, north: { sw: northOnScreen(cams.sw, o.north), ne: northOnScreen(cams.ne, o.north) } };
+    return { maps, cover, plan, ghosted, bearing: bear, north: { sw: northOnScreen(cams.sw, o.north), ne: northOnScreen(cams.ne, o.north) } };
   } finally {
     ghost?.undo();
     restore();
