@@ -493,11 +493,9 @@ export class App implements ProjectHost {
       themeSel.append(h("option", { value: id, selected: themePref() === id }, T.theme[id]));
     }
     el.append(
-      h("div", { class: "brand" }, h("img", { class: "brand-icon", src: iconDark, alt: "", width: 22, height: 22 }), h("b", {}, T.appName), h("span", { class: "brand-ar" }, lang() === "ar" ? "Noor" : "نور")),
+      h("div", { class: "brand" }, h("img", { class: "brand-icon", src: iconDark, alt: "", width: 18, height: 18 }), h("b", {}, T.appName), h("span", { class: "brand-ar" }, lang() === "ar" ? "Noor" : "نور")),
       h("button", { class: "btn primary", onclick: () => void this.openModel() }, T.open),
       ...this.project.topBarItems(),
-      // Export stays on screen whatever ribbon tab is open (Irfan, 2026-12-18).
-      h("button", { class: "btn export-btn", title: T.rail.export, "data-tool": "export-top", onclick: () => this.openTool("export") }, ribbonIcon("export", 16), T.rail.export),
       h("div", { class: "spacer" }),
       h("label", { class: "inline" }, T.nav.scheme, scheme),
       h("label", { class: "inline" }, T.theme.title, themeSel),

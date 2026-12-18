@@ -86,7 +86,7 @@ button, select, input { font: inherit; color: inherit; }
   display: grid;
   height: 100vh;
   grid-template-columns: 1fr 280px;
-  grid-template-rows: 40px auto 1fr;
+  grid-template-rows: 30px auto 1fr;
   grid-template-areas: "top top" "ribbon ribbon" "view panel";
 }
 .topbar { grid-area: top; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: var(--panel); border-block-end: 1px solid var(--line); }
@@ -95,13 +95,18 @@ button, select, input { font: inherit; color: inherit; }
 .brand-icon { align-self: center; display: block; }
 .brand-lockup { display: block; height: 48px; width: auto; border-radius: 6px; }
 .brand-ar { color: var(--muted); font-size: 13px; }
+/* Slim top bar (Irfan, 2026-12-18): small buttons and menus. */
+.topbar { gap: 8px; padding: 0 8px; font-size: 12px; }
+.topbar .brand { font-size: 13px; gap: 5px; margin-inline-end: 4px; }
+.topbar .brand-ar { font-size: 11px; }
+.topbar .btn, .topbar select { font-size: 12px; padding: 1px 9px; height: 23px; border-radius: 5px; }
+.topbar select { padding: 1px 4px; }
 .spacer { flex: 1; }
 .inline { display: flex; align-items: center; gap: 6px; color: var(--muted); }
 
 .btn { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
 .btn:hover { border-color: var(--line-strong); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
-.export-btn { display: inline-flex; align-items: center; gap: 6px; border-color: var(--accent); color: var(--ink); font-weight: 600; }
 .btn.wide { width: 100%; margin-block: 6px; }
 .btn:disabled { opacity: 0.45; cursor: default; }
 select, input[type="number"] { border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; background: var(--field); }
