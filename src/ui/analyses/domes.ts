@@ -571,6 +571,10 @@ export class DomesPanel implements AnalysisPanel {
             points: new Float32Array([centre.x, centre.y, centre.z]), normals: new Float32Array([0, 0, 1]), dirs, twoSided: true, maxAbs: Math.max(prep.maxAbs, Math.abs(centre.x), Math.abs(centre.y), Math.abs(centre.z)),
           }, { signal: ctrl.signal });
           vis = visibilityFromBits(bits, sky.patches.count);
+          // On the roof the point stands on the building: every downward ray hits that roof at once, which would
+          // remove all ground-reflected light. The roof is the reflecting surface under the point, so the ground
+          // patches stay open there (the centre is the model's highest point: nothing of it can block the sky).
+          if (s.centre === "roof") vis = { sky: vis.sky, ground: new Float64Array(sky.patches.count).fill(1) };
         }
       }
       if (ctrl.signal.aborted) throw abortErr();
