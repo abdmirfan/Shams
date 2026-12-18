@@ -238,7 +238,8 @@ export const landscape = (e: PageEnv) => e.W > e.H;
 
 // ------------------------------------------------------------------ page 1: cover, location, sun path
 
-function sunPathDiagram(e: PageEnv, cx: number, cy: number, R: number) {
+/** The stereographic sun-path diagram centred at (cx, cy), radius R, with its month key under it (`keyW` wide, default from R; `keyCols` months a row). */
+export function sunPathDiagram(e: PageEnv, cx: number, cy: number, R: number, keyW?: number, keyCols = 6) {
   const g = e.g, sun = e.data.sun;
   // Stereographic projection: r = R tan(zenith / 2) (zenith 90° at the rim).
   const P = (az: number, alt: number): [number, number] => {
@@ -281,10 +282,10 @@ function sunPathDiagram(e: PageEnv, cx: number, cy: number, R: number) {
     if (m === 6) T(e, String(hr), x, y - 1.2, { size: 2, color: INK, align: "center", ltr: true });
   }
   // Month key.
-  const kw = Math.min(Math.max(2 * R, 120), 150), kx = cx - kw / 2, ky = cy + R + 10;
+  const kw = keyW ?? Math.min(Math.max(2 * R, 120), 150), kx = cx - kw / 2, ky = cy + R + 10;
   for (let m = 1; m <= 12; m++) {
-    const col = (m - 1) % 6, row = Math.floor((m - 1) / 6);
-    const x = kx + (col * kw) / 6, y = ky + row * 4;
+    const col = (m - 1) % keyCols, row = Math.floor((m - 1) / keyCols);
+    const x = kx + (col * kw) / keyCols, y = ky + row * 4;
     g.strokeStyle = hex(monthColor(m, false)); g.lineWidth = 0.6;
     g.setLineDash(m > 6 ? [1.2, 0.8] : []);
     g.beginPath(); g.moveTo(x, y - 0.8); g.lineTo(x + 4, y - 0.8); g.stroke();
@@ -344,7 +345,7 @@ function page1(climatePart = false): PageSpec {
 
 // ------------------------------------------------------------------ page 2: temperature, humidity, heat
 
-function bandChart(e: PageEnv, r: Rect, title: string, series: { lo: number[]; hi: number[]; color: string; alpha: number; w: number }[], lines: { v: number[]; color: string; dash?: number[] }[], refLines: { v: number; label: string }[], legend: [string, string, "band" | "line"][]) {
+export function bandChart(e: PageEnv, r: Rect, title: string, series: { lo: number[]; hi: number[]; color: string; alpha: number; w: number }[], lines: { v: number[]; color: string; dash?: number[] }[], refLines: { v: number; label: string }[], legend: [string, string, "band" | "line"][], fitMonths = false) {
   const g = e.g;
   T(e, title, startX(e, r), r.y + 3.2, { size: 3.1, weight: 600 });
   const plot = { x: r.x + 10, y: r.y + 7, w: r.w - 12, h: r.h - 18 };
@@ -379,7 +380,8 @@ function bandChart(e: PageEnv, r: Rect, title: string, series: { lo: number[]; h
     g.setLineDash([]);
     T(e, rl.label, plot.x + plot.w - 0.5, Y(rl.v) - 0.8, { size: 2, color: ACCENT, align: "end", ltr: true });
   }
-  for (let i = 0; i < 12; i++) T(e, monthName(e.L, i + 1), X(i), plot.y + plot.h + 3.4, { size: 2.05, color: MUTED, align: "center" });
+  const mn = fitMonths ? monthLabels(e, cw, 2.05) : null;
+  for (let i = 0; i < 12; i++) T(e, mn ? mn[i] : monthName(e.L, i + 1), X(i), plot.y + plot.h + 3.4, { size: 2.05, color: MUTED, align: "center" });
   // Legend row.
   let lx = r.x, ly = r.y + r.h - 0.6;
   for (const [label, color, kind] of legend) {
@@ -391,7 +393,13 @@ function bandChart(e: PageEnv, r: Rect, title: string, series: { lo: number[]; h
     lx += 5 + w + 4;
   }
 }
-function hexToRgb(h: string): [number, number, number] {
+/** Month names for chart columns `colW` mm wide: the full names when the longest fits, else the short ones. */
+export function monthLabels(e: PageEnv, colW: number, size: number): string[] {
+  font(e.g, size);
+  const full = e.L.A.months.slice(0, 12);
+  return Math.max(...full.map((m) => e.g.measureText(m).width)) <= colW * 0.92 ? full : e.L.A.monthsShort.slice(0, 12);
+}
+export function hexToRgb(h: string): [number, number, number] {
   const n = parseInt(h.slice(1), 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
@@ -447,7 +455,7 @@ function page2(): PageSpec {
  * One wind rose. With `plan` (the building from above, true north up, framed to the circle inscribed
  * in its square), the building sits in a wider middle circle and the bars start around it.
  */
-function rose(e: PageEnv, cx: number, cy: number, R: number, w: BookletData["wind"][number], scaleMax: number, plan?: CanvasImageSource | null) {
+export function rose(e: PageEnv, cx: number, cy: number, R: number, w: BookletData["wind"][number], scaleMax: number, plan?: CanvasImageSource | null) {
   const g = e.g, rs = w.rose, n = rs.sectors, nb = rs.limits.length - 1;
   const total = Math.max(1, rs.total);
   const r0 = R * (plan ? 0.34 : 0.12);
@@ -560,7 +568,40 @@ function page3(): PageSpec {
 
 // ------------------------------------------------------------------ page 4: radiation
 
-const FACADE_COLOR: Record<Facade, string> = { N: "#3b78b5", E: "#2e9b6a", S: "#d9822b", W: "#b8426b", H: "#6b6f7a" };
+export const FACADE_COLOR: Record<Facade, string> = { N: "#3b78b5", E: "#2e9b6a", S: "#d9822b", W: "#b8426b", H: "#6b6f7a" };
+
+/** Monthly solar radiation on the four open façades (bars) and the roof (line), with its legend, in chartR. */
+export function radChart(e: PageEnv, chartR: Rect, fitMonths = false) {
+  const { L, data } = e;
+  const S = L.S, rad = data.radiation;
+  const g = e.g;
+  T(e, S.radChart, startX(e, chartR), chartR.y + 3.2, { size: 3.1, weight: 600 });
+  const plot = { x: chartR.x + 11, y: chartR.y + 8, w: chartR.w - 13, h: chartR.h - 24 };
+  const max = Math.max(...FACADES.flatMap((f) => rad.monthly[f]));
+  const ticks = niceTicks(0, max, 6), top = ticks[ticks.length - 1];
+  const Y = (v: number) => plot.y + plot.h - (v / top) * plot.h;
+  const cw = plot.w / 12, X = (i: number) => plot.x + cw * (i + 0.5);
+  for (const t of ticks) { hline(g, plot.x, plot.x + plot.w, Y(t), GRID, 0.15); T(e, nf(t), plot.x - 1.2, Y(t) + 0.9, { size: 2.2, color: MUTED, align: "end", ltr: true }); }
+  // Walls as grouped bars, roof as a line.
+  const walls: Facade[] = ["N", "E", "S", "W"];
+  const bw = (cw * 0.8) / walls.length;
+  walls.forEach((f, k) => {
+    g.fillStyle = FACADE_COLOR[f];
+    rad.monthly[f].forEach((v, i) => g.fillRect(X(i) - cw * 0.4 + k * bw, Y(v), bw * 0.9, Y(0) - Y(v)));
+  });
+  g.strokeStyle = FACADE_COLOR.H; g.lineWidth = 0.45; g.setLineDash([1.2, 0.7]);
+  g.beginPath(); rad.monthly.H.forEach((v, i) => (i ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)))); g.stroke(); g.setLineDash([]);
+  const mn = fitMonths ? monthLabels(e, cw, 2.05) : null;
+  for (let i = 0; i < 12; i++) T(e, mn ? mn[i] : monthName(L, i + 1), X(i), plot.y + plot.h + 3.4, { size: 2.05, color: MUTED, align: "center" });
+  let lx = chartR.x;
+  const ly = chartR.y + chartR.h - 1;
+  for (const f of FACADES) {
+    g.fillStyle = FACADE_COLOR[f]; g.fillRect(lx, ly - 2.2, 3.4, 2.4);
+    font(g, 2.3);
+    T(e, S.facades[f], lx + 4.3, ly, { size: 2.3, align: "left" });
+    lx += 4.3 + g.measureText(S.facades[f]).width + 4;
+  }
+}
 
 function page4(): PageSpec {
   return { id: "radiation", steps: [(e) => {
@@ -569,32 +610,7 @@ function page4(): PageSpec {
     chrome(e, S.radTitle);
     const c = content(e);
     const [chartR, rest] = landscape(e) ? cols(e, c, [1.3, 1], 10) : rows(c, [1.1, 1], 6);
-    const g = e.g;
-    T(e, S.radChart, startX(e, chartR), chartR.y + 3.2, { size: 3.1, weight: 600 });
-    const plot = { x: chartR.x + 11, y: chartR.y + 8, w: chartR.w - 13, h: chartR.h - 24 };
-    const max = Math.max(...FACADES.flatMap((f) => rad.monthly[f]));
-    const ticks = niceTicks(0, max, 6), top = ticks[ticks.length - 1];
-    const Y = (v: number) => plot.y + plot.h - (v / top) * plot.h;
-    const cw = plot.w / 12, X = (i: number) => plot.x + cw * (i + 0.5);
-    for (const t of ticks) { hline(g, plot.x, plot.x + plot.w, Y(t), GRID, 0.15); T(e, nf(t), plot.x - 1.2, Y(t) + 0.9, { size: 2.2, color: MUTED, align: "end", ltr: true }); }
-    // Walls as grouped bars, roof as a line.
-    const walls: Facade[] = ["N", "E", "S", "W"];
-    const bw = (cw * 0.8) / walls.length;
-    walls.forEach((f, k) => {
-      g.fillStyle = FACADE_COLOR[f];
-      rad.monthly[f].forEach((v, i) => g.fillRect(X(i) - cw * 0.4 + k * bw, Y(v), bw * 0.9, Y(0) - Y(v)));
-    });
-    g.strokeStyle = FACADE_COLOR.H; g.lineWidth = 0.45; g.setLineDash([1.2, 0.7]);
-    g.beginPath(); rad.monthly.H.forEach((v, i) => (i ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)))); g.stroke(); g.setLineDash([]);
-    for (let i = 0; i < 12; i++) T(e, monthName(L, i + 1), X(i), plot.y + plot.h + 3.4, { size: 2.05, color: MUTED, align: "center" });
-    let lx = chartR.x;
-    const ly = chartR.y + chartR.h - 1;
-    for (const f of FACADES) {
-      g.fillStyle = FACADE_COLOR[f]; g.fillRect(lx, ly - 2.2, 3.4, 2.4);
-      font(g, 2.3);
-      T(e, S.facades[f], lx + 4.3, ly, { size: 2.3, align: "left" });
-      lx += 4.3 + g.measureText(S.facades[f]).width + 4;
-    }
+    radChart(e, chartR);
     // Table.
     let y = rest.y;
     const body = Array.from({ length: 12 }, (_, i) => [monthName(L, i + 1), ...FACADES.map((f) => num(L, rad.monthly[f][i]))]);
@@ -614,6 +630,36 @@ function page4(): PageSpec {
 
 // ------------------------------------------------------------------ page 5: psychrometric chart
 
+/** The app's psychrometric chart (8760 hours, Givoni zones) in r (`LW` logical units wide: smaller = larger text); drawn once per page at output resolution when the page has an offscreen cache. */
+export function psychroChart(e: PageEnv, r: Rect, LW = 1100) {
+  const g = e.g;
+  // The app's chart, drawn in its own logical units (LW wide) scaled into the rect.
+  const LH = (LW * r.h) / r.w;
+  const draw = (gg: CanvasRenderingContext2D, k: number) => {
+    gg.save();
+    gg.scale(k, k);
+    drawChart(gg, "psychro", { source: e.src, lang: e.L.rtl ? "ar" : "en", credit: "" }, LW, LH, "light");
+    gg.restore();
+  };
+  if (e.offscreen && e.cache && e.pxPerMm) {
+    // 8760 points and the zones: drawn once per page at output resolution (at most 8 Mpx),
+    // then copied into every band (review S11), not redrawn per band.
+    let img = e.cache.get("psychro") as CanvasImageSource | undefined;
+    if (!img) {
+      const s = Math.min(e.pxPerMm, Math.sqrt(8e6 / (r.w * r.h)));
+      const off = e.offscreen(Math.round(r.w * s), Math.round(r.h * s));
+      draw(off.g, (r.w * s) / LW);
+      e.cache.set("psychro", (img = off.canvas));
+    }
+    g.drawImage(img, r.x, r.y, r.w, r.h);
+  } else {
+    g.save();
+    g.translate(r.x, r.y);
+    draw(g, r.w / LW);
+    g.restore();
+  }
+}
+
 function page5(): PageSpec {
   let chartRect: Rect | null = null;
   return { id: "psychro", steps: [
@@ -621,32 +667,7 @@ function page5(): PageSpec {
     (e) => {
       const c = content(e);
       chartRect = landscape(e) ? { ...c, h: c.h * 0.78 } : { ...c, h: c.h * 0.72 };
-      const r = chartRect, g = e.g;
-      // The app's chart, drawn in its own logical units scaled into the rect.
-      const LW = 1100, LH = (LW * r.h) / r.w;
-      const draw = (gg: CanvasRenderingContext2D, k: number) => {
-        gg.save();
-        gg.scale(k, k);
-        drawChart(gg, "psychro", { source: e.src, lang: e.L.rtl ? "ar" : "en", credit: "" }, LW, LH, "light");
-        gg.restore();
-      };
-      if (e.offscreen && e.cache && e.pxPerMm) {
-        // 8760 points and the zones: drawn once per page at output resolution (at most 8 Mpx),
-        // then copied into every band (review S11), not redrawn per band.
-        let img = e.cache.get("psychro") as CanvasImageSource | undefined;
-        if (!img) {
-          const s = Math.min(e.pxPerMm, Math.sqrt(8e6 / (r.w * r.h)));
-          const off = e.offscreen(Math.round(r.w * s), Math.round(r.h * s));
-          draw(off.g, (r.w * s) / LW);
-          e.cache.set("psychro", (img = off.canvas));
-        }
-        g.drawImage(img, r.x, r.y, r.w, r.h);
-      } else {
-        g.save();
-        g.translate(r.x, r.y);
-        draw(g, r.w / LW);
-        g.restore();
-      }
+      psychroChart(e, chartRect);
     },
     (e) => {
       const { L, data } = e;

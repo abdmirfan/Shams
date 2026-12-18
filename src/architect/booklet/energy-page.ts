@@ -19,7 +19,7 @@ import {
 } from "./pages";
 import { fill } from "./strings";
 
-const strs = (L: Lang): { E: EStrings; A: AStrings } => (L.rtl ? { E: EAR, A: AAR } : { E: EEN, A: AEN });
+export const strs = (L: Lang): { E: EStrings; A: AStrings } => (L.rtl ? { E: EAR, A: AAR } : { E: EEN, A: AEN });
 
 /** A user's name (a room) inside Arabic text: first-strong isolate, so Latin and Arabic names both read right. */
 const name = (L: Lang, s: string) => (L.rtl ? `⁨${s}⁩` : s);
@@ -46,7 +46,7 @@ export function energyPage(x: BookletEnergy): PageSpec {
 // ------------------------------------------------------------------ layout helpers
 
 /** Draws (draw true) or only measures the page's blocks; every helper returns the y below it. */
-interface Pen {
+export interface Pen {
   e: PageEnv;
   k: number;
   draw: boolean;
@@ -110,7 +110,7 @@ function fit(p: Pen, s: string, w: number, size: number): string {
 }
 
 /** Horizontal bars: energy by use, largest first. Bars grow from the start edge (right in Arabic). */
-function useBars(p: Pen, r: Rect, y: number, f: EnergyFacts, E: EStrings, A: AStrings): number {
+export function useBars(p: Pen, r: Rect, y: number, f: EnergyFacts, E: EStrings, A: AStrings): number {
   const { e } = p, L = e.L, g = e.g, rtl = L.rtl;
   y = P(p, E.chartTitle, r, y, 2.7, { weight: 600 });
   const size = 2.35 * p.k, bh = 4.4 * p.k;
