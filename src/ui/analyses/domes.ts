@@ -18,7 +18,7 @@
  * dome stands beside. All are computed at the centre.
  */
 import * as THREE from "three";
-import { analysisPool, isColorSetName, niceRange, paletteFor, USER_COLORSETS, type ColorSetName, type Legend, type SkyDensity, type SkyMatrix, type SunHoursPool } from "../../analysis";
+import { analysisPool, isColorSetName, niceRange, paletteFor, USER_COLORSETS, type ColorSetName, type Legend, type SkyDensity, type SkyMatrix, type SkyPeriod, type SunHoursPool } from "../../analysis";
 import { STACKED_FACES } from "../../analysis/context";
 import { domeDirections, planeValues, roseDirections, skyDomeValues, vectorAngles, visibilityFromBits, type DomePart, type DomeUnit, type DomeVisibility, type GroundModel } from "../../analysis/domes";
 import { collectMeshInputs, groundLevel } from "../../analysis/prepare";
@@ -165,7 +165,8 @@ interface Result {
   /** Centre in model axes. */
   centre: THREE.Vector3;
   climateLabel: string;
-  period: string;
+  /** Period of the run; its text is made in the current UI language when shown. */
+  period: Required<SkyPeriod>;
   seconds: number;
   computed: Computed;
 }
@@ -261,7 +262,7 @@ export class DomesPanel implements AnalysisPanel {
     return {
       kind: "skyDomes",
       grids: [], values: [], legend: first, stats: { min, max, mean, cells: 0, size: 0, coarsened: false },
-      label: this.resultLabel(r), period: r.period, root: this.root, shown: this.showResults && this.active,
+      label: this.resultLabel(r), period: periodText(r.period), root: this.root, shown: this.showResults && this.active,
       legendTitle: this.legendTitle(r.used, c.dome || c.rose ? "plane" : "sky"), unit: this.unitText(r.used), decimals: r.used.unit === "w" ? 1 : 0,
       climateUsed: true, sunFormula: "radiance", colourSet: first.palette ?? "original", rayOffset: 0.1,
       fileWord: T.fileWord,
@@ -291,7 +292,7 @@ export class DomesPanel implements AnalysisPanel {
 
   private resultLabel(r: Result) {
     const T = S();
-    const parts = [r.period, T.partShort[r.used.part], fmt(t().radiation.patchesN, { n: r.sky.patches.count })];
+    const parts = [periodText(r.period), T.partShort[r.used.part], fmt(t().radiation.patchesN, { n: r.sky.patches.count })];
     return parts.join(" · ");
   }
 
@@ -605,7 +606,7 @@ export class DomesPanel implements AnalysisPanel {
       }
       if (ctrl.signal.aborted) throw abortErr();
       this.setStage(T.stageDraw, 0.95);
-      const r: Result = { used: s, sky, vis, centre, climateLabel: climate.label, period: periodText(period), seconds: 0, computed: null as unknown as Computed };
+      const r: Result = { used: s, sky, vis, centre, climateLabel: climate.label, period, seconds: 0, computed: null as unknown as Computed };
       r.computed = this.compute(r, s);
       r.seconds = (performance.now() - t0) / 1000;
       this.result = r;
@@ -756,7 +757,7 @@ export class DomesPanel implements AnalysisPanel {
     const { site, north } = this.host.site();
     const fx = (v: number) => Number(v.toFixed(3));
     return [
-      `Period: ${r.period} (${r.sky.hours} hours; hour h = h:00 to h+1:00 local standard time)`,
+      `Period: ${r.period.startDay}/${r.period.startMonth} to ${r.period.endDay}/${r.period.endMonth} (day/month), hours ${r.period.startHour}-${r.period.endHour} (${r.sky.hours} hours; hour h = h:00 to h+1:00 local standard time)`,
       `Climate file: ${r.climateLabel}; period sums: GHI ${fx(r.sky.ghi)}, DNI ${fx(r.sky.dni)}, DHI ${fx(r.sky.dhi)} kWh/m2`,
       `Sky: Perez all-weather cumulative sky, ${r.sky.patches.count} patches, ground reflectance ${r.sky.groundReflectance}; ground-reflected light: ${r.used.ground === "ladybug" ? "Ladybug convention (rho x half the sum of the sky patches)" : "uniform ground, rho x global horizontal (counted as diffuse)"}`,
       `Values: ${r.used.part === "total" ? "direct + diffuse + ground-reflected" : r.used.part}; ${r.used.unit === "w" ? "average W/m2 over every hour of the period" : "kWh/m2 over the period"}`,
