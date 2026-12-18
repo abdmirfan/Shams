@@ -92,7 +92,7 @@ export function readRhino(rhino: any, bytes: Uint8Array, collector: PartCollecto
       const settings = top.own(doc.settings());
       const unitName = enumName(rhino.UnitSystem, settings.modelUnitSystem);
       report.units = RHINO_UNITS[unitName] ?? "m";
-      if (!RHINO_UNITS[unitName]) report.warnings.push(`Rhino units "${unitName}" read as metres.`);
+      if (!RHINO_UNITS[unitName]) report.warnings.push(`rhinoUnits|u=${unitName}`);
     } catch {
       report.units = "m";
     }

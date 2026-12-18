@@ -11,7 +11,10 @@ import type { RoomIssue } from "../energy/rooms";
 import iconDark from "../assets/brand/icon-dark.svg";
 import { onTheme, setCaptureLight, setThemePref, themePref, type ThemePref } from "../theme";
 import { displayUnit, lenNum, setDisplayUnit } from "./lengths";
-import { ACCEPT, applyPlacement, applyProjectRoles, disposeSources, ImportError, importDisk, importFile, overrideCounts, type ImportedModel, type ParseOptions, type Role, type Units } from "../import/importer";
+import { ACCEPT, applyPlacement, applyProjectRoles, disposeSources, groundLevelMetres, ImportError, importDisk, importFile, overrideCounts, setGroundLevel, type ImportedModel, type ImportReport, type ParseOptions, type Role, type Units } from "../import/importer";
+import { DEFAULT_MAX_CELLS } from "../analysis/grid";
+import { modelGroundZ } from "../analysis/prepare";
+import { implausibleSize, warningText } from "./importnotes";
 import { AssignTool } from "../viewport/assign";
 import { materialPicker, materialsSection, materialTip } from "./materials";
 import { askOpenAnyway } from "./memoryask";
@@ -710,9 +713,16 @@ export class App implements ProjectHost {
       h("label", { class: "field" }, T.units, units, guessed(r.unitsGuessed)),
       h("label", { class: "field" }, T.upAxis, up, guessed(r.upAxisGuessed)),
     );
+    el.append(...this.groundSection(r));
 
     const warn: string[] = [];
     if (r.size[2] > 300 || (r.size[2] > 0 && r.size[2] < 1.5)) warn.push(fmt(T.report.unitWarn, { h: r.size[2].toFixed(1) }));
+    else if (r.unitsGuessed && implausibleSize(r)) warn.push(fmt(T.report.sizeWarn, { x: r.size[0].toFixed(1), y: r.size[1].toFixed(1), z: r.size[2].toFixed(1), n: r.triangles.toLocaleString() }));
+    if (r.northFromFile) warn.push(fmt(r.northFromFile.source === "trueNorth" ? T.report.northTrue : T.report.northMap, { a: String(r.northFromFile.angle) }));
+    if (r.layers.length === 1 && r.format !== "ifc") {
+      warn.push(T.report.singleLayer);
+      if (r.triangles > DEFAULT_MAX_CELLS) warn.push(fmt(T.report.singleLayerBig, { n: r.triangles.toLocaleString(), max: DEFAULT_MAX_CELLS.toLocaleString() }));
+    }
     if (r.unitsGuessed) warn.push(fmt(T.report.unitsGuessed, { u: r.units }));
     const axisAmbiguous = r.warnings.includes("axisAmbiguous");
     if (r.upAxisGuessed) warn.push(fmt(axisAmbiguous ? T.report.axisAmbiguous : T.report.axisGuessed, { a: r.upAxis.toUpperCase() }));
@@ -726,10 +736,7 @@ export class App implements ProjectHost {
       warn.push(fmt(T.report.excluded, { list }));
     }
     if (r.edgesOff) warn.push(T.report.edgesOff);
-    for (const w of r.warnings) {
-      if (w === "mtlMissing") warn.push(T.report.mtlMissing);
-      else if (w !== "axisAmbiguous") warn.push(w);
-    }
+    for (const w of r.warnings) if (w !== "axisAmbiguous") warn.push(warningText(w));
     if (Math.hypot(...r.shift) > 1 || (r.sourceOrigin ?? [0, 0, 0]).some((v) => v !== 0)) warn.push(T.report.recentred);
     for (const w of warn) el.append(h("p", { class: "warn" }, w));
     if (r.format === "ifc") {
@@ -851,6 +858,40 @@ export class App implements ProjectHost {
       if (this.assign.canUndo) el.append(h("button", { class: "btn", onclick: () => this.assign.undo() }, T.assign.undo));
     }
     el.append(...this.roomsSection());
+  }
+
+  /**
+   * Model panel: where the ground is (z = 0) and a field to correct it (review IMP-2). The level is
+   * in the file's own heights, in metres; it is saved with the project (importReport.groundUser).
+   */
+  private groundSection(r: ImportReport): HTMLElement[] {
+    const T = t().report;
+    const auto = r.groundAuto;
+    const status = r.groundUser != null ? T.groundUser : auto ? fmt(T.groundStorey, { s: auto.storey ?? "" }) : T.groundLowest;
+    const level = groundLevelMetres(r);
+    const lowest = level - (r.belowGround ?? 0), highest = lowest + r.size[2];
+    const input = h("input", {
+      type: "number", step: "0.05", class: "num", "aria-label": T.groundLevel,
+      value: String(Math.round(level * 1000) / 1000),
+      onchange: (e: Event) => {
+        const raw = (e.target as HTMLInputElement).value.trim();
+        const v = raw === "" ? null : Number(raw);
+        if (v != null && !Number.isFinite(v)) return;
+        setGroundLevel(r, v == null ? null : Math.min(highest, Math.max(lowest, v)));
+        // After the event: "change" fires on blur, and the panel is rebuilt (the input removed) by this.
+        setTimeout(() => this.replaceModelPlacement(), 0);
+      },
+    });
+    const out: HTMLElement[] = [
+      h("label", { class: "field" }, T.groundLevel, input),
+      h("p", { class: "muted small" }, status),
+    ];
+    if ((r.belowGround ?? 0) > 0.005) out.push(h("p", { class: "muted small" }, fmt(T.groundBelow, { d: (r.belowGround ?? 0).toFixed(2) })));
+    if (r.groundUser != null) {
+      out.push(h("p", { class: "muted small" }, h("button", { class: "linklike", onclick: () => { setGroundLevel(r, null); this.replaceModelPlacement(); } }, T.groundReset)));
+    }
+    out.push(h("p", { class: "muted small" }, T.groundHint));
+    return out;
   }
 
   /** Model panel: make the rooms on request, show their count and issues once, and the ground level. */
@@ -1267,7 +1308,24 @@ export class App implements ProjectHost {
   private async reimport(lm: KeptModel) {
     const data = await toBlob(lm.data);
     const companions = await Promise.all((lm.companions ?? []).map(async (c) => ({ name: c.name, data: await toBlob(c.data) })));
-    await this.loadModel(lm.name, data, companions);
+    // What the user set on the model stays (review IMP-8): layer roles and materials by layer name,
+    // clicked roles, glass and groups by object id (link/carry.ts, as for live-link updates), the
+    // ground level they entered, and the north angle (not reset to the file's true north).
+    const ground = this.s.model?.report.groundUser;
+    let captured: CarriedSettings | null = null;
+    const carry: LinkCarry = {
+      capture: (root) => { captured = captureSettings(root); },
+      apply: (root) => {
+        if (captured) applySettings(root, captured);
+        const rep = root.userData.report as ImportReport | undefined;
+        if (rep && ground != null) { rep.groundUser = ground; applyPlacement(root as THREE.Group, rep); }
+      },
+    };
+    const r = await this.importStaged(new File([data as BlobPart], lm.name), companions.map((c) => new File([c.data as BlobPart], c.name)), this.parseOpts, { carry, keepNorth: true });
+    if (r.ok) r.commit();
+    else this.s.error = r.errorText ?? r.error;
+    this.renderPanel();
+    this.renderHeader();
   }
 
   /**
@@ -1356,6 +1414,10 @@ export class App implements ProjectHost {
           opts.carry?.apply(model.root);
           setDisplayUnit(opts.displayUnit ?? model.report.units);
           this.afterModelChange();
+          // True north stored in the file (IFC TrueNorth / IfcMapConversion, review IMP-3); a project
+          // that opens this model sets its own saved angle afterwards.
+          const fileNorth = model.report.northFromFile;
+          if (fileNorth && !opts.keepNorth && fileNorth.angle !== this.s.north) this.setNorth(fileNorth.angle);
           if (cam && delta) {
             for (let k = 0; k < 3; k++) { cam.position[k] += delta[k]; cam.target[k] += delta[k]; }
             this.vp.setCameraState(cam);
@@ -1429,7 +1491,7 @@ export class App implements ProjectHost {
     }
     this.display.refresh();
     const box = new THREE.Box3().setFromObject(this.vp.modelRoot);
-    this.vp.setBounds(box.isEmpty() ? new THREE.Box3(new THREE.Vector3(-10, -10, 0), new THREE.Vector3(10, 10, 6)) : box);
+    this.vp.setBounds(box.isEmpty() ? new THREE.Box3(new THREE.Vector3(-10, -10, 0), new THREE.Vector3(10, 10, 6)) : box, modelGroundZ(root));
     const c = this.vp.sceneCentre;
     this.planR = box.isEmpty() ? 0 : Math.hypot(Math.max(c.x - box.min.x, box.max.x - c.x), Math.max(c.y - box.min.y, box.max.y - c.y));
     this.rebuildSunPath();
@@ -1464,7 +1526,7 @@ export class App implements ProjectHost {
       ...(rep?.glassTransmits ? { glassTransmits: true } : {}),
       materials: projectMaterialsState(s.model?.root ?? null),
       importReport: rep
-        ? { fileName: rep.fileName, format: rep.format, units: rep.units, upAxis: rep.upAxis, triangles: rep.triangles, objects: rep.objects, layers: rep.layers, size: rep.size }
+        ? { fileName: rep.fileName, format: rep.format, units: rep.units, upAxis: rep.upAxis, triangles: rep.triangles, objects: rep.objects, layers: rep.layers, size: rep.size, ...(typeof rep.groundUser === "number" ? { groundUser: rep.groundUser } : {}) }
         : undefined,
       ...(this.climateRelease() ? { climateRelease: this.climateRelease()! } : {}),
       // A saved release not installed here is kept, so the project gets it back where it is installed.
@@ -1501,9 +1563,12 @@ export class App implements ProjectHost {
     // Units / up axis the user may have corrected after import.
     const rep = s.model?.report as Record<string, any> | undefined;
     const saved = p.importReport;
-    if (rep && saved && ((saved.units && rep.units !== saved.units) || (saved.upAxis && rep.upAxis !== saved.upAxis))) {
+    const savedGround = typeof saved?.groundUser === "number" && Number.isFinite(saved.groundUser) ? saved.groundUser : undefined;
+    if (rep && saved && ((saved.units && rep.units !== saved.units) || (saved.upAxis && rep.upAxis !== saved.upAxis) || savedGround !== rep.groundUser)) {
       if (saved.units) { rep.units = saved.units; rep.unitsGuessed = false; setDisplayUnit(rep.units); }
       if (saved.upAxis) { rep.upAxis = saved.upAxis; rep.upAxisGuessed = false; }
+      if (savedGround != null) rep.groundUser = savedGround; // the ground level the user set (review IMP-2)
+      else delete rep.groundUser;
       applyPlacement(s.model!.root, s.model!.report);
       this.afterModelChange();
     }
@@ -1761,6 +1826,8 @@ export class App implements ProjectHost {
 interface StageOptions {
   quiet?: boolean;
   carry?: LinkCarry | null;
+  /** Keep the north angle (re-reading the same model): the file's true north is not applied. */
+  keepNorth?: boolean;
   keepView?: boolean;
   /** Display unit to show instead of the model's (a linked model is metres; its source may draw in mm). */
   displayUnit?: Units;

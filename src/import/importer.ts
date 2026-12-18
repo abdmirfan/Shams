@@ -361,14 +361,51 @@ export function applyPlacement(root: THREE.Group, report: ImportReport) {
     return box;
   }
   const c = box.getCenter(new THREE.Vector3());
-  // Centre on the origin in plan; put the base on z = 0.
-  const shift = new THREE.Vector3(-c.x, -c.y, -box.min.z);
+  // Centre on the origin in plan; put the ground on z = 0 (groundHeight: the base, unless the file
+  // or the user names the ground; then parts below it, such as a basement, stay below z = 0).
+  const ground = groundHeight(report, box);
+  const shift = new THREE.Vector3(-c.x, -c.y, -ground);
   holder.position.copy(shift);
   holder.updateMatrixWorld(true);
+  root.userData.groundZ = 0; // world z of the ground (analysis/prepare.ts modelGroundZ)
   report.shift = [shift.x, shift.y, shift.z];
+  report.belowGround = Math.max(0, ground - box.min.z);
   const size = box.getSize(new THREE.Vector3());
   report.size = [size.x, size.y, size.z];
   return box.translate(shift);
+}
+
+/** World z (scaled and turned, before the shift) of a height along the file's up axis, in file units, absolute. */
+function fileUpToWorld(report: ImportReport, at: number): number {
+  const k = report.upAxis === "y" ? 1 : 2;
+  return (at - (report.sourceOrigin?.[k] ?? 0)) * UNIT_SCALE[report.units];
+}
+
+/**
+ * Height of the ground in the scaled, turned model (`box` its bounds before the shift): the user's
+ * ground level, else the file's ground reference (IFC ground floor storey), else the lowest point.
+ * A reference outside the model's height is not used (the lowest point instead).
+ */
+export function groundHeight(report: ImportReport, box: THREE.Box3): number {
+  for (const at of [report.groundUser, report.groundAuto?.at]) {
+    if (at == null || !Number.isFinite(at)) continue;
+    const z = fileUpToWorld(report, at);
+    if (z >= box.min.z - 1e-6 && z <= box.max.z + 1e-6) return z;
+  }
+  return box.min.z;
+}
+
+/** Ground level of a model as shown in the Model panel: metres, in the file's own heights (absolute). */
+export function groundLevelMetres(report: ImportReport): number {
+  const k = report.upAxis === "y" ? 1 : 2;
+  // shift = −ground (world, before the shift); back to file heights in metres.
+  return -report.shift[2] + (report.sourceOrigin?.[k] ?? 0) * UNIT_SCALE[report.units];
+}
+
+/** Sets (metres, file heights) or clears (null) the user's ground level; call applyPlacement after. */
+export function setGroundLevel(report: ImportReport, metres: number | null) {
+  if (metres == null || !Number.isFinite(metres)) delete report.groundUser;
+  else report.groundUser = metres / UNIT_SCALE[report.units];
 }
 
 // ------------------------------------------------------------------ roles and picking

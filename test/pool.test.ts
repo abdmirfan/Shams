@@ -112,7 +112,7 @@ describe("analysis set-up in a worker (prepare.ts)", () => {
     const pool = new SunHoursPool({ workers: 2, createWorker: () => new FakeWorker() });
     const stages: string[] = [];
     const prep = await pool.prepare({ meshes: collectMeshInputs(root), cellSize: 1, ground: true }, { onStage: (s) => stages.push(s) });
-    expect(stages).toEqual(["blockers", "grid", "ground"]);
+    expect(stages).toEqual(["grid", "blockers", "ground"]);
 
     // Reference: the code the panels ran on the main thread before.
     const all = collectWorldGeometries(root, (m) => !m.userData.letsSunThrough);

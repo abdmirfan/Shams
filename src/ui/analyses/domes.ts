@@ -17,11 +17,12 @@
  * "sky dome"), the rose flat at its base; with both domes on, the radiation
  * dome stands beside. All are computed at the centre.
  */
+import { gridErrorText } from "../griderror";
 import * as THREE from "three";
 import { analysisPool, isColorSetName, niceRange, paletteFor, USER_COLORSETS, type ColorSetName, type Legend, type SkyDensity, type SkyMatrix, type SkyPeriod, type SunHoursPool } from "../../analysis";
 import { STACKED_FACES } from "../../analysis/context";
 import { domeDirections, planeValues, roseDirections, skyDomeValues, vectorAngles, visibilityFromBits, type DomePart, type DomeUnit, type DomeVisibility, type GroundModel } from "../../analysis/domes";
-import { collectMeshInputs, groundLevel } from "../../analysis/prepare";
+import { collectMeshInputs, groundLevel, modelGroundZ } from "../../analysis/prepare";
 import { radiationDirections } from "../../analysis/radiation";
 import { loadBuiltinClimate } from "../../climate/builtin";
 import { ERA5_CITATION, ERA5_CREDIT } from "../../export/credits";
@@ -550,8 +551,10 @@ export class DomesPanel implements AnalysisPanel {
       } else box.union(b);
     });
     const plan = box.isEmpty() ? all : box;
-    let groundZ = all.isEmpty() ? 0 : all.min.z;
-    if (context.length && !all.isEmpty()) groundZ = groundLevel(context, all);
+    // The import's ground (z = 0) when the model has one: a basement does not sink it (review IMP-2).
+    const known = modelGroundZ(model);
+    let groundZ = all.isEmpty() ? 0 : known != null ? Math.min(Math.max(known, all.min.z), all.max.z) : all.min.z;
+    if (context.length && !all.isEmpty()) groundZ = groundLevel(context, all, 0.5, 0.25, known);
     context.forEach((g) => g.dispose());
     return { box: plan, groundZ };
   }
@@ -630,7 +633,7 @@ export class DomesPanel implements AnalysisPanel {
       this.result = r;
       this.draw();
     } catch (e) {
-      if ((e as Error)?.name !== "AbortError") this.error = (e as Error)?.message === STACKED_FACES ? t().radiation.stackedFaces : (e as Error)?.message ?? String(e);
+      if ((e as Error)?.name !== "AbortError") this.error = (e as Error)?.message === STACKED_FACES ? t().radiation.stackedFaces : gridErrorText((e as Error)?.message) ?? (e as Error)?.message ?? String(e);
     } finally {
       this.task?.done();
       this.task = null;

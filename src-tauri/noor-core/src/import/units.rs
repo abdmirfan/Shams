@@ -114,6 +114,11 @@ pub fn guess_units(size: [f64; 3], up: &str, feature: f64) -> &'static str {
     if cands.len() == 1 || !(feature > 0.0) {
         return cands[0];
     }
+    // Between mm and cm: mm unless the features read as 10-50 cm in cm (units.ts CM_BOX_FEATURE).
+    if cands.contains(&"mm") && cands.contains(&"cm") {
+        let f = feature * unit_scale("cm");
+        return if (0.1..=0.5).contains(&f) { "cm" } else { "mm" };
+    }
     let mut best = cands[0];
     let mut best_score = f64::INFINITY;
     for u in cands {

@@ -312,6 +312,8 @@ pub const OBJ_RECORD_BYTES: u64 = std::mem::size_of::<Obj>() as u64;
 
 struct Obj {
     name: String,
+    /// Layer (scene.ts objDeclarations): the last `g` name, or the `o` name while no `g` was read.
+    layer: String,
     from_declaration: bool,
     /// Vertex count of geometry.vertices (/3), including line and point
     /// vertices and the vertices of skipped triangles (logical count).
@@ -330,6 +332,7 @@ impl Obj {
     fn new(name: &str, from_declaration: bool) -> Self {
         Obj {
             name: name.into(),
+            layer: name.into(),
             from_declaration,
             nverts: 0,
             vertices: Vec::new(),
@@ -427,9 +430,27 @@ struct State {
     vertices: Vec<f64>,
     normals: Vec<f64>,
     objects: Vec<Obj>,
+    /// Last `g` and `o` names read (scene.ts objDeclarations).
+    group: Option<String>,
+    object: Option<String>,
 }
 
 impl State {
+    /// A `g` or `o` line: a new object, on the layer of the last `g` (else its `o` name), named
+    /// after the last `o` (else the `g` name). review IMP-1: `g Walls` + `o Wall_N` kept only "Wall_N".
+    fn declare(&mut self, kind: char, name: String) -> Result<(), OutOfMemory> {
+        if kind == 'g' {
+            self.group = Some(name);
+        } else {
+            self.object = Some(name);
+        }
+        let display = self.object.clone().or_else(|| self.group.clone()).unwrap_or_default();
+        let layer = self.group.clone().or_else(|| self.object.clone()).unwrap_or_default();
+        self.start_object(&display, true)?;
+        self.obj().layer = layer;
+        Ok(())
+    }
+
     fn obj(&mut self) -> &mut Obj {
         self.objects.last_mut().unwrap()
     }
@@ -438,6 +459,7 @@ impl State {
         if let Some(o) = self.objects.last_mut() {
             if !o.from_declaration {
                 o.name = name.into();
+                o.layer = name.into();
                 o.from_declaration = from_declaration;
                 return Ok(());
             }
@@ -894,7 +916,7 @@ fn obj_line(st: &mut State, raw: &str, progress: &Progress) -> Result<bool, Impo
             let body = &s[ws..];
             let end = body.find(is_line_term).unwrap_or(body.len());
             let name = jsnum::trim(&s[..ws + end]).to_string();
-            st.start_object(&name, true)?;
+            st.declare(if line.starts_with('g') { 'g' } else { 'o' }, name)?;
                 return Ok(true);
         }
         _ => {
@@ -930,7 +952,7 @@ pub fn read_obj_bytes(bytes: &[u8], scan: &ObjScan, collector: &mut Collector, r
     }
     let total = bytes.len().max(1) as u64;
     progress.stage("parse", total);
-    let mut st = State { vertices: crate::mem::try_capacity(3 * scan.vertices)?, normals: crate::mem::try_capacity(3 * scan.normals)?, objects: Vec::new() };
+    let mut st = State { vertices: crate::mem::try_capacity(3 * scan.vertices)?, normals: crate::mem::try_capacity(3 * scan.normals)?, objects: Vec::new(), group: None, object: None };
     st.start_object("", false)?;
     // Each run's arrays are sized from pass 1 (no doubling of a 2 GB model's largest object).
     let mut run = 0usize;
@@ -990,7 +1012,7 @@ fn finish_objects(mut st: State, collector: &mut Collector, report: &mut Report,
             report.skipped_other += 1;
             continue;
         }
-        let layer = if o.name.is_empty() { "default".to_string() } else { o.name.clone() };
+        let layer = if o.layer.is_empty() { "default".to_string() } else { o.layer.clone() };
         report.objects += 1;
         let id = format!("o{n}");
         n += 1;
@@ -1123,7 +1145,7 @@ fn read_obj_legacy(text: &str, collector: &mut Collector, report: &mut Report, m
     }
     let total = t.len().max(1) as u64;
     progress.stage("parse", total);
-    let mut st = State { vertices: Vec::new(), normals: Vec::new(), objects: Vec::new() };
+    let mut st = State { vertices: Vec::new(), normals: Vec::new(), objects: Vec::new(), group: None, object: None };
     st.start_object("", false)?;
     let mut done = 0usize;
     let mut lines = 0usize;
@@ -1198,7 +1220,7 @@ fn read_obj_legacy(text: &str, collector: &mut Collector, report: &mut Report, m
                 let body = &s[ws..];
                 let end = body.find(is_line_term).unwrap_or(body.len());
                 let name = jsnum::trim(&s[..ws + end]).to_string();
-                st.start_object(&name, true)?;
+                st.declare(if line.starts_with('g') { 'g' } else { 'o' }, name)?;
             }
             _ => {
                 if let Some(rest) = line.strip_prefix("usemtl ") {

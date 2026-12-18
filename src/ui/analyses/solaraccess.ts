@@ -11,10 +11,11 @@
  * fence on the site boundary; only suns at or above the minimum altitude (and
  * inside the cut-off hours) count. Everything on the main thread is sliced (Slicer).
  */
+import { gridErrorText } from "../griderror";
 import * as THREE from "three";
 import { analysisPool, isColorSetName, niceRange, paletteFor, USER_COLORSETS, ZERO_GREY, type AnalysisGrid, type ColorSetName, type Legend, type SunHoursPool } from "../../analysis";
 import { STACKED_FACES } from "../../analysis/context";
-import { collectMeshInputs, drawGeometry } from "../../analysis/prepare";
+import { collectMeshInputs, drawGeometry, modelGroundZ } from "../../analysis/prepare";
 import type { Cell } from "../../export/csv";
 import { fmt, t } from "../../i18n";
 import {
@@ -854,7 +855,7 @@ export class SolarAccessPanel implements AnalysisPanel {
 
   private fail(err: unknown) {
     if ((err as Error)?.name === "AbortError") return;
-    this.error = (err as Error)?.message === STACKED_FACES ? t().radiation.stackedFaces : (err as Error)?.message ?? String(err);
+    this.error = (err as Error)?.message === STACKED_FACES ? t().radiation.stackedFaces : gridErrorText((err as Error)?.message) ?? (err as Error)?.message ?? String(err);
   }
 
   async runVsc() {
@@ -870,7 +871,7 @@ export class SolarAccessPanel implements AnalysisPanel {
       if (!meshes.some((m) => m.blocker)) throw new Error(T.noGeometry);
       const stageLabel = { blockers: TT.stageBlockers, grid: TT.stageGrid, ground: TT.stageGrid };
       const t0 = Date.now();
-      const prep = await pool.prepare({ meshes, cellSize: s.cellSize || this.autoCell(), ground: false }, { signal: ctrl.signal, onStage: (st) => this.setStage(stageLabel[st], null) });
+      const prep = await pool.prepare({ meshes, cellSize: s.cellSize || this.autoCell(), ground: false, groundZ: modelGroundZ(model) }, { signal: ctrl.signal, onStage: (st) => this.setStage(stageLabel[st], null) });
       const grids = prep.grids.filter((g) => g.kind === "surface");
       if (!grids.length) throw new Error(T.noAnalysis);
       const vsc = await runVsc({ pool, grids, north, rays: s.rays, signal: ctrl.signal, onProgress: (f) => this.setStage(T.stageRays, 0.1 + 0.85 * f) });

@@ -122,6 +122,9 @@ describe.skipIf(!HAVE)("native import vs TypeScript", () => {
       emptyFirst: "mtllib m.mtl\nv 0 0 0\nv 1 0 0\nv 2 0 0\nv 0 1 0\nv 1 1 0\no A\nusemtl Red\nf 1 2 3\no B\nusemtl Glass\nf 1 2 4\no C\nusemtl Red\nf 2 5 4\no D\nusemtl Glass\nf 1 5 4\n",
       // Two boxes sharing a wall (edges with four faces), the second wound inward: radial pairing and flips (M2.8 split tables).
       partyWall: "o block\nv 0 0 0\nv 1 0 0\nv 2 0 0\nv 0 1 0\nv 1 1 0\nv 2 1 0\nv 0 0 1\nv 1 0 1\nv 2 0 1\nv 0 1 1\nv 1 1 1\nv 2 1 1\nf 1 4 5 2\nf 7 8 11 10\nf 1 2 8 7\nf 4 10 11 5\nf 1 7 10 4\nf 2 5 11 8\nf 3 6 5 2\nf 11 12 9 8\nf 8 9 3 2\nf 6 12 11 5\nf 5 11 8 2\nf 9 12 6 3\n",
+      // Layers from g, objects from o (review IMP-1): g then o, o then g, an empty g, CRLF and a continued name.
+      groupsObjects: "mtllib m.mtl\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\ng Walls\no W1\nusemtl Red\nf 1 2 3\no W2\nf 1 3 4\ng محيط_ارض\no Street\nf 2 3 4\ng\no Loose\nf 1 2 4\n",
+      objectsGroups: "v 0 0 0\r\nv 1 0 0\r\nv 1 1 0\r\n  o First\r\n\tg Layer \\\r\n A\r\nf 1 2 3\r\no Second\r\nf 1 3 2\r\ng Other\r\nf 2 3 1\r\n",
       parts: "o site\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nf 1 3 2\nf 1 4 3\nf 5 6 7\nf 5 7 8\nf 1 2 6\nf 1 6 5\nf 2 3 7\nf 2 7 6\nf 3 4 8\nf 3 8 7\nf 4 1 5\nf 4 5 8\nv 5 5 0\nv 6 5 0\nv 6 6 0\nf 9 10 11\n",
     };
     const mtl = enc.encode("newmtl Red\nKd 1 0 0\nnewmtl Glass\nKd 0.6 0.8 0.9\nd 0.3\nnewmtl Wood\nKd 0.5 0.3 0.1\nTr 0.05\nPr 0.7\nPm 0\n");

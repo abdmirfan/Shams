@@ -5,6 +5,7 @@
  * Analysis surfaces = meshes whose role is not "context". All meshes (context
  * included) block the sun. Ground cells are optional and evaluated one-sided.
  */
+import { gridErrorText } from "./griderror";
 import * as THREE from "three";
 import {
   legendRampCss,
@@ -31,7 +32,7 @@ import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
 import { legendRangeControl } from "./legendrange";
 import { startTask } from "./progress";
-import { collectMeshInputs, drawGeometry } from "../analysis/prepare";
+import { collectMeshInputs, drawGeometry, modelGroundZ } from "../analysis/prepare";
 import { clampPeriodDays, periodWraps } from "./period";
 import type { SunHoursSettings } from "../project/format";
 import { STACKED_FACES } from "../analysis/context";
@@ -339,7 +340,7 @@ export class SunHoursTool {
       if (!this.pool) this.pool = analysisPool(); // shared with the other tool
       task.update(TT.stagePrepare, null);
       const stageLabel = { blockers: TT.stageBlockers, grid: TT.stageGrid, ground: TT.stageGrid };
-      const prep = await this.pool.prepare({ meshes, cellSize: size, ground: this.ground }, { signal: ctrl.signal, onStage: (st) => task.update(stageLabel[st], null) });
+      const prep = await this.pool.prepare({ meshes, cellSize: size, ground: this.ground, groundZ: modelGroundZ(model) }, { signal: ctrl.signal, onStage: (st) => task.update(stageLabel[st], null) });
       const grids = prep.grids;
       const maxAbs = prep.maxAbs;
       if (!grids.length) throw new Error(T.noAnalysis);
@@ -373,7 +374,7 @@ export class SunHoursTool {
       task.update(TT.stageColours, null);
       await this.draw(ctrl.signal);
     } catch (e) {
-      if ((e as Error)?.name !== "AbortError") this.error = (e as Error)?.message === STACKED_FACES ? T.stackedFaces : (e as Error)?.message ?? String(e);
+      if ((e as Error)?.name !== "AbortError") this.error = (e as Error)?.message === STACKED_FACES ? T.stackedFaces : gridErrorText((e as Error)?.message) ?? (e as Error)?.message ?? String(e);
     } finally {
       task.done();
       this.running = null;
