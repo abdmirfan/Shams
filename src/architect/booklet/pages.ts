@@ -74,6 +74,19 @@ export interface PageEnv {
 }
 
 export type Step = (e: PageEnv) => void;
+
+/**
+ * Title-block rows of a booklet cover: the filled fields only (an empty field is left out), none
+ * when the user left the title block off.
+ */
+export function coverRows(S: Lang["S"], meta: Omit<BookMeta, "credits">): string[][] {
+  if (meta.titleBlock === false) return [];
+  const rows: [string, string | undefined][] = [
+    [S.author, meta.author], [S.project, meta.project], [S.university, meta.university],
+    [S.supervisors, meta.supervisors], [S.stage, meta.stage], [S.date, meta.date],
+  ];
+  return rows.map(([k, v]) => [k, (v ?? "").trim()]).filter(([, v]) => v.length > 0);
+}
 export interface PageSpec { id: string; steps: Step[] }
 export interface Rect { x: number; y: number; w: number; h: number }
 
@@ -255,6 +268,13 @@ export function sunPathDiagram(e: PageEnv, cx: number, cy: number, R: number, ke
     g.beginPath(); g.arc(cx, cy, rr, 0, Math.PI * 2); g.stroke();
     if (alt > 0 && alt % 20 === 0) T(e, `${alt}°`, cx + 0.6, cy - rr + 2.2, { size: 1.9, color: MUTED, ltr: true, align: "left" });
   }
+  // Boxes of the labels drawn so far: an hour number that would touch one is skipped.
+  const taken: { x0: number; x1: number; y0: number; y1: number }[] = [];
+  const box = (x: number, y: number, label: string, size: number) => {
+    const hw = (label.length * size * 0.56) / 2 + 0.3;
+    return { x0: x - hw, x1: x + hw, y0: y - size * 0.8, y1: y + size * 0.25 };
+  };
+  const hit = (b: { x0: number; x1: number; y0: number; y1: number }) => taken.some((t) => b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0);
   for (let az = 0; az < 360; az += 30) {
     const [x, y] = P(az, 0);
     g.strokeStyle = GRID; g.lineWidth = 0.15;
@@ -262,6 +282,7 @@ export function sunPathDiagram(e: PageEnv, cx: number, cy: number, R: number, ke
     const a = (az * Math.PI) / 180, off = az % 90 === 0 ? 3.6 : 3;
     const lx = cx + (R + off) * Math.sin(a), ly = cy - (R + off) * Math.cos(a);
     const label = az % 90 === 0 ? compassShort(e.L, az) : `${az}°`;
+    taken.push(box(lx, ly + (az % 90 === 0 ? 1.1 : 0.8), label, az % 90 === 0 ? 3.2 : 2.2));
     T(e, label, lx, ly + (az % 90 === 0 ? 1.1 : 0.8), { size: az % 90 === 0 ? 3.2 : 2.2, weight: az % 90 === 0 ? 700 : 400, color: az % 90 === 0 ? INK : MUTED, align: "center", ltr: az % 90 !== 0 });
   }
   // Date lines, coloured by month (Jan-Jun drawn solid, Jul-Dec dashed: they pair up by declination).
@@ -279,7 +300,10 @@ export function sunPathDiagram(e: PageEnv, cx: number, cy: number, R: number, ke
     const [x, y] = P(az, alt);
     g.fillStyle = hex(monthColor(m, false));
     g.beginPath(); g.arc(x, y, 0.45, 0, Math.PI * 2); g.fill();
-    if (m === 6) T(e, String(hr), x, y - 1.2, { size: 2, color: INK, align: "center", ltr: true });
+    if (m === 6) {
+      const bx = box(x, y - 1.2, String(hr), 2);
+      if (!hit(bx)) { taken.push(bx); T(e, String(hr), x, y - 1.2, { size: 2, color: INK, align: "center", ltr: true }); }
+    }
   }
   // Month key.
   const kw = keyW ?? Math.min(Math.max(2 * R, 120), 150), kx = cx - kw / 2, ky = cy + R + 10;
@@ -312,11 +336,12 @@ function page1(climatePart = false): PageSpec {
       y += 13;
       T(e, `${meta.city} · ${S.coverSub}`, startX(e, left), y + 4.5, { size: 4.6, color: MUTED });
       y += 11;
-      y = heading(e, S.titleBlock, left, y);
-      y = table(e, left, y, [{ w: 1 }, { w: 2.4, align: "start" }], null, [
-        [S.project, meta.project || "–"], [S.author, meta.author || "–"], [S.university, meta.university || "–"], [S.date, meta.date || "–"], [S.city, meta.city],
-      ], { size: 3.1, rowH: 6.5, bold: new Set([0]) });
-      y += 7;
+      const rows = coverRows(S, meta);
+      if (rows.length) {
+        y = heading(e, S.titleBlock, left, y);
+        y = table(e, left, y, [{ w: 1 }, { w: 2.4, align: "start" }], null, [...rows, [S.city, meta.city]], { size: 3.1, rowH: 6.5, bold: new Set([0]) });
+        y += 7;
+      }
     }
     y = heading(e, S.location, left, y);
     const loc = data.location;
@@ -455,7 +480,7 @@ function page2(): PageSpec {
  * One wind rose. With `plan` (the building from above, true north up, framed to the circle inscribed
  * in its square), the building sits in a wider middle circle and the bars start around it.
  */
-export function rose(e: PageEnv, cx: number, cy: number, R: number, w: BookletData["wind"][number], scaleMax: number, plan?: CanvasImageSource | null) {
+export function rose(e: PageEnv, cx: number, cy: number, R: number, w: BookletData["wind"][number], scaleMax: number, plan?: CanvasImageSource | null, o: { smallLabels?: boolean } = {}) {
   const g = e.g, rs = w.rose, n = rs.sectors, nb = rs.limits.length - 1;
   const total = Math.max(1, rs.total);
   const r0 = R * (plan ? 0.34 : 0.12);
@@ -463,11 +488,13 @@ export function rose(e: PageEnv, cx: number, cy: number, R: number, w: BookletDa
   const ang = (deg: number) => ((deg - 90) * Math.PI) / 180;
   const ticks = niceTicks(0, scaleMax, 4).filter((v) => v > 0 && v <= scaleMax);
   const la = ang(101.25); // ring labels between E and ESE, where Iraq's winds rarely come from
-  for (const p of ticks) {
+  ticks.forEach((p, i) => {
     g.strokeStyle = GRID; g.lineWidth = 0.15;
     g.beginPath(); g.arc(cx, cy, rad(p), 0, Math.PI * 2); g.stroke();
-    T(e, `${nf(p)}%`, cx + rad(p) * Math.cos(la) + 0.4, cy + rad(p) * Math.sin(la) + 2, { size: 1.8, color: MUTED, ltr: true, align: "left" });
-  }
+    // A small rose (a season's) labels only its outer ring, inside it: the labels never meet each other or the E / ESE letters.
+    if (!o.smallLabels) T(e, `${nf(p)}%`, cx + rad(p) * Math.cos(la) + 0.4, cy + rad(p) * Math.sin(la) + 2, { size: 1.8, color: MUTED, ltr: true, align: "left" });
+    else if (i === ticks.length - 1) T(e, `${nf(p)}%`, cx + rad(p) * Math.cos(la) - 0.4, cy + rad(p) * Math.sin(la) + 2, { size: 1.8, color: MUTED, ltr: true, align: "right" });
+  });
   // Shamal sectors: tinted background wedge.
   const half = Math.PI / n;
   for (const s of SHAMAL_SECTORS) {

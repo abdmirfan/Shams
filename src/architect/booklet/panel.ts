@@ -23,6 +23,7 @@ import { AR as AAR, EN as AEN } from "../annual/strings";
 
 const astrTitle = () => (lang() === "ar" ? EAR : EEN).title;
 import { pageSize } from "./build";
+import { boardFileName, boardImageMm, boardSize, buildBoard } from "./board";
 
 export const bbstr = (): BuildingStrings => (lang() === "ar" ? BAR : BEN);
 
@@ -209,9 +210,16 @@ export class BookletPanel {
     } finally {
       this.readingModel = false;
     }
-    const { mm } = pageSize(s.paper);
     const k = s.dpi / 25.4;
-    const map = mapImageMm(mm.w, mm.h), cov = coverImageMm(mm.w, mm.h);
+    let map: { w: number; h: number }, cov: { w: number; h: number };
+    if (s.format === "board") {
+      const { mm } = boardSize(s.boardPaper, s.boardOrientation);
+      ({ map, cover: cov } = boardImageMm(mm.w, mm.h, s.boardOrientation));
+    } else {
+      const { mm } = pageSize(s.paper);
+      map = mapImageMm(mm.w, mm.h);
+      cov = coverImageMm(mm.w, mm.h);
+    }
     const cap = (w: number, h: number) => { const f = Math.min(1, MAX_IMAGE_PX / Math.max(w, h)); return { w: Math.round(w * f), h: Math.round(h * f) }; };
     let images: StudyImages | null = null;
     let note: string | undefined;
@@ -271,15 +279,21 @@ export class BookletPanel {
       const part = result ? await this.buildingPart(result.epw, s, ctrl.signal, task) : null;
       if (ctrl.signal.aborted) throw new AbortedError();
       const base = part?.bld ? 0.55 : 0;
-      const out = await buildBooklet({
-        text, paper: s.paper, dpi: s.dpi, lang: bookLang, signal: ctrl.signal, bld: part?.bld, energy: part?.energy, result,
+      const common = {
+        text, dpi: s.dpi, lang: bookLang, signal: ctrl.signal, bld: part?.bld, energy: part?.energy, result,
         client,
         meta: { project: s.project.trim() || this.deps.projectName?.() || "", author: s.author, university: s.university, supervisors: s.supervisors, stage: s.stage, titleBlock: s.titleBlock, date: s.date || today(), city: siteName, future: this.deps.future() },
-        onProgress: (stage, f) => task?.update(stage, base + (1 - base) * f),
-      });
+        onProgress: (stage: string, f: number) => task?.update(stage, base + (1 - base) * f),
+      };
+      const board = s.format === "board";
+      const out = board
+        ? await buildBoard({ ...common, paper: s.boardPaper, orientation: s.boardOrientation })
+        : await buildBooklet({ ...common, paper: s.paper });
       this.last = { key, data: out.data };
       task?.done();
-      const where = await this.deps.save(bookletFileName(site.id, s.paper, bookLang, s.project.trim() || this.deps.projectName?.() || ""), out.blob);
+      const proj = s.project.trim() || this.deps.projectName?.() || "";
+      const name = board ? boardFileName(site.id, `${s.boardPaper}-${s.boardOrientation}`, bookLang, proj) : bookletFileName(site.id, s.paper, bookLang, proj);
+      const where = await this.deps.save(name, out.blob);
       this.status = [where == null ? T.notSaved : fill(T.saved, { where }), part?.note].filter(Boolean).join(" ");
     } catch (e) {
       if (e instanceof AbortedError || e instanceof CancelledError || (e as Error)?.name === "AbortError") this.status = T.cancelled;

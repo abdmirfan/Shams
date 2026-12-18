@@ -13,7 +13,7 @@ import { pct } from "./format";
 import { iso, nf, num, type Lang } from "./format";
 import { IMAGE_ASPECT, type MapKey, type StudyImages, type ViewKey } from "./views";
 import {
-  ACCENT, chrome, cols, content, GRID, heading, INK, landscape, LINE, MUTED, para, paraHeight, SOFT, startX, T, table,
+  ACCENT, chrome, cols, content, coverRows, GRID, heading, INK, landscape, LINE, MUTED, para, paraHeight, SOFT, startX, T, table,
   type PageEnv, type PageSpec, type Rect,
 } from "./pages";
 import { fill } from "./strings";
@@ -206,9 +206,8 @@ export function buildingCover(): PageSpec {
     let ty = land ? y : imgR.y + imgR.h + 9;
     const textR = land ? right : c;
     // Title block.
-    ty = table(e, textR, ty, [{ w: 1 }, { w: 2.4, align: "start" }], null, [
-      [S.project, meta.project || "–"], [S.author, meta.author || "–"], [S.university, meta.university || "–"], [S.date, meta.date || "–"],
-    ], { size: 2.8, rowH: 5.2, bold: new Set([0]) }) + 6;
+    const blockRows = coverRows(S, meta);
+    if (blockRows.length) ty = table(e, textR, ty, [{ w: 1 }, { w: 2.4, align: "start" }], null, blockRows, { size: 2.8, rowH: 5.2, bold: new Set([0]) }) + 6;
     // Findings.
     ty = heading(e, B.findingsTitle, textR, ty, 3.6);
     const fs = findings(L, st);
