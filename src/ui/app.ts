@@ -193,6 +193,8 @@ export class App implements ProjectHost {
     this.els.top = h("header", { class: "topbar" });
     this.els.rail = h("div", { class: "ribbon-main" });
     this.els.viewbar = h("div", { class: "viewbar", role: "toolbar" });
+    /** Date and time sliders, at the end of the view row (filled by renderTimebar). */
+    this.els.viewTime = h("div", { class: "view-time", dir: "ltr" });
     this.els.ribbon = h("nav", { class: "ribbon" }, this.els.rail, this.els.viewbar);
     this.els.panel = h("aside", { class: "panel" });
     this.els.time = h("footer", { class: "timebar" });
@@ -580,6 +582,7 @@ export class App implements ProjectHost {
         },
       }, ...DISPLAY_MODES.map((m) => h("option", { value: m, selected: this.display.mode === m }, T.display[m]))),
       ctxSel,
+      this.els.viewTime,
     );
   }
 
@@ -1148,9 +1151,16 @@ export class App implements ProjectHost {
     // Sliders stay left-to-right in Arabic too (time runs left to right on the dome
     // labels and in Ladybug); to be confirmed in student tests (spec open item 7).
     el.append(
-      h("div", { class: "tb-group date", dir: "ltr" }, dayIn, monthSel, h("div", { class: "slider-wrap" }, date, months), keyDates),
-      h("div", { class: "tb-group time", dir: "ltr" }, play, timeIn, this.els.timeLabel, time, quick, optsBtn),
+      h("div", { class: "tb-group date", dir: "ltr" }, dayIn, monthSel, keyDates),
+      h("div", { class: "tb-group time", dir: "ltr" }, play, timeIn, this.els.timeLabel, quick, optsBtn),
       this.els.sunTimes,
+    );
+    // The two sliders sit in the ribbon's view row (Irfan, 2026-12-18), small, without making it taller.
+    const hours = h("div", { class: "month-ticks" }, ...["0", "6", "12", "18", "24"].map((x) => h("span", {}, x)));
+    clear(this.els.viewTime);
+    this.els.viewTime.append(
+      h("div", { class: "slider-wrap date", title: T.time.date }, date, months),
+      h("div", { class: "slider-wrap time", title: T.time.time }, time, hours),
     );
     if (this.s.timeOptsOpen) el.append(this.timeOptionsPanel());
     this.renderTimeReadout();
