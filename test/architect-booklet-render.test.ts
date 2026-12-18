@@ -33,6 +33,10 @@ describe("credits and file name", () => {
   });
   it("file name", () => {
     expect(bookletFileName("baghdad", "A4", "ar")).toBe("Noor-site-booklet-baghdad-A4-ar.pdf");
+    // Audit BK-10: the project's name keeps the booklets of several schemes apart (any script).
+    expect(bookletFileName("baghdad", "A3", "en", "02_baghdad courtyard/row house")).toBe("Noor-site-booklet-02_baghdad-courtyard-row-house-baghdad-A3-en.pdf");
+    expect(bookletFileName("baghdad", "A4", "ar", "  بيت الفناء ")).toBe("Noor-site-booklet-بيت-الفناء-baghdad-A4-ar.pdf");
+    expect(bookletFileName("baghdad", "A4", "en", "///")).toBe("Noor-site-booklet-baghdad-A4-en.pdf");
   });
 });
 
@@ -209,5 +213,44 @@ describe("worker client and the UI-thread rule", () => {
     expect(data.extremes.h45).toBe(0);
     expect(data.guidelines.map((g) => g.id)).not.toContain("courtyard");
     expect(parseEpw).toBeTypeOf("function");
+  });
+});
+
+// Audit 2026-12-18 BK-4 / BK-10: the contents list named the hidden energy page; the intro said
+// "needs no 3D model" with a model open.
+describe("booklet panel text", () => {
+  class FakeEl {
+    children: (FakeEl | string)[] = [];
+    attrs: Record<string, string> = {};
+    className = "";
+    constructor(public tag: string) {}
+    get firstChild() { return this.children[0] ?? null; }
+    append(...c: (FakeEl | string)[]) { this.children.push(...c); }
+    removeChild(c: FakeEl | string) { this.children.splice(this.children.indexOf(c), 1); }
+    setAttribute(k: string, v: string) { this.attrs[k] = v; }
+    addEventListener() {}
+    get textContent(): string { return this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(""); }
+  }
+  it("lists the energy page only when the app gives one; the intro follows the model", async () => {
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+    vi.stubGlobal("document", { createElement: (t: string) => new FakeEl(t), documentElement: { lang: "en", dir: "ltr" } });
+    const { BookletPanel } = await import("../src/architect/booklet/panel");
+    const { EN } = await import("../src/architect/booklet/strings");
+    const { EN: EEN } = await import("../src/architect/booklet/energy-strings");
+    const base = {
+      climateText: async () => null, site: () => ({ id: "baghdad", name: { en: "Baghdad", ar: "بغداد" } }), climateKey: () => "k",
+      future: () => null, save: async () => null,
+    };
+    const building = { hasModel: () => true, run: async () => { throw new Error("x"); }, render: async () => null };
+    const text = (deps: object) => { const p = new BookletPanel(deps as never); const r = new FakeEl("div"); p.renderPanel(r as never); const t = r.textContent; p.dispose(); return t; };
+    const hidden = text({ ...base, building });
+    expect(hidden).not.toContain(EEN.title);
+    expect(hidden).toContain(EN.introModel);
+    expect(text({ ...base, building: { ...building, energy: async () => ({}) } })).toContain(EEN.title);
+    const none = text(base);
+    expect(none).toContain(EN.intro);
+    expect(none).not.toMatch(/needs no 3D model/);
+    expect(EN.contents).not.toMatch(/8/);
+    vi.unstubAllGlobals();
   });
 });
