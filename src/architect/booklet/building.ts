@@ -117,19 +117,44 @@ export interface BuildingStudy {
   seconds: number;
 }
 
+/** How far from the building's centre the open ground counts towards its front, m. */
+const FRONT_GROUND_RADIUS = 25;
+
 /**
- * Best guess of the compass bearing the building's front faces: the wall direction with the most
- * sky-exposed area (Σ area × sky exposure), which is usually the street side (party walls and
- * walls close to neighbours see little sky). null without walls.
+ * Best guess of the compass bearing the building's front faces: per wall direction the sky-exposed
+ * wall area (Σ area × sky exposure; party walls and walls close to neighbours see little sky) times
+ * the open ground in front of it (ground cells within 25 m, in that 45° sector, plus a quarter of
+ * the average so a closed side is not zeroed). The street side wins on both counts; wall area
+ * alone picks a deep side loggia over the street. Without ground cells: the wall term alone.
+ * null without walls.
  */
-export function frontGuess(st: Pick<BuildingStudy, "grids" | "groups" | "exposure">): number | null {
-  const sum = new Float64Array(WALL_DIRS.length);
+export function frontGuess(st: Pick<BuildingStudy, "grids" | "groups" | "exposure" | "north">): number | null {
+  const n = WALL_DIRS.length, wall = new Float64Array(n), ground = new Float64Array(n);
+  let cx = 0, cy = 0, wa = 0;
   st.grids.forEach((g, gi) => {
     const gr = st.groups[gi], ex = st.exposure[gi];
-    for (let c = 0; c < g.count; c++) if (gr[c] < WALL_DIRS.length) sum[gr[c]] += g.areas[c] * (ex?.[c] ?? 0);
+    if (g.kind === "ground") return;
+    for (let c = 0; c < g.count; c++) {
+      if (gr[c] < n) wall[gr[c]] += g.areas[c] * (ex?.[c] ?? 0);
+      if (gr[c] < GROUPS.length - 1 && gr[c] !== GROUP_INDEX.get("ground")) { cx += g.centroids?.[3 * c] * g.areas[c]; cy += g.centroids?.[3 * c + 1] * g.areas[c]; wa += g.areas[c]; }
+    }
   });
+  let open = 0;
+  if (wa > 0) {
+    cx /= wa; cy /= wa;
+    for (const g of st.grids) {
+      if (g.kind !== "ground") continue;
+      for (let c = 0; c < g.count; c++) {
+        const dx = g.centroids[3 * c] - cx, dy = g.centroids[3 * c + 1] - cy, d = Math.hypot(dx, dy);
+        if (d < 1 || d > FRONT_GROUND_RADIUS) continue;
+        ground[Math.round(bearing(dx, dy, st.north) / 45) % n] += g.areas[c];
+        open += g.areas[c];
+      }
+    }
+  }
+  const score = (i: number) => (open > 0 ? wall[i] * (ground[i] + open / n / 4) : wall[i]);
   let best = -1;
-  for (let i = 0; i < sum.length; i++) if (sum[i] > 0 && (best < 0 || sum[i] > sum[best])) best = i;
+  for (let i = 0; i < n; i++) if (wall[i] > 0 && (best < 0 || score(i) > score(best))) best = i;
   return best < 0 ? null : best * 45;
 }
 
