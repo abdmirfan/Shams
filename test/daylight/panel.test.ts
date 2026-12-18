@@ -45,7 +45,7 @@ const render = (panel: { render(el: never): void }) => { const el = new FakeEl("
 
 describe("registry and settings", () => {
   it("is the daylight module of the daylight tab", async () => {
-    const { ANALYSES } = await import("../../src/ui/analyses");
+    const { ALL_ANALYSES: ANALYSES } = await import("../../src/ui/analyses"); // daylight is hidden from the app for now, still registered
     const { TAB_ICONS } = await import("../../src/ui/analyses/panels");
     const m = ANALYSES.find((a) => a.id === "daylight");
     expect(m?.tab).toBe("daylight");

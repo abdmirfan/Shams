@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { groupByTab, MODULE_ICONS } from "../src/ui/ribbon";
 import { RIBBON_ICONS } from "../src/ui/ribbon-icons";
-import { ANALYSES } from "../src/ui/analyses/index";
+import { ALL_ANALYSES } from "../src/ui/analyses/index";
 import { en } from "../src/i18n/en";
 import { ar } from "../src/i18n/ar";
 
@@ -17,7 +17,7 @@ describe("ribbon", () => {
     expect(g[0].items.map((i) => i.id)).toEqual(["model", "site"]);
   });
   it("every registered analysis has its own drawn icon", () => {
-    for (const m of ANALYSES) expect(RIBBON_ICONS[MODULE_ICONS[m.id]], m.id).toBeTruthy();
+    for (const m of ALL_ANALYSES) expect(RIBBON_ICONS[MODULE_ICONS[m.id]], m.id).toBeTruthy();
   });
   it("every tab has an English and Arabic name", () => {
     for (const k of Object.keys(en.ribbon)) expect((ar.ribbon as Record<string, string>)[k]).toBeTruthy();

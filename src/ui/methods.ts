@@ -6,7 +6,11 @@
  */
 import { lang, onLang, t } from "../i18n";
 import { h } from "./dom";
-import { methodsContent, SECTION_IDS, SOURCES, type Section, type SectionId } from "./methods-content";
+import { methodsContent, SECTION_IDS as ALL_SECTION_IDS, SOURCES, type Section, type SectionId } from "./methods-content";
+import { isMethodsSectionHidden } from "./analyses/hidden";
+
+/** Sections shown: not those of hidden analyses (src/ui/analyses/hidden.ts). */
+const SECTION_IDS: SectionId[] = ALL_SECTION_IDS.filter((id) => !isMethodsSectionHidden(id));
 import { materialSourceItems, materialsMethodsExtra } from "./methods-materials";
 import { FORMULAS, FORMULA_LABELS, type Eq, type Sym } from "./methods-formulas";
 import { MATHML } from "./methods-formulas.mathml";
