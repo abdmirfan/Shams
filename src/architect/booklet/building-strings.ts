@@ -57,7 +57,7 @@ export interface BuildingStrings {
   colMin: string;
   // sun page
   sunTitle: string;
-  sunP: { jun: string; mar: string; dec: string; decNoSun: string; groundJun: string; groundDec: string };
+  sunP: { jun: string; mar: string; dec: string; decNoSun: string; groundJun: string; groundDec: string; hidden: string };
   /** Map caption of 21 March. */
   equinox: string;
   // radiation page
@@ -80,7 +80,7 @@ export interface BuildingStrings {
   rowRoof: string;
   rowHalf: string;
   speedNote: string;
-  windP: { prevailing: string; shamal: string; windward: string; noWindward: string; cross: string; speed: string; speedTall: string; dust: string; winter: string; roses: string };
+  windP: { prevailing: string; shamal: string; windward: string; noWindward: string; party: string; cross: string; speed: string; speedTall: string; dust: string; winter: string; roses: string };
   // solar page
   pvTitle: string;
   pvMapTitle: string;
@@ -151,11 +151,11 @@ export const EN: BuildingStrings = {
   },
   studyLine: "Every picture and number of these pages comes from Noor's Sun Hours, Radiation, Sky view and Solar energy engines run on this model: {cells} analysis points, cells of {cell} m.",
   groupsAdj: { NE: "north-east", SE: "south-east", SW: "south-west", NW: "north-west" },
-  groups: { N: "North", NE: "North-east", E: "East", SE: "South-east", S: "South", SW: "South-west", W: "West", NW: "North-west", roof: "Roof", down: "Undersides", ground: "Ground around" },
+  groups: { N: "North", NE: "North-east", E: "East", SE: "South-east", S: "South", SW: "South-west", W: "West", NW: "North-west", roof: "Roof", down: "Undersides", ground: "Ground around", hidden: "No sky (party / inner)" },
   walls: {
     N: "the north-facing walls", NE: "the north-east-facing walls", E: "the east-facing walls", SE: "the south-east-facing walls",
     S: "the south-facing walls", SW: "the south-west-facing walls", W: "the west-facing walls", NW: "the north-west-facing walls",
-    roof: "the roof", down: "the undersides", ground: "the ground around the building",
+    roof: "the roof", down: "the undersides", ground: "the ground around the building", hidden: "the surfaces that see no sky",
   },
   viewSW: "from the south-west",
   viewNE: "from the north-east",
@@ -183,6 +183,7 @@ export const EN: BuildingStrings = {
     decNoSun: "{walls} get no direct sun at all on 21 December.",
     groundJun: "On 21 June {p} of the ground around gets under {x} h of sun: the shaded places for the hot day.",
     groundDec: "On 21 December {p} of the ground around gets at least {x} h of sun: the places with winter sun.",
+    hidden: "{area} m² of the model's walls and floors see no sky: party walls against the neighbours, inner walls and floors. They are left out of every figure on these pages (row \"{row}\").",
   },
   equinox: "21 Mar (equinox)",
   radTitle: "Solar radiation on your building",
@@ -214,6 +215,7 @@ export const EN: BuildingStrings = {
     shamal: "Wind from the shamal's quarter (west-north-west to north-north-west; the shamal is the north-westerly wind of the Iraqi summer) blows in {shamal} of summer hours, at {v} m/s on average.",
     windward: "{area} m² of wall faces into that wind ({walls}): openings there let it in. {opp} m² faces away ({lwalls}): openings there let it out.",
     noWindward: "No wall faces within 45° of that wind: it runs along the walls, so wing walls beside windows or a wind catcher are needed to turn it inside.",
+    party: "{area} m² of wall sees no sky (party walls against the neighbours, inner walls): no opening can take the wind there, and it is not counted above.",
     cross: "Cross-ventilate: give each room an opening on a wall facing the wind and one on a wall facing away or along it, with a clear path between; outlets at least as large as inlets.",
     speed: "At the roof ({h} m) the summer wind averages {vr} m/s, against {v10} m/s at the 10 m station in open country; at mid-height ({hh} m) {vh} m/s. A wind catcher catches more the higher its mouth.",
     speedTall: "At the roof ({h} m) the summer wind averages {vr} m/s, faster than {v10} m/s at the 10 m station; at mid-height ({hh} m) {vh} m/s. A wind catcher catches more the higher its mouth.",
@@ -305,10 +307,11 @@ export const EN: BuildingStrings = {
     "Radiation (Radiation tool): total radiation for the hot season, 1 May – 30 September (Baghdad's months with mean daily highs above about 35 °C), and for winter, 1 December – 28 February, Perez all-weather sky on 145 Tregenza patches from the climate file, ground reflectance 0.2; a cell's value is the larger of its two faces.",
     "Sky view (Sky view tool): sky view factor, 2048 rays per cell, cosine-weighted for surfaces; ground points 1.1 m above the ground; tree crowns in leaf.",
     "Façade directions: a cell faces the side of its face that sees more sky and ground (so a reversed face counts on its outer side). Faces within 60° of vertical up are roof, within 60° of vertical down are undersides, the rest are walls in eight 45° sectors of true north. Values per direction are area-weighted means.",
+    "Surfaces that see no sky: a wall or roof cell counts only when, from its outer side, it sees at least {exposed} of the sky it would see in the open (its sky view factor over that of the same face with nothing around, from the rays of the radiation run, without trees). Party walls against a neighbour and the inner floors and walls of a multi-storey or IFC model see none; they are listed as \"{row}\" and left out of every mean, area, ranking, note and of the solar roof.",
     "Pictures: Noor's 3D export renderer, parallel views from the south-west and the north-east at 30° above the horizon; one colour scale for the three days and one for both seasons.",
   ],
   methodsWind: "Wind and your building: the climate file's wind at 10 m (open country) brought to the roof and to half its height with the ASHRAE Fundamentals power law as EnergyPlus applies it, U(z) = U₁₀ (270/10)^0.14 (z/370)^0.22 (suburbs, EnergyPlus's default terrain); building height from the ground to the highest analysed surface. A wall direction (the centre of its 45° sector) faces the wind when it is within 45° of the summer prevailing direction (16-point rose, where the wind comes from), faces away within 45° of the opposite, else lies along it. Shamal hours: wind from WNW, NW or NNW (281.25°–348.75°) at 0.5 m/s or more, any strength; the share counts all summer hours, calms included.",
-  methodsSolar: "Solar energy (Solar energy tool, its defaults with its rack option on): roof cells facing up within 60° of vertical; on flat roofs (slope up to 10°) open-rack rows tilted {tilt}° (the tool's default for the site latitude) facing {dir}, spaced so that no row shades the next at solar noon on 21 December (rows cover {gcr} of the roof), with the hourly row-to-row shading and the roof's reflection (0.2) computed; panels flush on sloped roofs; standard modules ({eff} at STC), hourly Perez sky of the climate file, shading traced from the model and trees, PVWatts losses {loss} in all (dust {soil}, panels cleaned monthly), DC/AC ratio {dcac}, ground reflectance 0.2. The system is every roof cell that reaches 80 % of the best unshaded yield. Indicative, typical-year uncertainty of the order of ±10 % (NREL PVWatts).",
+  methodsSolar: "Solar energy (Solar energy tool, its defaults with its rack option on): roof cells facing up within 60° of vertical that see the sky (above); on flat roofs (slope up to 10°) open-rack rows tilted {tilt}° (the tool's default for the site latitude) facing {dir}, spaced so that no row shades the next at solar noon on 21 December (rows cover {gcr} of the roof), with the hourly row-to-row shading and the roof's reflection (0.2) computed; panels flush on sloped roofs; standard modules ({eff} at STC), hourly Perez sky of the climate file, shading traced from the model and trees, PVWatts losses {loss} in all (dust {soil}, panels cleaned monthly), DC/AC ratio {dcac}, ground reflectance 0.2. The system is every roof cell that reaches 80 % of the best unshaded yield. Indicative, typical-year uncertainty of the order of ±10 % (NREL PVWatts).",
   methodsThresholds: "Noor's own thresholds in the building pages: a wall direction is described when it holds at least {share} of the wall area; the ground counts as shaded on 21 June below {shade} h of direct sun and as having winter sun on 21 December from {winter} h; \"less than half the sky\" is a sky view factor below {svf}; the roof counts as open to the wind from a sky view factor of {roof}; walls facing the wind are those within 45° of its direction; the dust note is written when the wind comes from the shamal's quarter in at least {dust} of the summer hours.",
 };
 
@@ -333,11 +336,11 @@ export const AR: BuildingStrings = {
   },
   studyLine: "كل صورة ورقم في هذه الصفحات من محركات نور لساعات الشمس والإشعاع ورؤية السماء والطاقة الشمسية على هذا النموذج: {cells} نقطة تحليل، بخلايا {cell} م.",
   groupsAdj: { NE: "الشمالي الشرقي", SE: "الجنوبي الشرقي", SW: "الجنوبي الغربي", NW: "الشمالي الغربي" },
-  groups: { N: "الشمال", NE: "الشمال الشرقي", E: "الشرق", SE: "الجنوب الشرقي", S: "الجنوب", SW: "الجنوب الغربي", W: "الغرب", NW: "الشمال الغربي", roof: "السقف", down: "السطوح السفلية", ground: "الأرض المحيطة" },
+  groups: { N: "الشمال", NE: "الشمال الشرقي", E: "الشرق", SE: "الجنوب الشرقي", S: "الجنوب", SW: "الجنوب الغربي", W: "الغرب", NW: "الشمال الغربي", roof: "السقف", down: "السطوح السفلية", ground: "الأرض المحيطة", hidden: "لا ترى السماء (مشتركة / داخلية)" },
   walls: {
     N: "الجدران المواجهة للشمال", NE: "الجدران المواجهة للشمال الشرقي", E: "الجدران المواجهة للشرق", SE: "الجدران المواجهة للجنوب الشرقي",
     S: "الجدران المواجهة للجنوب", SW: "الجدران المواجهة للجنوب الغربي", W: "الجدران المواجهة للغرب", NW: "الجدران المواجهة للشمال الغربي",
-    roof: "السقف", down: "السطوح السفلية", ground: "الأرض المحيطة بالمبنى",
+    roof: "السقف", down: "السطوح السفلية", ground: "الأرض المحيطة بالمبنى", hidden: "السطوح التي لا ترى السماء",
   },
   viewSW: "من الجنوب الغربي",
   viewNE: "من الشمال الشرقي",
@@ -365,6 +368,7 @@ export const AR: BuildingStrings = {
     decNoSun: "لا تصل الشمس المباشرة إطلاقًا إلى {walls} في 21 كانون الأول.",
     groundJun: "في 21 حزيران يحصل {p} من الأرض المحيطة على أقل من {x} ساعة من الشمس: هي الأماكن المظلَّلة في النهار الحار.",
     groundDec: "في 21 كانون الأول يحصل {p} من الأرض المحيطة على {x} ساعة على الأقل من الشمس: هي الأماكن المشمسة شتاءً.",
+    hidden: "{area} م² من جدران النموذج وأرضياته لا ترى السماء: جدران مشتركة مع الجيران، وجدران وأرضيات داخلية. وهي مستبعدة من كل رقم في هذه الصفحات (صف «{row}»).",
   },
   equinox: "21 آذار (الاعتدال)",
   radTitle: "الإشعاع الشمسي على مبناك",
@@ -396,6 +400,7 @@ export const AR: BuildingStrings = {
     shamal: "تهب الرياح من جهة رياح الشمال (من الغرب الشمالي الغربي إلى الشمال الشمالي الغربي؛ ورياح الشمال هي الرياح الشمالية الغربية في صيف العراق) في {shamal} من ساعات الصيف، بسرعة متوسطها {v} م/ث.",
     windward: "تواجه هذه الرياح {area} م² من الجدران ({walls}): الفتحات فيها تُدخلها. وتدير {opp} م² ظهرها لها ({lwalls}): الفتحات فيها تُخرجها.",
     noWindward: "لا يواجه أي جدار هذه الرياح ضمن 45 درجة: فهي تمر موازية للجدران، ولذا تلزم جدران جانبية بجوار النوافذ أو ملقف لتوجيهها إلى الداخل.",
+    party: "{area} م² من الجدران لا ترى السماء (جدران مشتركة مع الجيران، وجدران داخلية): لا تستطيع فتحة فيها أن تلتقط الرياح، ولم تُحسب أعلاه.",
     cross: "للتهوية المستعرضة اجعل لكل غرفة فتحة في جدار يواجه الرياح وأخرى في جدار يدير ظهره لها أو يوازيها، مع ممر مفتوح بينهما؛ والمخارج لا تصغر عن المداخل.",
     speed: "عند السطح ({h} م) يبلغ متوسط رياح الصيف {vr} م/ث، مقابل {v10} م/ث في محطة الأرصاد (10 م) في أرض مكشوفة؛ وعند منتصف الارتفاع ({hh} م) {vh} م/ث. ويلتقط الملقف أكثر كلما ارتفعت فتحته.",
     speedTall: "عند السطح ({h} م) يبلغ متوسط رياح الصيف {vr} م/ث، أسرع من {v10} م/ث في محطة الأرصاد (10 م)؛ وعند منتصف الارتفاع ({hh} م) {vh} م/ث. ويلتقط الملقف أكثر كلما ارتفعت فتحته.",
@@ -487,9 +492,10 @@ export const AR: BuildingStrings = {
     "الإشعاع (أداة الإشعاع): الإشعاع الكلي للموسم الحار من 1 أيار إلى 30 أيلول (أشهر بغداد التي يزيد فيها متوسط العظمى اليومية على 35 °م تقريبًا)، وللشتاء من 1 كانون الأول إلى 28 شباط، سماء Perez لكل الأحوال الجوية على 145 رقعة من رقع Tregenza من ملف المناخ، وانعكاسية الأرض 0.2؛ قيمة الخلية هي الأكبر بين وجهيها.",
     "رؤية السماء (أداة رؤية السماء): نسبة رؤية السماء بـ 2048 شعاعًا لكل خلية، موزونة بجيب التمام للسطوح؛ ونقاط الأرض على ارتفاع 1.1 م فوقها.",
     "اتجاهات الواجهات: تواجه الخلية جهة وجهها الذي يرى سماءً وأرضًا أكثر (فيُحتسب الوجه المقلوب على جهته الخارجية). الوجوه التي لا تبعد أكثر من 60° عن الرأسي إلى الأعلى سقف، وإلى الأسفل سطوح سفلية، والباقي جدران في ثمانية قطاعات من 45° حول الشمال الحقيقي. قيم كل اتجاه متوسطات موزونة بالمساحة.",
+    "السطوح التي لا ترى السماء: لا تُحسب خلية جدار أو سقف إلا إذا رأت من جهتها الخارجية {exposed} على الأقل مما كانت ستراه من السماء في العراء (نسبة رؤيتها للسماء إلى نسبة الوجه نفسه بلا شيء حوله، من أشعة حساب الإشعاع، بلا أشجار). الجدران المشتركة مع الجيران والأرضيات والجدران الداخلية في نموذج متعدد الطوابق أو IFC لا ترى شيئًا منها؛ فتُدرج بوصفها «{row}» وتُستبعد من كل متوسط ومساحة وترتيب وملاحظة ومن سطح الألواح الشمسية.",
     "الصور: أداة التصدير ثلاثي الأبعاد في نور، مناظر متوازية من الجنوب الغربي والشمال الشرقي بزاوية 30° فوق الأفق؛ مقياس ألوان واحد للأيام الثلاثة وآخر للفصلين.",
   ],
   methodsWind: "الرياح ومبناك: رياح ملف المناخ على ارتفاع 10 م (أرض مكشوفة) محوَّلة إلى ارتفاع السطح ونصفه بقانون القوة في ASHRAE Fundamentals كما يطبّقه EnergyPlus، U(z) = U₁₀ (270/10)^0.14 (z/370)^0.22 (ضاحية، وهي الأرض الافتراضية في EnergyPlus)؛ وارتفاع المبنى من الأرض إلى أعلى سطح محلَّل. ويواجه اتجاهُ الجدار (مركز قطاعه ذي الـ 45°) الرياحَ إذا لم يبعد عن الاتجاه السائد صيفًا (وردة من 16 اتجاهًا، وهو الاتجاه الذي تأتي منه الرياح) أكثر من 45°، ويدير ظهره لها إذا لم يبعد عن الاتجاه المقابل أكثر من 45°، وإلا فهو موازٍ لها. ساعات رياح الشمال: الرياح القادمة من الغرب الشمالي الغربي أو الشمال الغربي أو الشمال الشمالي الغربي (281.25°–348.75°) بسرعة 0.5 م/ث فأكثر أيًّا كانت شدتها، وتُحسب نسبتها من كل ساعات الصيف بما فيها ساعات السكون.",
-  methodsSolar: "الطاقة الشمسية (أداة الطاقة الشمسية بإعداداتها الافتراضية مع خيار الحوامل): خلايا السطوح المتجهة إلى الأعلى ضمن 60° من الرأسي؛ وعلى السطوح المستوية (ميل حتى 10°) صفوف على حوامل مفتوحة مائلة بزاوية {tilt}° (الزاوية الافتراضية في الأداة لخط عرض الموقع) متجهة نحو {dir}، متباعدة بحيث لا يظلّل صفٌّ الصفَّ الذي يليه عند الظهر الشمسي في 21 كانون الأول (تغطي الصفوف {gcr} من السطح)، مع حساب ظل الصفوف بعضها على بعض كل ساعة وانعكاس السطح (0.2)؛ والألواح مثبتة مباشرة على السطوح المائلة؛ ووحدات قياسية (كفاءة {eff} في الظروف القياسية)، وسماء Perez لكل ساعة من ملف المناخ، والظلال من النموذج والأشجار، وفواقد PVWatts {loss} في المجموع (الغبار {soil} مع التنظيف الشهري)، ونسبة DC/AC {dcac}، وانعكاسية الأرض 0.2. والمنظومة هي كل خلايا السطح التي تبلغ 80 % من أفضل إنتاج غير مظلَّل. تقديرية، وعدم يقين السنة النموذجية في حدود ±10 % (NREL PVWatts).",
+  methodsSolar: "الطاقة الشمسية (أداة الطاقة الشمسية بإعداداتها الافتراضية مع خيار الحوامل): خلايا السطوح المتجهة إلى الأعلى ضمن 60° من الرأسي التي ترى السماء (أعلاه)؛ وعلى السطوح المستوية (ميل حتى 10°) صفوف على حوامل مفتوحة مائلة بزاوية {tilt}° (الزاوية الافتراضية في الأداة لخط عرض الموقع) متجهة نحو {dir}، متباعدة بحيث لا يظلّل صفٌّ الصفَّ الذي يليه عند الظهر الشمسي في 21 كانون الأول (تغطي الصفوف {gcr} من السطح)، مع حساب ظل الصفوف بعضها على بعض كل ساعة وانعكاس السطح (0.2)؛ والألواح مثبتة مباشرة على السطوح المائلة؛ ووحدات قياسية (كفاءة {eff} في الظروف القياسية)، وسماء Perez لكل ساعة من ملف المناخ، والظلال من النموذج والأشجار، وفواقد PVWatts {loss} في المجموع (الغبار {soil} مع التنظيف الشهري)، ونسبة DC/AC {dcac}، وانعكاسية الأرض 0.2. والمنظومة هي كل خلايا السطح التي تبلغ 80 % من أفضل إنتاج غير مظلَّل. تقديرية، وعدم يقين السنة النموذجية في حدود ±10 % (NREL PVWatts).",
   methodsThresholds: "حدود اختارها نور في صفحات المبنى: يُوصف اتجاه الجدران إذا ضمّ {share} على الأقل من مساحة الجدران؛ وتُعدّ الأرض مظللة في 21 حزيران إذا حصلت على أقل من {shade} ساعة من الشمس المباشرة، ومشمسة شتاءً في 21 كانون الأول من {winter} ساعات؛ و«أقل من نصف السماء» نسبة رؤية سماء دون {svf}؛ ويُعدّ السطح مكشوفًا للرياح من نسبة رؤية سماء {roof}؛ والجدران المواجهة للرياح هي التي يبعد اتجاهها عن اتجاه الرياح 45 درجة على الأكثر؛ وتُكتب ملاحظة الغبار إذا هبّت الرياح من جهة رياح الشمال في {dust} على الأقل من ساعات الصيف.",
 };

@@ -16,6 +16,10 @@
  *   in the radiation trace (so a flipped face is counted on its real outer side); up-facing within
  *   60° of vertical = roof, down-facing within 60° = "down" (soffits), the rest = walls in eight
  *   45° compass sectors of the outward normal, true north from the site's north angle.
+ * - Hidden surfaces: a wall or roof cell that sees (almost) no sky from its outer side (EXPOSED_MIN,
+ *   skyExposure: the same radiation trace, no extra rays) is "hidden": a party wall against a
+ *   neighbour, an inner floor or wall of a multi-storey or IFC model. Hidden cells keep their colours on the
+ *   pictures but count in no group mean, area, ranking or note, and the solar run leaves them out.
  *
  * The climate is the booklet's own file (the future file while the project uses one), so every
  * page of the booklet reads the same weather.
@@ -37,7 +41,8 @@ export function studyMap(s: BuildingStudy, key: MapKey): StudyMap | null {
 
 export const WALL_DIRS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const;
 export type WallDir = (typeof WALL_DIRS)[number];
-export const GROUPS = [...WALL_DIRS, "roof", "down", "ground"] as const;
+/** "hidden" last, so the indices of the others stay as they were (building-pages.ts windPlan). */
+export const GROUPS = [...WALL_DIRS, "roof", "down", "ground", "hidden"] as const;
 export type GroupKey = (typeof GROUPS)[number];
 const GROUP_INDEX = new Map(GROUPS.map((g, i) => [g, i]));
 
@@ -81,6 +86,8 @@ export interface BuildingStudy {
   grids: AnalysisGrid[];
   /** Group index (into GROUPS) of every cell, per grid. */
   groups: Uint8Array[];
+  /** Exposure of every cell (skyExposure, 0..1), per grid. */
+  exposure: Float32Array[];
   /** Area of each group, m². */
   area: Partial<Record<GroupKey, number>>;
   cellSize: number;
@@ -137,6 +144,44 @@ export function outwardSigns(trace: Pick<RadiationTrace, "grids" | "bits" | "dir
   });
 }
 
+/**
+ * A surface cell counts as exposed when it sees at least this share of what it would see in the
+ * open (skyExposure): 5 %. One open Tregenza patch straight in front of a wall is about 3 %, so a
+ * cell needs two or more; a party wall or an inner floor sees none (0 %), and an inner floor that
+ * glimpses the sky through a window near the horizon stays well under 1 % (the cosine).
+ */
+export const EXPOSED_MIN = 0.05;
+
+/**
+ * How open each wall and roof cell is to the sky from its outer side (signs), 0..1: its sky view
+ * factor over that of the same face in the open, i.e. the cosine- and solid-angle-weighted share of
+ * the sky patches in front of that side that its rays reach (1 for an open wall or roof, 0 for a
+ * party wall or an inner floor). Undersides (outward n_z < −0.5) have no sky in front of them and
+ * are not judged (1); ground cells 1. Trees are not in the trace, so a wall behind a tree is not hidden.
+ */
+export function skyExposure(trace: Pick<RadiationTrace, "grids" | "bits" | "dirs">, signs: Int8Array[], solidAngle: ArrayLike<number>): Float32Array[] {
+  const nd = trace.dirs.count, W = Math.ceil(nd / 32), dv = trace.dirs.vectors, n = trace.dirs.skyCount ?? nd;
+  return trace.grids.map((g, gi) => {
+    const out = new Float32Array(g.count).fill(1);
+    if (g.kind === "ground") return out;
+    const bits = trace.bits[gi], nn = g.normals, sg = signs[gi];
+    for (let c = 0; c < g.count; c++) {
+      const k = sg[c], nx = k * nn[3 * c], ny = k * nn[3 * c + 1], nz = k * nn[3 * c + 2];
+      if (nz < -WALL_LIMIT) continue;
+      let all = 0, seen = 0;
+      for (let j = 0; j < n; j++) {
+        const dot = nx * dv[3 * j] + ny * dv[3 * j + 1] + nz * dv[3 * j + 2];
+        if (dot <= 0) continue;
+        const w = dot * (solidAngle[j] ?? 1);
+        all += w;
+        if (bits[c * W + (j >>> 5)] & (1 << (j & 31))) seen += w;
+      }
+      out[c] = all > 0 ? seen / all : 0;
+    }
+    return out;
+  });
+}
+
 /** Compass bearing (degrees clockwise from true north, 0-360) of a horizontal model direction. north: counter-clockwise from model +Y to north. */
 export function bearing(x: number, y: number, northDeg: number): number {
   const a = (northDeg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
@@ -152,13 +197,14 @@ export function groupOf(nx: number, ny: number, nz: number, northDeg: number): G
   return WALL_DIRS[Math.round(bearing(nx, ny, northDeg) / 45) % 8];
 }
 
-/** Group index of every cell (ground grids: "ground"). */
-export function cellGroups(grids: AnalysisGrid[], signs: Int8Array[], northDeg: number): Uint8Array[] {
+/** Group index of every cell (ground grids: "ground"; cells under EXPOSED_MIN of exposure: "hidden"). */
+export function cellGroups(grids: AnalysisGrid[], signs: Int8Array[], northDeg: number, exposure?: Float32Array[]): Uint8Array[] {
   return grids.map((g, gi) => {
     const out = new Uint8Array(g.count);
-    const gIdx = GROUP_INDEX.get("ground")!;
+    const gIdx = GROUP_INDEX.get("ground")!, hIdx = GROUP_INDEX.get("hidden")!;
     for (let c = 0; c < g.count; c++) {
       if (g.kind === "ground") { out[c] = gIdx; continue; }
+      if (exposure && exposure[gi][c] < EXPOSED_MIN) { out[c] = hIdx; continue; }
       const k = signs[gi][c];
       out[c] = GROUP_INDEX.get(groupOf(k * g.normals[3 * c], k * g.normals[3 * c + 1], k * g.normals[3 * c + 2], northDeg))!;
     }
@@ -239,7 +285,9 @@ export async function runBuildingStudy(o: StudyInput): Promise<BuildingStudy> {
   });
   const radS = await rad(skySummer, S.summer);
   const radW = await rad(skyWinter, S.winter);
-  const groups = cellGroups(grids, outwardSigns(trace), o.north);
+  const signs = outwardSigns(trace);
+  const exposure = skyExposure(trace, signs, skySummer.patches.solidAngle);
+  const groups = cellGroups(grids, signs, o.north, exposure);
   P("radiation", 1);
 
   // Sun hours on the two solstices and the equinox.
@@ -260,7 +308,10 @@ export async function runBuildingStudy(o: StudyInput): Promise<BuildingStudy> {
 
   // Solar energy on the roofs: never fails the booklet (only a cancel stops it).
   P("solar", 0);
-  const pv = await runSolarStudy({ pool, grids, maxAbs: prep.maxAbs, weather: o.weather, north: o.north, signal: o.signal, onProgress: (f) => P("solar", f) });
+  // Only the exposed roof carries panels (not inner floors or other hidden up-facing cells).
+  const roofI = GROUP_INDEX.get("roof")!;
+  const roofMask = groups.map((gr) => Uint8Array.from(gr, (k) => (k === roofI ? 1 : 0)));
+  const pv = await runSolarStudy({ pool, grids, maxAbs: prep.maxAbs, weather: o.weather, north: o.north, roofs: roofMask, signal: o.signal, onProgress: (f) => P("solar", f) });
 
   const sunLegend = sunHoursLegend(merged([...jun.values, ...mar.values], dec.values), 6, paletteFor("sunHours"));
   // One scale for both seasons (and one for both days), so the colours compare across maps.
@@ -270,7 +321,7 @@ export async function runBuildingStudy(o: StudyInput): Promise<BuildingStudy> {
   const sv = niceRange(0, 1, 6);
   const svfLegend = { min: 0, max: 1, ticks: sv.ticks, palette: paletteFor("radiation") };
   return {
-    grids, groups, area: areas(grids, groups), cellSize: grids[0].size, coarsened: grids.some((g) => g.coarsened), cells: grids.reduce((n, g) => n + g.count, 0),
+    grids, groups, exposure, area: areas(grids, groups), cellSize: grids[0].size, coarsened: grids.some((g) => g.coarsened), cells: grids.reduce((n, g) => n + g.count, 0),
     sunJun: mapOf(grids, groups, jun.values, sunLegend),
     sunMar: mapOf(grids, groups, mar.values, sunLegend),
     sunDec: mapOf(grids, groups, dec.values, sunLegend),

@@ -326,3 +326,77 @@ describe("plan picture for the wind roses", () => {
     }
   });
 });
+
+// Audit 2026-12-18 BK-1/BK-2: surfaces that never see the sky (party walls, inner floors of
+// multi-storey and IFC models) were averaged into the façade and roof figures (Duplex IFC: roof
+// 1,071 m² at 215 kWh/m², the real roof about 1,016 kWh/m²; ex. 02: "shade south first, 2.6× west"
+// from the party walls).
+describe("hidden surfaces (no sky) are left out", () => {
+  it("skyExposure: an open wall 1, a wall seeing one of its two sky patches ½ by weight, a covered one 0; undersides not judged", async () => {
+    const { skyExposure, cellGroups } = await import("../src/architect/booklet/building");
+    // Sky patches: +x tilted up and −x tilted up (equal solid angle); ground patches mirrored.
+    const s = Math.SQRT1_2;
+    const dirs = { count: 4, skyCount: 2, vectors: Float32Array.of(s, 0, s, -s, 0, s, s, 0, -s, -s, 0, -s) };
+    const grids = [{ kind: "surface", count: 4, normals: Float32Array.of(1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1), areas: Float32Array.of(1, 1, 1, 1) }] as never;
+    // cell 0 sees its sky patch; cell 1 nothing; cell 2 (roof) only the +x sky patch; cell 3 (underside) nothing.
+    const bits = [Uint32Array.of(0b0001, 0, 0b0001, 0)];
+    const e = skyExposure({ grids, bits, dirs } as never, [Int8Array.of(1, 1, 1, 1)], [1, 1])[0];
+    expect(e[0]).toBeCloseTo(1, 6);
+    expect(e[1]).toBe(0);
+    expect(e[2]).toBeCloseTo(0.5, 6);
+    expect(e[3]).toBe(1);
+    const g = cellGroups(grids, [Int8Array.of(1, 1, 1, 1)], 0, [e])[0];
+    expect([...g].map((k) => GROUPS[k])).toEqual(["E", "hidden", "roof", "down"]);
+  });
+
+  /** Two 10 m boxes side by side along x (a party wall between them), optionally with an inner floor at 5 m in each. */
+  function rowModel(innerFloor: boolean): THREE.Group {
+    const root = new THREE.Group();
+    for (const x of [-5, 5]) {
+      root.add(new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10).translate(x, 0, 5), new THREE.MeshBasicMaterial()));
+      if (innerFloor) root.add(new THREE.Mesh(new THREE.PlaneGeometry(9.6, 9.6).translate(x, 0, 5), new THREE.MeshBasicMaterial()));
+    }
+    return root;
+  }
+  let lone: BuildingStudy, row: BuildingStudy;
+  it("runs", async () => {
+    lone = await run(boxModel());
+    row = await run(rowModel(true));
+  }, 120_000);
+
+  it("party wall and inner floors are hidden: walls and roof are the exposed ones only", () => {
+    // Exposed: E and W 100 m² (the outer ends), N and S 200 m², roof 200 m²; hidden: both faces of the
+    // party wall (200 m²) and the up faces of the two inner floors (≈ 184 m²).
+    expect(row.area.E).toBeCloseTo(100, 0);
+    expect(row.area.W).toBeCloseTo(100, 0);
+    expect(row.area.N).toBeCloseTo(200, 0);
+    expect(row.area.S).toBeCloseTo(200, 0);
+    expect(row.area.roof).toBeCloseTo(200, 0);
+    expect(row.area.hidden!).toBeGreaterThan(200 + 0.9 * 2 * 9.6 * 9.6);
+    expect(row.area.hidden!).toBeLessThan(200 + 1.01 * 2 * 9.6 * 9.6);
+  });
+
+  it("the means are those of open walls and roof: east and west match the lone box, the roof too", () => {
+    expect(mean(row.radSummer, "roof") / mean(lone.radSummer, "roof")).toBeCloseTo(1, 1);
+    expect(mean(row.radSummer, "E") / mean(lone.radSummer, "E")).toBeCloseTo(1, 1);
+    expect(mean(row.radSummer, "W") / mean(lone.radSummer, "W")).toBeCloseTo(1, 1);
+    expect(mean(row.sunJun, "roof")).toBeCloseTo(mean(lone.sunJun, "roof"), 0);
+    // The solar roof is the exposed roof, not the inner floors.
+    expect(row.pv!.roofArea).toBeCloseTo(200, 0);
+  });
+
+  it("advice names no party wall: words state the hidden area; tables list it as its own row without values", async () => {
+    const { tableGroups, hiddenArea, sunText, windText } = await import("../src/architect/booklet/building-text");
+    const data = computeBooklet(TEXT).data;
+    const h = hiddenArea(row);
+    expect(h.walls).toBeCloseTo(200, 0);
+    expect(tableGroups(row, true).at(-1)).toBe("hidden");
+    expect(tableGroups(lone, true)).not.toContain("hidden");
+    for (const L of [langFor("en"), langFor("ar")]) {
+      expect(texts(sunText(L, row)).join(" ")).toContain(bs(L).groups.hidden);
+      expect(texts(windText(L, row, data, "x")).some((t) => t.includes("200"))).toBe(true);
+      expect(texts(windText(L, lone, data, "x")).join(" ")).not.toContain(bs(L).windP.party.slice(10, 30));
+    }
+  });
+});
+
