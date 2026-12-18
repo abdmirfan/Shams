@@ -352,7 +352,7 @@ export class ClimateTool {
       h("p", { class: "small" }, `${T.sensation[sensationIndex(r.pmv) + 3]}. ${T.goal}`),
     );
     if (this.pmvIn.vel > STILL_AIR) el.append(h("p", { class: "muted small" }, T.ceNote));
-    if (!r.inRange) el.append(h("p", { class: "warn" }, T.outOfRange));
+    if (!r.inRange) el.append(h("p", { class: "warn" }, this.pmvIn.vel > STILL_AIR ? T.outOfRange55 : T.outOfRange));
   }
 }
 

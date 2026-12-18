@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { epwLabel, HOURS, meanOf, parseEpw, EpwError } from "../src/climate/epw";
 import { dewPoint, enthalpy, satPressure, satW, stateFromRh, wetBulb, wFromRh, rhFromW, pressureAtElevation } from "../src/climate/psychro";
-import { adaptiveAshrae55, coolingEffect, monthlyAdaptive, pmv, pmvAshrae55, prevailingMeans, givoniHours, givoniZonesAt, GIVONI_ZONES, standardEffectiveTemperature } from "../src/climate/comfort";
+import { adaptiveAshrae55, coolingEffect, inAshrae55Range, monthlyAdaptive, pmv, pmvAshrae55, prevailingMeans, givoniHours, givoniZonesAt, GIVONI_ZONES, standardEffectiveTemperature } from "../src/climate/comfort";
 import { sunPosition } from "../src/solar/noaa";
 import { hourlyHumidityRatio, hourMask, monthlyStats, sectorOf, windRose } from "../src/climate/stats";
 
@@ -252,6 +252,20 @@ describe("PMV at elevated air speed: ASHRAE 55-2020 SET cooling effect (audit AC
     expect(e[Math.floor(0.95 * e.length)]).toBeLessThan(0.02);
     expect(e[e.length - 1]).toBeLessThan(0.3);
     expect(near).toBeLessThan(0.1);
+  });
+  it("range flag follows the method: ASHRAE 55-2020 limits with a fan, ISO 7730 in still air (review)", () => {
+    const fan = { ta: 32, tr: 32, vel: 0.8, rh: 40, met: 1.2, clo: 0.5 };
+    expect(pmvAshrae55(fan).inRange).toBe(true);           // ISO would flag 32 °C air
+    expect(pmv(fan).inRange).toBe(false);
+    expect(inAshrae55Range({ ...fan, ta: 40, tr: 40, rh: 30 })).toBe(true);  // pa ≈ 2.2 kPa
+    expect(pmvAshrae55({ ...fan, ta: 41 }).inRange).toBe(false);
+    expect(pmvAshrae55({ ...fan, met: 2.5 }).inRange).toBe(false);  // ISO allows up to 4 met
+    expect(pmvAshrae55({ ...fan, clo: 1.8 }).inRange).toBe(false);
+    expect(pmvAshrae55({ ...fan, vel: 2 }).inRange).toBe(false);
+    expect(pmvAshrae55({ ...fan, rh: 70, ta: 35, tr: 35 }).inRange).toBe(false); // pa > 2.7 kPa
+    const still = { ...fan, vel: 0.1 };
+    expect(pmvAshrae55(still).inRange).toBe(false);         // still air keeps ISO's 30 °C limit
+    expect(pmvAshrae55({ ...still, ta: 28, tr: 28 }).inRange).toBe(true);
   });
 });
 

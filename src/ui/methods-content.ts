@@ -707,7 +707,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         sources: ["fanger", "iso7730", "ashrae55", "gagge86", "dedear"],
         limits: [
           "The air speed is the speed relative to the body. Noor does not add the walking speed of the activity or lower the clothing for movement (optional adjustments in ASHRAE 55), as Ladybug does not. ISO 7730 uses plain PMV up to 1 m/s, which reads warmer than ASHRAE 55 with a fan (30 °C air and radiant, 0.8 m/s, 1.2 met, 0.5 clo, 50 %: +1.22 against +0.50).",
-          "PMV is flagged when an input is outside the range of the standards: activity 0.8 to 4 met, clothing 0 to 2 clo, air 10 to 30 °C, radiant 10 to 40 °C, air speed 0 to 2 m/s.",
+          "PMV is flagged when an input is outside the range of the method in use. In still air (0.1 m/s or less), ISO 7730: activity 0.8 to 4 met, clothing 0 to 2 clo, air 10 to 30 °C, radiant 10 to 40 °C. Above 0.1 m/s, ASHRAE 55-2020 section 5.3: activity 1.0 to 2.0 met, clothing up to 1.5 clo, air speed below 2 m/s, with air and radiant 10 to 40 °C (the standard sets no temperature limit; this is the range of the CBE Comfort Tool and pythermalcomfort).",
           "The adaptive model is valid only for a prevailing mean outdoor temperature from 10 to 33.5 °C, and for naturally ventilated spaces whose occupants can open windows and adjust clothing. In Baghdad (climate release 2026.2d) June to September are above the limit; the chart hatches those months and draws no band for them.",
           "The EN 16798-1 adaptive model is not offered. Outdoor comfort (UTCI) is a separate analysis: see Outdoor comfort (U1).",
         ],
@@ -1318,7 +1318,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         sources: ["fanger", "iso7730", "ashrae55", "gagge86", "dedear"],
         limits: [
           "سرعة الهواء هي سرعته بالنسبة إلى الجسم. لا يضيف نور سرعة المشي الناتجة عن النشاط ولا يخفّض الملابس بسبب الحركة (تعديلات اختيارية في ASHRAE 55)، كما لا يفعل Ladybug. ويستخدم ISO 7730 قيمة PMV المباشرة حتى [[1 m/s]]، وهي أدفأ من ASHRAE 55 مع المروحة (هواء وإشعاعية [[30 °C]]، [[0.8 m/s]]، [[1.2 met]]، [[0.5 clo]]، [[50 %]]: [[+1.22]] مقابل [[+0.50]]).",
-          "يُنبَّه إلى PMV حين يخرج مُدخل عن مدى المعيار: النشاط [[0.8]] إلى [[4 met]]، والملابس [[0]] إلى [[2 clo]]، والهواء [[10]] إلى [[30 °C]]، والإشعاعية [[10]] إلى [[40 °C]]، وسرعة الهواء [[0]] إلى [[2 m/s]].",
+          "يُنبَّه إلى PMV حين يخرج مُدخل عن مدى الطريقة المستعملة. في الهواء الساكن ([[0.1 m/s]] أو أقل) مدى ISO 7730: النشاط [[0.8]] إلى [[4 met]]، والملابس [[0]] إلى [[2 clo]]، والهواء [[10]] إلى [[30 °C]]، والإشعاعية [[10]] إلى [[40 °C]]. وفوق [[0.1 m/s]] مدى ASHRAE 55-2020 (البند 5.3): النشاط [[1.0]] إلى [[2.0 met]]، والملابس حتى [[1.5 clo]]، وسرعة الهواء أقل من [[2 m/s]]، مع هواء وإشعاعية من [[10]] إلى [[40 °C]] (لا يضع المعيار حداً لدرجة الحرارة؛ هذا مدى أداة CBE Comfort Tool ومكتبة pythermalcomfort).",
           "النموذج التكيّفي صالح فقط حين يقع متوسط الحرارة الخارجية السائد بين [[10]] و[[33.5 °C]]، وللفراغات المهوّاة طبيعياً التي يستطيع شاغلوها فتح النوافذ وتعديل ملابسهم. في بغداد (إصدار المناخ 2026.2d) تتجاوز الأشهر من حزيران إلى أيلول هذا الحد؛ فيظلّل المخطط هذه الأشهر بخطوط مائلة ولا يرسم لها نطاقاً.",
           "النموذج التكيّفي في EN 16798-1 غير متاح. والراحة الخارجية (UTCI) تحليل منفصل: انظر الراحة الحرارية في الخارج (U1).",
         ],

@@ -220,6 +220,17 @@ export function coolingEffect(i: PmvInput & { patm?: number }): number {
   return (lo + hi) / 2;
 }
 
+/**
+ * Applicability of the elevated-air-speed (SET) path, inputs as given: ASHRAE 55-2020 section 5.3
+ * (activity 1.0 to 2.0 met, clothing up to 1.5 clo, air speed below 2 m/s) with air and radiant
+ * temperature 10 to 40 °C (the standard gives no temperature limit; this is the range its CBE
+ * Comfort Tool and pythermalcomfort accept), vapour pressure up to 2700 Pa as ISO 7730.
+ */
+export function inAshrae55Range(i: PmvInput): boolean {
+  const pa = vapourPressure(i.ta, i.rh);
+  return i.met >= 1 && i.met <= 2 && i.clo >= 0 && i.clo <= 1.5 && i.ta >= 10 && i.ta <= 40 && i.tr >= 10 && i.tr <= 40 && i.vel >= 0 && i.vel < 2 && pa >= 0 && pa <= 2700;
+}
+
 export interface Pmv55Result extends PmvResult {
   /** Cooling effect of the air speed, K (0 at or below 0.1 m/s). */
   ce: number;
@@ -228,14 +239,13 @@ export interface Pmv55Result extends PmvResult {
 /**
  * PMV / PPD as ASHRAE 55-2020 computes it: plain Fanger PMV at or below 0.1 m/s; above it the SET
  * cooling-effect method (section 5.3.3, Normative Appendix D), PMV at ta − CE, tr − CE and 0.1 m/s.
- * The range flag uses the inputs as given, with air speed up to 2 m/s (ASHRAE 55-2020 section 5.3).
+ * The range flag: ISO 7730's limits in still air (`pmv`), ASHRAE 55-2020's above it (`inAshrae55Range`).
  */
 export function pmvAshrae55(i: PmvInput): Pmv55Result {
   if (!(i.vel > STILL_AIR)) return { ...pmv(i), ce: 0 };
   const ce = coolingEffect(i);
   const r = pmv({ ...i, ta: i.ta - ce, tr: i.tr - ce, vel: STILL_AIR });
-  const own = pmv({ ...i, vel: Math.min(i.vel, 1) });
-  return { ...r, inRange: own.inRange && i.vel <= 2, ce };
+  return { ...r, inRange: inAshrae55Range(i), ce };
 }
 
 /** PPD from PMV (ISO 7730 eq. 5). */
