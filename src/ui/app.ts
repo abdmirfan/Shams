@@ -34,8 +34,8 @@ import { guideButtonLabel, showGuide } from "./guide";
 import { SunHoursTool } from "./sunhours";
 import { RadiationTool } from "./radiation";
 import { sunHoursExport, type ResultExport } from "./results";
-import { AnalysisPanels, isAnalysisRail, railId, TAB_ICONS, type AnalysisRailId } from "./analyses/panels";
-import { isAnalysisHidden } from "./analyses/hidden";
+import { AnalysisPanels, isAnalysisRail, railId, type AnalysisRailId } from "./analyses/panels";
+import { MODULE_ICONS, renderRibbon, type RibbonItem, type RibbonTab } from "./ribbon";
 import { makeServices } from "./analyses/services";
 import { ProjectFutureClimate } from "../project/futureclimate";
 import { ClimateTool } from "./climate";
@@ -59,17 +59,16 @@ const COMPANION_EXTS = ["mtl", "bin", "png", "jpg", "jpeg", "webp", "tga", "bmp"
 const COMPANION = new RegExp(`\\.(${COMPANION_EXTS.join("|")})$`, "i");
 const isDisk = (f: File | DiskFile): f is DiskFile => !(f instanceof File) && ("path" in f || "cached" in f);
 
-type RailId = "model" | "site" | "sun" | "sunHours" | "radiation" | "daylight" | "climate" | "ventilation" | "export";
-const RAIL: { id: RailId; icon: string; ready: boolean }[] = [
-  { id: "model", icon: "▦", ready: true },
-  { id: "site", icon: "⌖", ready: true },
-  { id: "sun", icon: "☀", ready: true },
-  { id: "sunHours", icon: "◷", ready: true },
-  { id: "radiation", icon: "▤", ready: true },
-  { id: "daylight", icon: "◐", ready: false },
-  { id: "climate", icon: "◎", ready: true },
-  { id: "ventilation", icon: "≋", ready: false },
-  { id: "export", icon: "⇩", ready: true },
+type RailId = "model" | "site" | "sun" | "sunHours" | "radiation" | "climate" | "export";
+/** Core tools in the top ribbon (ribbon.ts); the analysis modules join them under their own tabs. */
+const RAIL: { id: RailId; icon: string; tab: RibbonTab }[] = [
+  { id: "model", icon: "layers", tab: "model" },
+  { id: "site", icon: "pin", tab: "model" },
+  { id: "sun", icon: "sunpath", tab: "sun" },
+  { id: "sunHours", icon: "sunclock", tab: "sun" },
+  { id: "radiation", icon: "radiation", tab: "sun" },
+  { id: "climate", icon: "psychro", tab: "climate" },
+  { id: "export", icon: "export", tab: "reports" },
 ];
 
 /** A panel message: fixed text, or a function that writes it in the current language. */
@@ -180,7 +179,7 @@ export class App implements ProjectHost {
     const viewHost = h("div", { class: "viewport" });
     this.els.view = h("main", { class: "view" }, viewHost);
     this.els.top = h("header", { class: "topbar" });
-    this.els.rail = h("nav", { class: "rail" });
+    this.els.rail = h("nav", { class: "ribbon" });
     this.els.panel = h("aside", { class: "panel" });
     this.els.time = h("footer", { class: "timebar" });
     root.append(this.els.top, this.els.rail, this.els.view, this.els.panel, this.els.time);
@@ -457,37 +456,37 @@ export class App implements ProjectHost {
     );
   }
 
+  /** Ribbon tab on show; follows the open tool whenever the app opens one by itself. */
+  private ribbonTab: RibbonTab = "sun";
+  private ribbonRail: string | null = null;
+
   private renderRail() {
     const T = t();
-    const el = this.els.rail;
-    clear(el);
-    const items: { id: RailId | AnalysisRailId; icon: string; ready: boolean; label: string }[] = [];
+    const items: RibbonItem[] = [];
     for (const r of RAIL) {
-      // Old "later" placeholders of analyses that are hidden for now (src/ui/analyses/hidden.ts).
-      if ((r.id === "daylight" && isAnalysisHidden("daylight")) || (r.id === "ventilation" && isAnalysisHidden("crossVent"))) continue;
-      if (r.id === "export") for (const m of this.analyses.modules) items.push({ id: railId(m.id), icon: TAB_ICONS[m.tab], ready: true, label: m.title() });
-      items.push({ ...r, label: T.rail[r.id] });
+      // Analysis modules sit before Export, so Export stays last in its tab.
+      if (r.id === "export") for (const m of this.analyses.modules) items.push({ id: railId(m.id), tab: m.tab, icon: MODULE_ICONS[m.id] ?? "grid4", label: m.title() });
+      items.push({ id: r.id, tab: r.tab, icon: r.icon, label: T.rail[r.id] });
     }
-    for (const r of items) {
-      el.append(
-        h(
-          "button",
-          {
-            class: `rail-btn${this.s.rail === r.id ? " active" : ""}${r.ready ? "" : " later"}`,
-            onclick: () => {
-              this.s.rail = r.id;
-              if (r.id === "sunHours" || r.id === "radiation" || isAnalysisRail(r.id)) this.showResultsOf(r.id);
-              this.renderRail();
-              this.renderPanel();
-              this.renderHeader();
-            },
-            title: r.label,
-          },
-          h("span", { class: "rail-icon" }, r.icon),
-          h("span", { class: "rail-label" }, r.label),
-        ),
-      );
+    if (this.ribbonRail !== this.s.rail) {
+      this.ribbonRail = this.s.rail;
+      this.ribbonTab = items.find((i) => i.id === this.s.rail)?.tab ?? this.ribbonTab;
     }
+    renderRibbon(this.els.rail, {
+      items,
+      active: this.s.rail,
+      tab: this.ribbonTab,
+      tabLabel: (tab) => T.ribbon[tab],
+      selectTab: (tab) => { this.ribbonTab = tab; this.renderRail(); },
+      open: (id) => {
+        const r = id as RailId | AnalysisRailId;
+        this.s.rail = r;
+        if (r === "sunHours" || r === "radiation" || isAnalysisRail(r)) this.showResultsOf(r);
+        this.renderRail();
+        this.renderPanel();
+        this.renderHeader();
+      },
+    });
   }
 
   private renderViewbar() {

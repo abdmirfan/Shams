@@ -144,7 +144,10 @@ describe("lone 10 m box in Baghdad", () => {
       let pageId = "";
       const g = fakeContext((s, y, font) => log.push({ s, y, font, page: pageId }));
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const bld = { study: box, images: null };
+      // One pass with pictures (fake canvases: the recording context draws nothing) to cover the plan in the roses.
+      const fakeImg = {} as HTMLCanvasElement;
+      const images = W === 210 ? { maps: Object.fromEntries(["sunJun", "sunDec", "radSummer", "radWinter", "svf"].map((k) => [k, { sw: fakeImg, ne: fakeImg }])), cover: fakeImg, plan: fakeImg, ghosted: true, north: { sw: 0, ne: 0 } } as never : null;
+      const bld = { study: box, images };
       const pages = planPages(paginateGuidelines(g, L, B, W, H, buildingGuideNote(L, B, bld)), {
         building: [buildingCover(), sunPage(), radPage(), skyPage()],
         energy: energyPage({ ok: false, reason: "noRooms" }),
@@ -171,6 +174,7 @@ describe("lone 10 m box in Baghdad", () => {
       // The climate pages carry the "for your building" notes (temperature, wind, radiation).
       expect(log.filter((l) => l.s === BS.forBuilding).length, label).toBeGreaterThanOrEqual(3);
       expect(all, label).not.toMatch(/\{\w+\}|NaN|undefined|Infinity/);
+      if (images) expect(all, label).toContain(BS.windRosePlan.split(" ").slice(0, 3).join(" "));
       if (code === "ar") for (const { s } of log) {
         if (!/[\u0600-\u06ff]/.test(s)) continue;
         const outside = s.replace(/[\u2066\u2067\u2068][^\u2069]*(\u2069|$)/g, "");
@@ -196,3 +200,21 @@ function fakeContext(onText: (s: string, y: number, font: string) => void) {
     set(_t, k: string, v) { state[k] = v; return true; },
   }) as unknown as CanvasRenderingContext2D;
 }
+
+describe("plan picture for the wind roses", () => {
+  it("planCamera: true north is up on screen, for any north angle; the building fits the inscribed circle", async () => {
+    const { planCamera } = await import("../src/architect/booklet/cameras");
+    const study = { grids: [{ kind: "surface", count: 2, centroids: Float32Array.of(-5, -3, 0, 5, 3, 8) }] } as never;
+    for (const north of [0, 90, 30, -120]) {
+      const cam = planCamera(study, north)!;
+      const [nx, ny] = [-Math.sin((north * Math.PI) / 180), Math.cos((north * Math.PI) / 180)]; // true north in model axes
+      const p = new THREE.Vector3(nx * 4, ny * 4, 4).project(cam);
+      expect(p.y, `north ${north}`).toBeGreaterThan(0.6);
+      expect(Math.abs(p.x), `north ${north}`).toBeLessThan(1e-6);
+      for (const [x, y] of [[-5, -3], [5, 3], [-5, 3], [5, -3]]) {
+        const q = new THREE.Vector3(x, y, 0).project(cam);
+        expect(Math.hypot(q.x, q.y)).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+});

@@ -1,4 +1,4 @@
-/* Shams workspace: viewport-centric, left rail, right panel, bottom time bar.
+/* Shams workspace: viewport-centric, top ribbon, right panel, bottom time bar.
    Logical properties (inline-start/end) so Arabic RTL mirrors automatically. */
 :root {
   --bg: #eef0f3;
@@ -85,9 +85,9 @@ button, select, input { font: inherit; color: inherit; }
 .app {
   display: grid;
   height: 100vh;
-  grid-template-columns: 76px 1fr 280px;
-  grid-template-rows: 44px 1fr auto;
-  grid-template-areas: "top top top" "rail view panel" "time time time";
+  grid-template-columns: 1fr 280px;
+  grid-template-rows: 44px auto 1fr auto;
+  grid-template-areas: "top top" "ribbon ribbon" "view panel" "time time";
 }
 .topbar { grid-area: top; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: var(--panel); border-block-end: 1px solid var(--line); }
 .brand { display: flex; align-items: baseline; gap: 6px; font-size: 15px; margin-inline-end: 8px; }
@@ -105,13 +105,19 @@ button, select, input { font: inherit; color: inherit; }
 .btn:disabled { opacity: 0.45; cursor: default; }
 select, input[type="number"] { border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; background: var(--field); }
 
-.rail { grid-area: rail; display: flex; flex-direction: column; gap: 2px; padding: 6px 4px; background: var(--panel); border-inline-end: 1px solid var(--line); overflow-y: auto; }
-.rail-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px; border: 0; background: transparent; border-radius: 8px; cursor: pointer; color: var(--ink); }
-.rail-btn:hover { background: var(--hover); }
-.rail-btn.active { background: var(--active-bg); color: var(--active-ink); }
-.rail-btn.later { color: var(--later); }
-.rail-icon { font-size: 18px; line-height: 1; }
-.rail-label { font-size: 10.5px; text-align: center; line-height: 1.15; }
+/* Top ribbon: category tabs, then the open tab's tools (icon above label). */
+.ribbon { grid-area: ribbon; background: var(--panel); border-block-end: 1px solid var(--line); min-width: 0; }
+.ribbon-tabs { display: flex; gap: 2px; padding: 0 8px; border-block-end: 1px solid var(--line); overflow-x: auto; scrollbar-width: thin; }
+.ribbon-tab { border: 0; background: transparent; padding: 6px 12px 5px; font-size: 12.5px; color: var(--muted); cursor: pointer; border-block-end: 2px solid transparent; white-space: nowrap; }
+.ribbon-tab:hover { color: var(--ink); background: var(--hover); }
+.ribbon-tab.on { color: var(--ink); font-weight: 600; border-block-end-color: var(--accent); }
+.ribbon-tab.has-active:not(.on)::after { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); margin-inline-start: 5px; vertical-align: middle; }
+.ribbon-strip { display: flex; gap: 2px; padding: 4px 8px; overflow-x: auto; scrollbar-width: thin; }
+.ribbon-btn { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; min-width: 64px; max-width: 104px; padding: 5px 6px 4px; border: 1px solid transparent; background: transparent; border-radius: 7px; cursor: pointer; color: var(--ink); flex: none; }
+.ribbon-btn:hover { background: var(--hover); }
+.ribbon-btn.active { background: var(--active-bg); color: var(--active-ink); border-color: var(--line); }
+.ribbon-btn:focus-visible, .ribbon-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ribbon-label { font-size: 11px; text-align: center; line-height: 1.2; }
 
 .view { grid-area: view; position: relative; overflow: hidden; }
 /* Rhino-like soft grey gradient behind a transparent canvas. */
