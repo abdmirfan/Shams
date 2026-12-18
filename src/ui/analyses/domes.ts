@@ -26,7 +26,7 @@ import { radiationDirections } from "../../analysis/radiation";
 import { loadBuiltinClimate } from "../../climate/builtin";
 import { ERA5_CITATION, ERA5_CREDIT } from "../../export/credits";
 import type { Cell } from "../../export/csv";
-import { fmt, lang, t } from "../../i18n";
+import { fmt, lang, onLang, t } from "../../i18n";
 import { h } from "../dom";
 import { methodsLink } from "../methods";
 import { cleanPeriodChoice, defaultPeriodChoice, periodFields, periodOf, periodText, type PeriodChoice } from "../period";
@@ -204,7 +204,12 @@ export class DomesPanel implements AnalysisPanel {
     host.viewport.scene.add(this.root, this.pointRoot);
     this.legendEl = h("div", { class: "legend legend-domes", hidden: true });
     host.viewport.container.parentElement?.append(this.legendEl);
+    this.langSet = onLang(this.langFn) as unknown as Set<() => void>;
   }
+
+  /** Legend, compass letters and period text follow the language at once (DOME-4). */
+  private langFn = () => { if (this.result) this.draw(); };
+  private langSet: Set<() => void> | null = null;
 
   // ---------------------------------------------------------------- AnalysisPanel
 
@@ -245,6 +250,8 @@ export class DomesPanel implements AnalysisPanel {
     disposeOverlay(this.pointRoot);
     this.host.viewport.scene.remove(this.root, this.pointRoot);
     this.legendEl.remove();
+    this.langSet?.delete(this.langFn);
+    this.langSet = null;
     this.task?.done();
     this.task = null;
     this.result = null;

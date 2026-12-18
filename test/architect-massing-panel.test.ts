@@ -234,6 +234,20 @@ describe("massing panel", () => {
   });
 });
 
+describe("massing panel in the shared side panel (UI-1)", () => {
+  it("after leavePanel, edits, model changes and results no longer draw into the side panel", () => {
+    const { panel } = setup();
+    const touched: string[] = [];
+    const fake = new Proxy({}, { get: (_t, k) => { touched.push(String(k)); return () => false; } }) as unknown as HTMLElement;
+    (panel as unknown as { root: HTMLElement | null }).root = fake;
+    panel.leavePanel();
+    panel.add();
+    panel.onModelChange();
+    panel.setActive(false);
+    expect(touched).toEqual([]);
+  });
+});
+
 describe("massing nits from laptop round 3", () => {
   it("after Delete all, new blocks are numbered from 1 again; undo brings the old ones back", () => {
     const { panel } = setup();

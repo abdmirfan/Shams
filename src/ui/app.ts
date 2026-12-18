@@ -2,6 +2,7 @@
  * Application shell: top bar, left analysis rail, right context panel,
  * viewport overlays and the shared date/time bar. Plain DOM, no framework.
  */
+import { spaceIsForControl } from "./keys";
 import * as THREE from "three";
 import { fmt, lang, onLang, setLang, t } from "../i18n";
 import { engineErrorText } from "../engines/errors";
@@ -504,6 +505,7 @@ export class App implements ProjectHost {
   private openTool(r: RailId | AnalysisRailId) {
     this.s.rail = r;
     if (r === "sunHours" || r === "radiation" || isAnalysisRail(r)) this.showResultsOf(r);
+    else if (r === "sun") this.analyses.hideAllResults(); // the domes would hide the sun path and the shadows
     this.renderRail();
     this.renderPanel();
     this.renderHeader();
@@ -637,6 +639,7 @@ export class App implements ProjectHost {
     clear(el);
     const T = t();
     el.append(h("h2", {}, this.railTitle()));
+    if (!isAnalysisRail(this.s.rail)) this.analyses?.leavePanels(); // a panel left open in the background must not repaint this one
     this.climate?.setActive(this.s.rail === "climate");
     if (this.s.rail !== "model") this.assign?.setActive(false); // clicking assigns roles only while the Model panel is open
     if (this.s.rail === "model") this.panelModel(el);
@@ -1717,6 +1720,7 @@ export class App implements ProjectHost {
       else if (e.code === "KeyP") this.vp.setProjection(!this.vp.isOrtho);
       else if (e.code === "KeyS") this.viewFromSun();
       else if (e.code === "Space") {
+        if (spaceIsForControl(e.target as HTMLElement | null)) return; // Space presses the focused button; a dialog keeps its own keys
         e.preventDefault();
         this.togglePlay();
       } else if (e.code === "BracketRight") this.setMoment({ minutes: Math.min(this.s.moment.minutes + Math.max(this.s.timeOpts.step, 5), 1439) });

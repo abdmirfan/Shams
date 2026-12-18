@@ -116,6 +116,7 @@ export const MASSING_MODULE: AnalysisModule = {
     return {
       render: (el) => panel.renderPanel(el),
       setActive: (on) => panel.setActive(on),
+      leavePanel: () => panel.leavePanel(),
       dispose: () => { panel.dispose(); deps.client.dispose(); },
       isRunning: () => panel.isRunning(),
       getSettings: () => panel.getSettings(),
