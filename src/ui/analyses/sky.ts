@@ -22,6 +22,7 @@ import { fmt, lang, t } from "../../i18n";
 import { runSvf, SVF_RAYS, type SkyMeasure } from "../../urban/svf";
 import { onTreesChanged, trees } from "../../urban/treestore";
 import { resultMaterial } from "../../viewport/resultmaterial";
+import { setProbe } from "../../viewport/probe";
 import { h } from "../dom";
 import { methodsLink } from "../methods";
 import type { TaskHandle } from "../progress";
@@ -670,9 +671,17 @@ export class SkyPanel implements AnalysisPanel {
     const arrays = await pool.draw(r.grids, r.values, this.smooth, { signal });
     if (token !== this.drawToken || r !== this.result) return;
     this.disposeMeshes();
-    r.grids.forEach((_, i) => {
+    r.grids.forEach((g, i) => {
       const mesh = new THREE.Mesh(drawGeometry(arrays[i]), resultMaterial(r.legend));
       mesh.userData.noAO = true;
+      setProbe(mesh, {
+        grid: g,
+        read: (c) => {
+          const v = r.values[i][c];
+          if (!Number.isFinite(v)) return null;
+          return { title: this.legendTitle(r), value: v.toFixed(2), rows: [["", fmt(t().probe.percent, { p: (100 * v).toFixed(0) })]] };
+        },
+      });
       this.resultsRoot.add(mesh);
     });
     this.applyVisibility();

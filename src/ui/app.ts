@@ -28,6 +28,7 @@ import type { NavScheme } from "../viewport/navigation";
 import { Display, DISPLAY_MODES, type DisplayMode } from "../viewport/display";
 import { SunPath } from "../viewport/sunpath";
 import { SiteOverlays } from "./siteoverlays";
+import { ResultProbe, type ProbeReading } from "../viewport/probe";
 import { Viewport, type ViewName } from "../viewport/viewport";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
@@ -156,6 +157,8 @@ export class App implements ProjectHost {
   private sunPath: SunPath;
   /** Wind rose on the ground and climate dots on the sun path (Sun & Shadows panel). */
   private overlays!: SiteOverlays;
+  /** Click-to-read values on the result maps (viewport/probe.ts). */
+  private probe!: ResultProbe;
   /** Radius of the model's footprint around the scene centre (m), for the wind rose's calm circle. */
   private planR = 0;
   private sun!: SunState;
@@ -341,6 +344,11 @@ export class App implements ProjectHost {
       sunPathShown: () => this.s.showSunPath,
       rerenderPanel: () => { if (this.s.rail === "sun") this.renderPanel(); },
     });
+    this.probe = new ResultProbe(this.vp, {
+      // Only on the result tools that keep per-cell values, and never while another tool owns left clicks.
+      enabled: () => PROBE_RAILS.includes(this.s.rail) && !this.assign.active && !this.vp.container.classList.contains("picking"),
+      model: () => this.s.model?.root ?? null,
+    }, renderProbe);
     this.els.fileInput = h("input", { type: "file", accept: ACCEPT, multiple: true, hidden: true, onchange: (e: Event) => this.onFile(e) });
     root.append(this.els.fileInput);
 
@@ -360,6 +368,7 @@ export class App implements ProjectHost {
     onLang(() => {
       this.sunPath.build(this.vp.sceneCentre, this.domeRadius(), { labels: t().compass });
       this.overlays.refreshText();
+      this.probe.hide();
       this.renderChrome();
       this.sunHours.renderLegend();
       this.radiation.renderLegend();
@@ -1719,6 +1728,23 @@ function todayNoon(tz: number, minutes = 12 * 60): Moment {
   const month = now.getUTCMonth() + 1;
   const day = month === 2 ? Math.min(now.getUTCDate(), 28) : now.getUTCDate(); // REF_YEAR has no 29 Feb
   return { month, day, minutes };
+}
+
+/** Rails whose result maps the value probe reads. */
+const PROBE_RAILS: string[] = ["sunHours", "radiation", "a:pv", "a:sky"];
+
+/** The probe's tooltip: what, the value, extra lines; numbers and units isolated so Arabic text does not reorder them. */
+function renderProbe(tip: HTMLElement, r: ProbeReading) {
+  clear(tip);
+  tip.append(
+    h("div", { class: "probe-title" }, r.title),
+    h("div", { class: "probe-value" }, h("bdi", {}, r.value)),
+  );
+  if (r.rows?.length) {
+    tip.append(h("table", { class: "probe-rows" }, ...r.rows.map(([k, v]) => h("tr", {}, k ? h("th", {}, k) : null, h("td", { colSpan: k ? 1 : 2 }, h("bdi", {}, v))))));
+  }
+  if (r.note) tip.append(h("div", { class: "probe-note" }, r.note));
+  tip.append(h("div", { class: "probe-hint" }, t().probe.close));
 }
 
 function table(rows: [string, string][]) {

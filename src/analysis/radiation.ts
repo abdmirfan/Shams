@@ -189,3 +189,41 @@ export function integrateRadiation(
   }
   return out;
 }
+
+/**
+ * Direct and diffuse parts of ONE cell's radiation (value probe), on the same
+ * visible directions and the same face as integrateRadiation: a two-sided cell
+ * takes the face with the larger total, so the two parts add up to the total
+ * the map shows. `direct` / `diffuse` are directionValues(sky, "direct") and
+ * directionValues(sky, "diffuse") (ground-reflected light counts as diffuse).
+ */
+export function cellRadiationParts(
+  bits: Uint32Array,
+  normals: Float32Array,
+  cell: number,
+  dirs: { count: number; vectors: Float32Array },
+  direct: ArrayLike<number>,
+  diffuse: ArrayLike<number>,
+  twoSided = true,
+): { direct: number; diffuse: number } {
+  const nd = dirs.count;
+  const W = wordsPerCell(nd);
+  let nx = normals[3 * cell], ny = normals[3 * cell + 1], nz = normals[3 * cell + 2];
+  const nl = Math.hypot(nx, ny, nz);
+  if (nl > 0) { nx /= nl; ny /= nl; nz /= nl; }
+  let fDir = 0, fDif = 0, bDir = 0, bDif = 0;
+  const dv = dirs.vectors;
+  for (let w = 0; w < W; w++) {
+    let word = bits[cell * W + w];
+    while (word !== 0) {
+      const b = 31 - Math.clz32(word & -word);
+      word &= word - 1;
+      const j = (w << 5) + b;
+      if (j >= nd) break;
+      const dot = nx * dv[3 * j] + ny * dv[3 * j + 1] + nz * dv[3 * j + 2];
+      if (dot > 0) { fDir += dot * direct[j]; fDif += dot * diffuse[j]; }
+      else { bDir -= dot * direct[j]; bDif -= dot * diffuse[j]; }
+    }
+  }
+  return twoSided && bDir + bDif > fDir + fDif ? { direct: bDir, diffuse: bDif } : { direct: fDir, diffuse: fDif };
+}

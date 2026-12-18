@@ -25,6 +25,7 @@ import { fmt, t } from "../i18n";
 import type { Site } from "../site";
 import type { Viewport } from "../viewport/viewport";
 import { resultMaterial } from "../viewport/resultmaterial";
+import { setProbe } from "../viewport/probe";
 import { displayUnit, fromMetres, len, lenNum, toMetres } from "./lengths";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
@@ -413,6 +414,21 @@ export class SunHoursTool {
       const mat = resultMaterial(r.legend);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.userData.noAO = true;
+      const vals = r.values[i];
+      setProbe(mesh, {
+        grid: g,
+        read: (c) => {
+          const v = vals[c];
+          if (!Number.isFinite(v)) return null;
+          const L = t();
+          return {
+            title: r.trees ? L.sunHours.legendTitleTrees : L.sunHours.legendTitle,
+            value: `${v.toLocaleString("en-US", { maximumFractionDigits: 1 })} ${L.export.sheet.hUnit}`,
+            rows: [[L.probe.period, this.resultText(r)]],
+            note: r.trees ? L.probe.equivalent : undefined,
+          };
+        },
+      });
       // Lift ground cells a hair so they never fight with a site plane.
       if (g.kind === "ground") mesh.position.z = this.vp.sceneRadius * 2e-4;
       this.resultsRoot.add(mesh);
