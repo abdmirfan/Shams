@@ -4,7 +4,9 @@
  * the thresholds below are Noor's own and are printed on the methods page.
  */
 import type { BookletData } from "./compute";
-import { GROUPS, WALL_DIRS, type BuildingStudy, type GroupKey, type StudyMap, type WallDir } from "./building";
+import { GROUPS, periodDays, STUDY, WALL_DIRS, type BuildingStudy, type GroupKey, type StudyMap, type WallDir } from "./building";
+import { windAt, type Terrain } from "../../ventilation/airflow";
+import type { SolarStudy } from "./solar";
 import { AR as BAR, EN as BEN, type BuildingStrings } from "./building-strings";
 import { iso, nf, num, pct, type Lang } from "./format";
 import type { Guideline } from "./guidelines";
@@ -82,7 +84,7 @@ export function findings(L: Lang, s: BuildingStudy): string[] {
 /** Paragraphs under the sun-hours pictures. */
 export function sunText(L: Lang, s: BuildingStudy): string[] {
   const B = bs(L), P = B.sunP, out: string[] = [];
-  for (const [m, tpl] of [[s.sunJun, P.jun], [s.sunDec, P.dec]] as const) {
+  for (const [m, tpl] of [[s.sunJun, P.jun], [s.sunMar, P.mar], [s.sunDec, P.dec]] as const) {
     const ex = extremes(s, m), roof = mean(m, "roof");
     if (ex && roof !== undefined) out.push(fill(tpl, { roof: h1(L, roof), topWalls: B.walls[ex.top], top: h1(L, mean(m, ex.top)!), lowWalls: B.walls[ex.low], low: h1(L, mean(m, ex.low)!) }));
   }
@@ -102,7 +104,9 @@ export function radText(L: Lang, s: BuildingStudy): string[] {
     const ex = extremes(s, m);
     if (ex) out.push(fill(tpl, { topWalls: B.walls[ex.top], top: kwh(L, mean(m, ex.top)!), lowWalls: B.walls[ex.low], low: kwh(L, mean(m, ex.low)!) }));
   }
-  const more = mainWalls(s).filter((d) => (mean(s.radWinter, d) ?? 0) > (mean(s.radSummer, d) ?? Infinity));
+  // Per day: the hot season is longer than the winter.
+  const hotDays = periodDays(STUDY.summer), winterDays = periodDays(STUDY.winter);
+  const more = mainWalls(s).filter((d) => (mean(s.radWinter, d) ?? 0) / winterDays > (mean(s.radSummer, d) ?? Infinity) / hotDays);
   if (more.length) out.push(fill(P.winterMore, { walls: capital(L, list(L, more.map((d) => B.walls[d]))) }));
   const totals = mainWalls(s).map((d) => ({ d, mwh: ((mean(s.radSummer, d) ?? 0) * (s.area[d] ?? 0)) / 1000 })).sort((a, b) => b.mwh - a.mwh);
   if (totals.length >= 2) out.push(fill(P.total, { walls: B.walls[totals[0].d], mwh: num(L, totals[0].mwh, 1), area: num(L, s.area[totals[0].d] ?? 0) }));
@@ -146,25 +150,121 @@ export function tempNote(L: Lang, s: BuildingStudy): string | null {
 
 /** Wall direction a compass bearing falls in (eight 45° sectors). */
 export const dirOf = (deg: number): WallDir => WALL_DIRS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
-const opposite = (d: WallDir): WallDir => WALL_DIRS[(WALL_DIRS.indexOf(d) + 4) % 8];
+export type Facing = "windward" | "leeward" | "side";
+/**
+ * How a wall direction (its sector's centre, the bearing its outward normal points to) stands to a
+ * wind from `fromDeg` (where the wind comes from, clockwise from true north): facing it within 45°,
+ * facing away within 45° of the opposite bearing, else along it. A wind from an 8-point direction
+ * has three walls on each side; one from a 16-point direction between them (e.g. NNW) has two.
+ */
+export function facingOf(fromDeg: number, d: WallDir): Facing {
+  const diff = Math.abs(((((WALL_DIRS.indexOf(d) * 45 - fromDeg) % 360) + 540) % 360) - 180);
+  return diff <= 45 + 1e-6 ? "windward" : diff >= 135 - 1e-6 ? "leeward" : "side";
+}
+/** How each wall direction stands to the summer prevailing wind (null without a summer wind). */
+export function windFacing(data: BookletData): ((d: WallDir) => Facing) | null {
+  const sw = data.wind.find((w) => w.season === "summer");
+  if (!sw || !Number.isFinite(sw.prevailingDeg)) return null;
+  return (x) => facingOf(sw.prevailingDeg, x);
+}
+const facingWalls = (fromDeg: number, f: Facing): WallDir[] => WALL_DIRS.filter((d) => facingOf(fromDeg, d) === f);
+
+/** Name of a 16-point wind direction in a sentence ("north-west", "north-north-west"; Arabic as the groups). */
+export function windDirName(L: Lang, deg: number): string {
+  const B = bs(L), k = Math.round((((deg % 360) + 360) % 360) / 22.5) % 16;
+  const name = (d: WallDir) => (L.rtl ? B.groups[d] : B.groups[d].toLowerCase());
+  if (k % 2 === 0) return name(WALL_DIRS[k / 2]);
+  // Between a cardinal and an intercardinal point: the cardinal first (NNW, WNW, ...).
+  const a = WALL_DIRS[(k - 1) / 2], b = WALL_DIRS[((k + 1) / 2) % 8];
+  const [card, inter] = a.length === 1 ? [a, b] : [b, a];
+  return L.rtl ? `${B.groups[card]} ${B.groupsAdj[inter as "NE" | "SE" | "SW" | "NW"]}` : `${name(card)}-${name(inter)}`;
+}
+
+/** The dust note is written when the shamal blows in at least this share of the summer hours, %. */
+export const DUST_SHAMAL_PCT = 5;
+
+/** Terrain for the wind at the building's height: suburbs, EnergyPlus's default (printed on the methods page). */
+export const WIND_TERRAIN: Terrain = "suburbs";
+
+/** Height of the analysed building, m: from the ground grid (or the lowest surface) to the highest surface cell. */
+export function buildingHeight(s: BuildingStudy): number | null {
+  let top = -Infinity, lowSurf = Infinity, ground = Infinity;
+  for (const g of s.grids) {
+    const c = g.centroids;
+    for (let i = 2; i < c.length; i += 3) {
+      if (g.kind === "ground") ground = Math.min(ground, c[i]);
+      else { top = Math.max(top, c[i]); lowSurf = Math.min(lowSurf, c[i]); }
+    }
+  }
+  if (!Number.isFinite(top)) return null;
+  const base = Number.isFinite(ground) ? ground : lowSurf;
+  const h = top - base;
+  return h >= 1 ? h : null;
+}
+
+export interface WindSpeeds { height: number; rows: { key: "station" | "roof" | "half"; z: number; summer: number; shamal: number }[] }
+/** Mean summer and shamal-hour wind at the station, at the roof and at mid-height (power law, airflow.ts windAt). */
+export function windSpeeds(s: BuildingStudy, data: BookletData): WindSpeeds | null {
+  const sw = data.wind.find((w) => w.season === "summer"), h = buildingHeight(s);
+  if (!sw || h === null || !Number.isFinite(sw.rose.meanSpeed)) return null;
+  const at = (u: number, z: number) => (Number.isFinite(u) ? windAt(u, z, WIND_TERRAIN) : NaN);
+  return {
+    height: h,
+    rows: [
+      { key: "station", z: 10, summer: sw.rose.meanSpeed, shamal: sw.shamalSpeed },
+      { key: "roof", z: h, summer: at(sw.rose.meanSpeed, h), shamal: at(sw.shamalSpeed, h) },
+      { key: "half", z: h / 2, summer: at(sw.rose.meanSpeed, h / 2), shamal: at(sw.shamalSpeed, h / 2) },
+    ],
+  };
+}
+
+/** Paragraphs of the wind page. `rosesPage`: the title of the climate page with the roses. */
+export function windText(L: Lang, s: BuildingStudy, data: BookletData, rosesPage: string): string[] {
+  const B = bs(L), P = B.windP, out: string[] = [];
+  const sw = data.wind.find((w) => w.season === "summer"), ww = data.wind.find((w) => w.season === "winter");
+  const dname = (d: WallDir) => (L.rtl ? B.groups[d] : B.groups[d].toLowerCase());
+  if (sw) {
+    out.push(fill(P.prevailing, { dir: windDirName(L, sw.prevailingDeg), pct: pct(L, sw.prevailingPct) }));
+    if (sw.shamalPct > 0 && Number.isFinite(sw.shamalSpeed)) out.push(fill(P.shamal, { shamal: pct(L, sw.shamalPct), v: num(L, sw.shamalSpeed, 1) }));
+    const sum = (ds: WallDir[]) => ds.reduce((a, x) => a + (s.area[x] ?? 0), 0);
+    const has = (ds: WallDir[]) => ds.filter((x) => (s.area[x] ?? 0) >= 0.5);
+    // Areas count every wall within 45°; the names only the main walls (a 1 m² return is not named).
+    const main = mainWalls(s);
+    const win = has(facingWalls(sw.prevailingDeg, "windward")), lee = has(facingWalls(sw.prevailingDeg, "leeward"));
+    const named = (ds: WallDir[]) => { const m = ds.filter((x) => main.includes(x)); return m.length ? m : ds; };
+    if (win.length) out.push(fill(P.windward, {
+      area: num(L, sum(win)), walls: list(L, named(win).map(dname)),
+      opp: num(L, sum(lee)), lwalls: lee.length ? list(L, named(lee).map(dname)) : "–",
+    }));
+    else out.push(P.noWindward);
+    out.push(P.cross);
+    const sp = windSpeeds(s, data);
+    if (sp) {
+      const [st, roof, half] = sp.rows;
+      out.push(fill(roof.summer < st.summer ? P.speed : P.speedTall, { h: num(L, roof.z, 1), vr: num(L, roof.summer, 1), v10: num(L, st.summer, 1), hh: num(L, half.z, 1), vh: num(L, half.summer, 1) }));
+    }
+    if (sw.shamalPct >= DUST_SHAMAL_PCT) out.push(P.dust);
+  }
+  if (ww && Number.isFinite(ww.prevailingDeg)) out.push(fill(P.winter, { dir: windDirName(L, ww.prevailingDeg), pct: pct(L, ww.prevailingPct), v: num(L, ww.rose.meanSpeed, 1) }));
+  out.push(fill(P.roses, { page: rosesPage }));
+  return out;
+}
 
 /** "For your building" note on the wind page: the walls facing the summer prevailing wind. */
 export function windNote(L: Lang, s: BuildingStudy, data: BookletData): string | null {
   const sw = data.wind.find((w) => w.season === "summer");
   if (!sw) return null;
-  const B = bs(L), d = dirOf(sw.prevailingDeg);
-  // Walls facing within 45° of the wind (its own sector and the two beside it), and those facing away.
-  const near = (c: WallDir) => [-1, 0, 1].map((k) => WALL_DIRS[(WALL_DIRS.indexOf(c) + k + 8) % 8]);
+  const B = bs(L);
+  // Walls facing within 45° of the wind, and those facing away (facingOf).
   const sum = (ds: WallDir[]) => ds.reduce((a, x) => a + (s.area[x] ?? 0), 0);
-  const area = sum(near(d)), opp = sum(near(opposite(d)));
-  const vars = { dir: B.groups[d].toLowerCase(), pct: pct(L, sw.prevailingPct), area: num(L, area), opp: num(L, opp) };
-  if (L.rtl) vars.dir = B.groups[d];
+  const area = sum(facingWalls(sw.prevailingDeg, "windward")), opp = sum(facingWalls(sw.prevailingDeg, "leeward"));
+  const vars = { dir: windDirName(L, sw.prevailingDeg), pct: pct(L, sw.prevailingPct), area: num(L, area), opp: num(L, opp) };
   return fill(area >= 0.5 ? B.notes.wind : B.notes.windNone, vars);
 }
 
-/** Rows comparing the climate page's open walls with this building's walls (summer, N/E/S/W). */
+/** Rows comparing the climate page's open walls with this building's walls (hot season May–September, N/E/S/W). */
 export function radCompare(s: BuildingStudy, data: BookletData): { dir: "N" | "E" | "S" | "W"; open: number; yours: number }[] {
-  const months = [6, 7, 8];
+  const months = [5, 6, 7, 8, 9];
   return (["N", "E", "S", "W"] as const).flatMap((dir) => {
     const yours = mean(s.radSummer, dir);
     if (yours === undefined) return [];
@@ -202,11 +302,42 @@ export function guidelineNote(L: Lang, s: BuildingStudy, g: Guideline, data: Boo
     // A wind catcher stands on the roof: what matters is how open the roof is to the wind.
     const roof = s.svf.groups.roof;
     if (sw && roof) {
-      const d = dirOf(sw.prevailingDeg);
-      text = fill(roof.mean >= OPEN_ROOF_SVF ? N.windCatcherOpen : N.windCatcher, { svf: num(L, roof.mean, 2), dir: L.rtl ? B.groups[d] : B.groups[d].toLowerCase() });
+      text = fill(roof.mean >= OPEN_ROOF_SVF ? N.windCatcherOpen : N.windCatcher, { svf: num(L, roof.mean, 2), dir: windDirName(L, sw.prevailingDeg) });
     }
   }
   return text ? `${B.inYourBuilding} ${text}` : null;
+}
+
+const MONTHS_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const monthLong = (L: Lang, m: number) => (L.rtl ? L.A.months[m] : MONTHS_EN[m]);
+
+/** Paragraphs of the solar-energy page. `electricityKWh`: the energy page's yearly electricity, when it has one. */
+export function pvText(L: Lang, pv: SolarStudy, electricityKWh: number | null): string[] {
+  const B = bs(L), P = B.pvP, out: string[] = [];
+  out.push(fill(P.area, { roof: num(L, pv.roofArea), usable: num(L, pv.usableArea) }));
+  if (pv.usableArea < 0.9 * pv.roofArea) out.push(fill(P.rest, {}));
+  if (pv.rack) {
+    const d = dirOf(pv.rack.azimuth);
+    out.push(fill(P.rack, { tilt: num(L, pv.rack.tilt), dir: L.rtl ? B.groups[d] : B.groups[d].toLowerCase(), gcr: pct(L, 100 * pv.rack.gcr) }));
+  }
+  if (pv.kWp > 0 && pv.annual > 0) {
+    out.push(fill(P.yield, { kWp: num(L, pv.kWp, 1), kwh: num(L, pv.annual), spec: num(L, pv.specific) }));
+    if (pv.usableArea < 0.9 * pv.roofArea && pv.allRoofKWh > pv.annual) out.push(fill(P.all, { all: num(L, pv.allRoofKWh) }));
+    const order = pv.monthly.map((v, m) => ({ v, m })).sort((a, b) => b.v - a.v);
+    const top = order[0], low = order[order.length - 1];
+    out.push(fill(P.months, { top: monthLong(L, top.m), topV: num(L, top.v), low: monthLong(L, low.m), lowV: num(L, low.v) }));
+    if (electricityKWh !== null && electricityKWh > 0) {
+      const p = (100 * pv.annual) / electricityKWh;
+      out.push(fill(p > 100 ? P.shareOver : P.share, { p: pct(L, p), e: num(L, electricityKWh) }));
+    }
+  }
+  // Without racks: what tilted panels would give (with racks the rows are already tilted).
+  if (!pv.rack && pv.best.specific > pv.specific * 1.02) {
+    const d = dirOf(pv.best.azimuth);
+    out.push(fill(P.tilt, { tilt: num(L, pv.best.tilt), dir: L.rtl ? B.groups[d] : B.groups[d].toLowerCase(), best: num(L, pv.best.specific) }));
+  }
+  out.push(fill(P.dust, { soil: pct(L, pv.soilingPct, 1) }));
+  return out;
 }
 
 function list(L: Lang, xs: string[]): string {

@@ -8,8 +8,9 @@ import type * as THREE from "three";
 import type { AnalysisGrid, Legend } from "../analysis";
 import { fmt, t } from "../i18n";
 import type { SunFormula } from "./repro";
+import type { Cell } from "../export/csv";
 
-export type ResultKind = "sunHours" | "radiation" | "pv" | "svf" | "vsc" | "envelope" | "daylight" | "groundTemp" | "outdoorComfort" | "crossVent";
+export type ResultKind = "sunHours" | "radiation" | "pv" | "svf" | "vsc" | "envelope" | "daylight" | "groundTemp" | "outdoorComfort" | "crossVent" | "skyDomes";
 
 export interface ResultExport {
   kind: ResultKind;
@@ -42,7 +43,8 @@ export interface ResultExport {
   /** File-name word, e.g. "Sun hours". */
   fileWord: string;
   sheet: { title: string; map: string; stats: string; unitsValue: string; method: string };
-  csv: { title: string; columns: string[]; digits: number; comments: string[]; normals: string };
+  /** `table`: rows written as they are instead of one row per grid cell (results without a grid: the domes). */
+  csv: { title: string; columns: string[]; digits: number; comments: string[]; normals: string; table?: Cell[][] };
 }
 
 /** Sun Hours' export data (SunHoursTool.exportData) in the common form. */

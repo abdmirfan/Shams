@@ -25,6 +25,12 @@ Dev mode: `npm run tauri dev`, or `npm run dev` for the browser only.
 | 4 | Radiance: radiation + daylight (bundled engine, licence check first) | **radiation code done** (see Radiation below; licence OK); daylight next; Radiance Windows binaries to fetch + pin on the laptop |
 | 5 | Exports PDF/PNG(transparent)/JPEG/CSV, .shams file, autosave, updater, GPU installer hook | **exports code done** (see Export below); Windows save-dialog write still to test |
 
+## Sky & radiation domes (2026-12-18)
+- Panel "Sky & radiation domes" / "قباب السماء والإشعاع" (tab Sun & Shade, ribbon icon "dome"): Ladybug-style Sky Dome, Radiation Dome (best orientation) and Radiation Rose drawn around the building at the centre (default: sky dome only, on top of the highest roof at the model centre; also ground centre or a clicked point). The rose lies at the dome's base; with both domes on, the radiation dome stands beside the sky dome (2.8 radii along +X). Shells at 50 % opacity so the building reads through; the best direction has a plumb line and a trace on the base plane. The sun path is hidden while domes show (`hideSunPaths` handle in sunpath.ts, respected by exports). Radiation period picker, obstruction from the centre via the radiation ray tracer, table of every patch/direction in the panel CSV and in Export > CSV (`ResultExport.csv.table`); PNG/PDF via Export (checked once by hand).
+- Engine `src/analysis/domes.ts` (pure); drawing `src/viewport/domes.ts` (`domeScene` places and turns the stations); panel `src/ui/analyses/domes.ts` (+ `domes-strings.ts`); shared period picker in `src/ui/period.ts`; Methods section "domes".
+- Tests `test/domes.test.ts` (vs ladybug-radiance 0.2.11: 0.03 % with its sky and vectors; 1.15 % worst / 0.43 % median from our sky at Radiance patch centres), `test/domes-panel.test.ts` (settings, defaults, export table), `test/domes-orientation.test.ts` (scene graph in model axes at north 0 and 30: best dot due S beside the S label, sky-dome energy to the S, rose SSW, compass letters = toModelAxes = the shadows' sun; layout; sun-path hiding). Fixture `test/fixtures/ladybug-domes/ladybug_domes_baghdad_m1_fixedheader.json` (Ladybug's Radiance-6 header off-by-one explained in its README).
+- Open: Zoom extents frames the first station only (a second dome beside is outside it). The PDF's plan map frames the model, so the dome is cut there.
+
 ## Stage 1 contents
 - `src/solar/noaa.ts`: NOAA sun position, sunrise/noon/sunset. Tests: max error 0.013° alt / 0.048° az vs SPA (40,830 cases); 0.0023° vs Ladybug.
 - `src/solar/time.ts`: time bar maths, north-angle rotation (CCW from +Y, Rhino/Ladybug convention).
@@ -307,3 +313,16 @@ Still open (need Irfan or a later stage):
 - Merged on main: thermal bridges, carbon (CLF 2025, DESNZ), panel scroll keep (PR 11), power-cut study (PR 12, src/architect/powercut, tab energy), site booklet + massing editor (PR 13), massing gumball + laptop GUI-check fixes (PR 16).
 - Code packs (src/architect/codepacks, data/codepacks): merged (PR 17) + verification round: 40 rows (ADL, AD O, Iraqi 501) + 13 Al Sa'fat v2.0 + 4 EDGE verified by laptop blind double-read; Al Sa'fat 2nd edition (Jan 2023) added as 33 verified rows (current; v2.0 rows superseded from 2023-01-01, no effective date stated in the document; it changed LT and the U for WWR >= 40 %). IECC C301.3 zone row stays pending (info only; numbers double-read, signs from one exact HTML read).
 - Traditional cooling (src/architect/cooling): DESIGN.md only, on branch claude/traditional-cooling-1796990142 (1326a28). Evaporative sizing waits for engines' padOutletTemp/padWaterLitresPerHour on main; sardab uses Kusuda-Achenbach (EPW files have no ground rows); badgir parked until analyses' src/ventilation/airflow.ts reaches main.
+
+## Site booklet: wind and solar pages, shoulder season (branch `claude/booklet-solar-wind-mbrioi`, 2026-12-18)
+- Building pages now: cover, sun (21 Jun, 21 Mar equinox, 21 Dec), radiation (hot season 1 May – 30 Sep and winter
+  Dec–Feb; the winter-versus-hot-season wall sentence compares per day), sky view, **wind and your building** (plan from
+  `StudyImages.plan` with walls coloured by how they face the summer prevailing wind and its arrows, facing table,
+  wind at roof and mid-height with `windAt`, suburbs terrain, notes on cross ventilation, shamal dust, winter wind;
+  the seasonal roses stay on the climate wind page with the building in their middle), **solar energy on your roof**
+  (the Solar energy tool's `runPv` on the study's roof cells with that panel's defaults and its rack option on for flat roofs — default tilt and direction for the latitude, rows spaced for 21 December noon, row shading and roof reflection computed; sloped roofs flush: map, usable area, kWp, kWh,
+  kWh/kWp, monthly bars, share of the energy page's electricity when there is one; indicative, no prices).
+- Browser check (vite + Playwright, example 02, A4/A3 × EN/AR at 150 DPI): pages fit, no booklet warnings.
+- Open: the system counts only cells reaching 80 % of the best unshaded yield (the tool's rule), which on a flat roof
+  with parapets leaves a small area (example 02: 23 of 198 m²); the page also gives the whole-roof figure. Energy page
+  is hidden (energyYear), so the share sentence was only unit-tested. Not checked on the Windows laptop.

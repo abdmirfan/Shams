@@ -70,9 +70,9 @@ Statuses in sections 1-9 re-checked against the code on main on 2026-12-14 (forg
 | LB Hourly Plot (heat map, 365 × 24) | **v1.x**. Not built (the charts are wind rose, psychrometric, monthly and comfort). | 1.5 |
 | LB Monthly Chart (bars or lines per month) | **Done** (`src/climate/charts/monthly.ts`) | – |
 | LB Line Chart / LB Daily Chart | **v1.x** | 1 |
-| LB Radiation Rose | **v1.x** (needs the sky matrix) | 1.5 |
-| **LB Sky Dome** (cumulative sky radiation as a coloured dome) | **v1.x**, the first item after radiation lands. It reuses the same sky matrix. | 2 |
-| LB Radiation Dome (radiation from each direction onto a point) | **v1.x** | 2 |
+| LB Radiation Rose | **Done (2026-12-18)**, panel "Sky & radiation domes" (`src/analysis/domes.ts`, `src/ui/analyses/domes.ts`): 36 directions (or 24/16/8), any tilt, optional obstruction from the centre. Against ladybug-radiance 0.2.11 (Baghdad year, `test/domes.test.ts`): 0.006 % with its sky and patch vectors (24 directions at 45°: 0.001 %); 0.69 % from gendaymtx or our own sky at Radiance patch centres | – |
+| **LB Sky Dome** (cumulative sky radiation as a coloured dome) | **Done (2026-12-18)**, same panel: total/direct/diffuse, kWh/m² or average W/m² (every hour of the period, as Ladybug). Against Ladybug: 0.42 % per patch from gendaymtx (Ladybug reads its 3-digit text output), 0.41 % (median 0.07 %) from our own sky | – |
+| LB Radiation Dome (radiation from each direction onto a point) | **Done (2026-12-18)**, same panel: 72 × 18 + zenith (or 36 × 9, 24 × 6), best orientation reported, obstruction by one ray per sky/ground patch from the centre (blocked patches give nothing, as Ladybug). Against Ladybug: 0.03 % (all 1,297 directions, direct/diffuse/total, kWh and W/m²; best: azimuth 180°, normal 55° up, 2,315 kWh/m²) with its sky and patch vectors and its ground convention; 1.15 % (median 0.43 %) from gendaymtx or our own sky at Radiance patch centres (Ladybug aims at its flat-face centroids, up to 1.8° lower). Ladybug's ground term implies ρ × half the plain sum of the sky patches, not ρ × GHI: Noor offers both (default ρ × GHI, as Radiation; walls 1–4 % higher). Found on the way: Ladybug 0.2.11 skips a fixed header length, so with Radiance 6.x gendaymtx (extra LATLONG line) it reads the ground row as sky patch 0 and drops the zenith (`test/fixtures/ladybug-domes/README.md`) | – |
 | LB Adaptive Chart | **Done** (comfort chart, `src/climate/charts/comfort.ts`) | – |
 | LB Wind Profile (speed against height) | **v1.x** | 1 |
 | LB Percentile / box plots | **v2** | 1 |

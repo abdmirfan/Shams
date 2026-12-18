@@ -21,7 +21,7 @@ import { setCaptureLight } from "../theme";
 import { paintBackground, type GradientStops } from "./draw2d";
 import { planTiles } from "./tiles";
 import { FatLines, lineScale, MIN_LINE_SCALE } from "./lines";
-import { exportLabels } from "../viewport/sunpath";
+import { exportLabels, sunPathShown } from "../viewport/sunpath";
 import { startReadback, type PendingReadback } from "./readback";
 
 export type ExportCamera = THREE.PerspectiveCamera | THREE.OrthographicCamera;
@@ -151,7 +151,7 @@ export async function renderView(env: RenderEnv, job: ViewJob): Promise<void> {
   const sunPathVisible = env.sunPath.visible;
   const resultsVisible = job.results?.root.visible;
   vp.grid.visible = job.showGrid;
-  env.sunPath.visible = job.showSunPath;
+  env.sunPath.visible = sunPathShown(job.showSunPath); // off while another drawing (the domes) stands in its place
   if (job.results) job.results.root.visible = job.results.visible;
   const dither = W * H <= 16e6; // banding is invisible on print-size images; skip the cost there
   // Print line weights: edges, grid and sun path scale with the export's
@@ -162,6 +162,7 @@ export async function renderView(env: RenderEnv, job: ViewJob): Promise<void> {
     ? new FatLines(vp.scene, [{ root: vp.modelRoot, weight: 1 }, { root: vp.grid, weight: 0.75 }, { root: env.sunPath, weight: 1 }], k)
     : null;
   const labels = exportLabels(env.sunPath, k);
+  const resultLabels = job.results ? exportLabels(job.results.root, k) : null; // text in a result drawing (the domes' compass)
   let done = 0;
   try {
     setCaptureLight(true);
@@ -182,6 +183,7 @@ export async function renderView(env: RenderEnv, job: ViewJob): Promise<void> {
         cam.updateProjectionMatrix();
         fat?.apply();
         labels.apply();
+        resultLabels?.apply();
         if (fat) {
           r.setRenderTarget(null);
           r.clearStencil();
@@ -195,6 +197,7 @@ export async function renderView(env: RenderEnv, job: ViewJob): Promise<void> {
         } finally {
           fat?.restore();
           labels.restore();
+          resultLabels?.restore();
         }
         await pending();
         job.onProgress?.(++done, plan.tiles.length);
@@ -213,6 +216,7 @@ export async function renderView(env: RenderEnv, job: ViewJob): Promise<void> {
   } finally {
     fat?.dispose();
     labels.dispose();
+    resultLabels?.dispose();
     vp.grid.visible = gridVisible;
     env.sunPath.visible = sunPathVisible;
     if (job.results && resultsVisible != null) job.results.root.visible = resultsVisible;

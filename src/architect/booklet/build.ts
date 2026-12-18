@@ -17,7 +17,7 @@ import type { BookletData } from "./compute";
 import { langFor } from "./format";
 import { buildBookChunks, type PdfPage } from "./pdf";
 import { buildingGuideNote, paginateGuidelines, planPages, type BookMeta, type PageEnv } from "./pages";
-import { buildingCover, radPage, skyPage, sunPage, type BuildingPageData } from "./building-pages";
+import { buildingCover, radPage, skyPage, solarPage, sunPage, windPage, type BuildingPageData } from "./building-pages";
 import { energyPage } from "./energy-page";
 import type { BookletEnergy } from "./energy";
 
@@ -79,7 +79,7 @@ export async function drawBook(res: BookletResult, o: {
   const src: ClimateSource = { data: res.epw, label: res.data.label, credit: "" };
   const measure = document.createElement("canvas").getContext("2d")!;
   const pages = planPages(paginateGuidelines(measure, L, res.data, mm.w, mm.h, buildingGuideNote(L, res.data, o.bld)), {
-    building: o.bld ? [buildingCover(), sunPage(), radPage(), skyPage()] : undefined,
+    building: o.bld ? [buildingCover(), sunPage(), radPage(), skyPage(), windPage(), solarPage(o.energy)] : undefined,
     energy: o.bld && o.energy ? energyPage(o.energy) : null,
   });
   const Wpx = Math.round(mm.w * o.pxPerMm), Hpx = Math.round(mm.h * o.pxPerMm);

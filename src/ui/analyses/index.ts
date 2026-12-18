@@ -19,6 +19,7 @@ import { daylightModule } from "./daylight";
 import { pvModule } from "./pv";
 import type { HostServices } from "./services";
 import { skyModule } from "./sky";
+import { domesModule } from "./domes";
 import { solarAccessModule } from "./solaraccess";
 import { groundTempModule } from "./groundtemp";
 import { comfortMapModule } from "./comfortmap";
@@ -91,7 +92,7 @@ export interface AnalysisModule {
 }
 
 /** Every V2 analysis module, hidden ones included, in display order within each tab. */
-export const ALL_ANALYSES: AnalysisModule[] = [pvModule, daylightModule, skyModule, solarAccessModule, treesModule, groundTempModule, comfortMapModule, crossVentModule, SHADING_MODULE, CONDENSATION_MODULE, FUTURE_MODULE, OVERHEATING_MODULE, COMPLIANCE_MODULE, CARBON_MODULE, BRIDGES_MODULE, ANNUAL_MODULE, POWERCUT_MODULE, BOOKLET_MODULE, MASSING_MODULE, CODEPACKS_MODULE];
+export const ALL_ANALYSES: AnalysisModule[] = [pvModule, domesModule, daylightModule, skyModule, solarAccessModule, treesModule, groundTempModule, comfortMapModule, crossVentModule, SHADING_MODULE, CONDENSATION_MODULE, FUTURE_MODULE, OVERHEATING_MODULE, COMPLIANCE_MODULE, CARBON_MODULE, BRIDGES_MODULE, ANNUAL_MODULE, POWERCUT_MODULE, BOOKLET_MODULE, MASSING_MODULE, CODEPACKS_MODULE];
 
 /** The analysis panels Noor shows (ALL_ANALYSES without the hidden ones, ./hidden.ts). */
 export const ANALYSES: AnalysisModule[] = ALL_ANALYSES.filter((m) => !isAnalysisHidden(m.id));
