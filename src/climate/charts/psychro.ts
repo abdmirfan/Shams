@@ -15,6 +15,9 @@ import type { ChartOptions, ColorBy } from "./options";
 import { Column, frame, hex, line, measure, monthColor, nf, oklch, rgba, splitArea, text, type DrawCtx } from "./style";
 import type { RGB } from "../../analysis/colors";
 
+/** Logical height of the strategy table drawn under the chart (`psyTable: "below"`), key included. */
+export const PSY_BELOW_TH = 235;
+
 /** Zone colours (OKLCh hues chosen to stay apart) and label anchors (°C, g/kg). */
 export const ZONE_STYLE: Record<GivoniZoneId, { hue: number; anchor: Pt; dash?: number[] }> = {
   comfort: { hue: 150, anchor: [23.5, 9] },
@@ -83,7 +86,12 @@ export function drawPsychro(d: DrawCtx, src: ClimateSource, o: ChartOptions) {
   let nShown = 0;
   for (let i = 0; i < HOURS; i++) nShown += mask[i];
   const area = frame(d, T.title, `${filterLabel(f, S)} · ${T.points.replace("{n}", nShown.toLocaleString("en-US"))}`, src.label, src.credit, !!o.transparent);
-  const { plot: P0, side } = splitArea(d, area, 285);
+  // Table beside the chart (default) or in two columns under it (narrow or tall panels).
+  const below = o.psyTable === "below";
+  const TH = PSY_BELOW_TH;
+  const { plot: P0, side } = below
+    ? { plot: { x: area.x, y: area.y, w: area.w, h: area.h - TH - 14 }, side: { x: area.x, y: area.y + area.h - TH, w: area.w, h: TH } }
+    : splitArea(d, area, 285);
   const g = d.g, c = d.c;
   // Room for axes: x labels below, W labels on the right.
   const plot = { x: P0.x + 8, y: P0.y + 6, w: P0.w - 8 - 46, h: P0.h - 6 - 40 };
@@ -213,24 +221,27 @@ export function drawPsychro(d: DrawCtx, src: ClimateSource, o: ChartOptions) {
     badge(d, X(t), Y(wv), GIVONI_ZONES.indexOf(z) + 1, hex(zoneRgb(z, c.dark)));
   });
 
-  // Side panel: colour legend, then the hours table.
+  // Side panel: colour legend, then the hours table. Under the chart: the key across the full
+  // width, then the zones and the totals in two columns.
   const col = new Column(d, side);
-  col.heading(`${T.colorBy}: ${T.by[by]}`, 11.5);
+  col.heading(`${T.colorBy}: ${T.by[by]}`, below ? 11 : 11.5);
   if (by === "month") {
-    const cw = side.w / 6;
+    // Beside: 6 a row in two rows; below: all twelve in one row when they fit.
+    const perRow = below && 12 * (measure(d, S.monthsShort.reduce((a, b) => (b.length > a.length ? b : a), ""), 10) + 20) <= side.w ? 12 : 6;
+    const cw = side.w / perRow;
     // Full names when all twelve fit ("Jan"), else the short form for all (Arabic: 1-12).
     const longNames = S.months.every((n) => measure(d, n, 10) <= cw - 16);
     for (let m = 0; m < 12; m++) {
-      const cx = col.at((m % 6) * cw) + (d.rtl ? -10 : 0);
-      const cy = col.y + 6 + Math.floor(m / 6) * 18;
+      const cx = col.at((m % perRow) * cw) + (d.rtl ? -10 : 0);
+      const cy = col.y + 6 + Math.floor(m / perRow) * 18;
       g.fillStyle = hex(monthColor(m + 1, c.dark));
       g.fillRect(cx, cy, 10, 10);
       const name = longNames ? S.months[m] : S.monthsShort[m];
       text(d, name, cx + (d.rtl ? -3 : 13), cy + 9, { size: 10, color: c.muted, align: d.rtl ? "right" : "left" });
     }
-    col.gap(40);
+    col.gap(below ? 6 + (12 / perRow) * 18 : 40);
   } else if (by !== "none") {
-    const bx = side.x, bw = side.w, y = col.y + 6;
+    const bx = side.x, bw = below ? Math.min(side.w, 260) : side.w, y = col.y + 6;
     const grad = g.createLinearGradient(bx, 0, bx + bw, 0);
     for (let k = 0; k <= 16; k++) {
       const tt = k / 16;
@@ -247,21 +258,33 @@ export function drawPsychro(d: DrawCtx, src: ClimateSource, o: ChartOptions) {
   const hrs = psychroHours(src, o);
   const tot = Math.max(1, hrs.total);
   const pct = (n: number) => `${n.toLocaleString("en-US")}  ${nf((100 * n) / tot, 0).padStart(3, " ")}%`;
-  col.heading(T.zones, 12.5);
-  col.para(T.zonesSub, 10);
+  // Under the chart: the zones in the first column, the totals and the note in the second.
+  let zc = col, tc = col;
+  if (below) {
+    const cw = (side.w - 24) / 2, y0 = col.y;
+    const first = { x: d.rtl ? side.x + side.w - cw : side.x, w: cw }, second = { x: d.rtl ? side.x : side.x + side.w - cw, w: cw };
+    zc = new Column(d, { ...first, y: y0 }, y0 - 4);
+    tc = new Column(d, { ...second, y: y0 }, y0 - 4);
+  }
+  zc.heading(T.zones, below ? 11.5 : 12.5);
+  zc.para(T.zonesSub, 10);
   for (const z of order) {
     const v = z === "comfort" ? hrs.comfort : hrs.strategy[z];
     const rgb = zoneRgb(z, c.dark);
-    col.row(`${GIVONI_ZONES.indexOf(z) + 1}  ${T.zone[z]}`, pct(v), { fill: rgba(rgb, 0.25), stroke: hex(rgb), dash: ZONE_STYLE[z].dash }, { size: 11 });
+    zc.row(`${GIVONI_ZONES.indexOf(z) + 1}  ${T.zone[z]}`, pct(v), { fill: rgba(rgb, 0.25), stroke: hex(rgb), dash: ZONE_STYLE[z].dash }, { size: 11 });
   }
-  col.gap(4);
-  line(d, [[side.x, col.y + 5], [side.x + side.w, col.y + 5]], c.gridStrong, 1);
-  col.row(T.covered, pct(hrs.covered), undefined, { weight: 600, size: 11 });
-  col.row(T.outside.heating, pct(hrs.outside.heating), undefined, { size: 11, color: c.muted });
-  col.row(T.outside.cooling, pct(hrs.outside.cooling), undefined, { size: 11, color: c.muted });
-  col.row(T.outside.dry, pct(hrs.outside.dry), undefined, { size: 11, color: c.muted });
-  col.gap(6);
-  col.para(T.note, 9.5);
+  if (!below) {
+    col.gap(4);
+    line(d, [[side.x, col.y + 5], [side.x + side.w, col.y + 5]], c.gridStrong, 1);
+  } else {
+    tc.gap(4);
+  }
+  tc.row(T.covered, pct(hrs.covered), undefined, { weight: 600, size: 11 });
+  tc.row(T.outside.heating, pct(hrs.outside.heating), undefined, { size: 11, color: c.muted });
+  tc.row(T.outside.cooling, pct(hrs.outside.cooling), undefined, { size: 11, color: c.muted });
+  tc.row(T.outside.dry, pct(hrs.outside.dry), undefined, { size: 11, color: c.muted });
+  tc.gap(6);
+  tc.para(T.note, 9.5);
 }
 
 function badge(d: DrawCtx, x: number, y: number, n: number, color: string) {

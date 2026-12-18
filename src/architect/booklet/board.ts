@@ -17,7 +17,7 @@
  * Rendering is the booklet's: banded (build.ts drawBook), never one giant canvas.
  */
 import type { ClimateSource } from "../../climate/builtin";
-import { psychroHours } from "../../climate/charts";
+import { PSY_BELOW_TH, psychroHours } from "../../climate/charts";
 import { bandColor } from "../../climate/charts/windrose";
 import { flateRgb } from "../../export/encoder";
 import { paperMm, paperPt } from "../../export/paper";
@@ -650,9 +650,31 @@ function stressStrip(e: PageEnv, r: Rect) {
   hrowLegend(e, { x: px, y: ky - 4, w: pw, h: 5 }, "Mahoney", (["H", "O", "C"] as const).map((k) => [Bd.stressKey[k], color[k], false]), 2.2);
 }
 
-/** Logical width of the psychrometric chart: its side table needs PSY_MIN_LH units of height, a flat panel gets a wider (so smaller-drawn) chart. */
+/** Logical width of the psychrometric chart with its table beside it: the table needs PSY_MIN_LH units of height, a flat panel gets a wider (so smaller-drawn) chart. */
 export const PSY_MIN_LH = 440;
 export const psychroLW = (r: Rect) => Math.max(820, r.w * 4.4, (PSY_MIN_LH * r.w) / Math.max(1, r.h));
+
+/**
+ * The chart with its table under it: the table (PSY_BELOW_TH) takes the same height at any scale,
+ * so the chart keeps at least half its width in height (frame and axes need ~403 units besides the
+ * table, 90 of the width), and the two table columns need ~600 units of width.
+ */
+export const PSY_BELOW_MIN_LW = 600;
+export function psychroLWBelow(r: Rect): number {
+  const a = r.h / Math.max(1, r.w), over = 118 + PSY_BELOW_TH + 14 + 46; // frame, table, gap, axes
+  if (a <= 0.5) return Infinity;
+  return Math.max(PSY_BELOW_MIN_LW, (over - 45) / (a - 0.5), r.w * 4.4);
+}
+
+/**
+ * Where the psychrometric chart's table goes, and the logical width to draw at: beside the chart
+ * or under it, whichever gives the larger chart text (the smaller logical width) in the panel.
+ * Ties and flat panels (landscape sheets) keep the table beside.
+ */
+export function psychroFit(r: Rect): { table: "beside" | "below"; LW: number } {
+  const beside = psychroLW(r), below = psychroLWBelow(r);
+  return below < beside ? { table: "below", LW: below } : { table: "beside", LW: beside };
+}
 
 function radChartPanel(e: PageEnv, r: Rect) {
   radChart(e, r, true);
@@ -832,7 +854,7 @@ export function planBoard(g: CanvasRenderingContext2D, W: number, H: number, L: 
       case "temp": run(tempPanel); break;
       case "psychro":
         steps.push((e) => { psychroHours(e.src, {}); }); // the zone mask (~50 ms), cached for the chart
-        run((v, r) => psychroChart(v, r, psychroLW(r)));
+        run((v, r) => { const f = psychroFit(r); psychroChart(v, r, f.LW, f.table); });
         break;
       case "radChart": run(radChartPanel); break;
       case "keyFigures": run(keyFiguresPanel); break;

@@ -268,7 +268,7 @@ describe("drawBoard: one page in bands of at most 3 Mpx, the psychrometric chart
   });
 });
 
-import { contentBounds, psychroLW, PSY_MIN_LH } from "../src/architect/booklet/board";
+import { contentBounds, psychroFit, psychroLW, PSY_MIN_LH } from "../src/architect/booklet/board";
 describe("board helpers", () => {
   const img = (w: number, h: number, dots: [number, number][]) => {
     const d = new Uint8ClampedArray(w * h * 4).fill(255);
@@ -287,5 +287,20 @@ describe("board helpers", () => {
   it("psychroLW gives a flat panel a wider chart so the side table fits", () => {
     const lw = psychroLW({ x: 0, y: 0, w: 150, h: 100 });
     expect((lw * 100) / 150).toBeGreaterThanOrEqual(PSY_MIN_LH);
+  });
+  it("psychroFit keeps the table beside the chart in a wide panel and puts it below in a tall one", () => {
+    expect(psychroFit({ x: 0, y: 0, w: 150, h: 100 }).table).toBe("beside");
+    expect(psychroFit({ x: 0, y: 0, w: 100, h: 60 }).table).toBe("beside");
+    const tall = { x: 0, y: 0, w: 100, h: 130 };
+    const f = psychroFit(tall);
+    expect(f.table).toBe("below");
+    expect(f.LW).toBeLessThan(psychroLW(tall));
+    expect(f.LW).toBeGreaterThanOrEqual(600);
+  });
+  it("psychroFit never picks the arrangement with the smaller chart text", () => {
+    for (const [w, h] of [[80, 50], [100, 60], [100, 90], [100, 110], [120, 100], [140, 100], [60, 120]]) {
+      const r = { x: 0, y: 0, w, h }, f = psychroFit(r);
+      expect(f.LW).toBeLessThanOrEqual(psychroLW(r));
+    }
   });
 });

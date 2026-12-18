@@ -20,7 +20,7 @@ import { inkFor, type ChartTheme, type DrawCtx } from "./style";
 import { drawWindRose } from "./windrose";
 
 export * from "./options";
-export { ZONE_STYLE, zoneRgb, psychroHours } from "./psychro";
+export { ZONE_STYLE, zoneRgb, psychroHours, PSY_BELOW_TH } from "./psychro";
 export type { ChartTheme } from "./style";
 
 const DRAW: Record<ChartKind, (d: DrawCtx, src: NonNullable<ChartOptions["source"]>, o: ChartOptions) => void> = {
