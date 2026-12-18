@@ -74,7 +74,7 @@ impl Collector {
         if n < 3 {
             return;
         }
-        if p.material.glass.is_none() && is_glass_material(&p.material, if self.glass_by_layer_name { Some(&p.layer) } else { None }) {
+        if p.material.glass.is_none() && is_glass_material(&p.material, if self.glass_by_layer_name { Some(&p.layer) } else { None }, p.name.as_deref()) {
             p.material.glass = Some(true);
         }
         if !self.layer_set.contains(&p.layer) {

@@ -8,6 +8,7 @@ import { parseModel, type ParseEnv } from "../src/import/parse";
 import { isGlassMaterial } from "../src/import/glass";
 import { applyProjectGlass, glassState, glassSummary, glassTriangles, prepareAssignable, setGlassTransmits, setObjectGlass } from "../src/import/objectroles";
 import { collectWorldGeometries } from "../src/analysis/context";
+import { GLASS_LAYERS_SHOWN, glassLayerList } from "../src/ui/importnotes";
 import { tinyIfcWith } from "./ifc-fixture";
 
 const require = createRequire(import.meta.url);
@@ -69,7 +70,7 @@ describe("glass detection", () => {
     // One object with two materials: partly glass.
     expect(glassState(m.root, layer, 0).state).toBe("some");
     setObjectGlass(m.root, layer, [[0, false]]);
-    expect(glassSummary(m.root)).toEqual({ objects: 0, marked: 0, unmarked: 1 });
+    expect(glassSummary(m.root)).toEqual({ objects: 0, marked: 0, unmarked: 1, byLayer: {} });
     expect(layerMeshes(m.root).some((x) => x.userData.glass)).toBe(false);
     const prev = setObjectGlass(m.root, layer, [[0, true]]);
     expect(glassTriangles(m.root).count).toBe(24);
@@ -81,6 +82,37 @@ describe("glass detection", () => {
     expect(glassTriangles(fresh.root).count).toBe(0);
     expect(fresh.report.glassTransmits).toBe(true);
     expect(applyProjectGlass(fresh.root, saved, { [layer]: 7 })).toEqual([layer]); // objects changed since saving
+  });
+
+  it("see-through water and room volumes are not glass; glass is listed by layer (review IMP-10)", () => {
+    // The courtyard test house's pool (material Water, d 0.6) and the Revit duplex OBJ's IfcSpace groups (d 0.15) were glass by opacity.
+    const box = (x0: number, base: number) => {
+      const v = [[x0, 0, 0], [x0 + 1, 0, 0], [x0 + 1, 1, 0], [x0, 1, 0], [x0, 0, 1], [x0 + 1, 0, 1], [x0 + 1, 1, 1], [x0, 1, 1]];
+      const f = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
+      return v.map((p) => `v ${p.join(" ")}`).join("\n") + "\n" + f.map((t) => `f ${t.map((k) => k + base + 1).join(" ")}`).join("\n") + "\n";
+    };
+    const obj = "mtllib m.mtl\ng Site\no Pool\nusemtl Water\n" + box(0, 0)
+      + "g IfcSpace_A101_514\nusemtl IfcSurfaceStyleRendering-61\n" + box(3, 8)
+      + "g IfcWindow_1\nusemtl IfcSurfaceStyleRendering-61\n" + box(6, 16)
+      + "g Glazing\nusemtl Clear\n" + box(9, 24) + box(12, 32);
+    const mtl = "newmtl Water\nKd 0.2 0.4 0.6\nd 0.6\nnewmtl IfcSurfaceStyleRendering-61\nKd 0 0.57 0.79\nd 0.15\nnewmtl Clear\nKd 0.5 0.7 0.9\nd 1\n";
+    expect(isGlassMaterial({ color: 0, opacity: 0.6, name: "Water" })).toBe(false);
+    expect(isGlassMaterial({ color: 0, opacity: 0.15, name: "Mat" }, undefined, "IfcSpace_A101_514")).toBe(false);
+    expect(isGlassMaterial({ color: 0, opacity: 0.15, name: "Mat" }, undefined, "IfcWindow_1")).toBe(true);
+    expect(isGlassMaterial({ color: 0, opacity: 0.5, name: "مسبح" })).toBe(false);
+    expect(isGlassMaterial({ color: 0, opacity: 1, name: "Room glass" }, undefined, "Room 1")).toBe(true); // a glass name still wins
+    const m = importObj(obj, "site.obj", mtl);
+    prepareAssignable(m.root);
+    const gs = glassSummary(m.root);
+    expect(gs.byLayer).toEqual({ IfcWindow_1: 1, Glazing: 2 });
+    expect(gs.objects).toBe(3);
+    expect(glassLayerList(gs.byLayer)).toEqual({ items: [["Glazing", 2], ["IfcWindow_1", 1]], more: 0 });
+    const many = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`L${i}`, i + 1]));
+    const list = glassLayerList(many)!;
+    expect(list.items.length).toBe(GLASS_LAYERS_SHOWN);
+    expect(list.items[0]).toEqual(["L10", 11]);
+    expect(list.more).toBe(11 - GLASS_LAYERS_SHOWN);
+    expect(glassLayerList({})).toBeNull();
   });
 
   it("example models: the Glazing layer is glass", () => {

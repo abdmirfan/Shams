@@ -11,7 +11,7 @@
  */
 import { en, type Strings } from "../i18n/en";
 import { ar } from "../i18n/ar";
-import { GLASS_OPACITY, GLASS_WORDS } from "../import/glass";
+import { GLASS_OPACITY, GLASS_WORDS, NOT_GLASS_WORDS } from "../import/glass";
 import { FORMATS } from "../import/pipeline";
 import { CONTEXT_WORDS, EDGE_TRIANGLE_LIMIT, MAX_FILE_BYTES } from "../import/types";
 import type { SectionId } from "./methods-content";
@@ -51,6 +51,7 @@ const EDGE_M = (EDGE_TRIANGLE_LIMIT / 1e6).toFixed(1);
 const listOf = (w: string[]) => w.map((x) => `[[${x}]]`).join(", ");
 const glassWords = listOf(GLASS_WORDS);
 const contextWords = listOf(CONTEXT_WORDS);
+const notGlassWords = listOf(NOT_GLASS_WORDS);
 
 function english(S: Strings): GuideContent {
   const A = S.assign, G = S.glass, R = S.report;
@@ -161,7 +162,7 @@ function english(S: Strings): GuideContent {
           { k: "h4", t: "How Noor finds glass" },
           { k: "ul", items: [
             `Names: a material or layer name that contains any of ${glassWords} (any case, anywhere in the name), so "Fiberglass" counts as glass too. A "window" name that also names an opaque part (frame, sill, mullion, transom, lintel, jamb, reveal, handle) is not glass unless it also says glass: "Window_frames" is not glass, "Window glass" is. Object names are not checked.`,
-            `Transparency: a source opacity below ${GLASS_OPACITY}. That is the .mtl [[d]] or [[Tr]] value in OBJ, alpha in glTF, colour alpha in IFC, and the transparency of the Rhino render material (opacity = 1 - transparency).`,
+            `Transparency: a source opacity below ${GLASS_OPACITY}. That is the .mtl [[d]] or [[Tr]] value in OBJ, alpha in glTF, colour alpha in IFC, and the transparency of the Rhino render material (opacity = 1 - transparency). A see-through material is not glass when its material or object name contains any of ${notGlassWords}: water, pools and room or space volumes are often drawn see-through.`,
             "IFC: every IfcWindow (its transparent parts; the whole window if none is transparent) and every IfcPlate inside an IfcCurtainWall. IFC layer names are not used for glass.",
           ] },
           { k: "h4", t: "What to do when exporting" },
@@ -214,7 +215,7 @@ function english(S: Strings): GuideContent {
             "One layer per building, for example [[Building_A]]. Put context on layers such as [[Context]] or [[Neighbours]], and ground on [[Terrain]]. Sub-layers are read with their full path.",
             "Windows on a layer [[Glass]], or give them a transparent render material.",
             "Delete or hide what you do not need. Blocks are fine; they are expanded.",
-            "Use Save As and choose .3dm. Do not tick \"Save small\" (it deletes the render meshes): Noor reads the meshes stored in the file, and without them Breps cannot be shown. Do not tick \"Save geometry only\" either: it drops layers, materials and units. If Noor reports objects without a display mesh, shade a viewport and save again.",
+            "Use Save As and choose .3dm. Do not tick \"Save small\" (it deletes the render meshes): Noor reads the meshes stored in the file. Without them it meshes flat Breps and extrusions itself, but curved ones cannot be shown. Do not tick \"Save geometry only\" either: it drops layers, materials and units. If Noor reports objects without a display mesh, shade a viewport and save again.",
             "Grasshopper: bake the geometry to named layers (bake meshes or Breps, not curves), then save the 3DM.",
           ] },
           { k: "h4", t: "SketchUp (DAE or OBJ)" },
@@ -377,7 +378,7 @@ function arabic(S: Strings): GuideContent {
           { k: "h4", t: "كيف يجد نور الزجاج" },
           { k: "ul", items: [
             `الأسماء: اسم مادة أو طبقة يحوي إحدى الكلمات ${glassWords} (بأي حالة أحرف وفي أي موضع من الاسم)، فيُعدّ [[Fiberglass]] زجاجاً أيضاً. أما الاسم الذي فيه «window» ويسمّي معه جزءاً معتماً (frame أو sill أو mullion أو transom أو lintel أو jamb أو reveal أو handle) فلا يُعدّ زجاجاً ما لم يذكر الزجاج صراحة: [[Window_frames]] ليس زجاجاً، و[[Window glass]] زجاج. لا تُفحص أسماء العناصر.`,
-            `الشفافية: عتامة المصدر أقل من ${GLASS_OPACITY}. وهي قيمة [[d]] أو [[Tr]] في ملف mtl لـ OBJ، وألفا في glTF، وألفا اللون في IFC، وشفافية مادة العرض في رينو (العتامة = 1 - الشفافية).`,
+            `الشفافية: عتامة المصدر أقل من ${GLASS_OPACITY}. وهي قيمة [[d]] أو [[Tr]] في ملف mtl لـ OBJ، وألفا في glTF، وألفا اللون في IFC، وشفافية مادة العرض في رينو (العتامة = 1 - الشفافية). ولا تُعدّ المادة الشفافة زجاجاً إذا احتوى اسم مادتها أو اسم العنصر إحدى الكلمات ${notGlassWords}: فالماء والمسابح وأحجام الغرف والفراغات تُرسم شفافة كثيراً.`,
             "IFC: كل IfcWindow (أجزاؤه الشفافة، أو النافذة كلها إن لم يكن فيها جزء شفاف) وكل IfcPlate داخل IfcCurtainWall. لا تُستخدم أسماء طبقات IFC للزجاج.",
           ] },
           { k: "h4", t: "ما تفعله عند التصدير" },
@@ -430,7 +431,7 @@ function arabic(S: Strings): GuideContent {
             "طبقة لكل مبنى، مثل [[Building_A]]. وضع السياق على طبقات مثل [[Context]] أو [[Neighbours]]، والأرض على [[Terrain]]. تُقرأ الطبقات الفرعية بمسارها الكامل.",
             "النوافذ على طبقة [[Glass]]، أو أعطها مادة عرض شفافة.",
             "احذف أو أخفِ ما لا تحتاجه. الكتل (Blocks) مقبولة؛ فهي تُفكّ.",
-            "استخدم Save As واختر ‎.3dm. لا تفعّل «Save small» (فهو يحذف شبكات العرض): يقرأ نور الشبكات المخزنة في الملف، وبدونها لا تظهر أجسام Brep. ولا تفعّل «Save geometry only» كذلك: فهو يُسقط الطبقات والمواد والوحدات. إن أبلغ نور عن عناصر بلا شبكة عرض فظلّل نافذة عرض واحفظ من جديد.",
+            "استخدم Save As واختر ‎.3dm. لا تفعّل «Save small» (فهو يحذف شبكات العرض): يقرأ نور الشبكات المخزنة في الملف، وبدونها يُنشئ بنفسه شبكة أجسام Brep والبثق المستوية، أما المنحنية فلا تظهر. ولا تفعّل «Save geometry only» كذلك: فهو يُسقط الطبقات والمواد والوحدات. إن أبلغ نور عن عناصر بلا شبكة عرض فظلّل نافذة عرض واحفظ من جديد.",
             "غراسهوبر: اخبز (Bake) الهندسة إلى طبقات مسمّاة (شبكات أو Breps لا منحنيات)، ثم احفظ ملف 3DM.",
           ] },
           { k: "h4", t: "سكتش أب (DAE أو OBJ)" },

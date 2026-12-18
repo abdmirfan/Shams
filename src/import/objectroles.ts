@@ -1208,9 +1208,12 @@ export function refreshGlass(root: THREE.Object3D) {
   }
 }
 
-/** Number of objects that are glass (all or part), and how many of them were marked by clicking. */
-export function glassSummary(root: THREE.Object3D): { objects: number; marked: number; unmarked: number } {
-  const out = { objects: 0, marked: 0, unmarked: 0 };
+/**
+ * Number of objects that are glass (all or part), how many of them were marked by clicking, and
+ * the glass objects per layer (so the user can check what was found, review IMP-10).
+ */
+export function glassSummary(root: THREE.Object3D): { objects: number; marked: number; unmarked: number; byLayer: Record<string, number> } {
+  const out = { objects: 0, marked: 0, unmarked: 0, byLayer: {} as Record<string, number> };
   const report = reportOf(root);
   for (const s of sourcesOf(root).values()) {
     const marks = report?.objectGlass?.[s.layer] ?? {};
@@ -1222,7 +1225,10 @@ export function glassSummary(root: THREE.Object3D): { objects: number; marked: n
       if (mark === true) out.marked++;
       else if (mark === false) out.unmarked++;
       const st = mark !== undefined ? (mark ? "all" : "none") : anyAuto ? autoGlassState(s, i) : "none";
-      if (st !== "none") out.objects++;
+      if (st !== "none") {
+        out.objects++;
+        out.byLayer[s.layer] = (out.byLayer[s.layer] ?? 0) + 1;
+      }
     }
   }
   return out;

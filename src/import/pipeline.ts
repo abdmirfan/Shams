@@ -96,10 +96,12 @@ export function finishParse(report: ImportReport, collector: PartCollector, res:
   }
   if (report.upAxisGuessed) {
     // No axis in the file: detect it from the geometry (the format's usual axis if unclear).
-    const det = detectUpAxis(out.axisArea, report.upAxis);
+    // Too close to call by area: the model's proportions (review IMP-5), else the format's usual axis.
+    const det = detectUpAxis(out.axisArea, report.upAxis, out.size);
     report.upAxis = det.up;
     report.upAxisGuessed = true;
-    if (det.ambiguous) report.warnings.push("axisAmbiguous");
+    if (det.bySize) report.warnings.push("axisBySize");
+    else if (det.ambiguous) report.warnings.push("axisAmbiguous");
   }
   if (report.unitsGuessed) report.units = guessUnitsFromStats({ size: out.size, up: report.upAxis, feature: out.feature });
 
