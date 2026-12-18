@@ -135,6 +135,9 @@ export class BookletPanel {
     root.append(
       h("h2", {}, T.title),
       h("p", { class: "muted small" }, this.useModel() ? T.introModel : T.intro),
+      // The make button first: the settings below are already filled in from the project (no scrolling for it).
+      h("button", { type: "button", class: "btn primary", disabled: this.busy, onclick: () => void this.make() }, this.busy ? T.building : board ? T.buildBoard : T.build),
+      h("p", { class: "muted small", role: "status", "aria-live": "polite" }, this.status),
       ...this.modelControls(),
       ...(this.useModel() ? [sel(T.front, [["auto", T.frontAuto], ...[0, 45, 90, 135, 180, 225, 270, 315].map((b) => [String(b), T.frontDirs[b / 45]] as [string, string])], String(this.s.front), (v) => this.set("front", (v === "auto" ? "auto" : Number(v)) as BookletSettings["front"])),
         h("p", { class: "muted small" }, T.frontNote)] : []),
@@ -160,8 +163,6 @@ export class BookletPanel {
       board
         ? sel(T.quality, [["300", T.boardQualities["300"]], ["150", T.boardQualities["150"]]], String(this.s.boardDpi), (v) => this.set("boardDpi", Number(v) as 150 | 300))
         : sel(T.quality, [["150", T.qualities["150"]], ["300", T.qualities["300"]]], String(this.s.dpi), (v) => this.set("dpi", Number(v) as 150 | 300)),
-      h("button", { type: "button", class: "btn primary", disabled: this.busy, onclick: () => void this.make() }, this.busy ? T.building : board ? T.buildBoard : T.build),
-      h("p", { class: "muted small", role: "status", "aria-live": "polite" }, this.status),
       h("h3", {}, T.contents),
       h("ol", { class: "small", style: "padding-inline-start:20px" }, ...(this.useModel()
         ? [...bbstr().contentsBuilding, ...(this.deps.building?.energy ? [astrTitle()] : []), T.guideTitle, bbstr().contentsClimate, T.creditsTitle]
