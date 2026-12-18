@@ -148,12 +148,12 @@ function radFigures(s: BuildingStudy) {
 /** Tiles of the cover: hottest wall, roof, shaded ground on 21 June, solar electricity (or the ground's sky view). */
 export function coverTiles(L: Lang, s: BuildingStudy): Tile[] {
   const T = bs(L).tiles, f = radFigures(s), out: Tile[] = [];
-  if (f.hot) out.push({ icon: "radiation", value: kwh(L, mean(s.radSummer, f.hot)!), unit: "kWh/m²", label: fill(T.hotWall, { dir: dirLabel(L, f.hot) }), tone: "hot" });
-  if (f.roof !== undefined) out.push({ icon: "roof", value: kwh(L, f.roof), unit: "kWh/m²", label: T.roof, tone: "hot" });
+  if (f.hot) out.push({ icon: "radiation", value: kwh(L, mean(s.radSummer, f.hot)!), unit: bs(L).units.kwhm2, label: fill(T.hotWall, { dir: dirLabel(L, f.hot) }), tone: "hot" });
+  if (f.roof !== undefined) out.push({ icon: "roof", value: kwh(L, f.roof), unit: bs(L).units.kwhm2, label: T.roof, tone: "hot" });
   const shade = areaShare(s, s.sunJun, "ground", (v) => v < SHADE_HOURS);
   if (shade !== null) out.push({ icon: "shade", value: share(L, shade), label: fill(T.shadeJun, { x: num(L, SHADE_HOURS) }) });
   const pv = s.pv;
-  if (pv && pv.annual > 0) out.push({ icon: "panel", value: num(L, pv.annual), unit: "kWh", label: T.pvAnnual, tone: "warm" });
+  if (pv && pv.annual > 0) out.push({ icon: "panel", value: num(L, pv.annual), unit: bs(L).pvUnits.kWh, label: T.pvAnnual, tone: "warm" });
   else { const g = mean(s.svf, "ground"); if (g !== undefined) out.push({ icon: "sky", value: svf(L, g), label: T.svfGround }); }
   return out;
 }
@@ -161,9 +161,9 @@ export function coverTiles(L: Lang, s: BuildingStudy): Tile[] {
 export function sunTiles(L: Lang, s: BuildingStudy): Tile[] {
   const T = bs(L).tiles, out: Tile[] = [];
   const roof = (s.area.roof ?? 0) > 0 ? mean(s.sunJun, "roof") : undefined;
-  if (roof !== undefined) out.push({ icon: "sunHours", value: h1(L, roof), unit: "h", label: T.roofJun, tone: "hot" });
+  if (roof !== undefined) out.push({ icon: "sunHours", value: h1(L, roof), unit: bs(L).units.h, label: T.roofJun, tone: "hot" });
   const dec = extremes(s, s.sunDec);
-  if (dec) out.push({ icon: "sunHours", value: h1(L, mean(s.sunDec, dec.top)!), unit: "h", label: fill(T.wallDec, { dir: dirLabel(L, dec.top) }), tone: "cool" });
+  if (dec) out.push({ icon: "sunHours", value: h1(L, mean(s.sunDec, dec.top)!), unit: bs(L).units.h, label: fill(T.wallDec, { dir: dirLabel(L, dec.top) }), tone: "cool" });
   const shade = areaShare(s, s.sunJun, "ground", (v) => v < SHADE_HOURS);
   if (shade !== null) out.push({ icon: "shade", value: share(L, shade), label: fill(T.shadeJun, { x: num(L, SHADE_HOURS) }) });
   const sunny = areaShare(s, s.sunDec, "ground", (v) => v >= WINTER_SUN_HOURS);
@@ -173,10 +173,10 @@ export function sunTiles(L: Lang, s: BuildingStudy): Tile[] {
 
 export function radTiles(L: Lang, s: BuildingStudy): Tile[] {
   const T = bs(L).tiles, f = radFigures(s), out: Tile[] = [];
-  if (f.hot) out.push({ icon: "radiation", value: kwh(L, mean(s.radSummer, f.hot)!), unit: "kWh/m²", label: fill(T.hotWall, { dir: dirLabel(L, f.hot) }), tone: "hot" });
-  if (f.roof !== undefined) out.push({ icon: "roof", value: kwh(L, f.roof), unit: "kWh/m²", label: T.roof, tone: "hot" });
-  if (f.win) out.push({ icon: "sun", value: kwh(L, mean(s.radWinter, f.win)!), unit: "kWh/m²", label: fill(T.winterWall, { dir: dirLabel(L, f.win) }), tone: "cool" });
-  if (f.total && mainWalls(s).length >= 2) out.push({ icon: "energy", value: num(L, f.total.mwh, 1), unit: "MWh", label: fill(T.totalWall, { dir: dirLabel(L, f.total.d) }) });
+  if (f.hot) out.push({ icon: "radiation", value: kwh(L, mean(s.radSummer, f.hot)!), unit: bs(L).units.kwhm2, label: fill(T.hotWall, { dir: dirLabel(L, f.hot) }), tone: "hot" });
+  if (f.roof !== undefined) out.push({ icon: "roof", value: kwh(L, f.roof), unit: bs(L).units.kwhm2, label: T.roof, tone: "hot" });
+  if (f.win) out.push({ icon: "sun", value: kwh(L, mean(s.radWinter, f.win)!), unit: bs(L).units.kwhm2, label: fill(T.winterWall, { dir: dirLabel(L, f.win) }), tone: "cool" });
+  if (f.total && mainWalls(s).length >= 2) out.push({ icon: "energy", value: num(L, f.total.mwh, 1), unit: bs(L).units.mwh, label: fill(T.totalWall, { dir: dirLabel(L, f.total.d) }) });
   return out;
 }
 
@@ -201,9 +201,9 @@ export function windTiles(L: Lang, s: BuildingStudy, data: BookletData): Tile[] 
   if (!sw || !Number.isFinite(sw.prevailingDeg)) return out;
   out.push({ icon: "wind", value: compassShort(L, sw.prevailingDeg), label: fill(T.windFrom, { pct: pct(L, sw.prevailingPct) }) });
   const sp = windSpeeds(s, data);
-  if (sp && Number.isFinite(sp.rows[1].summer)) out.push({ icon: "wind", value: num(L, sp.rows[1].summer, 1), unit: "m/s", label: fill(T.roofSpeed, { h: num(L, sp.rows[1].z, 1) }) });
+  if (sp && Number.isFinite(sp.rows[1].summer)) out.push({ icon: "wind", value: num(L, sp.rows[1].summer, 1), unit: bs(L).units.ms, label: fill(T.roofSpeed, { h: num(L, sp.rows[1].z, 1) }) });
   const win = facingWalls(sw.prevailingDeg, "windward").reduce((a, d) => a + (s.area[d] ?? 0), 0);
-  out.push({ icon: "wall", value: num(L, win), unit: "m²", label: T.windward, tone: "hot" });
+  out.push({ icon: "wall", value: num(L, win), unit: bs(L).pvUnits.m2, label: T.windward, tone: "hot" });
   if (sw.shamalPct > 0) out.push({ icon: "wind", value: pct(L, sw.shamalPct), label: T.shamal, tone: "warm" });
   return out;
 }
@@ -211,11 +211,11 @@ export function windTiles(L: Lang, s: BuildingStudy, data: BookletData): Tile[] 
 export function pvTiles(L: Lang, pv: SolarStudy): Tile[] {
   const T = bs(L).tiles, out: Tile[] = [];
   if (pv.kWp > 0 && pv.annual > 0) {
-    out.push({ icon: "panel", value: num(L, pv.annual), unit: "kWh", label: T.pvAnnual, tone: "warm" });
-    out.push({ icon: "energy", value: num(L, pv.kWp, 1), unit: "kWp", label: T.pvKWp });
-    out.push({ icon: "sun", value: num(L, pv.specific), unit: "kWh/kWp", label: T.pvSpecific });
+    out.push({ icon: "panel", value: num(L, pv.annual), unit: bs(L).pvUnits.kWh, label: T.pvAnnual, tone: "warm" });
+    out.push({ icon: "energy", value: num(L, pv.kWp, 1), unit: bs(L).pvUnits.kWp, label: T.pvKWp });
+    out.push({ icon: "sun", value: num(L, pv.specific), unit: bs(L).pvUnits.perKWp, label: T.pvSpecific });
   }
-  out.push({ icon: "roof", value: num(L, pv.usableArea), unit: "m²", label: fill(T.pvUsable, { roof: num(L, pv.roofArea) }) });
+  out.push({ icon: "roof", value: num(L, pv.usableArea), unit: bs(L).pvUnits.m2, label: fill(T.pvUsable, { roof: num(L, pv.roofArea) }) });
   return out;
 }
 

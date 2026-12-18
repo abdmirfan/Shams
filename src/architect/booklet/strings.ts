@@ -307,7 +307,7 @@ export const EN: BStrings = {
   guides: {
     orientation: {
       title: "Long sides to the north and south",
-      text: "In summer the west and east walls receive {sW} and {sE} kWh/m², the south only {sS}; in winter the south receives the most ({wS}). Face the long façades and most glazing north and south; keep east and west walls short and mostly solid.",
+      text: "In summer unobstructed west and east walls receive {sW} and {sE} kWh/m², a south wall only {sS}; in winter the south receives the most ({wS}). Face the long façades and most glazing north and south; keep east and west walls short and mostly solid.",
     },
     courtyard: {
       title: "Compact courtyard plan",
@@ -315,11 +315,11 @@ export const EN: BStrings = {
     },
     southOverhang: {
       title: "Overhang over south windows",
-      text: "In the overheated hours ({months}) the sun is in front of the south wall for {hours} h. An overhang of {ratio} × the window height ({depth} m for a {h} m window, as wide as the window plus side fins) keeps it off in all of them; at noon on 21 December it still lets the sun onto {sunlit} % of the window.",
+      text: "In the overheated hours ({months}) the sun is in front of the south wall for {hours} h. An overhang of {ratio} × the window height ({depth} m for a {h} m window, as wide as the window plus side fins) keeps it off in all of them; at noon on 21 December (sun {decAlt}° high) it lets the sun onto {sunlit} % of the window.",
     },
     ewScreens: {
       title: "Vertical screens, not overhangs, on east and west",
-      text: "East and west sun comes in low (vertical shadow angle down to {vsaE}° and {vsaW}°): an overhang would have to project {rE} × and {rW} × the window height. Use movable or angled vertical louvres, mashrabiya or shutters, and keep these windows small.",
+      text: "In the shading period ({months}) east and west sun comes in low (vertical shadow angle down to {vsaE}° and {vsaW}°): an overhang would have to project {rE} × and {rW} × the window height. Use movable or angled vertical louvres, mashrabiya or shutters, and keep these windows small.",
     },
     mass: {
       title: "Heavy walls and roof",
@@ -327,7 +327,7 @@ export const EN: BStrings = {
     },
     nightVent: {
       title: "Night ventilation of a heavy building",
-      text: "Shade and close by day, open at night to flush the stored heat: {hours} h ({pct} % of the year) become comfortable. In {nHot} months ({hot}) the mean daily maximum is above 36 °C, so they need other cooling as well.",
+      text: "Shade and close by day, open at night to flush the stored heat: {hours} h ({pct} % of the year) become comfortable. In {nHot} months ({hot}) the mean daily maximum is above Givoni's limit of about 36 °C, so they need other cooling as well.",
     },
     evap: {
       title: "Evaporative cooling",
@@ -532,7 +532,7 @@ export const AR: BStrings = {
   guides: {
     orientation: {
       title: "الواجهات الطويلة نحو الشمال والجنوب",
-      text: "في الصيف يتلقى الجداران الغربي والشرقي {sW} و{sE} كيلوواط ساعة/م²، والجنوبي {sS} فقط؛ وفي الشتاء يتلقى الجنوبي أكثرها ({wS}). اجعل الواجهات الطويلة ومعظم الزجاج نحو الشمال والجنوب، والجدارين الشرقي والغربي قصيرين ومصمتين في معظمهما.",
+      text: "في الصيف يتلقى الجداران الغربي والشرقي المكشوفان {sW} و{sE} كيلوواط ساعة/م²، والجنوبي {sS} فقط؛ وفي الشتاء يتلقى الجنوبي أكثرها ({wS}). اجعل الواجهات الطويلة ومعظم الزجاج نحو الشمال والجنوب، والجدارين الشرقي والغربي قصيرين ومصمتين في معظمهما.",
     },
     courtyard: {
       title: "تخطيط متضام حول فناء",
@@ -540,11 +540,11 @@ export const AR: BStrings = {
     },
     southOverhang: {
       title: "مظلة أفقية فوق النوافذ الجنوبية",
-      text: "في الساعات شديدة الحرارة ({months}) تكون الشمس أمام الجدار الجنوبي {hours} ساعة. مظلة تبرز {ratio} × ارتفاع النافذة ({depth} م لنافذة ارتفاعها {h} م، بعرض النافذة مع زعانف جانبية) تحجبها في كل تلك الساعات؛ وتسمح ظهر 21 كانون الأول بوصول الشمس إلى {sunlit} % من النافذة.",
+      text: "في الساعات شديدة الحرارة ({months}) تكون الشمس أمام الجدار الجنوبي {hours} ساعة. مظلة تبرز {ratio} × ارتفاع النافذة ({depth} م لنافذة ارتفاعها {h} م، بعرض النافذة مع زعانف جانبية) تحجبها في كل تلك الساعات؛ وتسمح ظهر 21 كانون الأول (ارتفاع الشمس {decAlt}°) بوصول الشمس إلى {sunlit} % من النافذة.",
     },
     ewScreens: {
       title: "ستائر رأسية لا مظلات أفقية في الشرق والغرب",
-      text: "شمس الشرق والغرب منخفضة (زاوية الظل الرأسية حتى {vsaE}° و{vsaW}°): فالمظلة الأفقية يجب أن تبرز {rE} × و{rW} × ارتفاع النافذة. استعمل شرائح رأسية متحركة أو مائلة، أو مشربية، أو مصاريع، واجعل هذه النوافذ صغيرة.",
+      text: "في فترة التظليل ({months}) تكون شمس الشرق والغرب منخفضة (زاوية الظل الرأسية حتى {vsaE}° و{vsaW}°): فالمظلة الأفقية يجب أن تبرز {rE} × و{rW} × ارتفاع النافذة. استعمل شرائح رأسية متحركة أو مائلة، أو مشربية، أو مصاريع، واجعل هذه النوافذ صغيرة.",
     },
     mass: {
       title: "جدران وسقف ثقيلة",
@@ -552,7 +552,7 @@ export const AR: BStrings = {
     },
     nightVent: {
       title: "تهوية ليلية لمبنى ثقيل",
-      text: "ظلّل وأغلق نهارًا، وافتح ليلاً لطرد الحرارة المخزونة: فتصبح {hours} ساعة ({pct} % من السنة) مريحة. وفي {nHot} أشهر ({hot}) يتجاوز متوسط العظمى اليومية 36 °م فيلزم تبريد آخر معها.",
+      text: "ظلّل وأغلق نهارًا، وافتح ليلاً لطرد الحرارة المخزونة: فتصبح {hours} ساعة ({pct} % من السنة) مريحة. وفي {nHot} أشهر ({hot}) يتجاوز متوسط العظمى اليومية حد جيفوني (نحو 36 °م) فيلزم تبريد آخر معها.",
     },
     evap: {
       title: "التبريد التبخيري",

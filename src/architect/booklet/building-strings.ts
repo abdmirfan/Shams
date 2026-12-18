@@ -116,6 +116,8 @@ export interface BuildingStrings {
     windFrom: string; roofSpeed: string; windward: string; shamal: string;
     pvAnnual: string; pvKWp: string; pvSpecific: string; pvUsable: string;
   };
+  /** Units of the tiles and the rose. */
+  units: { kwhm2: string; h: string; ms: string; mwh: string };
   /** Cover's façade rose (facade-rose.ts). */
   rose: { title: string; hot: string; winter: string; roof: string };
   inYourBuilding: string;
@@ -142,10 +144,10 @@ export const EN: BuildingStrings = {
   findingsTitle: "Key findings for this building",
   findings: {
     hotWall: "Shade {walls} first: they take the most hot-season sun, {k} × that of {lowWalls}.",
-    roof: "The roof takes {k} × the sun of the most exposed walls: shade and insulate it.",
-    winterWall: "In winter {walls} get the most sun ({h} h on 21 December): the place for windows that gain winter sun.",
+    roof: "From May to September the roof takes {k} × the sun of the most exposed walls: shade and insulate it.",
+    winterWall: "In winter {walls} get the most sun ({h} h on 21 December).",
     groundShade: "{p} of the ground around stays shaded on 21 June (under {x} h of sun): the places to be outside on hot days.",
-    groundSky: "The ground around sees {svf} of the sky on average (1 = open sky).",
+    groundSky: "At 1.1 m above the ground around, the sky view factor averages {svf} (1 = open sky).",
   },
   studyLine: "Every picture and number of these pages comes from Noor's Sun Hours, Radiation, Sky view and Solar energy engines run on this model: {cells} analysis points, cells of {cell} m.",
   groupsAdj: { NE: "north-east", SE: "south-east", SW: "south-west", NW: "north-west" },
@@ -285,6 +287,7 @@ export const EN: BuildingStrings = {
     pvSpecific: "for each kWp a year",
     pvUsable: "of the {roof} m² roof get 80 % of the best yield or more",
   },
+  units: { kwhm2: "kWh/m²", h: "h", ms: "m/s", mwh: "MWh" },
   rose: { title: "Sun on each side of your building", hot: "May–Sep", winter: "Dec–Feb", roof: "roof" },
   inYourBuilding: "In your building:",
   guideNotes: {
@@ -323,10 +326,10 @@ export const AR: BuildingStrings = {
   findingsTitle: "أهم النتائج لهذا المبنى",
   findings: {
     hotWall: "ظلّل {walls} أولًا: فهي تتلقى أكبر قدر من شمس الموسم الحار، {k} × ما تتلقاه {lowWalls}.",
-    roof: "يتلقى السقف {k} × ما تتلقاه أكثر الجدران تعرضًا للشمس: ظلّله واعزله.",
-    winterWall: "في الشتاء تتلقى {walls} أكبر قدر من الشمس ({h} ساعة في 21 كانون الأول): فهي المكان المناسب لنوافذ تكسب شمس الشتاء.",
+    roof: "من أيار إلى أيلول يتلقى السقف {k} × ما تتلقاه أكثر الجدران تعرضًا للشمس: ظلّله واعزله.",
+    winterWall: "في الشتاء تتلقى {walls} أكبر قدر من الشمس ({h} ساعة في 21 كانون الأول).",
     groundShade: "يبقى {p} من الأرض المحيطة مظلَّلًا في 21 حزيران (أقل من {x} ساعة من الشمس): وهي أماكن البقاء في الخارج في الأيام الحارة.",
-    groundSky: "ترى الأرض المحيطة {svf} من السماء في المتوسط (1 = سماء مكشوفة).",
+    groundSky: "على ارتفاع 1.1 م فوق الأرض المحيطة يبلغ معامل رؤية السماء {svf} في المتوسط (1 = سماء مكشوفة).",
   },
   studyLine: "كل صورة ورقم في هذه الصفحات من محركات نور لساعات الشمس والإشعاع ورؤية السماء والطاقة الشمسية على هذا النموذج: {cells} نقطة تحليل، بخلايا {cell} م.",
   groupsAdj: { NE: "الشمالي الشرقي", SE: "الجنوبي الشرقي", SW: "الجنوبي الغربي", NW: "الشمالي الغربي" },
@@ -466,6 +469,7 @@ export const AR: BuildingStrings = {
     pvSpecific: "لكل كيلوواط ذروة في السنة",
     pvUsable: "من سطح مساحته {roof} م² تعطي 80 % من أفضل إنتاج أو أكثر",
   },
+  units: { kwhm2: "كيلوواط ساعة/م²", h: "ساعة", ms: "م/ث", mwh: "ميغاواط ساعة" },
   rose: { title: "الشمس على كل جهة من مبناك", hot: "أيار–أيلول", winter: "كانون الأول–شباط", roof: "السقف" },
   inYourBuilding: "في مبناك:",
   guideNotes: {

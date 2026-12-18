@@ -213,14 +213,15 @@ export function buildingCover(): PageSpec {
     const bottom = c.y + c.h - paraHeight(e.g, studyLine, textR.w, 2.2) - 3;
     // Key figures across, then the façade rose (start side) beside the findings.
     ty = tileRows(e, { x: textR.x, y: ty, w: textR.w }, coverTiles(L, st), 1) + 1.5;
-    const side = Math.max(0, Math.min(textR.w * (land ? 0.5 : 0.36), bottom - ty - 13));
+    // Landscape keeps at least 45 mm under the rose for the findings.
+    const side = Math.max(0, Math.min(textR.w * (land ? 0.5 : 0.36), bottom - ty - 13 - (land ? 45 + 6 : 0)));
     let rest: Rect = { x: textR.x, y: ty, w: textR.w, h: bottom - ty };
     if (side >= 34) {
       const rr: Rect = { x: L.rtl ? textR.x + textR.w - side : textR.x, y: ty + 5, w: side, h: side + 8 };
       T(e, B.rose.title, startX(e, rr), ty + 3, { size: 2.6, weight: 600 });
       const R = B.rose;
-      if (facadeRose(e, rr, st, { hot: R.hot, winter: R.winter, unit: "kWh/m²", roof: R.roof })) {
-        rest = land ? { x: textR.x, y: rr.y + rr.h + 6, w: textR.w, h: bottom - (rr.y + rr.h + 6) } : { x: L.rtl ? textR.x : textR.x + side + 7, y: ty, w: textR.w - side - 7, h: bottom - ty };
+      if (facadeRose(e, rr, st, { hot: R.hot, winter: R.winter, unit: B.units.kwhm2, roof: R.roof })) {
+        rest = land ? { x: textR.x, y: rr.y + rr.h + 6, w: textR.w, h: Math.max(0, bottom - (rr.y + rr.h + 6)) } : { x: L.rtl ? textR.x : textR.x + side + 7, y: ty, w: textR.w - side - 7, h: bottom - ty };
       }
     }
     textBlock(e, rest, null, fs, { p: 2.7 });

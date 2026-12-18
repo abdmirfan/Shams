@@ -126,7 +126,8 @@ export interface Note { icon: IconId; text: string; tone?: Tone }
 const NOTE = 2.6, NOTE_ICON = 3.6;
 /** Height of icon-led notes in a box of width w at text size `size`. */
 export function notesHeight(e: PageEnv, w: number, items: Note[], size = NOTE): number {
-  return items.reduce((h, n) => h + Math.max(NOTE_ICON * (size / NOTE), paraHeight(e.g, n.text, w - NOTE_ICON - 2.5, size)) + 1.8, 0);
+  const s = NOTE_ICON * (size / NOTE);
+  return items.reduce((h, n) => h + Math.max(s, paraHeight(e.g, n.text, w - s - 2.5, size)) + 1.8, 0);
 }
 
 /** Short notes, each led by its icon (start side). Returns the y below. */
