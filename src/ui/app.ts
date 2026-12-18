@@ -1311,15 +1311,11 @@ export class App implements ProjectHost {
     // What the user set on the model stays (review IMP-8): layer roles and materials by layer name,
     // clicked roles, glass and groups by object id (link/carry.ts, as for live-link updates), the
     // ground level they entered, and the north angle (not reset to the file's true north).
-    const ground = this.s.model?.report.groundUser;
+    // (The ground level is carried by importStaged's commit with any carry.)
     let captured: CarriedSettings | null = null;
     const carry: LinkCarry = {
       capture: (root) => { captured = captureSettings(root); },
-      apply: (root) => {
-        if (captured) applySettings(root, captured);
-        const rep = root.userData.report as ImportReport | undefined;
-        if (rep && ground != null) { rep.groundUser = ground; applyPlacement(root as THREE.Group, rep); }
-      },
+      apply: (root) => { if (captured) applySettings(root, captured); },
     };
     const r = await this.importStaged(new File([data as BlobPart], lm.name), companions.map((c) => new File([c.data as BlobPart], c.name)), this.parseOpts, { carry, keepNorth: true });
     if (r.ok) r.commit();
@@ -1405,6 +1401,10 @@ export class App implements ProjectHost {
           const prev = this.s.model;
           // Live link: the old model's settings are taken before it goes, the view is kept.
           if (prev) opts.carry?.capture(prev.root);
+          // The ground level the user entered goes with the carried settings (live link, reimport;
+          // review IMP-2): it is in the file's own heights, so it holds for the new version too.
+          const carriedGround = prev && opts.carry ? prev.report.groundUser : undefined;
+          if (carriedGround != null) { model.report.groundUser = carriedGround; applyPlacement(model.root, model.report); }
           const cam = opts.keepView && prev ? this.vp.getCameraState() : null;
           const delta = prev && cam ? placementDelta(prev.report, model.report) : null;
           if (prev) disposeModel(prev.root);
@@ -1417,7 +1417,7 @@ export class App implements ProjectHost {
           // True north stored in the file (IFC TrueNorth / IfcMapConversion, review IMP-3); a project
           // that opens this model sets its own saved angle afterwards.
           const fileNorth = model.report.northFromFile;
-          if (fileNorth && !opts.keepNorth && fileNorth.angle !== this.s.north) this.setNorth(fileNorth.angle);
+          if (fileNorth && !opts.keepNorth && !(prev && opts.carry) && fileNorth.angle !== this.s.north) this.setNorth(fileNorth.angle);
           if (cam && delta) {
             for (let k = 0; k < 3; k++) { cam.position[k] += delta[k]; cam.target[k] += delta[k]; }
             this.vp.setCameraState(cam);
