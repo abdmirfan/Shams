@@ -11,7 +11,7 @@ export interface BoardStrings {
   block: { student: string; project: string; university: string; supervisors: string; stage: string; date: string };
   panels: {
     hero: string; sun: string; rad: string; sky: string; wind: string; windFacade: string; sunPath: string;
-    pv: string; temp: string; psychro: string; radChart: string; keyFigures: string; guides: string; energy: string;
+    pv: string; temp: string; radChart: string; keyFigures: string; guides: string; energy: string;
   };
   /** Mahoney strip: row labels and the stress key. */
   day: string;
@@ -33,7 +33,7 @@ export const EN: BoardStrings = {
   panels: {
     hero: "The building", sun: "Sun hours", rad: "Solar radiation", sky: "Sky view", wind: "Wind roses",
     windFacade: "Summer wind and the façades", sunPath: "Sun path", pv: "Solar energy on the roof", temp: "Temperature and thermal stress",
-    psychro: "Psychrometric chart", radChart: "Radiation on open façades", keyFigures: "Climate in figures", guides: "Design guidelines",
+    radChart: "Radiation on open façades", keyFigures: "Climate in figures", guides: "Design guidelines",
     energy: "Energy use (indicative)",
   },
   day: "Day",
@@ -52,7 +52,7 @@ export const AR: BoardStrings = {
   panels: {
     hero: "المبنى", sun: "ساعات الشمس", rad: "الإشعاع الشمسي", sky: "رؤية السماء", wind: "وردات الرياح",
     windFacade: "رياح الصيف والواجهات", sunPath: "مسار الشمس", pv: "الطاقة الشمسية على السطح", temp: "درجة الحرارة والإجهاد الحراري",
-    psychro: "المخطط السيكرومتري", radChart: "الإشعاع على الواجهات المفتوحة", keyFigures: "المناخ بالأرقام", guides: "إرشادات التصميم",
+    radChart: "الإشعاع على الواجهات المفتوحة", keyFigures: "المناخ بالأرقام", guides: "إرشادات التصميم",
     energy: "استهلاك الطاقة (تقديري)",
   },
   day: "نهار",

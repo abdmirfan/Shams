@@ -13,7 +13,7 @@ import { guidelineText, iso, langFor, nf, num, pct } from "./format";
 import { defaultSettings, normalizeSettings, type BookletSettings } from "./settings";
 import { fill, AR, EN, type BStrings } from "./strings";
 import type { EpwData } from "../../climate/epw";
-import { NoGeometryError, type BuildingStudy, type StudyStage } from "./building";
+import { frontGuess, NoGeometryError, type BuildingStudy, type StudyStage } from "./building";
 import { AR as BAR, EN as BEN, type BuildingStrings } from "./building-strings";
 import { coverImageMm, mapImageMm, type BuildingPageData } from "./building-pages";
 import type { StudyImages } from "./views";
@@ -29,13 +29,20 @@ export const bbstr = (): BuildingStrings => (lang() === "ar" ? BAR : BEN);
 
 /** Largest side of a study picture, px (one render tile; about 270 DPI on an A3 map). */
 export const MAX_IMAGE_PX = 2048;
+/**
+ * Largest side of a board picture, px. A board's pictures are much larger on paper (an A1 map is
+ * ~200 mm wide, 2400 px at 300 DPI) and the renderer tiles, so the booklet's cap would soften them.
+ */
+export const BOARD_MAX_IMAGE_PX = 6144;
+/** The board crops the cover to the building (the sun-path dome's margin goes), so it is rendered this much larger. */
+const BOARD_COVER_OVERSCAN = 1.5;
 
 /** What the booklet needs to analyse the model on screen (absent: climate pages only). */
 export interface BookletBuildingDeps {
   hasModel(): boolean;
   run(weather: EpwData, o: { signal: AbortSignal; onProgress: (stage: StudyStage, f: number | null) => void }): Promise<BuildingStudy>;
   /** The pictures; null when the app cannot draw them (no 3D view). */
-  render(study: BuildingStudy, size: { widthPx: number; cover: { w: number; h: number } }, o: { signal: AbortSignal; onProgress: (done: number, total: number) => void }): Promise<StudyImages | null>;
+  render(study: BuildingStudy, size: { widthPx: number; cover: { w: number; h: number }; front?: number | null }, o: { signal: AbortSignal; onProgress: (done: number, total: number) => void }): Promise<StudyImages | null>;
   /** The energy page's study; absent while the full-year energy study is hidden (src/ui/analyses/hidden.ts): no energy page. */
   energy?(o: { signal: AbortSignal; onProgress: (stage: string, f: number | null) => void }): Promise<BookletEnergy>;
 }
@@ -129,6 +136,8 @@ export class BookletPanel {
       h("h2", {}, T.title),
       h("p", { class: "muted small" }, this.useModel() ? T.introModel : T.intro),
       ...this.modelControls(),
+      ...(this.useModel() ? [sel(T.front, [["auto", T.frontAuto], ...[0, 45, 90, 135, 180, 225, 270, 315].map((b) => [String(b), T.frontDirs[b / 45]] as [string, string])], String(this.s.front), (v) => this.set("front", (v === "auto" ? "auto" : Number(v)) as BookletSettings["front"])),
+        h("p", { class: "muted small" }, T.frontNote)] : []),
       sel(T.format, [["booklet", T.formats.booklet], ["board", T.formats.board]], this.s.format, (v) => { this.set("format", v as BookletSettings["format"]); this.build(); }),
       ...(board ? [h("p", { class: "muted small" }, T.boardIntro)] : []),
       h("h3", {}, T.titleBlock),
@@ -148,7 +157,9 @@ export class BookletPanel {
         sel(T.orientation, [["portrait", T.orientations.portrait], ["landscape", T.orientations.landscape]], this.s.boardOrientation, (v) => this.set("boardOrientation", v as BookletSettings["boardOrientation"])),
       ] : [sel(T.paper, [["A4", T.papers.A4], ["A3", T.papers.A3]], this.s.paper, (v) => this.set("paper", v as "A4" | "A3"))]),
       sel(T.language, [["ui", T.languages.ui], ["en", T.languages.en], ["ar", T.languages.ar]], this.s.lang, (v) => this.set("lang", v as BookletSettings["lang"])),
-      sel(T.quality, [["150", T.qualities["150"]], ["300", T.qualities["300"]]], String(this.s.dpi), (v) => this.set("dpi", Number(v) as 150 | 300)),
+      board
+        ? sel(T.quality, [["300", T.boardQualities["300"]], ["150", T.boardQualities["150"]]], String(this.s.boardDpi), (v) => this.set("boardDpi", Number(v) as 150 | 300))
+        : sel(T.quality, [["150", T.qualities["150"]], ["300", T.qualities["300"]]], String(this.s.dpi), (v) => this.set("dpi", Number(v) as 150 | 300)),
       h("button", { type: "button", class: "btn primary", disabled: this.busy, onclick: () => void this.make() }, this.busy ? T.building : board ? T.buildBoard : T.build),
       h("p", { class: "muted small", role: "status", "aria-live": "polite" }, this.status),
       h("h3", {}, T.contents),
@@ -196,7 +207,7 @@ export class BookletPanel {
   }
 
   /** Runs the building study, its pictures and the energy study for a booklet of this paper and resolution. */
-  private async buildingPart(weather: EpwData, s: BookletSettings, signal: AbortSignal, task: TaskLike | undefined): Promise<{ bld?: BuildingPageData; energy?: BookletEnergy | null; note?: string }> {
+  private async buildingPart(weather: EpwData, s: BookletSettings, signal: AbortSignal, task: TaskLike | undefined, guides?: number): Promise<{ bld?: BuildingPageData; energy?: BookletEnergy | null; note?: string }> {
     const dep = this.deps.building!;
     const B = bbstr();
     const P = (stage: string, f: number | null) => task?.update(stage, f);
@@ -210,21 +221,26 @@ export class BookletPanel {
     } finally {
       this.readingModel = false;
     }
-    const k = s.dpi / 25.4;
+    const board = s.format === "board";
+    const k = (board ? s.boardDpi : s.dpi) / 25.4;
     let map: { w: number; h: number }, cov: { w: number; h: number };
-    if (s.format === "board") {
+    if (board) {
       const { mm } = boardSize(s.boardPaper, s.boardOrientation);
-      ({ map, cover: cov } = boardImageMm(mm.w, mm.h, s.boardOrientation));
+      // The board's layout depends on what it holds: PV and the guidelines are known here, energy is not yet.
+      ({ map, cover: cov } = boardImageMm(mm.w, mm.h, s.boardOrientation, { pv: !!study.pv, guides, ...(dep.energy ? {} : { energy: false }) }));
+      cov = { w: cov.w * BOARD_COVER_OVERSCAN, h: cov.h * BOARD_COVER_OVERSCAN };
     } else {
       const { mm } = pageSize(s.paper);
       map = mapImageMm(mm.w, mm.h);
       cov = coverImageMm(mm.w, mm.h);
     }
-    const cap = (w: number, h: number) => { const f = Math.min(1, MAX_IMAGE_PX / Math.max(w, h)); return { w: Math.round(w * f), h: Math.round(h * f) }; };
+    const maxPx = board ? BOARD_MAX_IMAGE_PX : MAX_IMAGE_PX;
+    const cap = (w: number, h: number) => { const f = Math.min(1, maxPx / Math.max(w, h)); return { w: Math.round(w * f), h: Math.round(h * f) }; };
     let images: StudyImages | null = null;
     let note: string | undefined;
     try {
-      images = await dep.render(study, { widthPx: cap(map.w * k, map.h * k).w, cover: cap(cov.w * k, cov.h * k) }, {
+      const front = s.front === "auto" ? frontGuess(study) : s.front;
+      images = await dep.render(study, { widthPx: cap(map.w * k, map.h * k).w, cover: cap(cov.w * k, cov.h * k), front }, {
         signal, onProgress: (n, total) => P(fill(B.stages.images, { n, total }), 0.3 + (0.15 * n) / total),
       });
       if (!images) note = B.skipped.noRender;
@@ -276,11 +292,11 @@ export class BookletPanel {
         try { result = await client.compute(text); } finally { ctrl.signal.removeEventListener("abort", abort); }
       }
       if (ctrl.signal.aborted) throw new AbortedError();
-      const part = result ? await this.buildingPart(result.epw, s, ctrl.signal, task) : null;
+      const part = result ? await this.buildingPart(result.epw, s, ctrl.signal, task, result.data.guidelines.length) : null;
       if (ctrl.signal.aborted) throw new AbortedError();
       const base = part?.bld ? 0.55 : 0;
       const common = {
-        text, dpi: s.dpi, lang: bookLang, signal: ctrl.signal, bld: part?.bld, energy: part?.energy, result,
+        text, dpi: s.format === "board" ? s.boardDpi : s.dpi, lang: bookLang, signal: ctrl.signal, bld: part?.bld, energy: part?.energy, result,
         client,
         meta: { project: s.project.trim() || this.deps.projectName?.() || "", author: s.author, university: s.university, supervisors: s.supervisors, stage: s.stage, titleBlock: s.titleBlock, date: s.date || today(), city: siteName, future: this.deps.future() },
         onProgress: (stage: string, f: number) => task?.update(stage, base + (1 - base) * f),

@@ -11,7 +11,7 @@ import { bs, coverTiles, findings, pvText, pvTiles, radText, radTiles, skyText, 
 import type { BookletEnergy } from "./energy";
 import { pct } from "./format";
 import { iso, nf, num, type Lang } from "./format";
-import { IMAGE_ASPECT, type MapKey, type StudyImages, type ViewKey } from "./views";
+import { compass8, IMAGE_ASPECT, type MapKey, type StudyImages, type ViewKey } from "./views";
 import {
   ACCENT, chrome, cols, content, coverRows, GRID, heading, INK, landscape, LINE, MUTED, para, paraHeight, SOFT, startX, T, table,
   type PageEnv, type PageSpec, type Rect,
@@ -44,6 +44,14 @@ export function coverImageMm(W: number, H: number): { w: number; h: number } {
 }
 
 // ------------------------------------------------------------------ drawing helpers
+
+/** Caption of a study picture: where it is seen from (the front-facing bearings when known). */
+export function viewCaption(L: Lang, ims: StudyImages | null | undefined, v: ViewKey): string {
+  const B = bs(L);
+  const b = ims?.bearing?.[v];
+  if (b == null) return v === "sw" ? B.viewSW : B.viewNE;
+  return fill(B.viewFrom, { dir: B.viewDirs[compass8(b)] });
+}
 
 /** Vertical colour legend in mm (ramp, ticks, optional zero swatch), as the screen legend. Returns its height. */
 export function legend(e: PageEnv, x: number, y: number, title: string, L: Legend & { ticks: number[] }, zero?: string, rampH = 38): number {
@@ -97,7 +105,7 @@ export function picture(e: PageEnv, img: CanvasImageSource | null | undefined, r
 
 /** A row of the two views of one map with their captions; returns the y below. Views in reading order. */
 export function mapRow(e: PageEnv, key: MapKey, title: string, r: { x: number; y: number; w: number }, img: { w: number; h: number }): number {
-  const B = bs(e.L), ims = e.bld?.images;
+  const ims = e.bld?.images;
   T(e, title, startX(e, { ...r, h: 0 }), r.y + 3, { size: 2.9, weight: 600 });
   const y = r.y + 4.5;
   const views: ViewKey[] = ["sw", "ne"];
@@ -106,20 +114,28 @@ export function mapRow(e: PageEnv, key: MapKey, title: string, r: { x: number; y
     const x = r.x + k * (img.w + 3);
     picture(e, ims?.maps[key]?.[v], { x, y, w: img.w, h: img.h });
     if (ims) northArrow(e, x + img.w - 5, y + 5.5, ims.north[v]);
-    T(e, v === "sw" ? B.viewSW : B.viewNE, e.L.rtl ? x + img.w : x, y + img.h + 3, { size: 2.2, color: MUTED });
+    T(e, viewCaption(e.L, ims, v), e.L.rtl ? x + img.w : x, y + img.h + 3, { size: 2.2, color: MUTED });
   });
   return y + img.h + 5;
 }
 
 const LEGEND_KIND: Record<MapKey, "sun" | "rad" | "svf" | "pv"> = { sunJun: "sun", sunMar: "sun", sunDec: "sun", radSummer: "rad", radWinter: "rad", svf: "svf", pv: "pv" };
-/** The legend of a map (its own palette and ticks), with the see-through note when context was ghosted; returns its height. */
-export function legendFor(e: PageEnv, key: MapKey, x: number, y: number, rampH = 38, ghostNote = true): number {
+/** A map's legend: its title, its scale (palette and ticks) and the label of its zero swatch, if any; null when the study has no such map. */
+export function legendParts(e: PageEnv, key: MapKey): { title: string; zero?: string; legend: Legend & { ticks: number[] } } | null {
   const B = bs(e.L), m = studyMap(e.bld!.study, key);
-  if (!m) return 0;
+  if (!m) return null;
   const kind = LEGEND_KIND[key];
   const title = { sun: B.legendSun, rad: B.legendRad, svf: B.legendSvf, pv: B.pvLegend }[kind];
   const zero = kind === "sun" ? B.legendSunZero : kind === "pv" ? B.pvLegendZero : undefined;
-  const h = legend(e, x, y, title, m.legend, zero, rampH);
+  return { title, zero, legend: m.legend };
+}
+
+/** The legend of a map (its own palette and ticks), with the see-through note when context was ghosted; returns its height. */
+export function legendFor(e: PageEnv, key: MapKey, x: number, y: number, rampH = 38, ghostNote = true): number {
+  const parts = legendParts(e, key);
+  if (!parts) return 0;
+  const B = bs(e.L);
+  const h = legend(e, x, y, parts.title, parts.legend, parts.zero, rampH);
   if (!ghostNote || !e.bld?.images?.ghosted) return h;
   const r = { x, y: y + h + 3, w: LEG_W, h: 0 };
   return para(e, B.ghostNote, r, r.y, 2.1, { color: MUTED }) - y;
@@ -202,7 +218,8 @@ export function buildingCover(): PageSpec {
     // Picture.
     const imgR = land ? { x: left.x, y: c.y + 2, w: im.w, h: Math.min(im.h, c.h - 10) } : { x: c.x, y, w: im.w, h: im.h };
     picture(e, e.bld!.images?.cover, imgR);
-    T(e, B.coverCaption, startX(e, imgR), imgR.y + imgR.h + 3.2, { size: 2.3, color: MUTED });
+    const cb = e.bld!.images?.bearing?.sw;
+    T(e, cb == null ? B.coverCaption : fill(B.coverCaptionFrom, { dir: B.viewDirs[compass8(cb)] }), startX(e, imgR), imgR.y + imgR.h + 3.2, { size: 2.3, color: MUTED });
     let ty = land ? y : imgR.y + imgR.h + 9;
     const textR = land ? right : c;
     // Title block.

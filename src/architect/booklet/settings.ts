@@ -22,11 +22,15 @@ export interface BookletSettings {
   format: "booklet" | "board";
   boardPaper: "A2" | "A1" | "B1";
   boardOrientation: "portrait" | "landscape";
+  /** Compass bearing the building's front faces (pictures look at it), or "auto" (frontGuess). */
+  front: "auto" | 0 | 45 | 90 | 135 | 180 | 225 | 270 | 315;
+  /** Board resolution (print boards default to 300 DPI). */
+  boardDpi: 150 | 300;
 }
 
 export function defaultSettings(): BookletSettings {
   return { v: 1, paper: "A4", dpi: 150, lang: "ui", project: "", author: "", university: "", date: "", model: true,
-    supervisors: "", stage: "", titleBlock: true, format: "booklet", boardPaper: "A1", boardOrientation: "portrait" };
+    supervisors: "", stage: "", titleBlock: true, format: "booklet", boardPaper: "A1", boardOrientation: "portrait", boardDpi: 300, front: "auto" };
 }
 
 const text = (v: unknown) => (typeof v === "string" ? v.slice(0, 200) : "");
@@ -51,5 +55,7 @@ export function normalizeSettings(s: unknown): BookletSettings {
     format: o.format === "board" ? "board" : "booklet",
     boardPaper: o.boardPaper === "A2" || o.boardPaper === "B1" ? o.boardPaper : "A1",
     boardOrientation: o.boardOrientation === "landscape" ? "landscape" : "portrait",
+    boardDpi: o.boardDpi === 150 ? 150 : 300,
+    front: typeof o.front === "number" && o.front >= 0 && o.front < 360 && o.front % 45 === 0 ? (o.front as BookletSettings["front"]) : "auto",
   };
 }

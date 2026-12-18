@@ -84,15 +84,20 @@ describe("board layout", () => {
     for (const x of r) expect(inside(x, A)).toBe(true);
   });
 
-  it("picture sizes: maps at IMAGE_ASPECT, the hero at its own, larger on larger sheets", () => {
-    const a1 = boardImageMm(841, 594, "landscape"), b1 = boardImageMm(1000, 707, "landscape"), a2 = boardImageMm(594, 420, "landscape");
+  it("picture sizes: maps at IMAGE_ASPECT, the hero at its own, larger on larger sheets", { timeout: 30_000 }, () => {
+    const c = { pv: true, energy: false, guides: 11 };
+    const a1 = boardImageMm(841, 594, "landscape", c), b1 = boardImageMm(1000, 707, "landscape", c), a2 = boardImageMm(594, 420, "landscape", c);
     expect(a1.map.w / a1.map.h).toBeCloseTo(IMAGE_ASPECT, 6);
     expect(a1.cover.w / a1.cover.h).toBeCloseTo(1.5, 6);
     expect(b1.map.w).toBeGreaterThan(a1.map.w);
     expect(a1.map.w).toBeGreaterThan(a2.map.w);
     expect(a2.map.w).toBeGreaterThan(25);
     // The orientation wins over the order of W and H.
-    expect(boardImageMm(594, 841, "landscape")).toEqual(a1);
+    expect(boardImageMm(594, 841, "landscape", c)).toEqual(a1);
+    // Left open, what the board holds is taken at its every likely value: never smaller.
+    const any = boardImageMm(841, 594, "landscape");
+    expect(any.map.w).toBeGreaterThanOrEqual(a1.map.w);
+    expect(any.cover.w).toBeGreaterThanOrEqual(a1.cover.w);
   });
 
   it("file name", () => {
@@ -119,7 +124,7 @@ describe("title block", () => {
 // ------------------------------------------------------------------ render
 
 /** A recording context that follows translate/scale/rotate/setTransform and save/restore: text is logged at its sheet position (mm). */
-function trackingContext(onText: (s: string, x: number, y: number, size: number) => void, pxPerMm = 1) {
+function trackingContext(onText: (s: string, x: number, y: number, size: number) => void, pxPerMm = 1, onImage?: (img: unknown, w: number, h: number) => void) {
   const state: Record<string, unknown> = { font: "10px sans-serif", direction: "ltr", textAlign: "start" };
   let m = [1, 0, 0, 1, 0, 0];
   const stack: { m: number[]; font: unknown }[] = [];
@@ -129,6 +134,10 @@ function trackingContext(onText: (s: string, x: number, y: number, size: number)
     get(_t, k: string) {
       if (k === "measureText") return (s: string) => ({ width: s.length * size() * 0.5 });
       if (k === "fillText") return (s: string, x: number, y: number) => onText(s, (m[0] * x + m[2] * y + m[4]) / pxPerMm, (m[1] * x + m[3] * y + m[5]) / pxPerMm, size() * Math.hypot(m[0], m[1]) / pxPerMm);
+      if (k === "drawImage") return (img: unknown, ...a: number[]) => {
+        const [w, h] = a.length === 8 ? [a[6], a[7]] : a.length === 4 ? [a[2], a[3]] : [NaN, NaN];
+        onImage?.(img, (w * Math.hypot(m[0], m[1])) / pxPerMm, (h * Math.hypot(m[2], m[3])) / pxPerMm);
+      };
       if (k === "save") return () => stack.push({ m: [...m], font: state.font });
       if (k === "restore") return () => { const s = stack.pop(); if (s) { m = s.m; state.font = s.font; } };
       if (k === "translate") return (x: number, y: number) => { m = mul(m, [1, 0, 0, 1, x, y]); };
@@ -162,18 +171,37 @@ describe("board render: every panel, both languages, every paper, with and witho
       const { mm } = boardSize(paper, orientation);
       const log: { s: string; x: number; y: number; size: number; step: number }[] = [];
       let step = -1;
-      const g = trackingContext((s, x, y, size) => log.push({ s, x, y, size, step }));
+      // Every picture drawn, by kind: map pictures, the hero (cover) picture.
+      const mapImg = { kind: "map" } as unknown as HTMLCanvasElement, coverImg = { kind: "cover" } as unknown as HTMLCanvasElement, planImg = { kind: "plan" } as unknown as HTMLCanvasElement;
+      const drawn: { kind: string; w: number; h: number }[] = [];
+      const g = trackingContext((s, x, y, size) => log.push({ s, x, y, size, step }), 1, (img, w, h) => drawn.push({ kind: (img as { kind?: string }).kind ?? "?", w, h }));
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const fakeImg = {} as HTMLCanvasElement;
-      const images = { maps: Object.fromEntries(["sunJun", "sunMar", "sunDec", "radSummer", "radWinter", "svf", "pv"].map((k) => [k, { sw: fakeImg, ne: fakeImg }])), cover: fakeImg, plan: fakeImg, ghosted: true, north: { sw: 0.3, ne: -2 } } as never;
+      const images = { maps: Object.fromEntries(["sunJun", "sunMar", "sunDec", "radSummer", "radWinter", "svf", "pv"].map((k) => [k, { sw: mapImg, ne: mapImg }])), cover: coverImg, plan: planImg, ghosted: true, north: { sw: 0.3, ne: -2 } } as never;
       const bld = withModel ? { study: box, images } : undefined;
       const M = meta(code);
-      const { lay, steps } = planBoard(g, mm.w, mm.h, L, D, M, bld, null);
+      const { lay, steps } = planBoard(mm.w, mm.h, L, D, bld, null);
       const offscreen = (w: number, h: number) => ({ canvas: { width: w, height: h } as unknown as HTMLCanvasElement, g: trackingContext(() => {}) });
       const env: PageEnv = { g, W: mm.w, H: mm.h, L, data: D, src, meta: M, page: 1, total: 1, pxPerMm: 4, offscreen, cache: new Map(), bld };
       steps.forEach((st, i) => { step = i; g.setTransform(1, 0, 0, 1, 0, 0); g.save(); st(env); g.restore(); });
       expect(warn, JSON.stringify(warn.mock.calls)).not.toHaveBeenCalled();
       warn.mockRestore();
+      if (withModel) {
+        // No picture is drawn larger than the renderer was asked for (else it is upscaled and soft in print).
+        const im = boardImageMm(mm.w, mm.h, orientation, { pv: !!box.pv, energy: false, guides: D.guidelines.length });
+        const maps = drawn.filter((d) => d.kind === "map"), covers = drawn.filter((d) => d.kind === "cover");
+        expect(maps.length).toBe(2 * 6); // sun ×2, radiation ×2, sky view, PV: two views each
+        expect(covers.length).toBe(1);
+        for (const d of maps) {
+          expect(d.w, "map picture").toBeLessThanOrEqual(im.map.w + 1e-6);
+          expect(d.h, "map picture").toBeLessThanOrEqual(im.map.h + 1e-6);
+        }
+        // The largest picture is the one asked for (no larger render than needed).
+        expect(Math.max(...maps.map((d) => d.w))).toBeCloseTo(im.map.w, 6);
+        expect(covers[0].w).toBeLessThanOrEqual(im.cover.w + 1e-6);
+        expect(covers[0].h).toBeLessThanOrEqual(im.cover.h + 1e-6);
+        // Pictures fill the sheet better than before (A1 portrait: 83 mm wide maps, A1 landscape: 47 mm).
+        if (paper === "A1") expect(Math.min(...maps.map((d) => d.w))).toBeGreaterThan(orientation === "portrait" ? 75 : 60);
+      }
       const all = log.map((l) => l.s).join("\n");
       expect(all).not.toMatch(/\{\w+\}|NaN|undefined|Infinity/);
       // Every panel heading, the title block, the ERA5 credit and Noor's version.
@@ -184,7 +212,7 @@ describe("board render: every panel, both languages, every paper, with and witho
       // Each panel's text is drawn inside that panel (the step of a panel draws only that panel).
       const panelOfStep = new Map<number, Rect>(), idOfStep = new Map<number, string>();
       let k = 1; // step 0 is the header
-      for (const p of lay.panels) { if (p.id === "psychro") k++; idOfStep.set(k, p.id); panelOfStep.set(k++, p.rect); }
+      for (const p of lay.panels) { idOfStep.set(k, p.id); panelOfStep.set(k++, p.rect); }
       // Text stays on the sheet, inside the margins.
       for (const l of log) {
         const at = `${idOfStep.get(l.step) ?? l.step}: ${l.s}`;
@@ -218,7 +246,7 @@ describe("board render: every panel, both languages, every paper, with and witho
     const log: string[] = [];
     const g = trackingContext((s) => log.push(s));
     const M = meta("en", { titleBlock: false });
-    const { steps } = planBoard(g, 841, 594, L, D, M);
+    const { steps } = planBoard(841, 594, L, D);
     const env = { g, W: 841, H: 594, L, data: D, src: { data: E, label: D.label, credit: "" }, meta: M, page: 1, total: 1 } as PageEnv;
     steps[0](env);
     const head = log.join("\n");
@@ -228,7 +256,7 @@ describe("board render: every panel, both languages, every paper, with and witho
   });
 });
 
-describe("drawBoard: one page in bands of at most 3 Mpx, the psychrometric chart drawn once", () => {
+describe("drawBoard: one page in bands of at most 3 Mpx, no large offscreen canvas", () => {
   it("A1 landscape at 300 DPI", async () => {
     const plain: { w: number; h: number }[] = [];
     const doc = {
@@ -259,16 +287,15 @@ describe("drawBoard: one page in bands of at most 3 Mpx, the psychrometric chart
         bottom = b.top + b.h;
       }
       expect(bottom).toBe(Hpx);
-      const charts = plain.slice(1); // the first is the measuring context
-      expect(charts.length).toBe(1);
-      expect(charts[0].w * charts[0].h).toBeLessThanOrEqual(8e6 + 1e4);
+      // Offscreen drawings (if any) stay below 8 Mpx.
+      for (const c of plain) expect(c.w * c.h).toBeLessThanOrEqual(8e6 + 1e4);
     } finally {
       vi.unstubAllGlobals();
     }
   });
 });
 
-import { contentBounds, psychroFit, psychroLW, PSY_MIN_LH } from "../src/architect/booklet/board";
+import { contentBounds, fillCrop, fitMaps } from "../src/architect/booklet/board";
 describe("board helpers", () => {
   const img = (w: number, h: number, dots: [number, number][]) => {
     const d = new Uint8ClampedArray(w * h * 4).fill(255);
@@ -284,23 +311,23 @@ describe("board helpers", () => {
     expect(contentBounds(img(10, 10, []), 10, 10)).toBeNull();
     expect(contentBounds(new Uint8ClampedArray(0), 0, 0)).toBeNull();
   });
-  it("psychroLW gives a flat panel a wider chart so the side table fits", () => {
-    const lw = psychroLW({ x: 0, y: 0, w: 150, h: 100 });
-    expect((lw * 100) / 150).toBeGreaterThanOrEqual(PSY_MIN_LH);
+  it("fillCrop grows the content box to the frame's shape around its centre, inside the picture", () => {
+    expect(fillCrop({ x: 40, y: 40, w: 20, h: 20 }, 100, 100, 2)).toEqual({ x: 30, y: 40, w: 40, h: 20 });
+    // Against an edge: shifted inside.
+    expect(fillCrop({ x: 0, y: 10, w: 20, h: 20 }, 100, 100, 2)).toEqual({ x: 0, y: 10, w: 40, h: 20 });
+    // Too wide for the picture: as much as it has, the content never cut.
+    expect(fillCrop({ x: 10, y: 10, w: 80, h: 80 }, 100, 100, 3)).toEqual({ x: 0, y: 10, w: 100, h: 80 });
+    expect(fillCrop({ x: 10, y: 30, w: 80, h: 40 }, 100, 60, 0.5)).toEqual({ x: 10, y: 0, w: 80, h: 60 });
   });
-  it("psychroFit keeps the table beside the chart in a wide panel and puts it below in a tall one", () => {
-    expect(psychroFit({ x: 0, y: 0, w: 150, h: 100 }).table).toBe("beside");
-    expect(psychroFit({ x: 0, y: 0, w: 100, h: 60 }).table).toBe("beside");
-    const tall = { x: 0, y: 0, w: 100, h: 130 };
-    const f = psychroFit(tall);
-    expect(f.table).toBe("below");
-    expect(f.LW).toBeLessThan(psychroLW(tall));
-    expect(f.LW).toBeGreaterThanOrEqual(600);
-  });
-  it("psychroFit never picks the arrangement with the smaller chart text", () => {
-    for (const [w, h] of [[80, 50], [100, 60], [100, 90], [100, 110], [120, 100], [140, 100], [60, 120]]) {
-      const r = { x: 0, y: 0, w, h }, f = psychroFit(r);
-      expect(f.LW).toBeLessThanOrEqual(psychroLW(r));
+  it("fitMaps puts the legend under the pictures when that leaves larger pictures, and fills the box", () => {
+    const wide = fitMaps(2, 220, 70), tall = fitMaps(2, 90, 160);
+    expect(wide.leg).toBe("below");
+    expect(wide.gc * (wide.horiz ? 2 : 1)).toBe(4); // one row of four
+    expect(tall.leg).toBe("side");
+    for (const [n, w, h] of [[2, 300, 60], [2, 90, 160], [1, 120, 50], [1, 60, 120]] as const) {
+      const f = fitMaps(n, w, h);
+      expect(f.pw).toBeGreaterThan(0);
+      expect(f.pw / f.ph).toBeCloseTo(IMAGE_ASPECT, 6);
     }
   });
 });

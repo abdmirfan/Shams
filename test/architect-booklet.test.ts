@@ -458,3 +458,30 @@ describe("title block and board settings", () => {
     expect(normalizeSettings({ format: "poster", boardPaper: "A0", boardOrientation: "diagonal" })).toMatchObject({ format: "booklet", boardPaper: "A1", boardOrientation: "portrait" });
   });
 });
+
+describe("pictures look at the building's front", () => {
+  it("frontGuess picks the wall direction with the most sky-exposed area", async () => {
+    const { frontGuess } = await import("../src/architect/booklet/building");
+    // Groups: 0 N, 4 S, 6 W, 8 roof. The south wall is open, the west party wall sees little sky.
+    const grid = { kind: "surface", count: 4, areas: new Float32Array([10, 10, 30, 50]), centroids: new Float32Array([0, 5, 0, 0, -5, 0, -5, 0, 0, 0, 0, 5]) };
+    const st = { north: 0, grids: [grid], groups: [new Uint8Array([0, 4, 6, 8])], exposure: [new Float32Array([0.3, 0.9, 0.1, 1])] };
+    expect(frontGuess(st as never)).toBe(180);
+    // A deep south loggia (more exposed wall area) loses to the west side that faces the open street/ground.
+    const ground = { kind: "ground", count: 2, areas: new Float32Array([100, 5]), centroids: new Float32Array([-15, 0, 0, 0, -15, 0]) };
+    const wide = { kind: "surface", count: 2, areas: new Float32Array([60, 40]), centroids: new Float32Array([0, -3, 0, -3, 0, 0]) };
+    const st2 = { north: 0, grids: [wide, ground], groups: [new Uint8Array([4, 6]), new Uint8Array([10, 10])], exposure: [new Float32Array([0.5, 0.45]), new Float32Array(2)] };
+    expect(frontGuess(st2 as never)).toBe(270);
+    expect(frontGuess({ grids: [], groups: [], exposure: [] } as never)).toBeNull();
+  });
+  it("both views look at the front, from 45° either side", async () => {
+    const { viewBearings, compass8 } = await import("../src/architect/booklet/views");
+    expect(viewBearings(180)).toEqual({ sw: 135, ne: 225 });
+    expect(viewBearings(0)).toEqual({ sw: 315, ne: 45 });
+    expect(compass8(135)).toBe(3);
+  });
+  it("normalizes the front and board DPI settings", () => {
+    expect(defaultSettings()).toMatchObject({ front: "auto", boardDpi: 300 });
+    expect(normalizeSettings({ front: 90, boardDpi: 150 })).toMatchObject({ front: 90, boardDpi: 150 });
+    expect(normalizeSettings({ front: 100, boardDpi: 72 })).toMatchObject({ front: "auto", boardDpi: 300 });
+  });
+});
