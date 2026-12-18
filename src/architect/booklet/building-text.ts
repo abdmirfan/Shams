@@ -8,11 +8,18 @@ import { GROUPS, periodDays, STUDY, WALL_DIRS, type BuildingStudy, type GroupKey
 import { windAt, type Terrain } from "../../ventilation/airflow";
 import type { SolarStudy } from "./solar";
 import { AR as BAR, EN as BEN, type BuildingStrings } from "./building-strings";
-import { iso, nf, num, pct, type Lang } from "./format";
+import { compassShort, iso, nf, num, pct, type Lang } from "./format";
 import type { Guideline } from "./guidelines";
 import { fill } from "./strings";
+import type { IconId, Tile, Tone } from "./tiles";
 
 export const bs = (L: Lang): BuildingStrings => (L.rtl ? BAR : BEN);
+
+/** One short statement of a building page, led by an icon (tiles.ts notes). */
+export interface Line { icon: IconId; text: string; tone?: Tone }
+const ln = (icon: IconId, text: string, tone?: Tone): Line => ({ icon, text, ...(tone ? { tone } : {}) });
+/** The words of lines (tests, notes boxes). */
+export const texts = (ls: Line[]) => ls.map((l) => l.text);
 
 /** A wall direction is described when it holds at least this share of the wall area. */
 export const MAIN_WALL_SHARE = 0.05;
@@ -62,75 +69,153 @@ const share = (L: Lang, f: number) => pct(L, 100 * f);
 const svf = (L: Lang, v: number) => num(L, v, 2);
 
 /** Key findings for the cover, most important first. */
-export function findings(L: Lang, s: BuildingStudy): string[] {
-  const B = bs(L), F = B.findings, out: string[] = [];
+export function findings(L: Lang, s: BuildingStudy): Line[] {
+  const B = bs(L), F = B.findings, out: Line[] = [];
   const sum = extremes(s, s.radSummer);
   if (sum && mean(s.radSummer, sum.low)! >= 1) {
     const v = mean(s.radSummer, sum.top)!, w = mean(s.radSummer, sum.low)!;
-    out.push(fill(F.hotWall, { walls: B.walls[sum.top], v: kwh(L, v), k: ratio(L, v, w), lowWalls: B.walls[sum.low], w: kwh(L, w) }));
+    out.push(ln("sun", fill(F.hotWall, { walls: B.walls[sum.top], v: kwh(L, v), k: ratio(L, v, w), lowWalls: B.walls[sum.low], w: kwh(L, w) }), "hot"));
   }
   const roof = mean(s.radSummer, "roof");
   const top = sum ? mean(s.radSummer, sum.top)! : mainWalls(s).map((d) => mean(s.radSummer, d) ?? 0).reduce((a, b) => Math.max(a, b), 0);
-  if (roof !== undefined && top > 0 && roof > top) out.push(fill(F.roof, { v: kwh(L, roof), k: ratio(L, roof, top) }));
+  if (roof !== undefined && top > 0 && roof > top) out.push(ln("roof", fill(F.roof, { v: kwh(L, roof), k: ratio(L, roof, top) }), "hot"));
   const win = extremes(s, s.radWinter);
-  if (win) out.push(fill(F.winterWall, { walls: B.walls[win.top], v: kwh(L, mean(s.radWinter, win.top)!), h: h1(L, mean(s.sunDec, win.top) ?? 0) }));
+  if (win) out.push(ln("sun", fill(F.winterWall, { walls: B.walls[win.top], v: kwh(L, mean(s.radWinter, win.top)!), h: h1(L, mean(s.sunDec, win.top) ?? 0) }), "cool"));
   const shade = areaShare(s, s.sunJun, "ground", (v) => v < SHADE_HOURS);
-  if (shade !== null) out.push(fill(F.groundShade, { p: share(L, shade), x: num(L, SHADE_HOURS) }));
+  if (shade !== null) out.push(ln("shade", fill(F.groundShade, { p: share(L, shade), x: num(L, SHADE_HOURS) })));
   const g = mean(s.svf, "ground");
-  if (g !== undefined) out.push(fill(F.groundSky, { svf: svf(L, g) }));
+  if (g !== undefined) out.push(ln("sky", fill(F.groundSky, { svf: svf(L, g) })));
   return out;
 }
 
 /** Paragraphs under the sun-hours pictures. */
-export function sunText(L: Lang, s: BuildingStudy): string[] {
-  const B = bs(L), P = B.sunP, out: string[] = [];
-  for (const [m, tpl] of [[s.sunJun, P.jun], [s.sunMar, P.mar], [s.sunDec, P.dec]] as const) {
+export function sunText(L: Lang, s: BuildingStudy): Line[] {
+  const B = bs(L), P = B.sunP, out: Line[] = [];
+  for (const [m, tpl, tone] of [[s.sunJun, P.jun, "hot"], [s.sunMar, P.mar, "warm"], [s.sunDec, P.dec, "cool"]] as const) {
     const ex = extremes(s, m), roof = mean(m, "roof");
-    if (ex && roof !== undefined) out.push(fill(tpl, { roof: h1(L, roof), topWalls: B.walls[ex.top], top: h1(L, mean(m, ex.top)!), lowWalls: B.walls[ex.low], low: h1(L, mean(m, ex.low)!) }));
+    if (ex && roof !== undefined) out.push(ln("sun", fill(tpl, { roof: h1(L, roof), topWalls: B.walls[ex.top], top: h1(L, mean(m, ex.top)!), lowWalls: B.walls[ex.low], low: h1(L, mean(m, ex.low)!) }), tone));
   }
   const dark = mainWalls(s).filter((d) => s.sunDec.groups[d] && s.sunDec.groups[d]!.max === 0);
-  if (dark.length) out.push(fill(P.decNoSun, { walls: capital(L, list(L, dark.map((d) => B.walls[d]))) }));
-  const shade = areaShare(s, s.sunJun, "ground", (v) => v < SHADE_HOURS);
-  if (shade !== null) out.push(fill(P.groundJun, { p: share(L, shade), x: num(L, SHADE_HOURS) }));
-  const sunny = areaShare(s, s.sunDec, "ground", (v) => v >= WINTER_SUN_HOURS);
-  if (sunny !== null) out.push(fill(P.groundDec, { p: share(L, sunny), x: num(L, WINTER_SUN_HOURS) }));
+  if (dark.length) out.push(ln("wall", fill(P.decNoSun, { walls: capital(L, list(L, dark.map((d) => B.walls[d]))) }), "cool"));
   return out;
 }
 
 /** Paragraphs under the radiation pictures. */
-export function radText(L: Lang, s: BuildingStudy): string[] {
-  const B = bs(L), P = B.radP, out: string[] = [];
-  for (const [m, tpl] of [[s.radSummer, P.summer], [s.radWinter, P.winter]] as const) {
+export function radText(L: Lang, s: BuildingStudy): Line[] {
+  const B = bs(L), P = B.radP, out: Line[] = [];
+  for (const [m, tpl, tone] of [[s.radSummer, P.summer, "hot"], [s.radWinter, P.winter, "cool"]] as const) {
     const ex = extremes(s, m);
-    if (ex) out.push(fill(tpl, { topWalls: B.walls[ex.top], top: kwh(L, mean(m, ex.top)!), lowWalls: B.walls[ex.low], low: kwh(L, mean(m, ex.low)!) }));
+    if (ex) out.push(ln("radiation", fill(tpl, { topWalls: B.walls[ex.top], top: kwh(L, mean(m, ex.top)!), lowWalls: B.walls[ex.low], low: kwh(L, mean(m, ex.low)!) }), tone));
   }
   // Per day: the hot season is longer than the winter.
   const hotDays = periodDays(STUDY.summer), winterDays = periodDays(STUDY.winter);
   const more = mainWalls(s).filter((d) => (mean(s.radWinter, d) ?? 0) / winterDays > (mean(s.radSummer, d) ?? Infinity) / hotDays);
-  if (more.length) out.push(fill(P.winterMore, { walls: capital(L, list(L, more.map((d) => B.walls[d]))) }));
-  const totals = mainWalls(s).map((d) => ({ d, mwh: ((mean(s.radSummer, d) ?? 0) * (s.area[d] ?? 0)) / 1000 })).sort((a, b) => b.mwh - a.mwh);
-  if (totals.length >= 2) out.push(fill(P.total, { walls: B.walls[totals[0].d], mwh: num(L, totals[0].mwh, 1), area: num(L, s.area[totals[0].d] ?? 0) }));
-  const roof = mean(s.radSummer, "roof");
-  const wallMax = Math.max(0, ...mainWalls(s).map((d) => mean(s.radSummer, d) ?? 0));
-  if (roof !== undefined && roof > wallMax) out.push(fill(P.roof, { v: kwh(L, roof) }));
+  if (more.length) out.push(ln("sun", fill(P.winterMore, { walls: capital(L, list(L, more.map((d) => B.walls[d]))) }), "cool"));
+  // The wall total and the roof are tiles (radTiles).
   return out;
 }
 
 /** Paragraphs beside the sky-view pictures. */
-export function skyText(L: Lang, s: BuildingStudy): string[] {
-  const B = bs(L), P = B.skyP, out: string[] = [];
-  const ws = mainWalls(s);
-  let a = 0, sum = 0;
-  for (const d of ws) { const g = s.svf.groups[d]; if (g) { a += g.area; sum += g.area * g.mean; } }
-  const roof = mean(s.svf, "roof");
-  if (a > 0 && roof !== undefined) out.push(fill(P.walls, { walls: svf(L, sum / a), roof: svf(L, roof) }));
+export function skyText(L: Lang, s: BuildingStudy): Line[] {
+  const B = bs(L), P = B.skyP, out: Line[] = [];
+  // Walls, roof, ground means and the low-sky share are tiles (skyTiles); the words say where and what it means.
   const g = s.svf.groups.ground;
   if (g) {
-    out.push(fill(P.ground, { mean: svf(L, g.mean), min: svf(L, g.min) }));
     const low = areaShare(s, s.svf, "ground", (v) => v < LOW_SVF);
-    if (low !== null && low > 0) out.push(fill(P.low, { p: share(L, low) }));
+    if (low !== null && low > 0) out.push(ln("shade", fill(P.low, { p: share(L, low) })));
   }
-  out.push(P.meaning);
+  out.push(ln("info", P.meaning));
+  return out;
+}
+
+/** Area-weighted mean of a map over the main walls (null without walls). */
+function wallMean(s: BuildingStudy, m: StudyMap): number | null {
+  let a = 0, v = 0;
+  for (const d of mainWalls(s)) { const x = m.groups[d]; if (x) { a += x.area; v += x.area * x.mean; } }
+  return a > 0 ? v / a : null;
+}
+
+// ------------------------------------------------------------------ key-figure tiles
+
+const dirLabel = (L: Lang, d: WallDir) => bs(L).groups[d];
+/** The hottest main wall in the hot season, its total, the roof and the best winter wall. */
+function radFigures(s: BuildingStudy) {
+  const sum = extremes(s, s.radSummer), win = extremes(s, s.radWinter);
+  const totals = mainWalls(s).map((d) => ({ d, mwh: ((mean(s.radSummer, d) ?? 0) * (s.area[d] ?? 0)) / 1000 })).sort((a, b) => b.mwh - a.mwh);
+  return { hot: sum?.top ?? null, win: win?.top ?? null, total: totals[0] ?? null, roof: (s.area.roof ?? 0) > 0 ? mean(s.radSummer, "roof") : undefined };
+}
+
+/** Tiles of the cover: hottest wall, roof, shaded ground on 21 June, solar electricity (or the ground's sky view). */
+export function coverTiles(L: Lang, s: BuildingStudy): Tile[] {
+  const T = bs(L).tiles, f = radFigures(s), out: Tile[] = [];
+  if (f.hot) out.push({ icon: "radiation", value: kwh(L, mean(s.radSummer, f.hot)!), unit: bs(L).units.kwhm2, label: fill(T.hotWall, { dir: dirLabel(L, f.hot) }), tone: "hot" });
+  if (f.roof !== undefined) out.push({ icon: "roof", value: kwh(L, f.roof), unit: bs(L).units.kwhm2, label: T.roof, tone: "hot" });
+  const shade = areaShare(s, s.sunJun, "ground", (v) => v < SHADE_HOURS);
+  if (shade !== null) out.push({ icon: "shade", value: share(L, shade), label: fill(T.shadeJun, { x: num(L, SHADE_HOURS) }) });
+  const pv = s.pv;
+  if (pv && pv.annual > 0) out.push({ icon: "panel", value: num(L, pv.annual), unit: bs(L).pvUnits.kWh, label: T.pvAnnual, tone: "warm" });
+  else { const g = mean(s.svf, "ground"); if (g !== undefined) out.push({ icon: "sky", value: svf(L, g), label: T.svfGround }); }
+  return out;
+}
+
+export function sunTiles(L: Lang, s: BuildingStudy): Tile[] {
+  const T = bs(L).tiles, out: Tile[] = [];
+  const roof = (s.area.roof ?? 0) > 0 ? mean(s.sunJun, "roof") : undefined;
+  if (roof !== undefined) out.push({ icon: "sunHours", value: h1(L, roof), unit: bs(L).units.h, label: T.roofJun, tone: "hot" });
+  const dec = extremes(s, s.sunDec);
+  if (dec) out.push({ icon: "sunHours", value: h1(L, mean(s.sunDec, dec.top)!), unit: bs(L).units.h, label: fill(T.wallDec, { dir: dirLabel(L, dec.top) }), tone: "cool" });
+  const shade = areaShare(s, s.sunJun, "ground", (v) => v < SHADE_HOURS);
+  if (shade !== null) out.push({ icon: "shade", value: share(L, shade), label: fill(T.shadeJun, { x: num(L, SHADE_HOURS) }) });
+  const sunny = areaShare(s, s.sunDec, "ground", (v) => v >= WINTER_SUN_HOURS);
+  if (sunny !== null) out.push({ icon: "sun", value: share(L, sunny), label: fill(T.sunDec, { x: num(L, WINTER_SUN_HOURS) }), tone: "cool" });
+  return out;
+}
+
+export function radTiles(L: Lang, s: BuildingStudy): Tile[] {
+  const T = bs(L).tiles, f = radFigures(s), out: Tile[] = [];
+  if (f.hot) out.push({ icon: "radiation", value: kwh(L, mean(s.radSummer, f.hot)!), unit: bs(L).units.kwhm2, label: fill(T.hotWall, { dir: dirLabel(L, f.hot) }), tone: "hot" });
+  if (f.roof !== undefined) out.push({ icon: "roof", value: kwh(L, f.roof), unit: bs(L).units.kwhm2, label: T.roof, tone: "hot" });
+  if (f.win) out.push({ icon: "sun", value: kwh(L, mean(s.radWinter, f.win)!), unit: bs(L).units.kwhm2, label: fill(T.winterWall, { dir: dirLabel(L, f.win) }), tone: "cool" });
+  if (f.total && mainWalls(s).length >= 2) out.push({ icon: "energy", value: num(L, f.total.mwh, 1), unit: bs(L).units.mwh, label: fill(T.totalWall, { dir: dirLabel(L, f.total.d) }) });
+  return out;
+}
+
+export function skyTiles(L: Lang, s: BuildingStudy): Tile[] {
+  const T = bs(L).tiles, out: Tile[] = [];
+  const w = wallMean(s, s.svf);
+  if (w !== null) out.push({ icon: "wall", value: svf(L, w), label: T.svfWalls });
+  const roof = (s.area.roof ?? 0) > 0 ? mean(s.svf, "roof") : undefined;
+  if (roof !== undefined) out.push({ icon: "roof", value: svf(L, roof), label: T.svfRoof });
+  const g = mean(s.svf, "ground");
+  if (g !== undefined) {
+    out.push({ icon: "sky", value: svf(L, g), label: T.svfGround });
+    const low = areaShare(s, s.svf, "ground", (v) => v < LOW_SVF);
+    if (low !== null) out.push({ icon: "shade", value: share(L, low), label: T.svfLow });
+  }
+  return out;
+}
+
+export function windTiles(L: Lang, s: BuildingStudy, data: BookletData): Tile[] {
+  const T = bs(L).tiles, out: Tile[] = [];
+  const sw = data.wind.find((w) => w.season === "summer");
+  if (!sw || !Number.isFinite(sw.prevailingDeg)) return out;
+  out.push({ icon: "wind", value: compassShort(L, sw.prevailingDeg), label: fill(T.windFrom, { pct: pct(L, sw.prevailingPct) }) });
+  const sp = windSpeeds(s, data);
+  if (sp && Number.isFinite(sp.rows[1].summer)) out.push({ icon: "wind", value: num(L, sp.rows[1].summer, 1), unit: bs(L).units.ms, label: fill(T.roofSpeed, { h: num(L, sp.rows[1].z, 1) }) });
+  const win = facingWalls(sw.prevailingDeg, "windward").reduce((a, d) => a + (s.area[d] ?? 0), 0);
+  out.push({ icon: "wall", value: num(L, win), unit: bs(L).pvUnits.m2, label: T.windward, tone: "hot" });
+  if (sw.shamalPct > 0) out.push({ icon: "wind", value: pct(L, sw.shamalPct), label: T.shamal, tone: "warm" });
+  return out;
+}
+
+export function pvTiles(L: Lang, pv: SolarStudy): Tile[] {
+  const T = bs(L).tiles, out: Tile[] = [];
+  if (pv.kWp > 0 && pv.annual > 0) {
+    out.push({ icon: "panel", value: num(L, pv.annual), unit: bs(L).pvUnits.kWh, label: T.pvAnnual, tone: "warm" });
+    out.push({ icon: "energy", value: num(L, pv.kWp, 1), unit: bs(L).pvUnits.kWp, label: T.pvKWp });
+    out.push({ icon: "sun", value: num(L, pv.specific), unit: bs(L).pvUnits.perKWp, label: T.pvSpecific });
+  }
+  out.push({ icon: "roof", value: num(L, pv.usableArea), unit: bs(L).pvUnits.m2, label: fill(T.pvUsable, { roof: num(L, pv.roofArea) }) });
   return out;
 }
 
@@ -219,34 +304,34 @@ export function windSpeeds(s: BuildingStudy, data: BookletData): WindSpeeds | nu
 }
 
 /** Paragraphs of the wind page. `rosesPage`: the title of the climate page with the roses. */
-export function windText(L: Lang, s: BuildingStudy, data: BookletData, rosesPage: string): string[] {
-  const B = bs(L), P = B.windP, out: string[] = [];
+export function windText(L: Lang, s: BuildingStudy, data: BookletData, rosesPage: string): Line[] {
+  const B = bs(L), P = B.windP, out: Line[] = [];
   const sw = data.wind.find((w) => w.season === "summer"), ww = data.wind.find((w) => w.season === "winter");
   const dname = (d: WallDir) => (L.rtl ? B.groups[d] : B.groups[d].toLowerCase());
   if (sw) {
-    out.push(fill(P.prevailing, { dir: windDirName(L, sw.prevailingDeg), pct: pct(L, sw.prevailingPct) }));
-    if (sw.shamalPct > 0 && Number.isFinite(sw.shamalSpeed)) out.push(fill(P.shamal, { shamal: pct(L, sw.shamalPct), v: num(L, sw.shamalSpeed, 1) }));
+    out.push(ln("wind", fill(P.prevailing, { dir: windDirName(L, sw.prevailingDeg), pct: pct(L, sw.prevailingPct) })));
+    if (sw.shamalPct > 0 && Number.isFinite(sw.shamalSpeed)) out.push(ln("wind", fill(P.shamal, { shamal: pct(L, sw.shamalPct), v: num(L, sw.shamalSpeed, 1) })));
     const sum = (ds: WallDir[]) => ds.reduce((a, x) => a + (s.area[x] ?? 0), 0);
     const has = (ds: WallDir[]) => ds.filter((x) => (s.area[x] ?? 0) >= 0.5);
     // Areas count every wall within 45°; the names only the main walls (a 1 m² return is not named).
     const main = mainWalls(s);
     const win = has(facingWalls(sw.prevailingDeg, "windward")), lee = has(facingWalls(sw.prevailingDeg, "leeward"));
     const named = (ds: WallDir[]) => { const m = ds.filter((x) => main.includes(x)); return m.length ? m : ds; };
-    if (win.length) out.push(fill(P.windward, {
+    if (win.length) out.push(ln("wall", fill(P.windward, {
       area: num(L, sum(win)), walls: list(L, named(win).map(dname)),
       opp: num(L, sum(lee)), lwalls: lee.length ? list(L, named(lee).map(dname)) : "–",
-    }));
-    else out.push(P.noWindward);
-    out.push(P.cross);
+    })));
+    else out.push(ln("wall", P.noWindward));
+    out.push(ln("wind", P.cross));
     const sp = windSpeeds(s, data);
     if (sp) {
       const [st, roof, half] = sp.rows;
-      out.push(fill(roof.summer < st.summer ? P.speed : P.speedTall, { h: num(L, roof.z, 1), vr: num(L, roof.summer, 1), v10: num(L, st.summer, 1), hh: num(L, half.z, 1), vh: num(L, half.summer, 1) }));
+      out.push(ln("wind", fill(roof.summer < st.summer ? P.speed : P.speedTall, { h: num(L, roof.z, 1), vr: num(L, roof.summer, 1), v10: num(L, st.summer, 1), hh: num(L, half.z, 1), vh: num(L, half.summer, 1) })));
     }
-    if (sw.shamalPct >= DUST_SHAMAL_PCT) out.push(P.dust);
+    if (sw.shamalPct >= DUST_SHAMAL_PCT) out.push(ln("info", P.dust, "warm"));
   }
-  if (ww && Number.isFinite(ww.prevailingDeg)) out.push(fill(P.winter, { dir: windDirName(L, ww.prevailingDeg), pct: pct(L, ww.prevailingPct), v: num(L, ww.rose.meanSpeed, 1) }));
-  out.push(fill(P.roses, { page: rosesPage }));
+  if (ww && Number.isFinite(ww.prevailingDeg)) out.push(ln("wind", fill(P.winter, { dir: windDirName(L, ww.prevailingDeg), pct: pct(L, ww.prevailingPct), v: num(L, ww.rose.meanSpeed, 1) }), "cool"));
+  out.push(ln("info", fill(P.roses, { page: rosesPage })));
   return out;
 }
 
@@ -312,31 +397,31 @@ const MONTHS_EN = ["January", "February", "March", "April", "May", "June", "July
 const monthLong = (L: Lang, m: number) => (L.rtl ? L.A.months[m] : MONTHS_EN[m]);
 
 /** Paragraphs of the solar-energy page. `electricityKWh`: the energy page's yearly electricity, when it has one. */
-export function pvText(L: Lang, pv: SolarStudy, electricityKWh: number | null): string[] {
-  const B = bs(L), P = B.pvP, out: string[] = [];
-  out.push(fill(P.area, { roof: num(L, pv.roofArea), usable: num(L, pv.usableArea) }));
-  if (pv.usableArea < 0.9 * pv.roofArea) out.push(fill(P.rest, {}));
+export function pvText(L: Lang, pv: SolarStudy, electricityKWh: number | null): Line[] {
+  const B = bs(L), P = B.pvP, out: Line[] = [];
+  out.push(ln("panel", fill(P.area, { roof: num(L, pv.roofArea), usable: num(L, pv.usableArea) })));
+  if (pv.usableArea < 0.9 * pv.roofArea) out.push(ln("shade", fill(P.rest, {})));
   if (pv.rack) {
     const d = dirOf(pv.rack.azimuth);
-    out.push(fill(P.rack, { tilt: num(L, pv.rack.tilt), dir: L.rtl ? B.groups[d] : B.groups[d].toLowerCase(), gcr: pct(L, 100 * pv.rack.gcr) }));
+    out.push(ln("panel", fill(P.rack, { tilt: num(L, pv.rack.tilt), dir: L.rtl ? B.groups[d] : B.groups[d].toLowerCase(), gcr: pct(L, 100 * pv.rack.gcr) })));
   }
   if (pv.kWp > 0 && pv.annual > 0) {
-    out.push(fill(P.yield, { kWp: num(L, pv.kWp, 1), kwh: num(L, pv.annual), spec: num(L, pv.specific) }));
-    if (pv.usableArea < 0.9 * pv.roofArea && pv.allRoofKWh > pv.annual) out.push(fill(P.all, { all: num(L, pv.allRoofKWh) }));
+    out.push(ln("energy", fill(P.yield, { kWp: num(L, pv.kWp, 1), kwh: num(L, pv.annual), spec: num(L, pv.specific) }), "warm"));
+    if (pv.usableArea < 0.9 * pv.roofArea && pv.allRoofKWh > pv.annual) out.push(ln("panel", fill(P.all, { all: num(L, pv.allRoofKWh) })));
     const order = pv.monthly.map((v, m) => ({ v, m })).sort((a, b) => b.v - a.v);
     const top = order[0], low = order[order.length - 1];
-    out.push(fill(P.months, { top: monthLong(L, top.m), topV: num(L, top.v), low: monthLong(L, low.m), lowV: num(L, low.v) }));
+    out.push(ln("sun", fill(P.months, { top: monthLong(L, top.m), topV: num(L, top.v), low: monthLong(L, low.m), lowV: num(L, low.v) }), "warm"));
     if (electricityKWh !== null && electricityKWh > 0) {
       const p = (100 * pv.annual) / electricityKWh;
-      out.push(fill(p > 100 ? P.shareOver : P.share, { p: pct(L, p), e: num(L, electricityKWh) }));
+      out.push(ln("energy", fill(p > 100 ? P.shareOver : P.share, { p: pct(L, p), e: num(L, electricityKWh) })));
     }
   }
   // Without racks: what tilted panels would give (with racks the rows are already tilted).
   if (!pv.rack && pv.best.specific > pv.specific * 1.02) {
     const d = dirOf(pv.best.azimuth);
-    out.push(fill(P.tilt, { tilt: num(L, pv.best.tilt), dir: L.rtl ? B.groups[d] : B.groups[d].toLowerCase(), best: num(L, pv.best.specific) }));
+    out.push(ln("panel", fill(P.tilt, { tilt: num(L, pv.best.tilt), dir: L.rtl ? B.groups[d] : B.groups[d].toLowerCase(), best: num(L, pv.best.specific) })));
   }
-  out.push(fill(P.dust, { soil: pct(L, pv.soilingPct, 1) }));
+  out.push(ln("info", fill(P.dust, { soil: pct(L, pv.soilingPct, 1) })));
   return out;
 }
 

@@ -27,6 +27,8 @@ import { rackCoverage } from "../../solar/pvrun";
 import { defaultAzimuth } from "../../ui/analyses/pv";
 import { bs, dirOf, DUST_SHAMAL_PCT, guidelineNote, LOW_SVF, OPEN_ROOF_SVF, MAIN_WALL_SHARE, radCompare, SHADE_HOURS, tempNote, WINTER_SUN_HOURS, windNote } from "./building-text";
 import type { Guideline } from "./guidelines";
+import { drawGuideDiagram } from "./guide-diagrams";
+import { icon } from "./tiles";
 
 export const INK = "#1d2430", MUTED = "#5a6270", LINE = "#c3c9d2", GRID = "#e4e7eb", ACCENT = "#c8611e", SOFT = "#f3f4f6";
 
@@ -721,12 +723,18 @@ function page6(): PageSpec {
 
 // ------------------------------------------------------------------ page 7+: guidelines (paginated)
 
-interface Block { title: string; text: string; rule: string }
+interface Block { title: string; text: string; rule: string; note: string | null; g: Guideline }
 
-/** Height of one block as guidePage draws it (inner width = column width − 3 mm). */
+/** Side of a guideline's diagram, mm (guide-diagrams.ts), for a column of width w. */
+const diagSide = (w: number) => Math.max(28, Math.min(40, w * 0.2));
+const DIAG_GAP = 5;
+
+/** Height of one block as guidePage draws it: the diagram on the start side, the words beside it. */
 function blockHeight(g: CanvasRenderingContext2D, b: Block, w: number, ruleLabel: string) {
-  const iw = w - 3;
-  return paraHeight(g, b.title, iw, 3.1, 600) + paraHeight(g, b.text, iw, 2.55) + paraHeight(g, `${ruleLabel} ${b.rule}`, iw, 2.1) + 5;
+  const d = diagSide(w), iw = w - d - DIAG_GAP;
+  const words = paraHeight(g, b.title, iw, 3.1, 600) + 0.6 + paraHeight(g, b.text, iw, 2.55)
+    + (b.note ? 1.2 + paraHeight(g, b.note, iw - 5.6, 2.45) + 1.8 : 0) + 0.8 + paraHeight(g, `${ruleLabel} ${b.rule}`, iw, 2.0);
+  return Math.max(d + 1, words) + 6;
 }
 
 /**
@@ -752,16 +760,13 @@ export function placeBlocks(heights: number[], colH: number, nCols: number): num
 function guideGeometry(g: CanvasRenderingContext2D, L: Lang, W: number, H: number, first: boolean) {
   const land = W > H;
   const cw = land ? (W - 2 * M - 10) / 2 : W - 2 * M;
-  const intro = first ? paraHeight(g, L.S.guideIntro, W - 2 * M, 2.5) + 2 : 0;
+  const intro = first ? paraHeight(g, L.S.guideIntro, W - 2 * M, 2.5) + 3 : 0;
   return { cw, colH: H - 2 * M - HEAD - FOOT - intro, nCols: land ? 2 : 1 };
 }
 
 /** Splits the guidelines over pages of this size (measured with the page's own fonts and the same placement as guidePage). */
 export function paginateGuidelines(g: CanvasRenderingContext2D, L: Lang, data: BookletData, W: number, H: number, note?: (x: Guideline) => string | null): Block[][] {
-  const blocks: Block[] = data.guidelines.map((x) => {
-    const b = guidelineText(L, x), n = note?.(x);
-    return n ? { ...b, text: `${b.text}\n${n}` } : b;
-  });
+  const blocks: Block[] = data.guidelines.map((x) => ({ ...guidelineText(L, x), note: note?.(x) ?? null, g: x }));
   const pages: Block[][] = [];
   let i = 0;
   while (i < blocks.length) {
@@ -782,7 +787,7 @@ function guidePage(blocks: Block[], first: boolean): PageSpec {
     chrome(e, S.guideTitle);
     const c = content(e);
     let y = c.y;
-    if (first) y = para(e, S.guideIntro, c, y, 2.5, { color: MUTED }) + 2;
+    if (first) y = para(e, S.guideIntro, c, y, 2.5, { color: MUTED }) + 3;
     const columns = landscape(e) ? cols(e, { ...c, y, h: c.y + c.h - y }, [1, 1], 10) : [{ ...c, y, h: c.y + c.h - y }];
     const heights = blocks.map((b) => blockHeight(e.g, b, columns[0].w, S.rule));
     // Same placement as paginateGuidelines; if it ever disagrees, overflow into the last column.
@@ -791,14 +796,23 @@ function guidePage(blocks: Block[], first: boolean): PageSpec {
     for (const [bi, b] of blocks.entries()) {
       if (where[bi] !== ci) { ci = where[bi]; yy = columns[ci].y; }
       const cc = columns[ci];
-      const h = heights[bi];
-      e.g.fillStyle = ACCENT;
-      e.g.fillRect(L.rtl ? cc.x + cc.w - 0.8 : cc.x, yy + 1, 0.8, h - 3);
-      const inner = { x: L.rtl ? cc.x : cc.x + 3, w: cc.w - 3 };
-      yy = para(e, b.title, inner, yy, 3.1, { weight: 600 });
-      yy = para(e, b.text, inner, yy, 2.55);
-      yy = para(e, `${S.rule} ${b.rule}`, inner, yy, 2.1, { color: MUTED });
-      yy += 5;
+      const d = diagSide(cc.w);
+      // Diagram on the start side, framed lightly.
+      const dr: Rect = { x: L.rtl ? cc.x + cc.w - d : cc.x, y: yy + 0.5, w: d, h: d };
+      e.g.fillStyle = "#fafbfc"; e.g.fillRect(dr.x, dr.y, dr.w, dr.h);
+      e.g.strokeStyle = GRID; e.g.lineWidth = 0.2; e.g.setLineDash([]); e.g.strokeRect(dr.x, dr.y, dr.w, dr.h);
+      try { drawGuideDiagram(e, b.g, { x: dr.x + 1, y: dr.y + 1, w: d - 2, h: d - 2 }); } catch (err) { console.warn("booklet: guideline diagram failed", b.g.id, err); }
+      const inner = { x: L.rtl ? cc.x : cc.x + d + DIAG_GAP, w: cc.w - d - DIAG_GAP };
+      let ty = para(e, b.title, inner, yy, 3.1, { weight: 600 }) + 0.6;
+      ty = para(e, b.text, inner, ty, 2.55);
+      if (b.note) {
+        ty += 1.2;
+        icon(e, "building", L.rtl ? inner.x + inner.w - 3.8 : inner.x, ty + 0.4, 3.8, ACCENT);
+        ty = para(e, b.note, { x: L.rtl ? inner.x : inner.x + 5.6, w: inner.w - 5.6 }, ty, 2.45, { color: INK }) + 1.8;
+      }
+      para(e, `${S.rule} ${b.rule}`, inner, ty + 0.8, 2.0, { color: MUTED });
+      yy += heights[bi];
+      if (bi < blocks.length - 1 && where[bi + 1] === ci) hline(e.g, cc.x, cc.x + cc.w, yy - 3, GRID, 0.2);
     }
   }] };
 }
@@ -910,6 +924,12 @@ function withNote(spec: PageSpec, box: NoteBox): PageSpec {
   };
 }
 
+/** The note box's heading, led by the building icon; returns the y below. */
+function noteHead(e: PageEnv, inner: Rect): number {
+  icon(e, "building", e.L.rtl ? inner.x + inner.w - 3.6 : inner.x, inner.y + 0.1, 3.6, ACCENT);
+  return heading(e, bs(e.L).forBuilding, { ...inner, x: e.L.rtl ? inner.x : inner.x + 5, w: inner.w - 5 }, inner.y, 3);
+}
+
 function noteBox(text: (e: PageEnv) => string | null): NoteBox {
   return {
     height: (e) => { const t = text(e); return t ? 3 + 2 + 3.6 + 2.2 + paraHeight(e.g, t, e.W - 2 * M - 6, 2.5) + 2 : 0; },
@@ -920,7 +940,7 @@ function noteBox(text: (e: PageEnv) => string | null): NoteBox {
       g.fillStyle = SOFT; g.fillRect(r.x, r.y, r.w, r.h);
       g.fillStyle = ACCENT; g.fillRect(e.L.rtl ? r.x + r.w - 0.8 : r.x, r.y, 0.8, r.h);
       const inner = { x: r.x + 3, y: r.y + 1.5, w: r.w - 6, h: r.h };
-      const y = heading(e, bs(e.L).forBuilding, inner, inner.y, 3);
+      const y = noteHead(e, inner);
       para(e, t, inner, y - 1, 2.5);
     },
   };
@@ -946,7 +966,7 @@ const radNoteBox: NoteBox = {
     g.fillStyle = SOFT; g.fillRect(r.x, r.y, r.w, r.h);
     g.fillStyle = ACCENT; g.fillRect(L.rtl ? r.x + r.w - 0.8 : r.x, r.y, 0.8, r.h);
     const inner = { x: r.x + 3, y: r.y + 1.5, w: r.w - 6, h: r.h };
-    let y = heading(e, B.forBuilding, inner, inner.y, 3);
+    let y = noteHead(e, inner);
     y = para(e, B.notes.rad, inner, y - 1, 2.5) + 1.5;
     const tw = Math.min(inner.w, 150);
     table(e, { x: L.rtl ? inner.x + inner.w - tw : inner.x, w: tw }, y, [{ w: 1.4 }, { w: 1 }, { w: 1 }, { w: 0.8 }],

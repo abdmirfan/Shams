@@ -162,7 +162,7 @@ export function deriveGuidelines(b: Omit<BookletData, "guidelines">): Guideline[
     const tail: ExtraId = !sh.facades.S ? "winterSunNoShade" : sh.southWinterSunlit >= WINTER_SUN_OK ? "winterSunOk" : "winterSunLow";
     out.push({
       id: "winterSun",
-      vars: { A3: T.A3, solarPct: r0(pct(g.strategy.passiveSolar)), wS: r0(win.S), wE: r0(win.E), wW: r0(win.W), wN: r0(win.N), months: { months: M.months.flatMap((m, i) => (m.day === "C" ? [i + 1] : [])) }, sunlit: r0(100 * sh.southWinterSunlit), ratio: r2(sh.facades.S?.ratio ?? 0) },
+      vars: { A3: T.A3, solarPct: r0(pct(g.strategy.passiveSolar)), wS: r0(win.S), wE: r0(win.E), wW: r0(win.W), wN: r0(win.N), months: { months: M.months.flatMap((m, i) => (m.day === "C" ? [i + 1] : [])) }, sunlit: r0(100 * sh.southWinterSunlit), ratio: r2(sh.facades.S?.ratio ?? 0), decAlt: r0(sh.decNoonAlt) },
       rules: ["mahoney", "givoni92solar"], extra: [tail],
     });
   }
