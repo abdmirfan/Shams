@@ -326,3 +326,13 @@ Still open (need Irfan or a later stage):
 - Open: the system counts only cells reaching 80 % of the best unshaded yield (the tool's rule), which on a flat roof
   with parapets leaves a small area (example 02: 23 of 198 m²); the page also gives the whole-roof figure. Energy page
   is hidden (energyYear), so the share sentence was only unit-tested. Not checked on the Windows laptop.
+
+## Site booklet audit fixes (branch `fix-booklet`, 2026-12-18; audit BK-1/2/3/4/5/10)
+- Surfaces that see no sky (party walls, inner floors and walls of multi-storey/IFC models) are a "no sky" group: a wall
+  or roof cell counts only when it sees at least 5 % of the sky it would see in the open (`building.ts` `skyExposure`,
+  `EXPOSED_MIN`, from the radiation trace's own rays, no trees); they are out of every mean, area, ranking, note and the
+  solar roof, listed as their own table row and named on the sun and wind pages. Tables drop wall directions under 2 %
+  of the wall area. Duplex IFC: roof 226 m² at 1,020 kWh/m² (was 1,071 m² at 215); ex. 02 east/west 83/68 m².
+- Tiles measure number + unit (shrink to 70 %, else unit into the label); panel: no hidden energy page in the contents,
+  intro with a model, 300 DPI ≈ 20 MB, project name in the file name.
+- Open: up-facing exposed tops of hoods/slats and ground-level terraces still count as roof (no layer info on the grid).
