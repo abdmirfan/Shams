@@ -15,8 +15,8 @@ import { otherReleaseNotes, weatherElevationLimit, weatherMethod } from "./metho
 import { EN as BRIDGES_EN, AR as BRIDGES_AR } from "../architect/bridges/strings";
 import { EN as COND_EN, AR as COND_AR } from "../architect/condensation/strings";
 
-export type SectionId = "model" | "materials" | "sun" | "sunHours" | "radiation" | "pv" | "sky" | "solarAccess" | "trees" | "groundTemp" | "outdoorComfort" | "daylight" | "crossVent" | "energy" | "windrose" | "psychro" | "monthly" | "comfort" | "weather" | "future" | "carbon" | "bridges" | "condensation";
-export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "sunHours", "radiation", "pv", "sky", "solarAccess", "trees", "groundTemp", "outdoorComfort", "daylight", "crossVent", "energy", "windrose", "psychro", "monthly", "comfort", "weather", "future", "carbon", "bridges", "condensation"];
+export type SectionId = "model" | "materials" | "sun" | "sunHours" | "radiation" | "domes" | "pv" | "sky" | "solarAccess" | "trees" | "groundTemp" | "outdoorComfort" | "daylight" | "crossVent" | "energy" | "windrose" | "psychro" | "monthly" | "comfort" | "weather" | "future" | "carbon" | "bridges" | "condensation";
+export const SECTION_IDS: SectionId[] = ["model", "materials", "sun", "sunHours", "radiation", "domes", "pv", "sky", "solarAccess", "trees", "groundTemp", "outdoorComfort", "daylight", "crossVent", "energy", "windrose", "psychro", "monthly", "comfort", "weather", "future", "carbon", "bridges", "condensation"];
 
 export interface Validation {
   /** Four column titles: what, against what, cases, largest difference. */
@@ -65,6 +65,8 @@ export const SOURCES: Record<string, string> = {
   bourgeois08: "Bourgeois, D., Reinhart, C.F., Ward, G. (2008). Standard daylight coefficient model for dynamic daylighting simulations. Building Research & Information 36(1).",
   kasten66: "Kasten, F. (1966). A new table and approximation formula for the relative optical air mass. Archiv für Meteorologie, Geophysik und Bioklimatologie B14.",
   gendaymtx: "Ward, G. et al. Radiance 6.1 (LBNL), gendaymtx: sky matrix generator (BSD-style Radiance Software License 2.0). Used as the reference our sky is tested against.",
+  lbdome: "Ladybug Tools (documentation read 2026-12-18). Sky Dome, Radiation Dome and Radiation Rose components, ladybug-radiance 0.2.11 (read for what they show; the package was run only as a black box to make reference numbers; no Ladybug code is used).",
+  liujordan63: "Liu, B.Y.H., Jordan, R.C. (1963). The long-term average performance of flat-plate solar-energy collectors. Solar Energy 7(2). (Isotropic ground: a tilted plane sees ρ × global horizontal × (1 − cos β) / 2.)",
   lbrad: "Ladybug Tools (documentation read 2026-12-08). Incident Radiation and Cumulative Sky Matrix components (read for the method only; no Ladybug code is used).",
   ashrae1: "ASHRAE (2017). Handbook of Fundamentals, ch. 1 Psychrometrics.",
   hyland: "Hyland, R.W., Wexler, A. (1983). Formulations for the thermodynamic properties of the saturated phases of H2O. ASHRAE Transactions 89(2A).",
@@ -278,6 +280,31 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
             ["Sky patch layout (order, azimuths, solid angles)", "Ladybug's patch table (ladybug-core 0.44.36)", "[[145]] + [[577]]", "azimuth [[0°]]; Ladybug aims its rays up to [[1.8°]] lower (its top Tregenza row) at the centroids of its flat dome faces"],
           ],
           note: "Still to do on the laptop: the same model through Ladybug's Incident Radiation component (planned tolerance 2 % for open surfaces, 3 % for the average of a shaded grid).",
+        },
+      },
+      {
+        id: "domes",
+        title: "Sky dome, radiation dome and radiation rose",
+        method:
+          "Three drawings around the building that show where the sun's energy comes from, like Ladybug's Sky Dome, Radiation Dome and Radiation Rose. All three use the cumulative sky of the Radiation panel (same Perez sky on [[145]] or [[577]] patches, same period choice). The sky dome draws each patch's energy, i.e. what a surface facing that patch would get from it, in kWh/m² over the period or as an average in W/m² (divided by every hour of the period, night included, as Ladybug does). The radiation dome takes [[72]] directions around × [[18]] heights ([[0°]] to [[85°]] in [[5°]] steps) plus straight up, [[1,297]] in all (or [[36 × 9]], [[24 × 6]]); for each direction it adds up the energy on a small plane facing it: every patch in front of the plane gives its energy times the cosine of its angle to the plane's normal, and the ground below the horizon (the sky patches mirrored downwards) adds reflected light. The direction with the most energy is the best orientation of a small panel at that point; Noor writes it as the azimuth the panel faces and its tilt from horizontal (= [[90°]] − the normal's height). The radiation rose does the same for [[36]] directions around the horizon (or [[24]], [[16]], [[8]]), tilted up by a chosen angle ([[0°]] = walls). With obstruction on, one ray goes from the centre to every sky and ground patch (the Radiation panel's ray tracer, rays starting [[0.1 m]] off the point); a blocked patch gives nothing, as in Ladybug. At the model centre on the ground only the context layers block (the point is inside the building); at a clicked point everything blocks; on the roof (the model's highest point) the sky patches are tested and the ground patches stay open, because every downward ray would hit the roof under the point: that roof is taken as the reflecting ground (otherwise walls would lose about ρ × GHI / 2). The sky dome always shows the open sky. Ground-reflected light has two choices: Noor's uniform ground, which reflects ρ × the global horizontal radiation (the same as Radiation and gendaymtx), and Ladybug's convention, which these numbers imply reflects ρ × half the plain sum of the sky patches (worked out by comparing outputs; for the Baghdad year its reflected direct part is [[16 %]] lower and its reflected diffuse part [[15 %]] higher, walls get [[1–4 %]] less than with the uniform ground).",
+        sources: ["lbdome", "lbrad", "perez93", "tregenza87", "gendaymtx", "liujordan63", "epw", "era5"],
+        limits: [
+          "Values are for a point: a small plane at the centre, not a building's facade. A real facade is partly shaded by its own building; use Radiation for that.",
+          "One ray per patch centre decides whether a patch is seen, as in Ladybug: a patch half hidden counts as fully seen or fully blocked, so obstruction edges are blurred by about a patch ([[12°]], [[6°]] in high detail).",
+          "Noor aims at the Radiance patch centres; Ladybug aims at the centroids of its flat dome faces, up to [[1.8°]] lower. This alone makes near-horizontal directions differ by up to [[1.2 %]] (median [[0.4 %]]); the best orientation is the same.",
+          "Several drawings are placed side by side for reading, but all are computed at the one centre.",
+          "No reflections from the building or the neighbours, only from the ground; the ground reflectance is one number.",
+        ],
+        validation: {
+          head: ["What was compared", "Against", "Cases", "Largest difference"],
+          rows: [
+            ["Dome method with Ladybug's own sky and patch directions", "Ladybug 0.2.11 Radiation Dome and Rose, Baghdad year (run as a black box)", "[[1,297]] + [[325]] dome directions, rose of [[36]] and of [[24]] at [[45°]]", "[[0.03 %]] (kWh/m² and W/m², direct, diffuse, total); best orientation identical: azimuth [[180°]], normal [[55°]] up, [[2,315]] kWh/m²"],
+            ["Sky dome", "Ladybug Sky Dome", "[[145]] patches", "[[0.42 %]] (Ladybug reads gendaymtx's 3-digit text output; our sky: [[0.41 %]], median [[0.07 %]])"],
+            ["Radiation dome, our sky and patch centres", "Ladybug Radiation Dome", "[[1,297]] directions", "with Ladybug's ground: [[1.15 %]] (median [[0.43 %]]), rose [[0.69 %]]; with the uniform ground: [[3.8 %]] (median [[0.64 %]], the ground term); best [[2,319]] vs [[2,315]] kWh/m²"],
+            ["Ladybug and Radiance 6", "gendaymtx 6.1a output read by Ladybug 0.2.11", "[[1]] header line", "Ladybug skips a fixed header length; with Radiance 6's extra LATLONG line it reads the ground as patch 0 and drops the zenith. The references above use the header it expects; fed its shifted sky, our method gives its shifted numbers to [[0.02 %]]"],
+            ["Obstruction", "A slab over the point; a wall to the south (north angle [[30°]])", "[[2]]", "zenith patch blocked, straight-up value below [[75 %]]; south-facing wall value below half, north-facing unchanged"],
+          ],
+          note: "Tests: test/domes.test.ts; reference files and how they were made: test/fixtures/ladybug-domes/README.md.",
         },
       },
       {
@@ -733,9 +760,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
     ],
     planned: {
       title: "Planned analyses",
-      items: [
-        "Sky dome and radiation rose (they reuse the radiation sky): next.",
-      ],
+      items: [],
     },
     weather: { creditTitle: "Data credit (CC-BY-4.0)", ...era5Credit },
   },
@@ -849,6 +874,31 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
             ["ترتيب رقع السماء (الترتيب، السمت، الزوايا المجسمة)", "جدول رقع Ladybug (ladybug-core 0.44.36)", "[[145]] + [[577]]", "السمت [[0°]]؛ يوجّه Ladybug أشعته أخفض بما يصل إلى [[1.8°]] (صف Tregenza الأعلى) نحو مراكز أوجه قبّته المستوية"],
           ],
           note: "ما زال مطلوباً على الحاسوب المحمول: تمرير النموذج نفسه في مكوّن Incident Radiation في Ladybug (التفاوت المخطط له [[2 %]] للأسطح المكشوفة و[[3 %]] لمتوسط شبكة مظلّلة).",
+        },
+      },
+      {
+        id: "domes",
+        title: "قبة السماء وقبة الإشعاع ووردة الإشعاع",
+        method:
+          "ثلاثة رسوم حول المبنى تُظهر من أين تأتي طاقة الشمس، مثل مكوّنات Sky Dome وRadiation Dome وRadiation Rose في Ladybug. تستعمل الثلاثة السماء التراكمية نفسها في لوحة الإشعاع (سماء Perez على [[145]] أو [[577]] رقعة، واختيار الفترة نفسه). ترسم قبة السماء طاقة كل رقعة، أي ما يتلقاه منها سطح متجه إليها، بالكيلوواط ساعة/م² خلال الفترة أو متوسطاً بالواط/م² (مقسوماً على كل ساعات الفترة ومنها ساعات الليل، كما يفعل Ladybug). وتأخذ قبة الإشعاع [[72]] اتجاهاً حول الأفق × [[18]] ارتفاعاً (من [[0°]] إلى [[85°]] بخطوة [[5°]]) والاتجاه الرأسي، أي [[1,297]] اتجاهاً (أو [[36 × 9]] و[[24 × 6]])؛ ولكل اتجاه تجمع الطاقة على سطح صغير متجه إليه: كل رقعة أمام السطح تعطي طاقتها مضروبة في جيب تمام زاويتها مع العمودي على السطح، والأرض تحت الأفق (رقع السماء معكوسة إلى الأسفل) تضيف الضوء المنعكس. والاتجاه الأكثر طاقة هو أفضل توجيه للوح صغير عند تلك النقطة؛ ويكتبه نور سمتاً يتجه إليه اللوح وميلاً عن الأفق (= [[90°]] − ارتفاع العمودي). وتفعل وردة الإشعاع الشيء نفسه لـ[[36]] اتجاهاً حول الأفق (أو [[24]] أو [[16]] أو [[8]]) بميل إلى الأعلى تختاره ([[0°]] = جدران). ومع تفعيل الحجب ينطلق شعاع واحد من المركز نحو كل رقعة سماء وأرض (متتبع الأشعة في لوحة الإشعاع، والأشعة تبدأ على بعد [[0.1 m]] من النقطة)؛ والرقعة المحجوبة لا تعطي شيئاً، كما في Ladybug. عند مركز النموذج على الأرض تحجب طبقات السياق وحدها (فالنقطة داخل المبنى)؛ وعند نقطة منقورة يحجب كل شيء؛ أما على السطح (أعلى نقطة في النموذج) فتُختبر رقع السماء وتبقى رقع الأرض مكشوفة، لأن كل شعاع نازل يصيب السطح تحت النقطة مباشرة: فيُعدّ هذا السطح هو الأرض العاكسة (وإلا فقدت الجدران نحو ρ × GHI / 2). وتُظهر قبة السماء السماء المكشوفة دائماً. وللضوء المنعكس من الأرض خياران: أرض نور المنتظمة التي تعكس ρ × الإشعاع الأفقي الكلي (كما في الإشعاع وgendaymtx)، واصطلاح Ladybug الذي تدل أرقامه على أنه يعكس ρ × نصف المجموع البسيط لرقع السماء (استُنتج بمقارنة المخرجات؛ في سنة بغداد يقل الجزء المباشر المنعكس فيه [[16 %]] ويزيد المنتشر المنعكس [[15 %]]، وتنال الجدران أقل بـ[[1–4 %]] مما مع الأرض المنتظمة).",
+        sources: ["lbdome", "lbrad", "perez93", "tregenza87", "gendaymtx", "liujordan63", "epw", "era5"],
+        limits: [
+          "القيم لنقطة: سطح صغير في المركز، لا واجهة مبنى. فالواجهة الحقيقية يظلّل المبنى نفسه جزءاً منها؛ استعمل لوحة الإشعاع لذلك.",
+          "شعاع واحد نحو مركز كل رقعة يقرر هل تُرى، كما في Ladybug: الرقعة المحجوبة نصفها تُحتسب مرئية كلها أو محجوبة كلها، فتتّسع حواف الحجب بقدر رقعة تقريباً ([[12°]]، و[[6°]] في الدقة العالية).",
+          "يوجّه نور أشعته إلى مراكز رقع Radiance، ويوجّهها Ladybug إلى مراكز أوجه قبته المستوية، أخفض بما يصل إلى [[1.8°]]. وهذا وحده يجعل الاتجاهات القريبة من الأفق تختلف حتى [[1.2 %]] (الوسيط [[0.4 %]])؛ أما أفضل توجيه فهو نفسه.",
+          "تُوضع الرسوم المتعددة جنباً إلى جنب لسهولة القراءة، لكنها كلها محسوبة عند المركز نفسه.",
+          "لا انعكاسات من المبنى أو الجيران، من الأرض فقط؛ وانعكاسية الأرض رقم واحد.",
+        ],
+        validation: {
+          head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],
+          rows: [
+            ["طريقة القبة بسماء Ladybug واتجاهات رقعه نفسها", "Radiation Dome وRose في Ladybug 0.2.11، سنة بغداد (شُغّل صندوقاً أسود)", "[[1,297]] + [[325]] اتجاهاً للقبة، ووردة من [[36]] ومن [[24]] بميل [[45°]]", "[[0.03 %]] (كيلوواط ساعة/م² وواط/م²، مباشر ومنتشر وكلي)؛ وأفضل توجيه مطابق: السمت [[180°]]، والعمودي [[55°]] فوق الأفق، [[2,315]] كيلوواط ساعة/م²"],
+            ["قبة السماء", "Sky Dome في Ladybug", "[[145]] رقعة", "[[0.42 %]] (يقرأ Ladybug مخرجات gendaymtx النصية بثلاثة أرقام؛ وبسمائنا: [[0.41 %]]، والوسيط [[0.07 %]])"],
+            ["قبة الإشعاع بسمائنا ومراكز رقعنا", "Radiation Dome في Ladybug", "[[1,297]] اتجاهاً", "مع أرض Ladybug: [[1.15 %]] (الوسيط [[0.43 %]])، والوردة [[0.69 %]]؛ ومع الأرض المنتظمة: [[3.8 %]] (الوسيط [[0.64 %]]، من حد الأرض)؛ وأفضل قيمة [[2,319]] مقابل [[2,315]] كيلوواط ساعة/م²"],
+            ["Ladybug وRadiance 6", "مخرجات gendaymtx 6.1a كما يقرؤها Ladybug 0.2.11", "سطر ترويسة واحد", "يتخطى Ladybug طولاً ثابتاً من الترويسة؛ ومع سطر LATLONG الإضافي في Radiance 6 يقرأ الأرض على أنها الرقعة 0 ويُسقط الرقعة الرأسية. المراجع أعلاه بالترويسة التي يتوقعها؛ وبسمائه المزاحة تعطي طريقتنا أرقامه المزاحة بفرق [[0.02 %]]"],
+            ["الحجب", "بلاطة فوق النقطة؛ جدار إلى الجنوب (زاوية الشمال [[30°]])", "[[2]]", "الرقعة الرأسية محجوبة، والقيمة نحو الأعلى أقل من [[75 %]]؛ وقيمة الجدار المتجه جنوباً أقل من النصف، والمتجه شمالاً لم يتغير"],
+          ],
+          note: "الاختبارات: test/domes.test.ts؛ ملفات المرجع وطريقة إنتاجها: test/fixtures/ladybug-domes/README.md.",
         },
       },
       {
@@ -1270,9 +1320,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
     ],
     planned: {
       title: "تحليلات مخطط لها",
-      items: [
-        "قبة السماء ووردة الإشعاع (تعيدان استخدام سماء الإشعاع): قريباً.",
-      ],
+      items: [],
     },
     weather: { creditTitle: "إسناد البيانات (CC-BY-4.0)", ...era5Credit },
   },
