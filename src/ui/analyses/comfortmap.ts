@@ -42,6 +42,11 @@ export type ComfortShow = "utci" | "utciMax" | "heatHours" | "vsOpen" | "mrt" | 
 export type ComfortTerrain = "open" | "suburbs" | "city";
 const SHOWS: ComfortShow[] = ["utci", "utciMax", "heatHours", "vsOpen", "mrt", "mrtMax", "pet", "petMax"];
 /** Map choices that show one hour. */
+/** CSV value column per result, with its unit (EXP-8). */
+export const CSV_COLUMN: Record<ComfortShow, string> = {
+  utci: "utci_c", utciMax: "utci_max_c", heatHours: "strong_heat_stress_hours", vsOpen: "utci_minus_open_ground_c",
+  mrt: "mrt_c", mrtMax: "mrt_max_c", pet: "pet_c", petMax: "pet_max_c",
+};
 const HOURLY: ComfortShow[] = ["utci", "mrt", "vsOpen", "pet"];
 const TERRAINS: ComfortTerrain[] = ["open", "suburbs", "city"];
 const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
@@ -332,7 +337,7 @@ export class ComfortMapPanel implements AnalysisPanel {
       },
       csv: {
         title: `outdoor comfort, ${this.resultLabel(r)}, one row per person point (${PERSON_HEIGHT} m above the ground cell)`,
-        columns: ["kind", "layer", "x_m", "y_m", "z_m", "nx", "ny", "nz", "area_m2", r.used.show],
+        columns: ["kind", "layer", "x_m", "y_m", "z_m", "nx", "ny", "nz", "area_m2", CSV_COLUMN[r.used.show]],
         digits: 2,
         comments: this.csvComments(r),
         normals: "Normals: of the ground cell under each person",

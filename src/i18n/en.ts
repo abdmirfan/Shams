@@ -186,7 +186,7 @@ export const en = {
     needResults: "Run Sun Hours or Radiation first: the CSV holds the results on screen, one row per cell.", legendNote: "The legend is drawn when Sun Hours or Radiation results are shown.",
     transparentNote: "No background or sky, ready for boards in Photoshop, Illustrator or InDesign. Lines are drawn for a light page.",
     pdfNote: "Studio sheet: the current 3D view, the results map on screen (sun hours or radiation) with its legend, a method note and the data credits.",
-    csvNote: "One row per cell: kind, layer, x y z (m), normal, area (m²), and the value on screen (sun hours or radiation). UTF-8, opens in Excel.",
+    csvNote: "One row per cell: kind, layer, x y z (m), normal, area (m²), and the value on screen (sun hours, radiation, solar yield, ground temperature or comfort, whichever result is showing). UTF-8, opens in Excel.",
     dialogTitle: "Export", fileView: "View", fileSheet: "Sheet", fileSunHours: "Sun hours",
     busy: "Exporting… the view comes back when it finishes.",
     source: "Export", srcView: "3D view", srcChart: "Climate chart", pdfPage: "PDF page", chartTitle: "Export this chart",
