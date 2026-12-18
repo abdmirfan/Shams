@@ -75,11 +75,12 @@ describe("IMP-1: OBJ layers from g, objects from o", () => {
 describe("IMP-7: context words as whole words", () => {
   it("context: ground, terrain, roads and their Arabic words; not inside other words", () => {
     for (const n of ["Ground", "Terrain", "Landscape", "Topography", "Street", "Streets", "Roads", "Trees", "NeighbourBuildings", "Context_Ground",
-      "Surroundings", "house - site", "IfcSite", "محيط_ارض", "الأرض", "أرض", "شارع", "الشوارع", "اشجار", "مباني_مجاورة", "TERRAIN"]) {
+      "Surroundings", "house - site", "IfcSite", "محيط_ارض", "الأرض", "أرض", "شارع", "الشوارع", "اشجار", "مباني_مجاورة", "TERRAIN",
+      "NEIGHBOURBUILDINGS", "existingbuildings", "CONTEXT_BLDGS", "ExistingBldgs", "siteplan", "Toposurface", "treesmass", "مباني مجاورين", "المجاورون", "المباني المحيطة", "مواقع"]) {
       expect(defaultRole(n), n).toBe("context");
     }
     for (const n of ["Composite", "Ground Floor", "Ground Floor / IfcWall", "GroundFloor", "Courtyard_Ground", "ارضية_الحوش", "الطابق الأرضي", "Building_A",
-      "Streetlight", "Treehouse", "Glazing", "Water"]) {
+      "Streetlight", "Treehouse", "Glazing", "Water", "Parasite", "Opposite", "Groundfloor", "GROUNDFLOORSLAB", "streetfurniture", "أرضي", "ارضيات"]) {
       expect(defaultRole(n), n).toBe("analysis");
     }
   });
@@ -125,6 +126,41 @@ describe("IMP-2: ground reference and ground level", () => {
     expect(box.max.z).toBeCloseTo(3, 4);
     expect(modelGroundZ(m.root)).toBe(0);
     expect(groundLevelMetres(r)).toBeCloseTo(0, 6);
+  });
+
+  it("IFC: a ground storey at +180 mm under a georeferenced site (35 m, far from the origin) is z = 0", async () => {
+    const text = tinyIfc(
+      ["#31=IFCLOCALPLACEMENT($,#21);", "#31=IFCLOCALPLACEMENT($,#32);\n#32=IFCAXIS2PLACEMENT3D(#33,$,$);\n#33=IFCCARTESIANPOINT((450000000.,4000000000.,35000.));"],
+      ["'Ground Floor',$,$,#51,$,$,.ELEMENT.,0.);", "'EG',$,$,#51,$,$,.ELEMENT.,180.);"],
+      ["#51=IFCLOCALPLACEMENT(#41,#21);", "#51=IFCLOCALPLACEMENT(#41,#52);\n#52=IFCAXIS2PLACEMENT3D(#53,$,$);\n#53=IFCCARTESIANPOINT((0.,0.,180.));"],
+      ["ENDSEC;\nEND-ISO", [
+        "#200=IFCBUILDINGSTOREY('3YvctVUKr0kugbFTf53O9X',$,'UG',$,$,#201,$,$,.ELEMENT.,-3000.);",
+        "#201=IFCLOCALPLACEMENT(#41,#202);",
+        "#202=IFCAXIS2PLACEMENT3D(#203,$,$);",
+        "#203=IFCCARTESIANPOINT((0.,0.,-3000.));",
+        "#204=IFCRELAGGREGATES('6YvctVUKr0kugbFTf53O9X',$,$,$,#40,(#200));",
+        "#210=IFCWALL('7YvctVUKr0kugbFTf53O9X',$,'Basement wall',$,$,#211,#72,$,.STANDARD.);",
+        "#211=IFCLOCALPLACEMENT(#201,#21);",
+        "#212=IFCRELCONTAINEDINSPATIALSTRUCTURE('AYvctVUKr0kugbFTf53O9X',$,$,$,(#210),#200);",
+        "ENDSEC;\nEND-ISO",
+      ].join("\n")],
+    );
+    const m = await ifc(text);
+    expect(m.report.groundAuto?.storey).toBe("EG");
+    let floor: THREE.Box3 | null = null, wall: THREE.Box3 | null = null;
+    m.root.updateMatrixWorld(true);
+    m.root.traverse((o) => {
+      if (!(o as THREE.Mesh).isMesh) return;
+      const b = new THREE.Box3().setFromObject(o);
+      if (/Floor|IfcSlab/.test(o.name) || o.parent?.name.includes("IfcSlab")) floor = floor ? floor.union(b) : b;
+      if (b.min.z < -1) wall = wall ? wall.union(b) : b;
+    });
+    const all = new THREE.Box3().setFromObject(m.root);
+    // The EG slab (0..200 mm in EG) starts at the ground; the UG wall is 3.18 m below it.
+    expect(all.min.z).toBeCloseTo(-3.18, 3);
+    expect(wall).not.toBeNull();
+    expect(m.report.belowGround).toBeCloseTo(3.18, 3);
+    expect(all.max.z).toBeCloseTo(3, 3); // EG wall 3 m tall from the ground
   });
 
   it("the user's ground level moves the model and is kept through units changes", async () => {
@@ -179,6 +215,58 @@ describe("IMP-2: ground reference and ground level", () => {
   });
 });
 
+describe("IMP-2 review: ground cells and below-ground cells with the ground at the top of the floor slab", () => {
+  const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) =>
+    new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2).toNonIndexed();
+  const mesh = (g: THREE.BufferGeometry, ctx = false) => { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial()); if (ctx) m.userData.role = "context"; return m; };
+  const count = (g: { count: number; centroids: Float32Array }, f: (x: number, y: number, z: number) => boolean) => {
+    let n = 0;
+    for (let i = 0; i < g.count; i++) if (f(g.centroids[3 * i], g.centroids[3 * i + 1], g.centroids[3 * i + 2])) n++;
+    return n;
+  };
+
+  it("a hollow two-storey house of closed slabs and walls (IFC-like): no ground cells inside it", () => {
+    const root = new THREE.Group();
+    root.userData.groundZ = 0;
+    // Ground-floor slab with its top at the ground (z 0), first floor slab, roof, four walls: each a closed solid.
+    for (const g of [box(0, 0, -0.3, 10, 8, 0), box(0, 0, 3, 10, 8, 3.3), box(0, 0, 6.3, 10, 8, 6.6),
+      box(0, 0, 0, 10, 0.3, 6.3), box(0, 7.7, 0, 10, 8, 6.3), box(0, 0.3, 0, 0.3, 7.7, 6.3), box(9.7, 0.3, 0, 10, 7.7, 6.3)]) root.add(mesh(g));
+    root.add(mesh(box(-10, -10, -0.05, 20, 18, 0), true)); // a site surface around it (context)
+    root.add(mesh(box(-5, 2, 0, -4, 3, 4), true)); // a tree trunk-crown block on the site: cells beside it stay
+    const p = prepareAnalysis({ meshes: collectMeshInputs(root), cellSize: 0.5, ground: true, groundZ: modelGroundZ(root) });
+    const ground = p.grids.find((g) => g.kind === "ground")!;
+    expect(count(ground, (x, y) => x > 0 && x < 10 && y > 0 && y < 8)).toBe(0);
+    expect(count(ground, (x, y) => x < -0.5 || x > 10.5 || y < -0.5 || y > 8.5)).toBeGreaterThan(500);
+  });
+
+  it("a sunken courtyard keeps its results and is not ground; a covered basement and the earth get none", () => {
+    const root = new THREE.Group();
+    root.userData.groundZ = 0;
+    // House 20 x 20 m, basement to -3 m under the north half; a sunken courtyard 6 x 6 m, 2 m deep, open to the sky.
+    root.add(mesh(box(0, 0, 0, 20, 20, 0.3))); // ground floor slab over all but the courtyard is cut below
+    root.add(mesh(box(0, 10, -3, 20, 20, -2.7))); // basement floor
+    for (const g of [box(0, 10, -3, 0.3, 20, 0), box(19.7, 10, -3, 20, 20, 0), box(0, 19.7, -3, 20, 20, 0), box(0, 10, -3, 20, 10.3, 0)]) root.add(mesh(g)); // basement walls
+    root.add(mesh(box(0, 0, 0.3, 20, 20, 6))); // the house above
+    // Courtyard south of the house: floor at -2, retaining walls around it, a ramp-less pit.
+    root.add(mesh(box(5, -8, -2.3, 11, -2, -2))); // courtyard floor
+    for (const g of [box(4.7, -8.3, -2.3, 5, -1.7, 0), box(11, -8.3, -2.3, 11.3, -1.7, 0), box(4.7, -8.3, -2.3, 11.3, -8, 0), box(4.7, -2, -2.3, 11.3, -1.7, 0)]) root.add(mesh(g));
+    const p = prepareAnalysis({ meshes: collectMeshInputs(root), cellSize: 0.5, ground: true, groundZ: modelGroundZ(root) });
+    const surface = p.grids.find((g) => g.kind === "surface")!;
+    const ground = p.grids.find((g) => g.kind === "ground")!;
+    // Courtyard floor (top faces at -2) keeps its cells.
+    expect(count(surface, (x, y, z) => Math.abs(z + 2) < 0.01 && x > 5 && x < 11 && y > -8 && y < -2)).toBeGreaterThan(100);
+    // Courtyard walls facing into it keep theirs too.
+    expect(count(surface, (x, y, z) => z < -0.5 && z > -2 && Math.abs(x - 5) < 0.01)).toBeGreaterThan(5);
+    // Basement (covered) and the outside of its walls in the earth: none.
+    expect(count(surface, (x, y, z) => z < -0.1 && y > 9)).toBe(0);
+    // Nothing on the outer faces of the courtyard's retaining walls (in the earth).
+    expect(count(surface, (x, y, z) => z < -0.1 && Math.abs(x - 4.7) < 0.01)).toBe(0);
+    // Ground cells over the courtyard void are not ground; around it they are.
+    expect(count(ground, (x, y) => x > 5.3 && x < 10.7 && y > -7.7 && y < -2.3)).toBe(0);
+    expect(count(ground, (x, y) => y < -9)).toBeGreaterThan(50);
+  });
+});
+
 describe("IMP-3: IFC true north", () => {
   it("TrueNorth (0.602, 0.799) as in ifc4rac: -37°, so true north in model axes is that direction", async () => {
     const m = await ifc(tinyIfc(["#20=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#21,$);", "#20=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#21,#25);\n#25=IFCDIRECTION((0.601815023152052,0.79863551004729));"]));
@@ -197,6 +285,14 @@ describe("IMP-3: IFC true north", () => {
     // Grid north in model axes: the model x axis is 60° counter-clockwise from east.
     expect(n[0]).toBeCloseTo(Math.sin(Math.PI / 3), 6);
     expect(n[1]).toBeCloseTo(0.5, 6);
+  });
+  it("a TrueNorth along +Y (exporter default (6E-17, 1)) does not hide the IfcMapConversion", async () => {
+    const text = tinyIfcWith([
+      "#300=IFCPROJECTEDCRS('EPSG:32760',$,$,$,$,$,$);",
+      "#301=IFCMAPCONVERSION(#20,#300,729013.35,9063992.68,1.3,0.4999999999999999,0.8660254037844387,$);",
+    ].join("\n")).replace("#20=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#21,$);", "#20=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#21,#25);\n#25=IFCDIRECTION((6.123233995736766E-17,1.));");
+    expect(text).toContain("#25=IFCDIRECTION");
+    expect((await ifc(text)).report.northFromFile).toEqual({ angle: -60, source: "mapConversion" });
   });
   it("no TrueNorth or one along +Y: nothing is set", async () => {
     expect((await ifc(tinyIfc())).report.northFromFile).toBeUndefined();
