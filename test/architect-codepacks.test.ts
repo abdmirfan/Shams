@@ -288,7 +288,7 @@ describe("envelope check", () => {
     expect(row("uk.adl2-2021.t4-1.ground-floor")).toMatchObject({ verdict: null, why: "groundFloor" });
     expect(row("uk.adl2-2021.t4-1.window")).toMatchObject({ verdict: null, why: "wholeWindow" });
     expect(row("uk.adl2-2026.t3-1.wall").inForce).toBe("notYet");
-    expect(row("cibse.tm52.c1.share")).toMatchObject({ verdict: null, why: "status" });
+    expect(row("cibse.tm52.c1.share")).toBeUndefined(); // its tool (overheating check) is hidden: no row
     expect(rep.rows.some((r) => r.req.id.startsWith("uk.adl1"))).toBe(false); // dwelling rows hidden
     expect(rep.hidden).toBeGreaterThan(0);
   });

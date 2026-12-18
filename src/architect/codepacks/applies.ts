@@ -1,4 +1,5 @@
 /** Whether a requirement applies to the project (building type, pack option, zone, date). */
+import { isAnalysisHidden } from "../../ui/analyses/hidden";
 import { optionValue, type CodePackSettings } from "./active";
 import type { CodePack, Requirement } from "./types";
 import { zoneMatches, type ZoneResult } from "./zones";
@@ -44,3 +45,20 @@ export function applies(p: CodePack, r: Requirement, c: ApplyContext): boolean {
 }
 
 export const todayIso = (d = new Date()) => d.toISOString().slice(0, 10);
+
+/**
+ * Rows whose check is run by a tool that is hidden (src/ui/analyses/hidden.ts) are not listed: LEED
+ * daylight and EN 17037 (daylight, green-building pre-checks), TM52/TM59 (overheating). They come
+ * back with the tool.
+ */
+const CHECK_TOOLS: [RegExp, string[]][] = [
+  [/^(leed|en17037)\./, ["daylight", "greenPrechecks"]],
+  [/^tm5[29]\./, ["overheatingCheck"]],
+];
+
+export function checkIsHidden(check: string): boolean {
+  return CHECK_TOOLS.some(([re, ids]) => re.test(check) && ids.every(isAnalysisHidden));
+}
+
+/** True while the tools that the pack texts name (daylight, overheating, green-building pre-checks) are all hidden. */
+export const packTextsHidden = () => ["daylight", "overheatingCheck", "greenPrechecks"].every(isAnalysisHidden);

@@ -24,7 +24,7 @@ import { safeFileName } from "../project/format";
 import { csvParts, resultCsvBlob } from "../export/csv";
 import { APP_VERSION, CMIP6_ACKNOWLEDGEMENT, CMIP6_CREDIT, ERA5_CITATION, ERA5_CREDIT, SARAH_CREDIT, satelliteRelease } from "../export/credits";
 import type { FutureClimateInfo } from "../project/futureclimate";
-import { ARCTIC_GRADIENT, iso, LIGHT_GRADIENT, parseCssGradient, type GradientStops, type LegendSpec } from "../export/draw2d";
+import { ARCTIC_GRADIENT, iso, legendSize, LIGHT_GRADIENT, parseCssGradient, type GradientStops, type LegendSpec } from "../export/draw2d";
 import { exportImage } from "../export/image";
 import { DPIS, estimateBytes, formatBytes, PAPERS, resolveSize, sizeProblem, type ExportFormat, type Orientation, type Paper } from "../export/paper";
 import { nextTask, type RenderEnv } from "../export/render";
@@ -360,7 +360,10 @@ export class ExportTool {
   private legendSpec(): LegendSpec | null {
     const r = this.host.results();
     if (!r) return null;
-    return { legend: r.legend, title: r.legendTitle, sub: iso(r.label), zeroLabel: r.legend.zeroColor ? r.zeroLabel : undefined };
+    const main: LegendSpec = { legend: r.legend, title: r.legendTitle, sub: iso(r.label), zeroLabel: r.legend.zeroColor ? r.zeroLabel : undefined };
+    // Two scales on screen (sky dome and radiation dome): the sky dome's first, as on screen, sharing the subtitle.
+    if (r.skyLegend) return { legend: r.skyLegend.legend, title: r.skyLegend.title, sub: main.sub, also: { ...main, sub: undefined } };
+    return main;
   }
 
   private northDir() {
@@ -544,6 +547,7 @@ export class ExportTool {
     const SH = L.sunHours;
     const hrs = (v: number) => `${iso(v.toLocaleString("en-US", { minimumFractionDigits: r?.decimals ?? 1, maximumFractionDigits: r?.decimals ?? 1 }))} ${r?.unit ?? T.hUnit}`;
     const stats: [string, string][] = r ? [
+      ...(r.headline ?? []).map(([k, v]) => [k, iso(v)] as [string, string]),
       [SH.mean, hrs(r.stats.mean)],
       ...(r.stats.surfaceMean != null && r.stats.groundMean != null ? [[SH.meanSurface, hrs(r.stats.surfaceMean)], [SH.meanGround, hrs(r.stats.groundMean)]] as [string, string][] : []),
       [SH.min, hrs(r.stats.min)],
@@ -584,8 +588,11 @@ export class ExportTool {
       if (model) box.union(new THREE.Box3().setFromObject(model.root));
       const mm = paperMm(s.pdfPaper, s.pdfOrientation);
       const lay = sheetLayout(mm.w, mm.h, true);
-      // Keep the legend's corner free: it is about 32 design units wide.
-      const cam = mapCamera(box, this.northDir(), lay.map!.w / lay.map!.h, Math.min(0.4, (32 * lay.u) / lay.map!.w), lang() === "ar");
+      // Keep the legend's corner free: measure the legend as the sheet will draw it (same scale as exportSheet's overlay).
+      const spec = this.legendSpec()!;
+      const kk = 10, probe = document.createElement("canvas").getContext("2d")!;
+      const legendMm = legendSize(probe, spec, (2.4 * lay.u * kk) / 11.5).w / kk + 2 * 3 * lay.u;
+      const cam = mapCamera(box, this.northDir(), lay.map!.w / lay.map!.h, Math.min(0.45, (legendMm * 1.05) / lay.map!.w), lang() === "ar");
       const centre = box.getCenter(new THREE.Vector3());
       map = {
         camera: cam, results: { root: r.root, visible: true }, legend: this.legendSpec()!,

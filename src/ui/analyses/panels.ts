@@ -52,9 +52,20 @@ export class AnalysisPanels {
     for (const [id, p] of this.panels) p.setActive?.(id === this.shown);
   }
 
+  /** Hides every panel's results (kept) without changing which result tool counts as the shown one: the Sun & Shadows panel covers them (DOME-3). */
+  hideAllResults() {
+    for (const p of this.panels.values()) p.setActive?.(false);
+  }
+
   render(rail: string, el: HTMLElement) {
     const m = this.module(rail);
+    this.leavePanels(m?.id ?? null);
     if (m) this.panel(m).render(el);
+  }
+
+  /** The side panel shows something else than the analysis panel `except`: the others must not draw into it any more. */
+  leavePanels(except: string | null = null) {
+    for (const [id, p] of this.panels) if (id !== except) p.leavePanel?.();
   }
 
   /** Export data of the panel on screen (null when none is shown or it has no result). */

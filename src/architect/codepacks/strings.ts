@@ -37,6 +37,10 @@ export interface KStrings {
   candidate: string;
   noRows: string;
   defaultsBody: string[];
+  /** Same, while the daylight, overheating and green-building tools are hidden (src/ui/analyses/hidden.ts). */
+  defaultsBodyHidden: string[];
+  /** Pack summaries without the names of the hidden tools, by pack id. */
+  summaryHidden: Record<string, string>;
   rejected: string;
   footer: string;
   refsTitle: string;
@@ -94,6 +98,15 @@ export const EN: KStrings = {
     "Noor's built-in checks run with the values documented in each panel (green-building pre-checks, overheating, condensation).",
     "No envelope limits are checked. Choose a code pack to see its requirements.",
   ],
+  defaultsBodyHidden: [
+    "Noor's built-in checks run with the values documented in each panel (condensation).",
+    "No envelope limits are checked. Choose a code pack to see its requirements.",
+  ],
+  summaryHidden: {
+    "noor-defaults": "The checks as Noor ships them: ISO 13788 with the values documented in each panel. No envelope limits.",
+    us: "ASHRAE 90.1 / 55 / 62.1 (paid), IECC 2021; ASHRAE 169 climate zone computed from the project climate.",
+    "eu-uk": "England's Approved Documents L (2021 and 2026 editions) and O, EN 16798-1, ISO 13788, BREEAM.",
+  },
   rejected: "Pack \"{id}\" was not loaded: its file failed validation.",
   footer: "Pre-design check computed by Noor from published values. Not a compliance certificate or a certification review; confirm the code's current edition and legal status with the authority. No endorsement by any code body is implied.",
   refsTitle: "Code references",
@@ -151,6 +164,15 @@ export const AR: KStrings = {
     "تعمل فحوص نور المدمجة بالقيم الموثّقة في كل لوحة (فحوص المباني الخضراء، الحرارة الزائدة، التكاثف).",
     "لا تُفحص حدود الغلاف. اختر حزمة كود لعرض متطلباتها.",
   ],
+  defaultsBodyHidden: [
+    "تعمل فحوص نور المدمجة بالقيم الموثّقة في كل لوحة (التكاثف).",
+    "لا تُفحص حدود الغلاف. اختر حزمة كود لعرض متطلباتها.",
+  ],
+  summaryHidden: {
+    "noor-defaults": "الفحوص كما يقدّمها نور: ISO 13788 بالقيم الموثّقة في كل لوحة. لا حدود للغلاف.",
+    us: "ASHRAE 90.1 / 55 / 62.1 (مدفوعة)، IECC 2021؛ المنطقة المناخية ASHRAE 169 محسوبة من مناخ المشروع.",
+    "eu-uk": "الوثائق المعتمدة L (إصداري 2021 و2026) وO في إنجلترا، وEN 16798-1، وISO 13788، وBREEAM.",
+  },
   rejected: "لم تُحمّل الحزمة \"{id}\": فشل ملفها في التحقق.",
   footer: "فحص أولي للتصميم حسبه نور من قيم منشورة. ليس شهادة مطابقة ولا مراجعة اعتماد؛ تأكد من الإصدار النافذ للكود ووضعه القانوني لدى الجهة المختصة. لا يُقصد أي تأييد من جهة إصدار الكود.",
   refsTitle: "مراجع الكودات",

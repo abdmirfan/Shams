@@ -154,9 +154,16 @@ describe("CSV writer", () => {
     expect([...csvBytes(text).slice(3, 6)]).not.toEqual([0xef, 0xbb, 0xbf]);
   });
 
-  it("quotes comment lines that hold commas", () => {
-    expect(csvComment("Project: A, B")).toBe('"# Project: A, B"');
+  it("never quotes comment lines, so comment='#' readers (pandas) skip them", () => {
+    expect(csvComment("Project: A, B")).toBe("# Project: A, B");
     expect(csvComment("Period: 21 Dec")).toBe("# Period: 21 Dec");
+    expect(csvComment('Site "Al, Karkh"\r\nline2')).toBe("# Site 'Al, Karkh' line2");
+    // Strict reader emulating pandas comment='#': drop lines starting with '#', every other line has the header's field count.
+    const text = buildCsv(["Noor 0.2.0 - direct sun hours, one row per grid cell", 'Materials: "Brick", Glass'], ["a", "b"], [[1, "x,y"], [2, "z"]]);
+    const lines = text.replace(BOM, "").split("\r\n").filter((l) => l !== "");
+    expect(lines.filter((l) => l.startsWith("#")).length).toBe(2);
+    expect(lines.filter((l) => !l.startsWith("#")).length).toBe(3);
+    expect(lines.slice(2)).toEqual(["a,b", '1,"x,y"', "2,z"]);
   });
 
   it("writes one row per sun-hours cell", () => {
@@ -310,6 +317,16 @@ describe("sheet layout", () => {
     expect(L.notes.y + L.notes.h).toBeLessThanOrEqual(L.titleBlock.y);
   });
 
+  it("grows the statistics box with the number of rows (PV headline results) and still fits", () => {
+    const small = sheetLayout(420, 297, true, false, 4);
+    const pv = sheetLayout(420, 297, true, false, 9);
+    expect(pv.stats!.h).toBeGreaterThan(small.stats!.h);
+    // 9 rows of 3.6 u plus the title (4.6 u) fit the box.
+    expect(pv.stats!.h).toBeGreaterThanOrEqual((4.6 + 9 * 3.6) * pv.u - 1e-9);
+    expect(pv.stats!.y + pv.stats!.h).toBeLessThanOrEqual(pv.notes.y);
+    expect(pv.notes.y + pv.notes.h).toBeLessThanOrEqual(pv.titleBlock.y);
+  });
+
   it("mirrors for Arabic", () => {
     const en = sheetLayout(420, 297, true, false);
     const ar = sheetLayout(420, 297, true, true);
@@ -426,5 +443,17 @@ describe("exports without UI-thread blocks", () => {
     expect([rgb[0], rgb[1], rgb[2], rgb[3]]).toEqual([rgba[0], rgba[1], rgba[2], rgba[4]]);
     const [err] = encode({ op: "pngRows", id: 999, rgba, rows: 1 }, new Map());
     expect(err.op).toBe("error");
+  });
+});
+
+describe("legend with two scales (sky dome + radiation dome)", () => {
+  it("stacks the second scale in the same box", async () => {
+    const { legendSize } = await import("../src/export/draw2d");
+    const ctx = { font: "", measureText: (s: string) => ({ width: s.length * 6 }) } as unknown as CanvasRenderingContext2D;
+    const mk = (title: string, max: number) => ({ legend: { min: 0, max, ticks: [0, max / 2, max], palette: "original" } as never, title });
+    const one = legendSize(ctx, mk("Radiation dome: Radiation (kWh/m²)", 2500), 1);
+    const two = legendSize(ctx, { ...mk("Sky dome: Radiation (kWh/m²)", 80), also: mk("Radiation dome: Radiation (kWh/m²)", 2500) }, 1);
+    expect(two.h).toBeGreaterThan(one.h * 0.9); // two compact ramps
+    expect(two.h).toBeLessThan(one.h * 2);
   });
 });

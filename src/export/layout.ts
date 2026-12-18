@@ -9,6 +9,8 @@
  * statistics on one side, notes and the title block on the other.
  */
 
+import * as THREE from "three";
+
 export interface Rect { x: number; y: number; w: number; h: number }
 
 export interface SheetLayout {
@@ -26,7 +28,7 @@ export interface SheetLayout {
   titleBlock: Rect;
 }
 
-export function sheetLayout(w: number, h: number, hasMap: boolean, rtl = false): SheetLayout {
+export function sheetLayout(w: number, h: number, hasMap: boolean, rtl = false, statRows = 7): SheetLayout {
   const u = Math.max(0.85, Math.min(w, h) / 297);
   const m = 10 * u;
   const gap = 6 * u;
@@ -46,7 +48,7 @@ export function sheetLayout(w: number, h: number, hasMap: boolean, rtl = false):
       const mh = Math.min(colW * 0.78, (bottom - top) * 0.46);
       map = { x: cx, y, w: colW, h: mh };
       y += mh + 3 * u;
-      stats = { x: cx, y, w: colW, h: 30 * u };
+      stats = { x: cx, y, w: colW, h: Math.max(30, 6 + 3.6 * statRows) * u }; // title + one 3.6 u row per statistic
       y += stats.h + 2 * u;
     }
     notes = { x: cx, y, w: colW, h: Math.max(0, titleBlock.y - 3 * u - y) };
@@ -71,4 +73,30 @@ export function sheetLayout(w: number, h: number, hasMap: boolean, rtl = false):
     w, h, u, margin: m, title,
     view: flip(view)!, map: flip(map), stats: flip(stats), notes: flip(notes)!, titleBlock: flip(titleBlock)!,
   };
+}
+
+/** Top-down orthographic camera, true north up, fitted around a box with a small margin. */
+export function mapCamera(box: THREE.Box3, northDir: THREE.Vector3, aspect: number, reserveEnd = 0, rtl = false): THREE.OrthographicCamera {
+  const c = box.getCenter(new THREE.Vector3());
+  const n = new THREE.Vector3(northDir.x, northDir.y, 0).normalize();
+  const e = new THREE.Vector3(n.y, -n.x, 0); // east = north turned 90 deg clockwise (seen from above)
+  let hw = 0, hh = 0;
+  for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) {
+    const d = new THREE.Vector3(x - c.x, y - c.y, 0);
+    hw = Math.max(hw, Math.abs(d.dot(e)));
+    hh = Math.max(hh, Math.abs(d.dot(n)));
+  }
+  // reserveEnd: share of the width kept free at the end side for the legend.
+  const half = Math.max(hh, hw / (aspect * (1 - reserveEnd)), 1) * 1.1;
+  const shift = e.clone().multiplyScalar(reserveEnd * half * aspect * (rtl ? -1 : 1));
+  c.add(shift);
+  const depth = Math.max(box.max.z - box.min.z, 1);
+  const span = Math.max(half * aspect, half, depth) * 20;
+  const cam = new THREE.OrthographicCamera(-half * aspect, half * aspect, half, -half, 0.01, span * 2);
+  cam.up.copy(n);
+  cam.position.set(c.x, c.y, box.max.z + span);
+  cam.lookAt(c.x, c.y, c.z);
+  cam.updateProjectionMatrix();
+  cam.updateMatrixWorld();
+  return cam;
 }

@@ -59,6 +59,7 @@ describe("code-pack panel", () => {
     await tick();
     expect(root.all().find((e) => e.attrs["data-role"] === "zone-line")!.textContent).toContain("1B");
     expect(root.textContent).toContain("No envelope limits are checked");
+    expect(root.textContent).not.toMatch(/LEED|EN 17037|TM52|overheating|green-building/); // the Noor defaults text names no hidden tool (UI-2b)
     const t0 = performance.now();
     panel.applySettings({ pack: "eu-uk", extras: ["iraq"], buildingType: "nonDwelling" });
     expect(performance.now() - t0).toBeLessThan(100);
@@ -68,9 +69,11 @@ describe("code-pack panel", () => {
     expect(row("uk.adl2-2021.t4-1.wall").textContent).toContain("para 4.5, Table 4.1");
     expect(row("uk.adl2-2026.t3-1.wall").textContent).toContain("takes effect");
     expect(row("uk.adl2-2026.t3-1.wall").textContent).toContain("would exceed");
-    const tm = row("cibse.tm52.c1.share");
-    expect(tm.attrs).toMatchObject({ "data-status": "needs-purchase", "data-verdict": "none" });
-    expect(tm.attrs.style).toContain("opacity");
+    // TM52/TM59 and EN 17037 rows belong to hidden tools (overheating, daylight): not listed (UI-2b).
+    expect(row("cibse.tm52.c1.share")).toBeUndefined();
+    expect(row("cibse.tm59.b.limit-c")).toBeUndefined();
+    expect(row("en17037.a1")).toBeUndefined();
+    expect(row("iso13788.phi-si-cr")).toBeDefined(); // condensation is a visible tool: its row stays
     expect(row("iq508.shgc").textContent).toContain("unconfirmed reading");
     expect(row("iq508.shgc").textContent).toContain("source not available");
     expect(row("iq508.shgc").attrs.style).toContain("opacity");

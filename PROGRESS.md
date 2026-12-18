@@ -326,3 +326,11 @@ Still open (need Irfan or a later stage):
 - Open: the system counts only cells reaching 80 % of the best unshaded yield (the tool's rule), which on a flat roof
   with parapets leaves a small area (example 02: 23 of 198 m²); the page also gives the whole-roof figure. Energy page
   is hidden (energyYear), so the share sentence was only unit-tested. Not checked on the Windows laptop.
+
+## Audit fixes: exports, domes, UI (branch fix-ui, 2026-12-18)
+- CSV comment lines are never quoted (`#` first, `"` becomes `'`), so `pandas.read_csv(comment='#')` works (EXP-1). Comfort CSV value column carries its unit (EXP-8).
+- PV sheet: the statistics box leads with kWp, panel area, energy per year, specific yield and losses (`ResultExport.headline`); the box grows with its rows; the plan-map legend strip is sized from the real legend and the map frame has a wider margin (EXP-2).
+- Domes: PNG/PDF draw both scales when the sky dome and a radiation dome are shown (`LegendSpec.also`, DOME-1). "A point I click" picks the first model surface under the click, 0.1 m off along its normal (the height field is filled), ground otherwise; a note appears when 90 % or more of the sky is blocked (DOME-2). Domes hide on Sun & Shadows and follow the language (DOME-3, DOME-4).
+- UI-1: the massing panel kept a pointer to the shared side panel and repainted it after Climate charts was opened (`leavePanel`). UI-3: Space stays with focused buttons, links, tabs and dialogs (`src/ui/keys.ts`).
+- Hidden tools: code-pack rows for TM52/TM59, EN 17037 and LEED, and the pack texts that name them, are not shown while those tools are hidden; Methods sentences and panel intros about trees are edited out/neutral while trees are hidden (`src/ui/methods-trees.ts`). Left: the "Tree crowns on the ray" equation group in Outdoor comfort (later equations use its tau; tau is 1 without trees).
+- `docs/ladybug-parity.md`: Hidden status added, summary recounted, PV rows corrected (ACC-9).
