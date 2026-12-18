@@ -1,0 +1,18 @@
+# Noor licence server + admin dashboard (docs/licensing.md).
+# Deploy: npx wrangler deploy   (from this folder, after `npx wrangler login`)
+name = "noor-licence"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "noor-licence"
+database_id = "c9801e8f-2e9b-40b8-81f9-b30610c7c6af"
+
+[vars]
+# DEPLOY: raw 32-byte Ed25519 public key, base64 (the app has the same value in src-tauri/src/licence.rs)
+PUBLIC_KEY = "REPLACE_AT_DEPLOY"
+
+# Secrets (never in this file): wrangler secret put SIGNING_KEY  (PKCS8 Ed25519 private key, base64)
+#                               wrangler secret put ADMIN_KEY    (dashboard password)
