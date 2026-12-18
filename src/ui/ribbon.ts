@@ -78,7 +78,7 @@ export function renderRibbon(el: HTMLElement, v: RibbonView) {
           title: i.label, "data-tool": i.id,
           "aria-pressed": i.id === v.active ? "true" : "false",
           onclick: () => v.open(i.id),
-        }, ribbonIcon(i.icon), h("span", { class: "ribbon-label" }, i.short ?? i.label)),
+        }, ribbonIcon(i.icon, 19), h("span", { class: "ribbon-label" }, i.short ?? i.label)),
       );
     }
     const label = v.groupLabel(g.tab);
@@ -109,7 +109,7 @@ const ISO_CORNER: Record<string, [number, number]> = { isoSW: [3.5, 20.5], isoSE
 export function viewIcon(view: string, letter = ""): SVGSVGElement {
   const corner = ISO_CORNER[view];
   const name = view === "top" ? "vTop" : view === "persp" ? "vPersp" : corner ? "vIso" : "vElev";
-  const svg = ribbonIcon(name, 22);
+  const svg = ribbonIcon(name, 18);
   if (letter) {
     const tx = document.createElementNS(SVGNS, "text");
     tx.setAttribute("x", "12"); tx.setAttribute("y", "18.6"); tx.setAttribute("text-anchor", "middle");
