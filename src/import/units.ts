@@ -111,18 +111,31 @@ export function featureSize(positionsList: { position: ArrayLike<number>; index?
  * wrong up candidate also holds walls (about as much as X); the right one
  * holds floors, roofs and ground, which differ from the wall area (more for a
  * house or site, less for a tower). So the candidate whose area differs most
- * from the X area, on a log scale, is up. Too close to call: the format's
- * usual axis, flagged as ambiguous.
+ * from the X area, on a log scale, is up.
+ *
+ * Too close to call (IFC-derived exports where room volumes, slabs and walls
+ * balance out: the Revit duplex, clinic and Smiley West OBJs, review IMP-5):
+ * with `size` (bounding box in file axes), a model clearly lower along one
+ * candidate than the other (at least 1.5 times) stands on that axis; buildings
+ * are wider than tall far more often than not, and a tower decides by area.
+ * Flagged `bySize` so the report asks the user to check. Otherwise the
+ * format's usual axis, flagged as ambiguous.
  */
-export function detectUpAxis(areas: [number, number, number], fallback: "y" | "z"): { up: "y" | "z"; ambiguous: boolean } {
+export const AXIS_SIZE_RATIO = 1.5;
+export function detectUpAxis(
+  areas: [number, number, number], fallback: "y" | "z", size?: [number, number, number],
+): { up: "y" | "z"; ambiguous: boolean; bySize?: boolean } {
   const [ax, ay, az] = areas;
   const total = ax + ay + az;
-  if (!(total > 0)) return { up: fallback, ambiguous: true };
-  const eps = total * 1e-6;
-  const score = (a: number) => Math.abs(Math.log((a + eps) / (ax + eps)));
-  const sy = score(ay), sz = score(az);
-  if (Math.abs(sy - sz) < 0.3) return { up: fallback, ambiguous: true };
-  return { up: sy > sz ? "y" : "z", ambiguous: false };
+  if (total > 0) {
+    const eps = total * 1e-6;
+    const score = (a: number) => Math.abs(Math.log((a + eps) / (ax + eps)));
+    const sy = score(ay), sz = score(az);
+    if (Math.abs(sy - sz) >= 0.3) return { up: sy > sz ? "y" : "z", ambiguous: false };
+  }
+  const hy = size?.[1] ?? 0, hz = size?.[2] ?? 0;
+  if (hy > 0 && hz > 0 && Math.max(hy, hz) >= AXIS_SIZE_RATIO * Math.min(hy, hz)) return { up: hy < hz ? "y" : "z", ambiguous: true, bySize: true };
+  return { up: fallback, ambiguous: true };
 }
 
 const COS10 = Math.cos((10 * Math.PI) / 180);

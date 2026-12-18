@@ -14,7 +14,7 @@ import { lenNum, ltr, setDisplayUnit, unitSymbol } from "./lengths";
 import { ACCEPT, applyPlacement, applyProjectRoles, disposeSources, groundLevelMetres, ImportError, importDisk, importFile, overrideCounts, setGroundLevel, type ImportedModel, type ImportReport, type ParseOptions, type Role, type Units } from "../import/importer";
 import { DEFAULT_MAX_CELLS } from "../analysis/grid";
 import { modelGroundZ } from "../analysis/prepare";
-import { implausibleSize, warningText } from "./importnotes";
+import { glassLayerList, implausibleSize, offsetFromFileOrigin, RECENTRED_NOTE_M, shellNotes, warningText } from "./importnotes";
 import { AssignTool } from "../viewport/assign";
 import { materialPicker, materialsSection, materialTip } from "./materials";
 import { askOpenAnyway } from "./memoryask";
@@ -690,6 +690,8 @@ export class App implements ProjectHost {
       [T.report.triangles, r.triangles.toLocaleString()],
       [T.report.layers, String(r.layers.length)],
     ];
+    const shells = shellNotes(r);
+    if (shells) rows.push([T.report.closedSolids, shells.row]);
     el.append(h("h3", {}, T.report.title), h("p", { class: "file" }, h("bdi", {}, r.fileName)), table(rows));
 
     const units = h("select", {
@@ -725,8 +727,8 @@ export class App implements ProjectHost {
       if (r.triangles > DEFAULT_MAX_CELLS) warn.push(fmt(T.report.singleLayerBig, { n: r.triangles.toLocaleString(), max: DEFAULT_MAX_CELLS.toLocaleString() }));
     }
     if (r.unitsGuessed) warn.push(fmt(T.report.unitsGuessed, { u: r.units }));
-    const axisAmbiguous = r.warnings.includes("axisAmbiguous");
-    if (r.upAxisGuessed) warn.push(fmt(axisAmbiguous ? T.report.axisAmbiguous : T.report.axisGuessed, { a: r.upAxis.toUpperCase() }));
+    const axisText = r.warnings.includes("axisBySize") ? T.report.axisBySize : r.warnings.includes("axisAmbiguous") ? T.report.axisAmbiguous : T.report.axisGuessed;
+    if (r.upAxisGuessed) warn.push(fmt(axisText, { a: r.upAxis.toUpperCase() }));
     if (r.skippedNoMesh) warn.push(fmt(T.report.noMesh, { n: r.skippedNoMesh }));
     if (r.skippedOther) warn.push(fmt(T.report.skippedOther, { n: r.skippedOther }));
     if (r.degenerateRemoved) warn.push(`${T.report.meshesFixed}: ${r.degenerateRemoved.toLocaleString()}`);
@@ -737,8 +739,10 @@ export class App implements ProjectHost {
       warn.push(fmt(T.report.excluded, { list }));
     }
     if (r.edgesOff) warn.push(T.report.edgesOff);
-    for (const w of r.warnings) if (w !== "axisAmbiguous") warn.push(warningText(w));
-    if (Math.hypot(...r.shift) > 1 || (r.sourceOrigin ?? [0, 0, 0]).some((v) => v !== 0)) warn.push(T.report.recentred);
+    if (shells?.open) warn.push(shells.open);
+    for (const w of r.warnings) if (w !== "axisAmbiguous" && w !== "axisBySize") warn.push(warningText(w));
+    const away = offsetFromFileOrigin(r);
+    if (away > RECENTRED_NOTE_M) warn.push(fmt(T.report.recentred, { d: (away / 1000).toLocaleString("en-US", { maximumFractionDigits: 1 }) }));
     for (const w of warn) el.append(h("p", { class: "warn" }, w));
     if (r.format === "ifc") {
       // Envelope filter: one switch; re-reads the open file when changed.
@@ -833,6 +837,13 @@ export class App implements ProjectHost {
           h("h3", {}, T.glass.title),
           h("p", { class: "muted small" }, gs.objects ? fmt(gs.objects === 1 ? T.glass.foundOne : gs.objects > 10 ? T.glass.foundLots : T.glass.foundMany, { n: gs.objects }) : T.glass.foundNone),
         );
+        const gl = glassLayerList(gs.byLayer);
+        if (gl) {
+          const parts: (string | HTMLElement)[] = [];
+          gl.items.forEach(([layer, k], i) => parts.push(i ? " · " : "", h("bdi", {}, layer), ` ${k.toLocaleString()}`));
+          if (gl.more) parts.push(" · ", fmt(T.glass.moreLayers, { n: gl.more }));
+          el.append(h("p", { class: "muted small glass-layers" }, T.glass.byLayer, " ", ...parts));
+        }
         if (gs.marked || gs.unmarked) {
           el.append(h("p", { class: "muted small" }, fmt(T.glass.marks, { a: gs.marked, b: gs.unmarked }), " · ",
             h("button", { class: "linklike", onclick: () => { this.assign.clearGlassMarks(); this.renderPanel(); } }, T.assign.reset)));

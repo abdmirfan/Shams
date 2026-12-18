@@ -57,7 +57,7 @@ export class PartCollector {
   add(p: PartInput) {
     const n = p.index ? p.index.length : p.position.length / 3;
     if (n < 3) return;
-    if (p.material.glass === undefined && isGlassMaterial(p.material, this.glassByLayerName ? p.layer : undefined)) p = { ...p, material: { ...p.material, glass: true } };
+    if (p.material.glass === undefined && isGlassMaterial(p.material, this.glassByLayerName ? p.layer : undefined, p.name)) p = { ...p, material: { ...p.material, glass: true } };
     if (!this.layerSet.has(p.layer)) {
       if (this.layerSet.size >= MAX_LAYERS) p = { ...p, layer: "Other" };
       if (!this.layerSet.has(p.layer)) {

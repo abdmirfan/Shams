@@ -98,6 +98,12 @@ export interface ImportReport {
   /** Edge lines were skipped because the model is very large. */
   edgesOff: boolean;
   /**
+   * Closed solids among the objects (shells.ts shellCounts, review IMP-13): objects whose every
+   * edge is shared by an even number of their triangles, and the others per layer. Unset for
+   * models over SHELL_CHECK_LIMIT triangles and for projects saved before the check.
+   */
+  shells?: { closed: number; open: number; openByLayer: Record<string, number> };
+  /**
    * Reader warnings as codes the UI translates (ui/app.ts warningText): "code" or "code|key=value|...",
    * e.g. "mtlMissing", "axisAmbiguous", "ifcNoUnit", "rhinoUnits|u=Parsecs" (review IMP-11).
    */

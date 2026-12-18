@@ -1,6 +1,9 @@
 /**
  * Rhino .3dm via rhino3dm (MIT). rhino3dm cannot mesh Breps, so Breps and
- * extrusions use the render meshes Rhino stored in the file.
+ * extrusions use the render meshes Rhino stored in the file. Without them
+ * (Save Small, files written by scripts) a Brep or extrusion whose faces are
+ * all planar is meshed from its trim loops (rhinomesh.ts, review IMP-14);
+ * curved ones are counted as without a mesh.
  *
  * - Precision: the model's bounding box is found from the Rhino geometry in
  *   double precision, and each mesh is moved by it inside Rhino (double
@@ -13,6 +16,7 @@
 import { DEFAULT_SOURCE_MATERIAL, PartCollector } from "./parts";
 import type { ImportReport, SourceMaterial, Units } from "./types";
 import { ImportError } from "./types";
+import { meshPlanarBrep } from "./rhinomesh";
 
 const RHINO_UNITS: Record<string, Units> = { Millimeters: "mm", Centimeters: "cm", Meters: "m", Inches: "in", Feet: "ft" };
 const MAX_DEPTH = 8;
@@ -208,18 +212,34 @@ export function readRhino(rhino: any, bytes: Uint8Array, collector: PartCollecto
         walk(own, own.own(obj.geometry()), null, 0, (geo, matrix) => {
           const type = geo.objectType;
           const meshes: any[] = [];
+          /** A Brep without render meshes, meshed here when its faces are planar (doubles, 9 per triangle). */
+          let planar: Float64Array | null = null;
+          const ownMesh = (brep: any) => {
+            planar = brep ? meshPlanarBrep(rhino, brep, own) : null;
+            if (!planar) partial = true;
+          };
           if (type === T.Mesh) meshes.push(geo);
           else if (type === T.Brep) {
             const faces = own.own(geo.faces());
+            const found: any[] = [];
             for (let f = 0; f < faces.count; f++) {
               const m = own.own(own.own(faces.get(f)).getMesh(rhino.MeshType.Any));
-              if (m) meshes.push(m);
-              else partial = true;
+              if (m) found.push(m);
             }
+            if (found.length === faces.count) meshes.push(...found);
+            else ownMesh(geo);
           } else if (type === T.Extrusion) {
             const m = own.own(geo.getMesh(rhino.MeshType.Any));
             if (m) meshes.push(m);
-            else partial = true;
+            else {
+              let brep: any = null;
+              try {
+                brep = own.own(geo.toBrep(true));
+              } catch {
+                brep = null;
+              }
+              ownMesh(brep);
+            }
           } else if (type === T.SubD) {
             let m: any = null;
             try {
@@ -234,6 +254,21 @@ export function readRhino(rhino: any, bytes: Uint8Array, collector: PartCollecto
             // Curves, points, text, lights: not part of the analysis model.
             if (!matrix) report.skippedOther++;
             return;
+          }
+          const tris = planar as Float64Array | null;
+          if (tris) {
+            // Doubles in the object's coordinates: a far top-level object is moved before 32-bit, as the meshes below.
+            const position = new Float32Array(tris.length);
+            const shift = !matrix && far ? origin : [0, 0, 0];
+            for (let k = 0; k < tris.length; k++) position[k] = tris[k] - shift[k % 3];
+            let m4 = matrix;
+            if (matrix && far) {
+              m4 = matrix.slice();
+              m4[12] -= origin[0];
+              m4[13] -= origin[1];
+              m4[14] -= origin[2];
+            }
+            collector.add({ layer: layerInfo?.name ?? "", objectId, name, position, normal: null, index: null, matrix: m4, material });
           }
           for (const rm of meshes) {
             let m4 = matrix;

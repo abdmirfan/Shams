@@ -14,6 +14,7 @@
 pub mod collector;
 pub mod edges;
 pub mod obj;
+pub mod shells;
 pub mod split;
 pub mod stl;
 pub mod types;
@@ -844,8 +845,10 @@ fn import_inner(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool
         }
         return Err(ImportFail::new("noGeometry").with("other", report.skipped_other));
     }
-    let (up, ambiguous) = units::detect_up_axis(out.axis_area, default_up);
-    if ambiguous {
+    let (up, ambiguous, by_size) = units::detect_up_axis(out.axis_area, default_up, out.size);
+    if by_size {
+        report.warnings.push("axisBySize".into());
+    } else if ambiguous {
         report.warnings.push("axisAmbiguous".into());
     }
     let unit = units::guess_units(out.size, up, out.feature);
@@ -883,6 +886,8 @@ fn import_inner(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool
         }
         l.pieces = true;
     }
+    // split.ts prepareLayers: closed solids and open objects for the report (review IMP-13).
+    let shell_report = shells::shell_counts(&layers);
     lap("split");
     let total: usize = layers.iter().map(|l| l.index.len() / 3).sum();
     progress.stage("bvh", total as u64);
@@ -939,6 +944,9 @@ fn import_inner(name: &str, bytes: &[u8], known_sha: Option<&str>, in_heap: bool
     }
     r.insert("options".into(), if options.is_object() { options } else { json!({}) });
     r.insert("edgesOff".into(), json!(out.edges_off));
+    if let Some(sh) = shell_report {
+        r.insert("shells".into(), sh);
+    }
     r.insert("warnings".into(), json!(report.warnings));
     Ok(Imported { report: r, layers, timings })
 }

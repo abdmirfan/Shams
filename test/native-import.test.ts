@@ -134,6 +134,29 @@ describe.skipIf(!HAVE)("native import vs TypeScript", () => {
     }
   }, 120_000);
 
+  it("audit minors: up axis from proportions, see-through water and spaces, open shells (review IMP-5, IMP-10, IMP-13)", async () => {
+    const box = (x0: number, y0: number, sx: number, sy: number, sz: number, base: number, drop = -1) => {
+      const v = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]].map(([a, b, c]) => `v ${x0 + a * sx} ${y0 + b * sy} ${c * sz}`);
+      const f = [[1, 3, 2], [1, 4, 3], [5, 6, 7], [5, 7, 8], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 4, 8], [3, 8, 7], [4, 1, 5], [4, 5, 8]]
+        .filter((_, i) => i !== drop).map((t) => `f ${t.map((k) => k + base).join(" ")}`);
+      return [...v, ...f].join("\n") + "\n";
+    };
+    const x = Math.sqrt(105), y = 150 / x, z = 70 / x; // too close to call by area; lowest along Z
+    const ambiguous = (await expectSame("ambiguous.obj", enc.encode("o Box\n" + box(0, 0, x, y, z, 0))))!;
+    expect(ambiguous.report.upAxis).toBe("z");
+    expect(ambiguous.report.warnings).toEqual(["axisBySize"]);
+    const site = "mtllib m.mtl\ng Site\no Pool\nusemtl Water\n" + box(0, 0, 1, 1, 1, 0) + "g IfcSpace_A101_514\nusemtl Pale\n" + box(3, 0, 1, 1, 1, 8)
+      + "g Walls\no Wall_1\nusemtl Pale\n" + box(6, 0, 1, 1, 1, 16) + "o Wall_2\nusemtl Red\n" + box(9, 0, 1, 1, 1, 24, 3)
+      + "g Loose\n" + box(12, 0, 1, 1, 1, 32) + box(14, 0, 1, 1, 1, 40, 5);
+    const mtl = enc.encode("newmtl Water\nKd 0.2 0.4 0.6\nd 0.6\nnewmtl Pale\nKd 0 0.57 0.79\nd 0.15\nnewmtl Red\nKd 1 0 0\n");
+    const parsed = (await expectSame("site.obj", enc.encode(site), { "m.mtl": mtl }))!;
+    expect(parsed.report.shells).toEqual({ closed: 4, open: 2, openByLayer: { Walls: 1, Loose: 1 } });
+    const glass = (layer: string) => parsed.layers.find((l) => l.name === layer)!.materials.map((m) => !!m.glass);
+    expect(glass("Site")).toEqual([false]); // the pool's water
+    expect(glass("IfcSpace_A101_514")).toEqual([false]);
+    expect(glass("Walls")).toEqual([true, false]); // the same see-through material on a wall is glass
+  }, 120_000);
+
   it("ASCII STL rules: solids, names, far coordinates, stray vertices", async () => {
     const stls: Record<string, string> = {
       two: "solid a\n facet normal 0 0 1\n  outer loop\n   vertex 0 0 0\n   vertex 1 0 0\n   vertex 1 1 0\n  endloop\n endfacet\nendsolid a\nsolid\n facet normal 0 0 1\n  outer loop\n   vertex 0 0 1\n   vertex 1 0 1\n   vertex 1 1 1\n  endloop\n endfacet\nendsolid\n",
