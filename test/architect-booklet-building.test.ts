@@ -17,6 +17,8 @@ import { buildingCover, planFrame, radPage, skyPage, solarPage, sunPage, towards
 import { energyPage } from "../src/architect/booklet/energy-page";
 import { bs, buildingHeight, facingOf, pvText, windDirName, windFacing, windSpeeds, windText } from "../src/architect/booklet/building-text";
 import { GROUPS, WALL_DIRS } from "../src/architect/booklet/building";
+import { optimumTilt } from "../src/solar/pvtilt";
+import { rackCoverage } from "../src/solar/pvrun";
 import { creditsFor } from "../src/architect/booklet/build";
 import type { ClimateSource } from "../src/climate/builtin";
 import { fakePool } from "./urban/fakes";
@@ -137,12 +139,19 @@ describe("lone 10 m box in Baghdad", () => {
     expect(mean(box.sunMar, "roof")).toBeCloseTo(12, 0);
   });
 
-  it("solar energy: the PV tool's engine on the 100 m² roof, flush, standard modules", () => {
+  it("solar energy: the PV tool's engine on the 100 m² flat roof, racks at the tool's defaults, standard modules", () => {
     const pv = box.pv!;
     expect(pv).toBeTruthy();
     expect(pv.roofArea).toBeCloseTo(100, 0);
     expect(pv.usableArea).toBeCloseTo(100, 0);
-    expect(pv.kWp).toBeCloseTo(19, 1); // 100 m² × 19 %
+    // Rows at the tool's default tilt for the latitude, facing south, spaced for 21 December noon.
+    const r = pv.rack!;
+    expect(r.tilt).toBeCloseTo(Math.round(optimumTilt(EPW.location.lat) * 10) / 10, 6);
+    expect(r.azimuth).toBe(180);
+    expect(r.gcr).toBeCloseTo(rackCoverage(r.tilt, EPW.location.lat, 180), 6);
+    expect(r.gcr).toBeGreaterThan(0.4); expect(r.gcr).toBeLessThan(0.8);
+    expect(pv.panelArea).toBeCloseTo(100 * r.gcr, 0);
+    expect(pv.kWp).toBeCloseTo(100 * r.gcr * 0.19, 1); // module area × 19 %
     expect(pv.specific).toBeGreaterThan(1200);
     expect(pv.specific).toBeLessThan(1650);
     expect(pv.monthly.reduce((a, b) => a + b, 0)).toBeCloseTo(pv.annual, -1);
@@ -219,6 +228,8 @@ describe("lone 10 m box in Baghdad", () => {
   it("solar words: share of the energy page's electricity when there is one, none otherwise", () => {
     const L = langFor("en"), pv = box.pv!;
     expect(pvText(L, pv, null).join(" ")).not.toContain("energy page");
+    expect(pvText(L, pv, null).join(" ")).toContain("rows tilted");
+    expect(pvText(langFor("ar"), pv, null).join(" ")).not.toMatch(/\{\w+\}|NaN|undefined|[٠-٩]/);
     const half = pvText(L, pv, pv.annual * 2).join(" ");
     expect(half).toContain("50");
     expect(pvText(L, pv, pv.annual / 2).join(" ")).toContain("more than");

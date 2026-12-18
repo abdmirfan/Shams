@@ -315,7 +315,11 @@ const monthLong = (L: Lang, m: number) => (L.rtl ? L.A.months[m] : MONTHS_EN[m])
 export function pvText(L: Lang, pv: SolarStudy, electricityKWh: number | null): string[] {
   const B = bs(L), P = B.pvP, out: string[] = [];
   out.push(fill(P.area, { roof: num(L, pv.roofArea), usable: num(L, pv.usableArea) }));
-  if (pv.usableArea < 0.9 * pv.roofArea && Number.isFinite(pv.flatShare)) out.push(fill(P.rest, { flat: pct(L, 100 * pv.flatShare) }));
+  if (pv.usableArea < 0.9 * pv.roofArea) out.push(fill(P.rest, {}));
+  if (pv.rack) {
+    const d = dirOf(pv.rack.azimuth);
+    out.push(fill(P.rack, { tilt: num(L, pv.rack.tilt), dir: L.rtl ? B.groups[d] : B.groups[d].toLowerCase(), gcr: pct(L, 100 * pv.rack.gcr) }));
+  }
   if (pv.kWp > 0 && pv.annual > 0) {
     out.push(fill(P.yield, { kWp: num(L, pv.kWp, 1), kwh: num(L, pv.annual), spec: num(L, pv.specific) }));
     if (pv.usableArea < 0.9 * pv.roofArea && pv.allRoofKWh > pv.annual) out.push(fill(P.all, { all: num(L, pv.allRoofKWh) }));
@@ -327,7 +331,8 @@ export function pvText(L: Lang, pv: SolarStudy, electricityKWh: number | null): 
       out.push(fill(p > 100 ? P.shareOver : P.share, { p: pct(L, p), e: num(L, electricityKWh) }));
     }
   }
-  if (pv.best.specific > pv.specific * 1.02) {
+  // Without racks: what tilted panels would give (with racks the rows are already tilted).
+  if (!pv.rack && pv.best.specific > pv.specific * 1.02) {
     const d = dirOf(pv.best.azimuth);
     out.push(fill(P.tilt, { tilt: num(L, pv.best.tilt), dir: L.rtl ? B.groups[d] : B.groups[d].toLowerCase(), best: num(L, pv.best.specific) }));
   }

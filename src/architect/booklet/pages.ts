@@ -22,7 +22,10 @@ import { fill } from "./strings";
 import type { BuildingPageData } from "./building-pages";
 import { SOLAR } from "./solar";
 import { totalLoss } from "../../solar/pvmodel";
-import { bs, DUST_SHAMAL_PCT, guidelineNote, LOW_SVF, OPEN_ROOF_SVF, MAIN_WALL_SHARE, radCompare, SHADE_HOURS, tempNote, WINTER_SUN_HOURS, windNote } from "./building-text";
+import { optimumTilt } from "../../solar/pvtilt";
+import { rackCoverage } from "../../solar/pvrun";
+import { defaultAzimuth } from "../../ui/analyses/pv";
+import { bs, dirOf, DUST_SHAMAL_PCT, guidelineNote, LOW_SVF, OPEN_ROOF_SVF, MAIN_WALL_SHARE, radCompare, SHADE_HOURS, tempNote, WINTER_SUN_HOURS, windNote } from "./building-text";
 import type { Guideline } from "./guidelines";
 
 export const INK = "#1d2430", MUTED = "#5a6270", LINE = "#c3c9d2", GRID = "#e4e7eb", ACCENT = "#c8611e", SOFT = "#f3f4f6";
@@ -835,6 +838,7 @@ function creditsPage(): PageSpec {
         put(`• ${B.methodsWind}`, 2.3); y += 0.8 * k;
         put(`• ${fill(B.methodsSolar, {
           eff: pct(L, 100 * SOLAR.efficiency), loss: pct(L, 100 * totalLoss(SOLAR.losses), 1), soil: pct(L, SOLAR.losses.soiling, 1), dcac: num(L, SOLAR.dcAc, 1),
+          ...rackVars(L, st.pv?.rack ?? null),
         })}`, 2.3); y += 0.8 * k;
         put(fill(B.methodsThresholds, BUILDING_THRESHOLDS(L)), 2.3);
       }
@@ -951,6 +955,16 @@ const radNoteBox: NoteBox = {
       { size: 2.3, rowH: 4.3 });
   },
 };
+
+/** Rack figures of the methods line: the study's own, else the tool's defaults for Baghdad (33.3° N). */
+function rackVars(L: Lang, r: { tilt: number; azimuth: number; gcr: number } | null) {
+  const lat = 33.3, tilt = r?.tilt ?? Math.round(optimumTilt(lat) * 10) / 10, azimuth = r?.azimuth ?? defaultAzimuth(lat);
+  const B = bs(L), d = dirOf(azimuth);
+  return {
+    tilt: num(L, tilt, 0), dir: L.rtl ? B.groups[d] : B.groups[d].toLowerCase(),
+    gcr: pct(L, 100 * (r?.gcr ?? rackCoverage(tilt, lat, azimuth))),
+  };
+}
 
 /** Noor's thresholds of the building pages' words, for the methods page. */
 const BUILDING_THRESHOLDS = (L: Lang) => ({

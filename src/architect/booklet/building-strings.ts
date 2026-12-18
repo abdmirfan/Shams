@@ -87,12 +87,12 @@ export interface BuildingStrings {
   pvLegend: string;
   pvLegendZero: string;
   pvFigures: string;
-  pvRows: { roof: string; usable: string; kWp: string; annual: string; specific: string; share: string };
+  pvRows: { roof: string; usable: string; panels: string; kWp: string; annual: string; specific: string; share: string };
   pvMonthly: string;
   pvUnits: { m2: string; kWp: string; kWh: string; perKWp: string };
   pvMonthlyUnit: string;
   pvIndicative: string;
-  pvP: { area: string; rest: string; all: string; yield: string; months: string; share: string; shareOver: string; tilt: string; dust: string };
+  pvP: { area: string; rest: string; rack: string; all: string; yield: string; months: string; share: string; shareOver: string; tilt: string; dust: string };
   pvNone: string;
   // sky page
   skyTitle: string;
@@ -214,16 +214,17 @@ export const EN: BuildingStrings = {
   pvLegend: "kWh/m²",
   pvLegendZero: "No panels",
   pvFigures: "Panels on the roof (indicative)",
-  pvRows: { roof: "Roof area that can carry panels", usable: "Of it, at least 80 % of the best yield", kWp: "Peak power of the panels", annual: "Electricity per year", specific: "Per kWp per year", share: "Share of the building's electricity" },
+  pvRows: { roof: "Roof area that can carry panels", usable: "Of it, at least 80 % of the best yield", panels: "Panel area on it", kWp: "Peak power of the panels", annual: "Electricity per year", specific: "Per kWp per year", share: "Share of the building's electricity" },
   pvMonthly: "Electricity by month",
   pvUnits: { m2: "m²", kWp: "kWp", kWh: "kWh", perKWp: "kWh/kWp" },
   pvMonthlyUnit: "kWh",
   pvIndicative: "Indicative: Noor's estimate for planning, with fixed assumptions (methods page); a supplier's design, with real panel sizes, gaps and access paths, will place fewer panels. No prices: tariffs are not part of this booklet.",
   pvP: {
     area: "The roofs of this building have {roof} m² that can carry panels; {usable} m² of it gets at least 80 % of what the best unshaded panel would give.",
-    rest: "An unshaded flat panel already gives only {flat} of the best (tilted) one, so on a flat roof a little shade from parapets, higher parts of the building, trees or neighbours is enough to fall below that mark; the rest of the roof still gives electricity, only less per panel.",
+    rest: "The rest is shaded by parapets, higher parts of the building, trees or neighbours, and on racks also by the row in front in the morning and evening: it still gives electricity, only less per panel.",
+    rack: "On the flat roofs the panels stand in rows tilted {tilt}° and facing {dir}, as they are usually mounted in Iraq, spaced so that no row shades the next at noon on 21 December: the panels cover {gcr} of that roof area. The shade the rows still cast on each other in the morning and evening is calculated, and the roof between them reflects light onto the panels. Sloped roofs keep their panels flush.",
     all: "Panels on the whole roof area would give about {all} kWh a year, at a lower yield per panel where the roof is shaded.",
-    yield: "Panels laid on that area would have about {kWp} kWp and give about {kwh} kWh of electricity a year, {spec} kWh for each kWp.",
+    yield: "The panels on that area would have about {kWp} kWp and give about {kwh} kWh of electricity a year, {spec} kWh for each kWp.",
     months: "Output is highest in {top} ({topV} kWh) and lowest in {low} ({lowV} kWh): the sunny months are also the hot months, when air conditioning uses the most electricity.",
     share: "That is about {p} of the {e} kWh of electricity the energy page estimates for this building over a year (the panels give it by day: what the building uses at night comes from the grid, and midday surplus goes back to it or to a battery).",
     shareOver: "That is more than the {e} kWh of electricity the energy page estimates for this building over a year ({p}); the panels give it by day, so part is used at night from the grid or a battery.",
@@ -271,7 +272,7 @@ export const EN: BuildingStrings = {
     "Pictures: Noor's 3D export renderer, parallel views from the south-west and the north-east at 30° above the horizon; one colour scale for the three days and one for both seasons.",
   ],
   methodsWind: "Wind and your building: the climate file's wind at 10 m (open country) brought to the roof and to half its height with the ASHRAE Fundamentals power law as EnergyPlus applies it, U(z) = U₁₀ (270/10)^0.14 (z/370)^0.22 (suburbs, EnergyPlus's default terrain); building height from the ground to the highest analysed surface. A wall direction (the centre of its 45° sector) faces the wind when it is within 45° of the summer prevailing direction (16-point rose, where the wind comes from), faces away within 45° of the opposite, else lies along it. Shamal hours: wind from WNW, NW or NNW (281.25°–348.75°) at 0.5 m/s or more, any strength; the share counts all summer hours, calms included.",
-  methodsSolar: "Solar energy (Solar energy tool, its defaults): roof cells facing up within 60° of vertical, panels flush on the roof surface, standard modules ({eff} at STC), hourly Perez sky of the climate file, shading traced from the model and trees, PVWatts losses {loss} in all (dust {soil}, panels cleaned monthly), DC/AC ratio {dcac}, ground reflectance 0.2. The system is every roof cell that reaches 80 % of the best unshaded yield. Indicative, typical-year uncertainty of the order of ±10 % (NREL PVWatts).",
+  methodsSolar: "Solar energy (Solar energy tool, its defaults with its rack option on): roof cells facing up within 60° of vertical; on flat roofs (slope up to 10°) open-rack rows tilted {tilt}° (the tool's default for the site latitude) facing {dir}, spaced so that no row shades the next at solar noon on 21 December (rows cover {gcr} of the roof), with the hourly row-to-row shading and the roof's reflection (0.2) computed; panels flush on sloped roofs; standard modules ({eff} at STC), hourly Perez sky of the climate file, shading traced from the model and trees, PVWatts losses {loss} in all (dust {soil}, panels cleaned monthly), DC/AC ratio {dcac}, ground reflectance 0.2. The system is every roof cell that reaches 80 % of the best unshaded yield. Indicative, typical-year uncertainty of the order of ±10 % (NREL PVWatts).",
   methodsThresholds: "Noor's own thresholds in the building pages: a wall direction is described when it holds at least {share} of the wall area; the ground counts as shaded on 21 June below {shade} h of direct sun and as having winter sun on 21 December from {winter} h; \"less than half the sky\" is a sky view factor below {svf}; the roof counts as open to the wind from a sky view factor of {roof}; walls facing the wind are those within 45° of its direction; the dust note is written when the wind comes from the shamal's quarter in at least {dust} of the summer hours.",
 };
 
@@ -371,14 +372,15 @@ export const AR: BuildingStrings = {
   pvLegend: "كيلوواط ساعة/م²",
   pvLegendZero: "بلا ألواح",
   pvFigures: "الألواح على السطح (تقديرية)",
-  pvRows: { roof: "مساحة السطح الصالحة للألواح", usable: "منها ما يبلغ 80 % على الأقل من أفضل إنتاج", kWp: "القدرة القصوى للألواح", annual: "الكهرباء في السنة", specific: "لكل كيلوواط ذروة في السنة", share: "نسبتها من كهرباء المبنى" },
+  pvRows: { roof: "مساحة السطح الصالحة للألواح", usable: "منها ما يبلغ 80 % على الأقل من أفضل إنتاج", panels: "مساحة الألواح عليها", kWp: "القدرة القصوى للألواح", annual: "الكهرباء في السنة", specific: "لكل كيلوواط ذروة في السنة", share: "نسبتها من كهرباء المبنى" },
   pvMonthly: "الكهرباء حسب الشهر",
   pvUnits: { m2: "م²", kWp: "كيلوواط ذروة", kWh: "كيلوواط ساعة", perKWp: "كيلوواط ساعة/كيلوواط ذروة" },
   pvMonthlyUnit: "كيلوواط ساعة",
   pvIndicative: "تقديرية: تقدير نور للتخطيط بافتراضات ثابتة (صفحة الطرائق)؛ وتصميم المورِّد، بمقاسات الألواح الحقيقية والفواصل وممرات الوصول، سيضع ألواحًا أقل. لا أسعار: التعرفة ليست من هذه الكرّاسة.",
   pvP: {
     area: "في سطوح هذا المبنى {roof} م² صالحة لحمل الألواح؛ منها {usable} م² تعطي 80 % على الأقل مما يعطيه أفضل لوح غير مظلَّل.",
-    rest: "فاللوح الأفقي غير المظلَّل لا يعطي إلا {flat} مما يعطيه أفضل لوح (مائل)، ولذا يكفي على السطح المستوي ظلٌّ قليل من الستائر أو الأجزاء الأعلى من المبنى أو الأشجار أو المباني المجاورة لينزل دون هذا الحد؛ وبقية السطح تعطي كهرباء أيضًا، لكن أقل لكل لوح.",
+    rest: "والباقي تظلّله الستائر أو الأجزاء الأعلى من المبنى أو الأشجار أو المباني المجاورة، وعلى الحوامل يظلّله أيضًا الصفّ الذي أمامه صباحًا ومساءً: وهو يعطي كهرباء أيضًا، لكن أقل لكل لوح.",
+    rack: "على السطوح المستوية تُركَّب الألواح في صفوف مائلة بزاوية {tilt}° متجهة نحو {dir}، كما تُركَّب عادةً في العراق، وتُباعَد الصفوف بحيث لا يظلّل صفٌّ الصفَّ الذي يليه ظهر 21 كانون الأول: فتغطي الألواح {gcr} من مساحة ذلك السطح. ويُحسب الظل الذي تلقيه الصفوف بعضها على بعض صباحًا ومساءً، وكذلك الضوء الذي يعكسه السطح بينها على الألواح. أما السطوح المائلة فتبقى ألواحها مثبتة عليها مباشرة.",
     all: "ولو غطّت الألواح مساحة السطح كلها لأعطت نحو {all} كيلوواط ساعة في السنة، بإنتاج أقل لكل لوح حيث يكون السطح مظلَّلًا.",
     yield: "الألواح الموضوعة على هذه المساحة تبلغ قدرتها نحو {kWp} كيلوواط ذروة، وتعطي نحو {kwh} كيلوواط ساعة من الكهرباء في السنة، أي {spec} كيلوواط ساعة لكل كيلوواط ذروة.",
     months: "يبلغ الإنتاج أعلاه في {top} ({topV} كيلوواط ساعة) وأدناه في {low} ({lowV} كيلوواط ساعة): فالأشهر المشمسة هي الأشهر الحارة نفسها، حين يستهلك التكييف أكبر قدر من الكهرباء.",
@@ -428,6 +430,6 @@ export const AR: BuildingStrings = {
     "الصور: أداة التصدير ثلاثي الأبعاد في نور، مناظر متوازية من الجنوب الغربي والشمال الشرقي بزاوية 30° فوق الأفق؛ مقياس ألوان واحد للأيام الثلاثة وآخر للفصلين.",
   ],
   methodsWind: "الرياح ومبناك: رياح ملف المناخ على ارتفاع 10 م (أرض مكشوفة) محوَّلة إلى ارتفاع السطح ونصفه بقانون القوة في ASHRAE Fundamentals كما يطبّقه EnergyPlus، U(z) = U₁₀ (270/10)^0.14 (z/370)^0.22 (ضاحية، وهي الأرض الافتراضية في EnergyPlus)؛ وارتفاع المبنى من الأرض إلى أعلى سطح محلَّل. ويواجه اتجاهُ الجدار (مركز قطاعه ذي الـ 45°) الرياحَ إذا لم يبعد عن الاتجاه السائد صيفًا (وردة من 16 اتجاهًا، وهو الاتجاه الذي تأتي منه الرياح) أكثر من 45°، ويدير ظهره لها إذا لم يبعد عن الاتجاه المقابل أكثر من 45°، وإلا فهو موازٍ لها. ساعات رياح الشمال: الرياح القادمة من الغرب الشمالي الغربي أو الشمال الغربي أو الشمال الشمالي الغربي (281.25°–348.75°) بسرعة 0.5 م/ث فأكثر أيًّا كانت شدتها، وتُحسب نسبتها من كل ساعات الصيف بما فيها ساعات السكون.",
-  methodsSolar: "الطاقة الشمسية (أداة الطاقة الشمسية بإعداداتها الافتراضية): خلايا السطوح المتجهة إلى الأعلى ضمن 60° من الرأسي، والألواح مثبتة على سطح السقف مباشرة، ووحدات قياسية (كفاءة {eff} في الظروف القياسية)، وسماء Perez لكل ساعة من ملف المناخ، والظلال من النموذج والأشجار، وفواقد PVWatts {loss} في المجموع (الغبار {soil} مع التنظيف الشهري)، ونسبة DC/AC {dcac}، وانعكاسية الأرض 0.2. والمنظومة هي كل خلايا السطح التي تبلغ 80 % من أفضل إنتاج غير مظلَّل. تقديرية، وعدم يقين السنة النموذجية في حدود ±10 % (NREL PVWatts).",
+  methodsSolar: "الطاقة الشمسية (أداة الطاقة الشمسية بإعداداتها الافتراضية مع خيار الحوامل): خلايا السطوح المتجهة إلى الأعلى ضمن 60° من الرأسي؛ وعلى السطوح المستوية (ميل حتى 10°) صفوف على حوامل مفتوحة مائلة بزاوية {tilt}° (الزاوية الافتراضية في الأداة لخط عرض الموقع) متجهة نحو {dir}، متباعدة بحيث لا يظلّل صفٌّ الصفَّ الذي يليه عند الظهر الشمسي في 21 كانون الأول (تغطي الصفوف {gcr} من السطح)، مع حساب ظل الصفوف بعضها على بعض كل ساعة وانعكاس السطح (0.2)؛ والألواح مثبتة مباشرة على السطوح المائلة؛ ووحدات قياسية (كفاءة {eff} في الظروف القياسية)، وسماء Perez لكل ساعة من ملف المناخ، والظلال من النموذج والأشجار، وفواقد PVWatts {loss} في المجموع (الغبار {soil} مع التنظيف الشهري)، ونسبة DC/AC {dcac}، وانعكاسية الأرض 0.2. والمنظومة هي كل خلايا السطح التي تبلغ 80 % من أفضل إنتاج غير مظلَّل. تقديرية، وعدم يقين السنة النموذجية في حدود ±10 % (NREL PVWatts).",
   methodsThresholds: "حدود اختارها نور في صفحات المبنى: يُوصف اتجاه الجدران إذا ضمّ {share} على الأقل من مساحة الجدران؛ وتُعدّ الأرض مظللة في 21 حزيران إذا حصلت على أقل من {shade} ساعة من الشمس المباشرة، ومشمسة شتاءً في 21 كانون الأول من {winter} ساعات؛ و«أقل من نصف السماء» نسبة رؤية سماء دون {svf}؛ ويُعدّ السطح مكشوفًا للرياح من نسبة رؤية سماء {roof}؛ والجدران المواجهة للرياح هي التي يبعد اتجاهها عن اتجاه الرياح 45 درجة على الأكثر؛ وتُكتب ملاحظة الغبار إذا هبّت الرياح من جهة رياح الشمال في {dust} على الأقل من ساعات الصيف.",
 };

@@ -493,18 +493,20 @@ export function solarPage(energy: BookletEnergy | null | undefined): PageSpec {
     const rows: string[][] = [
       [B.pvRows.roof, `${num(L, pv.roofArea)} ${U.m2}`],
       [B.pvRows.usable, `${num(L, pv.usableArea)} ${U.m2}`],
+      ...(pv.rack ? [[B.pvRows.panels, `${num(L, pv.panelArea)} ${U.m2}`]] : []),
       [B.pvRows.kWp, `${num(L, pv.kWp, 1)} ${U.kWp}`],
       [B.pvRows.annual, `${num(L, pv.annual)} ${U.kWh}`],
       [B.pvRows.specific, `${num(L, pv.specific)} ${U.perKWp}`],
       ...(elec && elec > 0 ? [[B.pvRows.share, pct(L, (100 * pv.annual) / elec)]] : []),
     ];
     const words = [...pvText(L, pv, elec), B.pvIndicative];
+    const annualRow = rows.findIndex((r) => r[0] === B.pvRows.annual);
     if (land) {
       // Under the maps: the figures and the monthly bars side by side; the words beside the maps.
       const below: Rect = { x: mapsR.x, y: yMap + 3, w: mapsR.w, h: c.y + c.h - yMap - 3 };
       const [figR, barR] = cols(e, below, [1, 1], 8);
       let y = heading(e, B.pvFigures, figR, figR.y, 3);
-      table(e, figR, y, [{ w: 1.5 }, { w: 1.2 }], null, rows, { size: 2.5, rowH: 5, bold: new Set([3]) });
+      table(e, figR, y, [{ w: 1.5 }, { w: 1.2 }], null, rows, { size: 2.5, rowH: 5, bold: new Set([annualRow]) });
       y = heading(e, B.pvMonthly, barR, barR.y, 3);
       monthBars(e, { ...barR, y, h: Math.min(60, barR.y + barR.h - y) }, y, pv.monthly, B.pvMonthlyUnit);
       textBlock(e, sideR, null, words);
@@ -512,7 +514,7 @@ export function solarPage(energy: BookletEnergy | null | undefined): PageSpec {
       const rest: Rect = { x: c.x, y: yMap + 2, w: c.w, h: c.y + c.h - yMap - 2 };
       const [leftR, rightR] = cols(e, rest, [1, 1.15], 8);
       let y = heading(e, B.pvFigures, leftR, leftR.y, 3);
-      y = table(e, leftR, y, [{ w: 1.35 }, { w: 1.15 }], null, rows, { size: 2.35, rowH: 4.8, bold: new Set([3]) }) + 5;
+      y = table(e, leftR, y, [{ w: 1.35 }, { w: 1.15 }], null, rows, { size: 2.35, rowH: 4.8, bold: new Set([annualRow]) }) + 5;
       y = heading(e, B.pvMonthly, leftR, y, 3);
       monthBars(e, { ...leftR, y, h: Math.min(50, leftR.y + leftR.h - y) }, y, pv.monthly, B.pvMonthlyUnit);
       textBlock(e, rightR, null, words);

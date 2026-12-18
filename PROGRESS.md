@@ -314,7 +314,7 @@ Still open (need Irfan or a later stage):
   `StudyImages.plan` with walls coloured by how they face the summer prevailing wind and its arrows, facing table,
   wind at roof and mid-height with `windAt`, suburbs terrain, notes on cross ventilation, shamal dust, winter wind;
   the seasonal roses stay on the climate wind page with the building in their middle), **solar energy on your roof**
-  (the Solar energy tool's `runPv` on the study's roof cells with that panel's defaults: map, usable area, kWp, kWh,
+  (the Solar energy tool's `runPv` on the study's roof cells with that panel's defaults and its rack option on for flat roofs — default tilt and direction for the latitude, rows spaced for 21 December noon, row shading and roof reflection computed; sloped roofs flush: map, usable area, kWp, kWh,
   kWh/kWp, monthly bars, share of the energy page's electricity when there is one; indicative, no prices).
 - Browser check (vite + Playwright, example 02, A4/A3 × EN/AR at 150 DPI): pages fit, no booklet warnings.
 - Open: the system counts only cells reaching 80 % of the best unshaded yield (the tool's rule), which on a flat roof
