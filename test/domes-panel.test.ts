@@ -8,6 +8,13 @@ import { ALL_ANALYSES } from "../src/ui/analyses/index";
 import { MODULE_ICONS } from "../src/ui/ribbon";
 
 describe("sky & radiation domes panel: settings", () => {
+  it("domes stand on the ground by default; an old project without the setting gets it, and false survives", () => {
+    expect(defaultDomesSettings().standOnGround).toBe(true);
+    const old = { ...defaultDomesSettings() } as Record<string, unknown>;
+    delete old.standOnGround;
+    expect(cleanDomesSettings(old).standOnGround).toBe(true);
+    expect(cleanDomesSettings({ ...defaultDomesSettings(), standOnGround: false }).standOnGround).toBe(false);
+  });
   it("junk gives the defaults; valid values survive a round trip through JSON", () => {
     expect(cleanDomesSettings(null)).toEqual(defaultDomesSettings());
     expect(cleanDomesSettings("x")).toEqual(defaultDomesSettings());
