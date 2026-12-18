@@ -62,6 +62,12 @@ export class Navigation {
     this.controls.mouseButtons = { ...SCHEMES[s] };
   }
 
+  /** Turns the view around the target: `az` around the vertical, `el` up or down (radians). */
+  orbit(az: number, el: number) {
+    if (az) this.controls.rotateLeft(az);
+    if (el) this.controls.rotateUp(el);
+  }
+
   /** Re-attach to a camera (after switching perspective/parallel or a standard view). */
   setCamera(camera: THREE.Camera, target: THREE.Vector3) {
     this.controls.dispose();
