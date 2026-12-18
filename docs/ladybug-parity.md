@@ -113,7 +113,7 @@ Statuses in sections 1-9 re-checked against the code on main on 2026-12-14 (forg
 | LB View Percent: sky view and sky exposure | **Done** (sky-view panel, `src/urban/svf.ts`). | – |
 | LB View Percent: spherical and horizontal | **v1** | 1 |
 | LB Visibility Percent (can points see a target) | **v1.x** | 2 |
-| LB Sky Mask (shading mask from a point) | **Partly done**: a window shading mask (Olgyay style) is in `src/architect/shading/mask.ts`: the shaded share of the glass for every sky direction on a 2° altitude/azimuth grid, for any combination of shading devices. Not done: the Ladybug component's mask from a point or site (the sky dome blocked by surrounding buildings and trees, with hours or radiation blocked), the area-above-threshold selector, and a mask drawn on the sun path | 2 |
+| LB Sky Mask (shading mask from a point) | **Partly done**: a window shading mask (Olgyay style) is in `src/architect/shading/mask.ts`: the shaded share of the glass for every sky direction on a 2° altitude/azimuth grid, for any combination of shading devices, drawn on a stereographic sun-path chart (`src/architect/shading/chart.ts`). Not done: the Ladybug component's mask from a point or site (the sky dome blocked by surrounding buildings and trees, with hours or radiation blocked) and the area-above-threshold selector | 2 |
 | LB Solar Envelope | **Done** (solar-access panel with vertical sky component, `src/urban/envelope.ts`). | – |
 | LB Orientation Study (rotate and compare) | **v2** | 3 |
 | LB Surface Hourly Solar (directional irradiance over time) | **v1.x** | 2 |
