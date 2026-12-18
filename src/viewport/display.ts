@@ -30,6 +30,7 @@ const DITHER_SHADER = {
 };
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { renderedLook } from "./rendered-colour";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { Viewport } from "./viewport";
 import { onTheme, setBackdropDark, theme, viewColors, viewportDark } from "../theme";
@@ -235,15 +236,16 @@ export class Display {
     // Pure black/white CAD defaults read badly in a render: soften them.
     const hsl = color.getHSL({ h: 0, s: 0, l: 0 });
     if (hsl.l < 0.04 || hsl.l > 0.97) return RENDERED_DEFAULT;
+    const { metalness } = renderedLook(color, src.metalness);
     const opacity = src.opacity ?? 1;
-    const key = `${color.getHexString()}|${opacity}|${src.roughness ?? ""}|${src.metalness ?? ""}`;
+    const key = `${color.getHexString()}|${opacity}|${src.roughness ?? ""}|${metalness}`;
     let mat = this.renderedCache.get(key);
     if (!mat) {
       mat = new THREE.MeshStandardMaterial({
         ...flat,
         color,
         roughness: src.roughness ?? 0.8,
-        metalness: src.metalness ?? 0,
+        metalness,
         transparent: opacity < 1,
         opacity,
         depthWrite: opacity >= 0.99,
