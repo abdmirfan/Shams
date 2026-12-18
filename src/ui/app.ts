@@ -26,7 +26,7 @@ import { sunTimes } from "../solar/noaa";
 import { dayOfYear, fromDayOfYear, hhmm, hhmm12, REF_YEAR, solarOffsetMinutes, sunAt, toModelAxes, type Moment, type SunState } from "../solar/time";
 import type { NavScheme } from "../viewport/navigation";
 import { Display, DISPLAY_MODES, type DisplayMode } from "../viewport/display";
-import { SunPath } from "../viewport/sunpath";
+import { onSunPathsHidden, SunPath, sunPathsHidden } from "../viewport/sunpath";
 import { SiteOverlays } from "./siteoverlays";
 import { ResultProbe, type ProbeReading } from "../viewport/probe";
 import { Viewport, type ViewName } from "../viewport/viewport";
@@ -252,6 +252,8 @@ export class App implements ProjectHost {
     });
     this.exporter = new ExportTool({
       vp: this.vp, display: this.display, sunPath: this.sunPath.group,
+      extras: () => (this.overlays ? [this.overlays.rose.group] : []),
+      sunPathLegend: () => this.overlays?.exportLegend() ?? null,
       results: () => this.activeResults(),
       projectName: () => this.project.displayName,
       model: () => this.s.model,
@@ -341,9 +343,12 @@ export class App implements ProjectHost {
       domeRadius: () => this.domeRadius(),
       baseRadius: () => Math.max(this.vp.domeFitRadius * 1.1, 8),
       planRadius: () => this.planR,
-      sunPathShown: () => this.s.showSunPath,
+      sunPathOn: () => this.s.showSunPath,
+      domesShown: () => sunPathsHidden(),
+      fitChanged: () => this.updateFitExtra(),
       rerenderPanel: () => { if (this.s.rail === "sun") this.renderPanel(); },
     });
+    onSunPathsHidden(() => this.overlays.domesChanged());
     this.probe = new ResultProbe(this.vp, {
       // Only on the result tools that keep per-cell values, and never while another tool owns left clicks.
       enabled: () => PROBE_RAILS.includes(this.s.rail) && !this.assign.active && !this.vp.container.classList.contains("picking"),
@@ -417,11 +422,16 @@ export class App implements ProjectHost {
     return h("div", { class: "field" }, h("label", {}, T.sunpath.size, " ", out), h("div", { class: "row-buttons" }, slider, fit));
   }
 
+  /** Zoom-extents margin: the sun path's dome and the site wind rose, whichever reaches further. */
+  private updateFitExtra() {
+    this.vp.fitExtra = Math.max(this.s.showSunPath ? this.domeRadius() * 1.3 : 0, this.overlays?.extent() ?? 0);
+  }
+
   private rebuildSunPath() {
     this.sunPath.build(this.vp.sceneCentre, this.domeRadius(), { ...this.siteOpts(), labels: t().compass });
     this.sunPath.setNorth(this.s.north);
     this.sunPath.setVisible(this.s.showSunPath);
-    this.vp.fitExtra = this.s.showSunPath ? this.domeRadius() * 1.3 : 0;
+    this.updateFitExtra();
     // Sun path is a reference, not part of the shadow scene.
     this.sunPath.group.traverse((o) => (o.castShadow = false));
     this.overlays?.rebuild(); // dots sit on the dome; the rose follows the model and the site
@@ -943,7 +953,7 @@ export class App implements ProjectHost {
       toggle(T.sunpath.show, this.s.showSunPath, (v) => {
         this.s.showSunPath = v;
         this.sunPath.setVisible(v);
-        this.vp.fitExtra = v ? this.domeRadius() * 1.3 : 0;
+        this.updateFitExtra();
         this.overlays.rebuild(); // the rose drops its own compass while the sun path's is shown
         this.vp.requestRender();
         this.renderPanel();

@@ -37,7 +37,12 @@ export interface SiteOverlaysHost {
   baseRadius(): number;
   /** Radius of the model's footprint around the site centre (m). */
   planRadius(): number;
-  sunPathShown(): boolean;
+  /** The sun path's own switch (on in the panel). */
+  sunPathOn(): boolean;
+  /** True while the sky/radiation domes stand in the sun path's place (they hide it, and the rose would clash with theirs). */
+  domesShown(): boolean;
+  /** The rose's extent changed: recompute the zoom-extents margin. */
+  fitChanged(): void;
   rerenderPanel(): void;
 }
 
@@ -138,7 +143,8 @@ export class SiteOverlays {
     const R = this.windRadius();
     const r0 = Math.min(0.4 * R, Math.max(0.12 * R, this.host.planRadius()));
     const T = t().siteOverlays;
-    this.rose.build(this.host.vp.sceneCentre, 0, R, r0, rose, layout, { dirs: t().climate.wind.dirs, calm: fmt(T.calm, { p: layout.calmPct.toFixed(1) }), compass: !this.host.sunPathShown() });
+    // The rose is hidden while the domes are shown, so only the sun path's own switch decides whether its compass is there.
+    this.rose.build(this.host.vp.sceneCentre, 0, R, r0, rose, layout, { dirs: t().climate.wind.dirs, calm: fmt(T.calm, { p: layout.calmPct.toFixed(1) }), compass: !this.host.sunPathOn() });
     this.rose.setNorth(this.host.north());
     this.roseInfo = { rose, layout };
   }
@@ -151,10 +157,15 @@ export class SiteOverlays {
     return this.s.sunPeriod === "year" ? monthRange(1, 12) : this.s.sunPeriod === "hot" ? monthRange(5, 9) : monthRange(this.s.sunFrom, this.s.sunTo);
   }
 
+  private hoursCache: { key: string; hours: SunDataHour[] } | null = null;
+
   private drawDots(src: ClimateSource) {
     if (!this.s.sun) { this.dots.clear(); this.dotInfo = null; return; }
     const { lat, lon, tz } = this.host.site();
-    const hours = sunDataHours(this.months(), lat, lon, tz);
+    // Sun positions depend only on the months and the site: kept across redraws (sun-path size slider, variable, theme).
+    const key = `${this.months().join(",")}|${lat}|${lon}|${tz}`;
+    if (this.hoursCache?.key !== key) this.hoursCache = { key, hours: sunDataHours(this.months(), lat, lon, tz) };
+    const hours = this.hoursCache.hours;
     const values = src.data[this.s.sunVar];
     let min = Infinity, max = -Infinity, shown = 0, hot = 0;
     const isTemp = this.s.sunVar === "dryBulb";
@@ -176,15 +187,36 @@ export class SiteOverlays {
     this.rose.setNorth(v); // the dots turn with the sun path's group
   }
 
-  /** Visibility after a toggle of the sun path or of an overlay; also widens zoom extents for a large rose. */
+  /** Visibility after a toggle of the sun path or of an overlay, or the domes coming or going; also the zoom-extents margin. */
   syncVisibility() {
-    const wind = this.s.wind && !!this.roseInfo;
+    const domes = this.host.domesShown();
+    const wind = this.s.wind && !!this.roseInfo && !domes;
     this.rose.setVisible(wind);
-    const dots = this.s.sun && !!this.dotInfo && this.host.sunPathShown();
+    // The dots are in the sun path's group, so they go with it; the legend has to be told.
+    const dots = this.s.sun && !!this.dotInfo && this.host.sunPathOn() && !domes;
     this.dots.setVisible(dots);
-    if (wind) this.host.vp.fitExtra = Math.max(this.host.vp.fitExtra, this.windRadius() * 1.2);
+    this.host.fitChanged();
     this.renderLegend(dots);
     this.host.vp.requestRender();
+  }
+
+  /** Zoom-extents margin the rose needs (0 when it is not shown). */
+  extent(): number {
+    return this.rose.group.visible ? this.windRadius() * 1.2 : 0;
+  }
+
+  /** The domes came or went: show or hide the overlays and say why in the panel. */
+  domesChanged() {
+    this.syncVisibility();
+    this.host.rerenderPanel();
+  }
+
+  /** The dots' legend for an export (null when the dots are not on screen). */
+  exportLegend(): { legend: Legend & { ticks: number[] }; title: string; sub: string } | null {
+    const d = this.dotInfo;
+    if (!d || !this.dots.group.visible) return null;
+    const T = t().siteOverlays;
+    return { legend: d.legend, title: T.vars[this.s.sunVar], sub: `${this.periodText()} · ${fmt(T.dots, { n: d.shown.toLocaleString("en-US") })}` };
   }
 
   private renderLegend(show: boolean) {
@@ -226,9 +258,14 @@ export class SiteOverlays {
     return `${S.months[this.s.sunFrom - 1]}–${S.months[this.s.sunTo - 1]}`;
   }
 
-  /** Language or theme changed: labels are canvas text. */
+  /**
+   * Language or theme changed: the rose's labels and colours are canvas text and theme colours. Redrawn at once when
+   * the climate file is at hand: an export flips to light colours just before it draws and must not get the old rose.
+   */
   refreshText() {
-    this.rebuild();
+    if (!this.src || this.loading) { this.rebuild(); return; }
+    this.drawRose(this.src);
+    this.syncVisibility();
   }
 
   // ---------------------------------------------------------------- panel
@@ -247,6 +284,7 @@ export class SiteOverlays {
     // Wind rose
     const wind = h("section", { class: "site-overlay" }, h("h3", {}, T.windTitle),
       toggle(T.windShow, this.s.wind, (v) => set({ wind: v })));
+    if (this.s.wind && this.host.domesShown()) wind.append(h("p", { class: "muted small" }, T.domesHide));
     if (this.s.wind) {
       const label = (p: PeriodId) => (p.startsWith("m") ? S.months[Number(p.slice(1)) - 1] : S.climate.periods[p as keyof typeof S.climate.periods]);
       wind.append(
@@ -306,7 +344,8 @@ export class SiteOverlays {
       }
       const st = status();
       if (st) sun.append(st);
-      if (!this.host.sunPathShown()) sun.append(h("p", { class: "warn small" }, T.needSunPath));
+      if (this.host.domesShown()) sun.append(h("p", { class: "muted small" }, T.domesHide));
+      else if (!this.host.sunPathOn()) sun.append(h("p", { class: "warn small" }, T.needSunPath));
       const adv = h("details", { open: this.open.sun, ontoggle: (e: Event) => (this.open.sun = (e.target as HTMLDetailsElement).open) }, h("summary", {}, T.more));
       if (this.s.sunVar === "dryBulb") {
         adv.append(h("label", { class: "field" }, `${T.hot} (°C)`, h("input", {

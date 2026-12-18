@@ -166,4 +166,14 @@ describe("sun path hiding (a handle, not a scene-object name)", () => {
     expect(sunPathShown(true)).toBe(true);
     expect(sunPathShown(false)).toBe(false);
   });
+
+  it("things drawn with the sun path (site overlays) are told when the domes hide it", async () => {
+    const { hideSunPaths, onSunPathsHidden, sunPathsHidden } = await import("../src/viewport/sunpath");
+    const seen: boolean[] = [];
+    onSunPathsHidden(() => seen.push(sunPathsHidden()));
+    const owner = {};
+    hideSunPaths(owner, true);
+    hideSunPaths(owner, false);
+    expect(seen).toEqual([true, false]);
+  });
 });

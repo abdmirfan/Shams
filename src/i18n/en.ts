@@ -71,6 +71,7 @@ export const en = {
   probe: { direct: "Direct sun", diffuse: "Diffuse sky + ground", splitTrees: "Direct and diffuse parts are not shown when the scene has trees.", poa: "Sun on the panel plane", notUsed: "Not used for panels (below the usable threshold or hidden).", period: "Period", close: "Esc or click empty space to close", percent: "{p} % of the sky", equivalent: "equivalent, through tree crowns" },
   siteOverlays: {
     needSunPath: "Turn the sun path on to see the dots.",
+    domesHide: "Hidden while the sky & radiation domes are shown (they stand in the same place). Hide the domes to see it again.",
     windTitle: "Wind rose on the site", windShow: "Show the wind rose around the model", period: "Period", size: "Wind rose size", fit: "Fit", fitHint: "Back to the default size around the model",
     more: "More options", sectors: "Directions", calm: "Calm {p} %", loading: "Loading the climate file…", noClimate: "No climate file for this city.",
     windNote: "Same numbers as the wind rose chart: % of the period's hours from each direction, coloured by wind speed. Petals point to where the wind comes from, turned with the north angle.",
