@@ -307,43 +307,43 @@ export const EN: BStrings = {
   guides: {
     orientation: {
       title: "Long sides to the north and south",
-      text: "In June–August an unobstructed west wall receives {sW} kWh/m² and an east wall {sE}, against {sS} on the south wall and {sN} on the north. In December–February the south wall receives {wS} kWh/m², more than east ({wE}) or west ({wW}). Keep the long façades and most glazing facing north and south; keep east and west walls short and mostly solid.",
+      text: "In summer the west and east walls receive {sW} and {sE} kWh/m², the south only {sS}; in winter the south receives the most ({wS}). Face the long façades and most glazing north and south; keep east and west walls short and mostly solid.",
     },
     courtyard: {
       title: "Compact courtyard plan",
-      text: "Thermal storage is needed in {A1} months (A1) and protection from cold in only {A3} (A3): the Mahoney schedule gives compact courtyard planning. Group the rooms compactly around courtyards.",
+      text: "Heat storage is needed in {A1} months and protection from cold in only {A3}: group the rooms compactly around courtyards.",
     },
     southOverhang: {
       title: "Overhang over south windows",
-      text: "Overheated hours, hour by hour from this file (air above the Mahoney day comfort limit of the month, sun up), fall in {months}; the sun is in front of the south wall in {hours} of them. To keep it off a south window in all of those hours (sun within 45° of the wall's normal), a horizontal overhang must project {ratio} × the window height (lowest vertical shadow angle {vsa}°): {depth} m for a {h} m high window, if it is as wide as the window plus side fins. On 21 December (noon altitude {decAlt}°) this overhang lets the sun onto only {sunlit} % of the window.",
+      text: "In the overheated hours ({months}) the sun is in front of the south wall for {hours} h. An overhang of {ratio} × the window height ({depth} m for a {h} m window, as wide as the window plus side fins) keeps it off in all of them; at noon on 21 December it still lets the sun onto {sunlit} % of the window.",
     },
     ewScreens: {
       title: "Vertical screens, not overhangs, on east and west",
-      text: "Over the shading period ({months}) the morning sun on the east wall drops to a vertical shadow angle of {vsaE}° and the afternoon sun on the west wall to {vsaW}°: a horizontal overhang would have to project {rE} × (east) and {rW} × (west) the window height. That sun comes from nearly in front of the wall, where fixed fins at right angles to it do not help: use movable or angled vertical louvres, mashrabiya-type screens or shutters there, and keep east and west windows small. The west wall gets {sW} kWh/m² in June–August, the south wall {sS}.",
+      text: "East and west sun comes in low (vertical shadow angle down to {vsaE}° and {vsaW}°): an overhang would have to project {rE} × and {rW} × the window height. Use movable or angled vertical louvres, mashrabiya or shutters, and keep these windows small.",
     },
     mass: {
       title: "Heavy walls and roof",
-      text: "The mean daily range is {range} K in the {A1} months of indicator A1: thermal storage is needed (Mahoney walls: {wallRecText}; roofs: {roofRecText}). High thermal mass alone makes {massPct} % of the year's hours comfortable on the Givoni chart.",
+      text: "The day–night swing averages {range} K in {A1} months, so heat storage pays (walls: {wallRecText}; roof: {roofRecText}). Mass alone makes {massPct} % of the year's hours comfortable.",
     },
     nightVent: {
       title: "Night ventilation of a heavy building",
-      text: "High mass with night ventilation covers {hours} h ({pct} % of the year) on the Givoni chart: close windows and shade by day, open them at night to flush the stored heat. Givoni gives this strategy for days up to about 36 °C; in {nHot} months ({hot}) the mean daily maximum is higher, so then it needs other cooling as well.",
+      text: "Shade and close by day, open at night to flush the stored heat: {hours} h ({pct} % of the year) become comfortable. In {nHot} months ({hot}) the mean daily maximum is above 36 °C, so they need other cooling as well.",
     },
     evap: {
       title: "Evaporative cooling",
-      text: "Direct evaporative cooling covers {hours} h ({pct} % of the year): the air is dry enough for water (fountains, wetted screens, evaporative coolers) to cool it. Above 44 °C it is outside Givoni's limit: {over44} h in this file.",
+      text: "The air is dry enough for water to cool it in {hours} h ({pct} % of the year): fountains, wetted screens, evaporative coolers. Above 44 °C ({over44} h here) it is beyond Givoni's limit.",
     },
     windCatcher: {
       title: "Wind catcher (malqaf / badgir) facing {dir}",
-      text: "In June–August the wind comes most often from {dir} ({dirPct} % of hours; {shamal} % from the shamal sectors), mean speed {speed} m/s. A wind catcher opening towards {dir} can bring this steady wind down into the rooms, best over water or wetted surfaces, where evaporative cooling applies.",
+      text: "Summer wind comes most often from {dir} ({dirPct} % of hours, {shamal} % shamal), at {speed} m/s on average. Open a wind catcher towards {dir}, ideally over water, to bring it down into the rooms.",
     },
     outdoorSleep: {
       title: "Space for sleeping outdoors",
-      text: "Nights are hot, or the day is hot and the night mild, with dry air in {A2} months ({months}) (indicator A2): provide a roof terrace or courtyard for sleeping outdoors in those months.",
+      text: "Nights are hot, or mild after a hot day, with dry air in {A2} months ({months}): provide a roof terrace or courtyard for sleeping outdoors.",
     },
     openings: {
       title: "Window size",
-      text: "With A1 = {A1} and A3 = {A3} months, the Mahoney schedule gives recommendation {rec}: {recText}.",
+      text: "With A1 = {A1} and A3 = {A3} months, Mahoney gives recommendation {rec}: {recText}.",
     },
     airMovement: {
       title: "Air movement",
@@ -351,14 +351,14 @@ export const EN: BStrings = {
     },
     winterSun: {
       title: "Let the winter sun in",
-      text: "Days are below comfort in {A3} months ({months}) and passive solar heating covers {solarPct} % of the year's hours. In December–February the south wall receives {wS} kWh/m², the east {wE}, the west {wW} and the north {wN}.",
+      text: "Days are below comfort in {A3} months ({months}); passive solar heating covers {solarPct} % of the year's hours. In winter the south wall receives {wS} kWh/m², the north {wN}.",
     },
   },
   extras: {
-    orientationMahoney: "The Mahoney schedule gives the same for this site (A1 = {A1}, A3 = {A3} months).",
-    overhangTrade: "Shading 90 % of those hours instead needs only {ratio90} × ({depth90} m), which lets the sun onto {sunlit90} % of the window at noon on 21 December.",
-    winterSunOk: "The south overhang sized for the overheated hours ({ratio} × the window height) still lets the sun onto {sunlit} % of a south window at noon on 21 December: south glazing gains winter sun and stays shaded when it is hot.",
-    winterSunLow: "But the fixed south overhang that shades the overheated hours ({ratio} × the window height) lets the sun onto only {sunlit} % of a south window at noon on 21 December: to gain this sun, use a movable or seasonal shade (awning, louvres, deciduous planting) instead of a deep fixed overhang.",
+    orientationMahoney: "The Mahoney tables agree (A1 = {A1}, A3 = {A3} months).",
+    overhangTrade: "Shading 90 % of those hours needs only {ratio90} × ({depth90} m) and lets in {sunlit90} % at winter noon.",
+    winterSunOk: "The south overhang ({ratio} ×) still lets the sun onto {sunlit} % of a south window at noon on 21 December.",
+    winterSunLow: "But the fixed south overhang ({ratio} ×) lets it onto only {sunlit} % of the window at noon on 21 December: use a movable or seasonal shade (awning, louvres, deciduous trees) instead.",
     winterSunNoShade: "No overheated hours call for a south overhang here, so south glazing can take the winter sun.",
   },
   altTitles: { massLightRoof: "Heavy walls, light insulated roof" },
@@ -532,43 +532,43 @@ export const AR: BStrings = {
   guides: {
     orientation: {
       title: "الواجهات الطويلة نحو الشمال والجنوب",
-      text: "في حزيران–آب يتلقى الجدار الغربي المكشوف {sW} كيلوواط ساعة/م² والشرقي {sE}، مقابل {sS} للجدار الجنوبي و{sN} للشمالي. وفي كانون الأول–شباط يتلقى الجدار الجنوبي {wS} كيلوواط ساعة/م²، أكثر من الشرقي ({wE}) أو الغربي ({wW}). اجعل الواجهات الطويلة ومعظم الزجاج نحو الشمال والجنوب، والجدارين الشرقي والغربي قصيرين ومصمتين في معظمهما.",
+      text: "في الصيف يتلقى الجداران الغربي والشرقي {sW} و{sE} كيلوواط ساعة/م²، والجنوبي {sS} فقط؛ وفي الشتاء يتلقى الجنوبي أكثرها ({wS}). اجعل الواجهات الطويلة ومعظم الزجاج نحو الشمال والجنوب، والجدارين الشرقي والغربي قصيرين ومصمتين في معظمهما.",
     },
     courtyard: {
       title: "تخطيط متضام حول فناء",
-      text: "يلزم الخزن الحراري في {A1} أشهر (A1) والحماية من البرد في {A3} فقط (A3): فيعطي جدول ماهوني التخطيط المتضام حول أفنية. اجمع الغرف متضامّة حول الأفنية.",
+      text: "يلزم الخزن الحراري في {A1} أشهر والحماية من البرد في {A3} فقط: اجمع الغرف متضامّة حول الأفنية.",
     },
     southOverhang: {
       title: "مظلة أفقية فوق النوافذ الجنوبية",
-      text: "الساعات شديدة الحرارة، ساعةً بساعة من هذا الملف (الهواء فوق حد راحة النهار عند ماهوني لذلك الشهر، والشمس فوق الأفق)، تقع في {months}؛ وتكون الشمس أمام الجدار الجنوبي في {hours} منها. لإبقائها عن نافذة جنوبية في كل تلك الساعات (والشمس في حدود 45° من عمود الجدار) يجب أن تبرز المظلة الأفقية {ratio} × ارتفاع النافذة (أصغر زاوية ظل رأسية {vsa}°): أي {depth} م لنافذة ارتفاعها {h} م، إذا كانت بعرض النافذة مع زعانف جانبية. وفي 21 كانون الأول (ارتفاع الظهر {decAlt}°) لا تسمح هذه المظلة بوصول الشمس إلا إلى {sunlit} % من النافذة.",
+      text: "في الساعات شديدة الحرارة ({months}) تكون الشمس أمام الجدار الجنوبي {hours} ساعة. مظلة تبرز {ratio} × ارتفاع النافذة ({depth} م لنافذة ارتفاعها {h} م، بعرض النافذة مع زعانف جانبية) تحجبها في كل تلك الساعات؛ وتسمح ظهر 21 كانون الأول بوصول الشمس إلى {sunlit} % من النافذة.",
     },
     ewScreens: {
       title: "ستائر رأسية لا مظلات أفقية في الشرق والغرب",
-      text: "في فترة التظليل ({months}) تنخفض زاوية الظل الرأسية لشمس الصباح على الجدار الشرقي إلى {vsaE}° ولشمس العصر على الجدار الغربي إلى {vsaW}°: فالمظلة الأفقية يجب أن تبرز {rE} × (شرقًا) و{rW} × (غربًا) ارتفاع النافذة. تأتي هذه الشمس من أمام الجدار تقريبًا، حيث لا تنفع الزعانف الثابتة العمودية عليه: استعمل هناك شرائح رأسية متحركة أو مائلة، أو ستائر من نوع المشربية، أو مصاريع، واجعل النوافذ الشرقية والغربية صغيرة. يتلقى الجدار الغربي {sW} كيلوواط ساعة/م² في حزيران–آب، والجنوبي {sS}.",
+      text: "شمس الشرق والغرب منخفضة (زاوية الظل الرأسية حتى {vsaE}° و{vsaW}°): فالمظلة الأفقية يجب أن تبرز {rE} × و{rW} × ارتفاع النافذة. استعمل شرائح رأسية متحركة أو مائلة، أو مشربية، أو مصاريع، واجعل هذه النوافذ صغيرة.",
     },
     mass: {
       title: "جدران وسقف ثقيلة",
-      text: "المدى اليومي المتوسط {range} ك في أشهر المؤشر A1 البالغة {A1}: يلزم الخزن الحراري (ماهوني للجدران: {wallRecText}؛ وللسقوف: {roofRecText}). والكتلة الحرارية العالية وحدها تجعل {massPct} % من ساعات السنة مريحة على مخطط جيفوني.",
+      text: "الفرق بين النهار والليل {range} ك في المتوسط في {A1} أشهر، فالخزن الحراري مجدٍ (الجدران: {wallRecText}؛ السقف: {roofRecText}). والكتلة وحدها تجعل {massPct} % من ساعات السنة مريحة.",
     },
     nightVent: {
       title: "تهوية ليلية لمبنى ثقيل",
-      text: "تغطي الكتلة العالية مع التهوية الليلية {hours} ساعة ({pct} % من السنة) على مخطط جيفوني: أغلق النوافذ وظلّلها نهارًا وافتحها ليلاً لطرد الحرارة المخزونة. يعطي جيفوني هذه الاستراتيجية لأيام تصل إلى نحو 36 °م؛ وفي {nHot} أشهر ({hot}) يتجاوز متوسط العظمى اليومية ذلك، فتحتاج حينئذ إلى تبريد آخر معها.",
+      text: "ظلّل وأغلق نهارًا، وافتح ليلاً لطرد الحرارة المخزونة: فتصبح {hours} ساعة ({pct} % من السنة) مريحة. وفي {nHot} أشهر ({hot}) يتجاوز متوسط العظمى اليومية 36 °م فيلزم تبريد آخر معها.",
     },
     evap: {
       title: "التبريد التبخيري",
-      text: "يغطي التبريد التبخيري المباشر {hours} ساعة ({pct} % من السنة): الهواء جاف بما يكفي ليبرّده الماء (النوافير، والستائر المبللة، والمبردات التبخيرية). وفوق 44 °م يخرج عن حد جيفوني: {over44} ساعة في هذا الملف.",
+      text: "الهواء جاف بما يكفي ليبرّده الماء في {hours} ساعة ({pct} % من السنة): نوافير، ستائر مبللة، مبردات تبخيرية. وفوق 44 °م ({over44} ساعة هنا) يخرج عن حد جيفوني.",
     },
     windCatcher: {
       title: "ملقف (بادكير) نحو {dir}",
-      text: "في حزيران–آب تهب الرياح أكثر ما تهب من {dir} ({dirPct} % من الساعات؛ و{shamal} % من قطاعات رياح الشمال)، بمتوسط سرعة {speed} م/ث. يستطيع ملقف مفتوح نحو {dir} أن ينزل هذه الرياح الثابتة إلى الغرف، ويحسن أن تمر فوق ماء أو سطوح مبللة حيث ينفع التبريد التبخيري.",
+      text: "تهب رياح الصيف أكثر ما تهب من {dir} ({dirPct} % من الساعات، و{shamal} % من قطاعات رياح الشمال)، بمتوسط {speed} م/ث. افتح ملقفًا نحو {dir}، ويحسن فوق ماء، لينزلها إلى الغرف.",
     },
     outdoorSleep: {
       title: "مكان للنوم في الخارج",
-      text: "الليالي حارة، أو النهار حار والليل معتدل، مع هواء جاف في {A2} أشهر ({months}) (المؤشر A2): وفّر سطحًا أو فناء للنوم في الخارج في تلك الأشهر.",
+      text: "الليالي حارة، أو معتدلة بعد نهار حار، مع هواء جاف في {A2} أشهر ({months}): وفّر سطحًا أو فناء للنوم في الخارج.",
     },
     openings: {
       title: "مساحة النوافذ",
-      text: "مع A1 = {A1} وA3 = {A3} أشهر، يعطي جدول ماهوني التوصية {rec}: {recText}.",
+      text: "مع A1 = {A1} وA3 = {A3} أشهر، يعطي ماهوني التوصية {rec}: {recText}.",
     },
     airMovement: {
       title: "حركة الهواء",
@@ -576,14 +576,14 @@ export const AR: BStrings = {
     },
     winterSun: {
       title: "أدخل شمس الشتاء",
-      text: "النهار دون الراحة في {A3} أشهر ({months}) ويغطي التسخين الشمسي السلبي {solarPct} % من ساعات السنة. في كانون الأول–شباط يتلقى الجدار الجنوبي {wS} كيلوواط ساعة/م²، والشرقي {wE}، والغربي {wW}، والشمالي {wN}.",
+      text: "النهار دون الراحة في {A3} أشهر ({months})؛ ويغطي التسخين الشمسي السلبي {solarPct} % من ساعات السنة. في الشتاء يتلقى الجدار الجنوبي {wS} كيلوواط ساعة/م²، والشمالي {wN}.",
     },
   },
   extras: {
-    orientationMahoney: "ويعطي جدول ماهوني الشيء نفسه لهذا الموقع (A1 = {A1}، A3 = {A3} أشهر).",
-    overhangTrade: "أما تظليل 90 % من تلك الساعات فيكفيه {ratio90} × ({depth90} م)، وهذه تسمح بوصول الشمس إلى {sunlit90} % من النافذة ظهر 21 كانون الأول.",
-    winterSunOk: "والمظلة الجنوبية المحسوبة للساعات شديدة الحرارة ({ratio} × ارتفاع النافذة) تسمح مع ذلك بوصول الشمس إلى {sunlit} % من النافذة الجنوبية ظهر 21 كانون الأول: فالزجاج الجنوبي يكسب شمس الشتاء ويبقى مظللاً في الحر.",
-    winterSunLow: "لكن المظلة الجنوبية الثابتة التي تظلل الساعات شديدة الحرارة ({ratio} × ارتفاع النافذة) لا تسمح بوصول الشمس إلا إلى {sunlit} % من النافذة الجنوبية ظهر 21 كانون الأول: لكسب هذه الشمس استعمل تظليلاً متحركًا أو موسميًا (مظلة قماشية، شرائح، نباتات متساقطة الأوراق) بدل مظلة ثابتة عميقة.",
+    orientationMahoney: "وجداول ماهوني توافق ذلك (A1 = {A1}، A3 = {A3} أشهر).",
+    overhangTrade: "أما تظليل 90 % من تلك الساعات فيكفيه {ratio90} × ({depth90} م)، ويُدخل {sunlit90} % ظهر الشتاء.",
+    winterSunOk: "والمظلة الجنوبية ({ratio} ×) تسمح مع ذلك بوصول الشمس إلى {sunlit} % من النافذة الجنوبية ظهر 21 كانون الأول.",
+    winterSunLow: "لكن المظلة الجنوبية الثابتة ({ratio} ×) لا تسمح بوصولها إلا إلى {sunlit} % من النافذة ظهر 21 كانون الأول: استعمل بدلها ظلة متحركة أو موسمية (مظلة قماشية، شرائح، أشجار متساقطة الأوراق).",
     winterSunNoShade: "لا تستدعي الساعات شديدة الحرارة هنا مظلة جنوبية، فيستطيع الزجاج الجنوبي أن يأخذ شمس الشتاء.",
   },
   altTitles: { massLightRoof: "جدران ثقيلة وسقف خفيف معزول" },
