@@ -13,7 +13,8 @@
  *   direction is marked by a line from the centre.
  * - Radiation rose: one petal per direction on the ground, its length
  *   proportional to the value (the largest reaches R).
- * Every component has a compass ring with N/E/S/W and a caption.
+ * domeScene places them: the drawings of one station share a compass ring
+ * (N/E/S/W) and are turned together by the north angle.
  */
 import * as THREE from "three";
 import type { Legend } from "../analysis/colors";
@@ -23,8 +24,8 @@ import { resultMaterial } from "./resultmaterial";
 import { circle, disposeTree, label, segments } from "./sunpath";
 
 const D2R = Math.PI / 180;
-/** Opacity of the dome shells: the colours stay readable and the building shows through. */
-export const DOME_OPACITY = 0.82;
+/** Opacity of the dome shells: the colours stay readable and the building inside reads through. */
+export const DOME_OPACITY = 0.5;
 
 export interface CompassLabels { N: string; E: string; S: string; W: string }
 
@@ -74,6 +75,7 @@ export function compass(R: number, labels: CompassLabels): THREE.Group {
     const r = i * 90 * D2R, d = R * 1.28;
     s.position.set(Math.sin(r) * d, Math.cos(r) * d, 0);
     s.scale.multiplyScalar(R * 0.12);
+    s.userData.compass = k;
     g.add(s);
   });
   return g;
@@ -124,7 +126,7 @@ export function skyDomeObject(patches: SkyPatches, values: ArrayLike<number>, le
   for (let s = 0; s < 48; s++) lines.push(...onSphere(capRow.low, (2 * Math.PI * s) / 48, R * 1.002), ...onSphere(capRow.low, (2 * Math.PI * (s + 1)) / 48, R * 1.002));
   const g = new THREE.Group();
   g.add(valueMesh(pos, val, legend, undefined, true));
-  g.add(segments(lines, C.ring, 0.35));
+  g.add(segments(lines, C.ring, 0.55));
   return g;
 }
 
@@ -155,8 +157,17 @@ export function radiationDomeObject(azimuthCount: number, altitudeCount: number,
 /** A line from the centre to `len` along the best direction, with a dot at its end. */
 function bestMarker(d: [number, number, number], len: number): THREE.Group {
   const g = new THREE.Group();
+  g.name = "best";
+  g.userData.best = d;
   const color = viewColors().labelCard;
-  const line = segments([0, 0, 0, d[0] * len, d[1] * len, d[2] * len], new THREE.Color(color).getHex(), 1);
+  const hex = new THREE.Color(color).getHex();
+  const line = segments([0, 0, 0, d[0] * len, d[1] * len, d[2] * len], hex, 1);
+  // A raised direction also gets its plumb line and its trace on the base plane, so its compass bearing reads on any view
+  // (seen obliquely, a point high on the dome projects towards the far side of the compass).
+  if (d[2] > 0.05 && Math.hypot(d[0], d[1]) > 0.05) {
+    const fx = d[0] * len, fy = d[1] * len;
+    g.add(segments([fx, fy, d[2] * len, fx, fy, 0, 0, 0, 0, fx, fy, 0], hex, 0.6));
+  }
   const dot = new THREE.Mesh(new THREE.SphereGeometry(len * 0.025, 16, 12), new THREE.MeshBasicMaterial({ color, toneMapped: false }));
   dot.position.set(d[0] * len, d[1] * len, d[2] * len);
   dot.userData.noAO = true;
@@ -165,7 +176,7 @@ function bestMarker(d: [number, number, number], len: number): THREE.Group {
 }
 
 /** Radiation rose: a petal per direction on the ground, length proportional to the value (largest = R). */
-export function radiationRoseObject(vectors: ArrayLike<number>, values: ArrayLike<number>, legend: Legend, R: number, best: number): THREE.Group {
+export function radiationRoseObject(vectors: ArrayLike<number>, values: ArrayLike<number>, legend: Legend, R: number, best: number, markerLength = R * 1.12): THREE.Group {
   const n = Math.floor(vectors.length / 3);
   let vmax = 0;
   for (let i = 0; i < n; i++) vmax = Math.max(vmax, values[i]);
@@ -190,16 +201,45 @@ export function radiationRoseObject(vectors: ArrayLike<number>, values: ArrayLik
   g.add(circle(R * 0.5, z, C.altCircle, 0.5));
   const bv = [vectors[3 * best], vectors[3 * best + 1], 0];
   const l = Math.hypot(bv[0], bv[1]) || 1;
-  g.add(bestMarker([bv[0] / l, bv[1] / l, 0], R * 1.12));
+  g.add(bestMarker([bv[0] / l, bv[1] / l, 0], markerLength));
   return g;
 }
 
 /** Text under a component (in model axes, not turned by north). */
 export function caption(text: string, R: number): THREE.Sprite {
   const s = label(text, viewColors().labelCard, 48, true);
-  s.position.set(0, -R * 1.62, 0);
-  s.scale.multiplyScalar(R * 0.11);
+  s.position.set(0, -R * 1.55, 0);
+  s.scale.multiplyScalar(R * 0.08);
   return s;
+}
+
+/** One place where drawings stand: their objects (true-north axes) share a compass; `offset` is along model +X, in radii. */
+export interface DomeStation {
+  parts: THREE.Object3D[];
+  /** Caption under the station ("" = none). */
+  caption: string;
+  offset: number;
+}
+
+/**
+ * The drawings, placed at `centre` (model axes): each station turned by the north angle (counter-clockwise from model
+ * +Y, as the sun path and the shadows, solar/time.ts toModelAxes) with its own compass of radius R.
+ */
+export function domeScene(stations: DomeStation[], centre: THREE.Vector3, R: number, northDeg: number, labels: CompassLabels): THREE.Group {
+  const root = new THREE.Group();
+  for (const st of stations) {
+    const g = new THREE.Group();
+    const turned = new THREE.Group();
+    turned.name = "turned";
+    turned.rotation.z = (northDeg * Math.PI) / 180;
+    turned.add(...st.parts, compass(R, labels));
+    g.add(turned);
+    if (st.caption) g.add(caption(st.caption, R));
+    g.position.set(centre.x + st.offset * R, centre.y, centre.z + R * 0.002);
+    g.traverse((o) => { o.castShadow = false; o.receiveShadow = false; o.userData.noAO = true; });
+    root.add(g);
+  }
+  return root;
 }
 
 /** Frees the GPU objects of a drawing and removes it. */
@@ -207,3 +247,5 @@ export function disposeDomeObject(o: THREE.Object3D) {
   disposeTree(o);
   o.removeFromParent();
 }
+
+export { hideSunPaths } from "./sunpath";

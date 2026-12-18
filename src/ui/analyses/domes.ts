@@ -9,11 +9,13 @@
  * The sky and visibility are kept, so changing what is shown (part, units,
  * size, colours) redraws without a new run.
  *
- * Centre: the model's plan centre at the ground (context layers block, the
- * point being inside the building), on its roof (everything blocks), or a
- * clicked ground point at a chosen height (everything blocks). Several
- * components are drawn side by side along model +X, the first at the centre;
- * all are computed at the centre.
+ * Centre: the model's plan centre on top of its highest roof (default,
+ * everything blocks), at the ground (context layers block, the point being
+ * inside the building), or a clicked ground point at a chosen height
+ * (everything blocks). The drawings stand around the building at the centre
+ * (domeLayout): one dome (the sky dome when on, as Ladybug users mean by
+ * "sky dome"), the rose flat at its base; with both domes on, the radiation
+ * dome stands beside. All are computed at the centre.
  */
 import * as THREE from "three";
 import { analysisPool, isColorSetName, niceRange, paletteFor, USER_COLORSETS, type ColorSetName, type Legend, type SkyDensity, type SkyMatrix, type SunHoursPool } from "../../analysis";
@@ -71,8 +73,8 @@ export interface DomesSettings {
 
 export function defaultDomesSettings(): DomesSettings {
   return {
-    showSky: true, showDome: true, showRose: false, period: defaultPeriodChoice(), density: 1, part: "total", unit: "kwh",
-    centre: "ground", point: null, pointHeight: 0, obstruction: true, scale: 1, reflectance: 0.2, ground: "isotropic",
+    showSky: true, showDome: false, showRose: false, period: defaultPeriodChoice(), density: 1, part: "total", unit: "kwh",
+    centre: "roof", point: null, pointHeight: 0, obstruction: true, scale: 1, reflectance: 0.2, ground: "isotropic",
     azimuths: 72, roseCount: 36, roseTilt: 0,
   };
 }
@@ -100,9 +102,27 @@ export function cleanDomesSettings(raw: unknown): DomesSettings {
     roseCount: oneOfNum(o.roseCount, ROSE_COUNTS, 36),
     roseTilt: num(o.roseTilt, 0, 90, 0),
   };
-  if (s.centre === "point" && !s.point) s.centre = "ground";
-  if (!s.showSky && !s.showDome && !s.showRose) s.showDome = true;
+  if (s.centre === "point" && !s.point) s.centre = "roof";
+  if (!s.showSky && !s.showDome && !s.showRose) s.showSky = true;
   return s;
+}
+
+/** Where each drawing stands: a station is a set of drawings sharing one compass, `offset` radii along model +X. */
+export interface DomeLayoutStation { kinds: ("sky" | "dome" | "rose")[]; offset: number }
+
+/**
+ * Layout of the shown drawings: the main dome (sky dome if on, else the radiation dome) around the building at the
+ * centre, the rose flat at its base (or alone at the centre); with both domes on, the radiation dome stands beside,
+ * 2.8 radii along model +X, so the two shells never overlap.
+ */
+export function domeLayout(show: { sky: boolean; dome: boolean; rose: boolean }): DomeLayoutStation[] {
+  const main: DomeLayoutStation = { kinds: [], offset: 0 };
+  if (show.sky) main.kinds.push("sky");
+  else if (show.dome) main.kinds.push("dome");
+  if (show.rose) main.kinds.push("rose");
+  const out = [main];
+  if (show.sky && show.dome) out.push({ kinds: ["dome"], offset: 2.8 });
+  return out.filter((st) => st.kinds.length > 0);
 }
 
 export const domeResolution = (azimuths: number): [number, number] => (DOME_RESOLUTIONS.find(([a]) => a === azimuths) ?? DOME_RESOLUTIONS[0]) as unknown as [number, number];
@@ -246,9 +266,10 @@ export class DomesPanel implements AnalysisPanel {
         method: fmt(T.sheet.method, { n: r.sky.patches.count, c: r.climateLabel, g: r.sky.groundReflectance, o: r.vis ? T.sheet.obstructed : "" }) + " " + this.bestText(r),
       },
       csv: {
-        title: "sky dome, radiation dome and radiation rose values (use the panel's Download values for the per-direction table)",
-        columns: ["kind", "layer", "x_m", "y_m", "z_m", "nx", "ny", "nz", "area_m2", "value"], digits: 2,
-        comments: this.csvComments(r), normals: "",
+        title: "sky dome (energy from each sky patch), radiation dome and radiation rose (energy on a plane facing each direction), one row per patch or direction",
+        columns: this.tableColumns(r), digits: 4,
+        comments: [...this.csvComments(r), "visible: 1 = the patch is seen from the centre, 0 = blocked (empty: no obstruction test)"], normals: "",
+        table: this.tableRows(r),
       },
     };
   }
@@ -301,16 +322,17 @@ export class DomesPanel implements AnalysisPanel {
     el.append(
       h("p", { class: "muted small" }, T.intro),
       h("h4", {}, T.show),
-      toggle(T.showDome, s.showDome, (v) => { s.showDome = v; this.afterView(); }, busy),
       toggle(T.showSky, s.showSky, (v) => { s.showSky = v; this.afterView(); }, busy),
+      toggle(T.showDome, s.showDome, (v) => { s.showDome = v; this.afterView(); }, busy),
       toggle(T.showRose, s.showRose, (v) => { s.showRose = v; this.afterView(); }, busy),
+      h("p", { class: "muted small" }, T.layoutHint),
     );
     if (!s.showSky && !s.showDome && !s.showRose) el.append(h("p", { class: "warn" }, T.pickOne));
     el.append(...periodFields(s.period, busy, this.after));
     el.append(
       h("label", { class: "field" }, T.part, selectEl(busy, s.part, [["total", T.partTotal], ["direct", T.partDirect], ["diffuse", T.partDiffuse]] as [DomePart, string][], (v) => (s.part = v), this.afterView)),
       h("label", { class: "field" }, T.unit, selectEl(busy, s.unit, [["kwh", T.unitKwh], ["w", T.unitW]] as [DomeUnit, string][], (v) => (s.unit = v), this.afterView)),
-      h("label", { class: "field" }, T.centre, selectEl(busy, s.centre, [["ground", T.centreGround], ["roof", T.centreRoof], ["point", T.centrePoint]] as [DomeCentre, string][], (v) => { s.centre = v; if (v === "point" && !s.point) void this.startPick(); }, this.after)),
+      h("label", { class: "field" }, T.centre, selectEl(busy, s.centre, [["roof", T.centreRoof], ["ground", T.centreGround], ["point", T.centrePoint]] as [DomeCentre, string][], (v) => { s.centre = v; if (v === "point" && !s.point) void this.startPick(); }, this.after)),
     );
     if (s.centre === "point") {
       if (s.point) el.append(h("p", { class: "small" }, h("bdi", {}, fmt(T.pointSet, { x: fnum(s.point[0], 1), y: fnum(s.point[1], 1) }))));
@@ -639,18 +661,10 @@ export class DomesPanel implements AnalysisPanel {
     this.hideSunPath(on);
   }
 
-  /** The sun-path dome stands at the same place and size: hidden while the domes are on screen, put back after. */
-  private sunPathWasVisible: boolean | null = null;
+  /** The sun-path dome stands at the same place and size: hidden while the domes are on screen (its own switch is kept). */
   private hideSunPath(hide: boolean) {
-    const sp = this.host.viewport.scene.getObjectByName("sunpath");
-    if (!sp) return;
-    if (hide) {
-      if (this.sunPathWasVisible === null) this.sunPathWasVisible = sp.visible;
-      sp.visible = false;
-    } else if (this.sunPathWasVisible !== null) {
-      sp.visible = this.sunPathWasVisible;
-      this.sunPathWasVisible = null;
-    }
+    this.gfx?.hideSunPaths(this, hide);
+    this.host.requestRender();
   }
 
   /** Radius: as the sun path, just enclosing the model at 100 %. */
@@ -667,27 +681,22 @@ export class DomesPanel implements AnalysisPanel {
     const { north } = this.host.site();
     const R = this.radius();
     const c = r.computed, part = r.used.part;
-    const labels = t().compass;
-    const items: THREE.Object3D[] = [];
-    const add = (obj: THREE.Object3D, name: string) => {
-      const g = new THREE.Group();
-      const turned = new THREE.Group();
-      turned.rotation.z = (north * Math.PI) / 180;
-      turned.add(obj, G.compass(R, labels));
-      g.add(turned, G.caption(name, R));
-      items.push(g);
-    };
-    if (c.dome) {
-      const [a, b] = domeResolution(r.used.azimuths);
-      add(G.radiationDomeObject(a, b, c.dome.vectors, c.dome.values, c.planeLegend, R, c.dome.best), T.showDome);
-    }
-    if (c.sky) add(G.skyDomeObject(r.sky.patches, this.partOf(c.sky, part), c.skyLegend, R), T.showSky);
-    if (c.rose) add(G.radiationRoseObject(c.rose.vectors, c.rose.values, c.planeLegend, R, c.rose.best), T.showRose);
-    items.forEach((g, i) => {
-      g.position.set(r.centre.x + i * 3 * R, r.centre.y, r.centre.z + R * 0.002);
-      g.traverse((o) => { o.castShadow = false; o.receiveShadow = false; o.userData.noAO = true; });
-      this.root.add(g);
+    const layout = domeLayout({ sky: !!c.sky, dome: !!c.dome, rose: !!c.rose });
+    const names = { sky: T.showSky, dome: T.showDome, rose: T.showRose };
+    const stations = layout.map((st) => {
+      const underDome = st.kinds.length > 1;
+      const parts = st.kinds.map((k) => {
+        if (k === "sky") return G.skyDomeObject(r.sky.patches, this.partOf(c.sky!, part), c.skyLegend, R);
+        if (k === "dome") {
+          const [a, b] = domeResolution(r.used.azimuths);
+          return G.radiationDomeObject(a, b, c.dome!.vectors, c.dome!.values, c.planeLegend, R, c.dome!.best);
+        }
+        // Under a dome the rose stays inside the compass ring and its marker short of the dome's.
+        return G.radiationRoseObject(c.rose!.vectors, c.rose!.values, c.planeLegend, underDome ? R * 0.92 : R, c.rose!.best, underDome ? R * 0.98 : R * 1.12);
+      });
+      return { parts, caption: layout.length > 1 ? st.kinds.map((k) => names[k]).join(" + ") : "", offset: st.offset };
     });
+    this.root.add(G.domeScene(stations, r.centre, R, north, t().compass));
     this.renderLegend();
     this.applyVisibility();
     this.host.requestRender();
@@ -698,15 +707,16 @@ export class DomesPanel implements AnalysisPanel {
     this.legendEl.replaceChildren();
     if (!r) return;
     const c = r.computed;
-    const box = h("div", { class: "legend-domes-row", style: "display:flex;gap:14px" });
-    const one = (which: "sky" | "plane", L: Legend & { ticks: number[] }) => {
-      const d = h("div", {});
-      drawLegend(d, { title: this.legendTitle(r.used, which), sub: this.resultLabel(r), palette: L.palette ?? "original", ticks: tickLabels(L.ticks) });
-      box.append(d);
+    // Same corner as the other panels' legends; two scales stack, shorter, under one subtitle, so the card stays narrow.
+    const two = !!c.sky && !!(c.dome || c.rose);
+    this.legendEl.classList.toggle("legend-domes-two", two);
+    const one = (which: "sky" | "plane", L: Legend & { ticks: number[] }, sub: string) => {
+      const d = h("div", { class: "legend-domes-one" });
+      drawLegend(d, { title: this.legendTitle(r.used, which), sub, palette: L.palette ?? "original", ticks: tickLabels(L.ticks) });
+      this.legendEl.append(d);
     };
-    if (c.dome || c.rose) one("plane", c.planeLegend);
-    if (c.sky) one("sky", c.skyLegend);
-    this.legendEl.append(box);
+    if (c.sky) one("sky", c.skyLegend, this.resultLabel(r));
+    if (c.dome || c.rose) one("plane", c.planeLegend, c.sky ? "" : this.resultLabel(r));
   }
 
   // ---------------------------------------------------------------- CSV
@@ -723,7 +733,17 @@ export class DomesPanel implements AnalysisPanel {
       `Obstruction: ${r.vis ? "one ray from the centre to every sky and ground patch; blocked patches give nothing" : "none (open sky and ground)"}`,
       "Directions: unit vectors in true-north axes (x east, y north, z up); azimuth clockwise from north; a radiation-dome or rose value is the energy on a small plane facing that direction",
       this.bestText(r),
-    ];
+    ].filter(Boolean);
+  }
+
+  private tableColumns(r: Result): string[] {
+    const u = r.used.unit === "w" ? "w_m2" : "kwh_m2";
+    return ["kind", "index", "azimuth_deg", "altitude_deg", "x_east", "y_north", "z_up", `direct_${u}`, `diffuse_${u}`, `total_${u}`, "visible"];
+  }
+
+  /** The table of the CSV files (the panel's and the app's Export): sky patches always, then the shown dome and rose directions. */
+  private tableRows(r: Result): Cell[][] {
+    return domesTable(r.sky, r.vis, r.used, r.computed.dome?.vectors ?? null, r.computed.rose?.vectors ?? null);
   }
 
   private async downloadCsv() {
@@ -733,31 +753,12 @@ export class DomesPanel implements AnalysisPanel {
     this.saving = true;
     this.host.rerenderPanel();
     try {
-      const c = r.computed, p = r.sky.patches;
-      const rows: Cell[][] = [];
-      const ang = (x: number, y: number, z: number) => vectorAngles(x, y, z);
-      // Sky dome rows (always, they are the sky); dome and rose rows with their direct/diffuse split.
-      const sk = skyDomeValues(r.sky, r.used.unit);
-      for (let i = 0; i < p.count; i++) {
-        const a = ang(p.vectors[3 * i], p.vectors[3 * i + 1], p.vectors[3 * i + 2]);
-        rows.push(["sky_patch", i, rnd(a.azimuth, 2), rnd(a.altitude, 2), rnd(p.vectors[3 * i], 6), rnd(p.vectors[3 * i + 1], 6), rnd(p.vectors[3 * i + 2], 6), rnd(sk.direct[i], 4), rnd(sk.diffuse[i], 4), rnd(sk.total[i], 4), r.vis ? r.vis.sky[i] : ""]);
-      }
-      const planeRows = (kind: string, vectors: Float64Array) => {
-        const pv = planeValues(r.sky, vectors, { ground: r.used.ground, unit: r.used.unit, visibility: r.vis });
-        for (let i = 0; i < pv.total.length; i++) {
-          const a = ang(vectors[3 * i], vectors[3 * i + 1], vectors[3 * i + 2]);
-          rows.push([kind, i, rnd(a.azimuth, 2), rnd(a.altitude, 2), rnd(vectors[3 * i], 6), rnd(vectors[3 * i + 1], 6), rnd(vectors[3 * i + 2], 6), rnd(pv.direct[i], 4), rnd(pv.diffuse[i], 4), rnd(pv.total[i], 4), ""]);
-        }
-      };
-      if (c.dome) planeRows("radiation_dome", c.dome.vectors);
-      if (c.rose) planeRows("radiation_rose", c.rose.vectors);
-      const u = r.used.unit === "w" ? "w_m2" : "kwh_m2";
       const label = await saveCsv(T.fileName, T.saveTitle, [
         "Noor - sky dome (energy from each sky patch), radiation dome and radiation rose (energy on a plane facing each direction)",
         ...this.csvComments(r),
         "visible: 1 = the patch is seen from the centre, 0 = blocked (empty: no obstruction test)",
         ERA5_CREDIT, ERA5_CITATION,
-      ], ["kind", "index", "azimuth_deg", "altitude_deg", "x_east", "y_north", "z_up", `direct_${u}`, `diffuse_${u}`, `total_${u}`, "visible"], rows);
+      ], this.tableColumns(r), this.tableRows(r));
       if (label) this.message = { ok: true, text: fmt(T.saved, { f: label }) };
     } catch (e) {
       this.message = { ok: false, text: fmt(T.saveFailed, { e: (e as Error)?.message ?? String(e) }) };
@@ -766,4 +767,28 @@ export class DomesPanel implements AnalysisPanel {
       this.host.rerenderPanel();
     }
   }
+}
+
+/**
+ * Rows of the domes table: every sky patch (direct, diffuse, total and whether it is seen from the centre), then the
+ * radiation dome and rose directions with the energy on a plane facing each (true-north axes).
+ */
+export function domesTable(sky: SkyMatrix, vis: DomeVisibility | null, used: Pick<DomesSettings, "ground" | "unit">, dome: Float64Array | null, rose: Float64Array | null): Cell[][] {
+  const p = sky.patches;
+  const rows: Cell[][] = [];
+  const sk = skyDomeValues(sky, used.unit);
+  for (let i = 0; i < p.count; i++) {
+    const a = vectorAngles(p.vectors[3 * i], p.vectors[3 * i + 1], p.vectors[3 * i + 2]);
+    rows.push(["sky_patch", i, rnd(a.azimuth, 2), rnd(a.altitude, 2), rnd(p.vectors[3 * i], 6), rnd(p.vectors[3 * i + 1], 6), rnd(p.vectors[3 * i + 2], 6), rnd(sk.direct[i], 4), rnd(sk.diffuse[i], 4), rnd(sk.total[i], 4), vis ? vis.sky[i] : ""]);
+  }
+  const planeRows = (kind: string, vectors: Float64Array) => {
+    const pv = planeValues(sky, vectors, { ground: used.ground, unit: used.unit, visibility: vis });
+    for (let i = 0; i < pv.total.length; i++) {
+      const a = vectorAngles(vectors[3 * i], vectors[3 * i + 1], vectors[3 * i + 2]);
+      rows.push([kind, i, rnd(a.azimuth, 2), rnd(a.altitude, 2), rnd(vectors[3 * i], 6), rnd(vectors[3 * i + 1], 6), rnd(vectors[3 * i + 2], 6), rnd(pv.direct[i], 4), rnd(pv.diffuse[i], 4), rnd(pv.total[i], 4), ""]);
+    }
+  };
+  if (dome) planeRows("radiation_dome", dome);
+  if (rose) planeRows("radiation_rose", rose);
+  return rows;
 }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { cleanDomesSettings, compassWord, defaultDomesSettings, domeResolution, domesModule } from "../src/ui/analyses/domes";
+import { cleanDomesSettings, compassWord, defaultDomesSettings, domeResolution, domesModule, domesTable } from "../src/ui/analyses/domes";
+import { domeDirections, roseDirections } from "../src/analysis/domes";
+import { skyPatches } from "../src/analysis/sky";
 import { DOMES_AR, DOMES_EN } from "../src/ui/analyses/domes-strings";
 import { cleanPeriodChoice, periodOf } from "../src/ui/period";
 import { ALL_ANALYSES } from "../src/ui/analyses/index";
@@ -17,10 +19,10 @@ describe("sky & radiation domes panel: settings", () => {
       showSky: false, showDome: false, showRose: false, part: "x", unit: 3, centre: "point", point: [1, "a"], pointHeight: -5,
       scale: 99, reflectance: 7, ground: "moon", azimuths: 50, roseCount: 7, roseTilt: 120, density: 3, period: { preset: "bogus", month: 14, custom: { startDay: 0, endHour: 30 } },
     });
-    expect(c.showDome).toBe(true); // at least one drawing
+    expect(c.showSky).toBe(true); // at least one drawing: the sky dome
     expect(c.part).toBe("total");
     expect(c.unit).toBe("kwh");
-    expect(c.centre).toBe("ground"); // a point centre without a point
+    expect(c.centre).toBe("roof"); // a point centre without a point: the default
     expect(c.point).toBeNull();
     expect(c.pointHeight).toBe(0);
     expect(c.scale).toBe(3);
@@ -50,5 +52,31 @@ describe("sky & radiation domes panel: settings", () => {
     const keys = (o: Record<string, unknown>, p = ""): string[] => Object.entries(o).flatMap(([k, v]) => (v && typeof v === "object" ? keys(v as Record<string, unknown>, `${p}${k}.`) : [`${p}${k}`]));
     expect(keys(DOMES_AR)).toEqual(keys(DOMES_EN));
     expect(DOMES_AR.title).not.toBe(DOMES_EN.title);
+  });
+});
+
+describe("sky & radiation domes panel: defaults and the export table", () => {
+  it("defaults: the sky dome alone (Ladybug's coloured patch dome), centred on top of the highest roof", () => {
+    const d = defaultDomesSettings();
+    expect([d.showSky, d.showDome, d.showRose]).toEqual([true, false, false]);
+    expect(d.centre).toBe("roof");
+  });
+
+  it("the table of the app's Export CSV: every sky patch, then the dome and rose directions", () => {
+    const patches = skyPatches(1);
+    const n = patches.count;
+    const sky = {
+      patches, direct: new Float64Array(n).fill(2), diffuse: new Float64Array(n).fill(1), groundRadiance: 0, groundReflectance: 0.2,
+      period: { startMonth: 1, startDay: 1, endMonth: 12, endDay: 31, startHour: 0, endHour: 23 }, hours: 8760, ghi: 0, dni: 0, dhi: 0,
+    };
+    const dome = domeDirections(24, 6).vectors, rose = roseDirections(8);
+    const rows = domesTable(sky, null, { ground: "isotropic", unit: "kwh" }, dome, rose);
+    expect(rows.length).toBe(n + 24 * 6 + 1 + 8);
+    expect(rows[0].slice(0, 2)).toEqual(["sky_patch", 0]);
+    expect(rows[0][9]).toBe(3);
+    expect(rows[n][0]).toBe("radiation_dome");
+    expect(rows[rows.length - 1][0]).toBe("radiation_rose");
+    expect(rows.every((r) => r.length === 11)).toBe(true);
+    expect(domesTable(sky, null, { ground: "isotropic", unit: "kwh" }, null, null).length).toBe(n);
   });
 });
