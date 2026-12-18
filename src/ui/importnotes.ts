@@ -4,7 +4,7 @@
  * (review IMP-4), the glass found per layer (review IMP-10), the recentring note (review IMP-12)
  * and the open-shell count (review IMP-13).
  */
-import { fmt, t } from "../i18n";
+import { fmt, lang, t } from "../i18n";
 import { UNIT_SCALE, type ImportReport } from "../import/types";
 
 /** A reader warning code (ImportReport.warnings: "code" or "code|key=value|...") in the current language; unknown text as it is. */
@@ -72,7 +72,8 @@ export function shellNotes(r: Pick<ImportReport, "shells">): { row: string; open
   const n = s.closed + s.open;
   const row = fmt(T.closedOf, { c: s.closed.toLocaleString("en-US"), n: n.toLocaleString("en-US") });
   if (!s.open) return { row, open: null };
+  const sep = lang() === "ar" ? "، " : ", ";
   const layers = Object.entries(s.openByLayer).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  const list = layers.slice(0, OPEN_LAYERS_SHOWN).map(([l, k]) => `\u2068${l}\u2069 ${k.toLocaleString("en-US")}`).join(", ") + (layers.length > OPEN_LAYERS_SHOWN ? ", …" : "");
+  const list = layers.slice(0, OPEN_LAYERS_SHOWN).map(([l, k]) => `\u2068${l}\u2069 ${k.toLocaleString("en-US")}`).join(sep) + (layers.length > OPEN_LAYERS_SHOWN ? `${sep}…` : "");
   return { row, open: fmt(T.openShells, { n: s.open.toLocaleString("en-US"), list }) };
 }
