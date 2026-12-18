@@ -21,6 +21,8 @@ export interface ImageJob {
   background: GradientStops | "white";
   showGrid: boolean;
   showSunPath: boolean;
+  /** Leave out the context buildings and site. */
+  hideContext?: boolean;
   results?: { root: THREE.Object3D; visible: boolean } | null;
   /** Drawn bottom corner when set. */
   legend?: LegendSpec | null;
@@ -74,7 +76,7 @@ export async function exportImage(env: RenderEnv, job: ImageJob): Promise<Blob> 
     let rows = 0;
     try {
     await renderView(env, {
-      width: W, height: H, showGrid: job.showGrid, showSunPath: job.showSunPath, results: job.results,
+      width: W, height: H, showGrid: job.showGrid, showSunPath: job.showSunPath, hideContext: job.hideContext, results: job.results,
       background: transparent ? "none" : job.background, overlay, signal: job.signal,
       onProgress: (d, n) => progress((d / n) * 0.85),
       onStrip: async (canvas, _y, h) => {
@@ -105,7 +107,7 @@ export async function exportImage(env: RenderEnv, job: ImageJob): Promise<Blob> 
   out.height = H;
   const octx = out.getContext("2d")!;
   await renderView(env, {
-    width: W, height: H, showGrid: job.showGrid, showSunPath: job.showSunPath, results: job.results,
+    width: W, height: H, showGrid: job.showGrid, showSunPath: job.showSunPath, hideContext: job.hideContext, results: job.results,
     background: job.background, overlay, signal: job.signal,
     onProgress: (d, n) => progress((d / n) * 0.9),
     onStrip: (canvas, y) => { octx.drawImage(canvas, 0, y); },
