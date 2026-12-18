@@ -93,6 +93,9 @@ function isolate(env: RenderEnv, keep: THREE.Object3D): () => void {
     if (o.userData.directDraw || o.type === "Group") hide(o);
   }
   for (const o of vp.overlayRoot.children) if (o !== env.sunPath && o.name !== "trees") hide(o);
+  // The climate dots ride in the sun path's group (site overlays); the booklet's sun path is the plain one.
+  const dots = env.sunPath.getObjectByName("sunpath-data");
+  if (dots) hide(dots);
   return () => { for (const [o, v] of saved) o.visible = v; };
 }
 
