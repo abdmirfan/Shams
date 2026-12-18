@@ -18,6 +18,25 @@ export interface SunPathOptions {
 
 const SUN = 0xffc21a;
 
+/**
+ * Owners that hide every sun path while they draw something in its place (the sky & radiation domes stand at the
+ * same spot): a sun path is shown only when its own switch is on and no owner hides it.
+ */
+const hiders = new Set<object>();
+const sunPaths = new Set<SunPath>();
+
+/** Hide (on = true) or stop hiding every sun path for `owner`. The sun path's own switch is kept. */
+export function hideSunPaths(owner: object, on: boolean) {
+  if (on) hiders.add(owner);
+  else hiders.delete(owner);
+  sunPaths.forEach((p) => p.setVisible(p.wanted));
+}
+
+/** Whether a sun path whose switch is `wanted` is drawn now. */
+export function sunPathShown(wanted: boolean): boolean {
+  return wanted && hiders.size === 0;
+}
+
 export class SunPath {
   readonly group = new THREE.Group();
   private sunMesh: THREE.Mesh;
@@ -26,6 +45,8 @@ export class SunPath {
   /** Last sun position set, so a rebuild at another radius puts the sun back on the dome. */
   private sun: { altitude: number; azimuth: number } | null = null;
   private content = new THREE.Group();
+  /** The sun path's own switch (hideSunPaths may still keep it off). */
+  wanted = true;
 
   constructor(private opts: SunPathOptions) {
     this.sunMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: SUN, toneMapped: false }));
@@ -33,6 +54,7 @@ export class SunPath {
     this.sunMesh.userData.noAO = true;
     this.group.add(this.content, this.sunMesh, this.sunHalo);
     this.group.name = "sunpath";
+    sunPaths.add(this);
   }
 
   /** Rebuild for a site, centre, radius and labels. */
@@ -128,7 +150,8 @@ export class SunPath {
   }
 
   setVisible(v: boolean) {
-    this.group.visible = v;
+    this.wanted = v;
+    this.group.visible = sunPathShown(v);
   }
 }
 
@@ -145,13 +168,13 @@ function polyline(pts: THREE.Vector3[], color: number, opacity: number) {
   return new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat(color, opacity));
 }
 
-function segments(flat: number[], color: number, opacity: number) {
+export function segments(flat: number[], color: number, opacity: number) {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(flat, 3));
   return new THREE.LineSegments(g, lineMat(color, opacity));
 }
 
-function circle(r: number, z: number, color: number, opacity: number) {
+export function circle(r: number, z: number, color: number, opacity: number) {
   const pts: THREE.Vector3[] = [];
   for (let i = 0; i <= 128; i++) {
     const a = (i / 128) * Math.PI * 2;
@@ -188,7 +211,7 @@ function labelTexture(canvas: HTMLCanvasElement) {
 }
 
 /** Text label as a camera-facing sprite (works for Arabic too: the browser shapes the text). */
-function label(text: string, color: string, px: number, bold: boolean) {
+export function label(text: string, color: string, px: number, bold: boolean) {
   const spec: LabelSpec = { text, color, px, bold };
   const canvas = labelCanvas(spec);
   // depthTest off: no ground, grid or building can ever cut a label.
@@ -251,7 +274,7 @@ function haloTexture() {
   return t;
 }
 
-function disposeTree(o: THREE.Object3D) {
+export function disposeTree(o: THREE.Object3D) {
   o.traverse((c) => {
     const any = c as THREE.Mesh;
     any.geometry?.dispose();

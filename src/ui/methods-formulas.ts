@@ -810,6 +810,65 @@ export const FORMULAS: Partial<Record<SectionId, SectionFormulas>> = {
     ],
   },
 
+  // ===================================================================== domes (src/analysis/domes.ts, src/ui/analyses/domes.ts)
+  domes: {
+    groups: [
+      {
+        en: "Sky dome", ar: "قبة السماء",
+        eqs: [
+          {
+            en: "Patch value", ar: "قيمة الرقعة",
+            tex: r`E_i = S_i + D_i, \qquad \bar q_i = \frac{1000\,E_i}{N_h}`,
+            where: [
+              s(r`S_i,\ D_i`, "direct and diffuse energy of sky patch i over the period (Radiation's cumulative sky)", "الطاقة المباشرة والمنتشرة للرقعة i خلال الفترة (سماء الإشعاع التراكمية)", "kWh/m²"),
+              s(r`N_h`, "hour records in the period, night hours included", "عدد سجلات الساعات في الفترة، ومنها ساعات الليل", "h"),
+              s(r`\bar q_i`, "average irradiance from patch i", "متوسط شدة الإشعاع من الرقعة i", "W/m²"),
+            ],
+          },
+        ],
+      },
+      {
+        en: "Radiation dome and rose", ar: "قبة الإشعاع والوردة",
+        eqs: [
+          {
+            en: "Directions", ar: "الاتجاهات",
+            tex: r`\mathbf{n}_{k,j} = (\cos h_k \sin A_j,\ \cos h_k \cos A_j,\ \sin h_k), \qquad h_k = \frac{90^\circ\,k}{N_h'},\ k = 0 \ldots N_h' - 1, \qquad A_j = \frac{360^\circ\,j}{N_a}`,
+            where: [
+              s(r`N_a,\ N_h'`, "directions around and heights of the dome: 72 and 18 (also 36 and 9, 24 and 6), plus the zenith; the rose: N_a = 36 (24, 16, 8) at one height h = its tilt", "عدد الاتجاهات حول القبة وعدد ارتفاعاتها: 72 و18 (أو 36 و9، أو 24 و6)، والاتجاه الرأسي؛ والوردة: [[N_a = 36]] (أو 24، 16، 8) عند ارتفاع واحد h هو ميلها", "–"),
+              s(r`A_j`, "azimuth, clockwise from true north", "السمت، باتجاه عقارب الساعة من الشمال الحقيقي", "°"),
+            ],
+          },
+          {
+            en: "Energy on a plane facing n", ar: "الطاقة على سطح متجه إلى n",
+            tex: r`R(\mathbf{n}) = \sum_i V_i\,\big(\mathbf{n}\cdot\mathbf{d}_i\big)^{+}\,(S_i + D_i) \;+\; \sum_i V_{\bar\imath}\,\big(\mathbf{n}\cdot\mathbf{d}_{\bar\imath}\big)^{+}\,G_i`,
+            where: [
+              s(r`\mathbf{d}_i,\ \mathbf{d}_{\bar\imath}`, "unit vector to sky patch i, and the same mirrored below the horizon (ground patch)", "متجه الوحدة نحو الرقعة السماوية i، ونظيره المعكوس تحت الأفق (رقعة الأرض)", "–"),
+              s(r`V_i`, "1 if the ray from the centre (0.1 m off it) to the patch hits nothing, else 0; 1 for all with obstruction off", "يساوي 1 إذا لم يصطدم الشعاع من المركز (على بعد 0.1 m منه) نحو الرقعة بشيء، وإلا 0؛ و1 للجميع دون حجب", "–"),
+              s(r`R(\mathbf{n})`, "energy on a small plane with normal n", "الطاقة على سطح صغير عموديه n", "kWh/m²"),
+            ],
+            noteEn: "The best orientation is the n with the largest R; it is reported as its azimuth and the panel tilt 90° − h.",
+            noteAr: "أفضل توجيه هو n ذات أكبر R؛ ويُذكر سمتها وميل اللوح [[90° − h]].",
+          },
+          {
+            en: "Ground patches: uniform ground (default)", ar: "رقع الأرض: أرض منتظمة (الافتراضي)",
+            tex: r`G_i = L_g\,\omega_i, \qquad L_g = \frac{\rho}{1000\,\pi}\sum_{k \in \mathcal{P}} \big(I_{dh} + I_{bn}\sin\alpha\big)\times 1\ \text{h} \quad\Rightarrow\quad \sum_i \big(\mathbf{n}\cdot\mathbf{d}_{\bar\imath}\big)^{+} G_i \approx \rho\,H_{gh}\,\frac{1 - n_z}{2}`,
+            where: [
+              s(r`\omega_i`, "solid angle of patch i", "الزاوية المجسمة للرقعة i", "sr"),
+              s(r`H_{gh}`, "global horizontal energy of the period", "الطاقة الأفقية الكلية للفترة", "kWh/m²"),
+            ],
+            noteEn: "Counted as diffuse, as in Radiation. The right-hand form is Liu and Jordan's isotropic ground, which the patch sum reproduces within 1 %.",
+            noteAr: "يُعدّ منتشراً كما في الإشعاع. والصيغة اليمنى هي الأرض المتجانسة عند Liu وJordan، ويعيدها مجموع الرقع بفرق أقل من 1 %.",
+          },
+          {
+            en: "Ground patches: Ladybug's convention", ar: "رقع الأرض: اصطلاح Ladybug",
+            tex: r`G_i^{S} = \rho\,\frac{\omega_i}{2\pi}\sum_j S_j, \qquad G_i^{D} = \rho\,\frac{\omega_i}{2\pi}\sum_j D_j \quad\Rightarrow\quad \rho\,\frac{\sum_j (S_j + D_j)}{2}\,\frac{1 - n_z}{2}`,
+            noteEn: "Inferred from Ladybug 0.2.11's outputs (no code read): its reflected light comes from half the plain sum of the sky patch values, the direct part G^S counted as direct.",
+            noteAr: "مستنتج من مخرجات Ladybug 0.2.11 (دون قراءة شيفرته): يأتي ضوؤه المنعكس من نصف المجموع البسيط لقيم رقع السماء، ويُعدّ الجزء G^S مباشراً.",
+          },
+        ],
+      },
+    ],
+  },
   // ===================================================================== pv (src/solar/pvmodel.ts, pvgrid.ts, pvrun.ts, pvtilt.ts)
   pv: {
     groups: [
