@@ -8,7 +8,7 @@ import { fmt, lang, onLang, t } from "../i18n";
 import { onTheme, theme } from "../theme";
 import {
   ALL_HOURS, CHART_KINDS, DEFAULT_PMV, GIVONI_ZONES, PERIODS, ZONE_STYLE,
-  climateKey, drawChart, ClimateMissingError, loadBuiltinClimate, pmv, psychroHours, sensationIndex, zoneRgb,
+  climateKey, drawChart, ClimateMissingError, loadBuiltinClimate, pmvAshrae55, psychroHours, STILL_AIR, sensationIndex, zoneRgb,
   type ChartKind, type ChartOptions, type ClimateSource, type ColorBy, type GivoniZoneId, type HourFilter, type PeriodId, type PmvInput,
 } from "../climate";
 import { rgbToHex } from "../analysis/colors";
@@ -341,15 +341,17 @@ export class ClimateTool {
     const el = this.pmvOut;
     if (!el) return;
     const T = t().climate.comfort;
-    const r = pmv(this.pmvIn);
+    const r = pmvAshrae55(this.pmvIn);
     clear(el);
     el.append(
       h("table", { class: "kv" },
         row(T.pmv, `${r.pmv >= 0 ? "+" : ""}${r.pmv.toFixed(2)}`),
         row(T.ppd, `${r.ppd.toFixed(0)} %`),
+        ...(this.pmvIn.vel > STILL_AIR ? [row(T.ce, `${r.ce.toFixed(1)} K`)] : []),
       ),
       h("p", { class: "small" }, `${T.sensation[sensationIndex(r.pmv) + 3]}. ${T.goal}`),
     );
+    if (this.pmvIn.vel > STILL_AIR) el.append(h("p", { class: "muted small" }, T.ceNote));
     if (!r.inRange) el.append(h("p", { class: "warn" }, T.outOfRange));
   }
 }

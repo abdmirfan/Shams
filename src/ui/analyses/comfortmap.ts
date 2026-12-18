@@ -17,7 +17,7 @@ import type { Cell } from "../../export/csv";
 import { fmt, t } from "../../i18n";
 import { getMaterial } from "../../materials/library";
 import { materialTrianglesWhere } from "../../materials/scene";
-import { BUILDING_SPINUP_DAYS, hourMeans, PERSON_HEIGHT, runComfort, type ComfortCells, type ComfortRunResult } from "../../urban/comfortrun";
+import { BUILDING_SPINUP_DAYS, hourMeans, PERSON_HEIGHT, runComfort, UTCI_HOT_AIR, type ComfortCells, type ComfortRunResult } from "../../urban/comfortrun";
 import { runPet } from "../../urban/comfortpet";
 import { cleanPetBounds, parsePetBounds, pet, PET_CLASS_BOUNDS, PET_STANDARD_PERSON, petBody, petClass, windAtBodyHeight, type PetPerson } from "../../climate/pet";
 import { dayOfYear } from "../../solar/time";
@@ -115,7 +115,13 @@ export function petPersonOf(s: Pick<ComfortSettings, "petClo" | "petActivity">):
   return { ...PET_STANDARD_PERSON, clo: s.petClo, activityW: s.petActivity };
 }
 
-/** Map value per person for a display choice (NaN where UTCI is outside its range, or PET has no steady state). */
+/**
+ * Map value per person for a display choice (NaN where UTCI is outside its range, or PET has no steady
+ * state). Hours with air above 50 °C (UTCI_HOT_AIR) carry their value at the 50 °C limit, always very
+ * strong heat stress or worse: they count in the strong-heat hours and the day's maximum (where the real
+ * value is higher; the panel says so), but have no difference from open ground. A day with an hour
+ * outside the range for any other reason has no maximum or hour count (as PET's maximum).
+ */
 export function comfortValues(r: Pick<ComfortRunResult, "utci" | "tmrt" | "invalid" | "open" | "pet">, n: number, show: ComfortShow, hour: number): Float32Array {
   const out = new Float32Array(n);
   for (let p = 0; p < n; p++) {
@@ -123,10 +129,24 @@ export function comfortValues(r: Pick<ComfortRunResult, "utci" | "tmrt" | "inval
     const u = (k: number) => (r.invalid[o + k] === 2 ? NaN : r.utci[o + k]);
     switch (show) {
       case "utci": out[p] = u(hour); break;
-      case "vsOpen": out[p] = u(hour) - (r.open.invalid[hour] === 2 ? NaN : r.open.utci[hour]); break;
+      case "vsOpen": {
+        const hot = r.invalid[o + hour] === UTCI_HOT_AIR || r.open.invalid[hour] === UTCI_HOT_AIR;
+        out[p] = hot ? NaN : u(hour) - (r.open.invalid[hour] === 2 ? NaN : r.open.utci[hour]);
+        break;
+      }
       case "mrt": out[p] = r.tmrt[o + hour]; break;
-      case "heatHours": { let c = 0; for (let k = 0; k < 24; k++) if (u(k) > STRONG_HEAT) c++; out[p] = c; break; }
-      case "utciMax": { let m = -Infinity; for (let k = 0; k < 24; k++) { const v = u(k); if (v > m) m = v; } out[p] = Number.isFinite(m) ? m : NaN; break; }
+      case "heatHours": {
+        let c = 0;
+        for (let k = 0; k < 24; k++) { const v = u(k); if (Number.isNaN(v)) { c = NaN; break; } if (v > STRONG_HEAT) c++; }
+        out[p] = c;
+        break;
+      }
+      case "utciMax": {
+        let m = -Infinity;
+        for (let k = 0; k < 24; k++) { const v = u(k); if (Number.isNaN(v)) { m = NaN; break; } if (v > m) m = v; }
+        out[p] = Number.isFinite(m) ? m : NaN;
+        break;
+      }
       case "mrtMax": { let m = -Infinity; for (let k = 0; k < 24; k++) m = Math.max(m, r.tmrt[o + k]); out[p] = m; break; }
       case "pet": out[p] = r.pet ? r.pet[o + hour] : NaN; break;
       case "petMax": {
@@ -139,6 +159,27 @@ export function comfortValues(r: Pick<ComfortRunResult, "utci" | "tmrt" | "inval
     }
   }
   return out;
+}
+
+/** Hours (0-23) of the day with air above UTCI's 50 °C limit (UTCI_HOT_AIR at any person or the open reference). */
+export function hotAirHours(r: Pick<ComfortRunResult, "invalid" | "open">): number[] {
+  const hot = new Array<boolean>(24).fill(false);
+  for (let k = 0; k < 24; k++) if (r.open.invalid[k] === UTCI_HOT_AIR) hot[k] = true;
+  for (let i = 0; i < r.invalid.length; i++) if (r.invalid[i] === UTCI_HOT_AIR) hot[i % 24] = true;
+  return hot.flatMap((v, k) => (v ? [k] : []));
+}
+
+/** Hours as clock ranges, consecutive hours joined: [13, 14, 15, 16] gives "13:00–17:00". */
+export function hourRanges(hours: number[]): string {
+  const hh = (k: number) => `${String(k).padStart(2, "0")}:00`;
+  const parts: string[] = [];
+  for (let i = 0; i < hours.length; ) {
+    let j = i;
+    while (j + 1 < hours.length && hours[j + 1] === hours[j] + 1) j++;
+    parts.push(`${hh(hours[i])}–${hh(hours[j] + 1)}`);
+    i = j + 1;
+  }
+  return parts.join(", ");
 }
 
 /** Area share per UTCI stress category (0 extreme cold … 9 extreme heat) of the values given; NaN left out. */
@@ -361,6 +402,19 @@ export class ComfortMapPanel implements AnalysisPanel {
     return `${this.dateLabel(r.used)} · ${T.showNames[r.used.show]}${atHour ? ` · ${this.hourLabel(r.used.hour)}` : ""}`;
   }
 
+  /** Legend caveat when the map uses hours with air above UTCI's 50 °C limit. */
+  private hotLegendNote(r: Result): string | undefined {
+    const T = t().outdoorComfort, show = r.used.show;
+    const hot = hotAirHours(r.run);
+    if (!hot.length) return undefined;
+    const hours = hourRanges(hot);
+    if (show === "heatHours") return fmt(T.hotAirCounted, { hours });
+    if (show === "utciMax") return fmt(T.hotAirValue, { hours });
+    if (show === "utci" && hot.includes(r.used.hour)) return fmt(T.hotAirValue, { hours: hourRanges([r.used.hour]) });
+    if (show === "vsOpen" && hot.includes(r.used.hour)) return fmt(T.hotAirBlank, { hours: hourRanges([r.used.hour]) });
+    return undefined;
+  }
+
   private csvComments(r: Result): string[] {
     const air = r.run.air;
     let aMin = Infinity, aMax = -Infinity;
@@ -372,6 +426,7 @@ export class ComfortMapPanel implements AnalysisPanel {
       `Raised ground (upward faces above the lowest ground with no room or open space under them, persons on them): ${r.raisedGround.cells} cells, ${fnum(r.raisedGround.area, 0)} m2; ground materials left as roofs: ${fnum(r.raisedRoofArea, 0)} m2`,
       `Free-standing elements (outdoor air behind them, outside film on both faces): ${r.freeCells} cells, of which ${r.sheetCells} on single sheets (seen from both sides)`,
       `Surfaces seen without a cell (taken at air temperature): ${fnum(100 * r.run.unmatchedShare, 1)} % of rays; trees: ${r.trees || "none"}`,
+      ...(() => { const hot = hotAirHours(r.run); return hot.length ? [`Air above 50 C at ${hourRanges(hot)}: beyond the UTCI formula (valid to 50 C); UTCI there is evaluated at 50 C air with the hour's own T_mrt, wind and vapour pressure, and the real value is higher (always very strong heat stress or worse)`] : []; })(),
     ];
   }
 
@@ -555,6 +610,8 @@ export class ComfortMapPanel implements AnalysisPanel {
       row(T.time, `${fnum(r.seconds, 1)} s`)));
     if (calm) out.push(h("p", { class: "muted small" }, fmt(T.calmNote, { p: fnum((100 * calm) / run.invalid.length, 0) })));
     if (bad && !isPet) out.push(h("p", { class: "warn" }, fmt(T.outOfRange, { p: fnum((100 * bad) / run.invalid.length, 1) })));
+    const hot = hotAirHours(run);
+    if (hot.length && !isPet) out.push(h("p", { class: "warn" }, fmt(T.hotAir, { hours: hourRanges(hot) })));
     if (isPet && run.pet) {
       let none = 0;
       for (const v of run.pet) if (!Number.isFinite(v)) none++;
@@ -836,7 +893,7 @@ export class ComfortMapPanel implements AnalysisPanel {
     const r = this.result;
     if (!r) { this.legendEl.hidden = true; return; }
     const T = t().outdoorComfort;
-    drawLegend(this.legendEl, { title: T.legendNames[r.used.show], sub: this.resultLabel(r), palette: r.legend.palette ?? "original", ticks: tickLabels(r.legend.ticks) });
+    drawLegend(this.legendEl, { title: T.legendNames[r.used.show], sub: this.resultLabel(r), palette: r.legend.palette ?? "original", ticks: tickLabels(r.legend.ticks), note: this.hotLegendNote(r) });
     this.legendEl.hidden = !this.showResults || !this.active;
   }
 

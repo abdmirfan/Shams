@@ -7,7 +7,7 @@
  */
 import type { SunHoursPool } from "../analysis/pool";
 import { emptyOccluder } from "../analysis/sunhours";
-import { UTCI_LIMITS, utciFromPoly, utciHourPoly, utciLimitFailed } from "../climate/utci";
+import { UTCI_LIMITS, utciFromPoly, utciHourPoly, utciLimitFailed, utciVapourPressureKPa } from "../climate/utci";
 import { dayOfYear } from "../solar/time";
 import { runGroundTemperature, visibilityRows, type GroundRunResult, type GroundRunWeather } from "./groundrun";
 import type { GroundProfile, TERRAIN } from "./groundtemp";
@@ -87,7 +87,8 @@ export interface ComfortRunResult {
   utci: Float32Array;
   /**
    * Per person-hour: 0 valid; 1 calm (10 m wind under 0.5 m/s, evaluated at 0.5, the fit's lowest:
-   * shown, and counted in the panel); 2 outside the polynomial's range otherwise (no value shown).
+   * shown, and counted in the panel); 2 outside the polynomial's range otherwise (no value shown);
+   * 3 air above 50 °C (UTCI_HOT_AIR): evaluated at the 50 °C limit, a value the real one exceeds.
    */
   invalid: Uint8Array;
   /** Open sky share of the upper hemisphere per person. */
@@ -111,29 +112,45 @@ export interface ComfortRunResult {
 
 const H = 24;
 
+/** `invalid` code of a person-hour whose air is above the UTCI polynomial's 50 °C limit (see utciOf). */
+export const UTCI_HOT_AIR = 3;
+
 /**
  * UTCI of person-hours from T_mrt; one 7-term polynomial per hour (utciHourPoly). The limits on
  * air, wind, humidity and vapour pressure are checked once per hour, only T_mrt − T_a per person
  * (~20 ms for 100k persons x 24 hours). Hours with missing wind or humidity (NaN) are all invalid.
+ *
+ * An hour whose air is above the polynomial's 50 °C limit (Baghdad reaches 50.9 °C hour means) is
+ * not dropped: it is evaluated at 50 °C air with the hour's own vapour pressure, wind and each
+ * person's own T_mrt, and marked UTCI_HOT_AIR. Over the whole valid range of the other inputs
+ * the polynomial gives at least 40.6 °C at 50 °C air (about 45 °C for T_mrt ≥ T_a − 10 K), so such an
+ * hour is always very strong heat stress or worse, and the hotter real air only adds to it.
  */
 export function utciOf(tmrt: Float32Array, persons: number, air: ArrayLike<number>, wind: ArrayLike<number>, rh: ArrayLike<number>): { utci: Float32Array; invalid: Uint8Array } {
   const utci = new Float32Array(persons * H), invalid = new Uint8Array(persons * H);
   const poly = new Float64Array(7);
-  const { dMin, dMax, vaMin } = UTCI_LIMITS;
+  const { dMin, dMax, vaMin, taMax } = UTCI_LIMITS;
   for (let h = 0; h < H; h++) {
-    const ta = air[h], va = wind[h], r = rh[h];
+    let ta = air[h], r = rh[h];
+    const va = wind[h];
+    const hot = ta > taMax && Number.isFinite(r);
+    if (hot) {
+      // Same water vapour pressure, at the 50 °C limit.
+      r = (100 * utciVapourPressureKPa(ta, r)) / utciVapourPressureKPa(taMax, 100);
+      ta = taMax;
+    }
     // T_mrt = T_a passes the D test, so this checks the hour's own inputs.
     const hourBad = !Number.isFinite(va) || !Number.isFinite(r) || utciLimitFailed(ta, ta, Math.max(vaMin, va), r) !== null;
     if (hourBad) {
       for (let p = 0; p < persons; p++) { utci[p * H + h] = NaN; invalid[p * H + h] = 2; }
       continue;
     }
-    const calm = va < vaMin ? 1 : 0;
+    const ok = hot ? UTCI_HOT_AIR : va < vaMin ? 1 : 0;
     utciHourPoly(ta, va, r, poly);
     for (let p = 0; p < persons; p++) {
       const q = p * H + h, d = tmrt[q] - ta;
       utci[q] = utciFromPoly(poly, d);
-      invalid[q] = d >= dMin && d <= dMax ? calm : 2;
+      invalid[q] = d >= dMin && d <= dMax ? ok : 2;
     }
   }
   return { utci, invalid };

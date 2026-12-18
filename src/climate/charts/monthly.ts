@@ -93,6 +93,6 @@ export function drawMonthly(d: DrawCtx, src: ClimateSource, o: ChartOptions) {
   col.gap(10);
   col.row(T.ghi, "", { fill: solar }, { size: 11 });
   col.gap(10);
-  // Table: mean and GHI per month.
-  for (const m of ms) col.row(S.months[m.month - 1], `${nf(m.tMean, 1)} °C   ${nf(m.ghi, 0)}`, undefined, { size: 10.5, color: c.muted });
+  // Table: mean temperature and global horizontal radiation per month (units as the rest of the row: Latin symbols).
+  for (const m of ms) col.row(S.months[m.month - 1], `${nf(m.tMean, 1)} °C   ${nf(m.ghi, 0)} kWh/m²`, undefined, { size: 10.5, color: c.muted });
 }
