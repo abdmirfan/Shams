@@ -95,6 +95,8 @@ export interface AnalysisModule {
   tab: AnalysisTab;
   /** Name in the current UI language. */
   title(): string;
+  /** Shorter name for the ribbon button when the title is long (the title stays its tooltip). */
+  shortTitle?(): string;
   create(host: AnalysisHost): AnalysisPanel;
 }
 

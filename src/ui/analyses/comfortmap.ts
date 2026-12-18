@@ -7,6 +7,7 @@
  * surfaces and the ground grid, inside buildings left out. Every other surface cell of the model
  * (context too) is a wall, roof or soffit cell with its construction from the material library.
  */
+import { ltr } from "../lengths";
 import { gridErrorText } from "../griderror";
 import * as THREE from "three";
 import { analysisPool, filterGrid, isColorSetName, niceRange, paletteFor, USER_COLORSETS, type AnalysisGrid, type ColorSetName, type Legend, type SunHoursPool } from "../../analysis";
@@ -557,7 +558,7 @@ export class ComfortMapPanel implements AnalysisPanel {
       h("p", { class: "muted small" }, T.indoorHint),
       h("label", { class: "field" }, T.spinup, numberEl(busy, s.spinupDays, { min: 3, max: 60, step: 1 }, (v) => (s.spinupDays = Math.round(Math.min(60, Math.max(3, v ?? GROUND_SPINUP_DAYS)))), this.after)),
       h("label", { class: "field" }, T.terrain, selectEl(busy, s.terrain, TERRAINS.map((k) => [k, T.terrainNames[k]] as [ComfortTerrain, string]), (v) => (s.terrain = v), this.after)),
-      h("label", { class: "field" }, T.cell, numberEl(busy, s.cellSize || null, { min: 0, max: 1000, step: 0.5, placeholder: `${T.auto} (${fnum(this.autoCell(), 1)})` }, (v) => (s.cellSize = v ?? 0), this.after)),
+      h("label", { class: "field" }, T.cell, numberEl(busy, s.cellSize || null, { min: 0, max: 1000, step: 0.5, placeholder: `${T.auto} (${ltr(fnum(this.autoCell(), 1))})` }, (v) => (s.cellSize = v ?? 0), this.after)),
       h("h4", {}, T.petPerson),
       h("label", { class: "field" }, T.petClo, numberEl(busy, s.petClo, { min: 0.1, max: 2, step: 0.05 }, (v) => (s.petClo = Math.min(2, Math.max(0.1, v ?? PET_STANDARD_PERSON.clo))), this.after)),
       h("label", { class: "field" }, T.petActivity, numberEl(busy, s.petActivity, { min: 0, max: 400, step: 5 }, (v) => (s.petActivity = Math.min(400, Math.max(0, v ?? PET_STANDARD_PERSON.activityW))), this.after)),

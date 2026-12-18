@@ -40,7 +40,7 @@ import type { Site } from "../site";
 import type { Viewport } from "../viewport/viewport";
 import { resultMaterial } from "../viewport/resultmaterial";
 import { setProbe } from "../viewport/probe";
-import { unitSymbol, fromMetres, len, lenNum, toMetres } from "./lengths";
+import { ltr, unitSymbol, fromMetres, len, lenNum, toMetres } from "./lengths";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
 import { startTask, type TaskHandle } from "./progress";
@@ -292,7 +292,7 @@ export class RadiationTool {
     if (this.preset === "custom") el.append(this.customFields(busy));
 
     const cellIn = h("input", {
-      type: "number", min: "0", step: String(fromMetres(0.25)), value: this.cellSize ? lenNum(this.cellSize).replace(/,/g, "") : "", placeholder: `${T.auto} (${len(this.autoCell())})`, disabled: busy,
+      type: "number", min: "0", step: String(fromMetres(0.25)), value: this.cellSize ? lenNum(this.cellSize).replace(/,/g, "") : "", placeholder: `${T.auto} (${ltr(len(this.autoCell()))})`, disabled: busy,
       onchange: (e: Event) => {
         const v = toMetres(Number((e.target as HTMLInputElement).value));
         this.cellSize = Number.isFinite(v) && v > 0 ? v : 0;

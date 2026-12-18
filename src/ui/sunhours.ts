@@ -27,7 +27,7 @@ import type { Site } from "../site";
 import type { Viewport } from "../viewport/viewport";
 import { resultMaterial } from "../viewport/resultmaterial";
 import { setProbe } from "../viewport/probe";
-import { unitSymbol, fromMetres, len, lenNum, toMetres } from "./lengths";
+import { ltr, unitSymbol, fromMetres, len, lenNum, toMetres } from "./lengths";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
 import { legendRangeControl } from "./legendrange";
@@ -227,7 +227,7 @@ export class SunHoursTool {
       onchange: (e: Event) => (this.timestep = Number((e.target as HTMLSelectElement).value) as 1 | 2 | 4 | 6),
     }, ...[1, 2, 4, 6].map((n) => h("option", { value: String(n), selected: this.timestep === n }, fmt(T.perHour, { n }))));
     const cellIn = h("input", {
-      type: "number", min: "0", step: String(fromMetres(0.25)), value: this.cellSize ? lenNum(this.cellSize).replace(/,/g, "") : "", placeholder: `${T.auto} (${len(this.autoCell())})`, disabled: busy,
+      type: "number", min: "0", step: String(fromMetres(0.25)), value: this.cellSize ? lenNum(this.cellSize).replace(/,/g, "") : "", placeholder: `${T.auto} (${ltr(len(this.autoCell()))})`, disabled: busy,
       onchange: (e: Event) => {
         // Typed in the model's unit, kept in metres.
         const v = toMetres(Number((e.target as HTMLInputElement).value));

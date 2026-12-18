@@ -520,7 +520,7 @@ export class App implements ProjectHost {
     const items: RibbonItem[] = [];
     for (const r of RAIL) {
       // Analysis modules sit before Export, so Export stays last in its tab.
-      if (r.id === "export") for (const m of this.analyses.modules) items.push({ id: railId(m.id), tab: m.tab, icon: MODULE_ICONS[m.id] ?? "grid4", label: m.title() });
+      if (r.id === "export") for (const m of this.analyses.modules) items.push({ id: railId(m.id), tab: m.tab, icon: MODULE_ICONS[m.id] ?? "grid4", label: m.shortTitle?.() ?? m.title(), tip: m.title() });
       items.push({ id: r.id, tab: r.tab, icon: r.icon, label: T.rail[r.id] });
     }
     if (this.ribbonRail !== this.s.rail) {
