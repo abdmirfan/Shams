@@ -400,3 +400,49 @@ describe("hidden surfaces (no sky) are left out", () => {
   });
 });
 
+// Audit 2026-12-18 BK-3: Arabic units ("كيلوواط ساعة/كيلوواط ذروة") ran past their tile into the next one.
+describe("tiles: number and unit stay inside the tile", () => {
+  /** A canvas that records text with its width (0.5 em per character) and font size. */
+  function recCtx() {
+    const drawn: { s: string; x: number; w: number; align: string; dir: string }[] = [];
+    const st: Record<string, unknown> = { font: "400 3px x", textAlign: "start", direction: "ltr" };
+    const size = () => Number(/([\d.]+)px/.exec(String(st.font))![1]);
+    const g = new Proxy({}, {
+      get(_t, k: string) {
+        if (k === "measureText") return (s: string) => ({ width: s.length * size() * 0.5 });
+        if (k === "fillText") return (s: string, x: number) => { drawn.push({ s, x, w: s.length * size() * 0.5, align: String(st.textAlign), dir: String(st.direction) }); };
+        if (k in st) return st[k];
+        return () => undefined;
+      },
+      set(_t, k: string, v) { st[k] = v; return true; },
+    }) as unknown as CanvasRenderingContext2D;
+    return { g, drawn };
+  }
+
+  it("every Arabic and English unit of the building tiles fits a quarter-width A4 tile", async () => {
+    const { tiles, tileFit, TILE_MIN_SCALE } = await import("../src/architect/booklet/tiles");
+    for (const lang of ["en", "ar"] as const) {
+      const L = langFor(lang), B = bs(L);
+      const units = [...Object.values(B.units), ...Object.values(B.pvUnits)];
+      for (const unit of units) {
+        const { g, drawn } = recCtx();
+        const e = { g, L } as unknown as PageEnv;
+        const r = { x: 10, y: 10, w: 4 * 40 + 3 * 3 };
+        const items = [0, 1, 2, 3].map(() => ({ icon: "sun" as const, value: "12,345", unit, label: "label" }));
+        tiles(e, r, items);
+        const fit = tileFit(g, items[0], 40);
+        expect(fit.scale === fit.unitScale || fit.unitScale === 0).toBe(true);
+        if (fit.unitScale > 0) expect(fit.unitScale).toBeGreaterThanOrEqual(TILE_MIN_SCALE);
+        else expect(fit.label).toContain(unit);
+        // Each drawn string lies within its tile (tiles 40 mm wide, 3 mm apart).
+        for (const d of drawn) {
+          const right = d.align === "right" || (d.align === "end" && d.dir === "ltr") || (d.align === "start" && d.dir === "rtl");
+          const [x0, x1] = right ? [d.x - d.w, d.x] : [d.x, d.x + d.w];
+          const tile = Math.floor((((x0 + x1) / 2) - 10) / 43);
+          expect(x0, `${lang} ${unit}: "${d.s}"`).toBeGreaterThanOrEqual(10 + tile * 43 - 1e-6);
+          expect(x1, `${lang} ${unit}: "${d.s}"`).toBeLessThanOrEqual(10 + tile * 43 + 40 + 1e-6);
+        }
+      }
+    }
+  });
+});

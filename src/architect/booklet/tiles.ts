@@ -69,11 +69,31 @@ export interface Tile {
 
 const VALUE = 5.4, UNIT = 2.5, LABEL = 2.3, PAD = 2.2, ICON = 4.2;
 
+/** Smallest share of the normal size a tile's number and unit may shrink to before the unit moves to the label. */
+export const TILE_MIN_SCALE = 0.7;
+
+/**
+ * How a tile's number and unit fit beside its icon in a tile of width tw (measured, both languages):
+ * at full size when they fit; else both shrunk together down to TILE_MIN_SCALE; else the number
+ * alone (shrunk to fit if it must) and the unit moved into the label, "label (unit)".
+ */
+export function tileFit(g: CanvasRenderingContext2D, t: Tile, tw: number, k = 1): { scale: number; unitScale: number; label: string } {
+  const avail = tw - (2 * PAD + 0.6 + ICON + 1.6) * k;
+  font(g, VALUE * k, 700);
+  const vw = g.measureText(t.value).width;
+  if (!t.unit) return { scale: Math.min(1, avail / Math.max(vw, 1e-6)), unitScale: 0, label: t.label };
+  font(g, UNIT * k);
+  const uw = g.measureText(t.unit).width;
+  const f = Math.min(1, avail / (vw + 1 * k + uw));
+  if (f >= TILE_MIN_SCALE) return { scale: f, unitScale: f, label: t.label };
+  return { scale: Math.min(1, avail / Math.max(vw, 1e-6)), unitScale: 0, label: `${t.label} (${t.unit})` };
+}
+
 /** Height of a row of tiles in a box of width w (the label may wrap to 3 lines). */
 export function tilesHeight(e: PageEnv, w: number, items: Tile[], gap = 3, k = 1): number {
   if (!items.length) return 0;
   const tw = (w - gap * (items.length - 1)) / items.length;
-  const lines = Math.max(...items.map((t) => { font(e.g, LABEL * k); return Math.min(3, wrap(e.g, isoNums(t.label), tw - 2 * PAD * k).length); }));
+  const lines = Math.max(...items.map((t) => { const lab = tileFit(e.g, t, tw, k).label; font(e.g, LABEL * k); return Math.min(3, wrap(e.g, isoNums(lab), tw - 2 * PAD * k).length); }));
   return PAD * k + Math.max(ICON * k, VALUE * k) + 1.4 * k + lines * LABEL * k * 1.3 + PAD * k;
 }
 
@@ -95,17 +115,18 @@ export function tiles(e: PageEnv, r: { x: number; y: number; w: number }, items:
     g.fillRect(rtl ? x + tw - 0.8 * k : x, r.y + 1.2 * k, 0.8 * k, h - 2.4 * k);
     const ix = rtl ? x + tw - PAD * k - ICON * k : x + PAD * k + 0.6 * k;
     icon(e, t.icon, ix, r.y + PAD * k + 0.4 * k, ICON * k, color === INK ? MUTED : color);
-    // Number and unit after the icon (start side).
+    // Number and unit after the icon (start side), measured to stay inside the tile (tileFit).
+    const fit = tileFit(g, t, tw, k);
     const vy = r.y + PAD * k + VALUE * k * 0.92;
     const vx = rtl ? ix - 1.6 * k : ix + ICON * k + 1.6 * k;
-    font(g, VALUE * k, 700);
+    font(g, VALUE * k * fit.scale, 700);
     const vw = g.measureText(t.value).width;
-    T(e, t.value, vx, vy, { size: VALUE * k, weight: 700, color: color === INK ? INK : color, ltr: true, align: rtl ? "right" : "left" });
-    if (t.unit) T(e, t.unit, rtl ? vx - vw - 1 * k : vx + vw + 1 * k, vy, { size: UNIT * k, color: MUTED, align: rtl ? "right" : "left" });
+    T(e, t.value, vx, vy, { size: VALUE * k * fit.scale, weight: 700, color: color === INK ? INK : color, ltr: true, align: rtl ? "right" : "left" });
+    if (t.unit && fit.unitScale > 0) T(e, t.unit, rtl ? vx - vw - 1 * k : vx + vw + 1 * k, vy, { size: UNIT * k * fit.unitScale, color: MUTED, align: rtl ? "right" : "left" });
     // Label under it, full tile width.
     const lw = tw - 2 * PAD * k;
     font(g, LABEL * k);
-    const lines = wrap(g, isoNums(t.label), lw).slice(0, 3);
+    const lines = wrap(g, isoNums(fit.label), lw).slice(0, 3);
     let ly = r.y + PAD * k + Math.max(ICON * k, VALUE * k) + 1.4 * k;
     for (const l of lines) { ly += LABEL * k * 1.3; T(e, l, rtl ? x + tw - PAD * k : x + PAD * k, ly - LABEL * k * 0.35, { size: LABEL * k, color: MUTED, align: rtl ? "right" : "left" }); }
   });
