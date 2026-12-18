@@ -93,3 +93,33 @@ export function renderRibbon(el: HTMLElement, v: RibbonView) {
   }
   el.append(tabs, strip);
 }
+
+const SVGNS = "http://www.w3.org/2000/svg";
+/** Plan corner of the camera for each isometric (north up, as the views are named). */
+const ISO_CORNER: Record<string, [number, number]> = { isoSW: [3.5, 20.5], isoSE: [20.5, 20.5], isoNE: [20.5, 3.5], isoNW: [3.5, 3.5] };
+
+/**
+ * Icon of a standard view: plan, elevation with its compass letter, isometric with a dot at the
+ * camera's corner (north up), perspective. Never mirrored in Arabic: directions are the site's.
+ */
+export function viewIcon(view: string, letter = ""): SVGSVGElement {
+  const corner = ISO_CORNER[view];
+  const name = view === "top" ? "vTop" : view === "persp" ? "vPersp" : corner ? "vIso" : "vElev";
+  const svg = ribbonIcon(name, 22);
+  if (letter) {
+    const tx = document.createElementNS(SVGNS, "text");
+    tx.setAttribute("x", "12"); tx.setAttribute("y", "18.6"); tx.setAttribute("text-anchor", "middle");
+    tx.setAttribute("font-size", "9.5"); tx.setAttribute("font-weight", "700"); tx.setAttribute("fill", "currentColor"); tx.setAttribute("stroke", "none");
+    tx.textContent = letter;
+    svg.append(tx);
+  }
+  if (corner) {
+    const [x, y] = corner;
+    const c = document.createElementNS(SVGNS, "circle");
+    c.setAttribute("cx", String(x)); c.setAttribute("cy", String(y)); c.setAttribute("r", "2"); c.setAttribute("fill", "currentColor");
+    const l = document.createElementNS(SVGNS, "path");
+    l.setAttribute("d", `M${x} ${y}L${x + (12 - x) * 0.3} ${y + (12 - y) * 0.3}`);
+    svg.append(c, l);
+  }
+  return svg;
+}

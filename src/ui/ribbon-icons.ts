@@ -32,4 +32,11 @@ export const RIBBON_ICONS: Record<string, string> = {
   cubeOut: "<path d=\"M11 3 4 7v8l7 4 7-4V7z\"/><path d=\"M4 7l7 4 7-4M11 11v8\"/><path d=\"M16 18h6M19.5 15.5 22 18l-2.5 2.5\"/>",
   clipboardCheck: "<rect x=\"5\" y=\"4.5\" width=\"14\" height=\"16.5\" rx=\"1.5\"/><path d=\"M9 3h6v3H9z\"/><path d=\"m8.5 13 2.5 2.5 4.5-5\"/>",
   grid4: "<rect x=\"3.5\" y=\"3.5\" width=\"7\" height=\"7\"/><rect x=\"13.5\" y=\"3.5\" width=\"7\" height=\"7\"/><rect x=\"3.5\" y=\"13.5\" width=\"7\" height=\"7\"/><rect x=\"13.5\" y=\"13.5\" width=\"7\" height=\"7\"/>",
+  vTop: "<rect x=\"3.5\" y=\"3.5\" width=\"17\" height=\"17\" rx=\"1\"/><rect x=\"8\" y=\"8\" width=\"8\" height=\"8\"/>",
+  vElev: "<path d=\"M3 20.5h18\"/><path d=\"M4 20.5V9.5l8-6 8 6v11\"/>",
+  vIso: "<path d=\"M12 7.5 17 10v5.5L12 18l-5-2.5V10z\"/><path d=\"M7 10l5 2.5 5-2.5M12 12.5V18\"/>",
+  vPersp: "<path d=\"M3 3.5h18M3 20.5h18M3 3.5l6.5 5.5h5L21 3.5M3 20.5 9.5 15h5l6.5 5.5M9.5 9v6M14.5 9v6\"/>",
+  vParallel: "<path d=\"M7 3.5v17M17 3.5v17\"/><path d=\"M3.5 8h17M3.5 16h17\" opacity=\".45\"/>",
+  vFit: "<path d=\"M3.5 8.5v-5h5M15.5 3.5h5v5M20.5 15.5v5h-5M8.5 20.5h-5v-5\"/><rect x=\"8\" y=\"8\" width=\"8\" height=\"8\" rx=\"1\"/>",
+  eyeSun: "<path d=\"M2.5 13s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z\"/><circle cx=\"12\" cy=\"13\" r=\"2.5\"/><path d=\"M12 2.5V4.5M6.5 4l1 1.6M17.5 4l-1 1.6\"/>",
 };

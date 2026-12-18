@@ -124,10 +124,13 @@ select, input[type="number"] { border: 1px solid var(--line); border-radius: 6px
 /* Rhino-like soft grey gradient behind a transparent canvas. */
 .viewport { position: absolute; inset: 0; background: var(--vp-bg); }
 .viewport-canvas { display: block; width: 100%; height: 100%; outline: none; }
-.viewbar { position: absolute; inset-block-start: 8px; inset-inline-start: 8px; display: flex; flex-wrap: wrap; gap: 2px; background: var(--overlay); border: 1px solid var(--line); border-radius: 8px; padding: 3px; }
-.vbtn { border: 0; background: transparent; padding: 4px 8px; border-radius: 5px; cursor: pointer; font-size: 12px; }
+/* View buttons: a row of icons along the bottom of the ribbon. */
+.viewbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 3px 8px; border-block-start: 1px solid var(--line); background: var(--panel); }
+.vbtn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 32px; border: 0; background: transparent; padding: 0; border-radius: 6px; cursor: pointer; color: var(--ink); }
+.vbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.viewbar .display-select { margin-inline-start: 4px; }
 .vbtn:hover { background: var(--hover2); }
-.viewbar .sep { width: 1px; background: var(--line); margin: 2px 3px; }
+.viewbar .sep { width: 1px; align-self: stretch; background: var(--line); margin: 4px 6px; }
 .north-arrow { position: absolute; inset-block-end: 12px; inset-inline-start: 12px; pointer-events: none; }
 .north-arrow svg { transition: transform .05s linear; }
 .result-header { position: absolute; inset-block-start: 8px; inset-inline-end: 8px; background: var(--overlay); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; font-size: 12px; }
