@@ -125,11 +125,12 @@ const PORTRAIT_ASPECT: Partial<typeof ASPECT> = { wind: 2.6 };
  */
 export function portraitOrder(ids: PanelId[], land: boolean): PanelId[] {
   if (land) return ids;
-  const i = ids.indexOf("wind"), j = ids.indexOf("windFacade");
-  if (i < 0 || j !== i + 1) return ids;
-  const out = ids.slice();
-  [out[i], out[j]] = [out[j], out[i]];
-  return out;
+  // Summer-wind plan before the wide wind-rose panel (the roses share a row with solar, not with
+  // the maps), and the sun path beside the psychrometric chart at the bottom: both near-square,
+  // so the chart is not squeezed into a third of a row.
+  const want: PanelId[] = ["hero", "sun", "rad", "sky", "windFacade", "wind", "pv", "temp", "sunPath", "psychro", "energy", "guides"];
+  if (!ids.includes("hero")) return ids;
+  return [...want.filter((id) => ids.includes(id)), ...ids.filter((id) => !want.includes(id))];
 }
 
 export function panelList(c: BoardContent): PanelId[] {
