@@ -39,6 +39,7 @@ import { COLLECTORS, MODULES, PVWATTS_LOSSES, INVERTER, soilingLoss, type Collec
 import { optimumTilt } from "../../solar/pvtilt";
 import { runPv, type PvRunResult, type PvStage } from "../../solar/pvrun";
 import { resultMaterial } from "../../viewport/resultmaterial";
+import { setProbe } from "../../viewport/probe";
 import { onTreesChanged, treeState } from "../../urban/treestore";
 import { clear, h } from "../dom";
 import { displayUnit, fromMetres, len, lenNum, toMetres } from "../lengths";
@@ -837,14 +838,28 @@ export class PvPanel implements AnalysisPanel {
     const arrays = await pool.draw(r.grids, vals, this.smooth && !anyHidden, { signal });
     if (token !== this.drawToken || r !== this.result) return;
     this.disposeMeshes();
-    r.grids.forEach((_, i) => {
+    r.grids.forEach((g, i) => {
       const mesh = new THREE.Mesh(drawGeometry(arrays[i]), resultMaterial(r.legend));
       mesh.userData.noAO = true;
+      setProbe(mesh, { grid: g, read: (c) => this.probeCell(r, i, c) });
       this.resultsRoot.add(mesh);
     });
     this.applyVisibility();
     this.renderLegend();
     this.host.requestRender();
+  }
+
+  /** Value probe: the cell's yield as shown, and the sun on its panel plane. */
+  private probeCell(r: Result, gi: number, c: number) {
+    const L = t();
+    const thermal = r.used.mode === "thermal";
+    const unit = r.used.view === "perArea" ? "kWh/m²" : thermal ? "kWh/m²" : "kWh/kWp";
+    const v = r.shown[gi][c];
+    const poa = r.run.poa[gi]?.[c];
+    const rows: [string, string][] = [];
+    if (Number.isFinite(poa)) rows.push([L.probe.poa, `${poa.toLocaleString("en-US", { maximumFractionDigits: 0 })} kWh/m²`]);
+    if (!Number.isFinite(v)) return rows.length ? { title: this.legendTitle(r), value: "—", rows, note: L.probe.notUsed } : null;
+    return { title: this.legendTitle(r), value: `${v.toLocaleString("en-US", { maximumFractionDigits: 0 })} ${unit}`, rows };
   }
 
   private renderLegend() {

@@ -26,7 +26,9 @@ import { sunTimes } from "../solar/noaa";
 import { dayOfYear, fromDayOfYear, hhmm, hhmm12, REF_YEAR, solarOffsetMinutes, sunAt, toModelAxes, type Moment, type SunState } from "../solar/time";
 import type { NavScheme } from "../viewport/navigation";
 import { Display, DISPLAY_MODES, type DisplayMode } from "../viewport/display";
-import { SunPath } from "../viewport/sunpath";
+import { onSunPathsHidden, SunPath, sunPathsHidden } from "../viewport/sunpath";
+import { SiteOverlays } from "./siteoverlays";
+import { ResultProbe, type ProbeReading } from "../viewport/probe";
 import { Viewport, type ViewName } from "../viewport/viewport";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
@@ -153,6 +155,12 @@ export class App implements ProjectHost {
   private lastPanelUpdate = 0;
   private playToken = 0;
   private sunPath: SunPath;
+  /** Wind rose on the ground and climate dots on the sun path (Sun & Shadows panel). */
+  private overlays!: SiteOverlays;
+  /** Click-to-read values on the result maps (viewport/probe.ts). */
+  private probe!: ResultProbe;
+  /** Radius of the model's footprint around the scene centre (m), for the wind rose's calm circle. */
+  private planR = 0;
   private sun!: SunState;
   private els: Record<string, HTMLElement> = {};
   private gpu = "";
@@ -244,6 +252,8 @@ export class App implements ProjectHost {
     });
     this.exporter = new ExportTool({
       vp: this.vp, display: this.display, sunPath: this.sunPath.group,
+      extras: () => (this.overlays ? [this.overlays.rose.group] : []),
+      sunPathLegend: () => this.overlays?.exportLegend() ?? null,
       results: () => this.activeResults(),
       projectName: () => this.project.displayName,
       model: () => this.s.model,
@@ -325,6 +335,25 @@ export class App implements ProjectHost {
     new ResizeObserver(() => this.placeHeader()).observe(this.els.header);
     // Climate charts: overlay over the view while the "climate" rail item is active.
     this.climate = new ClimateTool(this.els.view, () => this.s.site.id, () => { if (this.s.rail === "climate") this.renderPanel(); }, () => this.climateRelease());
+    this.overlays = new SiteOverlays({
+      vp: this.vp, sunPathGroup: this.sunPath.group,
+      climate: () => this.climate.source(),
+      site: () => this.siteOpts(),
+      north: () => this.s.north,
+      domeRadius: () => this.domeRadius(),
+      baseRadius: () => Math.max(this.vp.domeFitRadius * 1.1, 8),
+      planRadius: () => this.planR,
+      sunPathOn: () => this.s.showSunPath,
+      domesShown: () => sunPathsHidden(),
+      fitChanged: () => this.updateFitExtra(),
+      rerenderPanel: () => { if (this.s.rail === "sun") this.renderPanel(); },
+    });
+    onSunPathsHidden(() => this.overlays.domesChanged());
+    this.probe = new ResultProbe(this.vp, {
+      // Only on the result tools that keep per-cell values, and never while another tool owns left clicks.
+      enabled: () => PROBE_RAILS.includes(this.s.rail) && !this.assign.active && !this.vp.container.classList.contains("picking"),
+      model: () => this.s.model?.root ?? null,
+    }, renderProbe);
     this.els.fileInput = h("input", { type: "file", accept: ACCEPT, multiple: true, hidden: true, onchange: (e: Event) => this.onFile(e) });
     root.append(this.els.fileInput);
 
@@ -338,10 +367,13 @@ export class App implements ProjectHost {
     onTheme(() => {
       this.renderTop(); // brand icon follows the theme
       this.sunPath.build(this.vp.sceneCentre, this.domeRadius()); // label sprites are canvas text: redraw in the new colours
+      this.overlays.refreshText();
       this.vp.requestRender();
     });
     onLang(() => {
       this.sunPath.build(this.vp.sceneCentre, this.domeRadius(), { labels: t().compass });
+      this.overlays.refreshText();
+      this.probe.hide();
       this.renderChrome();
       this.sunHours.renderLegend();
       this.radiation.renderLegend();
@@ -390,13 +422,19 @@ export class App implements ProjectHost {
     return h("div", { class: "field" }, h("label", {}, T.sunpath.size, " ", out), h("div", { class: "row-buttons" }, slider, fit));
   }
 
+  /** Zoom-extents margin: the sun path's dome and the site wind rose, whichever reaches further. */
+  private updateFitExtra() {
+    this.vp.fitExtra = Math.max(this.s.showSunPath ? this.domeRadius() * 1.3 : 0, this.overlays?.extent() ?? 0);
+  }
+
   private rebuildSunPath() {
     this.sunPath.build(this.vp.sceneCentre, this.domeRadius(), { ...this.siteOpts(), labels: t().compass });
     this.sunPath.setNorth(this.s.north);
     this.sunPath.setVisible(this.s.showSunPath);
-    this.vp.fitExtra = this.s.showSunPath ? this.domeRadius() * 1.3 : 0;
+    this.updateFitExtra();
     // Sun path is a reference, not part of the shadow scene.
     this.sunPath.group.traverse((o) => (o.castShadow = false));
+    this.overlays?.rebuild(); // dots sit on the dome; the rose follows the model and the site
   }
 
   private updateSun() {
@@ -540,6 +578,7 @@ export class App implements ProjectHost {
     this.analyses.modelChanged();
     localStorage.setItem("shams.north", String(v));
     this.sunPath.setNorth(v);
+    this.overlays.setNorth(v);
     this.updateSun();
   }
 
@@ -565,6 +604,7 @@ export class App implements ProjectHost {
     this.radiation?.reset();
     this.analyses?.modelChanged();
     this.climate?.reset();
+    this.overlays?.rebuild(); // the overlays read the project's climate file
     this.renderPanel();
     this.renderHeader();
   }
@@ -913,8 +953,10 @@ export class App implements ProjectHost {
       toggle(T.sunpath.show, this.s.showSunPath, (v) => {
         this.s.showSunPath = v;
         this.sunPath.setVisible(v);
-        this.vp.fitExtra = v ? this.domeRadius() * 1.3 : 0;
+        this.updateFitExtra();
+        this.overlays.rebuild(); // the rose drops its own compass while the sun path's is shown
         this.vp.requestRender();
+        this.renderPanel();
       }),
       this.sunPathSizeRow(),
       toggle(T.sunpath.shadows, this.s.showShadows, (v) => {
@@ -931,6 +973,7 @@ export class App implements ProjectHost {
       h("button", { class: "btn wide", disabled: !this.sun.up, onclick: () => this.viewFromSun() }, T.views.fromSun),
       methodsLink("sun"),
     );
+    this.overlays.renderPanel(el);
   }
 
   // ---------------------------------------------------------------- time bar
@@ -1375,6 +1418,8 @@ export class App implements ProjectHost {
     this.display.refresh();
     const box = new THREE.Box3().setFromObject(this.vp.modelRoot);
     this.vp.setBounds(box.isEmpty() ? new THREE.Box3(new THREE.Vector3(-10, -10, 0), new THREE.Vector3(10, 10, 6)) : box);
+    const c = this.vp.sceneCentre;
+    this.planR = box.isEmpty() ? 0 : Math.hypot(Math.max(c.x - box.min.x, box.max.x - c.x), Math.max(c.y - box.min.y, box.max.y - c.y));
     this.rebuildSunPath();
     this.updateSun();
   }
@@ -1393,6 +1438,7 @@ export class App implements ProjectHost {
       display: this.display.mode,
       showSunPath: s.showSunPath,
       ...(s.sunPathScale !== 1 ? { sunPathScale: s.sunPathScale } : {}),
+      ...(this.overlays ? { siteOverlays: this.overlays.getSettings() } : {}),
       showShadows: s.showShadows,
       camera: this.vp.getCameraState(),
       layerRoles: rep?.layerRoles ? { ...rep.layerRoles } : undefined,
@@ -1436,6 +1482,7 @@ export class App implements ProjectHost {
     this.saveTimeOpts();
     s.showSunPath = p.showSunPath;
     s.sunPathScale = p.sunPathScale ?? 1;
+    this.overlays.apply(p.siteOverlays);
     s.showShadows = p.showShadows;
     this.vp.setShadows(p.showShadows);
     if (DISPLAY_MODES.includes(p.display as DisplayMode)) this.display.set(p.display as DisplayMode);
@@ -1498,6 +1545,7 @@ export class App implements ProjectHost {
     s.moment = todayNoon(s.site.tz);
     s.showSunPath = true;
     s.sunPathScale = 1;
+    this.overlays?.apply(undefined);
     s.showShadows = true;
     this.vp.setShadows(true);
     this.afterModelChange();
@@ -1693,6 +1741,23 @@ function todayNoon(tz: number, minutes = 12 * 60): Moment {
   const month = now.getUTCMonth() + 1;
   const day = month === 2 ? Math.min(now.getUTCDate(), 28) : now.getUTCDate(); // REF_YEAR has no 29 Feb
   return { month, day, minutes };
+}
+
+/** Rails whose result maps the value probe reads. */
+const PROBE_RAILS: string[] = ["sunHours", "radiation", "a:pv", "a:sky"];
+
+/** The probe's tooltip: what, the value, extra lines; numbers and units isolated so Arabic text does not reorder them. */
+function renderProbe(tip: HTMLElement, r: ProbeReading) {
+  clear(tip);
+  tip.append(
+    h("div", { class: "probe-title" }, r.title),
+    h("div", { class: "probe-value" }, h("bdi", {}, r.value)),
+  );
+  if (r.rows?.length) {
+    tip.append(h("table", { class: "probe-rows" }, ...r.rows.map(([k, v]) => h("tr", {}, k ? h("th", {}, k) : null, h("td", { colSpan: k ? 1 : 2 }, h("bdi", {}, v))))));
+  }
+  if (r.note) tip.append(h("div", { class: "probe-note" }, r.note));
+  tip.append(h("div", { class: "probe-hint" }, t().probe.close));
 }
 
 function table(rows: [string, string][]) {

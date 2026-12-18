@@ -24,12 +24,24 @@ const SUN = 0xffc21a;
  */
 const hiders = new Set<object>();
 const sunPaths = new Set<SunPath>();
+const hideListeners = new Set<() => void>();
 
 /** Hide (on = true) or stop hiding every sun path for `owner`. The sun path's own switch is kept. */
 export function hideSunPaths(owner: object, on: boolean) {
   if (on) hiders.add(owner);
   else hiders.delete(owner);
   sunPaths.forEach((p) => p.setVisible(p.wanted));
+  hideListeners.forEach((f) => f());
+}
+
+/** True while an owner (the domes) hides every sun path. */
+export function sunPathsHidden(): boolean {
+  return hiders.size > 0;
+}
+
+/** Called after hideSunPaths changed who hides the sun paths (things drawn with the sun path follow it). */
+export function onSunPathsHidden(f: () => void) {
+  hideListeners.add(f);
 }
 
 /** Whether a sun path whose switch is `wanted` is drawn now. */
