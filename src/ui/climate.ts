@@ -221,17 +221,6 @@ export class ClimateTool {
     const outer = el;
     el = h("div", { class: "climate-panel" });
     outer.append(el);
-    el.append(
-      h("label", { class: "field" }, T.chart, h("select", {
-        onchange: (e: Event) => {
-          this.tab = (e.target as HTMLSelectElement).value as ChartKind;
-          localStorage.setItem(KEY, JSON.stringify({ tab: this.tab }));
-          this.renderTabs();
-          this.rerenderPanel();
-          this.schedule();
-        },
-      }, ...CHART_KINDS.map((k) => h("option", { value: k, selected: k === this.tab }, T.tabs[k])))),
-    );
     if (this.error) el.append(h("p", { class: "error" }, this.errorText()));
     else if (!this.src) el.append(h("p", { class: "muted" }, T.loading));
     else el.append(h("p", { class: "muted small" }, `${T.data}: `, h("bdi", { dir: "ltr" }, this.src.label)));

@@ -367,14 +367,27 @@ export class DomesPanel implements AnalysisPanel {
     }
     el.append(
       toggle(T.obstruction, s.obstruction, (v) => { s.obstruction = v; this.after(); }, busy),
-      h("p", { class: "muted small" }, T.obstructionHint),
       toggle(T.standOnGround, s.standOnGround, (v) => { s.standOnGround = v; this.host.markDirty(); this.draw(); }, busy),
-      h("p", { class: "muted small" }, T.standOnGroundHint),
+    );
+    // Run sits right after the settings; the long explanations fold away below it so it stays in view.
+    this.runBlock(el, busy);
+    el.append(
+      h("details", { class: "small" }, h("summary", {}, T.hintsMore),
+        h("p", { class: "muted small" }, T.obstructionHint),
+        h("p", { class: "muted small" }, T.standOnGroundHint)),
       this.sizeRow(),
       this.opacityRow(),
       this.advanced(busy),
       methodsLink("domes"),
     );
+    if (this.error) el.append(h("p", { class: "error" }, this.error));
+    if (this.result) el.append(...this.resultsEl(this.result, busy));
+    if (this.message) el.append(h("p", { class: this.message.ok ? "export-done" : "error" }, h("bdi", {}, this.message.text)));
+  }
+
+  /** Run (or progress + cancel while busy). */
+  private runBlock(el: HTMLElement, busy: boolean) {
+    const T = S(), s = this.s;
     if (busy) {
       el.append(
         h("p", { class: "muted small pv-stage", role: "status" }, this.stage),
@@ -384,9 +397,6 @@ export class DomesPanel implements AnalysisPanel {
     } else {
       el.append(h("button", { class: "btn primary wide", disabled: s.centre === "point" && !s.point, onclick: () => void this.run() }, this.result ? T.rerun : T.run));
     }
-    if (this.error) el.append(h("p", { class: "error" }, this.error));
-    if (this.result) el.append(...this.resultsEl(this.result, busy));
-    if (this.message) el.append(h("p", { class: this.message.ok ? "export-done" : "error" }, h("bdi", {}, this.message.text)));
   }
 
   private sizeRow(): HTMLElement {

@@ -664,7 +664,6 @@ export class App implements ProjectHost {
 
   private panelModel(el: HTMLElement) {
     const T = t();
-    el.append(h("button", { class: "btn primary wide", onclick: () => void this.openModel() }, T.open));
     el.append(h("button", { class: "btn wide", onclick: () => showGuide() }, guideButtonLabel()));
     if (this.link) el.append(linkSection(this.link));
     if (this.s.busy) {
