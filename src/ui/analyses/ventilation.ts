@@ -7,7 +7,7 @@
  * with the snapshot's version and cleared when the rooms go out of date.
  */
 import * as THREE from "three";
-import { analysisPool, isColorSetName, niceRange, USER_COLORSETS, type ColorSetName, type Legend, type SunHoursPool } from "../../analysis";
+import { analysisPool, DEFAULT_COLORSET, isColorSetName, niceRange, USER_COLORSETS, type ColorSetName, type Legend, type SunHoursPool } from "../../analysis";
 import { drawGeometry } from "../../analysis/prepare";
 import { loadBuiltinClimate } from "../../climate/builtin";
 import type { EnergyRoom } from "../../energy/model";
@@ -140,7 +140,7 @@ export class VentilationPanel implements AnalysisPanel {
   private advancedOpen = false;
   private colorSet: ColorSetName = (() => {
     const c = localStorage.getItem("shams.ventColours");
-    return c && isColorSetName(c) ? c : "nuanced";
+    return c && isColorSetName(c) ? c : DEFAULT_COLORSET;
   })();
   private resultsRoot = new THREE.Group();
   private legendEl: HTMLElement;
@@ -213,7 +213,7 @@ export class VentilationPanel implements AnalysisPanel {
       stats: { min, max, mean: vol ? sum / vol : 0, cells: r.rows.length, size: 0, coarsened: false },
       label: this.resultLabel(r), period: this.hoursLabel(r.used), root: this.resultsRoot, shown: this.showResults && this.active,
       legendTitle: this.legendTitle(r.used), unit: pct ? "%" : "1/h", decimals: 1, climateUsed: true,
-      sunFormula: "noaa", colourSet: r.legend.palette ?? "nuanced", rayOffset: 0,
+      sunFormula: "noaa", colourSet: r.legend.palette ?? DEFAULT_COLORSET, rayOffset: 0,
       fileWord: T.fileWord,
       sheet: {
         title: S.title, map: S.map, stats: this.legendTitle(r.used), unitsValue: fmt(S.unitsValue, { u: "{u}", v: pct ? "%" : "1/h" }),
@@ -337,7 +337,7 @@ export class VentilationPanel implements AnalysisPanel {
     out.push(
       toggle(T.show3d, this.showResults, (on) => { this.showResults = on; this.applyVisibility(); this.host.requestRender(); }, false),
       h("label", { class: "field" }, T.colours,
-        sel(r.legend.palette ?? "nuanced", USER_COLORSETS.map((c) => [c, t().pv.colourNames[c as keyof ReturnType<typeof t>["pv"]["colourNames"]] ?? c] as [string, string]), (c) => {
+        sel(r.legend.palette ?? DEFAULT_COLORSET, USER_COLORSETS.map((c) => [c, t().pv.colourNames[c as keyof ReturnType<typeof t>["pv"]["colourNames"]] ?? c] as [string, string]), (c) => {
           if (isColorSetName(c)) { this.colorSet = c; localStorage.setItem("shams.ventColours", c); r.legend.palette = c; this.draw(); this.host.rerenderPanel(); }
         })),
       h("button", { class: "btn wide", disabled: busy || this.saving, onclick: () => void this.downloadCsv() }, T.downloadCsv),
@@ -506,7 +506,7 @@ export class VentilationPanel implements AnalysisPanel {
     mesh.userData.noAO = true;
     this.resultsRoot.add(mesh);
     this.applyVisibility();
-    drawLegend(this.legendEl, { title: this.legendTitle(r.used), sub: this.resultLabel(r), palette: r.legend.palette ?? "nuanced", ticks: tickLabels(r.legend.ticks) });
+    drawLegend(this.legendEl, { title: this.legendTitle(r.used), sub: this.resultLabel(r), palette: r.legend.palette ?? DEFAULT_COLORSET, ticks: tickLabels(r.legend.ticks) });
     this.legendEl.hidden = !this.showResults || !this.active;
     this.host.requestRender();
   }
