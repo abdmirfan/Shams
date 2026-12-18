@@ -9,7 +9,7 @@ import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
 import { getConstruction, getMaterial } from "../../materials/library";
 import { activePacks, defaultCodePackSettings, normalizeCodePackSettings, optionValue, setActiveSettings, setActiveZone, type CodePackSettings } from "./active";
-import { todayIso } from "./applies";
+import { packTextsHidden, todayIso } from "./applies";
 import { CHOOSABLE, choicesFor, constructionFor, evaluatePack, type PackReport, type RowResult } from "./envelope";
 import { statusCounts } from "./format";
 import { kstr } from "./refs";
@@ -170,9 +170,9 @@ export class CodePackPanel {
     const p = rep.pack;
     const box = h("section", { class: "codepack", "data-pack": p.id, style: "border:1px solid var(--line, #ccc);border-radius:6px;padding:8px;margin:8px 0" },
       h("h3", {}, `${loc(p.name)} `, h("span", { class: "muted small" }, iso(p.packVersion))),
-      h("p", { class: "muted small" }, loc(p.summary)));
+      h("p", { class: "muted small" }, packTextsHidden() && T.summaryHidden[p.id] ? T.summaryHidden[p.id] : loc(p.summary)));
     if (p.id === DEFAULT_PACK) {
-      for (const l of T.defaultsBody) box.append(h("p", { class: "small" }, l));
+      for (const l of packTextsHidden() ? T.defaultsBodyHidden : T.defaultsBody) box.append(h("p", { class: "small" }, l));
       return box;
     }
     const c = statusCounts(rep.rows.map((r) => r.req));
