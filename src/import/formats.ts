@@ -253,10 +253,10 @@ export function readFbx(bytes: Uint8Array, fileName: string, collector: PartColl
   const scale = fbxProperty(bytes, "UnitScaleFactor");
   const up = fbxProperty(bytes, "UpAxis");
   report.units = scale && scale > 0 ? unitsFromMetres(scale / 100, report) : "cm";
-  if (!scale) report.warnings.push("FBX has no unit setting; read as centimetres (the FBX default).");
+  if (!scale) report.warnings.push("fbxNoUnit");
   report.upAxis = up === 2 ? "z" : "y";
   report.upAxisGuessed = up == null;
-  if (up === 0) report.warnings.push("FBX up axis is X; read as Y-up. Check the up axis.");
+  if (up === 0) report.warnings.push("fbxUpX");
   let group: Object3D;
   try {
     group = new FBXLoader().parse(bytes.slice().buffer, "");
@@ -288,7 +288,7 @@ export async function readDae(bytes: Uint8Array, fileName: string, collector: Pa
   report.units = unit ? unitsFromMetres(parseFloat(unit[1]), report) : "m";
   const axis = up ? up[1].toUpperCase() : "Y";
   report.upAxis = axis === "Z" ? "z" : "y";
-  if (axis === "X") report.warnings.push("Collada up axis is X; read as Y-up. Check the up axis.");
+  if (axis === "X") report.warnings.push("daeUpX");
   await ensureDomParser();
   const result = new ColladaLoader().parse(text, "");
   if (!result?.scene) throw new ImportError("badFile");
