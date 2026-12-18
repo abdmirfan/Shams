@@ -242,7 +242,15 @@ export function hourToDate(hoy: number): { month: number; day: number; hour: num
 }
 
 export const CELL_COLUMNS = ["grid", "cell", "x_m", "y_m", "z_m", "nx", "ny", "nz", "area_m2", "poa_kwh_m2_year", "specific_kwh_per_kwp_or_m2_year", "per_area_kwh_m2_year", "usable"];
-export const HOURLY_COLUMNS = ["hour_of_year", "month", "day", "hour_of_day", "output_kw"];
+/**
+ * hour_of_year counts from 1 (1 = the first hour of 1 January) and hour_of_day from 0 (0 = 00:00 to 01:00), as before.
+ * record_start is the same hour as a clock time ("hh:00") so neither number has to be interpreted.
+ * record_start is the last column so readers that go by position keep working.
+ */
+export const HOURLY_COLUMNS = ["hour_of_year", "month", "day", "hour_of_day", "output_kw", "record_start"];
+const MONTH_COLUMNS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** Monthly yield per cell: the same unit as `specific_kwh_per_kwp_or_m2_year`, one column per month. */
+export const MONTHLY_COLUMNS = ["grid", "cell", "usable", ...MONTH_COLUMNS.map((m) => `${m}_kwh_per_kwp_or_m2`), "year_kwh_per_kwp_or_m2"];
 
 const rnd = (v: number, d: number): number | "" => (Number.isFinite(v) ? Number(v.toFixed(d)) : "");
 
@@ -266,7 +274,23 @@ export function* cellRows(grids: AnalysisGrid[], r: PvRunResult): Generator<Cell
 export function* hourlyRows(hourly: ArrayLike<number>): Generator<Cell[]> {
   for (let i = 0; i < hourly.length; i++) {
     const d = hourToDate(i);
-    yield [i + 1, d.month, d.day, d.hour, rnd(hourly[i], 4)];
+    yield [i + 1, d.month, d.day, d.hour, rnd(hourly[i], 4), `${String(d.hour).padStart(2, "0")}:00`];
+  }
+}
+
+/** One row per analysis cell: the 12 monthly yields (PvRunResult.monthly) and their sum. Cells that took no part are empty. */
+export function* monthlyRows(grids: AnalysisGrid[], r: PvRunResult): Generator<Cell[]> {
+  for (let g = 0; g < grids.length; g++) {
+    for (let c = 0; c < grids[g].count; c++) {
+      const vals: (number | "")[] = [];
+      let sum = 0, ok = true;
+      for (let m = 0; m < 12; m++) {
+        const v = r.monthly[g][12 * c + m];
+        if (!Number.isFinite(v)) ok = false; else sum += v;
+        vals.push(rnd(v, 2));
+      }
+      yield [g, c, r.usable[g][c], ...vals, ok ? rnd(sum, 1) : ""];
+    }
   }
 }
 
@@ -863,9 +887,15 @@ export class PvPanel implements AnalysisPanel {
       const hourly = await pickSaveTarget(`${T.fileHourly}.csv`, { name: "CSV", ext: "csv" }, T.saveTitle);
       let text = cells.label;
       if (hourly) {
-        const hc = [...head, `Hourly ${thermal ? "useful heat" : "AC output"} of the whole system, kW; hour 1 = 00:00 to 01:00 on 1 January, local standard time`, `Exported: ${new Date().toISOString()}`];
+        const hc = [...head, `Hourly ${thermal ? "useful heat" : "AC output"} of the whole system, kW. hour_of_year counts from 1 (1 = 00:00 to 01:00 on 1 January); hour_of_day counts from 0 (0 = 00:00 to 01:00); record_start is that hour as a clock time. Local standard time`, `Exported: ${new Date().toISOString()}`];
         await hourly.write(new Blob((await csvParts(hc, HOURLY_COLUMNS, hourlyRows(r.run.system.hourly), between)) as BlobPart[], { type: "text/csv;charset=utf-8" }));
         text = `${cells.label}, ${hourly.label}`;
+      }
+      const monthly = await pickSaveTarget(`${T.fileMonthly}.csv`, { name: "CSV", ext: "csv" }, T.saveTitle);
+      if (monthly) {
+        const mc = [...head, `Monthly yield per grid cell, in the unit of specific_kwh_per_kwp_or_m2_year (kWh per kWp for PV, kWh per m2 of aperture for hot water); month columns jan to dec, year = their sum; usable = reaches 80 % of the best unshaded yield`, `Exported: ${new Date().toISOString()}`];
+        await monthly.write(new Blob((await csvParts(mc, MONTHLY_COLUMNS, monthlyRows(r.grids, r.run), between)) as BlobPart[], { type: "text/csv;charset=utf-8" }));
+        text = `${text}, ${monthly.label}`;
       }
       this.message = { ok: true, text: fmt(T.saved, { f: text }) };
     } catch (e) {

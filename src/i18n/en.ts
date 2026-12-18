@@ -296,7 +296,7 @@ export const en = {
     colourNames: { ecotect: "Ecotect", original: "Original (default)", nuanced: "Nuanced", multi_colored: "Multi-colored", viridis: "Viridis", black_to_white: "Black to white" },
     legendPerArea: "Electricity per m² of surface (kWh/m² per year)", legendSpecific: "Specific yield (kWh/kWp per year)", legendHeatArea: "Heat per m² of surface (kWh/m² per year)", legendHeatSpecific: "Heat per m² of collector (kWh/m² per year)",
     legendGrey: "Grey: not used, or hidden",
-    downloadCsv: "Download CSV", saveTitle: "Save CSV", fileCells: "Solar yield per cell", fileHourly: "Solar yield per hour", saved: "Saved: {f}", saveFailed: "Could not save: {e}",
+    downloadCsv: "Download CSV", saveTitle: "Save CSV", fileCells: "Solar yield per cell", fileHourly: "Solar yield per hour", fileMonthly: "Solar yield per month", saved: "Saved: {f}", saveFailed: "Could not save: {e}",
     fileWord: "Solar",
     sheet: {
       title: "Solar energy study", map: "Yield map · plan, north up", unitsValue: "lengths {u} · yield {r}",

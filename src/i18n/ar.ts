@@ -297,7 +297,7 @@ export const ar: Strings = {
     colourNames: { ecotect: "Ecotect", original: "Original (الافتراضية)", nuanced: "Nuanced", multi_colored: "متعدد الألوان", viridis: "Viridis", black_to_white: "أسود إلى أبيض" },
     legendPerArea: "الكهرباء لكل م² من السطح (كيلوواط ساعة/م² في السنة)", legendSpecific: "الإنتاج النوعي (كيلوواط ساعة/كيلوواط ذروة في السنة)", legendHeatArea: "الحرارة لكل م² من السطح (كيلوواط ساعة/م² في السنة)", legendHeatSpecific: "الحرارة لكل م² من المجمّع (كيلوواط ساعة/م² في السنة)",
     legendGrey: "رمادي: غير مستخدم أو مخفي",
-    downloadCsv: "تنزيل CSV", saveTitle: "حفظ ملف CSV", fileCells: "الإنتاج الشمسي لكل خلية", fileHourly: "الإنتاج الشمسي لكل ساعة", saved: "تم الحفظ: {f}", saveFailed: "تعذّر الحفظ: {e}",
+    downloadCsv: "تنزيل CSV", saveTitle: "حفظ ملف CSV", fileCells: "الإنتاج الشمسي لكل خلية", fileHourly: "الإنتاج الشمسي لكل ساعة", fileMonthly: "الإنتاج الشمسي لكل شهر", saved: "تم الحفظ: {f}", saveFailed: "تعذّر الحفظ: {e}",
     fileWord: "الطاقة الشمسية",
     sheet: {
       title: "دراسة الطاقة الشمسية", map: "خريطة الإنتاج · مسقط، الشمال للأعلى", unitsValue: "الأطوال {u} · الإنتاج {r}",
