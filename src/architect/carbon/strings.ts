@@ -4,6 +4,8 @@
  */
 export interface KStrings {
   title: string;
+  /** Ribbon button label (the full title is its tooltip). */
+  shortTitle: string;
   intro: string;
   boqTitle: string;
   construction: string;
@@ -121,6 +123,7 @@ export interface KStrings {
 
 export const EN: KStrings = {
   title: "Embodied and operational carbon",
+  shortTitle: "Carbon",
   intro: "Carbon of the constructions you list (per m² and for the whole bill of quantities) and of the building's electricity. Each number shows where its factor comes from.",
   boqTitle: "Bill of quantities",
   construction: "Construction",
@@ -251,6 +254,7 @@ export const EN: KStrings = {
 
 export const AR: KStrings = {
   title: "الكربون المتجسد والتشغيلي",
+  shortTitle: "الكربون",
   intro: "كربون الإنشاءات التي تدرجها (لكل م² ولجدول الكميات كاملاً) وكربون كهرباء المبنى. يُظهر كل رقم مصدر معامله.",
   boqTitle: "جدول الكميات",
   construction: "الإنشاء",

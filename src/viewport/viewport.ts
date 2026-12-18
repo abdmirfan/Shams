@@ -5,6 +5,7 @@
  * (model axes; true north can be rotated with the site's north angle).
  * Rendering is on demand: nothing is drawn until something changes.
  */
+import { fitRadius } from "./fitradius";
 import * as THREE from "three";
 import { DisplayChunker, needsChunks, type ChunkProgress } from "./chunks";
 import { toModelAxes } from "../solar/time";
@@ -57,6 +58,8 @@ export class Viewport {
   private domeFit = 20;
   /** Overlays (sun path) that zoom extents should include. */
   fitExtra = 0;
+  /** Extra things zoom-extents must include (the sky domes), by name: a sphere each, anywhere in the scene. */
+  private fitSpheres = new Map<string, { c: THREE.Vector3; r: number }>();
   private centre = new THREE.Vector3();
 
   constructor(readonly container: HTMLElement) {
@@ -439,11 +442,10 @@ export class Viewport {
   /** Look at the scene from a direction (target to camera), e.g. from the sun. */
   lookFrom(dir: THREE.Vector3, ortho: boolean) {
     const d = dir.clone().normalize();
-    const r = this.radius;
     const target = this.centre.clone();
     const halfFov = THREE.MathUtils.degToRad(this.persp.fov / 2);
     const aspect = this.persp.aspect;
-    const fitR = Math.max(r, this.fitExtra) * 1.05;
+    const fitR = this.fitRadius * 1.05;
     const dist = fitR / Math.sin(Math.min(halfFov, Math.atan(Math.tan(halfFov) * aspect)));
     if (ortho) {
       this.camera = this.ortho;
@@ -458,6 +460,17 @@ export class Viewport {
     this.camera.lookAt(target);
     this.nav.setCamera(this.camera, target);
     this.requestRender();
+  }
+
+  /** Adds (or with null removes) a sphere that Zoom extents and the standard views keep in view. */
+  setFitSphere(key: string, sphere: { c: THREE.Vector3; r: number } | null) {
+    if (sphere) this.fitSpheres.set(key, sphere);
+    else this.fitSpheres.delete(key);
+  }
+
+  /** Radius around the scene centre that holds the model, the margin set by the app and every fit sphere. */
+  get fitRadius(): number {
+    return fitRadius(this.radius, this.fitExtra, this.centre, this.fitSpheres.values());
   }
 
   /** Zoom extents: keep the viewing direction, fit everything. */

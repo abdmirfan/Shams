@@ -46,6 +46,8 @@ export interface ResultExport {
   fileWord: string;
   /** Headline results listed first in the sheet's statistics block (PV: kWp, energy per year, specific yield ...), [label, value]. */
   headline?: [string, string][];
+  /** Leave out the generic average / minimum / maximum / cells rows (results that are not a map of cells: the sky domes). */
+  noGenericStats?: boolean;
   sheet: { title: string; map: string; stats: string; unitsValue: string; method: string };
   /** `table`: rows written as they are instead of one row per grid cell (results without a grid: the domes). */
   csv: { title: string; columns: string[]; digits: number; comments: string[]; normals: string; table?: Cell[][] };

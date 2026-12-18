@@ -15,7 +15,7 @@
  */
 import * as THREE from "three";
 import { flateRgb } from "./encoder";
-import { drawLegend, drawNorthArrow, drawParagraph, font, wrapLines, INK, LINE, legendSize, MUTED, roundRect, textSetup, type GradientStops, type LegendSpec } from "./draw2d";
+import { drawLegend, drawNorthArrow, drawParagraph, fitCellText, font, wrapLines, INK, LINE, legendSize, MUTED, roundRect, textSetup, type GradientStops, type LegendSpec } from "./draw2d";
 import { mapCamera, sheetLayout, type Rect } from "./layout";
 export { mapCamera };
 import { paperMm, paperPt, type Orientation, type Paper } from "./paper";
@@ -236,12 +236,13 @@ function drawChrome(ctx: CanvasRenderingContext2D, job: SheetJob, L: ReturnType<
       textSetup(ctx, rtl);
       ctx.fillText(k, rtl ? r.x + r.w - pad : r.x + pad, y + rh * 0.64);
       ctx.fillStyle = INK;
-      ctx.font = font(2.9 * u, i === 0 ? 600 : 400);
-      let val = v;
       const maxW = r.w - labelW - 2 * pad;
-      while (val.length > 4 && ctx.measureText(val).width > maxW) val = val.slice(0, -2);
-      if (val !== v) val += "…";
-      ctx.fillText(val, rtl ? r.x + r.w - labelW : r.x + labelW, y + rh * 0.64);
+      const fit = fitCellText(ctx, v, maxW, 2.9 * u, i === 0 ? 600 : 400);
+      ctx.fillStyle = INK;
+      ctx.font = font(fit.size, i === 0 ? 600 : 400);
+      const vx = rtl ? r.x + r.w - labelW : r.x + labelW;
+      if (fit.lines.length === 1) ctx.fillText(fit.lines[0], vx, y + rh * 0.64);
+      else fit.lines.forEach((l, j) => ctx.fillText(l, vx, y + rh * (0.4 + 0.38 * j)));
     });
     ctx.strokeStyle = LINE;
     ctx.lineWidth = 0.2;

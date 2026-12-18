@@ -23,3 +23,26 @@ describe("ribbon", () => {
     for (const k of Object.keys(en.ribbon)) expect((ar.ribbon as Record<string, string>)[k]).toBeTruthy();
   });
 });
+
+describe("ribbon placement (UI-5)", () => {
+  it("Massing is on Model & Site; Condensation, Thermal bridges and Carbon are not under Reports & Export", async () => {
+    const { ANALYSES } = await import("../src/ui/analyses/index");
+    const tab = (id: string) => ANALYSES.find((m) => m.id === id)?.tab;
+    expect(tab("massing")).toBe("model");
+    for (const id of ["condensationCheck", "thermalBridges", "carbon"]) expect(tab(id), id).toBe("energy");
+    expect(ANALYSES.filter((m) => m.tab === "reports").map((m) => m.id).sort()).toEqual(["codePacks", "siteBooklet"]);
+  });
+});
+
+describe("climate label in Arabic (UI-10)", () => {
+  it("drops the English city from an ERA5 label in Arabic only", async () => {
+    const { climateLabelFor } = await import("../src/climate/epw");
+    expect(climateLabelFor("Baghdad ERA5 2026.2d", "ar")).toBe("ERA5 2026.2d");
+    expect(climateLabelFor("Baghdad ERA5 2026.2d", "en")).toBe("Baghdad ERA5 2026.2d");
+    expect(climateLabelFor("My site EPW file", "ar")).toBe("My site EPW file");
+  });
+  it("Arabic has a second plural form for 11 and more objects", () => {
+    for (const k of ["selectedLots", "contextLots", "analysisLots"] as const) expect(ar.assign[k]).not.toBe(ar.assign[k.replace("Lots", "Many") as "selectedMany"]);
+    expect(ar.glass.foundLots).toContain("عنصراً");
+  });
+});

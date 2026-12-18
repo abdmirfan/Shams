@@ -10,6 +10,7 @@ import {
   analysisMeshes, buildModel, contextMeshes, importObj, layerMeshes, objectAtFace, setLayerRole, type ImportedModel,
 } from "../src/import/importer";
 import { parseModel, type ParseEnv } from "../src/import/parse";
+import { parseObjText } from "../src/import/pipeline";
 import { removeDegenerate } from "../src/import/parts";
 import { defaultRole, ImportError, type ParsedModel } from "../src/import/types";
 import { detectUpAxis, guessUnitsFromStats } from "../src/import/units";
@@ -140,17 +141,17 @@ describe("formats: units, axis, size", () => {
     expect(mat.name).toBe("wall");
   });
 
-  it("3DM (mm): block instances expanded, Brep without render mesh counted, layers and roles", async () => {
+  it("3DM (mm): block instances expanded, a planar Brep without render mesh meshed, layers and roles", async () => {
     const m = await load("rooms_block_mm.3dm");
     const r = m.report;
     expect([r.units, r.unitsGuessed, r.upAxis]).toEqual(["mm", false, "z"]);
     expect(size(m)).toEqual([20, 10, 3.2]);
-    expect(r.skippedNoMesh).toBe(1);
+    expect(r.skippedNoMesh).toBe(0); // the box Brep saved without a render mesh is meshed from its faces (review IMP-14)
     expect(r.layerRoles).toEqual({ Building: "analysis", Context: "context" });
-    // Two block instances of 12 triangles each, merged in one Building mesh with two object ranges.
+    // Two block instances of 12 triangles each and the 12-triangle Brep, merged in one Building mesh with three object ranges.
     const b = layerMeshes(m.root).find((x) => x.userData.layer === "Building")!;
-    expect(b.userData.triangles).toBe(24);
-    expect(b.userData.objects).toHaveLength(2);
+    expect(b.userData.triangles).toBe(36);
+    expect(b.userData.objects).toHaveLength(3);
     expect(objectAtFace(b, 13)!.id).toBe(b.userData.objects[1].id);
     expect(b.userData.sourceMaterial.color).toBe(0xece7dc);
   });
@@ -246,10 +247,10 @@ describe("errors", () => {
     await rejects(parseModel({ name: "solid.stl", bytes: new TextEncoder().encode("solid x\nendsolid x\n") }, env), "noGeometry");
   });
 
-  it("3DM with only unmeshed Breps says how to fix it", async () => {
+  it("3DM with only unmeshed curved Breps says how to fix it", async () => {
     const rhino = (await env.rhino()) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
     const doc = new rhino.File3dm();
-    doc.objects().addBrep(rhino.Brep.createFromBoundingBox(new rhino.BoundingBox([0, 0, 0], [1, 1, 1])), new rhino.ObjectAttributes());
+    doc.objects().addBrep(rhino.Brep.createFromSphere(new rhino.Sphere([0, 0, 0], 1)), new rhino.ObjectAttributes());
     const bytes = doc.toByteArray();
     doc.delete();
     const e = await rejects(parseModel({ name: "small.3dm", bytes }, env), "noMesh");
@@ -290,6 +291,30 @@ describe("helpers", () => {
     expect(detectUpAxis([168, 840, 140], "z")).toEqual({ up: "y", ambiguous: false }); // house, Y-up
     expect(detectUpAxis([18000, 18000, 1800], "y")).toEqual({ up: "z", ambiguous: false }); // tower
     expect(detectUpAxis([100, 100, 100], "y")).toEqual({ up: "y", ambiguous: true });
+  });
+
+  it("up-axis detection: too close to call by area, the model's proportions decide (review IMP-5)", () => {
+    // Facing areas and file-axis sizes of the IFC-derived OBJs (metres, Z up): the old rule fell back to Y and laid them on their side.
+    expect(detectUpAxis([1911, 1388, 3298], "y", [9.28, 26.57, 10.55])).toEqual({ up: "z", ambiguous: true, bySize: true }); // Revit duplex
+    expect(detectUpAxis([22084, 23520, 22172], "y", [53.15, 66.1, 14.75])).toEqual({ up: "z", ambiguous: true, bySize: true }); // Revit clinic
+    expect(detectUpAxis([11134, 12718, 15373], "y", [79.02, 34.91, 11.12])).toEqual({ up: "z", ambiguous: true, bySize: true }); // Smiley West
+    // A Y-up model lower along Y; a decisive area still wins over the proportions; no clear proportion: the format's axis.
+    expect(detectUpAxis([1911, 3298, 1388], "z", [9.28, 10.55, 26.57])).toEqual({ up: "y", ambiguous: true, bySize: true });
+    expect(detectUpAxis([18000, 18000, 1800], "y", [20, 20, 60])).toEqual({ up: "z", ambiguous: false });
+    expect(detectUpAxis([100, 100, 100], "y", [10, 12, 11])).toEqual({ up: "y", ambiguous: true });
+  });
+
+  it("an ambiguous OBJ box stands on its shortest side and says so (review IMP-5)", () => {
+    // Faces: X 100 m², Y 70 m², Z 150 m² per side; too close to call by area. 10.2 × 14.6 × 6.8 m: Z is the shortest.
+    const x = Math.sqrt(105), y = 150 / x, z = 70 / x;
+    const v = [[0, 0, 0], [x, 0, 0], [x, y, 0], [0, y, 0], [0, 0, z], [x, 0, z], [x, y, z], [0, y, z]];
+    const f = [[1, 3, 2], [1, 4, 3], [5, 6, 7], [5, 7, 8], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 4, 8], [3, 8, 7], [4, 1, 5], [4, 5, 8]];
+    const obj = "o Box\n" + v.map((p) => `v ${p.join(" ")}`).join("\n") + "\n" + f.map((t) => `f ${t.join(" ")}`).join("\n") + "\n";
+    const { report } = parseObjText(obj, "box.obj");
+    expect(report.upAxis).toBe("z");
+    expect(report.upAxisGuessed).toBe(true);
+    expect(report.warnings).toContain("axisBySize");
+    expect(report.warnings).not.toContain("axisAmbiguous");
   });
 
   it("default roles", () => {

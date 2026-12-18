@@ -79,12 +79,12 @@ class FakeEl {
 }
 
 describe("carbon panel", () => {
-  it("registers in tab 'reports' and renders results, sources and credits in EN and AR", async () => {
+  it("registers in tab 'energy' and renders results, sources and credits in EN and AR", async () => {
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
     vi.stubGlobal("document", { createElement: (t: string) => new FakeEl(t), documentElement: {} });
     const { CARBON_MODULE } = await import("../src/architect/carbon/module");
     expect(CARBON_MODULE.id).toBe("carbon");
-    expect(CARBON_MODULE.tab).toBe("reports");
+    expect(CARBON_MODULE.tab).toBe("energy");
     const { ANALYSES } = await import("../src/ui/analyses/index");
     expect(ANALYSES).toContain(CARBON_MODULE);
 

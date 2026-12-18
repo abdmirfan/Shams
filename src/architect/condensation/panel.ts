@@ -8,6 +8,7 @@
 import { keepScroll } from "../keepscroll";
 import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
+import { climateLabelFor } from "../../climate/epw";
 import { AIR_GAP, constructionUValue } from "../../materials/uvalue";
 import { CONSTRUCTIONS, getConstruction, getMaterial, prop } from "../../materials/library";
 import type { Construction } from "../../materials/types";
@@ -154,7 +155,7 @@ export class CondensationPanel {
     const ar = lang() === "ar";
     const name = (id: string) => (id === AIR_GAP ? T.airCavity : getMaterial(id) ? (ar ? getMaterial(id)!.names.ar : getMaterial(id)!.names.en) : id);
     clear(el);
-    if (label) el.append(h("p", { class: "muted small", "data-role": "weather-file" }, fill(T.weatherFile, { label: iso(label) })));
+    if (label) el.append(h("p", { class: "muted small", "data-role": "weather-file" }, fill(T.weatherFile, { label: iso(climateLabelFor(label, lang())) })));
     for (const l of verdictLines(check, interfaceLabels(c, name, T), name, T)) el.append(h("p", { class: l.kind === "warn" ? "warn" : l.kind === "ok" ? "ok" : "muted", role: "note" }, l.text));
     el.append(refsBlock(CONDENSATION_KEYS));
     const r = check.result;

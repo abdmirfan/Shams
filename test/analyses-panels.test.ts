@@ -63,3 +63,19 @@ describe("analysis panels (registry host)", () => {
     expect(migrate({ ...base, analyses: [1] }).analyses).toBeUndefined();
   });
 });
+
+describe("analysis panels: header period (UI-7)", () => {
+  it("gives the open panel's own result period, null when it has none or no panel is made", () => {
+    const mod = (id: string, label: string | null): AnalysisModule => ({
+      id, tab: "urban", title: () => id,
+      create: () => ({ render: () => {}, dispose: () => {}, isRunning: () => false, headerLabel: () => label }),
+    });
+    const a = new AnalysisPanels({} as never, [mod("groundTemp", "21 Jul · Daily maximum"), mod("sky", null)]);
+    expect(a.headerLabel(railId("groundTemp"))).toBeNull(); // panel not made yet
+    a.show(railId("groundTemp"));
+    expect(a.headerLabel(railId("groundTemp"))).toBe("21 Jul · Daily maximum");
+    a.show(railId("sky"));
+    expect(a.headerLabel(railId("sky"))).toBeNull();
+    expect(a.headerLabel("sunHours")).toBeNull();
+  });
+});

@@ -20,19 +20,23 @@ const env: ParseEnv = {
   ifc: () => (ifcP ??= (async () => { const { IfcAPI } = await import("web-ifc"); const api = new IfcAPI(); await api.Init(undefined, true); return api; })()) as Promise<never>,
 };
 
-const box = (x0: number, x1: number, z1: number, base: number, mat: string) => {
-  const v = [[x0, 0, 0], [x1, 0, 0], [x1, 1, 0], [x0, 1, 0], [x0, 0, z1], [x1, 0, z1], [x1, 1, z1], [x0, 1, z1]];
+const box = (x0: number, x1: number, z1: number, base: number, mat: string, d = 1) => {
+  const v = [[x0, 0, 0], [x1, 0, 0], [x1, d, 0], [x0, d, 0], [x0, 0, z1], [x1, 0, z1], [x1, d, z1], [x0, d, z1]];
   const f = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
   return v.map(([x, y, z]) => `v ${x} ${z} ${-y}`).join("\n") + `\nusemtl ${mat}\n` + f.map((t) => `f ${t.map((k) => k + base + 1).join(" ")}`).join("\n") + "\n";
 };
-/** World boxes (Z up) written as a Y-up OBJ. One OBJ object per box (each becomes a layer with one object): brick wall, glazing pane, unnamed tower, green ground slab. */
+/**
+ * World boxes (Z up) written as a Y-up OBJ. One OBJ object per box (each becomes a layer with one object): brick wall, glazing pane,
+ * unnamed tower, green ground slab. The slab is 4 m deep so the floors and roofs settle the up axis: with every box 1 m deep the
+ * row was 6 m tall and 1 m deep, too close to call by area, and the up-axis guess (units.ts, review IMP-5) took the shortest side as up.
+ */
 function model() {
   const mtl = "newmtl Brick\nKd 0.8 0.7 0.5\nnewmtl Glazing\nKd 0.5 0.7 0.9\nnewmtl Mat5\nKd 0.8 0.8 0.8\nnewmtl Mat9\nKd 0.2 0.6 0.2\n";
   const obj = "mtllib m.mtl\n"
     + "o Wall\n" + box(0, 5, 3, 0, "Brick")
     + "o Pane\n" + box(10, 11, 3, 8, "Glazing")
     + "o Tower\n" + box(20, 24, 6, 16, "Mat5")
-    + "o Site\n" + box(-10, 30, 0.05, 24, "Mat9");
+    + "o Site\n" + box(-10, 30, 0.05, 24, "Mat9", 4);
   return importObj(obj, "site.obj", mtl);
 }
 
@@ -91,7 +95,7 @@ describe("materials on a model", () => {
     expect(objectReflectance(m.root, "Wall", 0)).toEqual({ value: 0.35, fromDefault: true });
     expect(vt[tris.material.indexOf(tris.palette.indexOf("generic-window"))]).toBeCloseTo(0.64, 6);
     const use = materialsInUse(m.root);
-    expect(use.find((u) => u.id === "grass")!.byMethod.colour).toBeCloseTo(40, 6); // the 40 x 1 m top of the site slab
+    expect(use.find((u) => u.id === "grass")!.byMethod.colour).toBeCloseTo(160, 6); // the 40 x 4 m top of the site slab
     expect(use.find((u) => u.id === "brick-solid")!.byMethod.name).toBeGreaterThan(0);
     const stamp = materialsStamp(m.root);
     expect(stamp[0]).toBe(`Material library: Noor ${LIBRARY_VERSION}`);

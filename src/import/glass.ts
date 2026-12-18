@@ -11,7 +11,9 @@
  *    without saying glass; IFC layer names
  *    (storey / class) are not used, the class rules decide there;
  *  - a source opacity below 0.9 (OBJ .mtl d/Tr, glTF alpha, IFC colour,
- *    Rhino material transparency).
+ *    Rhino material transparency), unless the material or object name says
+ *    it is water or a room/space volume (NOT_GLASS: a pool drawn as see-through
+ *    water, IFC spaces exported as pale see-through boxes; review IMP-10).
  * The user can mark or unmark any object (report.objectGlass). Shadows and
  * sun hours treat glass as opaque unless "Glass lets sunlight through" is on
  * (report.glassTransmits), as Ladybug does by default.
@@ -26,6 +28,13 @@ const GLASS_STRONG = /glass|glazing|glazed|vitr|زجاج/i;
 /** Opaque parts of a window ("Window frames", "A-Window-Sill"): a "window" name alone does not make these glass. */
 const OPAQUE_PART = /frame|sill|mullion|transom|lintel|jamb|reveal|handle|إطار|عتبة/i;
 const glassName = (n: string) => GLASS_NAME.test(n) && (GLASS_STRONG.test(n) || !OPAQUE_PART.test(n));
+/**
+ * Names that make a see-through material not glass (matched in the material and
+ * object name, any case): water and room/space/zone volumes. Only the opacity
+ * rule yields to them; a glass name still makes glass.
+ */
+export const NOT_GLASS_WORDS = ["water", "pool", "pond", "fountain", "space", "room", "zone", "ماء", "مياه", "مسبح", "بركة", "نافورة", "فضاء", "غرفة"];
+const NOT_GLASS = new RegExp(NOT_GLASS_WORDS.join("|"), "i");
 /** Below this source opacity a material counts as glass. */
 export const GLASS_OPACITY = 0.9;
 /**
@@ -35,9 +44,9 @@ export const GLASS_OPACITY = 0.9;
  */
 export const DEFAULT_GLASS_TRANSMITTANCE = 0.64;
 
-export function isGlassMaterial(m: SourceMaterial, layer?: string): boolean {
+export function isGlassMaterial(m: SourceMaterial, layer?: string, objectName?: string): boolean {
   if (m.glass !== undefined) return m.glass;
-  if (m.opacity < GLASS_OPACITY) return true;
+  if (m.opacity < GLASS_OPACITY && !NOT_GLASS.test(m.name ?? "") && !NOT_GLASS.test(objectName ?? "")) return true;
   if (m.name && glassName(m.name)) return true;
   return !!layer && glassName(layer);
 }

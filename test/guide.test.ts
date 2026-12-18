@@ -89,7 +89,7 @@ describe("guide language toggle", () => {
     expect(resolveGuideLang("fr", "ar")).toBe("ar");
   });
   it("the button names the other language", () => {
-    expect(guideToggleLabel("en")).toBe("عربي");
+    expect(guideToggleLabel("en")).toBe("العربية");
     expect(guideToggleLabel("ar")).toBe("English");
     expect(otherGuideLang("en")).toBe("ar");
     expect(otherGuideLang(otherGuideLang("ar"))).toBe("ar");

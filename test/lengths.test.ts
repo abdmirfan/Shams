@@ -16,3 +16,21 @@ describe("display lengths follow the model's unit", () => {
     expect(len(3.048)).toBe("10.0 ft");
   });
 });
+
+describe("Arabic unit and degree isolation (UI-8, UI-9)", async () => {
+  const { ltr, unitSymbol } = await import("../src/ui/lengths");
+  const { setLang } = await import("../src/i18n");
+  it("ltr isolates a value with its degree sign", () => expect(ltr("180.3°")).toBe("\u2066180.3°\u2069"));
+  it("unit symbol and len follow the UI language", () => {
+    setDisplayUnit("m");
+    const g = globalThis as Record<string, unknown>;
+    g.localStorage = { getItem: () => null, setItem: () => {} };
+    g.document = { documentElement: {} };
+    setLang("ar");
+    try {
+      expect(unitSymbol()).toBe("م");
+      expect(len(51)).toBe("51.0 م");
+    } finally { setLang("en"); delete g.localStorage; delete g.document; }
+    expect(unitSymbol()).toBe("m");
+  });
+});

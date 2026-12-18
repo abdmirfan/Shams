@@ -5,11 +5,21 @@
  * calculation stays in metres; only display and input are converted.
  */
 import { UNIT_SCALE, type Units } from "../import/types";
+import { t } from "../i18n";
 
 let unit: Units = "m";
 
 export function setDisplayUnit(u: Units | undefined) { unit = u ?? "m"; }
 export function displayUnit(): Units { return unit; }
+
+/** Keeps a number and its sign (for example "180.3°") in reading order inside Arabic text. */
+export const ltr = (s: string) => `\u2066${s}\u2069`;
+
+/** Unit symbol in the UI language ("m" / "م"); in and ft stay as they are. */
+export function unitSymbol(u: Units = unit): string {
+  const T = t() as unknown as Record<string, unknown>;
+  return typeof T[u] === "string" ? (T[u] as string) : u;
+}
 
 /** Metres -> number in the display unit. */
 export const fromMetres = (m: number) => m / UNIT_SCALE[unit];
@@ -24,4 +34,4 @@ export function lenNum(m: number): string {
 }
 
 /** A length in metres as text with the unit symbol, e.g. "51.0 m", "51,000 mm". */
-export const len = (m: number) => `${lenNum(m)} ${unit}`;
+export const len = (m: number) => `${lenNum(m)} ${unitSymbol()}`;

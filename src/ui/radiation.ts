@@ -40,7 +40,7 @@ import type { Site } from "../site";
 import type { Viewport } from "../viewport/viewport";
 import { resultMaterial } from "../viewport/resultmaterial";
 import { setProbe } from "../viewport/probe";
-import { displayUnit, fromMetres, len, lenNum, toMetres } from "./lengths";
+import { ltr, unitSymbol, fromMetres, len, lenNum, toMetres } from "./lengths";
 import { clear, h } from "./dom";
 import { methodsLink } from "./methods";
 import { startTask, type TaskHandle } from "./progress";
@@ -50,6 +50,7 @@ import { clampPeriodDays, MONTH_DAYS, periodWraps } from "./period";
 import type { ResultExport } from "./results";
 import type { RadiationSettings } from "../project/format";
 import { STACKED_FACES } from "../analysis/context";
+import { isOutOfDate, runKey } from "./runstate";
 import { onTreesChanged, treeState, trees } from "../urban/treestore";
 import { gridStats, radiationOnTrace, radiationTrace } from "../analysis/runs";
 
@@ -107,6 +108,9 @@ export class RadiationTool {
     return s && isColorSetName(s) ? s : paletteFor("radiation");
   })();
   private running: AbortController | null = null;
+  /** The last run was cancelled (a note under Run); the settings key of the result on screen (out-of-date hint). */
+  private cancelled = false;
+  private ranWith: string | null = null;
   /** A run is in progress (the live link does not replace the model meanwhile). */
   get isRunning(): boolean {
     return this.running !== null;
@@ -186,6 +190,7 @@ export class RadiationTool {
   /** The model, roles, site or north changed: results and cached rays no longer match. */
   reset() {
     this.running?.abort();
+    this.cancelled = false;
     this.trace = null;
     this.clearResults();
   }
@@ -292,7 +297,7 @@ export class RadiationTool {
     if (this.preset === "custom") el.append(this.customFields(busy));
 
     const cellIn = h("input", {
-      type: "number", min: "0", step: String(fromMetres(0.25)), value: this.cellSize ? lenNum(this.cellSize).replace(/,/g, "") : "", placeholder: `${T.auto} (${len(this.autoCell())})`, disabled: busy,
+      type: "number", min: "0", step: String(fromMetres(0.25)), value: this.cellSize ? lenNum(this.cellSize).replace(/,/g, "") : "", placeholder: `${T.auto} (${ltr(len(this.autoCell()))})`, disabled: busy,
       onchange: (e: Event) => {
         const v = toMetres(Number((e.target as HTMLInputElement).value));
         this.cellSize = Number.isFinite(v) && v > 0 ? v : 0;
@@ -308,7 +313,7 @@ export class RadiationTool {
     el.append(
       h("label", { class: "field" }, T.sky, select(this.density, [[1, T.skyStandard], [2, T.skyHigh]] as [SkyDensity, string][], (v) => (this.density = v))),
       h("p", { class: "muted small" }, T.skyHint),
-      h("label", { class: "field" }, fmt(T.cell, { u: displayUnit() }), cellIn),
+      h("label", { class: "field" }, fmt(T.cell, { u: unitSymbol() }), cellIn),
       toggle(T.ground, this.ground, (v) => (this.ground = v), busy),
       h("label", { class: "field" }, T.reflectance, reflIn),
       h("label", { class: "field" }, T.output, select(this.output, [["total", T.outTotal], ["average", T.outAverage]] as [Output, string][], (v) => (this.output = v))),
@@ -331,6 +336,8 @@ export class RadiationTool {
       if (this.trace) el.append(h("p", { class: "muted small" }, T.reuseHint));
     }
     if (this.error) el.append(h("p", { class: "error" }, this.error));
+    else if (this.cancelled && !busy) el.append(h("p", { class: "muted small", role: "status" }, T.cancelled));
+    else if (this.result && !busy && isOutOfDate(this.ranWith, this.getSettings())) el.append(h("p", { class: "muted small", role: "status" }, T.outOfDate));
 
     const r = this.result;
     if (r) {
@@ -428,6 +435,8 @@ export class RadiationTool {
     if (!model || this.running) return;
     const T = t().radiation;
     this.error = null;
+    this.cancelled = false;
+    const ranWith = runKey(this.getSettings());
     const ctrl = new AbortController();
     this.running = ctrl;
     this.stage = T.stageClimate;
@@ -487,8 +496,10 @@ export class RadiationTool {
       };
       this.setStage(TT.stageColours, null);
       await this.draw(ctrl.signal);
+      this.ranWith = ranWith;
     } catch (e) {
-      if ((e as Error)?.name !== "AbortError") this.error = (e as Error)?.message === STACKED_FACES ? T.stackedFaces : gridErrorText((e as Error)?.message) ?? (e as Error)?.message ?? String(e);
+      if ((e as Error)?.name === "AbortError") this.cancelled = true;
+      else this.error = (e as Error)?.message === STACKED_FACES ? T.stackedFaces : gridErrorText((e as Error)?.message) ?? (e as Error)?.message ?? String(e);
     } finally {
       this.task?.done();
       this.task = null;

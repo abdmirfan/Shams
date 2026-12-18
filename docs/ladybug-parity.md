@@ -58,7 +58,7 @@ Recounted on 2026-12-18 from the rows of sections 1-9 (the first bold word of ea
 
 | LB component | Noor | Effort |
 |---|---|---|
-| LB Sunpath (3D dome, analemmas, day arcs) | **Done**. Matches Ladybug to 0.0023°. | – |
+| LB Sunpath (3D dome, analemmas, day arcs) | **Done**. The algorithm matches Ladybug to 0.0023° for the same year (2017, the reference table). The app evaluates every date in 2026 (`REF_YEAR`), so against that 2017 table it differs by up to 0.071° altitude, 0.116° azimuth and 0.87 min at sunrise and sunset: the leap-year cycle, not the algorithm (`test/solar.test.ts`, review ACC-7). | – |
 | LB Sunpath data overlay (e.g. temperature coloured on the sun positions) | **Done (2026-12-18)** (`src/viewport/sundata.ts`, Sun & Shadows panel, off by default): one dot per daytime hour of the climate file on the 3D sun path, coloured by air temperature (default), DNI, GHI or relative humidity, with a legend; year, hot season (May–Sep) or custom months; hours above a temperature threshold (28 °C) drawn larger and counted. Hour convention: EPW record hh:00–hh+1:00 drawn at the sun of hh:30 (as our radiation sky), so dots sit between the hour lines; an hour is daytime when the sun is up at its middle. Differences from Ladybug: only these four variables (Ladybug takes any hourly data collection), no conditional statement, no separate colour-set or legend-range choice (automatic range, "original" colours). Not compared with Ladybug in Grasshopper. | – |
 | LB Calculate HOY / sunrise, noon and sunset | **Done** | – |
 | Shadows at a moment / animation | **Done** | – |

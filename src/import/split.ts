@@ -22,6 +22,7 @@ import { connectedComponents, orderByComponent } from "./roles";
 import type { LayerBVH, LayerData, LayerParts, ParsedModel, ProgressFn } from "./types";
 import { ImportError } from "./types";
 import { dropsTriangles } from "./bvhcheck";
+import { shellCounts } from "./shells";
 
 export interface Reordered {
   index: Uint32Array;
@@ -120,6 +121,9 @@ export function prepareLayers(parsed: ParsedModel, onProgress?: ProgressFn, opts
     done += n;
     onProgress?.("split", done / total);
   }
+  // Closed solids and open objects for the report (review IMP-13), on the final pieces.
+  const shells = shellCounts(parsed.layers);
+  if (shells) parsed.report.shells = shells;
   if (opts.bvh !== false) {
     done = 0;
     for (const l of parsed.layers) {

@@ -58,20 +58,28 @@ pub fn feature_size<'a>(list: impl Iterator<Item = (&'a [f32], &'a [u32])> + Clo
     lens[(lens.len() as f64 * 0.1).floor() as usize]
 }
 
-/// units.ts detectUpAxis. Returns (up, ambiguous).
-pub fn detect_up_axis(areas: [f64; 3], fallback: &'static str) -> (&'static str, bool) {
+/// units.ts AXIS_SIZE_RATIO.
+pub const AXIS_SIZE_RATIO: f64 = 1.5;
+
+/// units.ts detectUpAxis. Returns (up, ambiguous, by_size): too close to call by
+/// area, a model clearly lower along one candidate axis (`size`, file axes)
+/// stands on it (review IMP-5).
+pub fn detect_up_axis(areas: [f64; 3], fallback: &'static str, size: [f64; 3]) -> (&'static str, bool, bool) {
     let [ax, ay, az] = areas;
     let total = ax + ay + az;
-    if !(total > 0.0) {
-        return (fallback, true);
+    if total > 0.0 {
+        let eps = total * 1e-6;
+        let score = |a: f64| ((a + eps) / (ax + eps)).ln().abs();
+        let (sy, sz) = (score(ay), score(az));
+        if (sy - sz).abs() >= 0.3 {
+            return (if sy > sz { "y" } else { "z" }, false, false);
+        }
     }
-    let eps = total * 1e-6;
-    let score = |a: f64| ((a + eps) / (ax + eps)).ln().abs();
-    let (sy, sz) = (score(ay), score(az));
-    if (sy - sz).abs() < 0.3 {
-        return (fallback, true);
+    let (hy, hz) = (size[1], size[2]);
+    if hy > 0.0 && hz > 0.0 && hy.max(hz) >= AXIS_SIZE_RATIO * hy.min(hz) {
+        return (if hy < hz { "y" } else { "z" }, true, true);
     }
-    (if sy > sz { "y" } else { "z" }, false)
+    (fallback, true, false)
 }
 
 fn unit_scale(u: &str) -> f64 {

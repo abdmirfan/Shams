@@ -167,7 +167,7 @@ const fmt = (v) => Number(v.toFixed(6)).toString();
   doc.objects().addInstanceObject(new rhino.InstanceReference(idef.id, rhino.Transform.translationXYZ(6000, 0, 0)), attrs(building));
   // Ground slab mesh on the context layer: 20 x 10 m.
   doc.objects().addMesh(meshBox(-2000, -3000, -200, 18000, 7000, 0), attrs(context));
-  // A Brep saved without a render mesh: must be counted, not silently lost.
+  // A Brep saved without a render mesh: planar, so Noor meshes it from its faces (review IMP-14).
   doc.objects().addBrep(rhino.Brep.createFromBoundingBox(new rhino.BoundingBox([0, 5000, 0], [1000, 6000, 1000])), attrs(building));
   out("rooms_block_mm.3dm", doc.toByteArray());
 }

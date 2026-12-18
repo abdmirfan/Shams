@@ -21,6 +21,14 @@ export type Ctx = CanvasRenderingContext2D;
  */
 export const iso = (s: string) => `\u2068${s}\u2069`;
 
+/**
+ * "Saved: <file> (<time>, <size>)" for either direction: the file name and the bracketed timing are each
+ * an isolated run, so in Arabic the Latin name, dot and extension, and "49.1 s, 15.4 MB" stay together and in order.
+ */
+export function savedLine(template: string, fileLabel: string, timing: string): string {
+  return `${template.replace("{name}", iso(fileLabel))} ${iso(`(${timing})`)}`;
+}
+
 export function font(px: number, weight: 400 | 600 | 700 = 400) {
   return `${weight} ${px}px ${FONT_FAMILY}`;
 }
@@ -53,6 +61,30 @@ export function wrapLines(ctx: Ctx, text: string, maxW: number): string[] {
     out.push(line);
   }
   return out;
+}
+
+/**
+ * A title-block value that must fit one cell: on one line at `size`, else wrapped on two lines at
+ * 0.85 x `size`, and only if it still does not fit, cut with "…" (the long Site line used to be cut at once).
+ */
+export function fitCellText(ctx: Ctx, text: string, maxW: number, size: number, weight: 400 | 600 | 700 = 400): { size: number; lines: string[] } {
+  ctx.font = font(size, weight);
+  if (ctx.measureText(text).width <= maxW) return { size, lines: [text] };
+  const small = size * 0.85;
+  ctx.font = font(small, weight);
+  let lines = wrapLines(ctx, text, maxW);
+  if (lines.length > 2) {
+    let last = `${lines.slice(1).join(" ")}`;
+    while (last.length > 4 && ctx.measureText(`${last}…`).width > maxW) last = last.slice(0, -2);
+    lines = [lines[0], `${last}…`];
+  }
+  // A single unbreakable word wider than the cell: cut it.
+  lines = lines.map((l) => {
+    let x = l;
+    while (x.length > 4 && ctx.measureText(x).width > maxW) x = x.slice(0, -2);
+    return x === l ? l : `${x}…`;
+  });
+  return { size: small, lines };
 }
 
 /**

@@ -13,7 +13,7 @@ export type AnalysisRailId = ReturnType<typeof railId>;
 export const isAnalysisRail = (r: string): r is AnalysisRailId => r.startsWith("a:");
 
 /** Rail icon by tab, until the ribbon gives each tab its own place. */
-export const TAB_ICONS: Record<AnalysisTab, string> = { sun: "☀", climate: "◎", daylight: "◐", energy: "⚡", urban: "▦", comfort: "♨", reports: "▥" };
+export const TAB_ICONS: Record<AnalysisTab, string> = { model: "▤", sun: "☀", climate: "◎", daylight: "◐", energy: "⚡", urban: "▦", comfort: "♨", reports: "▥" };
 
 export class AnalysisPanels {
   private panels = new Map<string, AnalysisPanel>();
@@ -55,6 +55,13 @@ export class AnalysisPanels {
   /** Hides every panel's results (kept) without changing which result tool counts as the shown one: the Sun & Shadows panel covers them (DOME-3). */
   hideAllResults() {
     for (const p of this.panels.values()) p.setActive?.(false);
+  }
+
+  /** Own period of the result of the open analysis panel (3D header), or null. */
+  headerLabel(rail: string): string | null {
+    const m = this.module(rail);
+    const p = m ? this.panels.get(m.id) : undefined;
+    return p?.headerLabel?.() ?? null;
   }
 
   render(rail: string, el: HTMLElement) {

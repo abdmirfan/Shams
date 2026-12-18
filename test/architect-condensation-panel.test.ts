@@ -80,7 +80,7 @@ describe("module registration", () => {
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
     const { CONDENSATION_MODULE } = await import("../src/architect/condensation/module");
     expect(CONDENSATION_MODULE.id).toBe("condensationCheck");
-    expect(CONDENSATION_MODULE.tab).toBe("reports");
+    expect(CONDENSATION_MODULE.tab).toBe("energy");
     expect(CONDENSATION_MODULE.title()).toBe("Condensation check");
     expect(typeof CONDENSATION_MODULE.create).toBe("function");
     vi.unstubAllGlobals();

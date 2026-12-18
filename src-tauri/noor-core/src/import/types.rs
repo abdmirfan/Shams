@@ -165,17 +165,20 @@ const GLASS_WORDS: &[&str] = &["glass", "glazing", "glazed", "window", "vitr", "
 const GLASS_STRONG: &[&str] = &["glass", "glazing", "glazed", "vitr", "زجاج"];
 const OPAQUE_PART: &[&str] = &["frame", "sill", "mullion", "transom", "lintel", "jamb", "reveal", "handle", "إطار", "عتبة"];
 pub const GLASS_OPACITY: f64 = 0.9;
+/// glass.ts NOT_GLASS_WORDS: a see-through water or room/space volume is not glass (review IMP-10).
+const NOT_GLASS_WORDS: &[&str] = &["water", "pool", "pond", "fountain", "space", "room", "zone", "ماء", "مياه", "مسبح", "بركة", "نافورة", "فضاء", "غرفة"];
 
 fn glass_name(n: &str) -> bool {
     any_ci(n, GLASS_WORDS) && (any_ci(n, GLASS_STRONG) || !any_ci(n, OPAQUE_PART))
 }
 
 /// glass.ts isGlassMaterial.
-pub fn is_glass_material(m: &SourceMaterial, layer: Option<&str>) -> bool {
+pub fn is_glass_material(m: &SourceMaterial, layer: Option<&str>, object_name: Option<&str>) -> bool {
     if let Some(g) = m.glass {
         return g;
     }
-    if m.opacity < GLASS_OPACITY {
+    let not_glass = |n: Option<&str>| n.is_some_and(|n| any_ci(n, NOT_GLASS_WORDS));
+    if m.opacity < GLASS_OPACITY && !not_glass(m.name.as_deref()) && !not_glass(object_name) {
         return true;
     }
     if let Some(n) = &m.name {
@@ -209,9 +212,18 @@ mod tests {
         assert_eq!(default_role("Walls"), "analysis");
         let mut m = default_material();
         m.name = Some("Window frame".into());
-        assert!(!is_glass_material(&m, None));
+        assert!(!is_glass_material(&m, None, None));
         m.name = Some("Window glass frame".into());
-        assert!(is_glass_material(&m, None));
+        assert!(is_glass_material(&m, None, None));
+        // See-through water and room volumes are not glass by opacity; a glass name still is (review IMP-10).
+        m.name = Some("Water".into());
+        m.opacity = 0.6;
+        assert!(!is_glass_material(&m, None, Some("Pool")));
+        m.name = Some("IfcSurfaceStyleRendering-61".into());
+        assert!(!is_glass_material(&m, None, Some("IfcSpace_A101_514")));
+        assert!(is_glass_material(&m, None, Some("Wall_3")));
+        m.name = Some("Room glass".into());
+        assert!(is_glass_material(&m, None, Some("Room 1")));
         assert_eq!(stem("a.b.obj"), "a.b");
         assert_eq!(stem(".obj"), "default");
         assert_eq!(stem("noext"), "noext");

@@ -245,12 +245,12 @@ describe("bridge panel: review fixes", () => {
 });
 
 describe("module registration", () => {
-  it("is listed under reports with a stable id", async () => {
+  it("is listed under energy with a stable id", async () => {
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
     const { BRIDGES_MODULE } = await import("../src/architect/bridges/module");
     const { ANALYSES } = await import("../src/ui/analyses");
     expect(BRIDGES_MODULE.id).toBe("thermalBridges");
-    expect(BRIDGES_MODULE.tab).toBe("reports");
+    expect(BRIDGES_MODULE.tab).toBe("energy");
     expect(BRIDGES_MODULE.title()).toBe("Thermal bridges");
     expect(ANALYSES).toContain(BRIDGES_MODULE);
     expect(new Set(ANALYSES.map((m) => m.id)).size).toBe(ANALYSES.length);

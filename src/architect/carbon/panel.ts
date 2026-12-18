@@ -149,13 +149,13 @@ export class CarbonPanel {
     this.s.boq.forEach((line, i) => {
       const sel = h("select", { style: "width:100%;min-width:0", "aria-label": T.construction, onchange: (e: Event) => { line.construction = (e.target as HTMLSelectElement).value; this.changed(); } },
         ...CONSTRUCTIONS.map((c) => h("option", { value: c.id, selected: c.id === line.construction }, ar ? c.names.ar : c.names.en)));
-      box.append(h("div", { style: "display:grid;grid-template-columns:1fr 6em auto;gap:6px;align-items:end;margin-bottom:6px" },
-        h("label", { style: field }, h("span", {}, T.construction), sel),
+      box.append(h("div", { style: "display:grid;grid-template-columns:1fr auto;gap:6px;align-items:end;margin-bottom:8px" },
+        h("label", { style: field + ";grid-column:1/-1" }, h("span", {}, T.construction), sel),
         h("label", { style: field }, h("span", {}, T.area), numIn(line.area, (v) => { line.area = Math.max(0, v ?? 0); this.changed(); }, { min: 0, step: "any" })),
-        h("button", { type: "button", onclick: () => { this.s.boq.splice(i, 1); this.changed(); } }, T.removeLine)));
+        h("button", { type: "button", class: "btn", onclick: () => { this.s.boq.splice(i, 1); this.changed(); } }, T.removeLine)));
     });
     box.append(
-      h("button", { type: "button", onclick: () => { this.s.boq.push({ construction: CONSTRUCTIONS[0].id, area: 10 }); this.changed(); } }, T.addLine),
+      h("button", { type: "button", class: "btn", onclick: () => { this.s.boq.push({ construction: CONSTRUCTIONS[0].id, area: 10 }); this.changed(); } }, T.addLine),
       h("label", { style: field + ";margin-top:6px" }, h("span", {}, T.floorArea),
         numIn(this.s.floorArea, (v) => { this.s.floorArea = v != null && v > 0 ? v : null; this.changed(); }, { min: 0, step: "any" })),
       h("p", { class: "muted small" }, T.floorAreaHint),
@@ -174,7 +174,7 @@ export class CarbonPanel {
       h("div", { class: "carbon-table-wrap", "data-role": "carbon-table-wrap", style: "max-width:100%;overflow-x:auto" },
         h("table", { class: "carbon-table", style: "white-space:nowrap" },
           h("thead", {}, h("tr", {}, ...[T.colConstruction, T.colArea, ...EMBODIED, sumHead, T.colD].map((t) => h("th", { scope: "col" }, t)))),
-          h("tbody", {}, ...rows.map((w) => h("tr", {}, h("th", { scope: "row", style: "white-space:normal" }, w.name), h("td", {}, w.area), ...w.cells.map((c) => h("td", {}, c)), h("td", {}, h("strong", {}, w.total)), h("td", {}, w.d)))))));
+          h("tbody", {}, ...rows.map((w) => h("tr", {}, h("th", { scope: "row", style: "white-space:normal;min-width:9em;text-align:start" }, w.name), h("td", {}, w.area), ...w.cells.map((c) => h("td", {}, c)), h("td", {}, h("strong", {}, w.total)), h("td", {}, w.d)))))));
     if (!r.summed.length) el.append(h("p", { class: "warn", role: "note", "data-role": "carbon-novalue" }, T.noValueYet));
     else el.append(h("p", { class: "muted small", "data-role": "carbon-summed" }, fill(T.totalNote, { modules: iso(summedLabel(r)) })));
     const missing = missingMaterials(r);
@@ -283,7 +283,7 @@ export class CarbonPanel {
       h("label", { style: field }, h("span", { class: "small" }, T.oekoSearch), input),
       h("datalist", { id: `carbon-terms-${id}` }, ...terms.map((t) => h("option", { value: t }))),
       h("label", { class: "toggle small" }, h("input", { type: "checkbox", checked: st.all, onchange: (e: Event) => { st.all = (e.target as HTMLInputElement).checked; } }), h("span", {}, T.oekoShowAll)),
-      h("button", { type: "button", disabled: st.busy, onclick: () => { st.term = input.value; void this.runSearch(st); } }, T.oekoSearchBtn),
+      h("button", { type: "button", class: "btn", disabled: st.busy, onclick: () => { st.term = input.value; void this.runSearch(st); } }, T.oekoSearchBtn),
       h("p", { class: "muted small" }, T.oekoUntested),
     );
     if (st.busy) box.append(h("p", { class: "muted small" }, st.hits ? T.oekoFetching : T.oekoSearching));
@@ -292,7 +292,7 @@ export class CarbonPanel {
       if (!st.hits.length) box.append(h("p", { class: "muted small" }, fill(T.oekoNoHits, { term: st.term })));
       else box.append(h("ul", { class: "small" }, ...st.hits.map((hit) => h("li", {},
         `${hit.name} · ${hit.geo} · ${hit.refYear} · ${hit.version} `,
-        h("button", { type: "button", onclick: () => void this.useDataset(id, hit, st) }, T.oekoUse)))));
+        h("button", { type: "button", class: "btn", onclick: () => void this.useDataset(id, hit, st) }, T.oekoUse)))));
     }
     if (choice.source === "oekobaudat") {
       const ds = this.datasets.get(`${choice.uuid}@${choice.version}`);
@@ -301,7 +301,7 @@ export class CarbonPanel {
           h("select", { onchange: (e: Event) => this.setChoice(id, { ...choice, scenario: (e.target as HTMLSelectElement).value }) },
             ...ds.scenarios.map((s) => h("option", { value: s, selected: s === (choice.scenario ?? ds.scenarios[0]) }, s)))));
       }
-      if (!ds) box.append(h("button", { type: "button", onclick: () => void this.useDataset(id, { uuid: choice.uuid, version: choice.version } as SearchHit, st) }, T.oekoUse));
+      if (!ds) box.append(h("button", { type: "button", class: "btn", onclick: () => void this.useDataset(id, { uuid: choice.uuid, version: choice.version } as SearchHit, st) }, T.oekoUse));
     }
     return box;
   }
@@ -339,10 +339,10 @@ export class CarbonPanel {
         h("label", { style: field }, h("span", { class: "small" }, T.distance), numIn(leg.km, (v) => { leg.km = Math.max(0, v ?? 0); this.changed(); }, { min: 0, step: "any" })),
         h("label", { style: field }, h("span", { class: "small" }, T.tkmFactor), numIn(leg.factor, (v) => { leg.factor = v != null && v >= 0 ? v : null; this.changed(); }, { min: 0, step: "any" })),
         h("label", { style: field }, h("span", { class: "small" }, T.tkmSource), h("input", { type: "text", value: leg.factorSource, onchange: (e: Event) => { leg.factorSource = (e.target as HTMLInputElement).value.slice(0, 300); this.changed(); } })),
-        h("button", { type: "button", style: "justify-self:start", onclick: () => { useDefault(leg); this.changed(); } }, T.useDesnz),
-        h("button", { type: "button", style: "justify-self:start", onclick: () => { this.s.transport.splice(i, 1); this.changed(); } }, T.removeLine)));
+        h("button", { type: "button", class: "btn", style: "justify-self:start", onclick: () => { useDefault(leg); this.changed(); } }, T.useDesnz),
+        h("button", { type: "button", class: "btn", style: "justify-self:start", onclick: () => { this.s.transport.splice(i, 1); this.changed(); } }, T.removeLine)));
     });
-    box.append(h("button", { type: "button", onclick: () => { this.s.transport.push({ mode: "road", km: 0, factor: DESNZ_2026_TRANSPORT.road.factor, factorSource: DESNZ_2026_TRANSPORT.road.source }); this.changed(); } }, T.addLeg));
+    box.append(h("button", { type: "button", class: "btn", onclick: () => { this.s.transport.push({ mode: "road", km: 0, factor: DESNZ_2026_TRANSPORT.road.factor, factorSource: DESNZ_2026_TRANSPORT.road.source }); this.changed(); } }, T.addLeg));
     return box;
   }
 
