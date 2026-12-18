@@ -73,6 +73,7 @@ export const en = {
   gpu: { using: "Graphics", integratedWarn: "Noor is using the built-in graphics chip. If this laptop also has an NVIDIA or AMD graphics card, set Noor to \"High performance\" in Windows Settings > System > Display > Graphics for smoother 3D.", softwareWarn: "3D is running without graphics acceleration and will be slow. Update the graphics driver.", dismiss: "Don't show again", dismissOnce: "Close" },
   display: { contextTitle: "Colour of context layers in Rendered mode", contextWhite: "Context: plain white", contextFile: "Context: file colours", title: "Display mode", shaded: "Shaded", rendered: "Rendered", arctic: "Arctic", ghosted: "Ghosted", wireframe: "Wireframe" },
   monthsShort: ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"],
+  legendRange: { title: "Legend range (advanced)", range: "Range", auto: "Automatic", fixed: "Fixed min–max", minMax: "Min – max", steps: "Colour bands (0 = smooth)", invalid: "The maximum must be larger than the minimum. The range stays automatic until it is.", hint: "Use the same fixed range on two runs to compare them on one scale. Values outside it take the end colours." },
   sunHours: {
     meanSurface: "Average, building surfaces", meanGround: "Average, ground outside buildings", colours: "Colours", coloursHint: "Colour sets from Ladybug Tools. Ecotect is the Ladybug default for sun hours.", smooth: "Smooth colours", smoothHint: "Blends colours between cells for display. The numbers are still per cell.", needModel: "Open a model first.", period: "Period", timestep: "Time step", perHour: "{n} per hour", cell: "Cell size ({u})", auto: "auto",
     ground: "Include ground around the building", contextNote: "Context layers cast shadows but get no results.",
@@ -80,13 +81,14 @@ export const en = {
     run: "Run sun hours", rerun: "Run again", cancel: "Cancel", results: "Results", mean: "Average (area-weighted)", min: "Minimum", max: "Maximum",
     cells: "Cells · size", time: "Time taken", show: "Show results", clear: "Clear results", coarsened: "Cell size raised to {s} to stay within the cell limit.",
     noGeometry: "The model has no surfaces to analyse.", stackedFaces: "More than 65,535 surfaces lie on top of each other in one place (repeated copies of the same geometry), so shade cannot be computed correctly. Remove the duplicate copies and import the model again.", noAnalysis: "Every layer is set to Context. Set the building to Analysis or include the ground.",
+    colourDefault: "{c} (default)",
     legendTitle: "Direct sun hours (h)", legendTitleTrees: "Equivalent sun hours with trees (h)", zero: "0 h (no sun)", from: "From", to: "To", hours: "Hours",
-    presets: { dec21: "21 Dec · shortest day", jun21: "21 Jun · longest day", mar21: "21 Mar · equinox", winter: "Winter (Dec–Feb)", summer: "Summer (Jun–Aug)", year: "Whole year", custom: "Custom…" },
+    presets: { dec21: "21 Dec · shortest day", jun21: "21 Jun · longest day", mar21: "21 Mar · equinox", winter: "Winter (Dec–Feb)", summer: "Summer (Jun–Aug)", hotSeason: "Hot season (May–Sep)", year: "Whole year", custom: "Custom…" },
   },
   radiation: {
     needModel: "Open a model first.", period: "Period", month: "Month", from: "From", to: "To", hours: "Hours",
     wrapsNote: "Wraps over New Year: runs from the start date to the end of the year, then from 1 Jan to the end date.", hourNote: "Hour 7 means 07:00–08:00 (local standard time). A range like 22 to 5 runs past midnight.",
-    presets: { year: "Whole year", summer: "Summer (Jun–Aug)", winter: "Winter (Dec–Feb)", month: "One month…", custom: "Custom…" },
+    presets: { year: "Whole year", summer: "Summer (Jun–Aug)", hotSeason: "Hot season (May–Sep)", winter: "Winter (Dec–Feb)", month: "One month…", custom: "Custom…" },
     sky: "Sky detail", skyStandard: "Standard · 145 sky patches", skyHigh: "High · 577 sky patches",
     skyHint: "High detail gives sharper shadow edges and takes about 4 times longer.",
     cell: "Cell size ({u})", auto: "auto", ground: "Include ground around the building",
@@ -296,7 +298,7 @@ export const en = {
     colourNames: { ecotect: "Ecotect", original: "Original (default)", nuanced: "Nuanced", multi_colored: "Multi-colored", viridis: "Viridis", black_to_white: "Black to white" },
     legendPerArea: "Electricity per m² of surface (kWh/m² per year)", legendSpecific: "Specific yield (kWh/kWp per year)", legendHeatArea: "Heat per m² of surface (kWh/m² per year)", legendHeatSpecific: "Heat per m² of collector (kWh/m² per year)",
     legendGrey: "Grey: not used, or hidden",
-    downloadCsv: "Download CSV", saveTitle: "Save CSV", fileCells: "Solar yield per cell", fileHourly: "Solar yield per hour", saved: "Saved: {f}", saveFailed: "Could not save: {e}",
+    downloadCsv: "Download CSV", saveTitle: "Save CSV", fileCells: "Solar yield per cell", fileHourly: "Solar yield per hour", fileMonthly: "Solar yield per month", saved: "Saved: {f}", saveFailed: "Could not save: {e}",
     fileWord: "Solar",
     sheet: {
       title: "Solar energy study", map: "Yield map · plan, north up", unitsValue: "lengths {u} · yield {r}",

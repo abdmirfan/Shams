@@ -41,7 +41,7 @@ export function resultMaterial(legend: Legend): THREE.MeshBasicMaterial {
     // Drawn just in front of the surfaces they sit on.
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
-  const zero = legend.zeroColor && legend.min === 0 ? new THREE.Color().setRGB(...legend.zeroColor, THREE.SRGBColorSpace) : null;
+  const zero = legend.zeroColor ? new THREE.Color().setRGB(...legend.zeroColor, THREE.SRGBColorSpace) : null;
   const n = paletteLut(legend.palette).length / 3;
   const uniforms = {
     uPalette: { value: paletteTexture(legend.palette) },
@@ -70,7 +70,7 @@ float span = uMax - uMin;
 float tt = span > 0.0 ? clamp((vValue - uMin) / span, 0.0, 1.0) : 0.0;
 if (uSteps > 1.0) tt = min(uSteps - 1.0, floor(tt * uSteps)) / (uSteps - 1.0);
 vec3 rgb = texture2D(uPalette, vec2(tt * uTexScale + uTexOffset, 0.5)).rgb;
-if (uUseZero > 0.5 && vValue <= 1e-3) rgb = uZero;
+if (uUseZero > 0.5 && abs(vValue) <= 1e-3) rgb = uZero;
 vec4 diffuseColor = vec4(rgb, opacity);`);
   };
   mat.customProgramCacheKey = () => "shams-result";

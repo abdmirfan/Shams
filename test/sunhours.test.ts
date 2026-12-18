@@ -360,3 +360,14 @@ describe("grids", () => {
     }
   });
 });
+
+describe("custom period day clamping", () => {
+  it("turns impossible dates into the last day of the month", async () => {
+    const { clampPeriodDays } = await import("../src/ui/period");
+    const p = clampPeriodDays({ startMonth: 4, startDay: 31, endMonth: 2, endDay: 30, startHour: 0, endHour: 23 });
+    expect(p).toMatchObject({ startDay: 30, endDay: 28, startHour: 0, endHour: 23 });
+    expect(() => periodDays(p)).not.toThrow();
+    expect(() => periodDays({ startMonth: 4, startDay: 31, endMonth: 5, endDay: 1 })).toThrow(RangeError);
+    expect(clampPeriodDays({ startMonth: 1, startDay: 0, endMonth: 12, endDay: 31 })).toMatchObject({ startDay: 1, endDay: 31 });
+  });
+});

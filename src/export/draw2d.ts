@@ -4,7 +4,7 @@
  * so Arabic is shaped and runs right-to-left exactly as in the UI.
  * Everything keeps a light backing so it reads on any background.
  */
-import { paletteRgb, rgbToHex, ZERO_GREY, type Legend } from "../analysis/colors";
+import { bandRgb, paletteRgb, rgbToHex, ZERO_GREY, type Legend } from "../analysis/colors";
 
 export const FONT_FAMILY = `"Segoe UI", "Noto Sans Arabic", "Noto Sans", "DejaVu Sans", system-ui, sans-serif`;
 export const INK = "#1d2430";
@@ -137,7 +137,8 @@ export function drawLegend(ctx: Ctx, spec: LegendSpec, x: number, y: number, s: 
   const steps = Math.max(2, Math.round(rampH));
   for (let i = 0; i < steps; i++) {
     const t = i / (steps - 1);
-    ctx.fillStyle = rgbToHex(paletteRgb(t, L.palette ?? "ecotect"));
+    const bands = L.steps ?? 0;
+    ctx.fillStyle = rgbToHex(bands > 1 ? bandRgb(Math.min(bands - 1, Math.floor(t * bands)), bands, L.palette ?? "ecotect") : paletteRgb(t, L.palette ?? "ecotect"));
     const yy = cy + rampH - ((i + 1) / steps) * rampH;
     ctx.fillRect(x0, yy, rampW, rampH / steps + 1);
   }

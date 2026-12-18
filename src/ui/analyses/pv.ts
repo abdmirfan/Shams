@@ -16,7 +16,8 @@ import {
   analysisPool,
   isColorSetName,
   niceRange,
-  paletteCss,
+  legendRampCss,
+  applyLegendRange, cleanLegendRange, DEFAULT_LEGEND_RANGE, type LegendRangeSetting,
   paletteFor,
   paletteRgb,
   rgbToHex,
@@ -42,6 +43,7 @@ import { onTreesChanged, treeState } from "../../urban/treestore";
 import { clear, h } from "../dom";
 import { displayUnit, fromMetres, len, lenNum, toMetres } from "../lengths";
 import { methodsLink } from "../methods";
+import { legendRangeControl } from "../legendrange";
 import type { TaskHandle } from "../progress";
 import type { ResultExport } from "../results";
 import type { AnalysisHost, AnalysisModule, AnalysisPanel } from "./index";
@@ -79,6 +81,8 @@ export interface PvSettings {
   tFluid: number | null;
   view: PvView;
   onlyUsable: boolean;
+  /** Legend range of the result map (automatic by default). */
+  legendRange: LegendRangeSetting;
 }
 
 const MODULE_TYPES: ModuleType[] = ["standard", "premium", "thinFilm"];
@@ -92,7 +96,7 @@ export function defaultSettings(): PvSettings {
     mode: "pv", surfaces: "roofs", module: "standard", racks: false, tilt: null, azimuth: null,
     cleaning: "monthly", losses: { ...PVWATTS_LOSSES, shading: 0, soiling: soilingLoss("monthly") },
     dcAc: INVERTER.dcAcRatio, efficiency: null, density: 1, cellSize: 0, albedo: 0.2, roofAlbedo: null,
-    collector: "glazedFlatPlate", tFluid: null, view: "perArea", onlyUsable: false,
+    collector: "glazedFlatPlate", tFluid: null, view: "perArea", onlyUsable: false, legendRange: { ...DEFAULT_LEGEND_RANGE },
   };
 }
 
@@ -131,6 +135,7 @@ export function cleanSettings(raw: unknown): PvSettings {
     tFluid: numOrNull(o.tFluid, -20, 150),
     view: oneOf(o.view, ["perArea", "specific"] as const, d.view),
     onlyUsable: o.onlyUsable === true,
+    legendRange: cleanLegendRange(o.legendRange),
   };
 }
 
@@ -242,7 +247,15 @@ export function hourToDate(hoy: number): { month: number; day: number; hour: num
 }
 
 export const CELL_COLUMNS = ["grid", "cell", "x_m", "y_m", "z_m", "nx", "ny", "nz", "area_m2", "poa_kwh_m2_year", "specific_kwh_per_kwp_or_m2_year", "per_area_kwh_m2_year", "usable"];
-export const HOURLY_COLUMNS = ["hour_of_year", "month", "day", "hour_of_day", "output_kw"];
+/**
+ * hour_of_year counts from 1 (1 = the first hour of 1 January) and hour_of_day from 0 (0 = 00:00 to 01:00), as before.
+ * record_start is the same hour as a clock time ("hh:00") so neither number has to be interpreted.
+ * record_start is the last column so readers that go by position keep working.
+ */
+export const HOURLY_COLUMNS = ["hour_of_year", "month", "day", "hour_of_day", "output_kw", "record_start"];
+const MONTH_COLUMNS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** Monthly yield per cell: the same unit as `specific_kwh_per_kwp_or_m2_year`, one column per month. */
+export const MONTHLY_COLUMNS = ["grid", "cell", "usable", ...MONTH_COLUMNS.map((m) => `${m}_kwh_per_kwp_or_m2`), "year_kwh_per_kwp_or_m2"];
 
 const rnd = (v: number, d: number): number | "" => (Number.isFinite(v) ? Number(v.toFixed(d)) : "");
 
@@ -266,7 +279,23 @@ export function* cellRows(grids: AnalysisGrid[], r: PvRunResult): Generator<Cell
 export function* hourlyRows(hourly: ArrayLike<number>): Generator<Cell[]> {
   for (let i = 0; i < hourly.length; i++) {
     const d = hourToDate(i);
-    yield [i + 1, d.month, d.day, d.hour, rnd(hourly[i], 4)];
+    yield [i + 1, d.month, d.day, d.hour, rnd(hourly[i], 4), `${String(d.hour).padStart(2, "0")}:00`];
+  }
+}
+
+/** One row per analysis cell: the 12 monthly yields (PvRunResult.monthly) and their sum. Cells that took no part are empty. */
+export function* monthlyRows(grids: AnalysisGrid[], r: PvRunResult): Generator<Cell[]> {
+  for (let g = 0; g < grids.length; g++) {
+    for (let c = 0; c < grids[g].count; c++) {
+      const vals: (number | "")[] = [];
+      let sum = 0, ok = true;
+      for (let m = 0; m < 12; m++) {
+        const v = r.monthly[g][12 * c + m];
+        if (!Number.isFinite(v)) ok = false; else sum += v;
+        vals.push(rnd(v, 2));
+      }
+      yield [g, c, r.usable[g][c], ...vals, ok ? rnd(sum, 1) : ""];
+    }
   }
 }
 
@@ -572,6 +601,7 @@ export class PvPanel implements AnalysisPanel {
       );
     }
     d.append(
+      legendRangeControl(s.legendRange, this.result ? { min: 0, max: this.autoMax(this.result) } : null, (v) => { s.legendRange = v; this.changed(); if (this.result) this.refreshShown(); else this.host.rerenderPanel(); }, busy),
       h("label", { class: "field" }, T.sky, this.selectEl(busy, s.density, [[1, T.skyStandard], [2, T.skyHigh]] as [1 | 2, string][], (v) => (s.density = v))),
       h("label", { class: "field" }, fmt(T.cell, { u: displayUnit() }), h("input", {
         type: "number", min: "0", step: String(fromMetres(0.25)), class: "num", disabled: busy,
@@ -736,6 +766,13 @@ export class PvPanel implements AnalysisPanel {
 
   // ---------------------------------------------------------------- drawing
 
+  /** Top of the automatic legend of what is shown. */
+  private autoMax(r: Result): number {
+    let max = 0;
+    for (const v of r.shown) for (let i = 0; i < v.length; i++) if (v[i] > max) max = v[i];
+    return niceRange(0, max > 0 ? max : 1, 6).max;
+  }
+
   /** Shown values and legend from the view toggles. */
   private refreshValues(r: Result) {
     r.used = { ...r.used, view: this.s.view, onlyUsable: this.s.onlyUsable };
@@ -743,7 +780,7 @@ export class PvPanel implements AnalysisPanel {
     let max = 0;
     for (const v of r.shown) for (let i = 0; i < v.length; i++) if (v[i] > max) max = v[i];
     const nr = niceRange(0, max > 0 ? max : 1, 6);
-    r.legend = { min: 0, max: nr.max, ticks: nr.ticks, palette: r.legend.palette ?? this.colorSet, zeroColor: ZERO_GREY };
+    r.legend = applyLegendRange({ min: 0, max: nr.max, ticks: nr.ticks, palette: r.legend.palette ?? this.colorSet, zeroColor: ZERO_GREY }, this.s.legendRange);
   }
 
   private refreshShown() {
@@ -821,7 +858,7 @@ export class PvPanel implements AnalysisPanel {
       h("div", { class: "legend-title" }, this.legendTitle(r)),
       h("div", { class: "legend-sub" }, this.resultLabel(r)),
       h("div", { class: "legend-body", dir: "ltr" },
-        h("div", { class: "legend-ramp", style: `background:${paletteCss(L.palette ?? "original", "to top")}` }),
+        h("div", { class: "legend-ramp", style: `background:${legendRampCss({ ...L, palette: L.palette ?? "original" })}` }),
         h("div", { class: "legend-ticks" }, ...[...L.ticks].reverse().map((v) => h("span", {}, v.toLocaleString("en-US")))),
       ),
       h("div", { class: "legend-zero" }, h("span", { class: "swatch" }), t().pv.legendGrey),
@@ -863,9 +900,15 @@ export class PvPanel implements AnalysisPanel {
       const hourly = await pickSaveTarget(`${T.fileHourly}.csv`, { name: "CSV", ext: "csv" }, T.saveTitle);
       let text = cells.label;
       if (hourly) {
-        const hc = [...head, `Hourly ${thermal ? "useful heat" : "AC output"} of the whole system, kW; hour 1 = 00:00 to 01:00 on 1 January, local standard time`, `Exported: ${new Date().toISOString()}`];
+        const hc = [...head, `Hourly ${thermal ? "useful heat" : "AC output"} of the whole system, kW. hour_of_year counts from 1 (1 = 00:00 to 01:00 on 1 January); hour_of_day counts from 0 (0 = 00:00 to 01:00); record_start is that hour as a clock time. Local standard time`, `Exported: ${new Date().toISOString()}`];
         await hourly.write(new Blob((await csvParts(hc, HOURLY_COLUMNS, hourlyRows(r.run.system.hourly), between)) as BlobPart[], { type: "text/csv;charset=utf-8" }));
         text = `${cells.label}, ${hourly.label}`;
+      }
+      const monthly = await pickSaveTarget(`${T.fileMonthly}.csv`, { name: "CSV", ext: "csv" }, T.saveTitle);
+      if (monthly) {
+        const mc = [...head, `Monthly yield per grid cell, in the unit of specific_kwh_per_kwp_or_m2_year (kWh per kWp for PV, kWh per m2 of aperture for hot water); month columns jan to dec, year = their sum; usable = reaches 80 % of the best unshaded yield`, `Exported: ${new Date().toISOString()}`];
+        await monthly.write(new Blob((await csvParts(mc, MONTHLY_COLUMNS, monthlyRows(r.grids, r.run), between)) as BlobPart[], { type: "text/csv;charset=utf-8" }));
+        text = `${text}, ${monthly.label}`;
       }
       this.message = { ok: true, text: fmt(T.saved, { f: text }) };
     } catch (e) {

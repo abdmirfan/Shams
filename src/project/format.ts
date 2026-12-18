@@ -12,6 +12,7 @@ import type { CachedFile, ModelBytes } from "../native/modelcache";
 import type { NativeEntry } from "./nativefile";
 import { cleanProjectMaterials, type ProjectMaterials } from "../materials/project";
 import { cleanSavedFutureClimate, type SavedFutureClimate } from "./futurerecipe";
+import { cleanLegendRange, type LegendRangeSetting } from "../analysis/legendrange";
 
 /** Range of the sun-path size slider (multiple of the auto fit). */
 export const SUN_PATH_SCALE_MIN = 0.5;
@@ -115,7 +116,7 @@ export interface ProjectState {
 export interface PeriodWindow { startMonth: number; startDay: number; endMonth: number; endDay: number; startHour: number; endHour: number }
 /** Radiation panel settings, saved so a project reopens with the same study set up (results are recomputed, not stored). */
 export interface RadiationSettings {
-  preset: "year" | "summer" | "winter" | "month" | "custom";
+  preset: "year" | "summer" | "hotSeason" | "winter" | "month" | "custom";
   month: number;
   custom: PeriodWindow;
   /** Sky patches: 1 = Tregenza 145, 2 = Reinhart 577. */
@@ -126,14 +127,18 @@ export interface RadiationSettings {
   reflectance: number;
   output: "total" | "average";
   part: "total" | "direct" | "diffuse";
+  /** Legend range of the result map (absent = automatic). */
+  legendRange?: LegendRangeSetting;
 }
 /** Sun Hours panel settings. */
 export interface SunHoursSettings {
-  preset: "dec21" | "jun21" | "mar21" | "winter" | "summer" | "year" | "custom";
+  preset: "dec21" | "jun21" | "mar21" | "winter" | "summer" | "hotSeason" | "year" | "custom";
   custom: PeriodWindow;
   timestep: 1 | 2 | 4 | 6;
   cellSize: number;
   ground: boolean;
+  /** Legend range of the result map (absent = automatic). */
+  legendRange?: LegendRangeSetting;
 }
 
 export type ShamsErrorCode = "notZip" | "missingProject" | "badProject" | "newer" | "tooOld" | "missingModel";
@@ -463,7 +468,7 @@ function cleanRadiation(x: unknown): RadiationSettings | undefined {
   if (!x || typeof x !== "object") return undefined;
   const r = x as Record<string, unknown>;
   return {
-    preset: oneOf(r.preset, ["year", "summer", "winter", "month", "custom"] as const, "year"),
+    preset: oneOf(r.preset, ["year", "summer", "hotSeason", "winter", "month", "custom"] as const, "year"),
     month: clampInt(r.month, 1, 12, 7),
     custom: cleanWindow(r.custom, { startMonth: 6, startDay: 1, endMonth: 8, endDay: 31, startHour: 0, endHour: 23 }),
     density: r.density === 2 ? 2 : 1,
@@ -472,18 +477,26 @@ function cleanRadiation(x: unknown): RadiationSettings | undefined {
     reflectance: clampNum(r.reflectance, 0, 1, 0.2),
     output: oneOf(r.output, ["total", "average"] as const, "total"),
     part: oneOf(r.part, ["total", "direct", "diffuse"] as const, "total"),
+    ...savedLegendRange(r.legendRange),
   };
+}
+
+/** Only a non-default legend range is saved, so projects without one stay as they were. */
+function savedLegendRange(x: unknown): { legendRange?: LegendRangeSetting } {
+  const l = cleanLegendRange(x);
+  return l.mode === "fixed" || l.steps > 0 ? { legendRange: l } : {};
 }
 
 function cleanSunHours(x: unknown): SunHoursSettings | undefined {
   if (!x || typeof x !== "object") return undefined;
   const r = x as Record<string, unknown>;
   return {
-    preset: oneOf(r.preset, ["dec21", "jun21", "mar21", "winter", "summer", "year", "custom"] as const, "dec21"),
+    preset: oneOf(r.preset, ["dec21", "jun21", "mar21", "winter", "summer", "hotSeason", "year", "custom"] as const, "dec21"),
     custom: cleanWindow(r.custom, { startMonth: 12, startDay: 1, endMonth: 2, endDay: 28, startHour: 0, endHour: 23 }),
     timestep: ([1, 2, 4, 6] as const).includes(r.timestep as 1) ? (r.timestep as 1 | 2 | 4 | 6) : 4,
     cellSize: clampNum(r.cellSize, 0, 1000, 0),
     ground: bool(r.ground, true),
+    ...savedLegendRange(r.legendRange),
   };
 }
 
