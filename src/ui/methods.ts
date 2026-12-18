@@ -9,6 +9,7 @@ import { h } from "./dom";
 import { methodsContent, SECTION_IDS as ALL_SECTION_IDS, SOURCES, type Section, type SectionId } from "./methods-content";
 import { isMethodsSectionHidden } from "./analyses/hidden";
 import { TREE_EDITS_AR, TREE_EDITS_EN, treeTextHidden, withoutTreeText } from "./methods-trees";
+import { hiddenTextEdits } from "./methods-hidden";
 
 /** Sections shown: not those of hidden analyses (src/ui/analyses/hidden.ts). */
 const SECTION_IDS: SectionId[] = ALL_SECTION_IDS.filter((id) => !isMethodsSectionHidden(id));
@@ -107,7 +108,9 @@ function sectionEl(s: Section, L: (typeof methodsContent)["en"]) {
 
 function build(): HTMLElement[] {
   const T = t().methods;
-  const L = treeTextHidden() ? withoutTreeText(methodsContent[lang()], lang() === "ar" ? TREE_EDITS_AR : TREE_EDITS_EN) : methodsContent[lang()];
+  // Text about hidden tools (trees, daylight, energy) is edited out while they are hidden (review ACC-10).
+  const edits = [...(treeTextHidden() ? (lang() === "ar" ? TREE_EDITS_AR : TREE_EDITS_EN) : []), ...hiddenTextEdits(lang())];
+  const L = edits.length ? withoutTreeText(methodsContent[lang()], edits) : methodsContent[lang()];
   const byId = new Map(L.sections.map((s) => [s.id, s]));
   const toc = h("nav", { class: "m-toc", "aria-label": L.contents },
     h("b", {}, L.contents),
