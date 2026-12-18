@@ -45,7 +45,7 @@ import {
 } from "../../daylight/study";
 import { resultMaterial } from "../../viewport/resultmaterial";
 import { h } from "../dom";
-import { displayUnit, fromMetres, len, toMetres } from "../lengths";
+import { unitSymbol, fromMetres, len, toMetres } from "../lengths";
 import { methodsLink } from "../methods";
 import type { TaskHandle } from "../progress";
 import type { ResultExport } from "../results";
@@ -450,7 +450,7 @@ export class DaylightPanel implements AnalysisPanel {
       h("p", { class: "muted small" }, T.modeHints[s.mode]),
     );
     el.append(...this.floorEls(model, busy));
-    el.append(h("label", { class: "field" }, fmt(T.height, { u: displayUnit() }), numberEl(busy, Number(fromMetres(s.height).toFixed(3)), { min: 0, step: 0.05 }, (v) => (s.height = v == null ? 0.75 : Math.min(20, Math.max(0, toMetres(v)))), this.after)));
+    el.append(h("label", { class: "field" }, fmt(T.height, { u: unitSymbol() }), numberEl(busy, Number(fromMetres(s.height).toFixed(3)), { min: 0, step: 0.05 }, (v) => (s.height = v == null ? 0.75 : Math.min(20, Math.max(0, toMetres(v)))), this.after)));
     if (s.mode === "point") el.append(...this.momentEls(busy));
     if (s.mode === "annual") el.append(h("p", { class: "muted small" }, fmt(T.annualNote, { a: s.occStart, b: s.occEnd })), ...this.blindsEls(busy));
     el.append(this.advanced(busy), methodsLink("daylight"));
@@ -528,7 +528,7 @@ export class DaylightPanel implements AnalysisPanel {
     d.open = this.advancedOpen;
     d.addEventListener("toggle", () => { this.advancedOpen = d.open; });
     d.append(
-      h("label", { class: "field" }, fmt(T.cell, { u: displayUnit() }), numberEl(busy, Number(fromMetres(s.cellSize).toFixed(3)), { min: 0.05, step: 0.05 }, (v) => (s.cellSize = v == null ? 0.5 : Math.min(50, Math.max(0.1, toMetres(v)))), this.after)),
+      h("label", { class: "field" }, fmt(T.cell, { u: unitSymbol() }), numberEl(busy, Number(fromMetres(s.cellSize).toFixed(3)), { min: 0.05, step: 0.05 }, (v) => (s.cellSize = v == null ? 0.5 : Math.min(50, Math.max(0.1, toMetres(v)))), this.after)),
       h("p", { class: "muted small" }, fmt(T.cellHint, { n: fnum(MAX_SENSORS[s.quality]) })),
       h("label", { class: "field" }, T.quality, selectEl(busy, s.quality, QUALITIES.map((q) => [q, T.qualityNames[q]] as [RadQuality, string]), (v) => { s.quality = v; this.clearResults(); }, this.after)),
       h("p", { class: "muted small" }, T.qualityHint),

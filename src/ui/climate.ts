@@ -5,6 +5,7 @@
  * working; leaving the tool removes the overlay.
  */
 import { fmt, lang, onLang, t } from "../i18n";
+import { climateLabelFor } from "../climate/epw";
 import { onTheme, theme } from "../theme";
 import {
   ALL_HOURS, CHART_KINDS, DEFAULT_PMV, GIVONI_ZONES, PERIODS, ZONE_STYLE,
@@ -234,7 +235,7 @@ export class ClimateTool {
     );
     if (this.error) el.append(h("p", { class: "error" }, this.errorText()));
     else if (!this.src) el.append(h("p", { class: "muted" }, T.loading));
-    else el.append(h("p", { class: "muted small" }, `${T.data}: `, h("bdi", { dir: "ltr" }, this.src.label)));
+    else el.append(h("p", { class: "muted small" }, `${T.data}: `, h("bdi", { dir: "ltr" }, climateLabelFor(this.src.label, lang()))));
 
     if (this.tab === "windrose" || this.tab === "psychro") this.filterFields(el);
     if (this.tab === "windrose") {

@@ -20,6 +20,8 @@ export interface RibbonItem {
   id: string;
   tab: RibbonTab;
   label: string;
+  /** Tooltip when it differs from the label. */
+  tip?: string;
   /** Key in RIBBON_ICONS. */
   icon: string;
 }
@@ -85,7 +87,7 @@ export function renderRibbon(el: HTMLElement, v: RibbonView) {
     strip.append(
       h("button", {
         class: `ribbon-btn${i.id === v.active ? " active" : ""}`,
-        title: i.label, "data-tool": i.id,
+        title: i.tip ?? i.label, "data-tool": i.id,
         "aria-pressed": i.id === v.active ? "true" : "false",
         onclick: () => v.open(i.id),
       }, ribbonIcon(i.icon), h("span", { class: "ribbon-label" }, i.label)),

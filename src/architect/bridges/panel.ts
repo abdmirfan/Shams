@@ -12,6 +12,7 @@
 import { keepScroll } from "../keepscroll";
 import { clear, h } from "../../ui/dom";
 import { lang, onLang } from "../../i18n";
+import { climateLabelFor } from "../../climate/epw";
 import type { Construction } from "../../materials/types";
 import { monthlyClimate } from "../condensation/construction";
 import type { ClimateRh } from "../condensation/panel";
@@ -274,7 +275,7 @@ export class BridgePanel {
     const req = this.req?.value, label = this.req?.label;
     const s = this.s;
     const para = (l: Line) => h("p", { class: l.kind === "warn" ? "warn" : l.kind === "ok" ? "ok" : "muted", role: "note" }, l.text);
-    if (label) el.append(h("p", { class: "muted small", "data-role": "weather-file" }, fill(T.weatherFile, { label: iso(label) })));
+    if (label) el.append(h("p", { class: "muted small", "data-role": "weather-file" }, fill(T.weatherFile, { label: iso(climateLabelFor(label, lang())) })));
     el.append(refsBlock(CONDENSATION_KEYS));
     for (const l of psiLines(r, T)) el.append(para(l));
     const rows = flankRows(r, T);

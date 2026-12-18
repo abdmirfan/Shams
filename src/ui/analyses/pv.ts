@@ -43,7 +43,7 @@ import { resultMaterial } from "../../viewport/resultmaterial";
 import { setProbe } from "../../viewport/probe";
 import { onTreesChanged, treeState } from "../../urban/treestore";
 import { clear, h } from "../dom";
-import { displayUnit, fromMetres, len, lenNum, toMetres } from "../lengths";
+import { ltr, unitSymbol, fromMetres, len, lenNum, toMetres } from "../lengths";
 import { methodsLink } from "../methods";
 import { legendRangeControl } from "../legendrange";
 import type { TaskHandle } from "../progress";
@@ -405,6 +405,8 @@ export class PvPanel implements AnalysisPanel {
     this.result = null;
   }
 
+  headerLabel(): string | null { return this.result ? t().pv.periodYear : null; }
+
   /** Results in the common export form (src/ui/results.ts); null if none. */
   exportData(): ResultExport | null {
     const r = this.result;
@@ -518,7 +520,7 @@ export class PvPanel implements AnalysisPanel {
       const c = COLLECTORS[s.collector];
       el.append(
         h("label", { class: "field" }, T.collector, this.selectEl(busy, s.collector, COLLECTOR_TYPES.map((k) => [k, T.collectorNames[k]] as [CollectorType, string]), (v) => (s.collector = v))),
-        h("label", { class: "field" }, T.tFluid, this.numberEl(busy, s.tFluid, { min: -20, max: 150, step: 1, placeholder: `${T.auto} (${c.tFluid})` }, (v) => (s.tFluid = v))),
+        h("label", { class: "field" }, T.tFluid, this.numberEl(busy, s.tFluid, { min: -20, max: 150, step: 1, placeholder: `${T.auto} (${ltr(String(c.tFluid))})` }, (v) => (s.tFluid = v))),
         ...cleaningEl,
         h("p", { class: "muted small" }, T.collectorHint),
       );
@@ -529,8 +531,8 @@ export class PvPanel implements AnalysisPanel {
     );
     if (s.racks) {
       el.append(
-        h("label", { class: "field" }, T.tilt, this.numberEl(busy, s.tilt, { min: 0, max: 90, step: 1, placeholder: `${T.auto} (${fnum(optimumTilt(this.lat()), 1)})` }, (v) => (s.tilt = v))),
-        h("label", { class: "field" }, T.azimuth, this.numberEl(busy, s.azimuth, { min: 0, max: 360, step: 5, placeholder: `${T.auto} (${defaultAzimuth(this.lat())})` }, (v) => (s.azimuth = v == null ? null : v % 360))),
+        h("label", { class: "field" }, T.tilt, this.numberEl(busy, s.tilt, { min: 0, max: 90, step: 1, placeholder: `${T.auto} (${ltr(fnum(optimumTilt(this.lat()), 1))})` }, (v) => (s.tilt = v))),
+        h("label", { class: "field" }, T.azimuth, this.numberEl(busy, s.azimuth, { min: 0, max: 360, step: 5, placeholder: `${T.auto} (${ltr(String(defaultAzimuth(this.lat())))})` }, (v) => (s.azimuth = v == null ? null : v % 360))),
       );
     }
     el.append(h("p", { class: "muted small" }, s.racks ? T.racksHint : T.flushHint));
@@ -600,15 +602,15 @@ export class PvPanel implements AnalysisPanel {
       d.append(
         h("p", { class: "muted small" }, T.lossesHint),
         h("label", { class: "field" }, T.dcAc, this.numberEl(busy, s.dcAc, { min: 0.5, max: 3, step: 0.05 }, (v) => (s.dcAc = v ?? INVERTER.dcAcRatio))),
-        h("label", { class: "field" }, T.efficiency, this.numberEl(busy, s.efficiency == null ? null : Number((s.efficiency * 100).toFixed(2)), { min: 5, max: 50, step: 0.5, placeholder: `${T.auto} (${fnum(MODULES[s.module].efficiency * 100, 0)})` }, (v) => (s.efficiency = v == null ? null : v / 100))),
+        h("label", { class: "field" }, T.efficiency, this.numberEl(busy, s.efficiency == null ? null : Number((s.efficiency * 100).toFixed(2)), { min: 5, max: 50, step: 0.5, placeholder: `${T.auto} (${ltr(fnum(MODULES[s.module].efficiency * 100, 0))})` }, (v) => (s.efficiency = v == null ? null : v / 100))),
       );
     }
     d.append(
       legendRangeControl(s.legendRange, this.result ? { min: 0, max: this.autoMax(this.result) } : null, (v) => { s.legendRange = v; this.changed(); if (this.result) this.refreshShown(); else this.host.rerenderPanel(); }, busy),
       h("label", { class: "field" }, T.sky, this.selectEl(busy, s.density, [[1, T.skyStandard], [2, T.skyHigh]] as [1 | 2, string][], (v) => (s.density = v))),
-      h("label", { class: "field" }, fmt(T.cell, { u: displayUnit() }), h("input", {
+      h("label", { class: "field" }, fmt(T.cell, { u: unitSymbol() }), h("input", {
         type: "number", min: "0", step: String(fromMetres(0.25)), class: "num", disabled: busy,
-        value: s.cellSize ? lenNum(s.cellSize).replace(/,/g, "") : "", placeholder: `${T.auto} (${len(this.autoCell())})`,
+        value: s.cellSize ? lenNum(s.cellSize).replace(/,/g, "") : "", placeholder: `${T.auto} (${ltr(len(this.autoCell()))})`,
         onchange: (e: Event) => {
           const v = toMetres(Number((e.target as HTMLInputElement).value));
           s.cellSize = Number.isFinite(v) && v > 0 ? v : 0;
@@ -616,7 +618,7 @@ export class PvPanel implements AnalysisPanel {
         },
       })),
       h("label", { class: "field" }, T.albedo, this.numberEl(busy, s.albedo, { min: 0, max: 1, step: 0.05 }, (v) => (s.albedo = v ?? 0.2))),
-      ...(s.racks ? [h("label", { class: "field" }, T.roofAlbedo, this.numberEl(busy, s.roofAlbedo, { min: 0, max: 1, step: 0.05, placeholder: `${T.auto} (${fnum(s.albedo, 2)})` }, (v) => (s.roofAlbedo = v)))] : []),
+      ...(s.racks ? [h("label", { class: "field" }, T.roofAlbedo, this.numberEl(busy, s.roofAlbedo, { min: 0, max: 1, step: 0.05, placeholder: `${T.auto} (${ltr(fnum(s.albedo, 2))})` }, (v) => (s.roofAlbedo = v)))] : []),
     );
     return d;
   }

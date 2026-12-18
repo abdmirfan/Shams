@@ -10,6 +10,7 @@
  * their heights are traced on the main thread in short slices (canyon.ts),
  * then SVF and the summer sun hours at the samples run in the workers.
  */
+import { ltr } from "../lengths";
 import { gridErrorText } from "../griderror";
 import * as THREE from "three";
 import { engineErrorText } from "../../engines/errors";
@@ -432,7 +433,7 @@ export class SkyPanel implements AnalysisPanel {
       h("p", { class: "muted small" }, T.measureHint),
       h("label", { class: "field" }, T.rays, selectEl(busy, s.rays, RAY_CHOICES.map((n) => [n, fnum(n)] as [number, string]), (v) => (s.rays = v), this.after)),
       ...(trees().length ? [h("label", { class: "field" }, T.treeSeason, selectEl(busy, s.treeSeason, [["leaf", T.seasonLeaf], ["bare", T.seasonBare]] as ["leaf" | "bare", string][], (v) => { s.treeSeason = v; this.clearResults(); }, this.after))] : []),
-      h("label", { class: "field" }, T.cell, numberEl(busy, s.cellSize || null, { min: 0, max: 1000, step: 0.25, placeholder: `${T.auto} (${fnum(this.autoCell(), 2)})` }, (v) => (s.cellSize = v ?? 0), this.after)),
+      h("label", { class: "field" }, T.cell, numberEl(busy, s.cellSize || null, { min: 0, max: 1000, step: 0.25, placeholder: `${T.auto} (${ltr(fnum(this.autoCell(), 2))})` }, (v) => (s.cellSize = v ?? 0), this.after)),
     );
     return d;
   }

@@ -11,6 +11,7 @@
  * fence on the site boundary; only suns at or above the minimum altitude (and
  * inside the cut-off hours) count. Everything on the main thread is sliced (Slicer).
  */
+import { ltr } from "../lengths";
 import { gridErrorText } from "../griderror";
 import * as THREE from "three";
 import { analysisPool, isColorSetName, niceRange, paletteFor, USER_COLORSETS, ZERO_GREY, type AnalysisGrid, type ColorSetName, type Legend, type SunHoursPool } from "../../analysis";
@@ -673,7 +674,7 @@ export class SolarAccessPanel implements AnalysisPanel {
     d.addEventListener("toggle", () => { this.advancedOpen = d.open; });
     d.append(
       h("label", { class: "field" }, T.rays, selectEl(busy, s.rays, RAY_CHOICES.map((n) => [n, fnum(n)] as [number, string]), (v) => (s.rays = v), this.after)),
-      h("label", { class: "field" }, T.cell, numberEl(busy, s.cellSize || null, { min: 0, max: 1000, step: 0.25, placeholder: `${T.auto} (${fnum(this.autoCell(), 2)})` }, (v) => (s.cellSize = v ?? 0), this.after)),
+      h("label", { class: "field" }, T.cell, numberEl(busy, s.cellSize || null, { min: 0, max: 1000, step: 0.25, placeholder: `${T.auto} (${ltr(fnum(this.autoCell(), 2))})` }, (v) => (s.cellSize = v ?? 0), this.after)),
       ...this.envelopeAdvanced(busy),
     );
     const out: HTMLElement[] = [

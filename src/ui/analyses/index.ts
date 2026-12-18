@@ -39,7 +39,7 @@ import { MASSING_MODULE } from "../../architect/massing/module";
 import { CODEPACKS_MODULE } from "../../architect/codepacks/module";
 import { isAnalysisHidden } from "./hidden";
 
-export type AnalysisTab = "sun" | "climate" | "daylight" | "energy" | "urban" | "comfort" | "reports";
+export type AnalysisTab = "model" | "sun" | "climate" | "daylight" | "energy" | "urban" | "comfort" | "reports";
 
 /** What a panel may use from the app. Everything is read through functions so it is always current. */
 export interface AnalysisHost {
@@ -69,6 +69,11 @@ export interface AnalysisPanel {
   leavePanel?(): void;
   /** Free GPU objects, listeners and workers. */
   dispose(): void;
+  /**
+   * Period of the result on screen, for the 3D header, when it has its own (a chosen day, the whole
+   * year); null when there is no result or it follows the time bar's moment.
+   */
+  headerLabel?(): string | null;
   /** Data for Export (map sheet, PNG, CSV) when a result is on screen. */
   exportData?(): ResultExport | null;
   /** The model, its roles, materials or the site changed: results are stale. */
@@ -90,6 +95,8 @@ export interface AnalysisModule {
   tab: AnalysisTab;
   /** Name in the current UI language. */
   title(): string;
+  /** Shorter name for the ribbon button when the title is long (the title stays its tooltip). */
+  shortTitle?(): string;
   create(host: AnalysisHost): AnalysisPanel;
 }
 

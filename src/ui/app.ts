@@ -10,7 +10,7 @@ import { RoomStore } from "../energy/room-store";
 import type { RoomIssue } from "../energy/rooms";
 import iconDark from "../assets/brand/icon-dark.svg";
 import { onTheme, setCaptureLight, setThemePref, themePref, type ThemePref } from "../theme";
-import { displayUnit, lenNum, setDisplayUnit } from "./lengths";
+import { lenNum, ltr, setDisplayUnit, unitSymbol } from "./lengths";
 import { ACCEPT, applyPlacement, applyProjectRoles, disposeSources, groundLevelMetres, ImportError, importDisk, importFile, overrideCounts, setGroundLevel, type ImportedModel, type ImportReport, type ParseOptions, type Role, type Units } from "../import/importer";
 import { DEFAULT_MAX_CELLS } from "../analysis/grid";
 import { modelGroundZ } from "../analysis/prepare";
@@ -520,7 +520,7 @@ export class App implements ProjectHost {
     const items: RibbonItem[] = [];
     for (const r of RAIL) {
       // Analysis modules sit before Export, so Export stays last in its tab.
-      if (r.id === "export") for (const m of this.analyses.modules) items.push({ id: railId(m.id), tab: m.tab, icon: MODULE_ICONS[m.id] ?? "grid4", label: m.title() });
+      if (r.id === "export") for (const m of this.analyses.modules) items.push({ id: railId(m.id), tab: m.tab, icon: MODULE_ICONS[m.id] ?? "grid4", label: m.shortTitle?.() ?? m.title(), tip: m.title() });
       items.push({ id: r.id, tab: r.tab, icon: r.icon, label: T.rail[r.id] });
     }
     if (this.ribbonRail !== this.s.rail) {
@@ -629,11 +629,8 @@ export class App implements ProjectHost {
     const name = this.s.site.name[lang()];
     clear(this.els.header);
     // Sun Hours and Radiation results are for their own period, not the time bar's moment.
-    // The same for an analysis panel whose result is on screen (ground temperature, PV, comfort...): its own label (EXP-9).
-    const resultLabel = this.s.rail === "sunHours" ? this.sunHours?.resultLabel
-      : this.s.rail === "radiation" ? this.radiation?.resultLabel
-      : isAnalysisRail(this.s.rail) && this.activeResult === this.s.rail ? this.analyses.exportData()?.label ?? null
-      : null;
+    // An analysis panel with a result on screen shows its own period (UI-7/EXP-9).
+    const resultLabel = this.s.rail === "sunHours" ? this.sunHours?.resultLabel : this.s.rail === "radiation" ? this.radiation?.resultLabel : isAnalysisRail(this.s.rail) ? this.analyses?.headerLabel(this.s.rail) : null;
     if (resultLabel) {
       this.els.header.append(h("b", {}, this.railTitle()), ` · ${name} · ${resultLabel}`);
       return;
@@ -689,7 +686,7 @@ export class App implements ProjectHost {
     }
     const r = m.report;
     const rows: [string, string][] = [
-      [T.report.size, r.size.map(lenNum).join(" × ") + ` ${displayUnit()}`],
+      [T.report.size, r.size.map(lenNum).join(" × ") + ` ${unitSymbol()}`],
       [T.report.triangles, r.triangles.toLocaleString()],
       [T.report.layers, String(r.layers.length)],
     ];
@@ -772,10 +769,10 @@ export class App implements ProjectHost {
         };
         const tris = r.layerTriangles?.[layer];
         const counts = overrideCounts(m.root, layer);
-        const clicked = (n: number, one: string, many: string) => (n ? [fmt(n === 1 ? one : many, { n })] : []);
+        const clicked = (n: number, one: string, many: string, lots: string) => (n ? [fmt(n === 1 ? one : n > 10 ? lots : many, { n })] : []);
         const clickedText = [
-          ...clicked(counts.context, T.assign.contextOne, T.assign.contextMany),
-          ...clicked(counts.analysis, T.assign.analysisOne, T.assign.analysisMany),
+          ...clicked(counts.context, T.assign.contextOne, T.assign.contextMany, T.assign.contextLots),
+          ...clicked(counts.analysis, T.assign.analysisOne, T.assign.analysisMany, T.assign.analysisLots),
         ];
         list.append(
           h("div", { class: "field" },
@@ -820,7 +817,7 @@ export class App implements ProjectHost {
           const n = this.assign.selection.length;
           const grouped = this.assign.selectionGrouped;
           el.append(
-            h("p", { class: "muted small" }, n ? fmt(n === 1 ? T.assign.selectedOne : T.assign.selectedMany, { n }) : T.assign.selectedNone),
+            h("p", { class: "muted small" }, n ? fmt(n === 1 ? T.assign.selectedOne : n > 10 ? T.assign.selectedLots : T.assign.selectedMany, { n }) : T.assign.selectedNone),
             h("div", { class: "row-buttons" },
               h("button", { class: "btn", disabled: n < 2, onclick: () => this.assign.groupSelection() }, T.assign.group),
               h("button", { class: "btn", disabled: !grouped, onclick: () => this.assign.splitSelection() }, T.assign.split),
@@ -834,7 +831,7 @@ export class App implements ProjectHost {
         const gs = glassSummary(m.root);
         el.append(
           h("h3", {}, T.glass.title),
-          h("p", { class: "muted small" }, gs.objects ? fmt(gs.objects === 1 ? T.glass.foundOne : T.glass.foundMany, { n: gs.objects }) : T.glass.foundNone),
+          h("p", { class: "muted small" }, gs.objects ? fmt(gs.objects === 1 ? T.glass.foundOne : gs.objects > 10 ? T.glass.foundLots : T.glass.foundMany, { n: gs.objects }) : T.glass.foundNone),
         );
         if (gs.marked || gs.unmarked) {
           el.append(h("p", { class: "muted small" }, fmt(T.glass.marks, { a: gs.marked, b: gs.unmarked }), " · ",
@@ -1197,7 +1194,7 @@ export class App implements ProjectHost {
     this.els.timeLabel.textContent = this.s.timeOpts.clock === "12" || this.s.timeOpts.base === "solar"
       ? `${this.fmtTime(m.minutes / 60)}${this.s.timeOpts.base === "solar" ? ` (${T.time.solar})` : ""}` : "";
     const st = sunTimes(REF_YEAR, m.month, m.day, this.s.site.lat, this.s.site.lon, this.s.site.tz);
-    this.els.sunTimes.textContent = `${T.time.sunrise} ${this.fmtTime(st.sunrise)} · ${T.time.noon} ${this.fmtTime(st.solarNoon)} · ${T.time.sunset} ${this.fmtTime(st.sunset)} · ${T.time.alt} ${this.sun.altitude.toFixed(1)}° · ${T.time.az} ${this.sun.azimuth.toFixed(1)}°`;
+    this.els.sunTimes.textContent = `${T.time.sunrise} ${this.fmtTime(st.sunrise)} · ${T.time.noon} ${this.fmtTime(st.solarNoon)} · ${T.time.sunset} ${this.fmtTime(st.sunset)} · ${T.time.alt} ${ltr(`${this.sun.altitude.toFixed(1)}°`)} · ${T.time.az} ${ltr(`${this.sun.azimuth.toFixed(1)}°`)}`;
   }
 
   private togglePlay() {
@@ -1466,7 +1463,7 @@ export class App implements ProjectHost {
 
   /** The results on screen, for Export (null if that analysis has none). */
   private activeResults(): ResultExport | null {
-    const size = (m: number) => `${lenNum(m)} ${displayUnit()}`;
+    const size = (m: number) => `${lenNum(m)} ${unitSymbol()}`;
     if (isAnalysisRail(this.activeResult)) return this.analyses.exportData();
     return this.activeResult === "radiation" ? this.radiation.exportData(size) : sunHoursExport(this.sunHours.exportData, size);
   }
