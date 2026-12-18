@@ -267,3 +267,25 @@ describe("drawBoard: one page in bands of at most 3 Mpx, the psychrometric chart
     }
   });
 });
+
+import { contentBounds, psychroLW, PSY_MIN_LH } from "../src/architect/booklet/board";
+describe("board helpers", () => {
+  const img = (w: number, h: number, dots: [number, number][]) => {
+    const d = new Uint8ClampedArray(w * h * 4).fill(255);
+    for (const [x, y] of dots) { const i = (y * w + x) * 4; d[i] = 10; d[i + 1] = 20; d[i + 2] = 30; }
+    return d;
+  };
+  it("contentBounds finds the non-background box with a margin, clamped", () => {
+    const b = contentBounds(img(100, 50, [[40, 20], [59, 29]]), 100, 50, 0.1)!;
+    expect(b).toEqual({ x: 40 - 2, y: 20 - 2, w: 20 + 4, h: 10 + 4 });
+    expect(contentBounds(img(10, 10, [[0, 0]]), 10, 10, 0.5)).toEqual({ x: 0, y: 0, w: 10, h: 10 });
+  });
+  it("contentBounds is null for a blank or empty image", () => {
+    expect(contentBounds(img(10, 10, []), 10, 10)).toBeNull();
+    expect(contentBounds(new Uint8ClampedArray(0), 0, 0)).toBeNull();
+  });
+  it("psychroLW gives a flat panel a wider chart so the side table fits", () => {
+    const lw = psychroLW({ x: 0, y: 0, w: 150, h: 100 });
+    expect((lw * 100) / 150).toBeGreaterThanOrEqual(PSY_MIN_LH);
+  });
+});

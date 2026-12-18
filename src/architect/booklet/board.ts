@@ -349,11 +349,76 @@ function heroGeometry(w: number, h: number) {
   return { pic: { w: pw, h: ph }, side };
 }
 
+export interface Box { x: number; y: number; w: number; h: number }
+
+/**
+ * Bounding box of the pixels that differ from the background (the colour of the top-left pixel, or
+ * transparent) in RGBA `data` of w × h, grown by `margin` (fraction of the box's longer side) and
+ * clamped to the image. Null when nothing differs (or the image is empty).
+ */
+export function contentBounds(data: ArrayLike<number>, w: number, h: number, margin = 0.04, tol = 14): Box | null {
+  if (w < 1 || h < 1 || data.length < w * h * 4) return null;
+  const clear = data[3] < 8;
+  const br = data[0], bg = data[1], bb = data[2];
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4;
+    const bgPx = clear ? data[i + 3] < 8 : data[i + 3] < 8 || (Math.abs(data[i] - br) <= tol && Math.abs(data[i + 1] - bg) <= tol && Math.abs(data[i + 2] - bb) <= tol);
+    if (bgPx) continue;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  if (x1 < 0) return null;
+  const m = Math.ceil(margin * Math.max(x1 - x0 + 1, y1 - y0 + 1));
+  x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(w - 1, x1 + m); y1 = Math.min(h - 1, y1 + m);
+  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
+const coverCrops = new WeakMap<object, Box | null>();
+
+/** The cover picture's content box (computed once per image; null when it cannot be read: tainted, empty, or all background). */
+function coverCrop(img: CanvasImageSource): Box | null {
+  const key = img as object;
+  if (coverCrops.has(key)) return coverCrops.get(key)!;
+  let box: Box | null = null;
+  try {
+    const w = (img as HTMLCanvasElement).width, h = (img as HTMLCanvasElement).height;
+    if (w > 0 && h > 0) {
+      // A small copy is enough to find the box; scale the result back.
+      const k = Math.min(1, 480 / Math.max(w, h));
+      const sw = Math.max(1, Math.round(w * k)), sh = Math.max(1, Math.round(h * k));
+      const c = document.createElement("canvas");
+      c.width = sw; c.height = sh;
+      const cg = c.getContext("2d", { willReadFrequently: true })!;
+      cg.drawImage(img, 0, 0, sw, sh);
+      const b = contentBounds(cg.getImageData(0, 0, sw, sh).data, sw, sh);
+      c.width = c.height = 0;
+      if (b) box = { x: b.x / k, y: b.y / k, w: b.w / k, h: b.h / k };
+    }
+  } catch { box = null; }
+  coverCrops.set(key, box);
+  return box;
+}
+
+/** The cover picture in the box r: cropped to its content, fitted without distortion (centred), frame around r. */
+function coverPicture(e: PageEnv, img: CanvasImageSource | null | undefined, r: Rect) {
+  const box = img ? coverCrop(img) : null;
+  if (!img || !box || box.w < 8 || box.h < 8) { picture(e, img, r); return; }
+  const g = e.g;
+  const k = Math.min(r.w / box.w, r.h / box.h);
+  const dw = box.w * k, dh = box.h * k;
+  g.drawImage(img, box.x, box.y, box.w, box.h, r.x + (r.w - dw) / 2, r.y + (r.h - dh) / 2, dw, dh);
+  g.strokeStyle = GRID; g.lineWidth = 0.2;
+  g.strokeRect(r.x, r.y, r.w, r.h);
+}
+
 function heroPanel(e: PageEnv, r: Rect) {
   const L = e.L, B = bs(L), st = e.bld!.study, rtl = L.rtl;
   const geo = heroGeometry(r.w, r.h);
   const pic: Rect = { x: rtl ? r.x + r.w - geo.pic.w : r.x, y: r.y + (r.h - geo.pic.h) / 2, w: geo.pic.w, h: geo.pic.h };
-  picture(e, e.bld!.images?.cover, pic);
+  coverPicture(e, e.bld!.images?.cover, pic);
   const side: Rect = { x: rtl ? r.x : r.x + geo.pic.w + 6, y: r.y + 1, w: geo.side, h: r.h - 1 };
   if (side.w < 20) return;
   const items: Tile[] = coverTiles(L, st);
@@ -384,7 +449,7 @@ function mapsPanel(e: PageEnv, r: Rect, maps: [MapKey, string][]) {
   const gh = MAP_TITLE + (f.horiz ? f.ph + MAP_LABEL : 2 * (f.ph + MAP_LABEL) + 1);
   const totW = f.gc * gw + (f.gc - 1) * GROUP_GAP, totH = f.gr * gh + (f.gr - 1) * GROUP_GAP;
   // Pictures start at the start edge, the legend right after them (end side).
-  const x0 = rtl ? r.x + r.w - totW : r.x, y0 = r.y + Math.max(0, (r.h - totH) / 2);
+  const x0 = rtl ? r.x + r.w - totW : r.x, y0 = r.y;
   present.forEach(([key, caption], i) => {
     const gc = i % f.gc, gr = Math.floor(i / f.gc);
     const col = rtl ? f.gc - 1 - gc : gc;
@@ -437,7 +502,7 @@ function windPanel(e: PageEnv, r: Rect) {
     fitT(e, t, c.x + c.w / 2, c.y + size, c.w, { size, weight: 600, align: "center" });
     const R = Math.max(3, rOf(c.w, c.h, size));
     const cy = c.y + size + 6 + R + Math.max(0, (c.h - size - 14 - 2 * R) / 2);
-    rose(e, c.x + c.w / 2, cy, R, w, scaleMax, plan);
+    rose(e, c.x + c.w / 2, cy, R, w, scaleMax, plan, { smallLabels: size < 3 });
     T(e, `${compassShort(L, w.prevailingDeg)} · ${pct(L, w.prevailingPct)}`, c.x + c.w / 2, cy + R + 7, { size: 2.3, color: MUTED, align: "center" });
   };
   roseIn(big, year, L.A.climate.periods.year, scaleOf([year]), 3.2);
@@ -550,6 +615,10 @@ function stressStrip(e: PageEnv, r: Rect) {
   const ky = r.y + 1 + 2 * (rh + 0.6) + 5;
   hrowLegend(e, { x: px, y: ky - 4, w: pw, h: 5 }, "Mahoney", (["H", "O", "C"] as const).map((k) => [Bd.stressKey[k], color[k], false]), 2.2);
 }
+
+/** Logical width of the psychrometric chart: its side table needs PSY_MIN_LH units of height, a flat panel gets a wider (so smaller-drawn) chart. */
+export const PSY_MIN_LH = 440;
+export const psychroLW = (r: Rect) => Math.max(820, r.w * 4.4, (PSY_MIN_LH * r.w) / Math.max(1, r.h));
 
 function radChartPanel(e: PageEnv, r: Rect) {
   radChart(e, r, true);
@@ -729,7 +798,7 @@ export function planBoard(g: CanvasRenderingContext2D, W: number, H: number, L: 
       case "temp": run(tempPanel); break;
       case "psychro":
         steps.push((e) => { psychroHours(e.src, {}); }); // the zone mask (~50 ms), cached for the chart
-        run((v, r) => psychroChart(v, r, Math.max(820, r.w * 4.4)));
+        run((v, r) => psychroChart(v, r, psychroLW(r)));
         break;
       case "radChart": run(radChartPanel); break;
       case "keyFigures": run(keyFiguresPanel); break;

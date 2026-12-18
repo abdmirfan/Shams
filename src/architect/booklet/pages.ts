@@ -261,13 +261,6 @@ export function sunPathDiagram(e: PageEnv, cx: number, cy: number, R: number, ke
     return [cx + rr * Math.sin(a), cy - rr * Math.cos(a)];
   };
   g.lineWidth = 0.15;
-  for (let alt = 0; alt < 90; alt += 10) {
-    const rr = R * Math.tan(((90 - alt) * Math.PI) / 360);
-    g.strokeStyle = alt === 0 ? INK : GRID;
-    g.lineWidth = alt === 0 ? 0.35 : 0.15;
-    g.beginPath(); g.arc(cx, cy, rr, 0, Math.PI * 2); g.stroke();
-    if (alt > 0 && alt % 20 === 0) T(e, `${alt}°`, cx + 0.6, cy - rr + 2.2, { size: 1.9, color: MUTED, ltr: true, align: "left" });
-  }
   // Boxes of the labels drawn so far: an hour number that would touch one is skipped.
   const taken: { x0: number; x1: number; y0: number; y1: number }[] = [];
   const box = (x: number, y: number, label: string, size: number) => {
@@ -275,6 +268,18 @@ export function sunPathDiagram(e: PageEnv, cx: number, cy: number, R: number, ke
     return { x0: x - hw, x1: x + hw, y0: y - size * 0.8, y1: y + size * 0.25 };
   };
   const hit = (b: { x0: number; x1: number; y0: number; y1: number }) => taken.some((t) => b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0);
+  for (let alt = 0; alt < 90; alt += 10) {
+    const rr = R * Math.tan(((90 - alt) * Math.PI) / 360);
+    g.strokeStyle = alt === 0 ? INK : GRID;
+    g.lineWidth = alt === 0 ? 0.35 : 0.15;
+    g.beginPath(); g.arc(cx, cy, rr, 0, Math.PI * 2); g.stroke();
+    if (alt > 0 && alt % 20 === 0) {
+      const b = box(cx + 0.6, cy - rr + 2.2, `${alt}°`, 1.9);
+      const hw = (b.x1 - b.x0) / 2;
+      taken.push({ ...b, x0: b.x0 + hw, x1: b.x1 + hw }); // left-aligned: the box starts at x
+      T(e, `${alt}°`, cx + 0.6, cy - rr + 2.2, { size: 1.9, color: MUTED, ltr: true, align: "left" });
+    }
+  }
   for (let az = 0; az < 360; az += 30) {
     const [x, y] = P(az, 0);
     g.strokeStyle = GRID; g.lineWidth = 0.15;
