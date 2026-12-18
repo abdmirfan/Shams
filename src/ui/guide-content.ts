@@ -57,7 +57,7 @@ function english(S: Strings): GuideContent {
   const sizeFix = `${S.units}`;
   return {
     title: "Preparing your model",
-    button: "Preparing your model",
+    button: "How to prepare your model",
     intro: "Noor can only be as accurate as the model it is given. These pages show how to export from your design program so that Noor finds the right size, the right buildings and the right glass. Ten minutes here saves a lot of fixing later.",
     contents: "Contents",
     print: "Print",
@@ -273,7 +273,7 @@ function arabic(S: Strings): GuideContent {
   const A = S.assign, G = S.glass, R = S.report;
   return {
     title: "تجهيز النموذج",
-    button: "تجهيز النموذج",
+    button: "كيف تجهّز النموذج",
     intro: "لا تزيد دقة نور على دقة النموذج الذي يُعطى له. تشرح هذه الصفحات كيف تصدّر من برنامج التصميم حتى يجد نور الحجم الصحيح والمباني الصحيحة والزجاج الصحيح. عشر دقائق هنا توفّر كثيراً من التصحيح لاحقاً.",
     contents: "المحتويات",
     print: "طباعة",
