@@ -322,6 +322,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           "The sun is at hh:30 of each hourly record; the hourly irradiance is spread over the hour as one value. The ERA5 climate file is a typical year, not a measured one; its radiation for Iraq can differ from ground values by [[5 to 15 %]], mainly because of dust (see Weather data).",
           "Solar hot water is the heat output of the collector curve in every hour with sun, with a fixed mean water temperature; storage, pipes, pumps, heat demand and hours when the collector is not wanted are not modelled. Evacuated tubes use plain-glass reflection as a flat plate does. The unglazed collector's [[20 W/m²K]] is for a wind of [[1.5 m/s]] and does not change with the wind; with a mean water temperature of [[30 °C]] and a warmer air temperature the curve adds heat from the air (q above η0 G), which is physically right for an unglazed pool collector.",
           "The tilt chart is for an unshaded panel on an open site and does not include the building's own shadows.",
+          "The site booklet's page \"Solar energy on your roof\" runs this engine once with this panel's default settings and its rack option on, as panels on Iraqi flat roofs are mounted, fixed: roofs only; on flat roofs rows at the panel's default tilt and direction for the site, spaced as this panel spaces them (no row shades the next at noon on 21 December), with the row-to-row shading and the roof's reflection computed; standard modules, flush on sloped roofs; dust cleaned monthly, PVWatts losses with shading [[0]] (traced), DC/AC ratio [[1.2]], ground reflectance [[0.2]], [[145]] sky patches, on the booklet's own analysis grid and climate file. It reports the usable cells as this panel does ([[80 %]] of the best unshaded yield) and, when the booklet has an energy page, their yearly output as a share of the building's yearly electricity, without matching hours or prices.",
         ],
         validation: {
           head: ["What was compared", "Against", "Cases", "Largest difference"],
@@ -595,7 +596,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         limits: [
           "ERA5 wind is an average over a grid of about 30 km, at 10 m height in open terrain. It misses local effects such as the Tigris valley, the street layout and the roughness of the city.",
           "The typical year joins twelve real months from different years, so it shows what is typical for each month, not a real sequence of days.",
-          "Noor does not correct the wind to other heights.",
+          "The wind rose does not correct the wind to other heights. The site booklet's page \"Wind and your building\" does, for its speed table only: the file's [[10 m]] open-country wind brought to the roof and to half its height with the ASHRAE Fundamentals power law as EnergyPlus applies it (WindSpeedAt), U(z) = U₁₀·(270/10)^0.14·(z/370)^0.22 for suburbs, EnergyPlus's default terrain (the same function as the natural ventilation analysis). Near and below the roofs of a dense town the real wind depends on the street layout, which a power law does not see.",
         ],
         validation: {
           head: ["What was compared", "Against", "Cases", "Largest difference"],
@@ -916,6 +917,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
           "الشمس عند [[hh:30]] من كل سجل ساعي، والإشعاع الساعي يُوزَّع على الساعة قيمةً واحدة. والملف المناخي ERA5 سنة نموذجية لا مقيسة؛ وقد يختلف إشعاعه في العراق عن القيم الأرضية بنحو [[5 إلى 15 %]]، أساساً بسبب الغبار (انظر بيانات الطقس).",
           "الماء الساخن هو ناتج حرارة منحنى المجمّع في كل ساعة فيها شمس، بحرارة ماء متوسطة ثابتة؛ ولا يُنمذج الخزان ولا الأنابيب ولا المضخات ولا الطلب على الحرارة ولا الساعات التي لا يُراد فيها المجمّع. وتستعمل الأنابيب المفرغة انعكاس الزجاج العادي كما اللوح المسطح. ومعامل [[20 واط/م²/كلفن]] للمجمّع غير المزجّج لرياح [[1.5 م/ث]] ولا يتغير بالرياح؛ ومع متوسط حرارة ماء [[30 °م]] وهواء أدفأ يضيف المنحنى حرارة من الهواء (q فوق η0 G)، وهذا صحيح فيزيائياً لمجمّع مسبح غير مزجّج.",
           "مخطط الميل للوح غير مظلَّل في موقع مفتوح، ولا يشمل ظلال المبنى نفسه.",
+          "تشغّل صفحة «الطاقة الشمسية على سطحك» في كرّاسة الموقع هذا المحرك مرة واحدة بالإعدادات الافتراضية لهذه اللوحة، مع تشغيل خيار الحوامل، كما تُركَّب الألواح على السطوح المستوية في العراق، ثابتةً: الأسقف فقط؛ وعلى السطوح المستوية صفوف بالميل والاتجاه الافتراضيين في هذه اللوحة لموقع المشروع، متباعدة كما تباعدها هذه اللوحة (لا يظلّل صفٌّ الصفَّ الذي يليه ظهر 21 كانون الأول)، مع حساب ظل الصفوف بعضها على بعض وانعكاس السطح؛ ووحدات قياسية مثبتة مباشرة على السطوح المائلة؛ وتنظيف الغبار شهريًا، وفواقد PVWatts مع ظلال [[0]] (لأنها محسوبة بتتبع الأشعة)، ونسبة DC/AC [[1.2]]، وانعكاسية الأرض [[0.2]]، و[[145]] رقعة سماء، على شبكة التحليل وملف المناخ الخاصين بالكرّاسة. وتعدّ الخلايا الصالحة كما تعدّها هذه اللوحة ([[80 %]] من أفضل إنتاج غير مظلَّل)، وإن كان في الكرّاسة صفحة للطاقة تعطي إنتاجها السنوي نسبةً من كهرباء المبنى السنوية، دون مطابقة الساعات ولا الأسعار.",
         ],
         validation: {
           head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],
@@ -1155,7 +1157,7 @@ export const methodsContent: { en: MethodsContent; ar: MethodsContent } = {
         limits: [
           "رياح ERA5 متوسط على شبكة بطول نحو [[30 km]] وعلى ارتفاع [[10 m]] في أرض مكشوفة. فلا تلتقط المؤثرات المحلية كوادي دجلة وتخطيط الشوارع وخشونة المدينة.",
           "تجمع السنة النموذجية اثني عشر شهراً حقيقياً من سنوات مختلفة، فهي تمثل المعتاد لكل شهر لا تسلسلاً حقيقياً للأيام.",
-          "لا يصحّح نور سرعة الرياح إلى ارتفاعات أخرى.",
+          "لا تصحّح وردة الرياح السرعة إلى ارتفاعات أخرى. أما صفحة «الرياح ومبناك» في كرّاسة الموقع فتصحّحها في جدول السرعات فقط: رياح الملف على ارتفاع [[10 م]] في أرض مكشوفة محوَّلة إلى ارتفاع السطح ونصفه بقانون القوة في ASHRAE Fundamentals كما يطبّقه EnergyPlus (WindSpeedAt)، U(z) = U₁₀·(270/10)^0.14·(z/370)^0.22 لأرض الضاحية، وهي الأرض الافتراضية في EnergyPlus (الدالة نفسها في تحليل التهوية الطبيعية). وقرب أسطح المدينة الكثيفة وتحتها تتبع الرياح الحقيقية تخطيط الشوارع، وهو ما لا يراه قانون القوة.",
         ],
         validation: {
           head: ["ما الذي قورن", "مقارنةً بـ", "عدد الحالات", "أكبر فرق"],

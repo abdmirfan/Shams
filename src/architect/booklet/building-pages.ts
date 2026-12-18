@@ -5,8 +5,11 @@
  * (pages.ts); legends use the maps' own palettes and ticks, as the on-screen legends do.
  */
 import { paletteRgb, rgbToHex, ZERO_GREY, type Legend } from "../../analysis/colors";
-import type { BuildingStudy, GroupKey, StudyMap } from "./building";
-import { bs, findings, radText, skyText, sunText, tableGroups } from "./building-text";
+import { studyMap, type BuildingStudy, type GroupKey } from "./building";
+import { WALL_DIRS, type WallDir } from "./building";
+import { bs, findings, pvText, radText, skyText, sunText, tableGroups, windFacing, windSpeeds, windText, type Facing } from "./building-text";
+import type { BookletEnergy } from "./energy";
+import { pct } from "./format";
 import { iso, nf, num, type Lang } from "./format";
 import { IMAGE_ASPECT, type MapKey, type StudyImages, type ViewKey } from "./views";
 import {
@@ -99,18 +102,21 @@ function mapRow(e: PageEnv, key: MapKey, title: string, r: { x: number; y: numbe
   views.forEach((v, i) => {
     const k = e.L.rtl ? 1 - i : i;
     const x = r.x + k * (img.w + 3);
-    picture(e, ims?.maps[key][v], { x, y, w: img.w, h: img.h });
+    picture(e, ims?.maps[key]?.[v], { x, y, w: img.w, h: img.h });
     if (ims) northArrow(e, x + img.w - 5, y + 5.5, ims.north[v]);
     T(e, v === "sw" ? B.viewSW : B.viewNE, e.L.rtl ? x + img.w : x, y + img.h + 3, { size: 2.2, color: MUTED });
   });
   return y + img.h + 5;
 }
 
-const LEGEND_KIND: Record<MapKey, "sun" | "rad" | "svf"> = { sunJun: "sun", sunDec: "sun", radSummer: "rad", radWinter: "rad", svf: "svf" };
+const LEGEND_KIND: Record<MapKey, "sun" | "rad" | "svf" | "pv"> = { sunJun: "sun", sunMar: "sun", sunDec: "sun", radSummer: "rad", radWinter: "rad", svf: "svf", pv: "pv" };
 function legendFor(e: PageEnv, key: MapKey, x: number, y: number): number {
-  const B = bs(e.L), m: StudyMap = e.bld!.study[key];
+  const B = bs(e.L), m = studyMap(e.bld!.study, key);
+  if (!m) return 0;
   const kind = LEGEND_KIND[key];
-  const h = legend(e, x, y, kind === "sun" ? B.legendSun : kind === "rad" ? B.legendRad : B.legendSvf, m.legend, kind === "sun" ? B.legendSunZero : undefined);
+  const title = { sun: B.legendSun, rad: B.legendRad, svf: B.legendSvf, pv: B.pvLegend }[kind];
+  const zero = kind === "sun" ? B.legendSunZero : kind === "pv" ? B.pvLegendZero : undefined;
+  const h = legend(e, x, y, title, m.legend, zero);
   if (!e.bld?.images?.ghosted) return h;
   const r = { x, y: y + h + 3, w: LEG_W, h: 0 };
   return para(e, B.ghostNote, r, r.y, 2.1, { color: MUTED }) - y;
@@ -197,13 +203,25 @@ export function buildingCover(): PageSpec {
 
 // ------------------------------------------------------------------ map pages
 
-/** Two maps (two rows of two views), one legend, a table and the explanations. */
+/**
+ * Picture size for `n` rows of maps on this page: the full size when they fit, else shrunk so the
+ * rows take the content height (landscape) or at most `share` of it (portrait, text below).
+ */
+export function fittedImageMm(W: number, H: number, n: number, contentH: number, share = 0.6): { w: number; h: number } {
+  const img = mapImageMm(W, H);
+  const avail = W > H ? contentH : n > 2 ? share * contentH : contentH;
+  // A row is its caption (4.5 mm), the picture, the view labels (5 mm) and a gap (1.5 mm).
+  const k = Math.min(1, (avail / n - 11) / img.h);
+  return { w: img.w * k, h: img.h * k };
+}
+
+/** Map rows (two views each), one legend, a table and the explanations. */
 function twoMapPage(id: string, title: (e: PageEnv) => string, rowsSpec: [MapKey, (e: PageEnv) => string][], tableOf: (e: PageEnv) => { head: string[]; rows: string[][] }, words: (e: PageEnv) => string[]): PageSpec {
   return { id, steps: [(e) => {
     const L = e.L;
     chrome(e, title(e));
     const c = content(e);
-    const img = mapImageMm(e.W, e.H);
+    const img = fittedImageMm(e.W, e.H, rowsSpec.length, c.h);
     const mapW = 2 * img.w + 3;
     const land = landscape(e);
     const [mapsR, textR] = land ? cols(e, c, [mapW + GAP + LEG_W, c.w - (mapW + GAP + LEG_W) - 10], 10) : [c, c];
@@ -221,12 +239,13 @@ function twoMapPage(id: string, title: (e: PageEnv) => string, rowsSpec: [MapKey
 export function sunPage(): PageSpec {
   return twoMapPage("buildingSun", (e) => bs(e.L).sunTitle, [
     ["sunJun", (e) => fill(e.L.S.day21, { m: e.L.A.months[5] })],
+    ["sunMar", (e) => bs(e.L).equinox],
     ["sunDec", (e) => fill(e.L.S.day21, { m: e.L.A.months[11] })],
   ], (e) => {
     const L = e.L, B = bs(L), st = e.bld!.study;
     return {
-      head: [B.colPart, B.colArea, B.colJun, B.colDec],
-      rows: tableGroups(st, true).map((k) => [gname(L, k), v0(L, st.area[k]), v1(L, st.sunJun.groups[k]?.mean), v1(L, st.sunDec.groups[k]?.mean)]),
+      head: [B.colPart, B.colArea, B.colJun, B.colMar, B.colDec],
+      rows: tableGroups(st, true).map((k) => [gname(L, k), v0(L, st.area[k]), v1(L, st.sunJun.groups[k]?.mean), v1(L, st.sunMar.groups[k]?.mean), v1(L, st.sunDec.groups[k]?.mean)]),
     };
   }, (e) => sunText(e.L, e.bld!.study));
 }
@@ -266,6 +285,240 @@ export function skyPage(): PageSpec {
       textBlock(e, tR, { head: [B.colPart, B.colArea, B.colMean, B.colMin], rows }, []);
       textBlock(e, pR, null, skyText(L, st));
     } else textBlock(e, tR, { head: [B.colPart, B.colArea, B.colMean, B.colMin], rows }, skyText(L, st));
+  }] };
+}
+
+// ------------------------------------------------------------------ wind page
+
+const FACING_COLOR: Record<Facing, string> = { windward: ACCENT, leeward: "#3b78b5", side: "#9aa1ab" };
+
+/**
+ * Page frame of the plan (page y down, true north up), as cameras.ts planCamera: the analysed cells'
+ * plan box, its half diagonal × 1.06 to the radius `rp` around (cx, cy). The model's north angle
+ * turns counter-clockwise from model +Y to true north, so a model point's east and north
+ * components are x cos n + y sin n and -x sin n + y cos n.
+ */
+export function planFrame(st: BuildingStudy, cx: number, cy: number, rp: number): { toPage: (x: number, y: number) => [number, number]; r: number } | null {
+  const a = (st.north * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const gr of st.grids) {
+    if (gr.kind === "ground") continue;
+    const c = gr.centroids;
+    for (let i = 0; i < c.length; i += 3) { x0 = Math.min(x0, c[i]); x1 = Math.max(x1, c[i]); y0 = Math.min(y0, c[i + 1]); y1 = Math.max(y1, c[i + 1]); }
+  }
+  if (!Number.isFinite(x0)) return null;
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, r = Math.max(1, (1.06 * Math.hypot(x1 - x0, y1 - y0)) / 2);
+  return {
+    r,
+    toPage: (x, y) => {
+      const dx = x - mx, dy = y - my;
+      return [cx + ((dx * ca + dy * sa) / r) * rp, cy - ((-dx * sa + dy * ca) / r) * rp];
+    },
+  };
+}
+
+/** Page unit vector (y down, north up) from the plan's centre towards where a wind from `fromDeg` comes from. */
+export function towardsSource(fromDeg: number): [number, number] {
+  const b = (fromDeg * Math.PI) / 180;
+  return [Math.sin(b), -Math.cos(b)];
+}
+
+/**
+ * The plan of the building, north up, in a circle of radius R: the plan picture (images.ts, framed
+ * as cameras.ts planCamera: the analysed cells' plan box, its half diagonal × 1.06 to the circle)
+ * or, without one, the roof cells; the wall cells over it coloured by how they stand to the summer
+ * wind, and three arrows of the prevailing summer wind coming in from its side.
+ */
+function windPlan(e: PageEnv, cx: number, cy: number, R: number) {
+  const g = e.g, st = e.bld!.study, L = e.L;
+  const rp = R * 0.7;
+  g.fillStyle = "#fff"; g.strokeStyle = LINE; g.lineWidth = 0.2;
+  g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill(); g.stroke();
+  // Compass letters on the ring.
+  for (let k = 0; k < 8; k++) {
+    const a = (k * 45 - 90) * (Math.PI / 180);
+    T(e, L.A.climate.wind.dirs[2 * k], cx + (R + 3) * Math.cos(a), cy + (R + 3) * Math.sin(a) + 1, { size: k % 2 ? 2 : 2.6, weight: k % 2 ? 400 : 700, color: k % 2 ? MUTED : INK, align: "center" });
+  }
+  const frame = planFrame(st, cx, cy, rp);
+  if (!frame) return;
+  const { toPage, r } = frame;
+  const plan = e.bld!.images?.plan;
+  if (plan) {
+    g.save();
+    g.beginPath(); g.arc(cx, cy, rp, 0, Math.PI * 2); g.clip();
+    g.drawImage(plan, cx - rp, cy - rp, 2 * rp, 2 * rp);
+    g.restore();
+  }
+  // Cells, one mark per plan spot (walls stack up).
+  const facing = windFacing(e.data);
+  const cell = Math.max(0.6, (st.cellSize / r) * rp);
+  const seen = new Set<string>();
+  const roofI = 8; // GROUPS index of "roof"
+  st.grids.forEach((gr, gi) => {
+    if (gr.kind === "ground") return;
+    const c = gr.centroids, grp = st.groups[gi];
+    for (let i = 0; i < gr.count; i++) {
+      const k = grp[i];
+      if (k > roofI || (k === roofI && plan)) continue;
+      const [px, py] = toPage(c[3 * i], c[3 * i + 1]);
+      const key = `${k === roofI ? "r" : "w"}${Math.round(px / (cell * 0.5))},${Math.round(py / (cell * 0.5))}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (k === roofI) { g.fillStyle = "#d9dde3"; g.fillRect(px - cell / 2, py - cell / 2, cell, cell); continue; }
+      g.fillStyle = facing ? FACING_COLOR[facing(WALL_DIRS[k] as WallDir)] : MUTED;
+      const d = Math.max(0.5, cell * 0.6);
+      g.fillRect(px - d / 2, py - d / 2, d, d);
+    }
+  });
+  // Arrows of the prevailing summer wind, coming from its bearing.
+  const sw = e.data.wind.find((w) => w.season === "summer");
+  if (!sw) return;
+  const [ux, uy] = towardsSource(sw.prevailingDeg), vx = -uy, vy = ux;
+  g.strokeStyle = ACCENT; g.fillStyle = ACCENT; g.lineWidth = 0.6; g.setLineDash([]);
+  for (const o of [-0.4, 0, 0.4]) {
+    const sx = cx + ux * R * 0.98 + vx * o * R, sy = cy + uy * R * 0.98 + vy * o * R;
+    const ex = cx + ux * R * 0.74 + vx * o * R, ey = cy + uy * R * 0.74 + vy * o * R;
+    g.beginPath(); g.moveTo(sx, sy); g.lineTo(ex, ey); g.stroke();
+    const hl = 2.2;
+    g.beginPath(); g.moveTo(ex, ey);
+    g.lineTo(ex + ux * hl + vx * hl * 0.5, ey + uy * hl + vy * hl * 0.5);
+    g.lineTo(ex + ux * hl - vx * hl * 0.5, ey + uy * hl - vy * hl * 0.5);
+    g.closePath(); g.fill();
+  }
+}
+
+/** Legend of the plan: the three façade colours and the arrow; returns the y below. */
+function windLegend(e: PageEnv, r: Rect, y: number): number {
+  const B = bs(e.L), g = e.g, rtl = e.L.rtl, sx = startX(e, r), d = rtl ? -1 : 1;
+  const items: [string, string, boolean][] = [
+    [B.windLegend.arrow, ACCENT, true], [B.windLegend.windward, FACING_COLOR.windward, false],
+    [B.windLegend.leeward, FACING_COLOR.leeward, false], [B.windLegend.side, FACING_COLOR.side, false],
+  ];
+  for (const [label, color, arrow] of items) {
+    g.fillStyle = color; g.strokeStyle = color;
+    if (arrow) {
+      g.lineWidth = 0.6;
+      const x0 = rtl ? sx - 5 : sx, x1 = rtl ? sx : sx + 5, tip = rtl ? x0 : x1;
+      g.beginPath(); g.moveTo(x0, y + 1.3); g.lineTo(x1, y + 1.3); g.stroke();
+      g.beginPath(); g.moveTo(tip, y + 1.3); g.lineTo(tip - d * 1.6, y + 0.4); g.lineTo(tip - d * 1.6, y + 2.2); g.closePath(); g.fill();
+    } else g.fillRect(rtl ? sx - 4 : sx, y + 0.2, 4, 2.2);
+    T(e, label, sx + d * 6.5, y + 2.2, { size: 2.4 });
+    y += 3.6;
+  }
+  return y;
+}
+
+export function windPage(): PageSpec {
+  return { id: "buildingWind", steps: [(e) => {
+    const L = e.L, B = bs(L), st = e.bld!.study;
+    chrome(e, B.windTitle);
+    const c = content(e);
+    const land = landscape(e);
+    const [figR, textR] = land ? cols(e, c, [1, 1.25], 10) : [{ ...c, h: c.h * 0.47 }, { ...c, y: c.y + c.h * 0.47 + 4, h: c.h * 0.53 - 4 }];
+    // Plan figure (start side) with caption and legend.
+    const legendH = 4 * 3.6 + 2, capH = 5;
+    const figW = land ? figR.w : figR.w * 0.5;
+    const R = Math.max(15, Math.min(figW / 2 - 6, (figR.h - capH - legendH - 10) / 2));
+    const fx = land ? figR.x : L.rtl ? figR.x + figR.w - figW : figR.x;
+    const fcx = fx + figW / 2, fcy = figR.y + capH + 5 + R;
+    T(e, e.bld!.images?.plan ? B.windPlanCaption : B.windNoPlan, startX(e, { x: fx, y: 0, w: figW, h: 0 }), figR.y + 3, { size: 2.9, weight: 600 });
+    windPlan(e, fcx, fcy, R);
+    const ly = windLegend(e, { x: fx, y: 0, w: figW, h: 0 }, fcy + R + 6);
+    // Speeds: a small table (beside the plan in portrait, under the legend in landscape).
+    const sp = windSpeeds(st, e.data);
+    const spR: Rect = land ? { x: figR.x, y: ly + 3, w: figR.w, h: c.y + c.h - ly - 3 } : { x: L.rtl ? figR.x : figR.x + figW + 6, y: figR.y, w: figR.w - figW - 6, h: figR.h };
+    if (sp) {
+      let y = heading(e, B.speedTitle, spR, spR.y, 3);
+      const rowName = { station: B.rowStation, roof: B.rowRoof, half: B.rowHalf };
+      const v = (x: number) => (Number.isFinite(x) ? num(L, x, 1) : "–");
+      y = table(e, spR, y, [{ w: 1.5 }, { w: 1 }, { w: 1 }], [B.colWhere, B.colSummerWind, B.colShamalWind],
+        sp.rows.map((rw) => [fill(rowName[rw.key], { h: num(L, rw.z, 1) }), v(rw.summer), v(rw.shamal)]), { size: 2.35, rowH: 4.5 }) + 1.5;
+      para(e, B.speedNote, spR, y, 2.1, { color: MUTED });
+    }
+    // Façades and words.
+    const facing = windFacing(e.data);
+    const walls = WALL_DIRS.filter((d) => (st.area[d] ?? 0) > 0);
+    const tableSpec = facing && walls.length ? {
+      head: [B.colPart, B.colArea, B.colFacing],
+      rows: walls.map((d) => [gname(L, d), v0(L, st.area[d]), B.facing[facing(d)]]),
+    } : null;
+    textBlock(e, textR, tableSpec, windText(L, st, e.data, L.S.windTitle));
+  }] };
+}
+
+// ------------------------------------------------------------------ solar energy page
+
+/** Monthly bars (months left to right in both languages, as the climate charts); returns the y below. */
+function monthBars(e: PageEnv, r: Rect, y: number, values: number[], unit: string): number {
+  const g = e.g, L = e.L;
+  const h = r.h, top = y + 3, base = y + h - 5;
+  const max = Math.max(1e-9, ...values);
+  const lw = 9, bw = (r.w - lw) / 12;
+  g.strokeStyle = GRID; g.lineWidth = 0.15;
+  const nt = 4, stepRaw = max / nt, mag = 10 ** Math.floor(Math.log10(stepRaw)), step = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((k) => k >= stepRaw)!;
+  const ymax = step * Math.ceil(max / step);
+  for (let v = 0; v <= ymax + 1e-9; v += step) {
+    const yy = base - ((base - top) * v) / ymax;
+    g.beginPath(); g.moveTo(r.x + lw, yy); g.lineTo(r.x + r.w, yy); g.stroke();
+    T(e, nf(v), r.x + lw - 1, yy + 0.8, { size: 2, color: MUTED, align: "right", ltr: true });
+  }
+  T(e, unit, r.x + lw - 1, top - 1.5, { size: 2, color: MUTED, align: "right" });
+  values.forEach((v, m) => {
+    const x = r.x + lw + m * bw + bw * 0.15, bh = ((base - top) * v) / ymax;
+    g.fillStyle = "#e0a43a";
+    g.fillRect(x, base - bh, bw * 0.7, bh);
+    T(e, L.A.monthsShort[m], x + bw * 0.35, base + 3.2, { size: 2.1, color: MUTED, align: "center" });
+  });
+  return y + h;
+}
+
+export function solarPage(energy: BookletEnergy | null | undefined): PageSpec {
+  return { id: "buildingSolar", steps: [(e) => {
+    const L = e.L, B = bs(L), pv = e.bld!.study.pv;
+    chrome(e, B.pvTitle);
+    const c = content(e);
+    if (!pv) { para(e, B.pvNone, c, c.y + 2, 3); return; }
+    const land = landscape(e);
+    const img = mapImageMm(e.W, e.H);
+    const mapW = 2 * img.w + 3;
+    const [mapsR, sideR] = land ? cols(e, c, [mapW + GAP + LEG_W, c.w - (mapW + GAP + LEG_W) - 10], 10) : [c, c];
+    const mx = L.rtl ? mapsR.x + mapsR.w - mapW : mapsR.x;
+    const lx = L.rtl ? mx - GAP - LEG_W : mx + mapW + GAP;
+    let yMap = mapRow(e, "pv", B.pvMapTitle, { x: mx, y: c.y, w: mapW }, img);
+    const legH = legendFor(e, "pv", lx, c.y + 4.5);
+    // In portrait the text below starts under the legend too (its see-through note can be long).
+    if (!land) yMap = Math.max(yMap, c.y + 4.5 + legH + 2);
+    const U = B.pvUnits;
+    const elec = energy && energy.ok ? energy.facts.electricityKWh : null;
+    const rows: string[][] = [
+      [B.pvRows.roof, `${num(L, pv.roofArea)} ${U.m2}`],
+      [B.pvRows.usable, `${num(L, pv.usableArea)} ${U.m2}`],
+      ...(pv.rack ? [[B.pvRows.panels, `${num(L, pv.panelArea)} ${U.m2}`]] : []),
+      [B.pvRows.kWp, `${num(L, pv.kWp, 1)} ${U.kWp}`],
+      [B.pvRows.annual, `${num(L, pv.annual)} ${U.kWh}`],
+      [B.pvRows.specific, `${num(L, pv.specific)} ${U.perKWp}`],
+      ...(elec && elec > 0 ? [[B.pvRows.share, pct(L, (100 * pv.annual) / elec)]] : []),
+    ];
+    const words = [...pvText(L, pv, elec), B.pvIndicative];
+    const annualRow = rows.findIndex((r) => r[0] === B.pvRows.annual);
+    if (land) {
+      // Under the maps: the figures and the monthly bars side by side; the words beside the maps.
+      const below: Rect = { x: mapsR.x, y: yMap + 3, w: mapsR.w, h: c.y + c.h - yMap - 3 };
+      const [figR, barR] = cols(e, below, [1, 1], 8);
+      let y = heading(e, B.pvFigures, figR, figR.y, 3);
+      table(e, figR, y, [{ w: 1.5 }, { w: 1.2 }], null, rows, { size: 2.5, rowH: 5, bold: new Set([annualRow]) });
+      y = heading(e, B.pvMonthly, barR, barR.y, 3);
+      monthBars(e, { ...barR, y, h: Math.min(60, barR.y + barR.h - y) }, y, pv.monthly, B.pvMonthlyUnit);
+      textBlock(e, sideR, null, words);
+    } else {
+      const rest: Rect = { x: c.x, y: yMap + 2, w: c.w, h: c.y + c.h - yMap - 2 };
+      const [leftR, rightR] = cols(e, rest, [1, 1.15], 8);
+      let y = heading(e, B.pvFigures, leftR, leftR.y, 3);
+      y = table(e, leftR, y, [{ w: 1.35 }, { w: 1.15 }], null, rows, { size: 2.35, rowH: 4.8, bold: new Set([annualRow]) }) + 5;
+      y = heading(e, B.pvMonthly, leftR, y, 3);
+      monthBars(e, { ...leftR, y, h: Math.min(50, leftR.y + leftR.h - y) }, y, pv.monthly, B.pvMonthlyUnit);
+      textBlock(e, rightR, null, words);
+    }
   }] };
 }
 
