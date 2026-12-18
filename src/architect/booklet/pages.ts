@@ -36,6 +36,12 @@ export interface BookMeta {
   project: string;
   author: string;
   university: string;
+  /** Supervisor name(s), free text ("" = not shown as filled). */
+  supervisors: string;
+  /** Design stage, free text (e.g. "Concept", "Final"). */
+  stage: string;
+  /** Print the title block (student, project, university, supervisors, stage, date); false = left off. */
+  titleBlock?: boolean;
   date: string;
   city: string;
   /** Credit paragraphs (ERA5's licence text stays English, rtl false). */

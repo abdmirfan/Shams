@@ -261,7 +261,7 @@ export class BookletPanel {
       const out = await buildBooklet({
         text, paper: s.paper, dpi: s.dpi, lang: bookLang, signal: ctrl.signal, bld: part?.bld, energy: part?.energy, result,
         client,
-        meta: { project: s.project.trim() || this.deps.projectName?.() || "", author: s.author, university: s.university, date: s.date || today(), city: siteName, future: this.deps.future() },
+        meta: { project: s.project.trim() || this.deps.projectName?.() || "", author: s.author, university: s.university, supervisors: "", stage: "", date: s.date || today(), city: siteName, future: this.deps.future() },
         onProgress: (stage, f) => task?.update(stage, base + (1 - base) * f),
       });
       this.last = { key, data: out.data };
