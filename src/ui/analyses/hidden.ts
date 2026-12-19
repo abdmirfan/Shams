@@ -10,7 +10,9 @@
  * daylight and energy results). Also the trees tool (Irfan, 2026-12-18 10:17Z). Trees exist only
  * through its panel (src/urban/treestore.ts is filled by it alone), so while it is hidden no tree
  * is drawn or counted in any analysis; trees saved in a project stay in the file and come back
- * with the tool.
+ * with the tool. Also the code-pack tool (Irfan, 2026-12-19): while hidden, condensation and
+ * thermal-bridge checks use the default pack (noor-defaults); a project's saved pack choice stays
+ * in the file and applies again when the tool comes back.
  *
  * A hidden module gets no rail entry and no panel. Settings a project saved for it are kept
  * untouched (AnalysisPanels keeps settings of modules it never made), so bringing it back
@@ -19,7 +21,7 @@
 export const HIDDEN_ANALYSES: ReadonlySet<string> = new Set([
   "shadingDesigner", "powerCut", "energyYear",
   "overheatingCheck", "daylight", "crossVent", "greenPrechecks",
-  "trees",
+  "trees", "codePacks",
 ]);
 
 export const isAnalysisHidden = (id: string) => HIDDEN_ANALYSES.has(id);

@@ -32,8 +32,9 @@ describe("code-pack panel", () => {
   it("follows the AnalysisModule contract (reports tab, settings round-trip, never running)", async () => {
     setup();
     const { CODEPACKS_MODULE } = await import("../src/architect/codepacks/module");
-    const { ANALYSES } = await import("../src/ui/analyses");
-    expect(ANALYSES).toContain(CODEPACKS_MODULE);
+    const { ALL_ANALYSES, ANALYSES } = await import("../src/ui/analyses");
+    expect(ALL_ANALYSES).toContain(CODEPACKS_MODULE);
+    expect(ANALYSES).not.toContain(CODEPACKS_MODULE); // hidden for now (src/ui/analyses/hidden.ts)
     expect(CODEPACKS_MODULE.id).toBe("codePacks");
     expect(CODEPACKS_MODULE.tab).toBe("reports");
     expect(CODEPACKS_MODULE.title()).toBe("Code packs");
